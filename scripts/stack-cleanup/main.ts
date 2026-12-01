@@ -80,10 +80,11 @@ const containersWith = (value: Record<string, string[]>) =>
   `/containers/json?all=true&filters=${filters(value)}`;
 
 /**
- * Epoch ms when this stack began: the oldest network compose made for the
- * project. Compose makes it at the first `up` and removes it only at `down`,
- * so a later `up` that recreates services (this one included) keeps it, and
- * the scheduler can make nothing before it. Null when there is none to read.
+ * Epoch ms when this stack began, as the earliest of two times that both come
+ * after it: the networks compose made for the project, which a later `up`
+ * that recreates services (this one included) keeps, and this service's own
+ * container, which a `down` that left it out (no cleanup overlay) keeps.
+ * Null when there is nothing to read or a time Docker gave is unreadable.
  */
 export async function stackStart(
   docker: DockerCall,
@@ -93,7 +94,21 @@ export async function stackStart(
     docker,
     `/networks?filters=${filters({ label: [`${COMPOSE_PROJECT}=${project}`] })}`,
   );
-  const times = networks.map((n) => Date.parse(n.Created ?? ""));
+  const selves = await list<Container>(
+    docker,
+    containersWith({
+      label: [
+        `${COMPOSE_PROJECT}=${project}`,
+        `${COMPOSE_SERVICE}=stack-cleanup`,
+      ],
+    }),
+  );
+  const times = [
+    ...networks.map((n) => Date.parse(n.Created ?? "")),
+    ...selves.map((c) =>
+      c.Created === undefined ? Number.NaN : c.Created * 1000,
+    ),
+  ];
   if (times.length === 0 || times.some(Number.isNaN)) return null;
   return Math.min(...times);
 }
@@ -161,9 +176,7 @@ export async function cleanUp(
   // of the same name, not from this one's scheduler.
   const notBefore = await stackStart(docker, project);
   if (notBefore === null) {
-    log(
-      `removed nothing: no network of project ${project} tells when it began`,
-    );
+    log(`removed nothing: nothing of project ${project} tells when it began`);
     return [`everything: project ${project} has no start time`];
   }
   // Docker reports container and volume times to the second, rounded down;

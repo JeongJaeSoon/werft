@@ -52,6 +52,8 @@ type Fake = {
   }[];
   /** The networks compose made for the project; one made at ARMED if unset. */
   stackNetworks?: { Id: string; Name: string; Created: string }[];
+  /** This project's stack-cleanup containers; none if unset. */
+  selves?: { Id: string; Created?: number }[];
   volumes?: { Name: string; CreatedAt: string }[];
 };
 
@@ -78,6 +80,14 @@ function fakeDocker(fake: Fake) {
         );
         return { status: 200, body: network?.attached ?? [] };
       }
+      if (label.includes("com.docker.compose.service=stack-cleanup"))
+        return {
+          status: 200,
+          body:
+            label[0] === `com.docker.compose.project=${PROJECT}`
+              ? (fake.selves ?? [])
+              : [],
+        };
       if (label.includes("com.docker.compose.service=scheduler"))
         return {
           status: 200,
@@ -265,6 +275,12 @@ describe("stack-cleanup on stop", () => {
       JSON.stringify({ label: [`werft.egress-proxy=${PROJECT}`] }),
       JSON.stringify({ label: [`werft.installation=${PROJECT}`] }),
       JSON.stringify({ label: [`com.docker.compose.project=${PROJECT}`] }),
+      JSON.stringify({
+        label: [
+          `com.docker.compose.project=${PROJECT}`,
+          "com.docker.compose.service=stack-cleanup",
+        ],
+      }),
       JSON.stringify({
         label: [`werft.installation=${PROJECT}`, "werft.worker-network=true"],
       }),
@@ -473,32 +489,68 @@ describe("stack-cleanup on stop", () => {
     ]);
   });
 
+  test("a down that left this service out: its own container still tells the start", async () => {
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      containers: [
+        { Id: "w1", Names: ["/w1"], Labels: own, Created: ARMED / 1000 + 60 },
+      ],
+      // That down removed the project's networks, not this container.
+      stackNetworks: [],
+      selves: [{ Id: "self", Created: ARMED / 1000 }],
+    });
+    expect(await cleanUp(docker, target, () => {})).toEqual([]);
+    expect(changesOf(calls)).toEqual([
+      "DELETE /containers/w1?force=true&v=true",
+    ]);
+  });
+
   test.each([
-    ["no network of the project", []],
+    ["nothing of the project", [], []],
     [
       "a network time Docker did not give",
       [stackNetwork(ARMED), stackNetwork("", "x")],
+      [],
     ],
-  ])("%s: no delete at all", async (_, stackNetworks) => {
-    const { docker, calls } = fakeDocker({ ...stack, stackNetworks });
+    [
+      "a container time Docker did not give",
+      [stackNetwork(ARMED)],
+      [{ Id: "self" }],
+    ],
+  ])("%s: no delete at all", async (_, stackNetworks, selves) => {
+    const { docker, calls } = fakeDocker({ ...stack, stackNetworks, selves });
     const lines: string[] = [];
     expect(
       await cleanUp(docker, target, (line) => lines.push(line)),
     ).toHaveLength(1);
     expect(changesOf(calls)).toEqual([]);
     expect(lines).toEqual([
-      `removed nothing: no network of project ${PROJECT} tells when it began`,
+      `removed nothing: nothing of project ${PROJECT} tells when it began`,
     ]);
   });
 
-  test("the stack starts at its oldest network, read by the exact project label", async () => {
-    const { docker, calls } = fakeDocker({
-      stackNetworks: [stackNetwork(ARMED + 5), stackNetwork(ARMED, "b")],
-    });
-    expect(await stackStart(docker, PROJECT)).toBe(ARMED);
-    expect(calls.map((c) => c.path)).toEqual([
-      `/networks?filters=${encodeURIComponent(JSON.stringify({ label: [`com.docker.compose.project=${PROJECT}`] }))}`,
-    ]);
+  test("the stack starts at the earliest of its networks and this service's container", async () => {
+    expect(
+      await stackStart(
+        fakeDocker({
+          stackNetworks: [
+            stackNetwork(ARMED + 5000),
+            stackNetwork(ARMED + 9000, "b"),
+          ],
+          selves: [{ Id: "self", Created: ARMED / 1000 + 7 }],
+        }).docker,
+        PROJECT,
+      ),
+    ).toBe(ARMED + 5000);
+    expect(
+      await stackStart(
+        fakeDocker({
+          stackNetworks: [stackNetwork(ARMED + 5000)],
+          selves: [{ Id: "self", Created: ARMED / 1000 + 2 }],
+        }).docker,
+        PROJECT,
+      ),
+    ).toBe(ARMED + 2000);
     expect(
       await stackStart(fakeDocker({ stackNetworks: [] }).docker, PROJECT),
     ).toBeNull();
