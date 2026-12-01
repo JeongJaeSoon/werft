@@ -198,18 +198,24 @@ describe("a tool permission or question card", () => {
     expect(await answer(operator)).toBe("ok");
   });
 
-  test("a request the store cannot place is answered by no one in the workspace", async () => {
-    const decided = await policy({}).authorize({
-      subject: person("owner").subject,
-      action: "session.approve",
-      resource: {
-        kind: "session",
-        id: SESSION,
-        owner_scope: WORKSPACE,
-        pending_request_id: "toolu_unknown",
-      },
-      request_id: "r",
-    });
-    expect(authorizationDecisionSchema.parse(decided).reason_code).toBe("role");
+  test("a request the store cannot place is judged as the session's answer; the store then finds nothing to answer", async () => {
+    const decide = (who: "owner" | "member") =>
+      policy({}).authorize({
+        subject: person(who).subject,
+        action: "session.approve",
+        resource: {
+          kind: "session",
+          id: SESSION,
+          owner_scope: WORKSPACE,
+          pending_request_id: "toolu_unknown",
+        },
+        request_id: "r",
+      });
+    expect(
+      authorizationDecisionSchema.parse(await decide("owner")).outcome,
+    ).toBe("allow");
+    expect(
+      authorizationDecisionSchema.parse(await decide("member")).reason_code,
+    ).toBe("role");
   });
 });

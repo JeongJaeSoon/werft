@@ -40,6 +40,7 @@ import {
   requestPlace,
 } from "../access-control/index.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
+import { agentNameOfRelease } from "../agents/index.ts";
 import {
   type ControlStageMeasure,
   earliestUnknownTurn,
@@ -51,8 +52,6 @@ import { directSourceDeletedAt, servedTitle } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
-  agentReleases,
-  agents,
   attempts,
   idempotencyKeys,
   pendingRequests,
@@ -487,7 +486,7 @@ function openRows(db: Database, where: SQL | undefined, limit?: number) {
       // As the session's own reads serve it: withheld once Slack deleted
       // the message it was made from.
       sessionTitle: sql<string | null>`${servedTitle("sessions")}`,
-      agentName: agents.name,
+      agentName: agentNameOfRelease(sessions.agentReleaseId),
       requestId: pendingRequests.requestId,
       turnSequence: turns.sequence,
       attemptId: pendingRequests.attemptId,
@@ -501,8 +500,6 @@ function openRows(db: Database, where: SQL | undefined, limit?: number) {
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
     .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
     .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-    .leftJoin(agents, eq(agents.id, agentReleases.agentId))
     .where(
       and(
         where,
@@ -767,20 +764,6 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
-        // The place and the person of the turn that asked do not change.
-        const asked = await requestPlace(
-          tx,
-          async () => [],
-          scope.principal,
-          sessionId,
-          input.answer.request_id,
-        );
-        if (asked === null) return { outcome: "not_found" };
-        if (
-          (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
-        ) {
-          return { outcome: "role" };
-        }
         if (
           session.sourceDeletedAt !== null &&
           session.admissionState !== "pausing"
@@ -792,6 +775,20 @@ export function createPostgresPendingRequests(
         if (
           session.preview &&
           !(await lockPreviewFeed(tx, input.principal, requester, session))
+        ) {
+          return { outcome: "role" };
+        }
+        // The place and the person of the turn that asked do not change.
+        const asked = await requestPlace(
+          tx,
+          async () => [],
+          scope.principal,
+          sessionId,
+          input.answer.request_id,
+        );
+        if (asked === null) return { outcome: "not_found" };
+        if (
+          (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
           return { outcome: "role" };
         }

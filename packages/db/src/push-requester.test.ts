@@ -4,8 +4,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { requestPlace } from "./access-control/request-places.ts";
-import { pushRequesterOf } from "./access-control/session-shares.ts";
+import {
+  pushRequesterOf,
+  requestPlace,
+} from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {

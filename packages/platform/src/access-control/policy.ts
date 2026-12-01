@@ -783,7 +783,9 @@ export function createAuthorizationPolicy(
       return "role";
     }
     const at = await sessions.requestPlace?.(workspaceId, sessionId, requestId);
-    if (at == null) return "role";
+    // No such request here: judged as the session's answer was, so whoever
+    // answers the session hears not_found from the store, which re-reads it.
+    if (at == null) return mayAnswer(reading, workspaceId, sessionId, true);
     const allowed = await approves(
       at,
       {
