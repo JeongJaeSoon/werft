@@ -1885,7 +1885,40 @@ describe("WorkerGateway", () => {
     });
     expect(() =>
       egress.bindingsOf({ ...session, connectionId: "gone" }),
-    ).toThrow("no runnable connection");
+    ).toThrow("not in this host's catalog");
+  });
+
+  test("a claim whose session's connection left the catalog is refused as retryable, not failed", async () => {
+    // The store asks for the bindings inside the claim's transaction, after
+    // it picked the session; the connection went from the catalog between.
+    const { instance } = gateway({
+      claimAtomic: async (input) => {
+        input.egress.bindingsOf({
+          id: "s-1",
+          connectionId: "removed-connection",
+          specDigest: "sha256:spec",
+          model: "gpt-5",
+          repositoryMode: "none",
+          githubPolicySource: "release",
+          repositoryId: null,
+        });
+        throw new Error("the claim went on without its connection");
+      },
+    });
+    const refused = instance.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: "exec-1",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "nonce" },
+      },
+    );
+    await expect(refused).rejects.toBeInstanceOf(WorkerGatewayError);
+    await expect(refused).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
   });
 
   test("bootstrapClaim answers a launch whose session was failed for a catalog mismatch with a final 409", async () => {
@@ -3657,7 +3690,6 @@ describe("egress and claim through the real GitHub gate", () => {
           release: { id: "release-1" },
           policy: releasePolicy({
             repositories: ["app", "docs", "tools"],
-            push_approval: true,
             features: GITHUB_FEATURES_NONE,
             actions_allow: [],
           }),

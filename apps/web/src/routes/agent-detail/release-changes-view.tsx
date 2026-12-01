@@ -41,7 +41,6 @@ const FIELD: Record<string, MessageKey> = {
   tools: "agent.releases.field.tools",
   toolPolicy: "agent.releases.field.toolPolicy",
   connection: "agent.releases.field.connection",
-  pushApproval: "agent.releases.field.pushApproval",
   actionsAllow: "agent.releases.field.actionsAllow",
   rules: "agent.releases.field.rules",
   language: "agent.releases.field.language",

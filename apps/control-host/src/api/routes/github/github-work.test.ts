@@ -125,7 +125,6 @@ const ACTIONS_ON: GitHubCeiling = {
 };
 const SETTINGS: AgentGitHub = {
   repositories: ["app"],
-  push_approval: true,
   features: ACTIONS_ON,
   actions_allow: [
     { workflow: "ci.yml", ref: "feature/*" },

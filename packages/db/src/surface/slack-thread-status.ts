@@ -1,4 +1,4 @@
-import type { AdmissionState, PushRequestOrigin } from "@werft-ai/contracts";
+import type { AdmissionState } from "@werft-ai/contracts";
 import {
   OPEN_PULL_REQUEST_STAGES,
   WAITING_PUSH_INTENT_STATUSES,
@@ -74,21 +74,10 @@ export function createPostgresSlackThreadStatusStore(
         id: sessions.id,
         admissionState: sessions.admissionState,
         executionRevoked: sql<boolean>`${sessions.executionRevokedAt} IS NOT NULL`,
-        checkpointRevision: sessions.checkpointRevision,
         unknownTurn: turnIs(sql`'outcome_unknown'`),
         runningTurn: turnIs(sqlLiterals(IN_FLIGHT_STATUSES)),
         queuedTurn: turnIs(sql`'queued'`),
         answerableRequest: exists(actionableOfSession(db)),
-        requestedPushes: sql<
-          { checkpoint_revision: number; git_commit: string; origin: string }[]
-        >`coalesce((
-          SELECT json_agg(json_build_object(
-            'checkpoint_revision', p.checkpoint_revision,
-            'git_commit', p.git_commit,
-            'origin', p.origin) ORDER BY p.created_at)
-          FROM push_requests p
-          WHERE p.session_id = ${SESSION_ID} AND p.state = 'requested'
-        ), '[]'::json)`,
         actionStages: sql<
           { kind: "push_intent" | "pull_request"; id: string; state: string }[]
         >`coalesce((
@@ -117,7 +106,6 @@ export function createPostgresSlackThreadStatusStore(
           admissionState: row.admissionState as AdmissionState,
           executionRevoked: Boolean(row.executionRevoked),
           unknownTurn: Boolean(row.unknownTurn),
-          checkpointRevision: row.checkpointRevision,
           answerableRequest: Boolean(row.answerableRequest),
           runningTurn: Boolean(row.runningTurn),
           queuedTurn: Boolean(row.queuedTurn),
@@ -125,11 +113,6 @@ export function createPostgresSlackThreadStatusStore(
             kind,
             id,
             state,
-          })),
-          requestedPushes: row.requestedPushes.map((push) => ({
-            checkpointRevision: push.checkpoint_revision,
-            gitCommit: push.git_commit,
-            origin: push.origin as PushRequestOrigin,
           })),
         } satisfies SurfaceThreadStatusFacts,
       ]),

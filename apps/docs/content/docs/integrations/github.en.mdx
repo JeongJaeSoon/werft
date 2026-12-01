@@ -1,9 +1,9 @@
 ---
 title: "GitHub"
-description: Run sessions on a GitHub repository, push approved results to a branch, and open a PR from that branch
+description: Run sessions on a GitHub repository, push the results the policy allows to a branch, and open a PR from that branch
 ---
 
-Werft does three things with GitHub. It clones the repository when a session starts with one, or when the agent attaches it otherwise. It pushes the commits a person approved to the `agent/<session-id>` branch. It opens a PR from that branch and adds comments to it. The worker clones through the API's proxy, while the platform (API) pushes and handles the PR itself. In either case, the repository credentials never reach the worker.
+Werft does three things with GitHub. It clones the repository when a session starts with one, or when the agent attaches it otherwise. It pushes the commits the agent's push policy allows to the `agent/<session-id>` branch. It opens a PR from that branch and adds comments to it. The worker clones through the API's proxy, while the platform (API) pushes and handles the PR itself. In either case, the repository credentials never reach the worker.
 
 ## What the operator does
 
@@ -124,11 +124,11 @@ Console Apps use github.com only. For a GHES repository, write the App directly 
 
 ## What the user does
 
-To use GitHub, an admin first turns on repositories in the agent's GitHub tab. A switch saves as soon as it is flipped. A new agent (one whose release has no GitHub settings either) has no GitHub tools in its sessions until this tab is first saved, and turning on a repository is usually that first save. When that first save is a repository switch, it also saves the push approval defaults (Approve before push off, Push to attached repositories allowed), so sessions that start after it push without human approval. To require approval, change the push approval section in the same tab and save it in the save bar.
+To use GitHub, an admin first turns on repositories in the agent's GitHub tab. A switch saves as soon as it is flipped. A new agent (one whose release has no GitHub settings either) has no GitHub tools in its sessions until this tab is first saved, and turning on a repository is usually that first save. When that first save is a repository switch, it also saves the push rule default (**Push to attached repositories** allowed), so sessions that start after it can push. No person approves a push. To stop pushes, set **Push to attached repositories** to **Do not allow** in the **Push rule** section of the same tab and save it in the save bar.
 
 1. Create a session with that repository's `repository_id` ([Start](/sessions/start)).
-2. [Request](/approvals/request) and [approve](/approvals/approve) the result. When the request becomes `pushed`, the `agent/<session-id>` branch exists in the repository.
-3. Open the PR. This needs `sessions:approve`. The examples below use the `sessionId` and `push` from [Request](/approvals/request) and [Approve](/approvals/approve) (`SID` and `PUSH_ID` in the HTTP API).
+2. [Request a push](/approvals/request) of the result. When the policy allows it, the request is approved as it is made. When the request becomes `pushed`, the `agent/<session-id>` branch exists in the repository.
+3. Open the PR. This needs `sessions:approve`. The examples below use the `sessionId` and `push` from [Request a push](/approvals/request) (`SID` and `PUSH_ID` in the HTTP API).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -206,7 +206,7 @@ The API pushes an approved request within a few seconds. It sends the one commit
 | `target_refused` | `FORBIDDEN` | The branch is neither `agent/<session-id>` nor `agent/<session-id>-<suffix>` |
 | `default_branch` | `FORBIDDEN` | The branch is the catalog's branch or the remote's default branch |
 | `no_push_credential` | `FORBIDDEN` | There is no credential to push to that repository |
-| `catalog_changed` | `CATALOG_MISMATCH` | The repository's URL or auth changed after the request, or the entry was removed. Nothing is sent to the remote. Request again and get a new approval |
+| `catalog_changed` | `CATALOG_MISMATCH` | The repository's URL or auth changed after the request, or the entry was removed. Nothing is sent to the remote. Request again |
 | `checkpoint_unavailable` | `CHECKPOINT_UNAVAILABLE` | The pinned checkpoint could not be read or verified |
 | `lease_expired` | `LEASE_EXPIRED` | The push went past its lease several times without finishing. A new request can be made |
 | `push_failed` | `BACKEND_UNAVAILABLE` | Token issuance failed, the remote refused, or the network failed. A push that changes workflow files without the `Workflows` permission also lands here |
@@ -237,7 +237,7 @@ There is a known limit. If a process stops for a long time just before the call 
 
 ## Attaching a repository mid-session
 
-A session of an agent with GitHub settings starts without a repository (an agent with no GitHub settings starts on its release's repository). While it works, the agent attaches only the repositories the task reads or changes, with the built-in MCP tool `attach_repository({ repository_id })`. It can attach only repositories listed in the agent release's GitHub settings (`github.repositories`) that the workspace ceiling allows. No person approves it; writing to that repository goes through push request approval, and a push to an attached repository goes without a person's approval only for an agent with push approval off and the attached-repository push policy on `allow` (one rule for every repository). The agent sees which repositories it can attach with `list_repositories` (attached ones `attached`, ones being fetched or that failed `pending` or `failed`, and ones not attached yet `not_attached`; a repository named by `repository_id` when the session was created is listed as `attached`). A session keeps the release it started with, so a repository added only to a later active release is listed apart as `allowed_in_newer_release`, and `attach_repository` refuses it with `allowed_in_newer_release` instead of `repository_not_allowed`. It does not need to be allowed again: a new session (in Slack, a new thread) can attach it. A session that runs on the agent's settings and keeps its own attached-repository list is different. A repository the agent turns on after the session started can be attached right away; if the agent takes one off the list, or turns GitHub off, the repositories it had attached (one named when the session was created included) are listed as `revoked`, and the platform refuses the agent's GitHub actions on them and a new attach of another repository. An attach of the repository named when the session was created does nothing and is answered as already attached, and the platform's own reading of recorded pull requests continues. The working copy is not deleted, and turning the repository back on makes it usable again.
+A session of an agent with GitHub settings starts without a repository (an agent with no GitHub settings starts on its release's repository). While it works, the agent attaches only the repositories the task reads or changes, with the built-in MCP tool `attach_repository({ repository_id })`. It can attach only repositories listed in the agent release's GitHub settings (`github.repositories`) that the workspace ceiling allows. No person approves it; writing to that repository goes through a push request, and only an agent whose attached-repository push policy is `allow` can push (one rule for every repository). No person approves that push either. The agent sees which repositories it can attach with `list_repositories` (attached ones `attached`, ones being fetched or that failed `pending` or `failed`, and ones not attached yet `not_attached`; a repository named by `repository_id` when the session was created is listed as `attached`). A session keeps the release it started with, so a repository added only to a later active release is listed apart as `allowed_in_newer_release`, and `attach_repository` refuses it with `allowed_in_newer_release` instead of `repository_not_allowed`. It does not need to be allowed again: a new session (in Slack, a new thread) can attach it. A session that runs on the agent's settings and keeps its own attached-repository list is different. A repository the agent turns on after the session started can be attached right away; if the agent takes one off the list, or turns GitHub off, the repositories it had attached (one named when the session was created included) are listed as `revoked`, and the platform refuses the agent's GitHub actions on them and a new attach of another repository. An attach of the repository named when the session was created does nothing and is answered as already attached, and the platform's own reading of recorded pull requests continues. The working copy is not deleted, and turning the repository back on makes it usable again.
 
 A session created without `attached_repository_ids` starts with no repository attached (a session created with `repository_id` has only that one). Put the repositories it needs from the start in that list; the agent attaches the rest when it needs them. A push request sends one repository, so with several repositories you make one push request per repository.
 
@@ -291,7 +291,7 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 ## On the local stack
 
-The local `sample-app` is registered with a GitHub App on the stack's own Git server, so an approved push becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as a rejected one, returns 409 `PUSH_NOT_PUSHED`. Check this with a request that ended as `rejected` in [Approve](/approvals/approve).
+The local `sample-app` is registered with a GitHub App on the stack's own Git server, so a push the policy allows becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as one still being pushed or whose push failed, returns 409 `PUSH_NOT_PUSHED`. The example below shows the 409 only while such a request is left on the session. When every request is `pushed`, the SDK example does nothing and the HTTP example would put `null` in place of the request id, so do not send it. A request picked from the list can also become `pushed` before the PR call.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -300,10 +300,10 @@ The local `sample-app` is registered with a GitHub App on the stack's own Git se
 import { isApiError } from "@werft-ai/sdk";
 
 const requests = await werft.sessions.pushRequests.list(sessionId);
-const rejected = requests.find((request) => request.state === "rejected");
-if (rejected) {
+const unpushed = requests.find((request) => request.state !== "pushed");
+if (unpushed) {
   try {
-    await werft.sessions.pushRequests.openPullRequest(sessionId, rejected.id, {
+    await werft.sessions.pushRequests.openPullRequest(sessionId, unpushed.id, {
       title: "Add release notes",
     });
   } catch (error) {
@@ -321,9 +321,9 @@ if (rejected) {
 <Tab>
 
 ```bash
-REJECTED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
-  | jq -r '[.items[] | select(.state == "rejected")][0].id')
-curl -sS "$API/v1/sessions/$SID/push-requests/$REJECTED/pull-request" \
+UNPUSHED=$(curl -sS "$API/v1/sessions/$SID/push-requests" -H "Authorization: Bearer $KEY" \
+  | jq -r '[.items[] | select(.state != "pushed")][0].id')
+curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -d '{"title": "Add release notes"}' | jq '{code: .error.code}'

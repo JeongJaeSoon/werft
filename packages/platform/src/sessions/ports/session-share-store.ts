@@ -118,18 +118,6 @@ export interface SessionShareStore {
     sessionId: string | null,
   ): Promise<PrivateChannelPlace[]>;
   /**
-   * The person a push request is whose: the requester of the turn that
-   * asked for it (that turn's root when it was itself a push follow-up), or
-   * the person who asked over the API; with no person there, whoever
-   * started the session. Null when none is a person or the request is not
-   * the session's.
-   */
-  pushRequesterOf(
-    ownerId: string,
-    sessionId: string,
-    pushRequestId: string,
-  ): Promise<string | null>;
-  /**
    * The person a tool permission or question request is whose: the
    * requester of the turn that asked (that turn's root when it was a push
    * follow-up); with no person there, whoever started the session. Null when

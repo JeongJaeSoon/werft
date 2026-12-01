@@ -581,7 +581,6 @@ describe("the platform's push", () => {
       release: { id: crypto.randomUUID() },
       policy: releasePolicy({
         repositories: ["app"],
-        push_approval: false,
         features: { ...GITHUB_FEATURES_NONE, workflows: true },
         actions_allow: [],
       }),
@@ -607,7 +606,6 @@ describe("the platform's push", () => {
       release: { id: crypto.randomUUID() },
       policy: releasePolicy({
         repositories: ["app"],
-        push_approval: false,
         features: { ...GITHUB_FEATURES_NONE, workflows: true },
         actions_allow: [],
       }),
@@ -623,7 +621,6 @@ describe("the platform's push", () => {
       release: { id: crypto.randomUUID() },
       policy: releasePolicy({
         repositories: ["app"],
-        push_approval: false,
         features: GITHUB_FEATURES_NONE,
         actions_allow: [],
       }),
@@ -641,7 +638,6 @@ describe("the platform's push", () => {
         release: { id: crypto.randomUUID() },
         policy: releasePolicy({
           repositories: ["app"],
-          push_approval: false,
           features: { ...GITHUB_FEATURES_NONE, workflows: true },
           actions_allow: [],
         }),

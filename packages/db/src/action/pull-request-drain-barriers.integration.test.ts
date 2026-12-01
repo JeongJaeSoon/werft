@@ -23,6 +23,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { pullRequests, pushRequests, sessions } from "../schema.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import { createPostgresPullRequestDrain } from "./pull-request-drain.ts";
 import { savePullRequestIn } from "./pull-requests.ts";
 import { createPostgresPushRequests } from "./push-requests.ts";
@@ -100,22 +101,11 @@ integration("pull request drain, writers overlapped by a barrier", () => {
       checkpointRevision: 1,
       gitCommit: COMMIT,
       flow: "actions",
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (created.outcome !== "written") throw new Error("not written");
     const id = created.request.id;
-    await pushes.decide({
-      ownerId: OWNER,
-      sessionId,
-      pushRequestId: id,
-      actor: HUMAN,
-      decision: "approve",
-      gitCommit: COMMIT,
-      reason: null,
-      idempotencyKey: `d-${id}`,
-      payloadHash: "h",
-    });
     const job = await pushes.claimNextApproved(60_000);
     if (job?.id !== id) throw new Error("claimed another request");
     await pushes.finish(job, {

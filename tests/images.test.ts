@@ -14,7 +14,9 @@ import { join } from "node:path";
 import {
   CONNECTION_ENDPOINT_DEFAULTS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
+  uninstalledImageEngines,
 } from "@werft-ai/platform";
+import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { DEFAULT_MAX_GIT_MEMORY_BYTES } from "@werft-ai/storage";
 import {
   bakeValues,
@@ -1742,15 +1744,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       });
     });
 
-    test("the package's release images are both worker images as images.workers entries", () => {
+    test("the package's release images are the Claude worker image alone, as an images.workers entry", () => {
       expect(releaseImages(publishedImages(records(), sha))).toEqual([
         { repository: repo("worker"), digest: hex("c"), runtime, releasedAt },
-        {
-          repository: repo("worker-codex"),
-          digest: hex("d"),
-          runtime: codexRuntime,
-          releasedAt,
-        },
       ]);
     });
 
@@ -1830,7 +1826,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
     const chartValues = read("deploy/helm/werft/values.yaml");
 
-    test("bakes the digests and both worker images as the list, and changes nothing else", () => {
+    test("bakes the digests and the Claude worker image as the list, and changes nothing else", () => {
       const images = publishedImages(records(), sha);
       const baked = bakeValues(chartValues, images);
       const parsed = Bun.YAML.parse(baked) as {
@@ -1852,16 +1848,55 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       // The list line becomes one line per image, below the two digests.
       const at = original.indexOf("  workers: []");
       expect(at).toBeGreaterThan(-1);
-      expect(lines.slice(at, at + 3)).toEqual([
+      expect(lines.slice(at, at + 2)).toEqual([
         "  workers:",
         ...releaseImages(images).map(
           (entry) => `    - ${JSON.stringify(entry)}`,
         ),
       ]);
-      expect(lines.slice(at + 3)).toEqual(original.slice(at + 1));
+      expect(lines.slice(at + 2)).toEqual(original.slice(at + 1));
       expect(
         lines.slice(0, at).filter((line, i) => line !== original[i]),
       ).toEqual([`    digest: ${hex("a")}`, `    digest: ${hex("b")}`]);
+    });
+
+    // The packaged defaults reach api and scheduler as WORKER_IMAGES, one
+    // entry per images.workers entry (deploy/helm/render-check.ts holds the
+    // render to that); both refuse to start on an image of an engine this
+    // build does not install.
+    test("api and scheduler start on the baked list, and would not on the Codex image", () => {
+      const images = publishedImages(records(), sha);
+      const asWorkerImages = (entries: unknown[]) => ({
+        WORKER_IMAGES: JSON.stringify(
+          (
+            entries as {
+              repository: string;
+              digest: string;
+              runtime: unknown;
+              releasedAt: string;
+            }[]
+          ).map((e) => ({
+            image: `${e.repository}@${e.digest}`,
+            runtime: e.runtime,
+            released_at: e.releasedAt,
+          })),
+        ),
+      });
+      const baked = Bun.YAML.parse(bakeValues(chartValues, images)) as {
+        images: { workers: unknown[] };
+      };
+      expect(
+        uninstalledImageEngines(
+          asWorkerImages(baked.images.workers),
+          installedDescriptors,
+        ),
+      ).toEqual([]);
+      expect(
+        uninstalledImageEngines(
+          asWorkerImages([images.worker, images.workerCodex]),
+          installedDescriptors,
+        ),
+      ).toEqual([expect.stringContaining("WORKER_IMAGES[1]")]);
     });
 
     test("stops on a repository the chart does not default to", () => {
