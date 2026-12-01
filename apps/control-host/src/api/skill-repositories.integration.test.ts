@@ -954,7 +954,9 @@ integration("skill repositories against fake GitHub", () => {
     const { caller, repo, id, versions, approve, onApproved } =
       await following();
     const first = await onApproved();
-    const rules = (view: Awaited<ReturnType<typeof service.checkNow>>) =>
+    const rules = (
+      view: Pick<Awaited<ReturnType<typeof service.get>>, "skills">,
+    ) =>
       (view.skills[0]?.pending_version?.notices ?? []).map((one) => one.rule);
 
     await repo.write({ "skills/pdf/LICENSE": "MIT\n" });
@@ -977,6 +979,13 @@ integration("skill repositories against fake GitHub", () => {
     expect(rules(next)).toContain("license_changed");
 
     await skillService.review(caller, second, { decision: "rejected" });
+    // Read before any check: a check would judge the waiting version again.
+    const rejected = await service.get(caller, id);
+    expect(rejected.skills[0]?.pending_version).toMatchObject({
+      version: 3,
+      baseline: { version_id: first },
+    });
+    expect(rules(rejected)).toContain("license_changed");
     const again = await service.checkNow(caller, id);
     expect(again.skills[0]?.pending_version).toMatchObject({
       version: 3,
@@ -998,8 +1007,13 @@ integration("skill repositories against fake GitHub", () => {
         ?.version_id ?? "";
     await repo.write({ "skills/pdf/LICENSE": "ISC\n" });
     const fifth = await service.checkNow(caller, id);
+    expect(fifth.skills[0]?.pending_version).toMatchObject({
+      version: 5,
+      baseline: { version_id: third },
+    });
     expect(rules(fifth)).toContain("license_changed");
     await skillService.review(caller, fourth, { decision: "rejected" });
+    expect(rules(await service.get(caller, id))).toContain("license_changed");
     const last = await service.checkNow(caller, id);
     expect(last.skills[0]).toMatchObject({
       status: "on",
