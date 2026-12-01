@@ -150,6 +150,7 @@ integration("slack-notice command on PostgreSQL", () => {
       buffered_dropped: 0,
       cancelled_turns: 0,
       report_modes_kept: 0,
+      untold_threads: 0,
     });
     const again = await command([
       "set-rollout",
@@ -202,6 +203,7 @@ integration("slack-notice command on PostgreSQL", () => {
           buffered_dropped: 0,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: null,
       },
@@ -215,6 +217,7 @@ integration("slack-notice command on PostgreSQL", () => {
           buffered_dropped: 0,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: null,
       },
@@ -228,6 +231,7 @@ integration("slack-notice command on PostgreSQL", () => {
           buffered_dropped: 0,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: null,
       },

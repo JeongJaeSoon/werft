@@ -212,7 +212,7 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | cookie | 0.7.2 | MIT | worker, worker-codex |
 | cookie-signature | 1.2.2 | MIT | worker, worker-codex |
 | cors | 2.8.6 | MIT | worker, worker-codex |
-| cross-spawn | 7.0.6 | MIT | worker, worker-codex |
+| cross-spawn | 7.1.2 | MIT | worker, worker-codex |
 | csstype | 3.2.3 | MIT | control-host |
 | debug | 4.4.3 | MIT | control-host, worker, worker-codex |
 | decode-named-character-reference | 1.3.0 | MIT | control-host |

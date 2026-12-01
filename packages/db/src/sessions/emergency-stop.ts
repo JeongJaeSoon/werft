@@ -505,13 +505,13 @@ async function stopConversationTurns(
  * queue then finds it ended and never queues it). A turn a runtime leased
  * goes on to its answer, as a task session does. The queue's lock first, as
  * every queue change takes it, then each turn's permit before the turn, as a
- * turn's end takes them.
+ * turn's end takes them. Answers the turns it ended.
  */
 export async function endUnstartedAgentTurns(
   tx: Database,
   agentId: string,
   reason: string,
-): Promise<number> {
+): Promise<string[]> {
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
   );
@@ -527,7 +527,7 @@ export async function endUnstartedAgentTurns(
         AND (q.turn_id IS NULL OR q.state = 'queued')
       ORDER BY ct.id`),
   ).map((row) => row.id);
-  if (unstarted.length === 0) return 0;
+  if (unstarted.length === 0) return [];
   const ids = sql.join(
     unstarted.map((id) => sql`${id}::uuid`),
     sql`, `,
@@ -542,7 +542,7 @@ export async function endUnstartedAgentTurns(
       WHERE id IN (${ids}) AND state = 'running'
       RETURNING id::text AS id`),
   ).map((row) => row.id);
-  if (ended.length === 0) return 0;
+  if (ended.length === 0) return [];
   const endedIds = sql.join(
     ended.map((id) => sql`${id}::uuid`),
     sql`, `,
@@ -559,7 +559,7 @@ export async function endUnstartedAgentTurns(
       input_kept_until = NULL
     WHERE turn_id IN (${endedIds}) AND state = 'queued'
     RETURNING pg_notify('conversation_turn_queue', turn_id::text)`);
-  return ended.length;
+  return ended;
 }
 
 /**
