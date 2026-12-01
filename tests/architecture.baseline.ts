@@ -154,8 +154,6 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/source-deletion.ts -> packages/db/src/conversations/deleted-sources.ts",
     "packages/db/src/sessions/source-deletion.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/sessions/stop-control.ts -> packages/db/src/surface/slack-thread-status.ts",
-    "packages/db/src/sessions/task-close.ts -> packages/db/src/conversations/index.ts",
-    "packages/db/src/sessions/task-close.ts -> packages/db/src/conversations/session-work.ts",
     "packages/db/src/sessions/tool-call-pages.ts -> packages/db/src/conversations/deleted-sources.ts",
     "packages/db/src/sessions/tool-call-pages.ts -> packages/db/src/conversations/index.ts",
     "packages/platform/src/limits/conversation-calls.ts -> packages/platform/src/conversations/conversation-tasks.ts",
