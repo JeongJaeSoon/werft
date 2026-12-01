@@ -304,6 +304,35 @@ describe("every workspace keeps a live admin", () => {
     expect(await liveAdmins(alone)).not.toContain(both);
   });
 
+  test("a write that can take a live admin away is refused outside READ COMMITTED", async () => {
+    // There the count would read the transaction's snapshot, not what the
+    // writer it waited for committed.
+    for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
+      const ws = await newWorkspace(client);
+      const one = await person(ws, "admin");
+      await person(ws, "admin");
+      const refused = await refusal(
+        client.transaction(async (tx) => {
+          await tx.query(`SET TRANSACTION ISOLATION LEVEL ${level}`);
+          await tx.query(
+            "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
+            [ws, one],
+          );
+        }),
+      );
+      expect({ level, code: refused?.code }).toEqual({ level, code: "25000" });
+      expect(await liveAdmins(ws)).toContain(one);
+    }
+    // An account in no workspace takes no admin away, whatever the isolation.
+    const loner = await newPerson(client);
+    await client.transaction(async (tx) => {
+      await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+      await tx.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
+        loner,
+      ]);
+    });
+  });
+
   test("a workspace deleted in the same transaction is not counted", async () => {
     const ws = await newWorkspace(client);
     await person(ws, "admin");

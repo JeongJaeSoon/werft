@@ -166,5 +166,33 @@ integration(
       expect(outcomes).toEqual(["committed", "committed"]);
       expect(await liveAdmins(ws)).toBe(1);
     });
+
+    test("handing the last admin's place to a member while the member is suspended leaves a live admin", async () => {
+      for (let round = 0; round < 5; round++) {
+        const ws = await workspace();
+        const outgoing = await admin(ws);
+        const incoming = randomUUID();
+        await pool.query(
+          "INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, 'x', 'member')",
+          [incoming, `${incoming}@example.invalid`],
+        );
+        await pool.query(
+          "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+          [ws, incoming],
+        );
+        const outcomes = await race(
+          [
+            [
+              "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+              [ws, incoming],
+            ],
+            demote(ws, outgoing),
+          ],
+          [suspend(ws, incoming)],
+        );
+        expect(outcomes.sort()).toEqual(["23514", "committed"]);
+        expect(await liveAdmins(ws)).toBe(1);
+      }
+    });
   },
 );

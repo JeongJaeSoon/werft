@@ -21,9 +21,12 @@ CREATE TRIGGER "setup_link_epoch_on_membership_delete" AFTER DELETE ON "membersh
 -- admin (bootstrap, recovery) is never refused. One advisory lock per
 -- workspace, taken before the count: two transactions turning off its last
 -- two admins queue, and under READ COMMITTED the second counts after the
--- first one's commit. An account's workspaces are locked in id order, so two
--- suspensions never wait on each other's locks. A workspace deleted in the
--- same transaction has nobody left to manage, so it is not counted.
+-- first one's commit; under any other isolation the count would read the
+-- transaction's own snapshot, so such a write is refused there. A suspension
+-- locks every workspace the account belongs to, in id order: one where it is
+-- a member may be making it an admin in a transaction not yet committed. A
+-- workspace deleted in the same transaction has nobody left to manage, so it
+-- is not counted.
 CREATE OR REPLACE FUNCTION "memberships_keep_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   places uuid[];
@@ -33,11 +36,13 @@ BEGIN
     SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
     INTO places
     FROM "memberships" AS m
-    WHERE m."user_id" = OLD."id"
-      AND m."role" = 'admin'
-      AND m."disabled_at" IS NULL;
+    WHERE m."user_id" = OLD."id";
   ELSE
     places := ARRAY[OLD."workspace_id"];
+  END IF;
+  IF cardinality(places) > 0 AND current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'a write that can take a live admin away runs under READ COMMITTED only'
+      USING ERRCODE = 'invalid_transaction_state';
   END IF;
   FOREACH place IN ARRAY coalesce(places, '{}'::uuid[]) LOOP
     PERFORM pg_advisory_xact_lock(hashtext('memberships_keep_admin'), hashtext(place::text));

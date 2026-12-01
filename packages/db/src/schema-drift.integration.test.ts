@@ -97,7 +97,7 @@ const MIGRATIONS_ONLY = [
   // read by the owner's right for a caller that has none; PUBLIC may not run it.
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
   // Every workspace keeps a live admin; checked at commit.
-  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 e50c66eb719cb27359e509eb97c1657e",
+  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 ac35b999480430b639d4f0db883cb411",
   // 0299: a memory revision's content never changes.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 c481264f119362c48c6f1f5ef599601d",
   // 0291: a decision model turned on with none other on starts the judging window.
