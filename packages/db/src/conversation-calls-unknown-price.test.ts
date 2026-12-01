@@ -522,6 +522,11 @@ describe("the month a call of unknown price counts in is UTC's, whatever the loc
       by: "unknown_price_tokens",
     });
     await answeredUnpriced(late);
+    await at("2030-11-30T23:00:00Z");
+    expect(await next(late)).toMatchObject({
+      outcome: "refused",
+      by: "unknown_price_tokens",
+    });
     await at("2030-12-01T00:00:01Z");
     expect((await next(early)).outcome).toBe("issued");
     expect((await next(late)).outcome).toBe("issued");
