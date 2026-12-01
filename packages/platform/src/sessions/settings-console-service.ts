@@ -508,7 +508,16 @@ export function createSettingsConsoleService(deps: {
         new SessionServiceError("REVISION_CONFLICT", message, undefined, {
           reason_code: reason,
         });
-      if ((row.entry as Provider).kind === "openai_decisions") {
+      const kind = (row.entry as { kind?: unknown }).kind;
+      // Before any provider call: an older replica's Codex connection is
+      // read with the key it stores, whatever its endpoint.
+      if (!connectionKindSchema.safeParse(kind).success) {
+        throw conflict(
+          "kind_unsupported",
+          `${id} is of a kind this release no longer runs`,
+        );
+      }
+      if (kind === "openai_decisions") {
         throw conflict(
           "kind_unsupported",
           `${id} is the achievement judge's: no agent runs on its models`,

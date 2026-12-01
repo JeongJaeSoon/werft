@@ -953,6 +953,22 @@ describe("reading a connection's models from its provider", () => {
         code: "REVISION_CONFLICT",
         reason: "kind_unsupported",
       },
+      // An older replica's Codex connection, though this server resolves a
+      // connection under its id.
+      {
+        rows: [
+          connectionRow("console", {
+            entry: {
+              kind: "openai_responses",
+              endpoint: "https://api.openai.invalid/v1",
+              auth: { kind: "api_key", stored: "connection:console" },
+            },
+          }),
+        ],
+        resolved: { console: resolved() },
+        code: "REVISION_CONFLICT",
+        reason: "kind_unsupported",
+      },
       {
         rows: [connectionRow("console", { disabledAt: AT })],
         code: "REVISION_CONFLICT",
