@@ -1489,10 +1489,14 @@ function budgetEnded(
 export async function moveSessionsToSuccessors(
   tx: Database,
   launch: { partition: string; sessionId: string | null },
-  input: Pick<ClaimInput, "modelMoves" | "now">,
+  input: Pick<ClaimInput, "modelMoves" | "now" | "engines">,
   wait = false,
 ): Promise<number> {
   let moved = 0;
+  // A session of a runtime no engine here runs (one an older replica made)
+  // is left as it is: no pin of this build could follow its model.
+  const runtimes = input.engines?.map((each) => each.runtime);
+  if (runtimes?.length === 0) return 0;
   for (const move of input.modelMoves ?? []) {
     const rows = await tx
       .select({ id: sessions.id })
@@ -1507,6 +1511,14 @@ export async function moveSessionsToSuccessors(
           eq(sessions.partition, launch.partition),
           sql`${sessions.runtimeSpec} -> 'connection' ->> 'id' = ${move.connectionId}`,
           eq(sessions.model, move.from),
+          ...(runtimes === undefined
+            ? []
+            : [
+                sql`${sessions.runtimeSpec} -> 'runtime' ->> 'kind' IN (${sql.join(
+                  runtimes.map((kind) => sql`${kind}`),
+                  sql`, `,
+                )})`,
+              ]),
           isNull(sessions.podId),
           inArray(sessions.admissionState, LAUNCHABLE_ADMISSION_STATES),
           isNull(sessions.executionRevokedAt),
@@ -1541,16 +1553,18 @@ export async function moveSessionsToSuccessors(
         FOR SHARE OF a`),
       );
       if (held.some((row) => row.on === false)) continue;
-      moved += 1;
       // The spec pin follows the model in the same statement, so a replica
-      // that reads the pin never sees the old model next to the new one.
+      // that reads the pin never sees the old model next to the new one. A
+      // pin this build cannot build leaves the model where it is.
       const pin = await movedSessionPin(tx, id, move.to);
+      if (pin === null) continue;
+      moved += 1;
       await tx
         .update(sessions)
         .set({
           model: move.to,
           updatedAt: input.now,
-          ...(pin ?? {}),
+          ...pin,
           legacyRuntimeConfigs: await earlierConfigs(tx, id),
         })
         .where(eq(sessions.id, id));

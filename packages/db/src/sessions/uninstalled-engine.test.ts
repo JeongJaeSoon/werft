@@ -24,24 +24,26 @@ import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
  */
 
 const OWNER = testCaller("00000000-0000-4000-8000-0000000000e1");
+const PROVIDER = {
+  kind: "litellm",
+  endpoint: "https://litellm.invalid",
+  auth: {
+    kind: "api_key",
+    value: "provider-key",
+    ref: { stored: "connection:test-connection" },
+  },
+} as const;
+const REPOSITORIES = {
+  "sample-app": {
+    url: "https://example.invalid/app.git",
+    branch: "main",
+    auth: { kind: "github_app", registered: true },
+  },
+} as const;
 const CATALOG: SessionCatalog = testSessionCatalog({
-  provider: {
-    kind: "litellm",
-    endpoint: "https://litellm.invalid",
-    auth: {
-      kind: "api_key",
-      value: "provider-key",
-      ref: { stored: "connection:test-connection" },
-    },
-  },
+  provider: PROVIDER,
   models: [TEST_MODEL],
-  repositories: {
-    "sample-app": {
-      url: "https://example.invalid/app.git",
-      branch: "main",
-      auth: { kind: "github_app", registered: true },
-    },
-  },
+  repositories: REPOSITORIES,
 });
 const OLD_ENGINE = {
   engine: "codex",
@@ -358,6 +360,63 @@ describe("a Claude session on this build is claimed and fed", () => {
     expect(
       (await current.nextInput(worker.principal, worker.scope)).input?.message,
     ).toBe("first input");
+  });
+});
+
+describe("a session whose model left its connection, with a successor listed", () => {
+  const SUCCESSOR = "claude-successor-9";
+  const MOVING: SessionCatalog = testSessionCatalog({
+    provider: PROVIDER,
+    models: [SUCCESSOR],
+    model_families: {
+      [TEST_MODEL]: { family: "series", rank: 1 },
+      [SUCCESSOR]: { family: "series", rank: 2 },
+    },
+    repositories: REPOSITORIES,
+  });
+  const row = async (sessionId: string) =>
+    (
+      await db
+        .select({
+          model: schema.sessions.model,
+          runtimeSpec: schema.sessions.runtimeSpec,
+          specDigest: schema.sessions.specDigest,
+          updatedAt: schema.sessions.updatedAt,
+        })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, sessionId))
+    )[0];
+
+  for (const [name, engines] of [
+    ["this build", [{ engine: "claude", runtime: "claude_agent_sdk" }]],
+    ["a gateway given no engines", undefined],
+  ] as const) {
+    test(`a legacy Codex one is neither moved nor bound by a new claim on ${name}`, async () => {
+      const gateway = testWorkerGateway(
+        db,
+        MOVING,
+        engines === undefined ? {} : { engines },
+      );
+      const sessionId = await queuedSession();
+      await storeCodexRuntime(sessionId);
+      const launch = await launchSession(db, { sessionId });
+      const before = await row(sessionId);
+      expect(await refusal(claim(gateway, launch))).toMatchObject({
+        status: 404,
+        code: "NOT_FOUND",
+      });
+      expect(await row(sessionId)).toEqual(before);
+    });
+  }
+
+  test("a Claude one moves to the successor and is bound", async () => {
+    const gateway = testWorkerGateway(db, MOVING, {
+      engines: [{ engine: "claude", runtime: "claude_agent_sdk" }],
+    });
+    const sessionId = await queuedSession();
+    const launch = await launchSession(db, { sessionId });
+    expect((await claim(gateway, launch)).session_id).toBe(sessionId);
+    expect((await row(sessionId))?.model).toBe(SUCCESSOR);
   });
 });
 
