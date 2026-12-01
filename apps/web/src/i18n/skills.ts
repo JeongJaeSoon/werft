@@ -231,6 +231,8 @@ export const skillsKo = {
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
     "{name} 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다.",
+  "skills.repos.switch.onAwaiting":
+    "{name} 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트 설정 화면에 보입니다.",
   "skills.repos.switch.onFailed":
     "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
@@ -808,6 +810,8 @@ export const skillsEn = {
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
     "{name} is switched on. It passed the automatic check and shows in agent settings.",
+  "skills.repos.switch.onAwaiting":
+    "{name} is switched on. A version passed the automatic check and is awaiting approval; approved under Awaiting approval below, it shows in agent settings.",
   "skills.repos.switch.onFailed":
     "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
@@ -1386,6 +1390,8 @@ export const skillsJa = {
   "skills.repos.issueDetail": "{path}: {message}",
   "skills.repos.switch.on":
     "{name} スキルをオンにしました。自動検査を通り、エージェントの設定画面に表示されます。",
+  "skills.repos.switch.onAwaiting":
+    "{name} スキルをオンにしました。自動検査を通ったバージョンが承認待ちになりました。下の承認待ちで承認すると、エージェントの設定画面に表示されます。",
   "skills.repos.switch.onFailed":
     "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":

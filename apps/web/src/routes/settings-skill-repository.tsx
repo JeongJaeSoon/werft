@@ -1818,6 +1818,8 @@ function flipOutcome(
           ? "skills.repos.switch.on"
           : "skills.repos.switch.onHeld",
       );
+    case "awaiting_approval":
+      return notice("skills.repos.switch.onAwaiting");
     case "failed":
       return error("skills.repos.switch.onFailed");
     case "checking":

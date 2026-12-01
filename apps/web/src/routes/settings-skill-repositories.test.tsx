@@ -829,6 +829,40 @@ describe("스킬 저장소 상세", () => {
 });
 
 describe("스킬 스위치", () => {
+  test("켜서 첫 버전이 승인 대기에 오르면, 꺼졌다고 하지 않고 승인 대기에서 승인하라고 말한다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${LIST}`]: () => json(200, { items: [repository()] }),
+      "GET /v1/workspace/skills": () => json(200, { items: [] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [
+          skill(1, "pdf", {
+            status: "awaiting_approval",
+            enabled: true,
+            name_owner: "github",
+            last_check: check({ version_id: NEXT_VERSION_ID }),
+            pending_version: pendingVersion({ version: 1, baseline: null }),
+          }),
+        ];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과한 버전이 승인 대기에 올라왔습니다. 아래 승인 대기에서 승인하면 에이전트 설정 화면에 보입니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/스위치가 다시 꺼졌습니다/) === null).toBe(true);
+  });
+
   test("켜면 켜기를 보내고, 검사를 통과한 스킬은 유효로 보인다", async () => {
     let skills = [skill(1, "pdf"), skill(2, "docx")];
     const { api } = renderAt(PAGE, {
