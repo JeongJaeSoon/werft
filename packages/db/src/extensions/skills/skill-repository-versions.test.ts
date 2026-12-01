@@ -1900,6 +1900,12 @@ describe("an agent's repository skill once its directory leaves the listing or a
       ok: true,
       extensions: [{ bundleId: one.id, name: "pdf" }],
     });
+    // Following it instead, the agent still takes the current version.
+    expect(await agent.attach(one.id, "required", true)).toBe("recorded");
+    expect(await newSession(ws, agent.id)).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: one.id, name: "pdf" }],
+    });
   });
 
   test("pinned to a version a manager approved, an agent keeps it once a newer one is approved", async () => {
