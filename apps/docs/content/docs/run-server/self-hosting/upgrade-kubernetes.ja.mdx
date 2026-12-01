@@ -136,7 +136,7 @@ deployed_values && next_workers control > control-phase.json \
 <a id="2-최종-worker-교체" />
 ### 2. 最終的な worker の更新
 
-公開 chart は既定値として対象リリースの Claude イメージを `images.workers` に含み、`images.worker` と `images.workerPrevious` は空です。単一イメージの環境は、対象リリースの `files/release-images.json` からその項目を `images.worker` として取り出し、`images.workers: []` と一緒に渡します（`worker.json`）。直前のイメージは環境ごとに違い、chart は判断できません。worker digest が変わる upgrade は、対象の `images.workerPrevious` が現在デプロイ済みのイメージでなければ `refused` で止まり、承認でも続行できません（[アップグレード前検査](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)）。そのため現在のイメージをファイルに保存して一緒に渡します。プロファイル削除リリースへ更新するときも、このファイルをそのまま渡します。ファイルのイメージ（プロファイル削除前にビルドした worker）はサポート範囲に入りませんが、そのイメージで起動するセッションはありません（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
+公開 chart は既定値として対象リリースの Claude イメージを `images.workers` に含み、`images.worker` と `images.workerPrevious` は空です。単一イメージの環境は、対象リリースの `files/release-images.json` からその項目を `images.worker` として取り出し、`images.workers: []` と一緒に渡します（`worker.json`）。直前のイメージは環境ごとに違い、chart は判断できません。worker digest が変わる upgrade は、対象の `images.workerPrevious` が現在デプロイ済みのイメージでなければ `refused` で止まり、承認でも続行できません（[アップグレード前検査](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)）。そのため現在のイメージをファイルに保存して一緒に渡します。現在のイメージが Codex なら例外です。対象に Codex イメージがないので検査はそのエンジンを外れたエンジンとして判定し、空にした直前イメージを渡します（下の `ENGINE` の段落）。プロファイル削除リリースへ更新するときも、このファイルをそのまま渡します。ファイルのイメージ（プロファイル削除前にビルドした worker）はサポート範囲に入りませんが、そのイメージで起動するセッションはありません（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
 
 ```bash
 ENGINE=claude

@@ -131,7 +131,7 @@ deployed_values && next_workers control > control-phase.json \
 
 ### 2. 최종 worker 교체
 
-게시 chart는 기본값으로 대상 릴리스의 Claude 이미지를 `images.workers`에 담고, `images.worker`와 `images.workerPrevious`는 비워 둔다. 단일 이미지 설치는 대상 릴리스의 `files/release-images.json`에서 그 항목을 `images.worker`로 꺼내 `images.workers: []`와 함께 넘긴다(`worker.json`). 직전 이미지는 chart가 알 수 없고 설치마다 다르다. worker digest가 바뀌는 upgrade는 대상의 `images.workerPrevious`가 지금 배포된 이미지가 아니면 `refused`로 멈추고, 승인으로도 넘길 수 없다([업그레이드 전 검사](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)). 그래서 지금 이미지를 파일로 저장해 함께 넘긴다. 프로필 제거 릴리스로 올릴 때도 이 파일을 그대로 넘긴다. 그 파일의 이미지(프로필 제거 전에 빌드한 worker)는 지원 창에 들지 않지만, 그 이미지로 뜨는 세션은 없다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
+게시 chart는 기본값으로 대상 릴리스의 Claude 이미지를 `images.workers`에 담고, `images.worker`와 `images.workerPrevious`는 비워 둔다. 단일 이미지 설치는 대상 릴리스의 `files/release-images.json`에서 그 항목을 `images.worker`로 꺼내 `images.workers: []`와 함께 넘긴다(`worker.json`). 직전 이미지는 chart가 알 수 없고 설치마다 다르다. worker digest가 바뀌는 upgrade는 대상의 `images.workerPrevious`가 지금 배포된 이미지가 아니면 `refused`로 멈추고, 승인으로도 넘길 수 없다([업그레이드 전 검사](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)). 그래서 지금 이미지를 파일로 저장해 함께 넘긴다. 지금 이미지가 Codex면 예외다. 대상에 Codex 이미지가 없어 검사는 그 엔진을 빠진 엔진으로 판정하므로, 비운 직전 이미지를 넘긴다(아래 `ENGINE` 문단). 프로필 제거 릴리스로 올릴 때도 이 파일을 그대로 넘긴다. 그 파일의 이미지(프로필 제거 전에 빌드한 worker)는 지원 창에 들지 않지만, 그 이미지로 뜨는 세션은 없다([프로필 제거 릴리스의 업그레이드 순서](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
 
 ```bash
 ENGINE=claude

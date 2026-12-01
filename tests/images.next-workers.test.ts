@@ -605,4 +605,17 @@ describe("next-workers.jq, Codex images", () => {
       "the release images list no image of an engine a control host installs",
     );
   });
+  test("one digest under the codex engine and another runtime stops the final phase", () => {
+    const claudeAtC = image("c", claude, "2026-11-20T00:00:00Z");
+    expect(refusal("final", listed(codexOnly), [claudeAtC])).toContain(
+      `${digest("c")} is listed with the codex engine and with another runtime`,
+    );
+    expect(
+      refusal("final", listed(mixed.slice(0, 1)), [
+        ...next,
+        image("d", codex, "2026-11-20T00:00:00Z"),
+        image("d", claude, "2026-11-20T00:00:00Z"),
+      ]),
+    ).toContain(`${digest("d")} is listed with the codex engine`);
+  });
 });

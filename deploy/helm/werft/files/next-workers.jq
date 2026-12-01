@@ -96,7 +96,15 @@ def entry($where):
     | if ($listed | not) and ($images.worker | codex) then $images.worker | codex_worker else . end
     # Left out before entry: an image going away needs no releasedAt.
     | ($deployedImages | without_codex("deployed image") | map(entry("deployed image"))) as $old
-    | ($release[0] | if type != "array" or length == 0 then fail("the release images are not a list of entries") else . end
+    | ($release[0] | if type != "array" or length == 0 then fail("the release images are not a list of entries") else . end) as $releaseImages
+    # Before Codex images are left out: one digest under the codex engine and
+    # another runtime is a wrong record whichever side goes.
+    | ($deployedImages + $releaseImages | map(select(codex) | .digest)) as $codexDigests
+    | ($deployedImages + $releaseImages
+       | map(select((codex | not) and (.digest as $digest | any($codexDigests[]; . == $digest))))
+       | first | .digest) as $mixed
+    | if $mixed != null then fail("\($mixed) is listed with the codex engine and with another runtime") else . end
+    | ($releaseImages
        | map(del(.retracted)) | without_codex("release image") | map(entry("release image"))
        | if . == [] then fail("the release images list no image of an engine a control host installs") else . end) as $new
     | ($old + $new | group_by(.digest) | map(select(length > 1 and (map(.repository) | unique | length) > 1)) | .[0][0].digest) as $moved
