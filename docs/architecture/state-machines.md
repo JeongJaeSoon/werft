@@ -1035,7 +1035,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "off → shadow needs no approval…", "off → shadow needs no live Slack install either" |
 | `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "shadow → off empties the buffer and holds nothing new", "shadow → off and a change to on cancel nothing", "shadow ↔ off moves no report mode" |
 | `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "shadow → on is taken, from the web and the operator CLI, and keeps the buffer", "off·shadow → on gives the open threads that follow the rollout per_step" |
-| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
 | 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "the value it holds changes nothing and writes no receipt" |
 
 ### 막을 전이
