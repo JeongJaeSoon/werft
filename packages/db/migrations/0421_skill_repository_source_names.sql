@@ -15,8 +15,8 @@ BEGIN
   LOOP
     picked := NULL;
     FOREACH candidate IN ARRAY ARRAY[
-      left(btrim(regexp_replace(lower(split_part(r."repository", '/', 2)), '[._]', '-', 'g'), '-'), 63),
-      left(btrim(regexp_replace(lower(replace(r."repository", '/', '-')), '[._]', '-', 'g'), '-'), 63)
+      left(btrim(regexp_replace(lower(split_part(r."repository", '/', 2)), '[._-]+', '-', 'g'), '-'), 63),
+      left(btrim(regexp_replace(lower(replace(r."repository", '/', '-')), '[._-]+', '-', 'g'), '-'), 63)
     ] LOOP
       IF picked IS NULL
         AND candidate ~ '^[a-z0-9][a-z0-9-]{0,62}$'
@@ -29,7 +29,7 @@ BEGIN
       END IF;
     END LOOP;
     IF picked IS NULL THEN
-      picked := left(btrim(regexp_replace(lower(replace(r."repository", '/', '-')), '[._]', '-', 'g'), '-'), 54)
+      picked := left(btrim(regexp_replace(lower(replace(r."repository", '/', '-')), '[._-]+', '-', 'g'), '-'), 54)
         || '-' || left(r."id"::text, 8);
     END IF;
     UPDATE "skill_repositories" SET "source_name" = picked WHERE "id" = r."id";

@@ -3,7 +3,7 @@ const SOURCE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 function sourceNameOf(text: string): string {
   return text
     .toLowerCase()
-    .replace(/[._]/g, "-")
+    .replace(/[._-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 63);
 }

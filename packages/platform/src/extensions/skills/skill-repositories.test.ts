@@ -810,6 +810,27 @@ describe("registering a skill repository", () => {
     ]);
     expect([...rows.keys()]).toEqual([first.repository.id]);
   });
+
+  test("a repository whose name and <owner>-<name> other repositories hold is 409", async () => {
+    const { service, rows } = setup();
+    const first = await service.register(caller(), { url: URL });
+    expect(first.repository.source_name).toBe("skills");
+    const row = rows.get(first.repository.id);
+    if (!row) throw new Error("no row");
+    // Two other repositories hold both names this one could take.
+    rows.set(first.repository.id, { ...row, repositoryId: 98 });
+    rows.set("taken", {
+      ...row,
+      id: "taken",
+      repositoryId: 99,
+      sourceName: "anthropics-skills",
+    });
+    expect(await refusal(service.register(caller(), { url: URL }))).toEqual([
+      "ALREADY_EXISTS",
+      "source_name_taken",
+    ]);
+    expect(rows.size).toBe(2);
+  });
 });
 
 describe("removing and bringing back", () => {

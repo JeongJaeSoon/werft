@@ -1018,6 +1018,44 @@ describe("who holds a listed name", () => {
   });
 });
 
+describe("the source name a registration takes", () => {
+  test("its name, then <owner>-<name>; both held is refused with nothing written; a removed repository keeps its name, and takes it back restored", async () => {
+    const one = await registered();
+    expect(one.first.repository.sourceName).toBe("skills");
+    const read = {
+      discovery: "folders" as const,
+      plugins: [],
+      commit: COMMIT_A,
+      license: null,
+      entries: [entry("skills/pdf")],
+    };
+    const second = await one.register({
+      github: { repositoryId: 8, repository: "acme/skills", ownerId: 71 },
+      read,
+    });
+    if (second.outcome !== "registered") throw new Error(second.outcome);
+    expect(second.repository.sourceName).toBe("acme-skills");
+    expect(
+      await one.register({
+        github: { repositoryId: 9, repository: "acme/skills", ownerId: 71 },
+        read,
+      }),
+    ).toEqual({ outcome: "source_name_taken" });
+    expect(await store.list(one.workspaceId)).toHaveLength(2);
+
+    await store.remove(one.managed(one.id));
+    const third = await one.register({
+      github: { repositoryId: 10, repository: "other/skills", ownerId: 72 },
+      read,
+    });
+    if (third.outcome !== "registered") throw new Error(third.outcome);
+    expect(third.repository.sourceName).toBe("other-skills");
+    const back = await one.register({ read });
+    if (back.outcome !== "restored") throw new Error(back.outcome);
+    expect(back.repository).toMatchObject({ id: one.id, sourceName: "skills" });
+  });
+});
+
 describe("what the tables refuse", () => {
   test("an access other than public, a switch on without its grant, a second row of one GitHub repository", async () => {
     const { workspaceId, connectionId, owner, id } = await registered();
