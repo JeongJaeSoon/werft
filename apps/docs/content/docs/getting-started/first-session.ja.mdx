@@ -7,7 +7,7 @@ description: 権限リクエストに答え、メッセージを続けて送り�
 
 ## ファイルを書くセッションを作る
 
-この台本は `Write` ツールで `.claude/hello.txt` を書く。ワークスペースのルールは `.claude/` の下への書き込みを権限モードにかかわらず人に回すので、実行前に権限を求める。それ以外のセッションのワークスペース内でのファイルの書き込み・編集とローカル git では尋ねない。Claude のモデルの新しいリリースが動く `auto` では、ほとんどのシェルコマンドを人の代わりに分類器が許可または拒否するので、`echo alpha > hello.txt` では権限リクエストは作られない ([権限モード](/agents/permissions#権限モード))。
+この台本は `Write` ツールで `.claude/hello.txt` を書く。ワークスペースのルールは `.claude/` の下への書き込みを権限モードにかかわらず人に回すので、実行前に権限を求める。`hello.txt` のようなリポジトリの普通のファイルの書き込み・編集では尋ねない。Claude のモデルの新しいリリースが動く `auto` では、ほとんどのシェルコマンドを人の代わりに分類器が許可または拒否するので、`echo alpha > hello.txt` では権限リクエストは作られない ([権限モード](/agents/permissions#権限モード))。
 
 ```ts title="approve-and-close.ts"
 import {
@@ -43,7 +43,7 @@ const sessionId = created.session_id;
 セッションが権限を求めて止まると、`status` が `needs_input` になる。`waitForTurn` に handler を渡すと、ターンを待つ間に出た権限リクエストと質問が handler に届く。
 
 ```ts title="approve-and-close.ts (続き)"
-// Allow the exact write this script expects, deny everything else.
+// Allow writing the one file this script expects, deny everything else.
 const approvals: PendingRequestHandlers = {
   permission(request) {
     console.log("asked:", request.tool, request.input);

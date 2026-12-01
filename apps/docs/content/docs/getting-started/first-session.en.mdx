@@ -7,7 +7,7 @@ Run one session from start to finish. The agent asks for permission to write a f
 
 ## Create a session that writes a file
 
-This script writes `.claude/hello.txt` with the `Write` tool. The workspace rules send a write under `.claude/` to a person in every permission mode, so it asks for permission first. Other file writes and edits inside the session workspace and local git do not ask. In `auto`, which a new release on a Claude model runs, a classifier, not a person, allows or refuses most shell commands, so `echo alpha > hello.txt` makes no permission request ([Permission mode](/agents/permissions#permission-mode)).
+This script writes `.claude/hello.txt` with the `Write` tool. The workspace rules send a write under `.claude/` to a person in every permission mode, so it asks for permission first. Writing or editing an ordinary repository file such as `hello.txt` does not ask. In `auto`, which a new release on a Claude model runs, a classifier, not a person, allows or refuses most shell commands, so `echo alpha > hello.txt` makes no permission request ([Permission mode](/agents/permissions#permission-mode)).
 
 ```ts title="approve-and-close.ts"
 import {
@@ -43,7 +43,7 @@ const sessionId = created.session_id;
 When the session asks for permission and stops, its `status` becomes `needs_input`. Pass handlers to `waitForTurn`, and the permission requests and questions that come up while it waits for the turn go to them.
 
 ```ts title="approve-and-close.ts (continued)"
-// Allow the exact write this script expects, deny everything else.
+// Allow writing the one file this script expects, deny everything else.
 const approvals: PendingRequestHandlers = {
   permission(request) {
     console.log("asked:", request.tool, request.input);

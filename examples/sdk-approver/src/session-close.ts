@@ -23,7 +23,7 @@ const target = { agent_release_id };
 // A write under .claude/ waits for a person in every permission mode, so it
 // reaches this handler; a shell line would not in `auto`.
 const FILE = ".claude/hello.txt";
-// A handler is a security boundary: allow the exact write, deny the rest.
+// A handler is a security boundary: allow writing this one file, deny the rest.
 const approvals: PendingRequestHandlers = {
   permission(request) {
     const path = (request.input as { file_path?: unknown } | null)?.file_path;
