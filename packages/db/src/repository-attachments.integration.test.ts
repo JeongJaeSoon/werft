@@ -18,6 +18,7 @@ import {
   createPostgresRepositoryAttachments,
   createPostgresRepositoryPins,
 } from "./sessions/repository-attachments.ts";
+import { withAdminTeam } from "./testing/fixture-agent.ts";
 import {
   releaseSpecColumns,
   SESSION_PIN_SQL_COLUMNS,
@@ -584,10 +585,16 @@ integration("repository attachments on PostgreSQL", () => {
         review: false,
       },
       actions_allow: [],
+    });
+    // A pin from before keeps the retired switch; the read leaves it out.
+    const pin = (repositories: string[]) => ({
+      ...github(repositories),
       push_approval: true,
     });
     await pool.query(
-      "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, github_enabled, managing_team_id) VALUES ($1, $2, $3, 'a', true, (SELECT id FROM t))",
+      withAdminTeam(
+        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, github_enabled, managing_team_id) VALUES ($1, $2, $3, 'a', true, (SELECT id FROM t))",
+      ),
       [agentId, s.ownerId, `a-${agentId.slice(0, 8)}`],
     );
     await pool.query(
@@ -627,7 +634,7 @@ integration("repository attachments on PostgreSQL", () => {
 
     expect(await store.activeRelease(s.sessionId)).toBeNull();
 
-    const pinned = await release({ github: github(["sample-app"]) });
+    const pinned = await release({ github: pin(["sample-app"]) });
     await activate(pinned, 0);
     await pool.query(
       "UPDATE sessions SET agent_release_id = $2 WHERE id = $1",
@@ -638,7 +645,7 @@ integration("repository attachments on PostgreSQL", () => {
       github: github(["sample-app"]),
     });
 
-    const newer = await release({ github: github(["sample-app", "docs"]) });
+    const newer = await release({ github: pin(["sample-app", "docs"]) });
     await activate(newer, 1);
     expect(await store.activeRelease(s.sessionId.toUpperCase())).toEqual({
       id: newer,

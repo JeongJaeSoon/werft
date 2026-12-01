@@ -107,6 +107,13 @@ exports[`query keys 1`] = `
       "connection": "coding",
     },
   ],
+  "answerablePendingRequests": [
+    {
+      "actor": "user:u-1",
+      "workspace": "w-1",
+    },
+    "pending-requests",
+  ],
   "apiKeys": [
     {
       "actor": "user:u-1",
@@ -594,6 +601,24 @@ exports[`query options and the request each query makes 1`] = `
         "agents",
       ],
       "refetchInterval": [Function],
+      "retry": false,
+    },
+  },
+  "answerablePendingRequestsQuery": {
+    "calls": [
+      [
+        "/v1/pending-requests",
+      ],
+    ],
+    "options": {
+      "queryKey": [
+        {
+          "actor": "user:u-1",
+          "workspace": "w-1",
+        },
+        "pending-requests",
+      ],
+      "refetchInterval": 5000,
       "retry": false,
     },
   },

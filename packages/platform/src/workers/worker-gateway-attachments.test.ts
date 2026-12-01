@@ -105,7 +105,6 @@ function wired() {
     release: { id: "release-1" },
     policy: releasePolicy({
       repositories: ["docs", "tools"],
-      push_approval: true,
       features: GITHUB_FEATURES_NONE,
       actions_allow: [],
     }),

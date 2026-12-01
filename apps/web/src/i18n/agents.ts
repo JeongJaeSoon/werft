@@ -128,8 +128,6 @@ export const agentsKo = {
   "agentCard.language.followUser": "사용자 언어 따라가기",
   "agentCard.language.hint":
     "사용자 언어 따라가기는 사용자가 쓴 언어로 답합니다. 언어를 고르면 사용자가 다른 언어로 써도 그 언어로만 답합니다. 새 릴리스부터 적용되고 이미 시작한 세션은 그대로입니다.",
-  "agentCard.language.codexUnapplied":
-    "고른 연결은 Codex 엔진으로 실행됩니다. Codex 엔진은 답변 언어 설정을 아직 적용하지 않습니다.",
   "agentCard.model": "모델",
   "agentCard.modelHint": "고른 연결이 제공하는 모델 중에서 고릅니다",
   "agent.created":
@@ -274,7 +272,6 @@ export const agentsKo = {
   "agent.releases.field.model": "모델",
   "agent.releases.field.tools": "쓸 수 있는 도구",
   "agent.releases.field.toolPolicy": "도구별 정책",
-  "agent.releases.field.pushApproval": "푸시 승인",
   "agent.releases.field.actionsAllow": "허용한 워크플로",
   "agent.releases.field.rules": "카드 규칙",
   "agent.releases.field.language": "카드 언어",
@@ -460,10 +457,8 @@ export const agentsKo = {
   "managingTeam.noChoices": "담당 팀으로 고를 수 있는 다른 팀이 없습니다.",
   "agent.ownerless.badge": "관리자 없음",
   "agent.ownerless.title": "이 에이전트를 관리할 사람이 없습니다",
-  "agent.ownerless.blockOn":
-    "{at}부터 새 실행이 막힙니다. 관리자를 지정하면 그대로 실행됩니다.",
-  "agent.ownerless.datePending":
-    "새 실행이 막히는 날짜는 곧 정해집니다. 관리자를 지정하면 그대로 실행됩니다.",
+  "agent.ownerless.keepsRunning":
+    "관리자가 없다는 이유로 새 세션이 막히지는 않습니다. 관리자를 지정해 이 에이전트를 맡을 사람을 정하세요.",
   "agent.ownerless.toAdmins": "관리자 지정하기",
   "agent.ownerless.takeoverHint":
     "요청자가 비활성화된 기존 세션은 따로 인계해야 할 수 있습니다.",
@@ -474,13 +469,11 @@ export const agentsKo = {
   "agent.takeovers.failed": "인계를 기다리는 세션을 불러오지 못했습니다.",
   "agents.ownerless.alert": "관리자가 없는 에이전트 {count}개",
   "agents.ownerless.alertText":
-    "관리자를 지정하지 않으면 표시된 날부터 {days}일 뒤에 새 실행이 막힙니다.",
+    "관리자가 없다는 이유로 실행이 막히지는 않습니다. 에이전트마다 관리자를 지정하세요.",
   "agents.ownerless.show": "모아 보기",
   "agents.tabs.ownerless": "관리자 없음",
   "agent.readOnly":
     "담당 팀 구성원은 이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 팀 관리자와 에이전트 관리자입니다.",
-  "agent.codexSandboxDisabled":
-    "이 설치는 Codex sandbox가 꺼져 있어 이 에이전트의 작업이 실패합니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
     "이 팀의 팀 관리자가 에이전트를 관리하고, 구성원은 설정을 보고 사용합니다.",
@@ -647,8 +640,6 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentCard.language.followUser": "Follow the user's language",
   "agentCard.language.hint":
     "Follow the user's language answers in whatever language the person writes. A chosen language is always used, even when the person writes in another one. It applies from the next release; sessions already started keep theirs.",
-  "agentCard.language.codexUnapplied":
-    "The chosen connection runs on the Codex engine. The Codex engine does not apply the reply language setting yet.",
   "agentCard.model": "Model",
   "agentCard.modelHint": "Choose among the models the chosen connection offers",
   "agent.created":
@@ -794,7 +785,6 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agent.releases.field.model": "Model",
   "agent.releases.field.tools": "Available tools",
   "agent.releases.field.toolPolicy": "Per-tool policy",
-  "agent.releases.field.pushApproval": "Push approval",
   "agent.releases.field.actionsAllow": "Allowed workflows",
   "agent.releases.field.rules": "Card rules",
   "agent.releases.field.language": "Card language",
@@ -978,10 +968,8 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "managingTeam.noChoices": "There is no other team you can pick.",
   "agent.ownerless.badge": "No admin",
   "agent.ownerless.title": "No one administers this agent",
-  "agent.ownerless.blockOn":
-    "New runs will be blocked from {at}. Name an admin and it keeps running.",
-  "agent.ownerless.datePending":
-    "The date new runs will be blocked is set shortly. Name an admin and it keeps running.",
+  "agent.ownerless.keepsRunning":
+    "Having no admin does not block new sessions. Name an admin so someone looks after this agent.",
   "agent.ownerless.toAdmins": "Name an admin",
   "agent.ownerless.takeoverHint":
     "Existing sessions whose requester was disabled may need to be taken over separately.",
@@ -993,13 +981,11 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
     "Could not load the sessions waiting for a takeover.",
   "agents.ownerless.alert": "{count} agents have no admin",
   "agents.ownerless.alertText":
-    "Unless someone is named an admin, new runs are blocked {days} days after an agent is marked.",
+    "Having no admin does not block their runs. Name an admin for each one.",
   "agents.ownerless.show": "Show them",
   "agents.tabs.ownerless": "No admin",
   "agent.readOnly":
     "As a member of the responsible team you can see this agent's settings but not change them. Team leads and the agent's admins change them.",
-  "agent.codexSandboxDisabled":
-    "This installation has the Codex sandbox turned off, so this agent's work fails.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
     "This team's leads manage the agent; its members see its settings and use it.",
@@ -1156,8 +1142,6 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentCard.language.followUser": "ユーザーの言語に合わせる",
   "agentCard.language.hint":
     "「ユーザーの言語に合わせる」は相手が書いた言語で答えます。言語を選ぶと、相手が別の言語で書いてもその言語だけで答えます。次のリリースから適用され、開始済みのセッションは変わりません。",
-  "agentCard.language.codexUnapplied":
-    "選んだ接続は Codex エンジンで実行されます。Codex エンジンは回答言語の設定をまだ適用しません。",
   "agentCard.model": "モデル",
   "agentCard.modelHint": "選んだ接続が提供するモデルから選びます",
   "agent.created":
@@ -1303,7 +1287,6 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agent.releases.field.model": "モデル",
   "agent.releases.field.tools": "使えるツール",
   "agent.releases.field.toolPolicy": "ツールごとのポリシー",
-  "agent.releases.field.pushApproval": "プッシュ承認",
   "agent.releases.field.actionsAllow": "許可したワークフロー",
   "agent.releases.field.rules": "カードのルール",
   "agent.releases.field.language": "カードの言語",
@@ -1501,10 +1484,8 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "managingTeam.noChoices": "担当チームに選べるほかのチームがありません。",
   "agent.ownerless.badge": "管理者なし",
   "agent.ownerless.title": "このエージェントを管理する人がいません",
-  "agent.ownerless.blockOn":
-    "{at}から新しい実行が止まります。管理者を指定すると、そのまま実行できます。",
-  "agent.ownerless.datePending":
-    "新しい実行が止まる日はまもなく決まります。管理者を指定すると、そのまま実行できます。",
+  "agent.ownerless.keepsRunning":
+    "管理者がいないことで新しいセッションが止まることはありません。管理者を指定して、このエージェントを管理する人を決めてください。",
   "agent.ownerless.toAdmins": "管理者を指定",
   "agent.ownerless.takeoverHint":
     "依頼者が無効化された既存のセッションは、別途引き継ぎが必要な場合があります。",
@@ -1515,13 +1496,11 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agent.takeovers.failed": "引き継ぎを待つセッションを読み込めませんでした。",
   "agents.ownerless.alert": "管理者がいないエージェント {count}件",
   "agents.ownerless.alertText":
-    "管理者を指定しないと、表示された日から{days}日後に新しい実行が止まります。",
+    "管理者がいないことで実行が止まることはありません。エージェントごとに管理者を指定してください。",
   "agents.ownerless.show": "まとめて見る",
   "agents.tabs.ownerless": "管理者なし",
   "agent.readOnly":
     "担当チームのメンバーはこのエージェントの設定を見るだけです。変更するのはチーム管理者とエージェント管理者です。",
-  "agent.codexSandboxDisabled":
-    "この環境は Codex サンドボックスがオフのため、このエージェントの作業は失敗します。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
     "このチームのチーム管理者がエージェントを管理し、メンバーは設定を見て使います。",

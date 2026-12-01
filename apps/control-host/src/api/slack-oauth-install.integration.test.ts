@@ -47,6 +47,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   releaseSpecColumns,
@@ -188,7 +189,7 @@ integration(
       expect(stored.outcome).toBe("stored");
 
       const agentId = randomUUID();
-      await db.insert(agents).values({
+      await fixtureAgent(db, {
         id: agentId,
         workspaceId,
         managingTeamId: await fixtureTeam(db, workspaceId),

@@ -35,27 +35,16 @@
 - 질문 요청: 에이전트가 사람에게 묻는 질문.
 - 권한 요청: 엔진이 도구 호출을 사람에게 물었고 어댑터가 그 물음에 스스로 답하지 않은 경우.
 
-어댑터는 엔진이 물은 shell 명령과 파일 쓰기를 작업 공간 정책으로 다시 읽고, 사람에게 남길 까닭을 찾지 못하면 스스로 답한다(감사 근거 `sandbox_boundary`). 그런 호출은 요청이 되지 않으므로 위 전이를 일으키지 않는다. 판정은 글자로 하므로 변수·치환이 만드는 경로와 스크립트 안의 동작은 보지 못한다. 사람에게 남는 권한 요청을 묶으면 다음과 같다. 판정기의 시험은 `packages/runtime-core/src/asked-line.test.ts`에 있다.
-
-| 사람에게 남는 것 | 판정하는 곳 |
-| --- | --- |
-| 정책의 묻기 목록에 든 명령 | `packages/runtime-core/src/asked-line.ts`의 `keptForPerson` |
-| 비밀 이름, `.git`, `.claude` 경로에 쓰기 | 같음, 파일 도구는 `writeKeptForPerson` |
-| 작업 공간 밖 경로 | 같음 |
-| 위 셋이 없어도: shell이 어디에 서 있는지 알 수 없을 때(줄이 말하지 않는 이동, 여덟 곳 넘는 자리), 작업 공간 디렉터리 자체에 쓰기, 너무 깊이 감싼 스크립트, 묻기 목록과 대조하기에 너무 긴 줄 | 같음 |
-| Claude 엔진 auto 모드에서 확실히 나뉘지 않는 줄, 목록 밖 명령, 파일 도구 | `askedLineRefusal`(분류기가 뒤에 있어 좁게 읽는다) |
-| 엔진이 물은 MCP 도구(서버가 판정하는 도구 제외), plan 모드에서 엔진이 물은 호출, release가 Bash나 파일 도구를 deny 규칙으로 좁힌 세션, shell의 위치를 모르는 호출 | Claude 어댑터의 `canUseTool` |
-| 읽어 낼 수 없는 명령 꼴(알 수 없는 shell 시작 꼴), 모르는 모양의 파일 변경 기록, 더 넓은 `grantRoot` | Codex 어댑터의 `sandbox-answers.ts` |
+Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. 작업 공간 정책의 묻기 목록은 엔진에 두 갈래로 넘어간다. 정책의 `refused` 부분(키 쓰기, 이름으로 비밀 파일 읽기·복사·`git add`·`commit`, `git -c`와 git 설정 파일·범위 옵션, 별칭, `gh` 자격)은 `permissions.deny`가 되어 규칙 단계에서 거절되고 요청이 되지 않는다. 비밀 파일의 Read deny는 같은 파일의 Write·Edit도 막으므로, 그 이름의 쓰기는 `permissions.ask` 경로(`.git/config` 등)라도 거절된다. 나머지는 `permissions.ask`가 되어 auto 모드에서도 분류기를 거치지 않고 권한 요청이 된다. 다만 엔진은 Edit ask를 셸의 쓰기 대상(`tee`, redirect)에 맞추지 않으므로, auto에서 셸로 그 경로에 쓰는 줄은 다른 규칙에 먼저 걸리지 않으면 분류기가 판정한다. 그 밖의 호출은 allow 규칙에 맞으면 바로 실행되고, auto 모드에서는 나머지를 분류기가 판정한다. 그래도 엔진이 묻는 호출은 `canUseTool`에서 허용 목록 확인과 admission을 지나면 모두 권한 요청이 된다.
 
 - 서버가 판정하는 push 관문(push 요청의 allow·ask·deny)과 토큰 범위는 이 절의 대상이 아니고 바뀌지 않는다.
 
 지킬 성질:
 
 - 권한 요청이 줄어도 질문 요청의 기다림, park, 이어 하기는 그대로 동작한다.
-- 어댑터가 스스로 답한 호출은 요청을 만들지 않고, 감사에는 `sandbox_boundary`로 남는다(Claude는 도구가 끝났다는 hook을 받은 뒤, Codex는 답할 때 보고한다. Claude에서 엔진이 그 뒤 거절했거나 끝 hook이 오지 않으면 줄이 남지 않는다).
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다. 답 없이 모두 만료된 park는 사람의 resume이 있어야 이어진다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `a line the policy does not keep runs without a person, recorded as the sandbox's`와 `… still goes to a person` 표, `packages/adapters/runtimes/codex/src/run.test.ts`의 `work inside the session's sandbox` 묶음, `packages/runtime-core/src/asked-line.test.ts`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`.
 
 ### 멈춤(stop)이 일으키는 전이
 
@@ -337,20 +326,19 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 ### Slack 멘션이 대화 계층에 들어가는 길
 
-에이전트의 `conversation_rollout`이 `on`일 때 묶인 작업이 없는 스레드의 멘션을 처리표가 다룬다. 처리표는 생애주기 정지를 먼저 본다(보관, 강퇴, 승인 대기, 에이전트 비활성, 소유자 없음). 일으키는 쪽은 언제나 Slack에서 멘션한 사람이고, 판정은 receive path(`slack-session-handler.ts`)가 한다.
+에이전트의 `conversation_rollout`이 `on`일 때 묶인 작업이 없는 스레드의 멘션을 처리표가 다룬다. 처리표는 생애주기 정지를 먼저 본다(보관, 강퇴, 승인 대기, 에이전트 비활성). 관리자 없음은 정지가 아니다. 일으키는 쪽은 언제나 Slack에서 멘션한 사람이고, 판정은 receive path(`slack-session-handler.ts`)가 한다.
 
 | 지금 상태 | 입력·조건 | 다음 상태 | 남는 것 |
 | --- | --- | --- | --- |
-| 에이전트 활성, 소유자 있음 또는 유예(14일) 안, 채널 사용 중, 듣기 `mention`·`free` | 멘션 | 대화 턴 후보(`m2`). 인가·입력 검사를 지나면 턴 | 턴 1개 |
+| 에이전트 활성(관리자가 없어도), 채널 사용 중, 듣기 `mention`·`free` | 멘션 | 대화 턴 후보(`m2`). 인가·입력 검사를 지나면 턴 | 턴 1개 |
 | 위와 같고 듣기 `off` | 멘션 | 버림(`drop_with_off_notice`) | 스레드에 `channelOff` 한 줄 |
 | 에이전트 `paused`, 채널 사용 중 | 멘션 | 정지(`lifecycle_stopped`, `agent_inactive`) | 스레드에 `agentInactive` 한 줄 |
-| 소유자 없음이 유예를 넘김, 채널 사용 중 | 멘션 | 정지(`lifecycle_stopped`, `agent_ownerless`) | 스레드에 `agentOwnerless` 한 줄 |
-| 채널 승인 대기(바인딩 `mode` `on`, 채널 사용 중), 에이전트 활성(소유자 없음은 유예 안) | 묶인 스레드 밖 사람의 멘션 | 정지(`lifecycle_stopped`, `pending_approval`) | 멘션한 사람에게만 `pendingApproval` 한 줄 |
+| 채널 승인 대기(바인딩 `mode` `on`, 채널 사용 중), 에이전트 활성 | 묶인 스레드 밖 사람의 멘션 | 정지(`lifecycle_stopped`, `pending_approval`) | 멘션한 사람에게만 `pendingApproval` 한 줄 |
 | 채널 보관·강퇴, 또는 승인 대기와 에이전트 정지가 겹침, 또는 Slack이 이제 비공개라고 알리는 공개 채널 | 멘션 | 정지(`lifecycle_stopped`) 또는 승인 대기 | 없음(비공개로 바뀐 채널은 멘션한 사람에게만 `pendingApproval`) |
 | 채널에 쓰이는 바인딩 없음(비공개 채널 승인 거절 뒤, 봇 입장 이벤트를 받지 못함), 봇은 채널에 있음 | 멘션 | 받지 않음(`no_binding`) | 멘션한 사람에게만 `channelUnbound` 한 줄 |
 | 에이전트 `archived` | 멘션 | 처리표 앞에서 버림(보관이 바인딩과 identity를 취소한다) | 없음 |
-| 에이전트 정지 또는 소유자 없음이 유예를 넘김 | 멘션 없는 글 | 정지 | 판단 버퍼에 담지 않음 |
-| 소유자 없음이 유예를 넘김, 열린 작업에 묶인 스레드 | 요청자의 중단 말 | 작업 중단(`stop_session`) | 중단 안내 |
+| 에이전트 정지 | 멘션 없는 글 | 정지 | 판단 버퍼에 담지 않음 |
+| 열린 작업에 묶인 스레드(관리자가 없어도) | 요청자의 중단 말 | 작업 중단(`stop_session`) | 중단 안내 |
 | DM, 에이전트 정지 | DM | 정지 | 없음 |
 | rollout `off`·`shadow` | 멘션 | 지금 길(세션). 멘션은 처리표를 묻지 않는다 | 안내 없음 |
 | rollout `off`·`shadow`, 채널에 바인딩 없음 | 묶인 스레드 밖 사람의 멘션 | 인가 판정 앞에서 버림 | 멘션한 사람에게만 `channelUnbound` 한 줄 |
@@ -359,8 +347,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 
 - 안내 한 줄은 턴, 모델 호출, 예산 예약을 만들지 않는다.
 - 안내는 사람·채널·UTC 날짜마다 한 번이다. 같은 날 다른 스레드에서 다시 불러도 다시 달지 않고, 다른 사람에게는 따로 단다. 하루 한 번은 outbox dedupe 키로 지킨다.
-- 소유자 없음 판정은 세션 생성의 `agent_ownerless` 거절과 같은 함수(`ownerlessPastGrace`)를 쓴다. 두 곳의 기준이 갈라지지 않는다.
-- 소유자 없음은 이미 도는 작업을 멈추지 않으므로, 요청자의 중단 말은 막지 않는다.
+- 관리자 없는 에이전트는 멈추지 않는다. 세션 생성의 실행 가능 판정(`lockedNotRunnable`)도 이 처리표도 관리자 유무를 보지 않는다. 시작 권한 판정(예: 에이전트 밖 구성원의 `403 role`)은 그대로다.
 - 채널 쪽 정지(보관·강퇴·승인 대기)가 있는 곳에는 에이전트 정지 안내를 쓰지 않는다. 채널 종류 검사(공개 채널이 비공개가 됨)를 지난 뒤에만 쓴다.
 - 다른 조직 사람(인가와 같은 `slackUserKindOf` 기준: `is_stranger`·`is_external`·다른 team)의 멘션에는 스레드 안내를 쓰지 않는다. 채널 종류 검사가 내는 요청자용 안내는 그대로다.
 - 에이전트 정지 안내는 처리표가 `lifecycle_stopped`라고 답할 때만 고른다. 바인딩 `mode`가 `off`(`not_received`)이면 아무것도 하지 않는다.
@@ -373,48 +360,49 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 - 웹에서 `mode` `off`로 끈 바인딩은 이 안내를 받지 않는다. rollout `on`에서는 조용하고, `off`·`shadow`에서는 지금처럼 인가 판정의 거절 안내가 나간다.
 - 소유자 없음이 되기 전에 버퍼에 담긴 글은 지우지 않는다. 버퍼의 수명(10분)이 지나면 사라진다. 비활성은 버퍼의 정리 길이 따로 지운다.
 
-### 모델 호출의 예약이 일으키는 전이: 단가 미상 토큰 상한
+### 모델 호출의 예약이 일으키는 전이: 단가 미상 모델 거절
 
-세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, **단가 미상 토큰 상한**(`INSTALLATION_CONFIG`의 `unknown_price_session_token_limit`)으로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못하고, 가격과 무관한 토큰 수로 막는다.
+세션의 모델 호출은 나가기 전에 예약을 연다(`packages/db/src/limits/provider-exchanges.ts`의 open). 예약은 세션의 금액·토큰 한도와 예산 계정에 더해, 과금하는 세션이면 **단가 미상 모델인지**로도 판정한다. 단가 미상은 자체 단가표와 LiteLLM snapshot 어느 쪽도 이름을 모르는 모델이다. 표가 이름을 아는 모델이 자기 항목의 범위를 벗어난 호출도 단가 미상으로 센다. 다만 예약은 proxy가 요청 바이트를 토큰으로 세어 실제보다 크므로, 모델의 카드가 매기는 가장 긴 프롬프트(옛 Claude 카드는 200,000 token, OpenAI 카드는 그 카드의 길이)를 넘는 추정은 그 길이로 값을 매기고 열 때 거절하지 않는다. 쓴 토큰이 범위를 넘었으면 정산이 미상으로 표시한다. 이런 호출에는 금액을 붙이지 않는다. 다른 모델의 단가나 최고 단가를 대신 쓰지 않으므로 금액 한도와 예산 계정이 그 호출을 세지 못한다. 그래서 과금하는 세션은 단가 미상 모델을 부르지 않는다. 이 판정을 끄거나 늦추는 설정은 없다. 과금 없음(`billing: none`) 세션은 이 판정을 받지 않는다.
 
-세는 값(미상 토큰 합)은 그 세션에서 다음 셋을 더한 것이다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)의 토큰, 미상 모델로 열려 있는 예약의 토큰, 그리고 지금 여는 호출이 미상이면 그 예약의 토큰이다.
+세션이 미상을 안다는 것은 다음 가운데 하나다. 정산된 호출 가운데 미상으로 표시된 것(`provider_usage.price_unknown`)이 하나라도 있다(보고한 토큰이 0이어도 센다). 미상 모델로 열려 있는 예약이 있다(옛 API가 연 것). 지금 여는 호출이 미상 모델이다. 판정은 미상을 금액·토큰 한도보다 먼저 본다. 거절의 `limit`은 `unknown_price_tokens`이고(옛 상한 때의 이름을 그대로 쓴다), 금액·토큰 한도의 `spend`와 구별된다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| 예약 없음 | 예약 열림 | 금액·토큰 한도와 예산 계정이 받아들이고, 미상 토큰 합이 상한보다 작다. 미상 모델의 예약은 금액을 잡지 않고 토큰만 센다 | proxy의 exchange open |
-| 예약 없음 | 거절(403 `BUDGET_EXCEEDED`, 세션 축), 아무것도 잡지 않음 | 미상 토큰 합이 상한 이상이다(`>=`). 첫 호출도 예약의 추정 토큰만으로 걸린다. 정산된 미상 토큰만으로 상한에 닿은 세션은 단가를 아는 모델의 호출도 거절한다 | 같음 |
-| 예약 열림 | 정산됨 | usage 보고가 왔다. 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽으로 금액을 센다. 둘 중 하나라도 미상이면 금액 없이 정산하고(예약이 잡은 금액은 돌려준다) 그 호출의 토큰이 미상 토큰 합에 든다 | proxy의 usage 보고 |
-| 예약 열림 | 풀림 | 호출이 나가지 않아 proxy가 release했다. 그 예약의 토큰이 미상 토큰 합에서 빠진다 | proxy의 release |
-| 예약 열림 | 그대로(끝을 모름) | 보고도 release도 없이 lease가 끝났다. 예약은 풀리지 않고 금액·토큰 한도와 미상 토큰 합에 잡힌 채 남는다. 이 변경 전과 같다 | 없음(시간) |
+| 예약 없음 | 예약 열림 | 금액·토큰 한도와 예산 계정이 받아들이고, 세션이 미상을 모른다. 과금 없음 세션은 미상 모델도 연다 | proxy의 exchange open |
+| 예약 없음 | 거절(403 `BUDGET_EXCEEDED`, 세션 축, `limit: unknown_price_tokens`), 아무것도 잡지 않음 | 과금하는 세션이 미상을 안다. 단가를 아는 모델의 호출도 거절한다 | 같음 |
+| 예약 열림 | 정산됨 | usage 보고가 왔다. 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽으로 금액을 센다. 둘 중 하나라도 미상이면 금액 없이 정산하고(예약이 잡은 금액은 돌려준다) 그 호출을 미상으로 표시한다. 그 세션의 다음 open부터 거절된다 | proxy의 usage 보고 |
+| 예약 열림 | 풀림 | 호출이 나가지 않아 proxy가 release했다. 미상 모델의 예약이었으면 더는 미상으로 치지 않는다 | proxy의 release |
+| 예약 열림 | 그대로(끝을 모름) | 보고도 release도 없이 lease가 끝났다. 예약은 풀리지 않고 남는다. 이 변경 전과 같다 | 없음(시간) |
 
 막을 전이:
 
 | # | 막을 전이 | 거절하는 시험 |
 | --- | --- | --- |
-| UR1 | 미상 토큰 합이 상한 이상인데 예약이 열리는 것 | `packages/platform/src/limits/reservations.test.ts`의 `refuses the first call when its reserve alone reaches the limit`, `counts settled tokens marked unknown with every held reserve for an unpriced model`, `packages/db/src/limits/provider-exchanges.test.ts`의 `the first call is refused when its reserve alone reaches the limit, and nothing is held`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED at the session's limit on such tokens; a priced model's does not` |
-| UR2 | 미상 토큰이 하나도 없는 세션이 이 상한으로 거절되는 것 | `never refuses a session with no tokens of unknown price, however low it is set`(두 파일에 같은 이름) |
-| UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 상한을 비켜 가는 것 | `once its settled tokens reach the limit, the session opens no further call, priced or not`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced`, `calls opened for a priced model whose answers name an unpriced one are marked, and the open after them is refused` |
-| UR4 | 과금 없음(`billing: none`) 세션의 호출이 미상으로 세어지는 것 | `an unmetered session's reserves are not of unknown price` |
-| UR5 | 상한이 0이나 빈 값으로 저장돼 판정이 꺼지는 것 | `packages/contracts/src/api/installation-config.test.ts`의 거절 값 표, `apps/control-host/src/wiring/installation-config.test.ts`의 `an open is judged against the session's budget and its limit on tokens of unknown price, from one read` |
+| UR1 | 과금하는 세션이 미상 모델의 예약을 여는 것 | `packages/platform/src/limits/reservations.test.ts`의 `a metered session opens no call that names an unpriced model, however far under its limits`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a metered session's call to it is refused, however far under its limits, and nothing is held`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `an open for a model nothing prices answers 403 BUDGET_EXCEEDED, however far under the session's limits; a priced model's does not` |
+| UR2 | 미상을 모르는 세션이 이 판정으로 거절되는 것(요청 바이트가 모델 카드의 가장 긴 프롬프트를 넘는 큰 요청 포함) | `a session that never named an unpriced model is never refused for one`, `packages/platform/src/limits/reservations.test.ts`의 `a request whose bytes overrun the longest prompt its model's card prices is priced at that prompt, not refused for its size` |
+| UR3 | 요청은 단가를 아는 모델로 하고 답은 미상 모델로 받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `once an answer was marked as of unknown price, the session's next call is refused, priced or not`, `an answer that names an unpriced model is marked, never counted as $0 spend, and the session's next call is refused, priced or not`, `a call the proxy estimated is marked too, and refuses the next`, `a report is priced with the model its open reserved for, and the call is marked when either model is unpriced`, `an answer that names an unpriced model and reports no tokens still refuses the session's next call` |
+| UR4 | 과금 없음(`billing: none`) 세션의 호출이 거절되거나 미상으로 세어지는 것 | `an unmetered session (billing: none) calls an unpriced model as before`, `a session on a connection declared free (billing: none) calls it as before`, UR1의 셋째 시험 |
+| UR5 | 미상 거절이 금액·토큰 한도의 거절과 섞이는 것 | `the refusal is told apart from the cost limit, whatever the spend`, `a model nothing prices is refused for its price, whether or not the session's spend reached its cost limit` |
 | UR6 | 미상 호출이 금액을 얻는 것(다른 모델의 단가나 최고 단가가 대신 들어가는 것) | `packages/platform/src/limits/model-prices.test.ts`의 `a model nothing prices has no amount, whatever the call used`, `a settlement has no amount when nothing prices either model, whatever the other one costs`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `a call opened for a priced model and answered by one nothing prices settles with no amount and holds nothing after` |
-| UR7 | 단가를 아는 호출만으로 금액 한도에 닿은 세션이 미상 모델의 호출을 여는 것 | `packages/platform/src/limits/reservations.test.ts`의 `a session its priced calls took to the cost limit opens no call for an unpriced model either`, `apps/control-host/src/api/egress-authorizer.test.ts`의 `a session its priced calls took to the cost limit opens no call for a model nothing prices, which would add no amount` |
 
 지킬 성질:
 
 | # | 성질 | 시험 |
 | --- | --- | --- |
-| UP1 | 허용 전이마다 성공이 있다. 상한 아래의 미상 호출은 열리고, 풀린 예약은 자리를 돌려준다 | `its call opens while the reserve stays under the session's limit on such tokens`, `the limit counts the session's settled calls marked unknown with its held reserves, and a release gives room back` |
-| UP2 | 거절된 open은 exchange 행을 남기지 않는다 | `the first call is refused when its reserve alone reaches the limit, and nothing is held` |
+| UP1 | 허용 전이마다 성공이 있다. 단가를 아는 모델의 호출은 이 판정과 무관하게 열리고, 과금 없음 세션은 미상 모델도 연다 | `a session that never named an unpriced model is never refused for one`, `a session on a connection declared free (billing: none) calls it as before` |
+| UP2 | 거절된 open은 exchange 행을 남기지 않는다 | `a metered session's call to it is refused, however far under its limits, and nothing is held` |
 | UP3 | 정산은 예약이 말한 모델과 답이 말한 모델이 둘 다 단가를 알면 비싼 쪽이고, 하나라도 미상이면 금액이 없다. 자기 exchange 행을 찾지 못한 보고는 답 모델만으로 센다 | `packages/platform/src/workers/worker-gateway.test.ts`의 `a billed call settles at the dearer of two priced models, and with no amount when nothing prices either`, `packages/db/src/limits/provider-exchanges.test.ts`의 `a report that finds no exchange row of its own is priced by the model that answered alone` |
-| UP4 | 단가 출처를 적지 않은 옛 API가 연 예약도 예약 내용으로 다시 판정한다 | `a reserve an older API opened, with no price source on its row, is judged from the reserve itself` |
-| UP5 | 미상 모델의 예약은 금액을 잡지 않는다. 금액 한도는 단가를 아는 호출의 몫으로 남는다 | `packages/platform/src/limits/reservations.test.ts`의 `a reserve for an unpriced model holds no amount: the cost limit is left to the priced calls` |
+| UP4 | 단가 출처를 적지 않은 옛 API가 연 미상 예약도 예약 내용으로 다시 판정한다 | `a reserve an older API opened for an unpriced model, with no price source on its row, refuses the next call` |
+| UP5 | 미상 모델의 예약은 금액을 잡지 않는다 | `packages/platform/src/limits/reservations.test.ts`의 `a reserve for an unpriced model holds no amount` |
 
 알려진 한계:
 
-- dispatch 판정은 이 상한을 읽지 않는다. 상한에 닿은 세션의 새 턴은 worker까지 가고, 첫 모델 호출이 거절된다. 그 턴은 `api_error`(403)로 끝나고, 세션의 `attention`과 사용량의 `budget_exceeded`에는 이 상한이 드러나지 않는다.
-- 판정은 호출을 열 때 한다. 단가를 아는 모델로 열린 호출이 미상 모델의 답으로 정산되면, 그때 이미 열려 있던 호출들의 토큰만큼 합이 상한을 넘을 수 있다. 정산은 세션의 open 잠금을 잡지 않는다. 그다음 open부터 거절된다.
-- 세션 없는 호출(대화 호출, 대화 턴의 호출, 판정 호출)에는 세션 축인 이 상한이 닿지 않는다. 대화 호출과 대화 턴의 호출은 같은 상한 값을 예산 계정(계정이 없으면 에이전트)의 UTC 월 단위로 따로 센다(3절 "대화 호출과 턴 호출의 예약: 단가 미상 토큰 월 상한"). 판정 호출은 플랫폼이 정한 모델만 부르고 proxy가 요청한 모델로 보고하므로 단가 미상이 되지 않고, 워크스페이스의 하루 판정 금액 한도가 막는다.
-- 이 변경 전의 API가 정산한 호출은 미상으로 표시되지 않아 합에 들지 않는다.
+- dispatch 판정은 이 판정을 하지 않는다. 미상을 아는 세션의 새 턴은 worker까지 가고, 첫 모델 호출이 거절된다. 그 턴은 `api_error`(403)로 끝나고, 세션 상세는 거절 이유(`attention.session_limit`: `unknown_price_tokens`)를 보인다. 사용량의 `budget_exceeded`에는 드러나지 않는다.
+- 판정은 호출을 열 때 한다. 단가를 아는 모델로 열린 호출이 미상 모델의 답으로 정산되면, 그때 이미 열려 있던 호출은 끝까지 간다. 정산은 세션의 open 잠금을 잡지 않는다. 그다음 open부터 거절된다.
+- 표에 없는 이름(날짜가 붙은 답 모델 이름 등)으로 답하는 provider는, 요청한 모델의 단가를 알아도 첫 답 뒤에 그 세션을 멈추게 한다. 옛 상한은 이런 답을 상한까지 허용했다.
+- 세션 없는 호출(대화 호출, 대화 턴의 호출, 판정 호출)에는 세션 축인 이 판정이 닿지 않는다. 대화 호출과 대화 턴의 호출은 같은 규칙을 예산 계정(계정이 없으면 에이전트)의 UTC 월로 따로 본다(3절 "대화 호출과 턴 호출의 예약: 단가 미상 모델 거절"). 판정 호출은 플랫폼이 정한 모델만 부르고 proxy가 요청한 모델로 보고하므로 단가 미상이 되지 않고, 워크스페이스의 하루 판정 금액 한도가 막는다.
+- 이 변경 전의 API가 정산한 호출은 미상으로 표시되지 않아 판정에 들지 않는다.
+- 섞인 버전: 옛 API replica는 옛 상한(저장한 값, 없으면 5,000,000)으로 판정하므로, 섞여 도는 동안에는 새 replica가 거절한 호출이 옛 replica에서 열릴 수 있다.
 
 ## 2. turn·attempt
 
@@ -543,7 +531,7 @@ turn을 이름으로 가진 채 저장된 이벤트를 turn 없이 다시 보내
 | P6 | 배경 작업 유예 중에 종료 신호를 받아도, 캡처가 성공해 마지막 turn이 덮이면 세션은 recovery_required가 되지 않는다. 캡처가 실패해 마지막 turn이 덮이지 않은 채 남으면 지금처럼 recovery_required다 | 흐름 시험 `SIGTERM during the background grace stops the work, checkpoints the turn …`, `SIGTERM during the background grace whose capture fails still leaves the session to a recovery decision`, `apps/worker/src/worker-host-outside-turn.test.ts`의 `a drain during the background grace stops the work at once …`, `a drain whose capture fails leaves the turn uncovered and still drains` |
 | P7 | turn이 끝난 뒤 engine이 스스로 낸 답은 그 turn의 스레드에 답 하나당 후속 글 한 번, 본 글 뒤에 간다. 웹 대화에도 같은 답이 앞머리 없이 보인다 | `outbox.integration.test.ts`의 `goes once into the turn's thread, after its reply, under the line that says so`, `packages/adapters/chat/slack/src/slack-after-turn.test.ts`, `packages/react/src/blocks/session-chat.test.tsx`의 `shows it as the agent's next message in the turn, …` |
 | P8 | lease를 스스로 내려놓고 끝난 worker의 turn(T15)은 승격되지 않는다(checkpoint 행도 pointer도 생기지 않는다). admission이 `active`이고 그 앞에 덮이지 않은 turn이 없으면 세션은 recovery_required가 되지 않고, 다음 입력을 새 worker에서 돈다 | `packages/db/src/worker-ownership-lost.test.ts`의 `word kept, lease expired: turn failed, session active`, `the look after the lease runs out fails the turn and keeps the session, from the record alone`, `input queued behind the lost turn is signalled, and the next worker gets it, never the lost turn`, D2 gate의 D-02·D-04 |
-| P9 | 세션 turn의 도구 호출 수 상한은 두 엔진에 같게 worker가 센다(엔진의 `maxTurns`에 맡기지 않는다. Codex는 그 설정을 거절한다). 상한은 turn 하나에만 걸리고, 그 cut은 세션을 recovery_required로 보내지 않는다(engine이 interrupt에 답했을 때) | R30의 두 시험, `packages/adapters/runtimes/codex/src/run.test.ts`의 `each tool item is one tool.called, parallel ones too, and an interrupt ends the turn interrupted` |
+| P9 | 세션 turn의 도구 호출 수 상한은 두 엔진에 같게 worker가 센다(엔진의 `maxTurns`에 맡기지 않는다. Codex는 그 설정을 거절한다). 상한은 turn 하나에만 걸리고, 그 cut은 세션을 recovery_required로 보내지 않는다(engine이 interrupt에 답했을 때) | R30의 두 시험 |
 
 D2 gate의 check는 `tests/d2-gate/gate.e2e.test.ts`가 낸다. B-02는 `B: a publish that fails at the manifest is never promoted`, D-02~D-04는 `D: a worker that loses its lease mid-turn promotes nothing`이다. 이 시험들은 `scripts/d2-gate/run.sh`가 띄운 스택에서만 돈다(매일 한 번 main head에서 도는 run과 수동 실행, gate 자신이나 `.github/workflows/d2-gate.yml`의 경로 목록에 든 파일을 바꾼 PR을 ready for review로 바꿀 때).
 
@@ -933,29 +921,29 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 안내는 가리키는 작업이 바뀔 때만 단다. A→B→A면 두 번 단다. 안내의 중복 키는 mirror 줄의 id와 `rev`라서 같은 바뀜에 두 번 달리지 않는다. cascade로 지워진 뒤 새로 생긴 줄은 id가 달라 `rev` 1부터 다시 안내한다.
 - 줄 바꾸기와 안내 달기는 한 transaction이다. 두 글이 같은 작업으로 동시에 넘어가도 안내는 하나다(스레드의 유일 인덱스가 순서를 정한다).
 
-### 대화 호출과 턴 호출의 예약: 단가 미상 토큰 월 상한
+### 대화 호출과 턴 호출의 예약: 단가 미상 모델 거절
 
-대화 호출(M1 판정, 채널 요약 접기)은 발급할 때, 대화 턴의 호출은 proxy가 새 exchange로 물을 때 예산 계정에 예약한다. 단가 미상 모델의 호출은 금액이 없어 계정의 금액 한도가 세지 못하므로, 세션과 같은 값(`INSTALLATION_CONFIG`의 `unknown_price_session_token_limit`, 기본 5,000,000, 끌 수 없음)을 **예약이 잡히는 예산 계정 × UTC 월**로 센다. owner가 없어 계정 없이 잡히는 호출(팀이 없는 에이전트의 key·slack_bot 호출)은 **에이전트 × UTC 월**로 센다. `conversation_calls.agent_id`는 NOT NULL이라 둘 다에 들지 않는 호출은 없다. 과금 없음(`billing: none`) 연결의 호출은 세지도 막지도 않는다.
+대화 호출(M1 판정, 채널 요약 접기)은 발급할 때, 대화 턴의 호출은 proxy가 새 exchange로 물을 때 예산 계정에 예약한다. 단가 미상 모델의 호출은 금액이 없어 계정의 금액 한도가 세지 못하므로, 과금하는 연결에서는 부르지 않는다. 요청 모델이 미상이면 거절하고, **예약이 잡히는 예산 계정 × UTC 월**에 미상인 호출이 있으면 단가를 아는 모델의 호출도 거절한다. owner가 없어 계정 없이 잡히는 호출(팀이 없는 에이전트의 key·slack_bot 호출)은 **에이전트 × UTC 월**로 본다. `conversation_calls.agent_id`는 NOT NULL이라 둘 다에 들지 않는 호출은 없다. 과금 없음(`billing: none`) 연결의 호출은 판정하지 않는다.
 
 표시는 두 칸이다(값은 `table`·`litellm`·`unknown`·`unmetered`, NULL 허용). `conversation_calls.reserve_priced_by`는 발급·승인 때 요청 모델의 단가 출처를, `priced_by`는 새 image가 정산(닫힌 호출의 늦은 보고 조정 포함)할 때 정산한 출처를 적는다. 한 호출이 미상인지는 이렇게 읽는다.
 
 1. `priced_by`가 있으면 그것이 `unknown`인지로 읽는다.
 2. 없고 `reserve_priced_by`도 없거나 `unmetered`이면 미상이 아니다(옛 image가 발급한 행, 과금 없음).
 3. 없고 `reserve_priced_by`가 `unknown`이면 미상이다.
-4. 없고 `reserve_priced_by`가 단가를 아는 출처이면(새 image가 발급하고 옛 image가 정산하거나 조정한 행), 정산 금액(`cost_usd`)이나 늦은 보고의 금액(`budget_adjustments.reported_cost_usd`)이 0일 때 미상으로 센다. 옛 image도 미상 답에는 금액을 붙이지 않으므로, 섞여 도는 동안 답이 미상 모델을 댄 호출을 놓치지 않는다. 금액 0인 단가 아는 호출을 미상으로 더 셀 수는 있다(안전한 쪽).
+4. 없고 `reserve_priced_by`가 단가를 아는 출처이면(새 image가 발급하고 옛 image가 정산하거나 조정한 행), 정산 금액(`cost_usd`)이나 늦은 보고의 금액(`budget_adjustments.reported_cost_usd`)이 0이고 보고한 토큰이 있을 때 미상으로 센다. 토큰 없는 보고(실패한 호출이 남기는 것)는 미상 답의 흔적이 아니므로 세지 않는다. 옛 image도 미상 답에는 금액을 붙이지 않으므로, 섞여 도는 동안 답이 미상 모델을 댄 호출을 놓치지 않는다. 금액 0인 단가 아는 호출을 미상으로 더 셀 수는 있다(안전한 쪽).
 
 계정이 있는 호출은 그 계정(한 달의 행)에 잡힌 호출을 모두 센다. 만든 시각으로 자르지 않으므로, 자정 직전에 고른 지난달 계정으로 자정 뒤에 판정해도 그 계정의 한 달을 다 본다. 계정 없는 호출은 판정할 때 `clock_timestamp()`를 한 번 읽어 그 시각이 든 UTC 월에 만든 호출을 세고, 새 호출의 `created_at`도 그 시각으로 적는다. 그래서 자정이 잠금 대기, 합산, insert 사이 어디에 떨어져도 그 호출은 판정한 달에 든다(트랜잭션 시작 시각 `now()`로 적으면 자정을 넘겨 기다린 발급이 지난달에 적혀 다음 발급의 합에서 빠진다).
 
-세는 값(그 달의 미상 토큰 합)은 같은 계정(계정이 없으면 같은 에이전트의 계정 없는 호출)에서 위 규칙으로 미상인 호출의 토큰을 더한 것이다. 잡혀 있는 호출은 예약 토큰, 정산된 호출은 정산 토큰, 운영자가 닫은 호출은 늦은 보고의 토큰(없으면 닫을 때 잡은 토큰)이다. 풀린 호출은 0이다. 판정은 계정 행 잠금(계정이 없으면 에이전트의 호출 수 잠금) 아래에서 하므로, 같은 계정에 동시에 온 발급도 하나씩 센다.
+세는 값(그 달의 미상 호출 수)은 같은 계정(계정이 없으면 같은 에이전트의 계정 없는 호출)에서 위 규칙으로 미상인 호출 가운데 잡혀 있거나, 정산되었거나, 운영자가 닫은 호출의 수다. 보고한 토큰이 0이어도 센다. 풀린 호출은 세지 않는다. 이 수가 0보다 크면 거절한다. 판정은 계정 행 잠금(계정이 없으면 에이전트의 호출 수 잠금) 아래에서 하므로, 같은 계정에 동시에 온 발급도 하나씩 센다.
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| 발급 전 | 예약됨(`reserved`) | 금액·토큰 한도와 호출 수 제한이 받아들이고, 합에 (미상 모델이면) 이 예약의 토큰을 더한 값이 상한보다 작다 | M1 판정·요약 접기의 issue |
-| 발급 전 | 거절(`refused`, `by: unknown_price_tokens`), 아무것도 잡지 않음 | 위 값이 상한 이상(`>=`). 합이 이미 상한에 닿았으면 단가를 아는 모델의 호출도 거절한다 | 같음 |
+| 발급 전 | 예약됨(`reserved`) | 금액·토큰 한도와 호출 수 제한이 받아들이고, 요청 모델의 단가를 알며, 그 달의 미상 호출 수가 0이다 | M1 판정·요약 접기의 issue |
+| 발급 전 | 거절(`refused`, `by: unknown_price_tokens`), 아무것도 잡지 않음 | 요청 모델이 미상이거나 그 달의 미상 호출 수가 0보다 크다. 단가를 아는 모델의 호출도 거절한다. 계정 한도도 함께 거절하면 `by`는 그 한도이고 `alsoBy: unknown_price_tokens`가 붙는다 | 같음 |
 | permit의 새 exchange | 진행 중(`in_flight`) | 발급과 같은 조건 | proxy의 grant |
-| permit의 새 exchange | 거절(403 `BUDGET_EXCEEDED`), permit의 `refusal`은 `budget`. 아직 판단을 내지 않은 턴은 `no_decision`으로 끝나고, 이미 판단한 턴의 추가 호출이면 판단은 그대로다 | 발급과 같은 거절 조건. 안내 문구는 "이번 달 단가 미상 토큰이 상한에 닿았거나 이 호출로 넘는다. 닿으면 다음 달 1일(UTC)까지, 또는 잡혀 있는 호출이 풀리거나 잡은 것보다 적게 정산되어 합이 상한 밑으로 내려갈 때까지 열리지 않는다"이다. proxy는 엔진에 이 문구 대신 자기 일반 거절을 보낸다 | 같음 |
-| 예약됨·진행 중 | 정산됨 | usage 보고. 요청 모델과 답 모델이 둘 다 단가를 알면 비싼 쪽, 하나라도 미상이면 금액 없이 `unknown`으로 표시하고 정산 토큰이 합에 든다 | proxy의 usage 보고 |
-| 예약됨 | 풀림 | 토큰이 쓰이지 않고 끝났다. 합에서 빠진다 | reconciler |
+| permit의 새 exchange | 거절(403 `BUDGET_EXCEEDED`), permit의 `refusal`은 `budget`. 아직 판단을 내지 않은 턴은 `no_decision`으로 끝나고, 이미 판단한 턴의 추가 호출이면 판단은 그대로다 | 발급과 같은 거절 조건. 안내 문구는 "호출의 모델이 단가를 모르거나, 이번 달 이 턴의 예산 계정(계정이 없으면 에이전트)에 비용을 셀 수 없는 호출이 있었다. 과금하는 연결에서는 다음 달 1일(UTC)까지 이런 대화 호출이 열리지 않는다"이다. proxy는 엔진에 이 문구 대신 자기 일반 거절을 보낸다 | 같음 |
+| 예약됨·진행 중 | 정산됨 | usage 보고. 요청 모델과 답 모델이 둘 다 단가를 알면 비싼 쪽, 하나라도 미상이면 금액 없이 `unknown`으로 표시하고 그 달의 미상 호출 수에 든다(보고한 토큰이 0이어도). 그 계정(또는 에이전트)의 그 달 다음 호출부터 거절된다 | proxy의 usage 보고 |
+| 예약됨 | 풀림 | 토큰이 쓰이지 않고 끝났다. 미상 호출 수에서 빠진다 | reconciler |
 | 진행 중(끝 모름)·시간 초과(`timed_out`) | 닫힘(`resolved`) | 운영자가 닫았다. 늦은 보고가 오면 그 보고로 표시와 토큰을 고친다 | 운영자, 늦은 보고 |
 | 이번 달의 합 | 0 | UTC 월이 바뀌어 새 계정 행이 생긴다(계정 없는 호출은 그 달에 만든 호출만 센다) | 없음(시간) |
 
@@ -963,29 +951,29 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 | # | 막을 전이 | 거절하는 시험 |
 | --- | --- | --- |
-| CR1 | 합이 상한 이상인데 발급·승인되는 것 | `packages/db/src/conversation-calls-unknown-price.test.ts`의 `an account with only a cost limit: calls for a model nothing prices are issued under the limit and refused once their reserves reach it, with nothing held`, `a turn's calls for a model nothing prices are granted under the team account's limit and refused once it is reached, the permit keeping a budget refusal; a priced turn is refused too`, `packages/db/src/limits/conversation-calls.integration.test.ts`의 `four issues at once for a model nothing prices on an account with only a cost limit: those under its limit on tokens of unknown price are issued, the rest refused with nothing held` |
-| CR2 | 미상 토큰을 쓰지 않은 계정에서 단가를 아는 호출이 이 상한으로 거절되는 것 | `a priced model's calls are as before on an account with no tokens of unknown price, however low the limit`, `a priced turn on an account with no tokens of unknown price is granted as before, however low the limit` |
-| CR3 | 단가를 아는 모델로 요청하고 미상 모델 이름으로 답받아 상한을 비켜 가는 것 | `a priced call answered by a model nothing prices is marked at its settlement, and its tokens count`, `once the month's tokens of unknown price reach the limit, a priced call is refused too; an unmetered one is not judged`, `apps/control-host/src/api/egress-authorizer-turn.test.ts`의 `a priced call answered by a model nothing prices counts on the account's month of tokens of unknown price; at the limit the next turn's call is refused, saying why and when it lifts` |
-| CR4 | 과금 없음 호출이 세어지거나 막히는 것 | CR3의 둘째 시험 |
+| CR1 | 요청 모델이 미상인 호출이 발급·승인되는 것 | `packages/db/src/conversation-calls-unknown-price.test.ts`의 `an account with only a cost limit: a call for a model nothing prices is refused, with nothing held`, `a turn's call for a model nothing prices is refused, nothing held, the permit keeping a budget refusal`, `packages/db/src/limits/conversation-calls.integration.test.ts`의 `four issues at once for a model nothing prices on an account with only a cost limit: each is refused, with nothing held` |
+| CR2 | 미상 호출이 없는 계정에서 단가를 아는 호출이 이 판정으로 거절되는 것 | `a priced model's calls are as before on an account whose month holds no call of unknown price`, `a priced turn on an account whose month holds no call of unknown price is granted as before` |
+| CR3 | 단가를 아는 모델로 요청하고 미상 모델 이름으로 답받아 판정을 비켜 가는 것(그 호출을 0원으로 세는 것) | `a priced call answered by a model nothing prices is marked, never counted as a $0 call, and the account's next call is refused, priced or not; an unmetered one is not judged`, `a call answered by a model nothing prices that reports no tokens still refuses the account's next call`, `once a priced turn's call is answered by a model nothing prices, the account's next call is refused, the next turn's too`, `answered by a model nothing prices, its tokens count, the row keeps the mark, and the next call is refused`, `apps/control-host/src/api/egress-authorizer-turn.test.ts`의 `a priced call answered by a model nothing prices is marked on the account's month, and the next turn's call is refused, saying why and when it lifts` |
+| CR4 | 과금 없음 호출이 세어지거나 막히는 것 | `an unmetered connection (billing: none) calls a model nothing prices as before, again and again`, CR3의 첫 시험 |
 | CR5 | 계정 없이 잡히는 호출이 상한 밖에 남는 것 | `a call held on no account counts against its agent alone, by month` |
-| CR6 | 옛 image가 발급한 행(두 표시 NULL)이 미상으로 세어지는 것 | `a row an older image wrote, with no mark, is read as priced` |
-| CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 합에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, its tokens count when the report came to no amount, and not when it came to one` |
+| CR6 | 옛 image가 발급한 행(두 표시 NULL)이 미상으로 세어지는 것, 옛 image가 미상 모델로 잡아 둔 호출이 빠지는 것 | `a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced` |
+| CR7 | 새 image가 발급하고 옛 image가 정산한 호출(답이 미상 모델)이 세기에서 빠지는 것 | `a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one`, `a call an older image settled at no amount with no tokens, as a failed call leaves, is not counted` |
 
 지킬 성질:
 
 | # | 성질 | 시험 |
 | --- | --- | --- |
-| CP1 | 풀린 호출은 자리를 돌려준다 | `a released call gives its room back` |
+| CP1 | 풀린 호출은 더는 거절을 일으키지 않는다 | `a released call no longer refuses the next` |
 | CP2 | 다음 UTC 월에는 0부터 센다. 계정은 만든 시각과 상관없이 자기 호출을 모두 센다 | `a new month (UTC) starts from nothing: last month's calls count no more`, `an account counts all its calls, however long ago in its month they were made: one judged after midnight on last month's account sums last month`, CR5의 시험 |
 | CP3 | 같은 보고가 다시 오면 처음 정산이 저장한 표시로 답한다. 표시가 없는 옛 행은 두 모델로 다시 읽는다 | `a report again answers with what its first settlement stored`, `packages/platform/src/workers/worker-gateway.test.ts`의 `a replay answers with what the first settlement stored, not with what the report would price now` |
 
 알려진 한계:
 
-- 판정은 발급·승인 때 한다. 단가를 아는 모델로 열린 호출이 미상 모델의 답으로 정산되면, 그때 이미 열려 있던 호출들의 토큰만큼 합이 상한을 넘을 수 있다. 그다음 발급부터 거절된다.
-- 옛 image(API)가 발급한 호출은 표시가 없어(NULL) 합에 들지 않는다. 옛 image가 정산까지 했으면 옛 image가 내려간 뒤에도 그 달의 합에서 빠진 채로 남는다(새 image가 정산했으면 `unknown` 표시로 들어간다). 옛 image는 이 판정도 하지 않는다.
-- 단가를 아는 모델로 요청하고 미상 모델이 답한 호출의 보고가 끝내 오지 않으면, reconciler가 요청 때 예약(금액 있음)으로 닫는다. 그 토큰은 이 합에 들지 않지만 예약 금액이 금액 한도에 든다.
-- 세션의 미상 호출은 이 합에 들지 않는다. 세션 축 상한이 따로 막는다.
-- 풀린 호출은 자리를 돌려주고, 잡은 것보다 적게 정산된 호출은 그 차이를 돌려준다. 그래서 상한에 닿은 달이라도 합이 다시 상한 밑으로 내려가면 열릴 수 있다.
+- 판정은 발급·승인 때 한다. 단가를 아는 모델로 열린 호출이 미상 모델의 답으로 정산되면, 그때 이미 열려 있던 호출은 끝까지 간다. 그다음 발급부터 거절된다.
+- 옛 image(API)가 발급한 호출은 표시가 없어(NULL) 세지 않는다. 옛 image가 정산까지 했으면 옛 image가 내려간 뒤에도 그 달의 수에서 빠진 채로 남는다(새 image가 정산했으면 `unknown` 표시로 들어간다). 옛 image는 옛 상한(저장한 값, 없으면 5,000,000)으로 판정한다.
+- 단가를 아는 모델로 요청하고 미상 모델이 답한 호출의 보고가 끝내 오지 않으면, reconciler가 요청 때 예약(금액 있음)으로 닫는다. 그 호출은 이 수에 들지 않지만 예약 금액이 금액 한도에 든다.
+- 세션의 미상 호출은 이 수에 들지 않는다. 세션 축 판정이 따로 막는다.
+- 미상 호출 하나로 그 계정(또는 에이전트)의 대화 호출이 그 달 내내 멈춘다. 푸는 설정은 없고, 다음 달 1일(UTC)이 되거나 과금 없음 연결로 옮겨야 다시 부른다.
 
 ### 턴 없는 대화 호출의 끝: 끊김과 제한 시간
 
@@ -1037,7 +1025,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "off → shadow needs no approval…", "off → shadow needs no live Slack install either" |
 | `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "shadow → off empties the buffer and holds nothing new", "shadow → off and a change to on cancel nothing", "shadow ↔ off moves no report mode" |
 | `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "shadow → on is taken, from the web and the operator CLI, and keeps the buffer", "off·shadow → on gives the open threads that follow the rollout per_step" |
-| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
 | 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "the value it holds changes nothing and writes no receipt" |
 
 ### 막을 전이
@@ -1053,7 +1041,9 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
 
-시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
+취소한 턴의 스레드에는 같은 transaction에서 한 줄(`rolloutLowered`: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.")을 `slack_outbox`에 넣는다(`tellCancelledThreads`). 턴을 (설치, 채널, thread ts)로 묶어 스레드마다 하나만 넣고, 그 스레드의 첫 턴이 줄을 지닌다(`conversation_reply`, 키 `rollout_lowered_notice:<턴 id>`). 다음에 다시 내리면 그때 취소한 턴의 줄이 새로 들어간다. 언어는 에이전트 카드 언어, 없으면 제품 기본값이고 요청자 locale은 읽지 않는다. thread ts가 없거나 말할 Slack 앱이 없는 스레드는 건너뛴다. 스레드마다 앱·언어 읽기와 넣기를 savepoint 하나 안에서 하므로, 실패한 스레드는 그 스레드만 되돌리고 취소·receipt·다른 스레드의 줄은 커밋된다. 스레드 목록 읽기는 취소와 같은 transaction의 일부라 실패하면 내림 전체가 실패한다. 말할 앱이 없거나 실패한 스레드 수는 receipt의 `untold_threads`에 남는다. 보내기는 slack drain이 커밋 뒤에 하고, 보내기 결과는 취소와 receipt를 바꾸지 않는다. 이 줄은 턴 상태 기계의 전이를 바꾸지 않는다(`triedAgain`은 그대로 `rollout_lowered`에 아무것도 하지 않는다). 다시 올려도 취소한 턴은 되살아나지 않고 줄도 더 나지 않는다.
+
+시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", "on → shadow: a cancelled turn's thread is told once that the agent is off"(`off`도 같은 이름), "two turns cancelled in one thread tell it once; another thread is told its own line", "a leased turn's thread is told nothing, and the turn goes on", "raising it again revives no cancelled turn and tells nothing more; a later lowering tells its own turns", "a line that cannot be queued leaves the cancellation, the receipt and the other thread's line", "the line is in the card's language, else the product's; the requester's locale is not read", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
 
 ### 보고 방식
 

@@ -118,8 +118,7 @@ open_api() {
   fail "the api never answered /readyz through the Service"
 }
 get() { curl -sS --fail-with-body "http://127.0.0.1:${API_PORT}$1" -H @"$auth"; }
-# An answer goes under the owner's second key: the one that started the
-# session is refused (`self_approval`).
+# An answer goes as the first owner signed in: no key answers it.
 post() {
   local header="$auth"
   case "$1" in */answers) header="${auth}.approve" ;; esac
@@ -363,13 +362,12 @@ pass
 # The images.workers procedure of the upgrade docs, with the chart's own
 # files/next-workers.jq: the single-image install goes to a list, then to the
 # next list. The release images stand in for packaged ones: B and D are A
-# rebuilt with another label (another digest, the same runtime), C is the
-# Codex image. Nothing launches a Codex session here (kind has no fake
-# Responses API); the compose two_engines conformance runs both engines.
+# rebuilt with another label (another digest, the same runtime). None is a
+# Codex image: the api and the scheduler refuse to start on a list with one.
 #
-# The single worker image A becomes images.workers [B, A, C] through
-# files/next-workers.jq (B: A rebuilt, C: Codex); S3 waits on A in the same
-# Pod; S2 resumes on B.
+# The single worker image A becomes images.workers [B, A] through
+# files/next-workers.jq (B: A rebuilt); S3 waits on A in the same Pod; S2
+# resumes on B.
 step list
 image_repo="localhost:${REGISTRY_PORT:-5001}/werft"
 # deployed_values <file>: the values of the deployed revision, as the docs read them.
@@ -451,36 +449,26 @@ digest_a="$(jq -r .images.worker.digest "$work/deployed-single.json")"
 runtime_a="$(runtime_of "${image_repo}-worker:dev")"
 digest_b="$(rebuild b)"
 digest_d="$(rebuild d)"
-docker build -q -f "$root/apps/worker/Dockerfile" -t "${image_repo}-worker-codex:dev" \
-  --build-arg WORKER_RUNTIME=codex_app_server \
-  ${BUN_IMAGE:+--build-arg "BUN_IMAGE=$BUN_IMAGE"} \
-  ${BUILDKIT_SYNTAX:+--build-arg "BUILDKIT_SYNTAX=$BUILDKIT_SYNTAX"} \
-  "$root" >/dev/null
-digest_c="$(push "${image_repo}-worker-codex:dev")"
-runtime_c="$(runtime_of "${image_repo}-worker-codex:dev")"
-jq -e '.engine == "codex"' <<<"$runtime_c" >/dev/null || fail "the Codex image runs ${runtime_c}"
-for digest in "$digest_a" "$digest_b" "$digest_c" "$digest_d"; do
+for digest in "$digest_a" "$digest_b" "$digest_d"; do
   [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "an image has no registry digest: '${digest}'"
 done
 [ "$digest_b" != "$digest_a" ] && [ "$digest_d" != "$digest_b" ] || fail "the rebuilds kept A's digest"
-echo "A ${digest_a}, B ${digest_b}, C ${digest_c}, D ${digest_d}"
-# release_images <claude digest> <claude time> <codex time>: files/release-images.json of a package.
+echo "A ${digest_a}, B ${digest_b}, D ${digest_d}"
+# release_images <digest> <time>: files/release-images.json of a package.
 release_images() {
   jq -n --arg repo "${image_repo}-worker" --arg d "$1" --arg t "$2" --argjson r "$runtime_a" \
-    --arg crepo "${image_repo}-worker-codex" --arg cd "$digest_c" --arg ct "$3" --argjson cr "$runtime_c" \
-    '[{repository: $repo, digest: $d, runtime: $r, releasedAt: $t},
-      {repository: $crepo, digest: $cd, runtime: $cr, releasedAt: $ct}]'
+    '[{repository: $repo, digest: $d, runtime: $r, releasedAt: $t}]'
 }
 next_workers() {
   jq -n -f "$root/deploy/helm/werft/files/next-workers.jq" --arg phase "$1" \
     --slurpfile deployed "$2" --slurpfile release "$3" --argjson known "$4"
 }
-release_images "$digest_b" 2026-01-02T00:00:00Z 2026-01-02T00:00:00Z >"$work/release-1.json"
+release_images "$digest_b" 2026-01-02T00:00:00Z >"$work/release-1.json"
 next_workers final "$work/deployed-single.json" "$work/release-1.json" \
   "$(jq -n --arg a "$digest_a" --argjson r "$runtime_a" '{($a): {runtime: $r, releasedAt: "2026-01-01T00:00:00Z"}}')" \
   >"$work/workers-1.json"
-jq -e --arg a "$digest_a" --arg b "$digest_b" --arg c "$digest_c" \
-  '[.images.workers[].digest] == [$b, $a, $c]' "$work/workers-1.json" >/dev/null ||
+jq -e --arg a "$digest_a" --arg b "$digest_b" \
+  '[.images.workers[].digest] == [$b, $a]' "$work/workers-1.json" >/dev/null ||
   fail "next-workers gave $(jq -c '[.images.workers[].digest]' "$work/workers-1.json") for the first list"
 single_image="$(env_of scheduler WORKER_IMAGE)"
 upgrade_to "$work/workers-1.json"
@@ -508,7 +496,7 @@ wait_session "paused" '.admission_state == "paused"' "$s2"
 checkpoint_next="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
 pass
 
-# The control phase keeps that list, then [D, B, C] drops A: refused for a
+# The control phase keeps that list, then [D, B] drops A: refused for a
 # stale approval alone, the rerun gives the same file, and it proceeds while
 # S3's launch on A holds a slot (B restores what A seals); S3 completes on A
 # and pauses; S2 (paused on B) and S3 (paused on A) resume on D.
@@ -520,10 +508,10 @@ same_list "$list_1"
 [ "$(hook_env UPGRADE_DEPLOYED_WORKER_IMAGES)" = "$list_1" ] || fail "the upgrade-check Job did not get the deployed list"
 echo "the control phase kept the list"
 deployed_values "$work/deployed-list.json"
-release_images "$digest_d" 2026-01-03T00:00:00Z 2026-01-02T00:00:00Z >"$work/release-2.json"
+release_images "$digest_d" 2026-01-03T00:00:00Z >"$work/release-2.json"
 next_workers final "$work/deployed-list.json" "$work/release-2.json" '{}' >"$work/workers-2.json"
-jq -e --arg b "$digest_b" --arg c "$digest_c" --arg d "$digest_d" \
-  '[.images.workers[].digest] == [$d, $b, $c]' "$work/workers-2.json" >/dev/null ||
+jq -e --arg b "$digest_b" --arg d "$digest_d" \
+  '[.images.workers[].digest] == [$d, $b]' "$work/workers-2.json" >/dev/null ||
   fail "next-workers gave $(jq -c '[.images.workers[].digest]' "$work/workers-2.json") for the next list"
 # S3 launched on A before any runtime was declared for it, so its launch
 # record has none. The list declares A's runtime, under which B (A rebuilt)
@@ -643,11 +631,11 @@ pause_session "$s2"
 deployed_values "$work/deployed-rolled-back.json"
 [ "$(jq -r .images.worker.digest "$work/deployed-rolled-back.json")" = "$digest_a" ] ||
   fail "the deployed revision after the rollback is not the single image A"
-release_images "$digest_a" 2026-01-01T00:00:00Z 2026-01-02T00:00:00Z >"$work/release-same.json"
+release_images "$digest_a" 2026-01-01T00:00:00Z >"$work/release-same.json"
 next_workers final "$work/deployed-rolled-back.json" "$work/release-same.json" \
   "$(jq -n --arg a "$digest_a" --argjson r "$runtime_a" '{($a): {runtime: $r, releasedAt: "2026-01-01T00:00:00Z"}}')" \
   >"$work/workers-same.json"
-jq -e --arg a "$digest_a" --arg c "$digest_c" '[.images.workers[].digest] == [$a, $c]' "$work/workers-same.json" >/dev/null ||
+jq -e --arg a "$digest_a" '[.images.workers[].digest] == [$a]' "$work/workers-same.json" >/dev/null ||
   fail "next-workers gave $(jq -c '[.images.workers[].digest]' "$work/workers-same.json") for the list that keeps A"
 upgrade_to "$work/workers-same.json"
 list_same="$(as_env "$(rendered "$work/workers-same.json")")"

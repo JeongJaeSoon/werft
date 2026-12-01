@@ -185,8 +185,7 @@ scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \
 
 - 個人 key は、key の scope と作成者の現在の役割が許す scope の共通部分だけを持ちます。その人のアカウントか membership が無効になると、次のリクエストから `401` です。
 - API key は scope に関係なく管理操作（メンバー管理、セッションの引き継ぎ、key の発行）を行えません（`403`）。管理操作は人のログインセッションで行います。
-- 個人 key とエージェント key は、その key が始めたセッションの承認リクエストに回答できません（`403`、`reason_code: self_approval`）。
-
+- 個人 key とエージェント key は、権限リクエストと質問に回答できません（`403`、`reason_code: role`。その key が始めたセッションなら `self_approval`）。Web にログインした人か、連携した Slack ユーザーが回答します。
 <a id="5-멤버-내보내기와-인수" />
 ### 5. メンバーの除外と引き継ぎ
 

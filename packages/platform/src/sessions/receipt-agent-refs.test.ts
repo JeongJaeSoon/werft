@@ -56,6 +56,21 @@ test("an unknown operation is masked under every field the table names", () => {
   });
 });
 
+test("a skill switch that moved the skill masks the agents it took it from", () => {
+  const moved = receipt({
+    operation: "set_skill_repository_switch",
+    result: {
+      action: "on",
+      detached: { required: [AGENT, "kept"], optional: [AGENT] },
+    },
+  });
+  expect(agentRefsOf(moved).agentIds).toEqual([AGENT, "kept", AGENT]);
+  expect(maskAgentRefs(moved, hidden).result).toEqual({
+    action: "on",
+    detached: { required: ["kept"], optional: [] },
+  });
+});
+
 test("a result that is not an object comes back as it is", () => {
   for (const result of [["kept"], "ok", 42, true, null]) {
     expect(maskAgentRefs(receipt({ result }), hidden).result).toEqual(result);

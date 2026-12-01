@@ -6,6 +6,7 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
+  SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
 import { type QueuedConversationTurn, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -15,7 +16,12 @@ import { createPostgresConversationTurnQueue } from "../conversations/conversati
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
+import {
+  RELEASE_SPEC_SQL_COLUMNS,
+  releaseSpecSqlValues,
+} from "../testing/spec-pins.ts";
 import {
   conversationGate,
   setConversationRollout,
@@ -63,7 +69,9 @@ beforeEach(async () => {
   };
   agentId = randomUUID();
   await client.query(
-    "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'listener', 'listener', 'active')",
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'listener', 'listener', 'active')",
+    ),
     [agentId, id, await fixtureTeamSql(client, id)],
   );
   installationId = randomUUID();
@@ -192,6 +200,7 @@ describe("the conversation switch", () => {
       bufferedDropped: 0,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     expect(await rolloutReceipts()).toHaveLength(1);
     await set("off");
@@ -221,6 +230,7 @@ describe("the conversation switch", () => {
       bufferedDropped: 2,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     expect(await buffered()).toBe(0);
     expect(await post()).toBe("not_held");
@@ -248,6 +258,7 @@ describe("the conversation switch", () => {
       bufferedDropped: 0,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     expect(await buffered()).toBe(1);
     await set("shadow");
@@ -293,6 +304,7 @@ describe("the conversation switch", () => {
       bufferedDropped: 0,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     await set("shadow");
     expect((await set("shadow")).outcome).toBe("unchanged");
@@ -304,6 +316,7 @@ describe("the conversation switch", () => {
       bufferedDropped: 0,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     expect(await rolloutReceipts()).toHaveLength(2);
   });
@@ -346,6 +359,7 @@ describe("the conversation switch", () => {
           buffered_dropped: 0,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: {
           principal: { kind: "user", id: ws.admin },
@@ -363,6 +377,7 @@ describe("the conversation switch", () => {
           buffered_dropped: 1,
           cancelled_turns: 0,
           report_modes_kept: 0,
+          untold_threads: 0,
         },
         actor: null,
       },
@@ -387,19 +402,30 @@ describe("the conversation switch", () => {
 async function slackTurn(
   queue: "queued" | "leased" | "none",
   from: "slack" | "operator" = "slack",
+  at: {
+    conversation?: string;
+    topic?: string;
+    /** A user requester; a Slack user by default. */
+    userId?: string;
+  } = {},
 ): Promise<string> {
   const id = randomUUID();
   await client.query(
     `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
        topic_id, origin, state, requester_kind, requester_id, slack_installation_id)
-     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $6, 'U0PERSON', $7)`,
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'running', $6, $7, $8)`,
     [
       id,
       ws.id,
       agentId,
-      conversationId,
-      topicId,
-      from === "slack" ? "slack_user" : "operator",
+      at.conversation ?? conversationId,
+      at.topic ?? topicId,
+      at.userId !== undefined
+        ? "user"
+        : from === "slack"
+          ? "slack_user"
+          : "operator",
+      at.userId ?? "U0PERSON",
       from === "slack" ? installationId : null,
     ],
   );
@@ -417,7 +443,7 @@ async function slackTurn(
          state, take_by, take_ms, turn_nonce, turn_ciphertext)
        VALUES ($1, $2, 1, $3, 'queued', now() + interval '1 minute', 60000,
          '\\x01', '\\x02')`,
-      [id, randomUUID(), topicId],
+      [id, randomUUID(), at.topic ?? topicId],
     );
   } else if (queue === "leased") {
     await client.query(
@@ -425,7 +451,7 @@ async function slackTurn(
          state, take_by, take_ms, lease_id, runtime_id, lease_expires_at)
        VALUES ($1, $2, 1, $3, 'leased', now(), 0, $4, $5,
          now() + interval '1 minute')`,
-      [id, randomUUID(), topicId, randomUUID(), randomUUID()],
+      [id, randomUUID(), at.topic ?? topicId, randomUUID(), randomUUID()],
     );
   }
   return id;
@@ -571,6 +597,252 @@ describe("lowering from on", () => {
   });
 });
 
+/** The agent's Slack app in the test install, so a thread line has a sender. */
+async function slackApp() {
+  await client.query(
+    "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id, bot_scopes) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', 'A0ROLLOUT', 'client', $3, '{}')",
+    [randomUUID(), ws.id, agentId],
+  );
+}
+
+async function threadTopic(threadTs: string, conversation = conversationId) {
+  const topic = await createPostgresConversationStore(
+    db,
+  ).findOrCreateThreadTopic(
+    conversation as Parameters<
+      ReturnType<
+        typeof createPostgresConversationStore
+      >["findOrCreateThreadTopic"]
+    >[0],
+    {
+      teamId: TEAM,
+      channelId: conversation === conversationId ? CHANNEL : "D0PERSON",
+      threadTs,
+    },
+  );
+  return topic.id as string;
+}
+
+/** The agent's active release, with `language` as its card's language. */
+async function activeRelease(language: string | null) {
+  const versionId = randomUUID();
+  const releaseId = `sha256:${randomUUID().replaceAll("-", "").padEnd(64, "0")}`;
+  await client.query(
+    `INSERT INTO agent_versions (id, agent_id, version_no, card, content_sha256)
+     VALUES ($1, $2, (SELECT coalesce(max(version_no), 0) + 1
+       FROM agent_versions WHERE agent_id = $2), '{}', $3)`,
+    [versionId, agentId, randomBytes(32).toString("hex")],
+  );
+  await client.query(
+    `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+       repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+       ${RELEASE_SPEC_SQL_COLUMNS})
+     VALUES ($1, $2, $3, $4, 'sample-app', $5, '{}', '{}',
+       ${releaseSpecSqlValues()})`,
+    [
+      releaseId,
+      agentId,
+      versionId,
+      "a".repeat(64),
+      JSON.stringify(language === null ? {} : { language }),
+    ],
+  );
+  await client.query(
+    "UPDATE agents SET active_release_id = $2, activation_revision = coalesce(activation_revision, -1) + 1 WHERE id = $1",
+    [agentId, releaseId],
+  );
+}
+
+async function threadLines() {
+  const { rows } = await client.query<{
+    kind: string;
+    channel_id: string;
+    thread_ts: string;
+    text: string;
+    locale: string;
+    turn_id: string;
+    dedupe_key: string;
+  }>(
+    `SELECT kind, channel_id, thread_ts, body->>'text' AS text,
+       body->>'locale' AS locale, conversation_turn_id::text AS turn_id,
+       dedupe_key
+     FROM slack_outbox WHERE agent_id = $1 ORDER BY thread_ts, created_at`,
+    [agentId],
+  );
+  return rows;
+}
+
+const OFF_EN = SLACK_NOTICE_MESSAGES.en.rolloutLowered;
+
+// docs/architecture/state-machines.md, 4. rollout 스위치: the line a thread of
+// cancelled turns is told.
+describe("telling the threads of cancelled turns", () => {
+  beforeEach(async () => {
+    await slackApp();
+    await set("shadow");
+    await set("on");
+  });
+
+  for (const to of ["shadow", "off"] as const) {
+    test(`on → ${to}: a cancelled turn's thread is told once that the agent is off`, async () => {
+      const turn = await slackTurn("queued");
+      expect(await set(to)).toMatchObject({
+        cancelledTurns: 1,
+        untoldThreads: 0,
+      });
+      expect(await threadLines()).toEqual([
+        {
+          kind: "conversation_reply",
+          channel_id: CHANNEL,
+          thread_ts: "100.000000",
+          text: OFF_EN,
+          locale: "en",
+          turn_id: turn,
+          dedupe_key: `rollout_lowered_notice:${turn}`,
+        },
+      ]);
+      expect((await rolloutReceipts()).at(-1)?.result).toMatchObject({
+        cancelled_turns: 1,
+        untold_threads: 0,
+      });
+    });
+  }
+
+  test("two turns cancelled in one thread tell it once; another thread is told its own line", async () => {
+    const other = await threadTopic("300.000000");
+    const first = await slackTurn("queued");
+    const second = await slackTurn("none");
+    const elsewhere = await slackTurn("queued", "slack", { topic: other });
+    expect(await set("shadow")).toMatchObject({ cancelledTurns: 3 });
+    const lines = await threadLines();
+    expect(lines.map((line) => line.thread_ts)).toEqual([
+      "100.000000",
+      "300.000000",
+    ]);
+    expect([first, second]).toContain(lines[0]?.turn_id ?? "");
+    expect(lines[1]?.turn_id).toBe(elsewhere);
+  });
+
+  test("a leased turn's thread is told nothing, and the turn goes on", async () => {
+    const leased = await slackTurn("leased");
+    expect(await set("shadow")).toMatchObject({ cancelledTurns: 0 });
+    expect(await threadLines()).toEqual([]);
+    expect(await turnNow(leased)).toMatchObject({
+      state: "running",
+      queue: "leased",
+      permit_open: true,
+    });
+  });
+
+  test("raising it again revives no cancelled turn and tells nothing more; a later lowering tells its own turns", async () => {
+    const cancelled = await slackTurn("queued");
+    await set("shadow");
+    expect(await set("on")).toMatchObject({ cancelledTurns: 0 });
+    expect(await turnNow(cancelled)).toMatchObject({
+      state: "no_decision",
+      queue: "ended",
+      outcome: { outcome: "failed", reason: "rollout_lowered" },
+    });
+    expect(await set("shadow")).toMatchObject({ cancelledTurns: 0 });
+    expect(await threadLines()).toHaveLength(1);
+    await set("on");
+    const later = await slackTurn("queued");
+    await set("off");
+    expect((await threadLines()).map((line) => line.turn_id)).toEqual([
+      cancelled,
+      later,
+    ]);
+  });
+
+  test("a line that cannot be queued leaves the cancellation, the receipt and the other thread's line", async () => {
+    // The refused thread comes first, so a line is queued after a failure.
+    const other = await threadTopic("300.000000");
+    const untold = await slackTurn("queued");
+    const told = await slackTurn("queued", "slack", { topic: other });
+    await client.exec(`
+      CREATE FUNCTION refuse_thread_100() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.thread_ts = '100.000000' THEN
+          RAISE EXCEPTION 'outbox refused';
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER refuse_thread_100 BEFORE INSERT ON slack_outbox
+        FOR EACH ROW EXECUTE FUNCTION refuse_thread_100();`);
+    expect(await set("shadow")).toMatchObject({
+      outcome: "changed",
+      cancelledTurns: 2,
+      untoldThreads: 1,
+    });
+    expect(await rolloutNow()).toBe("shadow");
+    for (const id of [told, untold]) {
+      expect(await turnNow(id)).toMatchObject({
+        state: "no_decision",
+        outcome: { outcome: "failed", reason: "rollout_lowered" },
+      });
+    }
+    expect((await threadLines()).map((line) => line.turn_id)).toEqual([told]);
+    expect((await rolloutReceipts()).at(-1)?.result).toMatchObject({
+      reason: "rollout_lowered",
+      cancelled_turns: 2,
+      untold_threads: 1,
+    });
+  });
+
+  test("a DM's turn is told in its DM thread", async () => {
+    const dm = await createPostgresConversationStore(
+      db,
+    ).findOrCreateConversation({
+      kind: "dm",
+      workspaceId: ws.id,
+      agentId,
+      personUserId: ws.member,
+    });
+    const topic = await threadTopic("400.000000", dm.id);
+    const turn = await slackTurn("queued", "slack", {
+      conversation: dm.id,
+      topic,
+    });
+    await set("shadow");
+    expect(await threadLines()).toMatchObject([
+      { channel_id: "D0PERSON", thread_ts: "400.000000", turn_id: turn },
+    ]);
+  });
+
+  test("the line is in the card's language, else the product's; the requester's locale is not read", async () => {
+    await client.query("UPDATE users SET locale = 'ko' WHERE id = $1", [
+      ws.member,
+    ]);
+    await activeRelease(null);
+    await slackTurn("queued", "slack", { userId: ws.member });
+    await set("shadow");
+    expect(await threadLines()).toMatchObject([{ locale: "en", text: OFF_EN }]);
+    await activeRelease("ja");
+    await set("on");
+    await slackTurn("queued", "slack", {
+      topic: await threadTopic("300.000000"),
+      userId: ws.member,
+    });
+    await set("shadow");
+    expect((await threadLines()).at(-1)).toMatchObject({
+      thread_ts: "300.000000",
+      locale: "ja",
+      text: SLACK_NOTICE_MESSAGES.ja.rolloutLowered,
+    });
+  });
+
+  test("a turn with no Slack app to speak for it is cancelled and counted untold", async () => {
+    await client.query("DELETE FROM slack_apps WHERE agent_id = $1", [agentId]);
+    const turn = await slackTurn("queued");
+    expect(await set("shadow")).toMatchObject({
+      cancelledTurns: 1,
+      untoldThreads: 1,
+    });
+    expect(await threadLines()).toEqual([]);
+    expect((await turnNow(turn))?.state).toBe("no_decision");
+  });
+});
+
 /** A binding of the agent in the same install, for links to name. */
 async function binding(
   kind: "public_channel" | "dm",
@@ -674,6 +946,7 @@ describe("report modes across on", () => {
     });
     expect((await rolloutReceipts()).at(-1)?.result).toMatchObject({
       report_modes_kept: 2,
+      untold_threads: 0,
     });
   });
 

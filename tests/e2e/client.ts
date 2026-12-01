@@ -10,10 +10,17 @@ import { createHash } from "node:crypto";
 export type E2eEnv = {
   apiKey: string;
   /**
-   * Another key of the same owner, for answering requests: a workspace key
-   * never answers a session it started itself (`self_approval`).
+   * Another key of the same owner, for approving and rejecting push
+   * requests: a workspace key never approves a session it started itself
+   * (`self_approval`).
    */
   approveKey?: string;
+  /**
+   * The session cookie of a signed-in person who answers permission requests
+   * and questions: no API key answers them. Without it the key answers, as an
+   * operator key outside any workspace still does.
+   */
+  approveCookie?: string;
   apiUrl: string;
   messagesUrl: string;
   /** The agent release every session of the suite runs; see e2eStack. */
@@ -267,6 +274,7 @@ export async function e2eStack({
     ...env,
     apiKey: key.secret,
     approveKey: approver.secret,
+    approveCookie: cookie,
     releaseId,
     noRepositoryReleaseId,
   };
@@ -306,6 +314,24 @@ export const bash = (command: string): Step => ({
 export const write = (path: string, content: string): Step => ({
   tool: "Write",
   input: { file_path: path, content },
+});
+
+/** A question the model asks, which waits for a person on a question card. */
+export const question = (prompt: string): Step => ({
+  tool: "AskUserQuestion",
+  input: {
+    questions: [
+      {
+        question: prompt,
+        header: "Pick",
+        options: [
+          { label: "First", description: "the first" },
+          { label: "Second", description: "the second" },
+        ],
+        multiSelect: false,
+      },
+    ],
+  },
 });
 
 export type ApiResponse<T> = { body: T; headers: Headers; status: number };
@@ -375,16 +401,21 @@ export class Api {
       ? crypto.randomUUID()
       : null,
   ): Promise<ApiResponse<T>> {
-    // An answer, and a push request's approval or rejection, go under the
-    // other key: the one that started the session is refused (`self_approval`).
+    // A push request's approval or rejection goes under the other key: the
+    // one that started the session is refused (`self_approval`).
     const key =
       method === "POST" &&
-      /\/answers$|\/push-requests\/[^/]+\/(approve|reject)$/.test(path)
+      /\/push-requests\/[^/]+\/(approve|reject)$/.test(path)
         ? (this.env.approveKey ?? this.env.apiKey)
         : this.env.apiKey;
-    const headers: Record<string, string> = {
-      authorization: `Bearer ${key}`,
-    };
+    const answerCookie =
+      method === "POST" && /\/answers$/.test(path)
+        ? this.env.approveCookie
+        : undefined;
+    const headers: Record<string, string> =
+      answerCookie === undefined
+        ? { authorization: `Bearer ${key}` }
+        : { cookie: answerCookie, "x-requested-with": "werft-web" };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (idempotencyKey !== null) headers["idempotency-key"] = idempotencyKey;
     const response = await fetch(`${this.env.apiUrl}${path}`, {
@@ -506,6 +537,20 @@ export class Api {
         kind: "permission",
         action: "deny",
         reason,
+      },
+    );
+  }
+
+  /** Picks the first option of a `question` step's one question. */
+  answerQuestion(sessionId: string, requestId: string) {
+    return this.expect<{ receipt_id: string }>(
+      202,
+      "POST",
+      `/v1/sessions/${sessionId}/answers`,
+      {
+        request_id: requestId,
+        kind: "question",
+        answers: [{ question_id: "q0", selected_option_ids: ["q0o0"] }],
       },
     );
   }

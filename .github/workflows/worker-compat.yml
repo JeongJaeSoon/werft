@@ -106,7 +106,7 @@ jobs:
       fail-fast: false
       matrix:
         old: ${{ fromJSON(needs.plan.outputs.olds) }}
-        engine: [claude_agent_sdk, codex_app_server]
+        engine: [claude_agent_sdk]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,7 +136,7 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
           OLD_CONTROL_HOST: ${{ matrix.old.control_host }}
-          OLD_WORKER: ${{ matrix.engine == 'codex_app_server' && matrix.old.worker_codex || matrix.old.worker }}
+          OLD_WORKER: ${{ matrix.old.worker }}
           OLD_EGRESS_PROXY: ${{ matrix.old.egress_proxy }}
           STAGED: ${{ runner.temp }}/staged
           RELEASE: ${{ inputs.release_tag }}

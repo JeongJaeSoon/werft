@@ -61,13 +61,6 @@ describe("requests carry the generated shape", () => {
       reason: "r",
     });
     await client.sessions.pushRequests.create("s1");
-    await client.sessions.pushRequests.approve("s1", "pr1", {
-      git_commit: "abc",
-    });
-    await client.sessions.pushRequests.reject("s1", "pr1", {
-      git_commit: "abc",
-      reason: "no",
-    });
     await client.sessions.pushRequests.openPullRequest("s1", "pr1");
     const sent = api.seen.map((r) => [
       r.path,
@@ -82,13 +75,10 @@ describe("requests carry the generated shape", () => {
       ["/v1/sessions/s1/terminate", true],
       ["/v1/sessions/s1/recovery-decisions", true],
       ["/v1/sessions/s1/push-requests", true],
-      ["/v1/sessions/s1/push-requests/pr1/approve", true],
-      ["/v1/sessions/s1/push-requests/pr1/reject", true],
       ["/v1/sessions/s1/push-requests/pr1/pull-request", false],
     ]);
     expect(api.seen[3]?.body).toEqual({ expected_revision: 1 });
     expect(api.seen[7]?.body).toEqual({});
-    expect(api.seen[9]?.body).toEqual({ git_commit: "abc", reason: "no" });
   });
 
   test("openPullRequest is not retried after a lost response", async () => {

@@ -14,7 +14,6 @@ import {
   conversationCallIdSchema,
   conversationCallKeySchema,
   releaseJudgmentModel,
-  UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
 } from "@werft-ai/contracts";
 import {
   connectionModels,
@@ -25,7 +24,6 @@ import type { ConversationTurnSurfaceSubject } from "../conversations/index.ts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import { hashToken } from "../token-hash.ts";
 import type { BudgetRoot } from "./budget-accounts.ts";
-import { readSetting, type Setting } from "./installation-limits.ts";
 import type { PriceSource, ProviderUsage } from "./model-prices.ts";
 import type {
   ConversationCallIssue,
@@ -168,9 +166,7 @@ function callConnection(
   | { connection: SessionCatalog["connections"][string] }
   | { reason: ConversationCallUnavailable } {
   const connection = connectionOf(catalog, connectionId);
-  if (!connection || connection.provider.kind === "openai_responses") {
-    return { reason: "connection_missing" };
-  }
+  if (!connection) return { reason: "connection_missing" };
   return model !== undefined && connectionModels(connection).includes(model)
     ? { connection }
     : { reason: "model_removed" };
@@ -215,11 +211,6 @@ export function judgmentCallOf(
 export function createConversationCalls(deps: {
   store: ConversationCallStore;
   catalog: Pick<SessionCatalog, "connections">;
-  /**
-   * unknown_price_session_token_limit, which also holds an account's (with
-   * none, an agent's) calls of unknown price in a month. Read at each issue.
-   */
-  unknownPriceTokenLimit?: Setting<number>;
 }) {
   const issueWith = async (
     input: {
@@ -272,9 +263,6 @@ export function createConversationCalls(deps: {
       reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
       unmetered,
       pricedBy: unmetered ? "unmetered" : reserve.pricedBy,
-      unknownPriceTokenLimit: await readSetting(
-        deps.unknownPriceTokenLimit ?? UNKNOWN_PRICE_SESSION_TOKEN_LIMIT,
-      ),
       ttlMs,
     });
     if (issued.outcome !== "issued") return issued;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  agentIdSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
@@ -25,6 +26,16 @@ export const SKILL_REPOSITORY_ACCESS_VALUES = [
 ] as const;
 export type SkillRepositoryAccess =
   (typeof SKILL_REPOSITORY_ACCESS_VALUES)[number];
+
+export const SKILL_REPOSITORY_DISCOVERY_VALUES = [
+  // The repository's `.claude-plugin/marketplace.json`: only the directories
+  // its plugins name.
+  "marketplace",
+  // No marketplace file: every directory holding a `SKILL.md`.
+  "folders",
+] as const;
+export type SkillRepositoryDiscovery =
+  (typeof SKILL_REPOSITORY_DISCOVERY_VALUES)[number];
 
 export const SKILL_REPOSITORY_TRIGGER_VALUES = [
   "register",
@@ -243,6 +254,23 @@ export type SkillRepositoryNoticeView = z.infer<
   typeof skillRepositoryNoticeSchema
 >;
 
+export const skillRepositoryPluginSchema = z
+  .object({
+    name: z.string(),
+    external: z.boolean().meta({
+      description:
+        "Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill.",
+    }),
+    paths: z.array(z.string()).meta({
+      description:
+        "The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill.",
+    }),
+  })
+  .strict();
+export type SkillRepositoryPluginView = z.infer<
+  typeof skillRepositoryPluginSchema
+>;
+
 /**
  * Rises when the repository is removed, registered again or pointed at
  * another ref. A write sends the one it read as `If-Match`.
@@ -288,6 +316,14 @@ export const skillRepositorySchema = z
       description: "The commit of the listing shown.",
     }),
     last_sync: skillRepositorySyncSchema.nullable(),
+    discovery: z.enum(SKILL_REPOSITORY_DISCOVERY_VALUES).nullable().meta({
+      description:
+        "How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check.",
+    }),
+    plugins: z.array(skillRepositoryPluginSchema).meta({
+      description:
+        "The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`.",
+    }),
     skill_count: z.number().int().nonnegative().meta({
       description: "Skill directories the last listing found.",
     }),
@@ -307,7 +343,8 @@ export const skillRepositorySkillSchema = z
   .object({
     id: z.uuid(),
     path: z.string().meta({
-      description: "The directory holding `SKILL.md`; empty for the root.",
+      description:
+        "The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root.",
     }),
     name: skillNameSchema.nullable().meta({
       description:
@@ -322,11 +359,11 @@ export const skillRepositorySkillSchema = z
     }),
     name_owner: z.enum(["upload", "github"]).nullable().meta({
       description:
-        "The source of the workspace skill that holds this name; null when none does.",
+        "The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null.",
     }),
     name_shared: z.boolean().meta({
       description:
-        "Another listed directory, in this or another registered repository, reads the same name.",
+        "This directory is in the repository and another listed directory, in this or another registered repository, reads the same name.",
     }),
     present: z.boolean().meta({
       description: "False once the directory is gone from the repository.",
@@ -435,8 +472,22 @@ export const putSkillRepositorySkillSwitchResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing.",
+          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
       }),
+      detached_agents: z
+        .array(
+          z
+            .object({
+              agent_id: agentIdSchema,
+              mode: z.enum(["required", "optional"]),
+            })
+            .strict(),
+        )
+        .optional()
+        .meta({
+          description:
+            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
+        }),
     })
     .strict();
 export type PutSkillRepositorySkillSwitchResponse = z.infer<

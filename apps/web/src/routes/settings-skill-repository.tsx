@@ -37,6 +37,7 @@ import {
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
+  Heading,
   Input,
   Page,
   PageBreadcrumb,
@@ -70,6 +71,7 @@ import { useAppServices } from "../services.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
+  discoveryText,
   gateRuleText,
   issueReasons,
   noticeFindingText,
@@ -82,6 +84,7 @@ import {
   STATUS_LABEL,
   SYNC_ALERT,
   SYNC_RESULT_LABEL,
+  skillGroups,
   skillReasons,
   skillRepositoryKey,
   skillRepositoryQuery,
@@ -153,6 +156,12 @@ type Moved = {
 type Told = {
   readonly outcome: Outcome;
   readonly upTo?: number | undefined;
+  /**
+   * What it still says once the page reads past `upTo`, while the skill it
+   * is about is still read switched on and in the repository: one registered
+   * again has every switch off, and a ref without its directory leaves it.
+   */
+  readonly beyond?: { outcome: Outcome; skillId: string } | undefined;
 };
 
 /**
@@ -1147,6 +1156,10 @@ function RepositoryInfo({
             meta={repository.license ?? t("skills.repos.info.noLicense")}
           />
           <SettingRow
+            title={t("skills.repos.info.discovery")}
+            meta={discoveryText(t, repository)}
+          />
+          <SettingRow
             title={t("skills.repos.info.usage")}
             meta={usageText(t, usage, usage.data, (use) =>
               t("skills.repos.usageValue", {
@@ -1382,13 +1395,30 @@ function RepositorySkills({
         // Said with the removal: brought back, the repository is not
         // still called removed here.
         const said = flipOutcome(t, answer, skill, enabled, name);
+        // The agents it was taken from lost it whatever the repository came
+        // to since: that is said without the generation's words.
+        const detached: Outcome | undefined =
+          enabled && answer.detached_agents?.length
+            ? {
+                kind: "notice",
+                text: t("skills.repos.switch.detached", {
+                  count: answer.detached_agents.length,
+                }),
+              }
+            : undefined;
         if (answer.repository.state === "removed")
           onRemoved(
             said,
             answer.repository.generation ?? removedUpTo(generation),
           );
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
-          setOutcome({ outcome: said, upTo });
+          setOutcome({
+            outcome: said,
+            upTo,
+            beyond: detached && { outcome: detached, skillId: skill.id },
+          });
+        else if (!removedNow.current && detached)
+          setOutcome({ outcome: detached });
       },
       onRefused: (text, error, { enabled, seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation);
@@ -1572,6 +1602,7 @@ function RepositorySkills({
   const askedName = asking
     ? registeredName(asStands(asking.skill, skills))
     : undefined;
+  const grouped = skillGroups(repository, skills);
   // Rows that read one name, or none, are told apart by their directory.
   const named = new Map<string, number>();
   for (const { name } of skills)
@@ -1586,77 +1617,116 @@ function RepositorySkills({
       {/* Removed, the notice above says what became of every skill. */}
       <OutcomeLine
         outcome={
-          removed || outcome === null || outgrown(read, outcome.upTo)
+          removed || outcome === null
             ? null
-            : outcome.outcome
+            : outgrown(read, outcome.upTo)
+              ? outcome.beyond &&
+                skills.some(
+                  (item) =>
+                    item.id === outcome.beyond?.skillId &&
+                    item.enabled &&
+                    item.present,
+                )
+                ? outcome.beyond.outcome
+                : null
+              : outcome.outcome
         }
         live
       />
       {skills.length === 0 ? (
         <EmptyState framed title={t("skills.repos.skills.empty")} />
       ) : (
-        <GridTable
-          className="[--werft-row-padding-x:var(--werft-space-4)]"
-          aria-label={t("skills.repos.skills.title")}
-          columns="minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) max-content"
-          align={["start", "start", "start", "end"]}
-          narrowAt={640}
-          narrowCards
-          framed
-        >
-          <GridTableHeader>
-            <GridTableColumnHeader>
-              {t("skills.repos.skills.column.skill")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader>
-              {t("skills.repos.skills.column.content")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader>
-              {t("skills.repos.skills.column.status")}
-            </GridTableColumnHeader>
-            <GridTableColumnHeader>
-              {t("skills.repos.skills.column.use")}
-            </GridTableColumnHeader>
-          </GridTableHeader>
-          {skills.map((skill) => (
-            <SkillRow
-              key={skill.id}
-              skill={skill}
-              removed={removed}
-              busy={held(skill)}
-              ambiguous={
-                skill.name === null || (named.get(skill.name) ?? 0) > 1
-              }
-              libraryName={linkable(skill)}
-              onLockedFocus={() => document.getElementById(sectionId)?.focus()}
-              onFlip={(enabled) => {
-                const flipping = rowAtClick(
-                  skill,
-                  enabled,
-                  repository.generation,
-                );
-                if (flipping === null) return;
-                // Only a skill agents can have been given is confirmed: off,
-                // it leaves their new sessions; on, it comes back to the
-                // agents still attached to it.
-                // Not knowing who it comes back to asks too.
-                const use = usageAtClick(flipping.skill);
-                if (
-                  enabled
-                    ? use === undefined || use.agents > 0
-                    : flipping.skill.current_version_id !== null
-                )
-                  setAsking({
-                    skill: flipping.skill,
-                    enabled,
-                    open: true,
-                    generation: flipping.generation,
-                  });
-                else flip.mutate(flipping);
-              }}
-            />
-          ))}
-        </GridTable>
+        grouped.groups.map((group, index) => {
+          // A marketplace listing heads each plugin's skills; the ones its
+          // file no longer names come last.
+          const heading = !grouped.marketplace
+            ? null
+            : (group.plugin ?? t("skills.repos.plugins.unlisted"));
+          return (
+            <div
+              // Two plugins may share a name.
+              key={`${index}:${group.plugin ?? ""}`}
+              className="flex flex-col gap-2"
+            >
+              {heading === null ? null : (
+                <Heading level={3} className="wrap-anywhere">
+                  {heading}
+                </Heading>
+              )}
+              <GridTable
+                className="[--werft-row-padding-x:var(--werft-space-4)]"
+                aria-label={heading ?? t("skills.repos.skills.title")}
+                columns="minmax(0,1.2fr) minmax(0,0.8fr) minmax(0,1.3fr) max-content"
+                align={["start", "start", "start", "end"]}
+                narrowAt={640}
+                narrowCards
+                framed
+              >
+                <GridTableHeader>
+                  <GridTableColumnHeader>
+                    {t("skills.repos.skills.column.skill")}
+                  </GridTableColumnHeader>
+                  <GridTableColumnHeader>
+                    {t("skills.repos.skills.column.content")}
+                  </GridTableColumnHeader>
+                  <GridTableColumnHeader>
+                    {t("skills.repos.skills.column.status")}
+                  </GridTableColumnHeader>
+                  <GridTableColumnHeader>
+                    {t("skills.repos.skills.column.use")}
+                  </GridTableColumnHeader>
+                </GridTableHeader>
+                {group.skills.map((skill) => (
+                  <SkillRow
+                    key={skill.id}
+                    skill={skill}
+                    removed={removed}
+                    busy={held(skill)}
+                    ambiguous={
+                      skill.name === null || (named.get(skill.name) ?? 0) > 1
+                    }
+                    libraryName={linkable(skill)}
+                    onLockedFocus={() =>
+                      document.getElementById(sectionId)?.focus()
+                    }
+                    onFlip={(enabled) => {
+                      const flipping = rowAtClick(
+                        skill,
+                        enabled,
+                        repository.generation,
+                      );
+                      if (flipping === null) return;
+                      // Only a skill agents can have been given is confirmed: off,
+                      // it leaves their new sessions; on, it comes back to the
+                      // agents still attached to it.
+                      // Not knowing who it comes back to asks too.
+                      const use = usageAtClick(flipping.skill);
+                      if (
+                        enabled
+                          ? use === undefined || use.agents > 0
+                          : flipping.skill.current_version_id !== null
+                      )
+                        setAsking({
+                          skill: flipping.skill,
+                          enabled,
+                          open: true,
+                          generation: flipping.generation,
+                        });
+                      else flip.mutate(flipping);
+                    }}
+                  />
+                ))}
+              </GridTable>
+            </div>
+          );
+        })
+      )}
+      {grouped.external.length === 0 ? null : (
+        <Text variant="sub" className="wrap-anywhere">
+          {t("skills.repos.plugins.external", {
+            names: grouped.external.join(", "),
+          })}
+        </Text>
       )}
       <ConfirmDialog
         open={!removed && asking?.open === true}
@@ -1742,13 +1812,20 @@ function flipOutcome(
   name: string,
 ): Outcome {
   const skill = answer.skills.find((item) => item.id === asked.id) ?? asked;
+  // Turning it on moved the skill here: the agents it was taken from need it
+  // given again, whatever the check said.
+  const detached = answer.detached_agents?.length ?? 0;
+  const moved =
+    enabled && detached > 0
+      ? ` ${t("skills.repos.switch.detached", { count: detached })}`
+      : "";
   const notice = (key: MessageKey): Outcome => ({
     kind: "notice",
-    text: t(key, { name }),
+    text: t(key, { name }) + moved,
   });
   const error = (key: MessageKey): Outcome => ({
     kind: "error",
-    text: t(key, { name }),
+    text: t(key, { name }) + moved,
   });
   // Switched on again by another call before the answer read the row.
   if (!enabled)

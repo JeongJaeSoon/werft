@@ -21,6 +21,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import { createPostgresPullRequestDrain } from "./pull-request-drain.ts";
 import { createPostgresPullRequests } from "./pull-requests.ts";
 import { createPostgresPushFollowUpStore } from "./push-follow-ups.ts";
@@ -91,37 +92,31 @@ integration("scheduling a pull request on PostgreSQL", () => {
         checkpointRevision: 1,
         gitCommit: COMMIT,
         flow,
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
       }),
     );
   }
 
-  async function approve(sessionId: string, pushRequestId: string) {
-    written(
-      await pushes.decide({
-        ownerId: OWNER,
-        sessionId,
-        pushRequestId,
-        actor: ACTOR,
-        decision: "approve",
-        gitCommit: COMMIT,
-        reason: null,
-        idempotencyKey: `d-${pushRequestId}`,
-        payloadHash: "h",
-      }),
-    );
+  // Every request is approved when it is made, so the global claim also
+  // finds what earlier tests left unpushed; those close as failed until the
+  // wanted one comes. It also skips a row another transaction holds (the
+  // overlapped schedule below), so it asks again until the row is free.
+  async function claim(pushRequestId: string) {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const job = await pushes.claimNextApproved(60_000);
+      if (job?.id === pushRequestId) return job;
+      if (job === null) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      } else {
+        await pushes.finish(job, { state: "failed", refusal: "push_failed" });
+      }
+    }
+    throw new Error("never claimed the request");
   }
 
   async function push(pushRequestId: string, state: "pushed" | "failed") {
-    // The claim skips a row another transaction holds (the overlapped
-    // schedule below), so it asks again until the row is free.
-    let job = await pushes.claimNextApproved(60_000);
-    for (let tries = 0; job === null && tries < 50; tries += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      job = await pushes.claimNextApproved(60_000);
-    }
-    if (job?.id !== pushRequestId) throw new Error("claimed another request");
+    const job = await claim(pushRequestId);
     await pushes.finish(
       job,
       state === "pushed"
@@ -165,7 +160,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
     expect((await row(made.id)).pullRequestIntent).toEqual(FIRST);
     expect((await row(made.id)).prState).toBeNull();
 
-    await approve(sessionId, made.id);
     await push(made.id, "pushed");
     expect(await row(made.id)).toMatchObject({
       state: "pushed",
@@ -178,7 +172,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
     const sessionId = await newSession();
     const made = await request(sessionId, "actions");
     await schedule(sessionId, { pushRequestId: made.id });
-    await approve(sessionId, made.id);
     await push(made.id, "failed");
     expect(await row(made.id)).toMatchObject({
       state: "failed",
@@ -189,7 +182,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("an already pushed actions request becomes due in the schedule's own transaction", async () => {
     const sessionId = await newSession();
     const made = await request(sessionId, "actions");
-    await approve(sessionId, made.id);
     await push(made.id, "pushed");
     expect((await row(made.id)).prState).toBeNull();
 
@@ -216,7 +208,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("a pushed legacy request with no stage is left to the open path", async () => {
     const sessionId = await newSession();
     const made = await request(sessionId, "legacy");
-    await approve(sessionId, made.id);
     await push(made.id, "pushed");
     expect(await schedule(sessionId, { pushRequestId: made.id })).toEqual({
       kind: "open_now",
@@ -229,21 +220,17 @@ integration("scheduling a pull request on PostgreSQL", () => {
     const drain = createPostgresPullRequestDrain(db);
     const sessionId = await newSession();
     const made = await request(sessionId, "legacy");
-    // Waiting for a person, then approved but not pushed: both are refused
-    // as they were before scheduling existed.
-    for (const state of ["requested", "approved"] as const) {
-      if (state === "approved") await approve(sessionId, made.id);
-      expect(await schedule(sessionId, { pushRequestId: made.id })).toEqual({
-        kind: "refused",
-        refusal: "not_pushed",
-        pushRequestState: state,
-        details: { push_request_id: made.id },
-      });
-      expect(await row(made.id)).toMatchObject({
-        pullRequestIntent: null,
-        prState: null,
-      });
-    }
+    // Approved but not pushed: refused as before scheduling existed.
+    expect(await schedule(sessionId, { pushRequestId: made.id })).toEqual({
+      kind: "refused",
+      refusal: "not_pushed",
+      pushRequestState: "approved",
+      details: { push_request_id: made.id },
+    });
+    expect(await row(made.id)).toMatchObject({
+      pullRequestIntent: null,
+      prState: null,
+    });
     await push(made.id, "pushed");
     // Nothing was held, so the push makes no stage: the drain has nothing
     // to open, and only the open path (the follow-up turn) can.
@@ -275,7 +262,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
     expect(await schedule(sessionId, { pushRequestId: made.id })).toMatchObject(
       { kind: "refused", refusal: "not_pushed" },
     );
-    await approve(sessionId, made.id);
     await push(made.id, "pushed");
     expect(await row(made.id)).toMatchObject({
       state: "pushed",
@@ -287,11 +273,9 @@ integration("scheduling a pull request on PostgreSQL", () => {
     const drain = createPostgresPullRequestDrain(db);
     const sessionId = await newSession();
     const dueRow = await request(sessionId, "legacy");
-    await approve(sessionId, dueRow.id);
     await push(dueRow.id, "pushed");
     const openingSession = await newSession();
     const openingRow = await request(openingSession, "legacy");
-    await approve(openingSession, openingRow.id);
     await push(openingRow.id, "pushed");
     await db
       .update(pushRequests)
@@ -321,7 +305,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("failHeadMoved ends the stage for good with the number, and findSource reads it back", async () => {
     const sessionId = await newSession();
     const made = await request(sessionId, "actions");
-    await approve(sessionId, made.id);
     await push(made.id, "pushed");
     const details = { number: 7, url: "https://github.com/acme/app/pull/7" };
     await store.failHeadMoved({
@@ -339,19 +322,11 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("a rejected or failed request is refused with its state and id", async () => {
     const sessionId = await newSession();
     const made = await request(sessionId, "actions");
-    written(
-      await pushes.decide({
-        ownerId: OWNER,
-        sessionId,
-        pushRequestId: made.id,
-        actor: ACTOR,
-        decision: "reject",
-        gitCommit: COMMIT,
-        reason: "not this way",
-        idempotencyKey: `r-${made.id}`,
-        payloadHash: "h",
-      }),
-    );
+    // Closed unpushed, as the executor closes one its policy no longer gives.
+    await db
+      .update(pushRequests)
+      .set({ state: "rejected" })
+      .where(eq(pushRequests.id, made.id));
     expect(await schedule(sessionId, { pushRequestId: made.id })).toEqual({
       kind: "refused",
       refusal: "not_pushed",
@@ -363,7 +338,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("a later request to the same target supersedes an earlier pushed one", async () => {
     const sessionId = await newSession();
     const a = await request(sessionId, "actions");
-    await approve(sessionId, a.id);
     await push(a.id, "pushed");
     // A has no stage and no content, so a second request may be made.
     const b = await request(sessionId, "actions");
@@ -407,9 +381,7 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("finish takes the session lock before the request row, so a session holder never waits on a locked request", async () => {
     const sessionId = await newSession();
     const a = await request(sessionId, "actions");
-    await approve(sessionId, a.id);
-    const job = await pushes.claimNextApproved(60_000);
-    if (job?.id !== a.id) throw new Error("claimed another request");
+    const job = await claim(a.id);
     const holder = await pool.connect();
     const probe = await pool.connect();
     try {
@@ -443,7 +415,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("scheduling first makes the next request wait: request_open for a pending stage", async () => {
     const sessionId = await newSession();
     const a = await request(sessionId, "actions");
-    await approve(sessionId, a.id);
     await push(a.id, "pushed");
     await schedule(sessionId, { pushRequestId: a.id });
     const second = await pushes.create({
@@ -457,7 +428,7 @@ integration("scheduling a pull request on PostgreSQL", () => {
       checkpointRevision: 1,
       gitCommit: COMMIT,
       flow: "actions",
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     expect(second).toMatchObject({
@@ -474,7 +445,6 @@ integration("scheduling a pull request on PostgreSQL", () => {
     for (let round = 0; round < 5; round += 1) {
       const sessionId = await newSession();
       const made = await request(sessionId, "actions");
-      await approve(sessionId, made.id);
       const [outcome] = await Promise.all([
         schedule(sessionId, { pushRequestId: made.id }),
         push(made.id, "pushed"),
@@ -586,7 +556,7 @@ integration("scheduling a pull request on PostgreSQL", () => {
       push_intent_id: intentId,
       intent_status: "requested",
       push_request_id: made.id,
-      push_state: "requested",
+      push_state: "approved",
       pull_request_scheduled: true,
       pull_request_stage: null,
       pull_request: null,

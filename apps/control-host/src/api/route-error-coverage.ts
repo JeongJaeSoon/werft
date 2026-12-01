@@ -95,6 +95,7 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
   ],
   "routes/sessions/receipts.test.ts": ["GET /v1/receipts/{id}"],
   "routes/sessions/pending.test.ts": [
+    "GET /v1/pending-requests",
     "GET /v1/sessions/{id}/pending-requests",
     "POST /v1/sessions/{id}/answers",
   ],
@@ -102,8 +103,6 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/sessions/{id}/push-requests",
     "GET /v1/sessions/{id}/push-requests",
     "GET /v1/sessions/{id}/push-requests/{push_request_id}",
-    "POST /v1/sessions/{id}/push-requests/{push_request_id}/approve",
-    "POST /v1/sessions/{id}/push-requests/{push_request_id}/reject",
   ],
   "routes/action/pull-requests.test.ts": [
     "POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request",

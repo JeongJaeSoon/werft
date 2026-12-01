@@ -5,6 +5,5 @@
   "queued": "processing",
   "recovery": "active",
   "running": "processing",
-  "waiting-on-push": "suspended",
   "waiting-on-request": "suspended"
 }

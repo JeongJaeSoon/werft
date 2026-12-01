@@ -17,6 +17,13 @@
 # exists when Docker's pools cannot fit that.
 set -euo pipefail
 
+# shellcheck disable=SC1091
+. "$(dirname "$0")/protected.sh"
+for arg in "$@"; do
+  ! verify_protected "$arg" || { echo "up.sh: '$arg' is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
+done
+! verify_protected_docker || { echo "up.sh: DOCKER_CONTEXT or DOCKER_HOST is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
+
 demo=${VERIFY_DEMO_ACCOUNTS:-0}
 # The demo data ends with six sessions holding a worker and stops a seventh;
 # with fewer slots its seed waits on a queued session until it times out.
@@ -38,6 +45,9 @@ esac
 for name in ${VERIFY_STATE_VARS:-}; do
   case "$name" in
     *[!A-Z0-9_]* | [0-9]*) echo "up.sh: VERIFY_STATE_VARS takes variable names (got '$name')" >&2; exit 1 ;;
+    # These are written after the run's own lines and would point the run at
+    # another stack.
+    COMPOSE_PROJECT_NAME | COMPOSE_FILE | EXECUTION_INSTALLATION_ID) echo "up.sh: VERIFY_STATE_VARS cannot set $name: up.sh names the run's stack" >&2; exit 1 ;;
   esac
   [ -n "${!name:-}" ] || { echo "up.sh: VERIFY_STATE_VARS names $name, which is not set" >&2; exit 1; }
   case "${!name}" in
@@ -93,7 +103,9 @@ EOF
   printf 'export EXECUTION_SLOT_LIMIT=%q\n' "$slots"
   overlays=""
   for overlay in "$@"; do overlays="$overlays:$repo/$overlay"; done
-  printf 'export COMPOSE_FILE=%q\n' "$repo/compose.yaml:$run/ports.yml$overlays"
+  # compose.cleanup.yml: the run's one-line down also removes the scheduler's
+  # workers, networks and workspace volumes (scripts/stack-cleanup/).
+  printf 'export COMPOSE_FILE=%q\n' "$repo/compose.yaml:$run/ports.yml:$repo/scripts/verify/compose.cleanup.yml$overlays"
   for name in ${VERIFY_STATE_VARS:-}; do printf 'export %s=%s\n' "$name" "${!name}"; done
   # Per-run tags, as tests/e2e/run.sh does: the scheduler starts workers from
   # WORKER_IMAGE, so a shared :dev tag would let another stack's build

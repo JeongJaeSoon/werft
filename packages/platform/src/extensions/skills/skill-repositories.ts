@@ -223,7 +223,7 @@ export function needsAttention(skill: SkillRepositorySkill): boolean {
 const MISMATCH = (current: number) =>
   new SessionServiceError(
     "VERSION_MISMATCH",
-    "The repository was removed, registered again or pointed at another ref since it was read; read it again",
+    "The repository was removed, registered again or pointed at another ref since it was read, or a listing renamed the directory being switched on; read it again",
     undefined,
     { reason_code: "repository_changed", current_generation: current },
   );
@@ -257,6 +257,10 @@ export function skillRepositoryView(
             result: sync.result,
             issues: sync.issues,
           },
+    discovery: repository.listing?.discovery ?? null,
+    plugins: (repository.listing?.plugins ?? []).map(
+      ({ name, external, paths }) => ({ name, external, paths }),
+    ),
     skill_count: repository.skillCount,
     attention_count:
       repository.removedAt === null ? skills.filter(needsAttention).length : 0,
@@ -470,7 +474,13 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       return {
         kind: "listed",
         github,
-        read: { commit, license: github.license, entries: listing.entries },
+        read: {
+          commit,
+          license: github.license,
+          entries: listing.entries,
+          discovery: listing.discovery,
+          plugins: listing.plugins,
+        },
         rootFiles: repositoryRootFiles(tree),
       };
     } catch (error) {
@@ -864,21 +874,39 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           );
         case "unchanged":
         case "updated": {
-          const ran =
-            result.outcome === "updated" && enabled
-              ? await check(
-                  caller.ownerId,
-                  id,
-                  { kind: "enable", userId },
-                  skillId,
-                )
-              : null;
+          let ran: Awaited<ReturnType<typeof check>> | null = null;
+          if (result.outcome === "updated" && enabled) {
+            try {
+              ran = await check(
+                caller.ownerId,
+                id,
+                { kind: "enable", userId },
+                skillId,
+              );
+            } catch (error) {
+              // A move that took the skill from agents stands: the answer
+              // tells them, and the daily check tries again.
+              if (result.detached.length === 0) throw error;
+              deps.failed?.(error, {
+                workspace_id: caller.ownerId,
+                skill_repository_id: id,
+              });
+            }
+          }
           const repository = await store.find(caller.ownerId, id);
           if (repository === null) throw NOT_FOUND();
           return {
             ...(await detail(repository)),
             receipt_id: result.outcome === "updated" ? result.receiptId : null,
             check: ran === "not_found" ? null : ran,
+            ...(result.outcome === "updated" && result.detached.length > 0
+              ? {
+                  detached_agents: result.detached.map((one) => ({
+                    agent_id: one.agentId,
+                    mode: one.mode,
+                  })),
+                }
+              : {}),
           };
         }
       }

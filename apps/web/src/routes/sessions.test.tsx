@@ -321,7 +321,6 @@ const usage: SessionUsageResponse = {
   unknown_price: {
     call_count: 0,
     token_count: 0,
-    token_limit: 5_000_000,
   },
   budget_exceeded: true,
   queued_input_count: 0,
@@ -2132,14 +2131,14 @@ describe("session detail", () => {
   for (const [session_limit, words] of [
     [
       "unknown_price_tokens",
-      "이 세션의 단가 미상 토큰이 한도에 닿아 모델을 부르지 못했습니다. 관리자가 실행 한도의 '단가 미상 토큰 한도'를 올리면 풀립니다.",
+      "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 에이전트 연결 > 모델 연결에서 비용 집계를 '비용 집계 안 함'으로 둔 연결을 추가해 쓸 수 있습니다.",
     ],
     [
       "spend",
       "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 한도의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
     ],
   ] as const) {
-    test(`a call the session's ${session_limit} limit refused at its open says which limit, and the setting that lifts it`, async () => {
+    test(`a call the session's ${session_limit} refusal stopped at its open says why, and what lifts it`, async () => {
       const refused = {
         ...detail,
         attention: {
@@ -4442,7 +4441,7 @@ describe("session runtime", () => {
     ).toBe(true);
     expect(
       screen.getByText(
-        "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
     expect(
@@ -4452,7 +4451,7 @@ describe("session runtime", () => {
     ).toBe(false);
   });
 
-  test("a member answers the request whose requester left a private channel, and only that one (94S-2219)", async () => {
+  test("each request is judged on its own: only the one the list marks answerable takes an answer", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
@@ -4484,7 +4483,7 @@ describe("session runtime", () => {
     // Said at the request it holds for, not over the list.
     expect(
       screen.getAllByText(
-        "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toHaveLength(1);
   });
@@ -4731,7 +4730,7 @@ describe("세션 상세 레이아웃", () => {
     });
     expect(
       await screen.findByText(
-        "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+        "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
       ),
     ).toBeTruthy();
   });

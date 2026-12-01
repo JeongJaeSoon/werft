@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import {
-  AGENT_OWNERLESS_GRACE_DAYS,
   type Agent,
   type AgentRelease,
   type AgentStatus,
@@ -21,7 +20,7 @@ import type {
   Principal,
   SavedBehavior,
 } from "@werft-ai/platform";
-import { receiptActorOf } from "@werft-ai/platform";
+import { receiptActorOf, storedRuntimeRuns } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -34,7 +33,6 @@ import {
   max,
   or,
   type SQL,
-  type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -128,24 +126,6 @@ export async function releaseSuperseded(
  */
 export function ownerlessNow(db: Database) {
   return sql<boolean>`(${agents.status} <> 'archived' and not ${hasOwner(db, agents.workspaceId, agents.id)})`;
-}
-
-/**
- * Whether no one has administered the agent for the whole grace period since
- * its `ownerless_since`: its new sessions are refused (`agent_ownerless`) and
- * its Slack conversation layer stops. Columns are given so any alias reads it.
- */
-export function ownerlessPastGrace(
-  db: Database,
-  agent: {
-    id: SQLWrapper;
-    workspaceId: SQLWrapper;
-    ownerlessSince: SQLWrapper;
-  },
-): SQL<boolean> {
-  // CASE: false, never NULL, with no mark, and the admin lookup only runs
-  // past the grace period.
-  return sql<boolean>`(CASE WHEN ${agent.ownerlessSince} <= ${DB_NOW} - make_interval(days => ${AGENT_OWNERLESS_GRACE_DAYS}) THEN NOT ${hasOwner(db, agent.workspaceId, agent.id)} ELSE false END)`;
 }
 
 export function agentOf(
@@ -1243,6 +1223,22 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         if ("outcome" in locked) return locked;
         const { agent } = locked;
         const current = agent.activationRevision;
+        if (input.runtimeKinds !== undefined) {
+          const [stored] = await tx
+            .select({ snapshot: agentReleases.runtimeConfigSnapshot })
+            .from(agentReleases)
+            .where(eq(agentReleases.id, input.releaseId))
+            .limit(1);
+          if (
+            stored !== undefined &&
+            !storedRuntimeRuns(
+              stored.snapshot as Record<string, unknown>,
+              input.runtimeKinds,
+            )
+          ) {
+            return { outcome: "runtime_unsupported" };
+          }
+        }
         const { intent } = input;
         // First, ahead of the early return below: a save a newer intent has
         // replaced must not finish, even when its release is already active.

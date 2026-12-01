@@ -4,11 +4,16 @@
 # verify-ap-, so a prefix match would delete it.
 #
 #   teardown_guard <run id> <project> <installation id>   0 only when both equal verify-ap-<run id>
+#                                                         and the run is not protected (protected.sh)
 #   teardown_snapshot <project>                           collect the targets; non-zero when Docker could not answer
 #   teardown_print <project>                              print them
 #   teardown_delete <project> [keep-volumes]              remove what the snapshot named
 
+# shellcheck disable=SC1091
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/protected.sh"
+
 teardown_guard() {
+  ! verify_protected "${1:-}" || return 1
   [[ ${1:-} =~ ^[0-9]{8}-[0-9]{6}-[0-9]+$ ]] || return 1
   [ "${2:-}" = "verify-ap-$1" ] && [ "${3:-}" = "verify-ap-$1" ]
 }

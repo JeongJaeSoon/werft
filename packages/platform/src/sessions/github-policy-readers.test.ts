@@ -46,7 +46,6 @@ const CATALOG = testCatalog({
 
 const SETTINGS: AgentGitHub = {
   repositories: ["app", "docs"],
-  push_approval: true,
   features: { ...GITHUB_FEATURES_NONE },
   actions_allow: [],
 };

@@ -77,7 +77,6 @@ import {
   type PendingConversationTask,
   registryCatalog,
   repositoryView,
-  requesterLeft,
   routeConversationTurn,
   type SecretKey,
   type SurfaceInboundEventStore,
@@ -89,6 +88,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import {
+  installedRuntimeKinds,
   loadSecretKey,
   runtimeVersionsFromEnv,
 } from "../api/catalog-config.ts";
@@ -298,15 +298,12 @@ export function slackSessionHandler(deps: {
           mentionCarried: takeMentionCarried,
         }),
         catalog,
-        unknownPriceTokenLimit: () =>
-          installationConfigOf(db, logger).get(
-            "unknown_price_session_token_limit",
-          ),
       }),
       queue: createPostgresConversationTurnQueue(db, secretKey),
       statuses: createPostgresMentionTurnStatuses(db),
       agents: agentStore,
       catalog,
+      runtimeKinds: installedRuntimeKinds,
     }),
     sessions,
     stops: createSessionStop({
@@ -555,6 +552,7 @@ export function slackMentionTurnEndings(deps: {
     statuses,
     agents: createPostgresAgentStore(db),
     catalog: deps.catalog,
+    runtimeKinds: installedRuntimeKinds,
     retries,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
@@ -589,28 +587,6 @@ export function slackMentionTurnEndings(deps: {
     logger: deps.logger,
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
-}
-
-/** The card's label and the policy ask the same question. */
-function slackRequesterLeft(
-  db: Database,
-  secretKey: SecretKey,
-  environment: Environment,
-  logger: StructuredLogger,
-) {
-  const deps = {
-    sessions: createPostgresSessionShareStore(db),
-    channelMembers: wireSlackChannelMembers({
-      apiUrl: slackApiUrlFrom(environment),
-      appStore: createPostgresSlackAppStore(db, secretKey),
-      secrets: () => createPostgresSecretStore(db, secretKey),
-      store: createPostgresChannelMemberStore(db),
-      logger,
-    }),
-    logger,
-  };
-  return (card: Parameters<typeof requesterLeft>[1]) =>
-    requesterLeft(deps, card);
 }
 
 /**
@@ -728,7 +704,6 @@ export async function main(
       leaseMs: settings.leaseMs,
       deadline,
       statusesFirst: nextStatusesFirst(),
-      requesterLeft: slackRequesterLeft(db, secretKey, environment, logger),
       inputHoldMs: settings.inputHoldMs,
       closeLinks: settings.closeLinks,
     });

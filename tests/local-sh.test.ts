@@ -454,18 +454,6 @@ echo '{"status":"ready"}'
     );
   });
 
-  test("a settings document with no repository, like the Codex one, stores its connection alone", async () => {
-    await writeFile(config, rendered("local"));
-    await imported("fake-model-codex");
-    const result = await run(["up", "--fake-model"], {
-      STUB_API: "127.0.0.1:43123",
-    });
-    expect(result.exitCode).toBe(0);
-    expect(await seeded()).toBe(
-      'cookie=present\n{"connections":{"fake-responses":"local-placeholder-key"},"repositories":[]}\n',
-    );
-  });
-
   test("a failed key store fails up and points at the console", async () => {
     await writeFile(config, rendered("local"));
     const result = await run(["up", "--fake-model"], {
@@ -1179,7 +1167,9 @@ esac
       const { exitCode, stderr, calls } = await down([], {}, target);
 
       expect(exitCode).toBe(1);
-      expect(stderr).toContain("is the demo stack; no docker command ran");
+      expect(stderr).toContain(
+        "is the 4620 demo stack or werft-fresh; no docker command ran",
+      );
       expect(calls).toEqual([]);
     }
   });

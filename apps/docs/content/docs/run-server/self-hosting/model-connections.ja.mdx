@@ -38,7 +38,13 @@ outcome: "セッションが使うモデル接続とそのモデル一覧を設�
 
 キーを入れる前にこの接続のリリースでセッションを始めると、「モデル接続に使えるキーがない」という趣旨のエラーになり、エラーが手順 1 の画面の場所を教えます。キーを変えるときも同じ画面で、その行の ⋯ メニューにある**API キーを設定**（Bearer トークンの接続では**Bearer トークンを設定**）を使います。
 
-OpenAI のモデルを Codex エンジンで使うには、同じ画面で種類に `openai_responses` を選びます。アドレスの既定値は `https://api.openai.com` で、認証は API キーのみです。この接続のセッションは Codex の worker イメージで動きます。イメージと proxy の許可リスト（`api.openai.com:443`）は[設定リファレンス](/run-server/self-hosting/reference/configuration)に従います。
+Codex エンジン（種類 `openai_responses`）の接続はもう作れません。保存済みの Codex の記録は、このリリースに上げると API が起動時とその後 10 分ごとに削除します。削除するのは `openai_responses` 接続とそのキー、`codex_app_server` runtime の release、その release を指すか Codex の runtime・エンジンが保存されたセッション（動く前でも）とそれに付く記録、その release を指す有効化の記録です。削除した接続に保存していたエージェントの下書きは空にします。Codex の release が有効だったエージェントは有効な release がなくなる（有効化 revision `-1`）ので、別の接続で release を公開して有効化します。
+
+- 1 回の実行の件数のどれかが 0 でなければ、api ログに `Stored Codex rows deleted` の 1 行を件数とともに残します。すべて 0 なら行はありません。`failed` は失敗した段階の数です。0 でなければ残りがあるかもしれず、次の実行が再び試みます。
+- 監査記録（ツール呼び出しの監査、権限の判定）は保持期間まで残ります。保存済みの合計（予算の支出、ストレージ使用量、日ごとのツール呼び出し数、モデル別の使用量の集計）はそのままで、Codex の分も差し引きません。使用量の画面でセッションから数え直す値（セッション数とその費用、人・キー・エージェント別の表示）は削除したセッションの分だけ減ります。
+- Codex セッションの provider 使用量と checkpoint の合計は削除した分だけ減ります。`/metrics` で削除したセッションから数える counter（`werft_provider_tokens_total`、`werft_provider_cost_usd_total`、`werft_turns_total`、`werft_session_no_capacity_failures_total`）は reset に見えることがあります。
+- まだ予算を確保している provider 呼び出しの記録は、セッションを削除した後も残ります。reconciler が結果を `unknown` と記録したら、運用者が保留額を解放します。
+- receipt は削除せず、ずっと残ります。削除したセッションが対象の receipt を読むと `404` です。ツール呼び出しの記録も残ります。
 
 成果判定器 Luna（OpenAI Decisions API）が使う接続（種類 `openai_decisions`）はこの画面には表示されません。[成果ルール](/achievements)画面の**判定モデルを設定**で作成し、キーの変更や使用停止もそこで行います。アドレスの既定値は `https://api.openai.com` で、認証は API キーのみ、判定の費用は常に別に数えます。
 
@@ -80,7 +86,7 @@ API_CONTAINER はこの設置の status と project label で確認します。K
 <a id="과금-없는-연결-billing-none" />
 ### 課金のない接続（`billing: none`）
 
-セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。そのままにすると、価格表にも LiteLLM の単価 snapshot にもない名前には金額が付きませんが、呼び出しは単価不明として記録され、セッションの単価不明トークンの上限（`unknown_price_session_token_limit`）で止まります。snapshot に同じ名前があればその単価で計算され、セッションの費用上限にかかります。このような接続は `billing: none` と宣言します。
+セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。そのままにすると、価格表にも LiteLLM の単価 snapshot にもない名前は単価不明となり、そのモデルの呼び出しは拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。snapshot に同じ名前があればその単価で計算され、セッションの費用上限にかかります。このような接続は `billing: none` と宣言します。
 
 ```yaml
 kind: litellm

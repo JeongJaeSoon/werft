@@ -11,11 +11,7 @@ import { withJobDatabase } from "../job-database.ts";
 import { PASS_DEGRADED_EXIT, PASS_SKIPPED_EXIT } from "../pass-loop/loop.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerBackendFor } from "./backend.ts";
-import {
-  CODEX_SANDBOX_DISABLED_WARNING,
-  schedulerConfigFromEnv,
-  stopDeadlineMsOf,
-} from "./config.ts";
+import { schedulerConfigFromEnv, stopDeadlineMsOf } from "./config.ts";
 import { latchOnConnectionLoss } from "./connection-latch.ts";
 import { QUOTA_PREFLIGHT_MARKER_ENV } from "./quota-preflight.ts";
 
@@ -31,13 +27,6 @@ export async function main(
 ): Promise<SchedulerRunSummary> {
   const config = schedulerConfigFromEnv(environment);
   const logger = createLogger({ level: config.logLevel });
-  const execution =
-    config.execution.backend === "local_docker"
-      ? config.execution.docker
-      : config.execution.kubernetes;
-  if (execution.codexSandbox?.mode === "disabled") {
-    logger.warn(CODEX_SANDBOX_DISABLED_WARNING);
-  }
   // The pass-lock client comes out of this pool too, so a frozen database
   // fails the lock query as well instead of holding the pass open.
   return withJobDatabase(
@@ -145,7 +134,6 @@ export function exitCodeFor(summary: SchedulerRunSummary): number {
   return summary.launchesBackingOff.length > 0 ||
     summary.launchesQuarantined.length > 0 ||
     summary.launchesNoCapacity.length > 0 ||
-    summary.launchesNoCodexSandbox.length > 0 ||
     summary.replacementsExhausted.length > 0
     ? PASS_DEGRADED_EXIT
     : 0;

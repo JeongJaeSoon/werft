@@ -47,6 +47,8 @@ await client.exec(`
   FROM (SELECT g, CASE WHEN g <= ${appCount} THEN '${WORKSPACE}'::uuid
                   ELSE ('00000000-0000-4000-8000-' || lpad((2 + g % ${workspaces - 1})::text, 12, '0'))::uuid END AS ws
         FROM generate_series(1, ${appCount + otherApps}) g) s;
+  INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id)
+  SELECT workspace_id, id, managing_team_id FROM agents;
   INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id, client_id, redirect_url)
   SELECT gen_random_uuid(), workspace_id, 'agent', id, 'created',
          'A' || left(id::text, 8), '1.' || left(id::text, 8), 'https://example.invalid/slack/callback'

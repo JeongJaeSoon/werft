@@ -23,6 +23,7 @@ import {
   createPostgresSlackSourceMarkStore,
   purgeUnknownSlackSourceMarks,
 } from "../surface/slack-source-marks.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
@@ -79,7 +80,9 @@ integration("channel summaries (0325)", () => {
     const team = await fixtureTeamSql(pool, workspaceId);
     for (const id of [agentId, otherAgentId]) {
       await pool.query(
-        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        ),
         [id, workspaceId, team, `agent-${id.slice(0, 8)}`],
       );
     }

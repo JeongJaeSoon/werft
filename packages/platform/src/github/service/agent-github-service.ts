@@ -18,7 +18,6 @@ import {
   type PutAgentGitHubRepositoryAccessResponse,
   type PutAgentGitHubSettingsRequest,
   type PutAgentGitHubSettingsResponse,
-  pushAttachedOf,
   type RepositoryCeiling,
   repositoryRefOf,
 } from "@werft-ai/contracts";
@@ -290,8 +289,6 @@ export function createAgentGitHubService(deps: {
         github === null
           ? {
               repositories: [],
-              // What a first save starts from and what applies until then.
-              push_approval: false,
               // Cut to the ceiling: a first save must not ask more than it.
               features: githubEffectiveFeatures(
                 GITHUB_FEATURES_DEFAULT,
@@ -388,9 +385,10 @@ export function createAgentGitHubService(deps: {
         settings_revision: agentRow?.revision ?? null,
         selected_repositories: selected,
         start_repository_id: agentRow?.startRepositoryId ?? null,
-        // No row, or one from before the column: `allow`. A value this image
-        // cannot read shows as `deny`, as the gate would treat it.
-        push_attached: pushAttachedOf(agentRow?.pushAttached),
+        // As the gate reads it for a new session: no row, or one from before
+        // the column, allows; the retired `ask` or approval switch, or a value
+        // this image cannot read, shows as `deny`.
+        push_attached: policy.pushAttached,
         legacy_defaults: legacyDefaults,
         options: {
           repositories,

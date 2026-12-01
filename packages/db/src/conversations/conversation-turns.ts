@@ -268,3 +268,65 @@ export async function lockedTurnReadDeleted(
   });
   return { deleted: changes.contextDeleted, sources: turn.sources };
 }
+
+/** A Slack thread some of the turns were in, by the first of them there. */
+export type TurnThread = {
+  turnId: ConversationTurnId;
+  workspaceId: string;
+  agentId: string;
+  sources: StoredSourceSet | null;
+  installationId: string;
+  channelId: string;
+  threadTs: string;
+  /** The release the turn ran on; null for one not started. */
+  releaseId: string | null;
+};
+
+/**
+ * The Slack threads of the turns, one each: the turns grouped by install,
+ * channel and thread ts, each group by its first turn. A turn with no install,
+ * channel or thread ts is in none.
+ */
+export async function turnThreads(
+  db: Database,
+  turnIds: readonly string[],
+): Promise<TurnThread[]> {
+  if (turnIds.length === 0) return [];
+  return rowsOf<{
+    turn_id: ConversationTurnId;
+    workspace_id: string;
+    agent_id: string;
+    sources: StoredSourceSet | null;
+    installation_id: string;
+    channel_id: string;
+    thread_ts: string;
+    release_id: string | null;
+  }>(
+    await db.execute(sql`
+      SELECT DISTINCT ON (t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts)
+        t.id::text AS turn_id, t.workspace_id, t.agent_id, t.sources,
+        t.slack_installation_id AS installation_id,
+        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
+        t.release_id
+      FROM conversation_turns t
+      JOIN conversation_topics tp ON tp.id = t.topic_id
+      WHERE t.id IN (${sql.join(
+        turnIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+        AND t.slack_installation_id IS NOT NULL
+        AND tp.slack_channel_id IS NOT NULL
+        AND coalesce(tp.slack_thread_ts, '') <> ''
+      ORDER BY t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts,
+        t.created_at, t.id`),
+  ).map((row) => ({
+    turnId: row.turn_id,
+    workspaceId: row.workspace_id,
+    agentId: row.agent_id,
+    sources: row.sources,
+    installationId: row.installation_id,
+    channelId: row.channel_id,
+    threadTs: row.thread_ts,
+    releaseId: row.release_id,
+  }));
+}

@@ -1209,23 +1209,25 @@ describe("a model nothing prices", () => {
     inputTokens: 600,
     outputTokens: 400,
   };
-  const TOKENS = reservationTokens(UNPRICED);
   const used = (model = UNPRICED.model): ProviderUsage => ({
     ...UNPRICED,
     model,
     estimated: false,
   });
 
-  // The session's own limit on tokens of unknown price, and no other limit.
-  const limited = (unknownPriceTokens: number) =>
+  // No limit in the way but a model's price.
+  const metered = () =>
     createProviderExchangeLedger(db, {
       admits: async () =>
-        admitsReservations({
-          costUsd: 1_000_000,
-          tokens: null,
-          unknownPriceTokens,
-        }),
+        admitsReservations({ costUsd: 1_000_000, tokens: null }),
     });
+  const REFUSED = {
+    outcome: "budget_exceeded",
+    by: "session",
+    limit: "unknown_price_tokens",
+    accountId: null,
+    owner: null,
+  } as const;
 
   // A report priced as the gateway prices it, with what it was asked for.
   function settle(who: Owner, exchangeId: string, usage: ProviderUsage) {
@@ -1284,54 +1286,88 @@ describe("a model nothing prices", () => {
     }
   });
 
-  test("its call opens while the reserve stays under the session's limit on such tokens", async () => {
+  test("a metered session's call to it is refused, however far under its limits, and nothing is held", async () => {
     const who = await owner();
     expect(
-      await limited(TOKENS + 1).open({
+      await metered().open({
         exchangeId: crypto.randomUUID(),
         ...who,
         reserve: UNPRICED,
       }),
-    ).toEqual({ outcome: "created" });
-  });
-
-  test("the first call is refused when its reserve alone reaches the limit, and nothing is held", async () => {
-    const who = await owner();
-    expect(
-      await limited(TOKENS).open({
-        exchangeId: crypto.randomUUID(),
-        ...who,
-        reserve: UNPRICED,
-      }),
-    ).toEqual({
-      outcome: "budget_exceeded",
-      by: "session",
-      limit: "unknown_price_tokens",
-      accountId: null,
-      owner: null,
-    });
+    ).toEqual(REFUSED);
     expect(await rows()).toEqual([]);
   });
 
-  test("the limit counts the session's settled calls marked unknown with its held reserves, and a release gives room back", async () => {
+  test("a session on a connection declared free (billing: none) calls it as before", async () => {
+    const free = await owner();
+    await db
+      .update(sessions)
+      .set({ unmetered: true })
+      .where(eq(sessions.id, free.sessionId));
+    const ledger = metered();
+    for (const exchangeId of [crypto.randomUUID(), crypto.randomUUID()]) {
+      expect(
+        await ledger.open({ exchangeId, ...free, reserve: UNPRICED }),
+      ).toEqual({ outcome: "created" });
+    }
+  });
+
+  test("an answer that names an unpriced model is marked, never counted as $0 spend, and the session's next call is refused, priced or not", async () => {
     const who = await owner();
-    const ledger = limited(3 * TOKENS);
+    const ledger = metered();
     const first = crypto.randomUUID();
-    await ledger.open({ exchangeId: first, ...who, reserve: UNPRICED });
-    await settle(who, first, used());
-    // 1,000 settled and this reserve: under 3,000.
     const second = crypto.randomUUID();
+    // Both open: a priced model's reserve is no refusal, so calls already
+    // open can each answer with an unpriced model.
+    for (const exchangeId of [first, second]) {
+      expect(
+        await ledger.open({ exchangeId, ...who, reserve: RESERVE }),
+      ).toEqual({ outcome: "created" });
+    }
+    await settle(who, first, used());
+    await settle(who, second, used());
+    expect(await settled(second)).toEqual([
+      {
+        model: UNPRICED.model,
+        requestModel: RESERVE.model,
+        pricedBy: "unknown",
+        priceVersion: PRICE_VERSION,
+        priceUnknown: true,
+      },
+    ]);
     expect(
-      await ledger.open({ exchangeId: second, ...who, reserve: UNPRICED }),
+      await ledger.open({
+        exchangeId: crypto.randomUUID(),
+        ...who,
+        reserve: RESERVE,
+      }),
+    ).toEqual(REFUSED);
+    // Another session is judged on its own.
+    expect(
+      await ledger.open({
+        exchangeId: crypto.randomUUID(),
+        ...(await owner()),
+        reserve: RESERVE,
+      }),
     ).toEqual({ outcome: "created" });
-    // 1,000 settled, 1,000 held and this reserve reach it.
-    const third = {
-      exchangeId: crypto.randomUUID(),
-      ...who,
-      reserve: UNPRICED,
-    };
-    expect((await ledger.open(third)).outcome).toBe("budget_exceeded");
-    // A priced model's call is refused no sooner: it adds none.
+  });
+
+  test("an answer that names a priced model under a provider prefix is charged, and the session's next call opens", async () => {
+    const who = await owner();
+    const ledger = metered();
+    const exchangeId = crypto.randomUUID();
+    await ledger.open({ exchangeId, ...who, reserve: RESERVE });
+    const answer = `anthropic/${RESERVE.model}`;
+    await settle(who, exchangeId, used(answer));
+    expect(await settled(exchangeId)).toEqual([
+      {
+        model: answer,
+        requestModel: RESERVE.model,
+        pricedBy: "table",
+        priceVersion: PRICE_VERSION,
+        priceUnknown: false,
+      },
+    ]);
     expect(
       await ledger.open({
         exchangeId: crypto.randomUUID(),
@@ -1339,25 +1375,36 @@ describe("a model nothing prices", () => {
         reserve: RESERVE,
       }),
     ).toEqual({ outcome: "created" });
-    await ledger.release({ exchangeId: second, ...who, reserve: UNPRICED });
-    expect(await ledger.open(third)).toEqual({ outcome: "created" });
-    // Another session is judged on its own.
+  });
+
+  test("an answer that names an unpriced model and reports no tokens still refuses the session's next call", async () => {
+    const who = await owner();
+    const ledger = metered();
+    const exchangeId = crypto.randomUUID();
+    await ledger.open({ exchangeId, ...who, reserve: RESERVE });
+    await settle(who, exchangeId, {
+      ...used(),
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheReadInputTokens: 0,
+    });
+    expect(await settled(exchangeId)).toMatchObject([{ priceUnknown: true }]);
     expect(
       await ledger.open({
         exchangeId: crypto.randomUUID(),
-        ...(await owner()),
-        reserve: UNPRICED,
+        ...who,
+        reserve: RESERVE,
       }),
-    ).toEqual({ outcome: "created" });
+    ).toEqual(REFUSED);
   });
 
   // What the proxy reports for an answer with `usage: {}`: estimated from
   // its request, never 0 measured.
-  test("a call the proxy estimated counts its tokens toward the limit, and its row says estimated", async () => {
+  test("a call the proxy estimated is marked too, and refuses the next", async () => {
     const who = await owner();
-    const ledger = limited(2 * TOKENS);
     const first = crypto.randomUUID();
-    await ledger.open({ exchangeId: first, ...who, reserve: UNPRICED });
+    await ledgerOf().open({ exchangeId: first, ...who, reserve: RESERVE });
     await settle(who, first, { ...UNPRICED, estimated: true });
     const [row] = await db
       .select({
@@ -1368,16 +1415,13 @@ describe("a model nothing prices", () => {
       .from(providerUsage)
       .where(eq(providerUsage.exchangeId, first));
     expect(row).toEqual({ estimated: true, priceUnknown: true, costUsd: 0 });
-    // 1,000 settled and this reserve reach 2,000.
     expect(
-      (
-        await ledger.open({
-          exchangeId: crypto.randomUUID(),
-          ...who,
-          reserve: UNPRICED,
-        })
-      ).outcome,
-    ).toBe("budget_exceeded");
+      await metered().open({
+        exchangeId: crypto.randomUUID(),
+        ...who,
+        reserve: RESERVE,
+      }),
+    ).toEqual(REFUSED);
   });
 
   test("a priced call the proxy estimated is charged an amount", async () => {
@@ -1397,9 +1441,9 @@ describe("a model nothing prices", () => {
     expect(row?.costUsd).toBeGreaterThan(0);
   });
 
-  test("a session with no tokens of unknown price is never refused by it, however low it is set", async () => {
+  test("a session that never named an unpriced model is never refused for one", async () => {
     const who = await owner();
-    const ledger = limited(1);
+    const ledger = metered();
     for (const exchangeId of [crypto.randomUUID(), crypto.randomUUID()]) {
       expect(
         await ledger.open({ exchangeId, ...who, reserve: RESERVE }),
@@ -1407,78 +1451,22 @@ describe("a model nothing prices", () => {
     }
   });
 
-  test("once its settled tokens reach the limit the session opens no call, priced or not", async () => {
+  test("a reserve an older API opened for an unpriced model, with no price source on its row, refuses the next call", async () => {
     const who = await owner();
     const first = crypto.randomUUID();
-    await limited(TOKENS + 1).open({
-      exchangeId: first,
-      ...who,
-      reserve: UNPRICED,
-    });
-    await settle(who, first, used());
-    expect(
-      (
-        await limited(TOKENS).open({
-          exchangeId: crypto.randomUUID(),
-          ...who,
-          reserve: RESERVE,
-        })
-      ).outcome,
-    ).toBe("budget_exceeded");
-  });
-
-  test("calls opened for a priced model whose answers name an unpriced one are marked, and the open after them is refused", async () => {
-    const who = await owner();
-    const ledger = limited(TOKENS);
-    const first = crypto.randomUUID();
-    const second = crypto.randomUUID();
-    // Both open: a priced model's reserve adds nothing to the sum, so calls
-    // already open can carry the session past the limit by their own tokens.
-    for (const exchangeId of [first, second]) {
-      expect(
-        await ledger.open({ exchangeId, ...who, reserve: RESERVE }),
-      ).toEqual({ outcome: "created" });
-    }
-    await settle(who, first, used());
-    await settle(who, second, used());
-    expect(await settled(second)).toEqual([
-      {
-        model: UNPRICED.model,
-        requestModel: RESERVE.model,
-        pricedBy: "unknown",
-        priceVersion: PRICE_VERSION,
-        priceUnknown: true,
-      },
-    ]);
-    expect(
-      (
-        await ledger.open({
-          exchangeId: crypto.randomUUID(),
-          ...who,
-          reserve: RESERVE,
-        })
-      ).outcome,
-    ).toBe("budget_exceeded");
-  });
-
-  test("a reserve an older API opened, with no price source on its row, is judged from the reserve itself", async () => {
-    const who = await owner();
-    const ledger = limited(2 * TOKENS);
-    const first = crypto.randomUUID();
-    await ledger.open({ exchangeId: first, ...who, reserve: UNPRICED });
+    // An older API opened it under its allowance.
+    await ledgerOf().open({ exchangeId: first, ...who, reserve: UNPRICED });
     await db
       .update(providerExchanges)
       .set({ pricedBy: null, priceVersion: null })
       .where(eq(providerExchanges.exchangeId, first));
     expect(
-      (
-        await ledger.open({
-          exchangeId: crypto.randomUUID(),
-          ...who,
-          reserve: UNPRICED,
-        })
-      ).outcome,
-    ).toBe("budget_exceeded");
+      await metered().open({
+        exchangeId: crypto.randomUUID(),
+        ...who,
+        reserve: RESERVE,
+      }),
+    ).toEqual(REFUSED);
   });
 
   test("a report is priced with the model its open reserved for, and the call is marked when either model is unpriced", async () => {
@@ -1512,13 +1500,13 @@ describe("a model nothing prices", () => {
         priceUnknown: false,
       },
     ]);
-    // The next open's judge is given the marked call's tokens, and no others.
+    // The next open's judge is given the marked call, and no others.
     let seen: HeldSpend | undefined;
     await ledgerOf((held) => {
       seen = held;
       return true;
     }).open({ exchangeId: crypto.randomUUID(), ...who, reserve: RESERVE });
-    expect(seen?.unknownPriceTokens).toBe(TOKENS);
+    expect(seen?.unknownPriceCalls).toBe(1);
   });
 
   test("a report after its call's release still finds the model the release named", async () => {

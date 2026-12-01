@@ -602,6 +602,42 @@ const sessionsOf = (fixture: Fixture) =>
     .where(eq(sessions.workspaceId, fixture.workspaceId))
     .orderBy(asc(sessions.createdAt));
 
+/**
+ * Leaves the agent with no admin row at all, the way deleting its last admin
+ * team does, and marks it ownerless `days` ago as the reconciler would have.
+ */
+async function adminless(fixture: Fixture, days: number) {
+  const teamId = await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
+  await db
+    .delete(schema.agentAdmins)
+    .where(eq(schema.agentAdmins.agentId, fixture.agentId));
+  // The last admin row goes only with its team archived in the same write.
+  await db.transaction(async (tx) => {
+    await tx
+      .update(schema.memberTeams)
+      .set({ archivedAt: sql`now()` })
+      .where(eq(schema.memberTeams.id, teamId));
+    await tx
+      .delete(schema.agentAdminTeams)
+      .where(eq(schema.agentAdminTeams.teamId, teamId));
+  });
+  await db
+    .update(agents)
+    .set({ ownerlessSince: sql`now() - make_interval(days => ${days})` })
+    .where(eq(agents.id, fixture.agentId));
+  const left = [
+    ...(await db
+      .select({ id: schema.agentAdmins.agentId })
+      .from(schema.agentAdmins)
+      .where(eq(schema.agentAdmins.agentId, fixture.agentId))),
+    ...(await db
+      .select({ id: schema.agentAdminTeams.agentId })
+      .from(schema.agentAdminTeams)
+      .where(eq(schema.agentAdminTeams.agentId, fixture.agentId))),
+  ];
+  expect(left).toEqual([]);
+}
+
 const turnsOf = (sessionId: string | undefined) =>
   db
     .select({
@@ -1679,25 +1715,14 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inboxStatuses()).toEqual(["processed"]);
   });
 
-  test("an agent no one has administered past the grace period says so in the thread", async () => {
+  test("an agent with no admin row, marked ownerless 15 days ago, opens the thread's session", async () => {
     const fixture = await agentInSlack("main");
-    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
-    await db
-      .delete(schema.agentAdmins)
-      .where(eq(schema.agentAdmins.agentId, fixture.agentId));
-    await db
-      .update(agents)
-      .set({ ownerlessSince: sql`now() - interval '15 days'` })
-      .where(eq(agents.id, fixture.agentId));
+    await adminless(fixture, 15);
     const { handle, notices } = handler();
     await deliver(fixture, mention("100.000100"));
     await drain(handle);
-    expect(await sessionsOf(fixture)).toEqual([]);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({
-      reason: "agent_ownerless",
-      notice: { message: "agentOwnerless" },
-    });
+    expect(notices).toEqual([]);
+    expect(await sessionsOf(fixture)).toHaveLength(1);
     expect(await inboxStatuses()).toEqual(["processed"]);
   });
 
@@ -3272,6 +3297,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       bufferedDropped: 1,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     expect(await heldTs(fixture)).toEqual([]);
     await deliver(fixture, message("100.000200"));
@@ -6720,7 +6746,6 @@ describe.each(ENGINES)(
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       return {
         outcome: granted.outcome,
@@ -6996,7 +7021,6 @@ describe.each(ENGINES)(
             unmetered: false,
             pricedBy: "table",
           }),
-          unknownPriceTokenLimit: 5_000_000,
         });
         if (granted.outcome !== "ok") throw new Error(granted.outcome);
         held.push({ callId, exchangeId });
@@ -7561,7 +7585,7 @@ describe.each(ENGINES)(
       expect((await triesOf(fixture)).at(-1)?.attempt).toBe(6);
     });
 
-    test("a try the month's tokens of unknown price refused says so, and never that a raised limit lifts it", async () => {
+    test("a try a model of unknown price refused says so, and never that a raised limit lifts it", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
       await deliver(fixture, mention("100.000100"));
       await drain(handler().handle);
@@ -7592,7 +7616,7 @@ describe.each(ENGINES)(
       [null, "ja", "ja"],
       [null, null, "en"],
     ] as const) {
-      test(`a try its account's limit and the month's tokens of unknown price both refused names both, in the card's language ${language}, else the requester's ${requester} (${locale})`, async () => {
+      test(`a try its account's limit and a model of unknown price both refused names both, in the card's language ${language}, else the requester's ${requester} (${locale})`, async () => {
         const fixture = await agentInSlack("main", {
           rollout: "on",
           ...(language === null ? {} : { language }),
@@ -9208,16 +9232,6 @@ describe.each(ENGINES)(
       threadNotices
         .map(({ threadTs, notice }) => ({ threadTs, notice }))
         .sort((a, b) => Number(a.threadTs) - Number(b.threadTs));
-    const ownerlessFor = async (fixture: Fixture, days: number) => {
-      await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
-      await db
-        .delete(schema.agentAdmins)
-        .where(eq(schema.agentAdmins.agentId, fixture.agentId));
-      await db
-        .update(agents)
-        .set({ ownerlessSince: sql`now() - make_interval(days => ${days})` })
-        .where(eq(agents.id, fixture.agentId));
-    };
 
     test("rollout on: where the channel listens to nothing, each person hears one line a UTC day in the thread, and no turn, call or session is made", async () => {
       const fixture = await agentInSlack("main", {
@@ -9253,42 +9267,33 @@ describe.each(ENGINES)(
       expect(slack.statuses).toEqual([]);
     });
 
-    for (const [state, line] of [
-      ["paused", "agentInactive"],
-      ["ownerless past its grace period", "agentOwnerless"],
-    ] as const) {
-      test(`rollout on: an agent ${state} answers a mention with one line a day in the thread, no turn, and holds no unmentioned post`, async () => {
-        const fixture = await agentInSlack("main", {
-          rollout: "on",
-          listen: "free",
-        });
-        if (state === "paused") {
-          await db
-            .update(agents)
-            .set({ status: "paused" })
-            .where(eq(agents.id, fixture.agentId));
-        } else {
-          await ownerlessFor(fixture, 15);
-        }
-        const { handle, notices, threadNotices } = handler();
-        await deliver(fixture, mention("100.000100"));
-        await deliver(fixture, mention("200.000100"));
-        await deliver(fixture, message("300.000100"));
-        await drain(handle);
-        expect(linesOf(threadNotices)).toEqual([
-          { threadTs: "100.000100", notice: { message: line } },
-        ]);
-        expect(notices).toEqual([]);
-        expect(await chargesOf(fixture)).toEqual(NO_CHARGES);
-        expect(await sessionsOf(fixture)).toEqual([]);
-        expect(
-          await db
-            .select({ id: schema.conversationInputs.id })
-            .from(schema.conversationInputs)
-            .where(eq(schema.conversationInputs.agentId, fixture.agentId)),
-        ).toEqual([]);
+    test("rollout on: a paused agent answers a mention with one line a day in the thread, no turn, and holds no unmentioned post", async () => {
+      const fixture = await agentInSlack("main", {
+        rollout: "on",
+        listen: "free",
       });
-    }
+      await db
+        .update(agents)
+        .set({ status: "paused" })
+        .where(eq(agents.id, fixture.agentId));
+      const { handle, notices, threadNotices } = handler();
+      await deliver(fixture, mention("100.000100"));
+      await deliver(fixture, mention("200.000100"));
+      await deliver(fixture, message("300.000100"));
+      await drain(handle);
+      expect(linesOf(threadNotices)).toEqual([
+        { threadTs: "100.000100", notice: { message: "agentInactive" } },
+      ]);
+      expect(notices).toEqual([]);
+      expect(await chargesOf(fixture)).toEqual(NO_CHARGES);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(
+        await db
+          .select({ id: schema.conversationInputs.id })
+          .from(schema.conversationInputs)
+          .where(eq(schema.conversationInputs.agentId, fixture.agentId)),
+      ).toEqual([]);
+    });
 
     test("rollout on: a mention in a channel Slack now reports private waits for approval and gets no line in the thread", async () => {
       const fixture = await agentInSlack("main", {
@@ -9375,14 +9380,32 @@ describe.each(ENGINES)(
       ]);
     });
 
-    test("rollout on: an agent ownerless within its grace period still makes a mention a turn, with no line", async () => {
-      const fixture = await agentInSlack("main", { rollout: "on" });
-      await ownerlessFor(fixture, 13);
-      const { handle, threadNotices } = handler();
+    test("rollout on: an agent with no admin row, marked ownerless 15 days ago, makes a mention a turn with no line and holds an unmentioned post", async () => {
+      const fixture = await agentInSlack("main", {
+        rollout: "on",
+        listen: "free",
+      });
+      await adminless(fixture, 15);
+      const { handle, notices, threadNotices } = handler();
       await deliver(fixture, mention("100.000100"));
+      await deliver(fixture, message("300.000100"));
       await drain(handle);
       expect(await mentionTurnsOf(fixture)).toHaveLength(1);
       expect(threadNotices).toEqual([]);
+      expect(notices).toEqual([]);
+      expect(
+        (
+          await db
+            .select({
+              ts: schema.conversationInputs.slackTs,
+              expiresAt: schema.conversationInputs.bufferExpiresAt,
+            })
+            .from(schema.conversationInputs)
+            .where(eq(schema.conversationInputs.agentId, fixture.agentId))
+        )
+          .filter((row) => row.expiresAt !== null)
+          .map((row) => row.ts),
+      ).toEqual(["300.000100"]);
     });
 
     test("rollout on: a paused agent says nothing in a channel waiting for approval", async () => {
@@ -9782,7 +9805,6 @@ describe.each(ENGINES)(
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       expect(granted.outcome).toBe("ok");
       const calls = await db
@@ -10051,16 +10073,9 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     expect(after?.admissionState).toBe("active");
   });
 
-  test("the requester still stops the work of an agent ownerless past its grace period", async () => {
+  test("the requester stops the work of an agent with no admin row, marked ownerless 15 days ago", async () => {
     const { fixture, view, session, post } = await workingThread();
-    await emptyAdminTeam(db, fixture.workspaceId, fixture.agentId);
-    await db
-      .delete(schema.agentAdmins)
-      .where(eq(schema.agentAdmins.agentId, fixture.agentId));
-    await db
-      .update(agents)
-      .set({ ownerlessSince: sql`now() - interval '15 days'` })
-      .where(eq(agents.id, fixture.agentId));
+    await adminless(fixture, 15);
     await deliver(fixture, post(at(1), { text: "stop" }));
     await drain(view.handle);
     expect((await turnStatesOf(session.id)).map((turn) => turn.status)).toEqual(

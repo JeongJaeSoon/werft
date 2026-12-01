@@ -567,7 +567,7 @@ printf '%s\\0' "$CHANGED_PATH"
     "packages/sdk/src/index.ts",
     "packages/client/src/index.ts",
     "packages/contracts/src/index.ts",
-    "examples/sdk-approver/src/session-close.ts",
+    "examples/sdk-discovery/src/discover.ts",
     "scripts/sdk-pack-smoke.ts",
     "LICENSE",
     "bun.lock",

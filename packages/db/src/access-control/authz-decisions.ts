@@ -22,6 +22,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 function decisionRow({ request, decision }: DecisionEntry) {
   const { subject, resource, access } = request;
@@ -125,7 +126,7 @@ export function createPostgresAuditRetention(
   db: Database,
 ): AuditRetentionStore {
   return {
-    async setAuditRetentionDays({ workspaceId, ownerUserId, days }) {
+    async setAuditRetentionDays({ workspaceId, ownerUserId, principal, days }) {
       // A value the settings schema refuses would break every later read.
       auditRetentionDaysSchema.parse(days);
       // Same lock as offboarding takes, so an owner disabled mid-request
@@ -148,14 +149,34 @@ export function createPostgresAuditRetention(
           .limit(1)
           .for("share", { of: memberships });
         if (owner.length === 0) return false;
-        const rows = await tx
+        // The row is held so the value before is the one this replaces.
+        const [before] = await tx
+          .select({
+            days: sql<unknown>`${workspaces.settings} -> 'audit_retention_days'`,
+          })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update");
+        if (!before) return false;
+        await tx
           .update(workspaces)
           .set({
             settings: sql`jsonb_set(${workspaces.settings}, '{audit_retention_days}', to_jsonb(${days}::int))`,
           })
-          .where(eq(workspaces.id, workspaceId))
-          .returning({ id: workspaces.id });
-        return rows.length > 0;
+          .where(eq(workspaces.id, workspaceId));
+        // Shortening it can expire decisions that would show who did so,
+        // and those decisions are themselves expired by it: the receipt is
+        // what keeps the change.
+        await writeSucceededReceipt(tx, principal, {
+          operation: "set_audit_retention",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: {
+            audit_retention_days_before: before.days ?? null,
+            audit_retention_days_after: days,
+          },
+        });
+        return true;
       });
     },
   };

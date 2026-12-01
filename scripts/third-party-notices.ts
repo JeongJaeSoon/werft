@@ -39,34 +39,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
-const IMAGES = [
-  "control-host",
-  "worker",
-  "worker-codex",
-  "egress-proxy",
-] as const;
+const IMAGES = ["control-host", "worker", "egress-proxy"] as const;
 export type Image = (typeof IMAGES)[number];
-
-/** The app directory (and Dockerfile) an image is built from. */
-export function appOf(image: Image): string {
-  return image === "worker-codex" ? "worker" : image;
-}
-
-/**
- * apps/worker/Dockerfile builds one image per engine (WORKER_RUNTIME), and the
- * lockfile records the registry as checked in (Claude). The Codex build swaps
- * the registry's engine dependency before it installs, so its closure is
- * computed with the same swap.
- */
-const ENGINE_SWAP: Partial<
-  Record<Image, { registry: string; from: string; to: string }>
-> = {
-  "worker-codex": {
-    registry: "@werft-ai/runtime-registry",
-    from: "@werft-ai/runtime-claude",
-    to: "@werft-ai/runtime-codex",
-  },
-};
 
 /**
  * Which workspaces each image's `bun install --production` starts from.
@@ -77,7 +51,6 @@ const ENGINE_SWAP: Partial<
 const IMAGE_ROOTS: Record<Image, readonly string[]> = {
   "control-host": ["apps/control-host", "packages/ui", "packages/client"],
   worker: ["apps/worker"],
-  "worker-codex": ["apps/worker"],
   "egress-proxy": [],
 };
 
@@ -90,7 +63,6 @@ const IMAGE_ROOTS: Record<Image, readonly string[]> = {
 export const REMOVED_AFTER_INSTALL: Record<Image, readonly string[]> = {
   "control-host": [],
   worker: ["@anthropic-ai/claude-agent-sdk-linux-*-musl"],
-  "worker-codex": [],
   "egress-proxy": [],
 };
 
@@ -299,20 +271,7 @@ export function imageClosure(
     const workspace = lock.workspaces[path];
     if (workspace === undefined) throw new Error(`no workspace ${path}`);
     const from = path === "" ? [] : [workspace.name];
-    const swap = ENGINE_SWAP[image];
-    const source =
-      swap !== undefined && workspace.name === swap.registry
-        ? {
-            ...workspace,
-            dependencies: Object.fromEntries(
-              Object.entries(workspace.dependencies ?? {}).map(
-                ([name, range]) =>
-                  name === swap.from ? [swap.to, range] : [name, range],
-              ),
-            ),
-          }
-        : workspace;
-    for (const [name, optional] of dependencyNames(source, [])) {
+    for (const [name, optional] of dependencyNames(workspace, [])) {
       visitDependency(from, name, optional);
     }
   };
@@ -673,16 +632,6 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
       `- **내장 런타임.** 이 실행 파일은 Bun ${embedded} 런타임을 내장한다. 따라서 JavaScriptCore(LGPL-2.1)도 정적으로 링크되어 있다. images.yml이 worker 이미지(linux/amd64, linux/arm64)마다 실행 파일 안의 \`Bun v<버전>\` 표시로 이 버전을 확인한다.`,
     );
   }
-  const codex = rows.find((row) => row.name === "@openai/codex");
-  if (codex !== undefined) {
-    lines.push(
-      "",
-      "### Codex 실행 파일 (worker-codex)",
-      "",
-      `- **라이선스.** \`@openai/codex@${codex.version}\`과 그 플랫폼 빌드(\`linux-x64\`, \`linux-arm64\`)는 Apache-2.0이다. 패키지가 싣는 LICENSE·NOTICE는 이미지 안 \`/app/node_modules/@openai/\` 아래에 함께 들어 있다.`,
-      "- **싣는 방식.** OpenAI가 npm에 게시한 실행 파일을 수정하지 않고 그대로 싣는다. `WORKER_RUNTIME=codex_app_server`로 빌드한 worker 이미지에만 들어가며, 버전은 정확히 고정되어 빌드 로그에 `codex-cli <버전>`으로 찍힌다.",
-    );
-  }
   return `${lines.join("\n")}\n`;
 }
 
@@ -776,7 +725,7 @@ const DERIVED_DATA = [
   "",
   "- **출처.** moby/profiles 저장소의 `seccomp/default.json`, commit `245180c51918481c0525424b3ee025d2b435d46c`(https://github.com/moby/profiles).",
   "- **라이선스.** Apache-2.0. 저장소에 NOTICE 파일은 없다. 허락 조건 전문은 https://github.com/moby/profiles/blob/245180c51918481c0525424b3ee025d2b435d46c/LICENSE 에 있다.",
-  "- **쓰임.** `scripts/codex-seccomp-profile.ts`가 이 파일을 capability 없는 컨테이너 기준으로 풀어 쓰고, Codex 샌드박스에 필요한 syscall 다섯 개(`clone`, `unshare`, `mount`, `umount2`, `pivot_root`)를 허용하도록 고친 파생물을 만든다. 고친 파일은 `packages/adapters/execution/local-docker/src/codex-sandbox-seccomp.json`과 `deploy/helm/werft/files/codex-sandbox-seccomp.json`이며, control-host 이미지와 Helm 차트에 들어간다.",
+  "- **쓰임.** `scripts/codex-seccomp-profile.ts`가 이 파일을 capability 없는 컨테이너 기준으로 풀어 쓰고, Codex 샌드박스에 필요한 syscall 다섯 개(`clone`, `unshare`, `mount`, `umount2`, `pivot_root`)를 허용하도록 고친 파생물을 만든다. 고친 파일은 `deploy/helm/werft/files/codex-sandbox-seccomp.json`이며, Helm 차트에 들어간다.",
   "",
   "### AffectUI 무료 컴포넌트 (`apps/web/src/vendor/affectui/free/`)",
   "",
@@ -1264,7 +1213,7 @@ function verifyImageFacts(
 ): string[] {
   const problems: string[] = [];
   const base = baseImageOf(
-    readFileSync(join(root, "apps", appOf(image), "Dockerfile"), "utf8"),
+    readFileSync(join(root, "apps", image, "Dockerfile"), "utf8"),
   );
   const build = BUN_BUILDS[base.bun];
   if (Bun.version !== base.bun || Bun.revision !== build?.revision) {

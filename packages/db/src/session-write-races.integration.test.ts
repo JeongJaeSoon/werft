@@ -39,6 +39,7 @@ import {
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import {
@@ -207,7 +208,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
   async function agentRelease(workspaceId: string, createdBy?: Caller) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -677,7 +678,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       return { ws, owner, creator, agentId, sessionId, requestId };
     }
 
-    test("a key of the session's agent answers; a key of another agent, or a revoked one, does not (GA-8)", async () => {
+    test("no workspace key answers: another agent's, a revoked one, nor the session's agent's own (GA-8)", async () => {
       const { ws, owner, agentId, sessionId, requestId } = await answerable();
       const other = await key(ws, {});
       expect(await answer(other.caller, sessionId, requestId)).toEqual({
@@ -690,10 +691,10 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       });
       expect(await answeredAt(requestId)).toBeNull();
       const team = await key(ws, { agentId });
-      expect(await answer(team.caller, sessionId, requestId)).toMatchObject({
-        outcome: "accepted",
+      expect(await answer(team.caller, sessionId, requestId)).toEqual({
+        outcome: "role",
       });
-      expect(await answeredAt(requestId)).not.toBeNull();
+      expect(await answeredAt(requestId)).toBeNull();
     });
 
     test("an agent admin removed after the decision answers nothing", async () => {
@@ -755,16 +756,13 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
       expect(await answeredAt(requestId)).toBeNull();
     });
 
-    test("a manager outside a narrowed share does not find it", async () => {
+    test("a share narrowed past a workspace owner does not keep them from answering", async () => {
       const { owner, creator, sessionId, requestId } = await answerable();
       await share(creator, sessionId, "private");
-      expect(await answer(owner, sessionId, requestId)).toEqual({
-        outcome: "not_found",
-      });
-      expect(await answeredAt(requestId)).toBeNull();
-      expect(await answer(creator, sessionId, requestId)).toMatchObject({
+      expect(await answer(owner, sessionId, requestId)).toMatchObject({
         outcome: "accepted",
       });
+      expect(await answeredAt(requestId)).not.toBeNull();
     });
 
     test("a retry of an answer accepted before the demotion replays", async () => {

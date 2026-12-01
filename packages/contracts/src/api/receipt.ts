@@ -204,6 +204,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_achievement_judge",
   // A workspace's WebFetch host check turned on or off.
   "set_web_fetch_preflight",
+  // A workspace's audit retention changed; the result holds both values.
+  "set_audit_retention",
   "rejudge_session",
   "review_achievement",
   // User variables (E-41). Names, kinds and versions only: a value is never
@@ -388,6 +390,17 @@ export const receiptReadSchema = receiptSchema.extend({
     description:
       "What the receipt records. Known values are listed by the write side, but a newer server may return a value this version does not know: show it as is.",
   }),
+  // The same for a stored error code: an older server's, since removed, or a
+  // newer one's.
+  error: z
+    .object({
+      code: z.string().min(1).meta({
+        description:
+          "Known values are the API error codes, but a receipt an older or newer server stored may carry one this version does not list: show it as is.",
+      }),
+      message: z.string().min(1),
+    })
+    .nullable(),
 });
 export const getReceiptResponseSchema = receiptReadSchema;
 

@@ -1,11 +1,6 @@
-import {
-  RUNTIME_FIXED_TOOLS,
-  RUNTIME_SUBAGENT_TOOL,
-  type RuntimeKind,
-} from "@werft-ai/contracts";
+import { RUNTIME_SUBAGENT_TOOL, type RuntimeKind } from "@werft-ai/contracts";
 import {
   type CatalogConnectionView,
-  CODEX_RUNTIME_KIND,
   connectionOf,
   runtimeKindOfProvider,
   type ToolCatalogs,
@@ -26,10 +21,9 @@ export type ReleaseRunRefusal = {
 /**
  * What a release on `connectionId` runs apart from its card. The runtime is
  * the one the connection's kind runs on, at the version the image ships; its
- * tools are that runtime's whole built-in catalog (or its fixed tool set, for a
- * runtime with no catalog) and its subagent tool, which the workspace's and
- * the agent's rules then narrow. The permission mode comes from the runtime,
- * connection and model (release-ids.ts `permissionModeOf`).
+ * tools are that runtime's whole built-in catalog and its subagent tool, which
+ * the workspace's and the agent's rules then narrow. The permission mode comes
+ * from the runtime, connection and model (release-ids.ts `permissionModeOf`).
  */
 export function releaseRunOf(
   catalog: {
@@ -48,13 +42,6 @@ export function releaseRunOf(
     };
   }
   const kind = runtimeKindOfProvider(connection.provider.kind);
-  if (kind === CODEX_RUNTIME_KIND) {
-    return {
-      ok: false,
-      reason_code: "runtime_unsupported",
-      message: `Connection ${connectionId} is an ${connection.provider.kind} connection: a release on ${kind} is no longer accepted`,
-    };
-  }
   const version = runtimes[kind];
   if (version === undefined) {
     return {
@@ -63,10 +50,9 @@ export function releaseRunOf(
       message: `Connection ${connectionId} is a ${connection.provider.kind} connection, whose runtime ${kind} this image does not ship`,
     };
   }
-  const catalogTools = catalog.tool_catalogs
+  const tools = catalog.tool_catalogs
     ?.for(kind, version)
     ?.tools.map((tool) => tool.name);
-  const tools = catalogTools ?? RUNTIME_FIXED_TOOLS[kind];
   if (tools === undefined) {
     return {
       ok: false,

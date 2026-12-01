@@ -25,8 +25,8 @@ function fakePush(outcome: Outcome) {
 
   const route = ({ method, path, headers, body }: Seen) => {
     const auth = headers.get("authorization");
-    const approverOnly =
-      /\/(answers|approve|reject|pull-request(\/comments)?)$/.test(path);
+    expect(path).not.toMatch(/\/(approve|reject)$/);
+    const approverOnly = /\/(answers|pull-request(\/comments)?)$/.test(path);
     if (approverOnly) expect(auth).toBe(APPROVER);
     if (method === "POST" && path === "/v1/sessions") {
       expect(auth).toBe(AGENT);
@@ -72,7 +72,7 @@ function fakePush(outcome: Outcome) {
       expect(auth).toBe(AGENT);
       const push = {
         id: `push-${pushes.length + 1}`,
-        state: "requested",
+        state: "approved",
         git_commit: "c0ffee0123456789abcdef0123456789abcdef01",
         target_branch: `agent/${SESSION}`,
         checkpoint_revision: 1,
@@ -84,22 +84,6 @@ function fakePush(outcome: Outcome) {
     }
     const id = path.match(/\/push-requests\/([\w-]+)/)?.[1];
     const push = pushes.find((p) => p.id === id);
-    const action = path.match(/\/(approve|reject)$/)?.[1];
-    if (action && push) {
-      const { reason } = body as { reason?: string };
-      if (push.state !== "requested")
-        return apiError(409, "PUSH_REQUEST_RESOLVED");
-      Object.assign(
-        push,
-        action === "approve"
-          ? { state: "approved" }
-          : {
-              state: "rejected",
-              resolution_reason: reason,
-            },
-      );
-      return json(push);
-    }
     if (path.endsWith("/pull-request/comments"))
       return !pushed
         ? apiError(409, "PUSH_NOT_PUSHED", { refusal: "not_pushed" })
@@ -163,7 +147,7 @@ const env = {
   WERFT_AGENT_RELEASE_ID: "sha256:fake-release",
 };
 
-test("pushes the approved commit and opens a pull request on GitHub", async () => {
+test("pushes the commit the policy approves and opens a pull request on GitHub", async () => {
   const { exit, stdout, stderr } = await runSample(
     SAMPLE,
     fakePush("pushed"),
@@ -173,12 +157,10 @@ test("pushes the approved commit and opens a pull request on GitHub", async () =
   for (const line of [
     `permission req-1: allow "${COMMANDS[0]}"`,
     `permission req-2: allow "${COMMANDS[1]}"`,
-    "push push-1: requested, c0ffee012345 -> agent/fake-session (checkpoint 1)",
-    'push push-1: rejected, c0ffee012345 -> agent/fake-session (checkpoint 1), reason "review the diff first"',
-    "approve after the reject: 409 PUSH_REQUEST_RESOLVED",
-    "push push-2: pushed",
+    "push push-1: approved, c0ffee012345 -> agent/fake-session (checkpoint 1)",
+    "push push-1: pushed",
     "push receipt: succeeded, refs/heads/agent/fake-session",
-    "push requests: pushed, rejected",
+    "push requests: pushed",
     "comment before a pull request: 409 PULL_REQUEST_MISSING no_pull_request",
     "https://github.com/acme/app/pull/7",
     "close: receipt succeeded",

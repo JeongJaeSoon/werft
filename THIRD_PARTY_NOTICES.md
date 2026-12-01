@@ -47,11 +47,6 @@
 - **싣는 방식.** Anthropic이 npm에 게시한 실행 파일을 수정하지 않고 그대로 싣는다. musl 빌드만 이미지에서 뺀다.
 - **내장 런타임.** 이 실행 파일은 Bun 1.4.4 런타임을 내장한다. 따라서 JavaScriptCore(LGPL-2.1)도 정적으로 링크되어 있다. images.yml이 worker 이미지(linux/amd64, linux/arm64)마다 실행 파일 안의 `Bun v<버전>` 표시로 이 버전을 확인한다.
 
-### Codex 실행 파일 (worker-codex)
-
-- **라이선스.** `@openai/codex@0.167.0`과 그 플랫폼 빌드(`linux-x64`, `linux-arm64`)는 Apache-2.0이다. 패키지가 싣는 LICENSE·NOTICE는 이미지 안 `/app/node_modules/@openai/` 아래에 함께 들어 있다.
-- **싣는 방식.** OpenAI가 npm에 게시한 실행 파일을 수정하지 않고 그대로 싣는다. `WORKER_RUNTIME=codex_app_server`로 빌드한 worker 이미지에만 들어가며, 버전은 정확히 고정되어 빌드 로그에 `codex-cli <버전>`으로 찍힌다.
-
 ## 배포 조건이 붙은 구성요소
 
 허용 목록(MIT·Apache-2.0·BSD 계열·ISC 등) 밖의 라이선스다. 각각 스크립트의 `REVIEWED`에 검토 사유가 있다.
@@ -71,48 +66,48 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @anthropic-ai/claude-agent-sdk-linux-x64 | 0.3.319 | SEE LICENSE IN LICENSE.md | worker |
 | @anthropic-ai/sdk | 0.125.0 | MIT | worker |
 | @asteasolutions/zod-to-openapi | 9.1.0 | MIT | control-host |
-| @aws-sdk/checksums | 3.1001.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/client-s3 | 3.1131.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/core | 3.978.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/core | 3.978.1 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-env | 3.972.71 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-env | 3.972.72 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-http | 3.972.73 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-http | 3.972.74 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-ini | 3.973.16 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-ini | 3.973.17 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-login | 3.972.78 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-login | 3.972.79 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-node | 3.972.83 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-node | 3.972.84 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-process | 3.972.71 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-process | 3.972.72 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-sso | 3.973.15 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-sso | 3.973.16 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-web-identity | 3.972.77 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/credential-provider-web-identity | 3.972.78 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/middleware-sdk-s3 | 3.972.76 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/nested-clients | 3.997.45 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/nested-clients | 3.997.46 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/signature-v4-multi-region | 3.996.46 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/signature-v4-multi-region | 3.996.47 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/token-providers | 3.1129.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/token-providers | 3.1138.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/types | 3.974.5 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/types | 3.974.6 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/xml-builder | 3.972.40 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws-sdk/xml-builder | 3.972.41 | Apache-2.0 | control-host, worker, worker-codex |
-| @aws/lambda-invoke-store | 0.3.0 | Apache-2.0 | control-host, worker, worker-codex |
+| @aws-sdk/checksums | 3.1001.0 | Apache-2.0 | control-host, worker |
+| @aws-sdk/client-s3 | 3.1131.0 | Apache-2.0 | control-host, worker |
+| @aws-sdk/core | 3.978.0 | Apache-2.0 | control-host, worker |
+| @aws-sdk/core | 3.978.1 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-env | 3.972.71 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-env | 3.972.72 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-http | 3.972.73 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-http | 3.972.74 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-ini | 3.973.16 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-ini | 3.973.17 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-login | 3.972.78 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-login | 3.972.79 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-node | 3.972.83 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-node | 3.972.84 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-process | 3.972.71 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-process | 3.972.72 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-sso | 3.973.15 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-sso | 3.973.16 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-web-identity | 3.972.77 | Apache-2.0 | control-host, worker |
+| @aws-sdk/credential-provider-web-identity | 3.972.78 | Apache-2.0 | control-host, worker |
+| @aws-sdk/middleware-sdk-s3 | 3.972.76 | Apache-2.0 | control-host, worker |
+| @aws-sdk/nested-clients | 3.997.45 | Apache-2.0 | control-host, worker |
+| @aws-sdk/nested-clients | 3.997.46 | Apache-2.0 | control-host, worker |
+| @aws-sdk/signature-v4-multi-region | 3.996.46 | Apache-2.0 | control-host, worker |
+| @aws-sdk/signature-v4-multi-region | 3.996.47 | Apache-2.0 | control-host, worker |
+| @aws-sdk/token-providers | 3.1129.0 | Apache-2.0 | control-host, worker |
+| @aws-sdk/token-providers | 3.1138.0 | Apache-2.0 | control-host, worker |
+| @aws-sdk/types | 3.974.5 | Apache-2.0 | control-host, worker |
+| @aws-sdk/types | 3.974.6 | Apache-2.0 | control-host, worker |
+| @aws-sdk/xml-builder | 3.972.40 | Apache-2.0 | control-host, worker |
+| @aws-sdk/xml-builder | 3.972.41 | Apache-2.0 | control-host, worker |
+| @aws/lambda-invoke-store | 0.3.0 | Apache-2.0 | control-host, worker |
 | @babel/runtime | 7.29.7 | MIT | worker |
 | @electric-sql/pglite | 0.3.10 | Apache-2.0 | control-host |
 | @floating-ui/core | 1.8.0 | MIT | control-host |
 | @floating-ui/dom | 1.8.0 | MIT | control-host |
 | @floating-ui/react-dom | 2.1.9 | MIT | control-host |
 | @floating-ui/utils | 0.2.12 | MIT | control-host |
-| @hono/node-server | 2.1.1 | MIT | worker, worker-codex |
+| @hono/node-server | 2.1.1 | MIT | worker |
 | @hono/zod-openapi | 1.6.3 | MIT | control-host |
 | @hono/zod-validator | 0.9.1 | MIT | control-host |
-| @modelcontextprotocol/sdk | 1.32.1 | MIT | worker, worker-codex |
+| @modelcontextprotocol/sdk | 1.32.1 | MIT | worker |
 | @octokit/auth-app | 8.3.1 | MIT | control-host |
 | @octokit/auth-oauth-app | 9.0.5 | MIT | control-host |
 | @octokit/auth-oauth-device | 8.0.5 | MIT | control-host |
@@ -131,20 +126,17 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @octokit/request-error | 7.1.2 | MIT | control-host |
 | @octokit/types | 17.0.0 | MIT | control-host |
 | @octokit/types | 18.0.0 | MIT | control-host |
-| @openai/codex | 0.167.0 | Apache-2.0 | worker-codex |
-| @openai/codex | 0.167.0-linux-arm64 | Apache-2.0 | worker-codex |
-| @openai/codex | 0.167.0-linux-x64 | Apache-2.0 | worker-codex |
-| @opentelemetry/api | 1.9.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/api-logs | 0.223.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/core | 2.12.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/exporter-trace-otlp-proto | 0.223.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/otlp-exporter-base | 0.223.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/otlp-transformer | 0.223.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/resources | 2.12.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/sdk-logs | 0.223.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/sdk-metrics | 2.12.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/sdk-trace | 2.12.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @opentelemetry/semantic-conventions | 1.45.0 | Apache-2.0 | control-host, worker, worker-codex |
+| @opentelemetry/api | 1.9.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/api-logs | 0.223.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/core | 2.12.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/exporter-trace-otlp-proto | 0.223.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/otlp-exporter-base | 0.223.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/otlp-transformer | 0.223.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/resources | 2.12.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/sdk-logs | 0.223.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/sdk-metrics | 2.12.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/sdk-trace | 2.12.0 | Apache-2.0 | control-host, worker |
+| @opentelemetry/semantic-conventions | 1.45.0 | Apache-2.0 | control-host, worker |
 | @radix-ui/primitive | 1.1.7 | MIT | control-host |
 | @radix-ui/react-arrow | 1.1.15 | MIT | control-host |
 | @radix-ui/react-checkbox | 1.3.11 | MIT | control-host |
@@ -175,14 +167,14 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @radix-ui/react-use-rect | 1.1.4 | MIT | control-host |
 | @radix-ui/react-use-size | 1.1.4 | MIT | control-host |
 | @radix-ui/rect | 1.1.3 | MIT | control-host |
-| @smithy/core | 3.34.1 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/core | 3.35.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/credential-provider-imds | 4.5.2 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/fetch-http-handler | 5.8.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/node-http-handler | 4.12.1 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/signature-v4 | 5.7.3 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/types | 4.18.0 | Apache-2.0 | control-host, worker, worker-codex |
-| @smithy/types | 4.19.0 | Apache-2.0 | control-host, worker, worker-codex |
+| @smithy/core | 3.34.1 | Apache-2.0 | control-host, worker |
+| @smithy/core | 3.35.0 | Apache-2.0 | control-host, worker |
+| @smithy/credential-provider-imds | 4.5.2 | Apache-2.0 | control-host, worker |
+| @smithy/fetch-http-handler | 5.8.0 | Apache-2.0 | control-host, worker |
+| @smithy/node-http-handler | 4.12.1 | Apache-2.0 | control-host, worker |
+| @smithy/signature-v4 | 5.7.3 | Apache-2.0 | control-host, worker |
+| @smithy/types | 4.18.0 | Apache-2.0 | control-host, worker |
+| @smithy/types | 4.19.0 | Apache-2.0 | control-host, worker |
 | @stablelib/base64 | 1.0.1 | MIT | worker |
 | @types/debug | 4.1.13 | MIT | control-host |
 | @types/ms | 2.1.0 | MIT | control-host |
@@ -190,81 +182,81 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | @types/pg | 8.15.5 | MIT | control-host |
 | @types/react | 19.3.0 | MIT | control-host |
 | @types/react-dom | 19.3.0 | MIT | control-host |
-| accepts | 2.0.0 | MIT | worker, worker-codex |
-| ajv | 8.20.0 | MIT | worker, worker-codex |
-| ajv-formats | 3.0.1 | MIT | worker, worker-codex |
+| accepts | 2.0.0 | MIT | worker |
+| ajv | 8.20.0 | MIT | worker |
+| ajv-formats | 3.0.1 | MIT | worker |
 | aria-hidden | 1.2.6 | MIT | control-host |
 | before-after-hook | 4.0.0 | Apache-2.0 | control-host |
-| body-parser | 2.4.0 | MIT | worker, worker-codex |
+| body-parser | 2.4.0 | MIT | worker |
 | bottleneck | 2.19.5 | MIT | control-host |
-| bowser | 2.14.1 | MIT | control-host, worker, worker-codex |
+| bowser | 2.14.1 | MIT | control-host, worker |
 | bun-types | 1.3.14 | MIT | control-host |
-| bytes | 3.1.2 | MIT | worker, worker-codex |
-| call-bind-apply-helpers | 1.0.2 | MIT | worker, worker-codex |
-| call-bound | 1.0.4 | MIT | worker, worker-codex |
+| bytes | 3.1.2 | MIT | worker |
+| call-bind-apply-helpers | 1.0.2 | MIT | worker |
+| call-bound | 1.0.4 | MIT | worker |
 | character-entities | 2.0.2 | MIT | control-host |
 | class-variance-authority | 0.7.1 | Apache-2.0 | control-host |
 | clsx | 2.1.1 | MIT | control-host |
-| content-disposition | 1.1.0 | MIT | worker, worker-codex |
-| content-type | 1.0.5 | MIT | worker, worker-codex |
-| content-type | 2.1.0 | MIT | worker, worker-codex |
+| content-disposition | 1.1.0 | MIT | worker |
+| content-type | 1.0.5 | MIT | worker |
+| content-type | 2.1.0 | MIT | worker |
 | content-type | 3.1.1 | MIT | control-host |
-| cookie | 0.7.2 | MIT | worker, worker-codex |
-| cookie-signature | 1.2.2 | MIT | worker, worker-codex |
-| cors | 2.8.6 | MIT | worker, worker-codex |
-| cross-spawn | 7.0.6 | MIT | worker, worker-codex |
+| cookie | 0.7.2 | MIT | worker |
+| cookie-signature | 1.2.2 | MIT | worker |
+| cors | 2.8.6 | MIT | worker |
+| cross-spawn | 7.1.2 | MIT | worker |
 | csstype | 3.2.3 | MIT | control-host |
-| debug | 4.4.3 | MIT | control-host, worker, worker-codex |
+| debug | 4.4.3 | MIT | control-host, worker |
 | decode-named-character-reference | 1.3.0 | MIT | control-host |
-| depd | 2.0.0 | MIT | worker, worker-codex |
+| depd | 2.0.0 | MIT | worker |
 | dequal | 2.0.3 | MIT | control-host |
 | detect-node-es | 1.1.0 | MIT | control-host |
 | devlop | 1.1.0 | MIT | control-host |
 | drizzle-orm | 0.45.2 | Apache-2.0 | control-host |
-| dunder-proto | 1.0.1 | MIT | worker, worker-codex |
-| ee-first | 1.1.1 | MIT | worker, worker-codex |
-| encodeurl | 2.0.0 | MIT | worker, worker-codex |
+| dunder-proto | 1.0.1 | MIT | worker |
+| ee-first | 1.1.1 | MIT | worker |
+| encodeurl | 2.0.0 | MIT | worker |
 | entities | 6.0.1 | BSD-2-Clause | control-host |
-| es-define-property | 1.0.1 | MIT | worker, worker-codex |
-| es-errors | 1.3.0 | MIT | worker, worker-codex |
-| es-object-atoms | 1.1.2 | MIT | worker, worker-codex |
-| escape-html | 1.0.3 | MIT | worker, worker-codex |
-| etag | 1.8.1 | MIT | worker, worker-codex |
-| eventsource | 3.0.7 | MIT | worker, worker-codex |
-| eventsource-parser | 3.1.1 | MIT | worker, worker-codex |
-| express | 5.2.1 | MIT | worker, worker-codex |
-| express-rate-limit | 8.7.0 | MIT | worker, worker-codex |
-| fast-deep-equal | 3.1.3 | MIT | worker, worker-codex |
+| es-define-property | 1.0.1 | MIT | worker |
+| es-errors | 1.3.0 | MIT | worker |
+| es-object-atoms | 1.1.2 | MIT | worker |
+| escape-html | 1.0.3 | MIT | worker |
+| etag | 1.8.1 | MIT | worker |
+| eventsource | 3.0.7 | MIT | worker |
+| eventsource-parser | 3.1.1 | MIT | worker |
+| express | 5.2.1 | MIT | worker |
+| express-rate-limit | 8.7.0 | MIT | worker |
+| fast-deep-equal | 3.1.3 | MIT | worker |
 | fast-sha256 | 1.3.0 | Unlicense | worker |
-| fast-uri | 3.1.7 | BSD-3-Clause | worker, worker-codex |
-| finalhandler | 2.1.1 | MIT | worker, worker-codex |
-| forwarded | 0.2.0 | MIT | worker, worker-codex |
-| fresh | 2.0.0 | MIT | worker, worker-codex |
-| function-bind | 1.1.2 | MIT | worker, worker-codex |
-| get-intrinsic | 1.3.0 | MIT | worker, worker-codex |
+| fast-uri | 3.1.7 | BSD-3-Clause | worker |
+| finalhandler | 2.1.1 | MIT | worker |
+| forwarded | 0.2.0 | MIT | worker |
+| fresh | 2.0.0 | MIT | worker |
+| function-bind | 1.1.2 | MIT | worker |
+| get-intrinsic | 1.3.0 | MIT | worker |
 | get-nonce | 1.0.1 | MIT | control-host |
-| get-proto | 1.0.1 | MIT | worker, worker-codex |
-| gopd | 1.2.0 | MIT | worker, worker-codex |
-| has-symbols | 1.1.0 | MIT | worker, worker-codex |
-| hasown | 2.0.4 | MIT | worker, worker-codex |
-| hono | 4.13.16 | MIT | control-host, worker, worker-codex |
-| hono | 4.13.7 | MIT | worker, worker-codex |
-| http-errors | 2.0.1 | MIT | worker, worker-codex |
-| iconv-lite | 0.7.3 | MIT | worker, worker-codex |
-| inherits | 2.0.4 | ISC | worker, worker-codex |
-| ip-address | 10.7.0 | MIT | worker, worker-codex |
-| ipaddr.js | 1.9.1 | MIT | worker, worker-codex |
-| is-promise | 4.0.0 | MIT | worker, worker-codex |
-| isexe | 2.0.0 | ISC | worker, worker-codex |
-| jose | 6.2.12 | MIT | worker, worker-codex |
+| get-proto | 1.0.1 | MIT | worker |
+| gopd | 1.2.0 | MIT | worker |
+| has-symbols | 1.1.0 | MIT | worker |
+| hasown | 2.0.4 | MIT | worker |
+| hono | 4.13.16 | MIT | control-host, worker |
+| hono | 4.13.7 | MIT | worker |
+| http-errors | 2.0.1 | MIT | worker |
+| iconv-lite | 0.7.3 | MIT | worker |
+| inherits | 2.0.4 | ISC | worker |
+| ip-address | 10.7.0 | MIT | worker |
+| ipaddr.js | 1.9.1 | MIT | worker |
+| is-promise | 4.0.0 | MIT | worker |
+| isexe | 2.0.0 | ISC | worker |
+| jose | 6.2.12 | MIT | worker |
 | json-schema-to-ts | 3.1.1 | MIT | worker |
-| json-schema-traverse | 1.0.0 | MIT | worker, worker-codex |
-| json-schema-typed | 8.0.2 | BSD-2-Clause | worker, worker-codex |
+| json-schema-traverse | 1.0.0 | MIT | worker |
+| json-schema-typed | 8.0.2 | BSD-2-Clause | worker |
 | json-with-bigint | 3.5.12 | MIT | control-host |
 | lucide-react | 1.53.0 | ISC | control-host |
-| math-intrinsics | 1.1.0 | MIT | worker, worker-codex |
-| media-typer | 1.1.1 | MIT | worker, worker-codex |
-| merge-descriptors | 2.0.0 | MIT | worker, worker-codex |
+| math-intrinsics | 1.1.0 | MIT | worker |
+| media-typer | 1.1.1 | MIT | worker |
+| merge-descriptors | 2.0.0 | MIT | worker |
 | micromark | 4.0.3 | MIT | control-host |
 | micromark-core-commonmark | 2.0.4 | MIT | control-host |
 | micromark-factory-destination | 2.0.1 | MIT | control-host |
@@ -286,21 +278,21 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | micromark-util-subtokenize | 2.1.0 | MIT | control-host |
 | micromark-util-symbol | 2.0.1 | MIT | control-host |
 | micromark-util-types | 2.0.3 | MIT | control-host |
-| mime-db | 1.54.0 | MIT | worker, worker-codex |
-| mime-types | 3.0.2 | MIT | worker, worker-codex |
-| ms | 2.1.3 | MIT | control-host, worker, worker-codex |
-| negotiator | 1.1.0 | MIT | worker, worker-codex |
-| object-assign | 4.1.1 | MIT | worker, worker-codex |
-| object-inspect | 1.13.4 | MIT | worker, worker-codex |
-| on-finished | 2.4.1 | MIT | worker, worker-codex |
-| once | 1.4.0 | ISC | worker, worker-codex |
+| mime-db | 1.54.0 | MIT | worker |
+| mime-types | 3.0.2 | MIT | worker |
+| ms | 2.1.3 | MIT | control-host, worker |
+| negotiator | 1.1.0 | MIT | worker |
+| object-assign | 4.1.1 | MIT | worker |
+| object-inspect | 1.13.4 | MIT | worker |
+| on-finished | 2.4.1 | MIT | worker |
+| once | 1.4.0 | ISC | worker |
 | openapi-fetch | 0.17.0 | MIT | control-host |
 | openapi-typescript-helpers | 0.1.0 | MIT | control-host |
 | openapi3-ts | 4.6.1 | MIT | control-host |
 | parse5 | 7.3.0 | MIT | control-host |
-| parseurl | 1.3.3 | MIT | worker, worker-codex |
-| path-key | 3.1.1 | MIT | worker, worker-codex |
-| path-to-regexp | 8.4.2 | MIT | worker, worker-codex |
+| parseurl | 1.3.3 | MIT | worker |
+| path-key | 3.1.1 | MIT | worker |
+| path-to-regexp | 8.4.2 | MIT | worker |
 | pg | 8.16.3 | MIT | control-host |
 | pg-cloudflare | 1.4.0 | MIT | control-host |
 | pg-connection-string | 2.14.0 | MIT | control-host |
@@ -309,55 +301,55 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 | pg-protocol | 1.16.0 | MIT | control-host |
 | pg-types | 2.2.0 | MIT | control-host |
 | pgpass | 1.0.5 | MIT | control-host |
-| pkce-challenge | 5.0.1 | MIT | worker, worker-codex |
+| pkce-challenge | 5.0.1 | MIT | worker |
 | postgres-array | 2.0.0 | MIT | control-host |
 | postgres-bytea | 1.0.1 | MIT | control-host |
 | postgres-date | 1.0.7 | MIT | control-host |
 | postgres-interval | 1.2.0 | MIT | control-host |
-| proxy-addr | 2.0.8 | MIT | worker, worker-codex |
-| qs | 6.16.1 | BSD-3-Clause | worker, worker-codex |
-| range-parser | 1.3.0 | MIT | worker, worker-codex |
-| raw-body | 3.0.2 | MIT | worker, worker-codex |
+| proxy-addr | 2.0.8 | MIT | worker |
+| qs | 6.16.1 | BSD-3-Clause | worker |
+| range-parser | 1.3.0 | MIT | worker |
+| raw-body | 3.0.2 | MIT | worker |
 | react | 19.3.0 | MIT | control-host |
 | react-dom | 19.3.0 | MIT | control-host |
 | react-remove-scroll | 2.7.2 | MIT | control-host |
 | react-remove-scroll-bar | 2.3.8 | MIT | control-host |
 | react-style-singleton | 2.2.3 | MIT | control-host |
-| require-from-string | 2.0.2 | MIT | worker, worker-codex |
-| router | 2.2.0 | MIT | worker, worker-codex |
-| safer-buffer | 2.1.2 | MIT | worker, worker-codex |
+| require-from-string | 2.0.2 | MIT | worker |
+| router | 2.2.0 | MIT | worker |
+| safer-buffer | 2.1.2 | MIT | worker |
 | scheduler | 0.28.0 | MIT | control-host |
-| send | 1.2.1 | MIT | worker, worker-codex |
-| serve-static | 2.2.1 | MIT | worker, worker-codex |
-| setprototypeof | 1.2.0 | ISC | worker, worker-codex |
-| shebang-command | 2.0.0 | MIT | worker, worker-codex |
-| shebang-regex | 3.0.0 | MIT | worker, worker-codex |
-| side-channel | 1.1.1 | MIT | worker, worker-codex |
-| side-channel-list | 1.0.1 | MIT | worker, worker-codex |
-| side-channel-map | 1.0.1 | MIT | worker, worker-codex |
-| side-channel-weakmap | 1.0.2 | MIT | worker, worker-codex |
+| send | 1.2.1 | MIT | worker |
+| serve-static | 2.2.1 | MIT | worker |
+| setprototypeof | 1.2.0 | ISC | worker |
+| shebang-command | 2.0.0 | MIT | worker |
+| shebang-regex | 3.0.0 | MIT | worker |
+| side-channel | 1.1.1 | MIT | worker |
+| side-channel-list | 1.0.1 | MIT | worker |
+| side-channel-map | 1.0.1 | MIT | worker |
+| side-channel-weakmap | 1.0.2 | MIT | worker |
 | split2 | 4.2.0 | ISC | control-host |
 | standardwebhooks | 1.1.1 | MIT | worker |
-| statuses | 2.0.2 | MIT | worker, worker-codex |
+| statuses | 2.0.2 | MIT | worker |
 | tailwind-merge | 3.5.0 | MIT | control-host |
 | toad-cache | 3.7.4 | MIT | control-host |
-| toidentifier | 1.0.1 | MIT | worker, worker-codex |
+| toidentifier | 1.0.1 | MIT | worker |
 | ts-algebra | 2.0.0 | MIT | worker |
-| tslib | 2.8.1 | 0BSD | control-host, worker, worker-codex |
-| type-is | 2.1.0 | MIT | worker, worker-codex |
+| tslib | 2.8.1 | 0BSD | control-host, worker |
+| type-is | 2.1.0 | MIT | worker |
 | undici-types | 8.9.0 | MIT | control-host |
 | universal-github-app-jwt | 2.2.2 | MIT | control-host |
 | universal-user-agent | 7.0.3 | ISC | control-host |
-| unpipe | 1.0.0 | MIT | worker, worker-codex |
+| unpipe | 1.0.0 | MIT | worker |
 | use-callback-ref | 1.3.3 | MIT | control-host |
 | use-sidecar | 1.1.3 | MIT | control-host |
-| vary | 1.1.2 | MIT | worker, worker-codex |
-| which | 2.0.2 | ISC | worker, worker-codex |
-| wrappy | 1.0.2 | ISC | worker, worker-codex |
+| vary | 1.1.2 | MIT | worker |
+| which | 2.0.2 | ISC | worker |
+| wrappy | 1.0.2 | ISC | worker |
 | xtend | 4.0.2 | MIT | control-host |
 | yaml | 2.9.1 | ISC | control-host |
-| zod | 4.6.7 | MIT | control-host, worker, worker-codex |
-| zod-to-json-schema | 3.25.2 | ISC | worker, worker-codex |
+| zod | 4.6.7 | MIT | control-host, worker |
+| zod-to-json-schema | 3.25.2 | ISC | worker |
 
 ## 라이선스 파일이 없는 npm 패키지
 
@@ -371,9 +363,6 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 - `@aws-sdk/nested-clients@3.997.46` (Apache-2.0): AWS SDK for JavaScript Team, https://github.com/aws/aws-sdk-js-v3.git
 - `@hono/zod-openapi@1.6.3` (MIT): 저작자 표기 없음, https://github.com/honojs/middleware.git
 - `@hono/zod-validator@0.9.1` (MIT): 저작자 표기 없음, https://github.com/honojs/middleware.git
-- `@openai/codex@0.167.0` (Apache-2.0): 저작자 표기 없음, https://github.com/openai/codex.git
-- `@openai/codex@0.167.0-linux-arm64` (Apache-2.0): 저작자 표기 없음, https://github.com/openai/codex.git
-- `@openai/codex@0.167.0-linux-x64` (Apache-2.0): 저작자 표기 없음, https://github.com/openai/codex.git
 - `bun-types@1.3.14` (MIT): 저작자 표기 없음, https://github.com/oven-sh/bun
 - `drizzle-orm@0.45.2` (Apache-2.0): Drizzle Team, https://github.com/drizzle-team/drizzle-orm.git
 - `pg-types@2.2.0` (MIT): Brian M. Carlson, git://github.com/brianc/node-pg-types.git
@@ -419,7 +408,7 @@ SOFTWARE.
 
 - **출처.** moby/profiles 저장소의 `seccomp/default.json`, commit `245180c51918481c0525424b3ee025d2b435d46c`(https://github.com/moby/profiles).
 - **라이선스.** Apache-2.0. 저장소에 NOTICE 파일은 없다. 허락 조건 전문은 https://github.com/moby/profiles/blob/245180c51918481c0525424b3ee025d2b435d46c/LICENSE 에 있다.
-- **쓰임.** `scripts/codex-seccomp-profile.ts`가 이 파일을 capability 없는 컨테이너 기준으로 풀어 쓰고, Codex 샌드박스에 필요한 syscall 다섯 개(`clone`, `unshare`, `mount`, `umount2`, `pivot_root`)를 허용하도록 고친 파생물을 만든다. 고친 파일은 `packages/adapters/execution/local-docker/src/codex-sandbox-seccomp.json`과 `deploy/helm/werft/files/codex-sandbox-seccomp.json`이며, control-host 이미지와 Helm 차트에 들어간다.
+- **쓰임.** `scripts/codex-seccomp-profile.ts`가 이 파일을 capability 없는 컨테이너 기준으로 풀어 쓰고, Codex 샌드박스에 필요한 syscall 다섯 개(`clone`, `unshare`, `mount`, `umount2`, `pivot_root`)를 허용하도록 고친 파생물을 만든다. 고친 파일은 `deploy/helm/werft/files/codex-sandbox-seccomp.json`이며, Helm 차트에 들어간다.
 
 ### AffectUI 무료 컴포넌트 (`apps/web/src/vendor/affectui/free/`)
 

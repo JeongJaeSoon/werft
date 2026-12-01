@@ -4,7 +4,7 @@ import policyFile from "./workspace-policy.json" with { type: "json" };
  * What a session needs to make a pull request, decided without asking a
  * person, for every engine: file edits under its own workspace and the local
  * git, read and test commands. Each engine turns it into its own rule form
- * (the Claude adapter's permission rules, the Codex adapter's exec policy).
+ * (the Claude adapter's permission rules).
  *
  * The lists live in `workspace-policy.json`: adding a command to allow or a
  * pattern to ask is an edit of that file. Patterns are the Claude rule
@@ -129,6 +129,26 @@ export type WorkspacePolicy = {
     /** Ways those runners are pointed at code or a shell outside it. */
     ask: string[];
   };
+  /**
+   * What the Claude adapter refuses outright instead of asking: a key or
+   * certificate written, a secret read or copied by its name, git's config
+   * changed, and `gh`'s credential, extension and download commands. Every
+   * entry here is also in the list above it, which other engines read whole.
+   */
+  refused: {
+    /** A subset of `git.ask`. */
+    gitShapes: string[];
+    /** A subset of `sensitiveEditPaths`. */
+    editPaths: string[];
+    /**
+     * The one secret name part whose sample files (`.env.example`) share
+     * its spelling. The rule syntax has no "but not", so only the exact name
+     * and the exact `envSecretNames` are refused; any other name that starts
+     * with it (`.env.local.example`, `.env.testing`) still asks.
+     */
+    envFile: string;
+    envSecretNames: string[];
+  };
 };
 
 type Shape = "list" | "text" | { [key: string]: Shape };
@@ -156,6 +176,12 @@ const SHAPE = {
   },
   rgHidden: { ask: "list", letterBeforeUU: "text" },
   dev: { commands: "list", ask: "list" },
+  refused: {
+    gitShapes: "list",
+    editPaths: "list",
+    envFile: "text",
+    envSecretNames: "list",
+  },
 } as const satisfies Shape;
 
 /**

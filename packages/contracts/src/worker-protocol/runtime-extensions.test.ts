@@ -24,8 +24,8 @@ describe("runtime_config.provider", () => {
   });
   const auth = { kind: "egress_token", token: "t" };
 
-  test("openai_responses parses with an egress token, and keeps the earlier kinds", () => {
-    for (const kind of ["anthropic", "litellm", "openai_responses"]) {
+  test("anthropic and litellm parse with an egress token", () => {
+    for (const kind of ["anthropic", "litellm"]) {
       expect(
         runtimeConfigSchema.safeParse(
           withProvider({ kind, endpoint: "https://x.invalid", auth }),
@@ -34,17 +34,18 @@ describe("runtime_config.provider", () => {
     }
   });
 
-  test("an unknown kind, a stray key and a held credential are refused", () => {
+  test("an unknown or removed kind, a stray key and a held credential are refused", () => {
     for (const provider of [
       { kind: "openai", endpoint: "https://x.invalid", auth },
+      { kind: "openai_responses", endpoint: "https://x.invalid", auth },
       {
-        kind: "openai_responses",
+        kind: "litellm",
         endpoint: "https://x.invalid",
         auth,
         key: "k",
       },
       {
-        kind: "openai_responses",
+        kind: "litellm",
         endpoint: "https://x.invalid",
         auth: { kind: "api_key", value: "k" },
       },

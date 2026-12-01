@@ -1,5 +1,6 @@
 import type {
   SkillRepositoryCheckResult,
+  SkillRepositoryDiscovery,
   SkillRepositoryGeneration,
   SkillRepositorySyncResult,
   SkillRepositoryTriggerKind,
@@ -93,6 +94,22 @@ export type SkillListingEntry = {
   issues: SkillSyncIssue[];
 };
 
+/** A plugin `.claude-plugin/marketplace.json` names, in its order. */
+export type SkillListingPlugin = {
+  name: string;
+  /** Its source is not a path in the repository: it names no skill. */
+  external: boolean;
+  /** The skill directories it names, from the repository's root. */
+  paths: string[];
+};
+
+/** How a listing found its directories, kept until a later listing reads. */
+export type SkillListingSource = {
+  discovery: SkillRepositoryDiscovery;
+  /** Empty unless `marketplace`. */
+  plugins: SkillListingPlugin[];
+};
+
 export type SkillRepository = {
   workspaceId: string;
   id: string;
@@ -115,6 +132,11 @@ export type SkillRepository = {
   generation: number;
   lastCommit: string | null;
   lastSync: SkillRepositorySync | null;
+  /**
+   * How the last listing this host can read found its directories; null
+   * before one, or after a host that keeps none wrote the last sync.
+   */
+  listing: SkillListingSource | null;
   /** Directories the last listing found. */
   skillCount: number;
   createdBy: string;
@@ -153,7 +175,7 @@ export type SkillRepositorySkill = SkillListingEntry & {
 };
 
 /** A listing GitHub answered in full. */
-export type SkillRepositoryRead = {
+export type SkillRepositoryRead = SkillListingSource & {
   commit: string;
   license: string | null;
   entries: SkillListingEntry[];
@@ -201,7 +223,15 @@ export type SetSkillRepositoryRefResult =
   | Refused;
 
 export type SetSkillRepositorySwitchResult =
-  | { outcome: "updated"; receiptId: string }
+  | {
+      outcome: "updated";
+      receiptId: string;
+      /**
+       * Turning it on moved the skill here from a directory gone from the
+       * repository: the agents it was taken from, required or optional.
+       */
+      detached: { agentId: string; mode: "required" | "optional" }[];
+    }
   | { outcome: "unchanged" }
   /** No such repository or directory; `removed`: the repository is removed. */
   | { outcome: "not_found" | "removed" }

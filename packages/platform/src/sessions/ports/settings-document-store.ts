@@ -185,6 +185,9 @@ export type SettingsConsoleResult =
        * `definition_active`: enabling needs the definition (or an alias of
        * it) to be held by no other live connection.
        * `needs_value`: enabling a stored connection whose value is gone.
+       * `kind_unsupported`: the locked connection is of a kind this build
+       * no longer runs, as an older replica may still write; it may only be
+       * disabled.
        */
       reason:
         | "already_exists"
@@ -192,5 +195,6 @@ export type SettingsConsoleResult =
         | "disabled"
         | "not_disabled"
         | "definition_active"
-        | "needs_value";
+        | "needs_value"
+        | "kind_unsupported";
     };

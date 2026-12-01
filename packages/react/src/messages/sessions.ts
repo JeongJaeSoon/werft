@@ -60,7 +60,7 @@ export const sessionsKo = {
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
   "session.usage.unknownPriceNote":
-    "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다",
+    "단가 미상 호출은 금액을 알 수 없어 비용과 비용 한도에 들어가지 않습니다. 이런 호출이 생기면 이 세션은 모델을 더 부르지 않습니다",
   "session.usage.incomplete": "진행 중인 턴이 있어 아직 확정되지 않았습니다",
   "session.usage.unreported":
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
@@ -136,11 +136,6 @@ export const sessionsKo = {
   "action.tool.attachRepository": "저장소 붙이기",
   "action.tool.useTool": "{tool} 도구 사용",
   "action.tool.useMcpTool": "{server}의 {tool} 도구 사용",
-  "action.push.unapprovable.not_requested": "이미 처리된 push 요청입니다.",
-  "action.push.unapprovable.checkpoint_moved":
-    "새 커밋이 생겨 이 push는 승인할 수 없습니다.",
-  "action.push.unapprovable.pinned_source_invalid":
-    "이 push가 가리키는 체크포인트를 더는 확인할 수 없어 승인할 수 없습니다.",
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
@@ -184,17 +179,10 @@ export const sessionsKo = {
   "session.tabs.outputs.refusedUncounted": "GitHub 거절 있음",
   "session.composer.placeholder": "메시지를 입력하세요",
   "session.answer.notAnswerer":
-    "이 세션을 시작한 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다.",
+    "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 오너·어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
   "session.answer.denyReason": "거부하는 이유 (선택)",
   "session.answer.denySubmit": "거부 보내기",
   "session.answer.cancel": "취소",
-  "session.answer.allowNote": "지시와 함께 승인",
-  "session.answer.allowNoteFor": "지시와 함께 승인: {tool} · {session}",
-  "session.answer.note": "에이전트에게 전할 지시",
-  "session.answer.noteSubmit": "승인 보내기",
-  "session.answer.noteRequired":
-    "지시를 입력해 주세요. 지시 없이 승인하려면 취소하고 승인을 누르세요.",
-  "session.answer.noteTooLong": "지시가 너무 깁니다. 줄여서 다시 보내 주세요.",
   "session.answer.freeText": "직접 적기",
   "session.answer.unanswered": "하나를 고르거나 답을 적어 주세요.",
   "session.answer.submit": "답 보내기",
@@ -227,10 +215,8 @@ export const sessionsKo = {
   "session.command.refused": "요청이 거절되었습니다.",
   "session.refused.REQUEST_EXPIRED":
     "이미 답했거나 만료되었거나 닫힌 요청입니다.",
-  "session.refused.note.note_not_accepted":
-    "이 세션은 지시를 에이전트에게 전할 수 없어 승인하지 않았습니다. 요청은 아직 열려 있습니다. 지시 없이 승인하거나 거부해 주세요.",
   "session.refused.note.answer_too_long":
-    "이 지시까지 더하면 에이전트에게 보낼 답이 너무 길어져 승인하지 않았습니다. 요청은 아직 열려 있습니다. 지시를 줄여 다시 보내 주세요.",
+    "이 글까지 더하면 에이전트에게 보낼 답이 너무 길어져 받지 않았습니다. 요청은 아직 열려 있습니다. 글을 줄여 다시 보내 주세요.",
   "session.refused.REQUEST_STALE":
     "세션이 그새 다음으로 넘어가 이 요청은 더 이상 유효하지 않습니다.",
   "session.refused.TURN_NOT_STARTED":
@@ -294,13 +280,11 @@ export const sessionsKo = {
   "session.event.error.sessionSpend":
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 한도의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
-    "이 세션의 단가 미상 토큰이 한도에 닿아 모델을 부르지 못했습니다. 관리자가 실행 한도의 '단가 미상 토큰 한도'를 올리면 풀립니다.",
+    "비용을 셀 수 없어 모델을 부르지 않았습니다. 요청한 모델에 이 호출에 맞는 단가가 없거나, 이 세션의 앞선 호출 중 비용을 셀 수 없는 호출이 있었기 때문입니다(앞선 호출 때문이면 이 세션에서는 모델을 더 부르지 않습니다). 단가를 아는 모델로 새 세션을 시작하세요. 과금하지 않는 자체 호스팅 모델이면 워크스페이스 오너가 설정 > 에이전트 연결 > 모델 연결에서 비용 집계를 '비용 집계 안 함'으로 둔 연결을 추가해 쓸 수 있습니다.",
   "session.event.noCapacity":
     "자리가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다.",
   "session.event.noCapacityPaused":
     "자리가 없어 다시 시작하지 못했습니다. 세션은 일시 정지 상태로 두었습니다.",
-  "session.event.codexSandboxNotInstalled":
-    "이 설치에는 Codex sandbox가 없어 시작하지 못했습니다. 기다리던 입력은 실패했습니다. 관리자에게 알려 주세요.",
   "session.event.workerOwnershipLost":
     "작업이 중간에 끊겼습니다. 서버 연결이 잠시 끊겼습니다. 마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
   "session.event.emergencyStopped":
@@ -405,7 +389,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.usage.knownAndUnknownPrice":
     "{amount} + calls of unknown price: {count}",
   "session.usage.unknownPriceNote":
-    "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit",
+    "The cost of calls of unknown price is not known, so it is in neither the cost nor the cost limit. Once there is one, this session calls no further model",
   "session.usage.incomplete": "Not final while a turn is still running",
   "session.usage.unreported":
     "A turn ended without reporting its cost, so the real total may be higher",
@@ -485,12 +469,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "action.tool.attachRepository": "Attach a repository",
   "action.tool.useTool": "Use the {tool} tool",
   "action.tool.useMcpTool": "Use the {tool} tool of {server}",
-  "action.push.unapprovable.not_requested":
-    "This push request has already been handled.",
-  "action.push.unapprovable.checkpoint_moved":
-    "A newer commit means this push can no longer be approved.",
-  "action.push.unapprovable.pinned_source_invalid":
-    "The checkpoint this push points at can no longer be verified, so it cannot be approved.",
   "session.pending.question": "Question",
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
@@ -536,18 +514,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.tabs.outputs.refusedUncounted": "with GitHub refusals",
   "session.composer.placeholder": "Type a message",
   "session.answer.notAnswerer":
-    "Only the session's creator, its agent's admins and the workspace's owners and admins can answer.",
+    "Only the person who asked for this, the agent's admins and the workspace's owners and admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
   "session.answer.denyReason": "Why deny? (optional)",
   "session.answer.denySubmit": "Send denial",
   "session.answer.cancel": "Cancel",
-  "session.answer.allowNote": "Allow with instruction",
-  "session.answer.allowNoteFor": "Allow with instruction: {tool} · {session}",
-  "session.answer.note": "Instruction for the agent",
-  "session.answer.noteSubmit": "Send approval",
-  "session.answer.noteRequired":
-    "Type an instruction. To allow without one, cancel and press Allow.",
-  "session.answer.noteTooLong":
-    "The instruction is too long. Shorten it and send again.",
   "session.answer.freeText": "Write your own",
   "session.answer.unanswered": "Pick an option or write an answer.",
   "session.answer.submit": "Send answer",
@@ -580,10 +550,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.command.refused": "The request was refused.",
   "session.refused.REQUEST_EXPIRED":
     "This request was already answered, expired or closed.",
-  "session.refused.note.note_not_accepted":
-    "This session cannot hand an instruction to the agent, so nothing was allowed. The request is still open: allow it without an instruction, or deny it.",
   "session.refused.note.answer_too_long":
-    "With this instruction the answers to the agent would be too long, so nothing was allowed. The request is still open: shorten the instruction and send again.",
+    "With this text the answers to the agent would be too long, so it was not taken. The request is still open: shorten the text and send again.",
   "session.refused.REQUEST_STALE":
     "The session moved on, so this request no longer stands.",
   "session.refused.TURN_NOT_STARTED":
@@ -647,13 +615,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.sessionSpend":
     "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution limits.",
   "session.event.error.sessionUnknownPriceTokens":
-    "This session's tokens of unknown price reached their limit, so the model could not be called. An admin can raise “Limit on tokens of unknown price” under Execution limits.",
+    "The cost can't be counted, so the model was not called: the requested model has no known price for this call, or an earlier call in this session had a cost that could not be counted (in that case this session calls no further model). Start a new session on a model with a known price. For a self-hosted model that bills nothing, a workspace owner can add a connection with Cost tracking set to “No cost tracking” under Settings > Agent connections > Model connections.",
   "session.event.noCapacity":
     "There was no room to start. The waiting input failed.",
   "session.event.noCapacityPaused":
     "There was no room to resume. The session stays paused.",
-  "session.event.codexSandboxNotInstalled":
-    "This installation has no Codex sandbox, so the session could not start. The waiting input failed. Tell an administrator.",
   "session.event.workerOwnershipLost":
     "The work was cut off partway. The connection to the server dropped for a moment. What it did after the last save point needs checking.",
   "session.event.emergencyStopped":
@@ -758,7 +724,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
   "session.usage.unknownPriceNote":
-    "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません",
+    "単価不明の呼び出しは金額が分からないため、コストにもコストの上限にも含まれません。このような呼び出しがあると、このセッションはこれ以上モデルを呼び出しません",
   "session.usage.incomplete": "実行中のターンがあるため、まだ確定していません",
   "session.usage.unreported":
     "コストを報告せずに終了したターンがあるため、実際より少なく表示されている可能性があります",
@@ -837,11 +803,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "action.tool.attachRepository": "リポジトリ追加",
   "action.tool.useTool": "{tool}ツールの使用",
   "action.tool.useMcpTool": "{server}の{tool}ツールの使用",
-  "action.push.unapprovable.not_requested": "対応済みのpushリクエストです。",
-  "action.push.unapprovable.checkpoint_moved":
-    "新しいコミットがあるため、このpushは承認できません。",
-  "action.push.unapprovable.pinned_source_invalid":
-    "このpushが指すチェックポイントを確認できないため、承認できません。",
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
@@ -886,18 +847,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.tabs.outputs.refusedUncounted": "GitHub の拒否あり",
   "session.composer.placeholder": "メッセージを入力",
   "session.answer.notAnswerer":
-    "このセッションを開始した人、エージェント管理者、ワークスペースのオーナー・アドミンのみ回答できます。",
+    "このリクエストを依頼した人、エージェント管理者、ワークスペースのオーナー・アドミンのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
   "session.answer.denyReason": "拒否する理由(任意)",
   "session.answer.denySubmit": "拒否を送信",
   "session.answer.cancel": "キャンセル",
-  "session.answer.allowNote": "指示を付けて許可",
-  "session.answer.allowNoteFor": "指示を付けて許可: {tool} · {session}",
-  "session.answer.note": "エージェントへの指示",
-  "session.answer.noteSubmit": "許可を送信",
-  "session.answer.noteRequired":
-    "指示を入力してください。指示なしで許可するには、キャンセルして「許可」を押してください。",
-  "session.answer.noteTooLong":
-    "指示が長すぎます。短くしてもう一度送信してください。",
   "session.answer.freeText": "自由に入力",
   "session.answer.unanswered": "選択肢を選ぶか、回答を入力してください。",
   "session.answer.submit": "回答を送信",
@@ -931,10 +884,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.command.refused": "リクエストは拒否されました。",
   "session.refused.REQUEST_EXPIRED":
     "回答済み、期限切れ、またはクローズ済みのリクエストです。",
-  "session.refused.note.note_not_accepted":
-    "このセッションは指示をエージェントに渡せないため、許可していません。リクエストはまだ開いています。指示なしで許可するか、拒否してください。",
   "session.refused.note.answer_too_long":
-    "この指示を加えるとエージェントに送る回答が長くなりすぎるため、許可していません。リクエストはまだ開いています。指示を短くしてもう一度送信してください。",
+    "この文を加えるとエージェントに送る回答が長くなりすぎるため、受け付けていません。リクエストはまだ開いています。文を短くしてもう一度送信してください。",
   "session.refused.REQUEST_STALE":
     "セッションが先に進んだため、このリクエストは無効になりました。",
   "session.refused.TURN_NOT_STARTED":
@@ -991,13 +942,11 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.sessionSpend":
     "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の上限」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":
-    "このセッションの単価不明トークンが上限に達したため、モデルを呼び出せませんでした。管理者が「実行の上限」の「単価不明トークンの上限」を上げると解除されます。",
+    "費用を数えられないため、モデルを呼び出しませんでした。要求したモデルにこの呼び出しに合う単価がないか、このセッションの前の呼び出しに費用を数えられないものがあったためです（後者の場合、このセッションではこれ以上モデルを呼び出しません）。単価が分かるモデルで新しいセッションを始めてください。課金のない自前ホストのモデルなら、ワークスペースのオーナーが「設定 > エージェント接続 > モデル接続」で、コスト集計を「集計しない」にした接続を追加して使えます。",
   "session.event.noCapacity":
     "空きがなく開始できませんでした。待っていた入力は失敗しました。",
   "session.event.noCapacityPaused":
     "空きがなく再開できませんでした。セッションは一時停止のままです。",
-  "session.event.codexSandboxNotInstalled":
-    "この環境には Codex サンドボックスがないため、開始できませんでした。待っていた入力は失敗しました。管理者に知らせてください。",
   "session.event.workerOwnershipLost":
     "作業が途中で途切れました。サーバーとの接続が一時的に切れました。最後の保存地点より後に行ったことは確認が必要です。",
   "session.event.emergencyStopped":

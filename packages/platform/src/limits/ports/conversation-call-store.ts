@@ -84,20 +84,20 @@ export interface ConversationCallStore {
     callId: ConversationCallId;
     /**
      * What one call on the permit holds; null when its connection is not
-     * one this API serves.
+     * one this API serves, or its release a runtime this build does not run.
      */
     reserveFor(permit: {
       connectionId: string;
       model: string;
       maxTokens: number;
       maxRequestBytes: number;
+      /** The stored runtime snapshot of the turn's release, as read. */
+      releaseSnapshot?: unknown;
     }): {
       reserve: BudgetAmount;
       unmetered: boolean;
       pricedBy: ConversationCallPricedBy;
     } | null;
-    /** The limit on tokens of unknown price, as for an issue. */
-    unknownPriceTokenLimit: number;
   }): Promise<ConversationTurnCallAuthorization>;
   /**
    * Ends a turn's permit, and a running turn without a decision, and
@@ -213,15 +213,13 @@ export type ConversationCallIssueInput = {
   /** The most the one call may use, priced as the proxy's open prices it. */
   reserve: BudgetAmount;
   unmetered: boolean;
-  /** What prices the call's model: `unknown` holds its reserve's tokens on the limit below. */
-  pricedBy: ConversationCallPricedBy;
   /**
-   * The most tokens of unknown price the account the call is held on (with
-   * none, its agent) may use in a month (UTC), this call's included. Once
-   * reached, every call there is refused, a priced one too: a priced model
-   * can be answered by one nothing prices.
+   * What prices the call's model. A metered call of `unknown` is refused,
+   * and so is every metered call of an account (with none, of its agent)
+   * whose month (UTC) already holds one marked as of unknown price: a priced
+   * model can be answered by one nothing prices.
    */
-  unknownPriceTokenLimit: number;
+  pricedBy: ConversationCallPricedBy;
   ttlMs: number;
 };
 
@@ -233,7 +231,7 @@ export type { ConversationCallRefusedBy };
 export type ConversationCallIssue =
   | { outcome: "issued"; expiresAt: Date }
   // The account cannot hold it, or the agent's own work has no team limit,
-  // or the month's tokens of unknown price are used up.
+  // or the model or the account's month holds an unknown price.
   | {
       outcome: "refused";
       rootKind: BudgetRootKind;

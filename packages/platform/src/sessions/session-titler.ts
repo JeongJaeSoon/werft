@@ -123,7 +123,7 @@ export const hashTitleToken = hashToken;
 
 /**
  * The connection and model a session's title call runs on: the session's
- * own, over a Messages connection the catalog still holds. Null otherwise.
+ * own, over a connection the catalog still holds. Null otherwise.
  */
 export function titleRun(
   catalog: Pick<SessionCatalog, "connections">,
@@ -131,9 +131,7 @@ export function titleRun(
 ): { connection: CatalogConnection; model: string } | null {
   if (session.connectionId === null || session.model === null) return null;
   const connection = connectionOf(catalog, session.connectionId);
-  if (!connection || connection.provider.kind === "openai_responses") {
-    return null;
-  }
+  if (!connection) return null;
   return { connection, model: session.model };
 }
 

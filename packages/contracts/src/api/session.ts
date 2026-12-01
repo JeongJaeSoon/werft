@@ -24,7 +24,6 @@ import {
   workspaceLimitModeSchema,
 } from "../shared/index.ts";
 import {
-  RUNTIME_FIXED_TOOLS,
   RUNTIME_KIND_OF_PROVIDER,
   RUNTIME_KIND_VALUES,
   RUNTIME_KINDS_WITH_AUTO_MODE,
@@ -43,7 +42,6 @@ export {
   RUNTIME_KIND_VALUES,
   RUNTIME_KINDS_WITH_AUTO_MODE,
   RUNTIME_KINDS_WITH_SKILLS,
-  RUNTIME_FIXED_TOOLS,
   RUNTIME_SUBAGENT_TOOL,
   runtimeKindSchema,
 };
@@ -234,9 +232,10 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // to refused one (the requester's, `user`, or the agent team's, `team`).
   // With session_limit, what is stored is still under the session's limits:
   // a call's expected usage would have passed one (`spend`, its cost or
-  // token limit; `unknown_price_tokens`, its limit on tokens of unknown
-  // price), so the call was refused at its open. Either is told until a
-  // turn of the session completes after it.
+  // token limit), or the call named a model of unknown price, or an earlier
+  // answer of the session did (`unknown_price_tokens`), so the call was
+  // refused at its open. Either is told until a turn of the session
+  // completes after it.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),

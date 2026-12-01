@@ -78,6 +78,8 @@ function repository(
       result: "listed",
       issues: [],
     },
+    discovery: "folders",
+    plugins: [],
     skill_count: 5,
     attention_count: 0,
     created_by: USER_ID,
@@ -565,7 +567,21 @@ describe("스킬 저장소 추가", () => {
           },
         ],
       }),
-      "저장소가 목록으로 읽을 수 있는 한도를 넘습니다. 스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
+      "저장소의 skill 목록을 읽을 수 없습니다. 스킬 디렉터리가 너무 많습니다. A repository lists at most 200 skill directories",
+    ],
+    [
+      "marketplace.json이 틀림",
+      apiError(400, "BAD_REQUEST", "The listing is refused", false, {
+        reason_code: "listing_refused",
+        issues: [
+          {
+            path: ".claude-plugin/marketplace.json",
+            code: "marketplace_invalid",
+            message: "The marketplace file is not JSON in UTF-8",
+          },
+        ],
+      }),
+      "저장소의 skill 목록을 읽을 수 없습니다. marketplace.json의 형식이 맞지 않습니다. .claude-plugin/marketplace.json: The marketplace file is not JSON in UTF-8",
     ],
     [
       "이미 따라가는 저장소",
@@ -827,6 +843,124 @@ describe("스킬 저장소 상세", () => {
   });
 });
 
+describe("marketplace.json으로 찾은 저장소", () => {
+  const marketplace = (over: Partial<SkillRepositoryView> = {}) =>
+    detail(
+      [
+        skill(1, "pdf"),
+        skill(2, "docx"),
+        skill(3, "claude-api"),
+        skill(4, "template", {
+          path: "template",
+          present: false,
+          enabled: true,
+          status: "on",
+          current_version_id: VERSION_ID,
+        }),
+      ],
+      {
+        discovery: "marketplace",
+        plugins: [
+          {
+            name: "document-skills",
+            external: false,
+            paths: ["skills/docx", "skills/pdf"],
+          },
+          {
+            name: "claude-api",
+            external: false,
+            paths: ["skills/claude-api", "skills/pdf"],
+          },
+          { name: "elsewhere", external: true, paths: [] },
+        ],
+        ...over,
+      },
+    );
+  const skillsSection = async () =>
+    (await screen.findByRole("heading", { name: "스킬", level: 2 })).closest(
+      "section",
+    ) as HTMLElement;
+  const pathsIn = (table: HTMLElement) =>
+    within(table)
+      .getAllByRole("row")
+      .slice(1)
+      .map(
+        (row) => /(skills\/[a-z-]+|template)/.exec(row.textContent ?? "")?.[0],
+      );
+
+  test("플러그인마다 머리글 아래 스킬이 한 번씩 보이고, 파일에 없는 행과 저장소 밖 출처가 따로 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, marketplace()),
+    });
+    const info = (
+      await screen.findByRole("heading", { name: "저장소 정보" })
+    ).closest("section") as HTMLElement;
+    expect(info.textContent).toContain("찾는 방법marketplace.json");
+    const section = await skillsSection();
+    expect(
+      within(section)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["document-skills", "claude-api", "marketplace.json에 없음"]);
+    expect(
+      within(section)
+        .getAllByRole("table")
+        .map((table) => [table.getAttribute("aria-label"), pathsIn(table)]),
+    ).toEqual([
+      ["document-skills", ["skills/pdf", "skills/docx"]],
+      ["claude-api", ["skills/claude-api"]],
+      ["marketplace.json에 없음", ["template"]],
+    ]);
+    expect(section.textContent).toContain(
+      "저장소 밖 출처의 플러그인은 받지 않습니다: elsewhere",
+    );
+    // The one the file left out keeps its version, shown as gone.
+    expect((await rowOf("template")).textContent).toContain(
+      "원본 저장소에서 이 디렉터리가 사라졌습니다.",
+    );
+  });
+
+  test("찾는 방법을 모르는 저장소(옛 host가 마지막 확인을 씀)는 '모름'과 머리글 없는 표 하나로 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, marketplace({ discovery: null, plugins: [] })),
+    });
+    const info = (
+      await screen.findByRole("heading", { name: "저장소 정보" })
+    ).closest("section") as HTMLElement;
+    expect(info.textContent).toContain("찾는 방법모름");
+    const section = await skillsSection();
+    expect(within(section).queryAllByRole("heading", { level: 3 })).toEqual([]);
+    const tables = within(section).getAllByRole("table");
+    expect(tables.map((table) => table.getAttribute("aria-label"))).toEqual([
+      "스킬",
+    ]);
+    expect(pathsIn(tables[0] as HTMLElement)).toEqual([
+      "skills/pdf",
+      "skills/docx",
+      "skills/claude-api",
+      "template",
+    ]);
+  });
+
+  test("SKILL.md 폴더로 찾은 저장소는 머리글 없이 표 하나다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, marketplace({ discovery: "folders", plugins: [] })),
+    });
+    const info = (
+      await screen.findByRole("heading", { name: "저장소 정보" })
+    ).closest("section") as HTMLElement;
+    expect(info.textContent).toContain("찾는 방법SKILL.md 폴더");
+    const section = await skillsSection();
+    expect(within(section).queryAllByRole("heading", { level: 3 })).toEqual([]);
+    expect(within(section).getAllByRole("table")).toHaveLength(1);
+  });
+});
+
 describe("스킬 스위치", () => {
   test("켜면 켜기를 보내고, 검사를 통과한 스킬은 유효로 보인다", async () => {
     let skills = [skill(1, "pdf"), skill(2, "docx")];
@@ -868,6 +1002,216 @@ describe("스킬 스위치", () => {
     ).toBe("/settings/workspace/skills/pdf");
     expect((await toggle("docx")).getAttribute("aria-checked")).toBe("false");
     expect(within(await rowOf("docx")).queryByRole("link") === null).toBe(true);
+  });
+
+  test("켜서 원본에서 사라진 경로의 스킬이 옮겨 오면, 지정을 잃은 에이전트 수와 다시 지정하라는 말이 보인다", async () => {
+    let skills = [skill(1, "pdf")];
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail(skills)),
+      [`GET ${LIST}`]: () => json(200, { items: [repository()] }),
+      "GET /v1/workspace/skills": () =>
+        json(200, { items: [librarySkill("pdf")] }),
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+          detached_agents: [
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a2",
+              mode: "optional",
+            },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 2개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("지정을 지운 켜기의 답이 다른 곳의 ref 변경을 읽은 뒤에 와도, 지정을 잃은 에이전트 수와 다시 지정하라는 말은 보인다", async () => {
+    let generation = GENERATION;
+    let reads = 0;
+    const held: { answer?: () => void } = {};
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads++;
+        return json(200, detail([skill(1, "pdf")], { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () =>
+        new Promise<Response>((resolve) => {
+          held.answer = () =>
+            resolve(
+              json(200, {
+                ...detail([on(1, "pdf")], { generation: GENERATION }),
+                receipt_id: RECEIPT_ID,
+                check: "checked",
+                detached_agents: [
+                  {
+                    agent_id: "00000000-0000-4000-8000-0000000000a1",
+                    mode: "required",
+                  },
+                ],
+              }),
+            );
+        }),
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    await waitFor(() => expect(held.answer === undefined).toBe(false));
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    held.answer?.();
+    expect(
+      await screen.findByText(
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+  });
+
+  test("지정을 지운 켜기의 답이 먼저 오고 그 뒤 다른 곳의 ref 변경을 읽어도, 지정을 잃은 에이전트 수와 다시 지정하라는 말은 남는다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let reads = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads++;
+        return json(200, detail(skills, { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills, { generation: GENERATION }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+          detached_agents: [
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+    generation = skillRepositoryGenerationSchema.parse(4);
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    expect(
+      await screen.findByText(
+        "원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText(/pdf 스킬을 켰습니다/) === null).toBe(true);
+  });
+
+  test("지정을 지운 켜기의 답 뒤에 저장소가 지워졌다 다시 등록된 것을 읽으면, 모든 스위치가 꺼져 그 답의 해제 안내도 남지 않는다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let reads = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads++;
+        return json(200, detail(skills, { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills, { generation: GENERATION }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+          detached_agents: [
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+    // Removed and registered again elsewhere: every switch is off.
+    generation = skillRepositoryGenerationSchema.parse(5);
+    skills = [skill(1, "pdf")];
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(async () =>
+      expect((await toggle("pdf")).getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(screen.queryByText(/지정을 지웠습니다/) === null).toBe(true);
+  });
+
+  test("지정을 지운 켜기의 답 뒤에 그 디렉터리가 없는 ref로 바뀐 것을 읽으면, 그 답의 해제 안내는 남지 않는다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let reads = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads++;
+        return json(200, detail(skills, { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills, { generation: GENERATION }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+          detached_agents: [
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+    // Pointed at a ref without the directory: the row stays, switched on.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    skills = [{ ...on(1, "pdf"), present: false }];
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(screen.queryByText(/지정을 지웠습니다/) === null).toBe(true),
+    );
   });
 
   test("켰는데 검사에 막히면 스위치는 켜진 채 실패와 이유가 보인다", async () => {

@@ -16,7 +16,6 @@ import {
   slackGuardedCardText,
   slackPromptMessage,
   slackQuestionView,
-  slackRejectOnlyCard,
   slackSettledCard,
 } from "./slack-prompts.ts";
 
@@ -135,24 +134,6 @@ describe("a card first drawn", () => {
       "…",
       "plain",
     ]);
-  });
-
-  test("a push card's branch", () => {
-    const card = slackPromptMessage(
-      {
-        kind: "push",
-        sessionId: "s-1",
-        requestId: "push-1",
-        repositoryId: "repo-1",
-        repositoryName: "acme/web",
-        targetBranch: `fix/@channel-${ELSE}`,
-        gitCommit: "a".repeat(40),
-      },
-      { ...options, guard },
-    );
-    const text = said(card);
-    expect(text).not.toContain("@channel");
-    expect(text).not.toContain(ELSE);
   });
 
   test("the question modal", () => {
@@ -435,33 +416,21 @@ describe("a card redrawn", () => {
     expectGuarded(said(card));
   });
 
-  test("a reject-only push card", () => {
-    const card = slackRejectOnlyCard(
-      {
-        ...promptCard({
-          kind: "push",
-          repositoryId: "repo-1",
-          repositoryName: `acme/web @channel ${ELSE}`,
-          targetBranch: "agent/x",
-          gitCommit: "a".repeat(40),
-          state: "requested",
-          decidedByUserId: null,
-          createdAt: "2026-11-03T00:00:00Z",
-        }),
-        display: {
-          kind: "push",
-          repositoryId: "repo-1",
-          repositoryName: `acme/web @channel ${ELSE}`,
-          targetBranch: "agent/x",
-          gitCommit: "a".repeat(40),
-          state: "requested",
-          decidedByUserId: null,
-          createdAt: "2026-11-03T00:00:00Z",
-        },
-      } as Parameters<typeof slackRejectOnlyCard>[0],
-      { sessionId: "s-1", requestId: "push-1" },
+  test("a push card closed without a push", () => {
+    const card = slackSettledCard(
+      promptCard({
+        kind: "push",
+        repositoryId: "repo-1",
+        repositoryName: `acme/web @channel ${ELSE}`,
+        targetBranch: "agent/x",
+        gitCommit: "a".repeat(40),
+        state: "rejected",
+        decidedByUserId: null,
+        createdAt: "2026-11-03T00:00:00Z",
+      }),
       guard,
     );
+    if (card === null) throw new Error("a rejected push settles");
     const text = said(card);
     expect(text).not.toContain("@channel");
     expect(text).not.toContain(ELSE);

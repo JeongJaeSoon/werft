@@ -21,7 +21,7 @@ Codex 에이전트의 `auto` 모드는 worker 노드의 seccomp 프로필 파일
 | ValidatingAdmissionPolicy·ValidatingAdmissionPolicyBinding `werft-werft-codex-seccomp` | 위 ServiceAccount의 Node 변경을 자기 노드의 이 라벨 하나로 제한한다 | 필요 없다. 관리자가 자기 권한으로 붙인다 |
 | 같은 DaemonSet의 readiness probe | 노드의 파일이 이 chart의 파일과 같은지 본다 | 관리자가 `cmp`로 본다(3단계, 6단계) |
 
-`external`이 바꾸는 chart 렌더링은 둘뿐이다. 위 리소스가 하나도 렌더링되지 않고, scheduler가 `CODEX_SANDBOX_PROVIDER=external`을 받는다. `codexSandbox.installer` 아래 값은 `installer`에서만 쓰인다.
+`external`이 바꾸는 chart 렌더링은 하나뿐이다. 위 리소스가 하나도 렌더링되지 않는다. `codexSandbox.installer` 아래 값은 `installer`에서만 쓰인다.
 
 ## 준비물
 

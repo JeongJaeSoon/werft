@@ -21,6 +21,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";
@@ -76,7 +77,9 @@ integration("context assembler (G1, 9-2 leak table)", () => {
     const team = await fixtureTeamSql(pool, workspaceId);
     for (const id of [agentId, secondAgentId, outsideAgentId]) {
       await pool.query(
-        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        ),
         [id, workspaceId, team, `agent-${id.slice(0, 8)}`],
       );
     }

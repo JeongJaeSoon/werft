@@ -12,17 +12,16 @@ API キーは `/v1` のセッション API を呼ぶ Bearer トークンであ�
 | `sessions:read` | セッション·ターン·イベント·使用量·receipt の読み取り |
 | `sessions:write` | セッションの作成、メッセージの送信、push リクエスト |
 | `sessions:control` | interrupt, pause, resume, close, terminate |
-| `sessions:approve` | 権限リクエストと質問への回答、push リクエストの承認·拒否、PR の作成とコメント |
+| `sessions:approve` | 権限リクエストと質問への回答(workspace のキーでは答えられない)、PR の作成とコメント |
 | `sessions:recover` | 復旧判断。`write` や `control` には含まれない |
 
-scope のないリクエストは、本文を読む前に 403 `FORBIDDEN` になる。`sessions:approve` は個人キーにもエージェントキーにも発行時に含められる。ただし、どのキーもそのキーで開始したセッションのリクエストは承認できない（403 `self_approval`）。別のキーか人が承認する。
-
+scope のないリクエストは、本文を読む前に 403 `FORBIDDEN` になる。`sessions:approve` は個人キーにもエージェントキーにも発行時に含められる。ただし、権限リクエストと質問には workspace のキーで答えられない（403 `FORBIDDEN`、`reason_code: role`）。Web コンソールか Slack でログインした人が答え、開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。
 ## 種類
 
 | 種類 | 誰が発行 | 動作 |
 | --- | --- | --- |
 | 個人キー (`personal`) | すべてのメンバー、自分の分だけ | 作成した人として動作する。scope は、キーの scope と、その人の現在のロールが許可する scope の共通部分である。その人が無効化されると 401 |
-| エージェントキー (`agent` + `agent_id`) | owner·admin·そのエージェントの管理者 | 人ではなくキー自体として動作する。そのエージェントのリリースで作られたセッションだけを作成し、閲覧する。発行した人が離れても動作し続ける。`sessions:approve` を含めると、そのエージェントのセッションでリクエストの承認と質問への回答を行う。そのキーで開始したセッションは除く |
+| エージェントキー (`agent` + `agent_id`) | owner·admin·そのエージェントの管理者 | 人ではなくキー自体として動作する。そのエージェントのリリースで作られたセッションだけを作成し、閲覧する。発行した人が離れても動作し続ける。`sessions:approve` を含めても、権限リクエストと質問には答えられない |
 
 エージェントを選ばないキー、つまりワークスペース全体に届くキーはない。`agent_id` なしで `kind: "agent"` を送ると 400 `BAD_REQUEST` になる。
 
@@ -144,7 +143,7 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 
 SDK はキーを `Authorization` ヘッダーでのみ送り、ブラウザーと loopback 以外の `http://` アドレスではクライアントを作らない。オプションは[クライアントのオプション](/getting-started/client#クライアントのオプション)にある。
 
-Web コンソールで発行した個人キー・エージェントキーは、自分が開始したセッションのリクエストを承認できない(403 `self_approval`)。開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。セッションを作るキーと承認するキーを分ける方法は[承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う)にある。エージェントキーには `sessions:read`、`sessions:write`、`sessions:control`、承認者のキーには `sessions:read`、`sessions:approve` が必要で、セッションの共有範囲に承認者が含まれている必要がある。
+Web コンソールで発行した個人キー・エージェントキーは、権限リクエストと質問に答えられない(403 `FORBIDDEN`)。開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。権限リクエストと質問には Web コンソールか Slack でログインした人が答える。セッションを作るキーと PR を開くキーを分ける方法は[承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う)にある。エージェントキーには `sessions:read`、`sessions:write`、`sessions:control`、PR を開くキーには `sessions:read`、`sessions:approve` が必要で、セッションの共有範囲に承認者が含まれている必要がある。
 
 ## 次のステップ
 

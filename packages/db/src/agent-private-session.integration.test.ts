@@ -34,6 +34,7 @@ import {
 } from "./schema.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -128,7 +129,7 @@ integration("private agents on PostgreSQL", () => {
   async function agentRelease(workspaceId: string) {
     const agentId = randomUUID();
     const managingTeamId = await fixtureTeam(db, workspaceId);
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId,

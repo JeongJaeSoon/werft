@@ -10,6 +10,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   type AgentRecord,
@@ -103,12 +104,11 @@ describe("the branch head read over the real policy (a1/S3)", () => {
       ["agent-a", agents.a, ids.adminOfA],
       ["agent-b", agents.b, ids.adminOfB],
     ] as const) {
-      await db
-        .insert(schema.agents)
-        .values({ id: agentId, workspaceId, managingTeamId, slug, name: slug });
-      await db
-        .insert(schema.agentAdmins)
-        .values({ workspaceId, agentId, userId: adminId });
+      await fixtureAgent(
+        db,
+        { id: agentId, workspaceId, managingTeamId, slug, name: slug },
+        { userId: adminId },
+      );
     }
   }, 120_000);
 

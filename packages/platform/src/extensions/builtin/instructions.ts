@@ -1,7 +1,7 @@
 /**
- * The criteria of the instructions in one line, and their first line: a
- * Codex engine that defers the server's tools shows its model only a cut of
- * that line until it searches them. Also in a tool's description, for an
+ * The criteria of the instructions in one line, and their first line: an
+ * engine that defers the server's tools shows its model only a cut of that
+ * line until it searches them. Also in a tool's description, for an
  * engine that reads descriptions and not instructions.
  */
 export const WERFT_FIRST_RULE =

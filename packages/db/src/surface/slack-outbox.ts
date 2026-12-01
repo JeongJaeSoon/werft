@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
-  type PushRequestOrigin,
   pendingQuestionSchema,
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
@@ -28,7 +27,6 @@ import type {
   SurfaceCardRendered,
   SurfaceCardSettleStore,
   SurfaceConversationScope,
-  SurfaceOpenPushCard,
   SurfaceOutboxFence,
   SurfaceOutboxPostedAs,
   SurfaceOutboxStore,
@@ -61,7 +59,6 @@ import {
   sql,
 } from "drizzle-orm";
 import {
-  catalogName,
   createPostgresPushRequests,
   toolSummaryContext,
 } from "../action/push-requests.ts";
@@ -623,7 +620,6 @@ async function promptCardOf(
   const requestId = rest.join(":");
   let display: SurfacePromptCard["display"] | null = null;
   let decidedVia: SurfacePromptCard["decidedVia"] = null;
-  let pushRevisions: SurfacePromptCard["pushRevisions"];
   if (prefix === "push") {
     const push = await createPostgresPushRequests(db).displayOf(
       row.ownerId,
@@ -637,12 +633,8 @@ async function promptCardOf(
         principal: sql<
           string | null
         >`${pushRequests.decidedBy} -> 'principal' ->> 'kind'`,
-        request: pushRequests.checkpointRevision,
-        origin: pushRequests.origin,
-        session: sessions.checkpointRevision,
       })
       .from(pushRequests)
-      .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
       .where(eq(pushRequests.id, requestId.toLowerCase()))
       .limit(1);
     if (facts !== undefined) {
@@ -653,11 +645,6 @@ async function promptCardOf(
           : facts.principal === "installation"
             ? "slack"
             : "web";
-      pushRevisions = {
-        session: facts.session,
-        request: facts.request,
-        origin: facts.origin as PushRequestOrigin,
-      };
     }
   } else if (prefix === "prompt") {
     display = await createPostgresPendingRequests(db).displayOf(
@@ -695,7 +682,6 @@ async function promptCardOf(
     decidedVia,
     deciderSlackUserId,
     display,
-    ...(pushRevisions === undefined ? {} : { pushRevisions }),
   };
 }
 
@@ -804,45 +790,6 @@ function createPostgresSlackCardSettleStore(
           RETURNING o.id`),
       );
       return rows.length;
-    },
-
-    async markDueById(id) {
-      return (
-        (await markDueWhere(sql`o.id = ${id} AND o.settle_state IS NULL`)) > 0
-      );
-    },
-
-    async openPushCards({ limit, afterSeq }) {
-      const rows = await rowsOf<Raw>(
-        await db.execute(sql`
-          SELECT o.id, o.seq, o.session_id, coalesce(o.settle_rendered, 'open') AS rendered,
-            s.checkpoint_revision AS session_revision,
-            p.checkpoint_revision, p.git_commit, p.origin
-          FROM slack_outbox o
-          JOIN push_requests p
-            ON p.id::text = ${promptRequestId(sql.raw("o"), "push:")}
-            AND p.session_id = o.session_id
-          JOIN sessions s ON s.id = o.session_id
-          WHERE ${SENT_CARD} AND o.settle_state IS NULL
-            AND o.dedupe_key LIKE 'push:%' AND p.state = 'requested'
-            AND ${SHOWS_CHOICE}
-            AND (s.checkpoint_revision IS DISTINCT FROM p.checkpoint_revision
-              OR o.settle_rendered LIKE 'reject_only%')
-            AND (${afterSeq}::bigint IS NULL OR o.seq > ${afterSeq}::bigint)
-          ORDER BY o.seq
-          LIMIT ${limit}`),
-      );
-      return rows.map((row) => ({
-        id: row.id as string,
-        seq: Number(row.seq),
-        sessionId: row.session_id as string,
-        rendered: row.rendered as SurfaceOpenPushCard["rendered"],
-        sessionCheckpointRevision:
-          row.session_revision === null ? null : Number(row.session_revision),
-        checkpointRevision: Number(row.checkpoint_revision),
-        gitCommit: row.git_commit as string,
-        origin: row.origin as PushRequestOrigin,
-      }));
     },
 
     async expireInflight({ graceMs, windowMs }) {
@@ -2257,69 +2204,6 @@ export function createPostgresSlackOutboxStore(
         )
         .orderBy(asc(joinedRequests.createdAt), asc(joinedRequests.requestId))
         .limit(limit);
-      const waiting = await db
-        .select({
-          ...target,
-          requesterSlackUserId: linkedAccounts.externalUserId,
-          requestId: pushRequests.id,
-          // The turn whose intent made the request; a request no intent
-          // made, the session's latest turn when it was asked, which holds
-          // every source before it.
-          // An intent's turn with no sources gives none.
-          sources: sql<StoredSourceSet | null>`CASE WHEN EXISTS (
-              SELECT 1 FROM push_intents pi
-              WHERE pi.push_request_id = ${pushRequests.id})
-            THEN (SELECT it.sources FROM push_intents pi
-              JOIN ${turns} it ON it.id = pi.turn_id
-              WHERE pi.push_request_id = ${pushRequests.id}
-              ORDER BY pi.turn_id LIMIT 1)
-            ELSE (SELECT lt.sources FROM ${turns} lt
-              WHERE lt.session_id = ${sessions.id}
-                AND lt.created_at <= ${pushRequests.createdAt}
-              ORDER BY lt.sequence DESC LIMIT 1)
-            END`,
-          // The sequence of that same turn.
-          sourcesTurn: sql<number | null>`CASE WHEN EXISTS (
-              SELECT 1 FROM push_intents pi
-              WHERE pi.push_request_id = ${pushRequests.id})
-            THEN (SELECT it.sequence FROM push_intents pi
-              JOIN ${turns} it ON it.id = pi.turn_id
-              WHERE pi.push_request_id = ${pushRequests.id}
-              ORDER BY pi.turn_id LIMIT 1)
-            ELSE (SELECT lt.sequence FROM ${turns} lt
-              WHERE lt.session_id = ${sessions.id}
-                AND lt.created_at <= ${pushRequests.createdAt}
-              ORDER BY lt.sequence DESC LIMIT 1)
-            END`,
-          repositoryId: pushRequests.repositoryId,
-          repositoryName: catalogName(sql`${pushRequests.repositoryId}`),
-          targetBranch: pushRequests.targetBranch,
-          gitCommit: pushRequests.gitCommit,
-        })
-        .from(pushRequests)
-        .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
-        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, sessions.id))
-        .innerJoin(
-          slackInstallations,
-          eq(slackInstallations.id, sessionLinks.installationId),
-        )
-        .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .leftJoin(
-          linkedAccounts,
-          requester(sql`(${pushRequests.requestedBy}->>'actor_user_id')::uuid`),
-        )
-        .where(
-          and(
-            eq(pushRequests.state, "requested"),
-            live,
-            sql`NOT EXISTS (
-              SELECT 1 FROM ${t} o
-              WHERE o.dedupe_key = 'push:' || ${sessionLinks.id} || ':' || ${pushRequests.id}
-            )`,
-          ),
-        )
-        .orderBy(asc(pushRequests.createdAt), asc(pushRequests.id))
-        .limit(limit);
       const prompts: SurfacePendingPrompt[][] = [];
       // One at a time: most tools read nothing, a GitHub tool a row or two.
       for (const { requestId, payload, expiresAt, ...row } of asked) {
@@ -2357,29 +2241,7 @@ export function createPostgresSlackOutboxStore(
           },
         ]);
       }
-      return [
-        ...prompts.flat(),
-        ...waiting.map(
-          ({
-            requestId,
-            repositoryId,
-            repositoryName,
-            targetBranch,
-            gitCommit,
-            ...row
-          }): SurfacePendingPrompt => ({
-            ...row,
-            prompt: {
-              kind: "push",
-              requestId,
-              repositoryId,
-              repositoryName,
-              targetBranch,
-              gitCommit,
-            },
-          }),
-        ),
-      ];
+      return prompts.flat();
     },
 
     async promptCard(input) {

@@ -152,11 +152,9 @@ domains:
       - packages/ui/
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-github.
-      - packages/testkit/src/fake-responses.
       - packages/testkit/src/git-http.
       - packages/testkit/src/request-log.
       - packages/testkit/src/scripted-messages.
-      - packages/testkit/src/scripted-responses.
       - packages/testkit/src/workspace.
       - tests/agent-sdk-compat/
       - tests/architecture.
@@ -167,6 +165,7 @@ domains:
       - tests/module-load.
       - tests/module-map.
       - tests/server-file-read.
+      - tests/codex-purge-setting.
       - tests/message-keys.
       - tests/korean-copy.
       - tests/slack-notice-setting-labels.
@@ -209,6 +208,7 @@ domains:
       - tests/release-versions.
       - tests/schema-subset.
       - tests/sdk-release.
+      - tests/stack-cleanup.
       - tests/supply-chain.
       - tests/test-files.
       - tests/third-party-notices.

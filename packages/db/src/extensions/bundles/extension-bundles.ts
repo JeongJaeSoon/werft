@@ -12,6 +12,7 @@ import type {
   ExtensionBundleStore,
   ExtensionMode,
   GitVersionInput,
+  NoticeRemeasure,
   Principal,
   RegisterExtensionBundleResult,
   RepositoryApprovalInput,
@@ -23,6 +24,7 @@ import {
   asc,
   desc,
   eq,
+  inArray,
   isNull,
   lt,
   notInArray,
@@ -50,11 +52,13 @@ import {
   gitVersionOf,
   lockedManagers,
   lockedSource,
+  lockSkillName,
   recordCheckInTx,
 } from "../skills/skill-git-sources.ts";
 import {
   mergeFindings,
   noticeEndingAt,
+  noticeJson,
   noticeOf,
   noticePoint,
   noticeStepsOf,
@@ -97,9 +101,7 @@ const ofSkill = (workspaceId: string, name: string) =>
  * One change of a skill's versions at a time: its name's lock, then its Git source row's, as a registration takes.
  */
 async function lockSkill(tx: Database, workspaceId: string, name: string) {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_bundles:${workspaceId}:${name}`}, 0))`,
-  );
+  await lockSkillName(tx, workspaceId, name);
   return lockedSource(tx, workspaceId, name);
 }
 
@@ -114,6 +116,101 @@ async function currentOf(
     .where(and(ofSkill(workspaceId, name), eq(extensionBundles.current, true)))
     .limit(1);
   return row;
+}
+
+/**
+ * The version a notice measured against `rejected`, the first approved one
+ * above it, and the approved one before it it is to be measured from now.
+ */
+async function remeasureAfter(
+  tx: Database,
+  workspaceId: string,
+  rejected: { id: string; name: string; version: number },
+): Promise<{ remeasure?: NoticeRemeasure }> {
+  const name = rejected.name;
+  const approved = await tx
+    .select({
+      id: extensionBundles.id,
+      version: extensionBundles.version,
+      digest: extensionBundles.digest,
+      archivedAt: extensionBundles.archivedAt,
+    })
+    .from(extensionBundles)
+    .where(
+      and(ofSkill(workspaceId, name), eq(extensionBundles.review, "approved")),
+    )
+    .orderBy(asc(extensionBundles.version));
+  const above = approved.filter(
+    (row) => (row.version as number) > rejected.version,
+  );
+  const next = above.find((row) => row.archivedAt === null);
+  if (!next) return {};
+  // Archived below the next one, the first approved version above is the one
+  // measured against the rejected one.
+  const first = above[0]?.id === next.id ? undefined : above[0];
+  const baseline = await baselineBelow(tx, workspaceId, name, rejected.version);
+  return {
+    remeasure: {
+      name,
+      rejected: { id: rejected.id, version: rejected.version },
+      next: {
+        id: next.id,
+        version: next.version as number,
+        digest: next.digest,
+      },
+      baseline: baseline ? { id: baseline.id, digest: baseline.digest } : null,
+      ...(first
+        ? {
+            first: {
+              id: first.id,
+              version: first.version as number,
+              digest: first.digest,
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+/**
+ * The approved version below `below` (null: below none) a version is measured
+ * from, as the gate's checks do: the last approved one before it, archived
+ * ones too. Archiving is storage cleanup and leaves it as it was.
+ */
+async function baselineBelow(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+  below: number | null,
+): Promise<Row | undefined> {
+  const [row] = await tx
+    .select()
+    .from(extensionBundles)
+    .where(
+      and(
+        ofSkill(workspaceId, name),
+        eq(extensionBundles.review, "approved"),
+        below === null ? undefined : lt(extensionBundles.version, below),
+      ),
+    )
+    .orderBy(desc(extensionBundles.version))
+    .limit(1);
+  return row;
+}
+
+/** A skill's rejected versions: their steps leave a notice for good. */
+async function rejectedVersions(
+  tx: Database,
+  workspaceId: string,
+  name: string,
+): Promise<Set<number>> {
+  const rows = await tx
+    .select({ version: extensionBundles.version })
+    .from(extensionBundles)
+    .where(
+      and(ofSkill(workspaceId, name), eq(extensionBundles.review, "rejected")),
+    );
+  return new Set(rows.map((row) => row.version as number));
 }
 
 /**
@@ -421,13 +518,22 @@ async function registerRepositoryVersion(
   // current version is back at or before where it started has nothing left
   // to tell.
   // With no current version left, an open notice has nothing to end at; the
-  // skill counts for its manager as having no version.
+  // skill counts for its manager as having no version. Its end folds back to
+  // its start: the steps wait there for approved content coming forward.
   const dropOpenNotice = async () => {
     const open = noticeOf(skill.notice, skill.acknowledgedAt, null);
     if (open === null || open.acknowledgedAt !== null) return;
     await tx
       .update(skillRepositorySkills)
-      .set({ notice: null, updatedAt: DB_NOW })
+      .set({
+        notice: noticeEndingAt(
+          open.from,
+          noticeStepsOf(skill.notice, open),
+          open.from,
+          open.at,
+        ),
+        updatedAt: DB_NOW,
+      })
       .where(eq(skillRepositorySkills.id, skill.id));
   };
   const raiseNotice = async (to: Row, judged = true) => {
@@ -533,21 +639,8 @@ async function registerRepositoryVersion(
   }
 
   /** Whether the last approved version below `below` (null: of all) is `id`. */
-  const baselineIs = async (below: number | null, id: string | null) => {
-    const [row] = await tx
-      .select({ id: extensionBundles.id })
-      .from(extensionBundles)
-      .where(
-        and(
-          ofSkill(workspaceId, name),
-          eq(extensionBundles.review, "approved"),
-          below === null ? undefined : lt(extensionBundles.version, below),
-        ),
-      )
-      .orderBy(desc(extensionBundles.version))
-      .limit(1);
-    return (row?.id ?? null) === id;
-  };
+  const baselineIs = async (below: number | null, id: string | null) =>
+    ((await baselineBelow(tx, workspaceId, name, below))?.id ?? null) === id;
   const sourceChecked = (result: "created" | "unchanged", versionId: string) =>
     recordCheckInTx(tx, workspaceId, name, {
       at: git.checkedAt,
@@ -979,18 +1072,12 @@ export function createPostgresExtensionBundleStore(
           ) {
             return null;
           }
-          const [baseline] = await tx
-            .select({ id: extensionBundles.id })
-            .from(extensionBundles)
-            .where(
-              and(
-                ofSkill(input.workspaceId, input.name),
-                eq(extensionBundles.review, "approved"),
-                lt(extensionBundles.version, version),
-              ),
-            )
-            .orderBy(desc(extensionBundles.version))
-            .limit(1);
+          const baseline = await baselineBelow(
+            tx,
+            input.workspaceId,
+            input.name,
+            version,
+          );
           if ((baseline?.id ?? null) !== auto.checks.baselineId) {
             return {
               result: "pending",
@@ -1202,6 +1289,248 @@ export function createPostgresExtensionBundleStore(
       });
     },
 
+    restepNotice(input) {
+      const { remeasure } = input;
+      return db.transaction(async (tx) => {
+        // The locks a version's write takes, in its order.
+        const source = await lockSkill(tx, input.workspaceId, remeasure.name);
+        if (!source?.repositorySourceId) return false;
+        await tx
+          .select({ id: skillRepositories.id })
+          .from(skillRepositories)
+          .where(eq(skillRepositories.id, source.repositorySourceId))
+          .limit(1)
+          .for("share");
+        const [directory] = await tx
+          .select()
+          .from(skillRepositorySkills)
+          .where(
+            and(
+              eq(
+                skillRepositorySkills.skillRepositoryId,
+                source.repositorySourceId,
+              ),
+              eq(skillRepositorySkills.path, source.path),
+            ),
+          )
+          .limit(1)
+          .for("update");
+        if (!directory) return false;
+        const open = noticeOf(directory.notice, directory.acknowledgedAt, null);
+        const held = open === null ? [] : noticeStepsOf(directory.notice, open);
+        // Every rejected version's step goes, whether the measure holds or
+        // not: also one a plan a later review made void left behind.
+        const rejected = await rejectedVersions(
+          tx,
+          input.workspaceId,
+          remeasure.name,
+        );
+        const kept = held.filter((step) => !rejected.has(step.version));
+        const write = (notice: unknown, reopen = false) =>
+          tx
+            .update(skillRepositorySkills)
+            .set({
+              notice,
+              ...(reopen ? { acknowledgedAt: null, acknowledgedBy: null } : {}),
+              updatedAt: DB_NOW,
+            })
+            .where(eq(skillRepositorySkills.id, directory.id));
+        // The open notice with `steps`, ending at `to`; an acknowledged one
+        // stays as it was but for them, and an end moved off a rejected
+        // version: what it told is still what was acknowledged.
+        const restepped = (
+          steps: typeof held,
+          to: ReturnType<typeof noticePoint> | null,
+        ) =>
+          open === null
+            ? null
+            : open.acknowledgedAt === null
+              ? noticeEndingAt(open.from, steps, to, open.at)
+              : to === null || to.versionId === open.to.versionId
+                ? { ...(directory.notice as Record<string, unknown>), steps }
+                : {
+                    ...noticeJson({ at: open.at, from: open.from, to, steps }),
+                    findings: (directory.notice as Record<string, unknown>)
+                      .findings,
+                  };
+        const planned = await tx
+          .select()
+          .from(extensionBundles)
+          .where(
+            and(
+              ofSkill(input.workspaceId, remeasure.name),
+              inArray(extensionBundles.id, [
+                remeasure.rejected.id,
+                remeasure.next.id,
+                ...(remeasure.first ? [remeasure.first.id] : []),
+              ]),
+            ),
+          );
+        const nextRow = planned.find((row) => row.id === remeasure.next.id);
+        const measuredRow = remeasure.first
+          ? planned.find((row) => row.id === remeasure.first?.id)
+          : nextRow;
+        const before = await baselineBelow(
+          tx,
+          input.workspaceId,
+          remeasure.name,
+          remeasure.rejected.version,
+        );
+        // An archived one starts the notice only as the baseline measured
+        // from: a last round's measure is from its own.
+        const start =
+          before !== undefined &&
+          (before.archivedAt === null || before.id === remeasure.baseline?.id)
+            ? before
+            : undefined;
+        const [current] = await tx
+          .select()
+          .from(extensionBundles)
+          .where(
+            and(
+              ofSkill(input.workspaceId, remeasure.name),
+              eq(extensionBundles.current, true),
+            ),
+          )
+          .limit(1);
+        // An end on a rejected version, or past the current one, moves to the
+        // current version; with none, back to the start: its steps wait there
+        // for approved content coming forward again.
+        const endFor = (to: ReturnType<typeof noticePoint> | null) =>
+          to !== null &&
+          current !== undefined &&
+          !rejected.has(to.version) &&
+          to.version <= (current.version ?? 0)
+            ? to
+            : current
+              ? noticePoint(current)
+              : (open?.from ?? null);
+        // As planned still: a later review, version or archive had its say
+        // otherwise. A current version gone back below the one measured does
+        // not void it: the end stays there, and the measured step waits past
+        // it for the content coming forward again.
+        // With no current version left the measure still writes, its end at
+        // its start. A last round keeps what it measured, versions changed or
+        // not: a warning shown more is better than one lost.
+        const stands =
+          planned.find((row) => row.id === remeasure.rejected.id)?.review ===
+          "rejected";
+        // The plan the rejection would make now: as planned still when it
+        // measures the same version from the same baseline. With an archived
+        // first version measured, the next one moving on changes nothing.
+        const now = stands
+          ? (
+              await remeasureAfter(tx, input.workspaceId, {
+                id: remeasure.rejected.id,
+                name: remeasure.name,
+                version: remeasure.rejected.version,
+              })
+            ).remeasure
+          : undefined;
+        const asPlanned =
+          now !== undefined &&
+          (now.first ?? now.next).id ===
+            (remeasure.first ?? remeasure.next).id &&
+          (now.first === undefined) === (remeasure.first === undefined) &&
+          (now.baseline?.id ?? null) === (remeasure.baseline?.id ?? null);
+        if (
+          !stands ||
+          measuredRow === undefined ||
+          measuredRow.review === "rejected" ||
+          // Measured from no version, with none current to hold it to, the
+          // measure says nothing: the steps stay.
+          (current === undefined && remeasure.baseline === null) ||
+          (input.keep !== true && !asPlanned)
+        ) {
+          const to = open === null ? null : endFor(open.to);
+          if (
+            open !== null &&
+            (kept.length !== held.length || to?.versionId !== open.to.versionId)
+          ) {
+            await write(restepped(kept, to));
+          }
+          // The rejection standing, the version above it is measured again
+          // from what is next and the baseline now.
+          return now === undefined || asPlanned ? false : { remeasure: now };
+        }
+        // A notice this measure opens or opens again ends at the current
+        // version.
+        const end = current ? noticePoint(current) : null;
+        const version = (remeasure.first ?? remeasure.next).version;
+        if (open === null) {
+          // Measured from further back, the version tells what no step did.
+          // A last round whose baselines all went meanwhile starts at the
+          // one it measured from.
+          const [first] =
+            start !== undefined
+              ? [start]
+              : input.keep === true && remeasure.baseline !== null
+                ? await tx
+                    .select()
+                    .from(extensionBundles)
+                    .where(
+                      and(
+                        ofSkill(input.workspaceId, remeasure.name),
+                        eq(extensionBundles.id, remeasure.baseline.id),
+                      ),
+                    )
+                    .limit(1)
+                : [];
+          if (input.findings.length === 0 || !first) return false;
+          await write(
+            noticeEndingAt(
+              noticePoint(first),
+              [{ version, findings: input.findings }],
+              end ?? noticePoint(first),
+              measuredRow.registeredAt,
+            ),
+          );
+          return true;
+        }
+        const prior =
+          kept.find((step) => step.version === version)?.findings ?? [];
+        const findings = [
+          ...prior.filter(
+            (finding) =>
+              input.keep === true || !input.rules.includes(finding.rule),
+          ),
+          ...input.findings.filter(
+            (finding) =>
+              input.keep !== true ||
+              !prior.some(
+                (held) => JSON.stringify(held) === JSON.stringify(finding),
+              ),
+          ),
+        ];
+        const next = [
+          ...kept.filter((step) => step.version !== version),
+          ...(findings.length > 0 ? [{ version, findings }] : []),
+        ].sort((a, b) => a.version - b.version);
+        // Measured from further back than the notice starts, it starts there.
+        const from =
+          start &&
+          input.findings.length > 0 &&
+          (start.version ?? 0) < open.from.version
+            ? noticePoint(start)
+            : open.from;
+        if (open.acknowledgedAt === null) {
+          await write(noticeEndingAt(from, next, endFor(open.to), open.at));
+          return true;
+        }
+        // A rule the acknowledged notice did not tell opens it again: what
+        // the manager closed did not say it.
+        const told = new Set(open.findings.map((finding) => finding.rule));
+        const reopened = noticeEndingAt(from, next, end ?? from, open.at);
+        const shown = reopened === null ? null : noticeOf(reopened, null, null);
+        if (shown?.findings.some((finding) => !told.has(finding.rule))) {
+          await write(reopened, true);
+        } else {
+          await write(restepped(next, endFor(open.to)));
+        }
+        return true;
+      });
+    },
+
     revert(input) {
       return db.transaction(async (tx) => {
         const actor = await managerCheck(
@@ -1269,7 +1598,19 @@ export function createPostgresExtensionBundleStore(
         const { actor, row } = locked;
         if (row.archivedAt !== null) return { outcome: "archived" };
         if (row.review === input.review) {
-          return { outcome: "unchanged", bundle: bundleOf(row) };
+          return {
+            outcome: "unchanged",
+            bundle: bundleOf(row),
+            ...(input.review === "rejected" &&
+            row.version !== null &&
+            locked.directory
+              ? await remeasureAfter(tx, input.workspaceId, {
+                  id: row.id,
+                  name: row.name,
+                  version: row.version,
+                })
+              : {}),
+          };
         }
         // Only the gate approves a registered repository's version: a person
         // could otherwise approve one it never passed (left waiting by a host
@@ -1298,6 +1639,7 @@ export function createPostgresExtensionBundleStore(
         // rejecting the current one falls back a step.
         // Undefined: no current version after this; null: unchanged.
         let after: Row | undefined | null = null;
+        let plan: { remeasure?: NoticeRemeasure } = {};
         if (row.version !== null) {
           if (
             input.review === "approved" &&
@@ -1321,6 +1663,16 @@ export function createPostgresExtensionBundleStore(
               after?.id ?? null,
             );
           }
+          // The version above a rejected one is measured again, its step
+          // dropped in the same write (restepNotice).
+          plan =
+            input.review === "rejected" && locked.directory
+              ? await remeasureAfter(tx, input.workspaceId, {
+                  id: row.id,
+                  name: row.name,
+                  version: row.version,
+                })
+              : {};
           // A rejection takes the current version back, and what that
           // version brought out of the notice's steps for good.
           const open = locked.directory
@@ -1330,14 +1682,21 @@ export function createPostgresExtensionBundleStore(
                 null,
               )
             : null;
+          // A rejection below the current one leaves the end where it is.
           if (
             locked.directory &&
             open !== null &&
             input.review === "rejected" &&
-            after !== null
+            plan.remeasure === undefined
           ) {
+            const rejected = await rejectedVersions(
+              tx,
+              input.workspaceId,
+              row.name,
+            );
             const steps = noticeStepsOf(locked.directory.notice, open).filter(
-              (step) => step.version !== row.version,
+              (step) =>
+                step.version !== row.version && !rejected.has(step.version),
             );
             await tx
               .update(skillRepositorySkills)
@@ -1347,7 +1706,11 @@ export function createPostgresExtensionBundleStore(
                     ? noticeEndingAt(
                         open.from,
                         steps,
-                        after ? noticePoint(after) : null,
+                        after === null
+                          ? open.to
+                          : after
+                            ? noticePoint(after)
+                            : null,
                         open.at,
                       )
                     : // What was acknowledged stays as it was.
@@ -1396,6 +1759,7 @@ export function createPostgresExtensionBundleStore(
           bundle: bundleOf(await reread(tx, row.id)),
           receiptId: input.receiptId,
           selfReview,
+          ...plan,
         };
       });
     },
@@ -1442,6 +1806,20 @@ export function createPostgresExtensionBundleStore(
           userId = actor.userId;
         }
         if (!UUID.test(input.bundleId)) return { outcome: "bundle_not_found" };
+        // The name's lock first, as a version's write and a skill's move to
+        // another directory take it: a move never misses an attachment
+        // checked against the directory it left.
+        const [named] = await tx
+          .select({ name: extensionBundles.name })
+          .from(extensionBundles)
+          .where(
+            and(
+              eq(extensionBundles.workspaceId, input.workspaceId),
+              eq(extensionBundles.id, input.bundleId.toLowerCase()),
+            ),
+          )
+          .limit(1);
+        if (named) await lockSkillName(tx, input.workspaceId, named.name);
         // FOR SHARE: an archive of this version waits for the attach.
         const [bundle] = await tx
           .select()

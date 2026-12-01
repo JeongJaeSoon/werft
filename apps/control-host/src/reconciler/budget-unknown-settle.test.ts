@@ -26,6 +26,7 @@ import {
   settleDeadUnknownBudget,
   unknownBudgetByAccount,
 } from "@werft-ai/db";
+import { withAdminTeam } from "@werft-ai/db/testing/fixture-agent";
 import {
   admitsBudgetReserve,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
@@ -402,7 +403,9 @@ describe("reservations of unknown end of an ended turn", () => {
     async function turnCall(turnState: string, startedAgo = PAST_MAX) {
       const agentId = crypto.randomUUID();
       await pool.query(
-        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, 'agent')",
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, 'agent')",
+        ),
         [agentId, workspaceId, teamId, `agent-${agentId}`],
       );
       const conversationId = conversationIdSchema.parse(crypto.randomUUID());
@@ -456,7 +459,6 @@ describe("reservations of unknown end of an ended turn", () => {
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
       expect(granted.outcome).toBe("ok");
       await pool.query(

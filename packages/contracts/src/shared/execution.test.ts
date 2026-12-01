@@ -59,7 +59,6 @@ test("worker environment names retain both proxy spellings", () => {
     maxTurnToolCalls: "WORKER_MAX_TURN_TOOL_CALLS",
     providerMaxRetries: "WORKER_PROVIDER_MAX_RETRIES",
     logLevel: "LOG_LEVEL",
-    codexSandbox: "CODEX_SANDBOX",
   });
 });
 
