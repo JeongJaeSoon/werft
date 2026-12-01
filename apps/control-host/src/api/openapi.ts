@@ -9060,7 +9060,11 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: {
-      409: ["ADMIN_SUBJECT_INACTIVE", "AGENT_NOT_OWNERLESS", "REVISION_CONFLICT"],
+      409: [
+        "ADMIN_SUBJECT_INACTIVE",
+        "AGENT_NOT_OWNERLESS",
+        "REVISION_CONFLICT",
+      ],
     },
     idempotent: false,
   },

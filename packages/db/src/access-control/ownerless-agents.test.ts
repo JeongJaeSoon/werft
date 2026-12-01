@@ -229,7 +229,12 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     expect(await listedIds(w.ws)).not.toContain(agentId);
     const receiptId = randomUUID();
     expect(
-      await assign(w.owner, agentId, { kind: "user", id: idOf(live) }, receiptId),
+      await assign(
+        w.owner,
+        agentId,
+        { kind: "user", id: idOf(live) },
+        receiptId,
+      ),
     ).toEqual({ outcome: "not_found" });
     expect(await receiptRows(receiptId)).toBe(0);
   });
