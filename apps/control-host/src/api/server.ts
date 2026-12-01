@@ -2255,6 +2255,7 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
 });
 const auth = {
   identity,
+  authorization,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),
   loginSettings: loginSettingsStore,

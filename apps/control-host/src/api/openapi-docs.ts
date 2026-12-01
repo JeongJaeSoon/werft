@@ -136,7 +136,7 @@ function forbidden(context: ErrorContext): string {
         : `Scope: the credential does not hold \`${context.scope}\`, checked before the body or the resource is read`,
     );
   }
-  return `${causes.join(". ")}.`;
+  return causes.length === 0 ? "" : `${causes.join(". ")}.`;
 }
 
 /** When each code happens, as the API produces it on any operation. */
@@ -319,7 +319,7 @@ function when(
   if (!generic) throw new Error(`No ERROR_CODE_WHEN entry for ${code}`);
   const text = typeof generic === "string" ? generic : generic(context);
   const note = notes?.[code];
-  return note ? `${text} ${note}` : text;
+  return [text, note].filter(Boolean).join(" ");
 }
 
 /**
