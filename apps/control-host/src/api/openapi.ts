@@ -4869,9 +4869,9 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off.",
+        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
       PUSH_REQUEST_OPEN:
-        "Here: the session already has an open request to this repository and branch; requests to other branches or repositories are not held back.",
+        "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
         "Here: the latest checkpoint's manifest did not verify; a push never falls back to an older one.",
       CHECKPOINT_MOVED:

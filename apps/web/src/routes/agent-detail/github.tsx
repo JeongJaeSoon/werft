@@ -93,6 +93,16 @@ type Receipt = components["schemas"]["Receipt"];
 type PushAttached = GitHubTabData["push_attached"];
 const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "deny"];
 
+/**
+ * An older server may still answer "ask", or its approval switch on beside
+ * "allow": both now refuse a push.
+ */
+function pushAttachedOfRead(read: GitHubTabData): PushAttached {
+  const retired =
+    (read.github as { push_approval?: unknown } | null)?.push_approval === true;
+  return read.push_attached === "allow" && !retired ? "allow" : "deny";
+}
+
 /** An older server's settings may carry the retired approval switch. */
 function withoutRetiredApproval<T extends object>(settings: T): T {
   const { push_approval: _retired, ...rest } = settings as T & {
@@ -119,11 +129,19 @@ type Draft = {
  * made just before it moves along only when that save is the very next one
  * after its own base, applying the same change as the server (add, or remove
  * and clear a start that named it); a gap means another save came between, and
- * the draft stays stale.
+ * the draft stays stale. A switch that made the first row took the push policy
+ * of the release active then, which a read must show before the draft follows.
  */
-function followSwitch(held: Draft, saved: SavedSwitch, id: string): Draft {
+function followSwitch(
+  held: Draft,
+  saved: SavedSwitch,
+  id: string,
+  rowPush: PushAttached | null,
+): Draft {
   const before = held.from.revision;
   if (saved.revision !== (before ?? 0) + 1) return held;
+  if (before === null && rowPush === null) return held;
+  const pushAttached = before === null ? rowPush : null;
   const apply = (settings: Settings): Settings => ({
     ...settings,
     repositories: saved.enabled
@@ -140,11 +158,15 @@ function followSwitch(held: Draft, saved: SavedSwitch, id: string): Draft {
     ...held,
     settings,
     start: startFor(settings, held.start),
+    ...(pushAttached !== null && held.pushAttached === held.from.pushAttached
+      ? { pushAttached }
+      : {}),
     from: {
       ...held.from,
       base,
       start: startFor(base, held.from.start),
       revision: saved.revision,
+      ...(pushAttached !== null ? { pushAttached } : {}),
     },
   };
 }
@@ -574,7 +596,14 @@ function GitHubSettings({
         return;
       }
       queue.shift();
-      setDraft((held) => (held ? followSwitch(held, saved, id) : held));
+      const rowPush =
+        read.settings_revision !== null &&
+        read.settings_revision >= saved.revision
+          ? pushAttachedOfRead(read)
+          : null;
+      setDraft((held) =>
+        held ? followSwitch(held, saved, id, rowPush) : held,
+      );
     }
   };
   const toggles = useRepositoryToggles(agentId, (saved) => {
@@ -595,16 +624,13 @@ function GitHubSettings({
   const baseStart = draft ? draft.from.start : data.start_repository_id;
   // An older server may still answer "ask", or its approval switch on beside
   // "allow": both now refuse a push.
-  const retiredApproval =
-    (data.github as { push_approval?: unknown } | null)?.push_approval === true;
   const legacyPush =
-    retiredApproval ||
+    (data.github as { push_approval?: unknown } | null)?.push_approval ===
+      true ||
     (data.push_attached !== "allow" && data.push_attached !== "deny");
   const basePushAttached: PushAttached = draft
     ? draft.from.pushAttached
-    : data.push_attached === "allow" && !retiredApproval
-      ? "allow"
-      : "deny";
+    : pushAttachedOfRead(data);
   const settings = draft?.settings ?? base;
   const pushAttached = draft ? draft.pushAttached : basePushAttached;
   const saveError = useRef<HTMLDivElement>(null);

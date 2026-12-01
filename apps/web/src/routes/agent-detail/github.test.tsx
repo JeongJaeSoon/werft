@@ -2207,6 +2207,62 @@ describe("에이전트 GitHub 탭", () => {
       ]);
     });
 
+    test("설정이 없을 때 스위치가 첫 행을 만들면 초안의 push 규칙은 그 행의 값을 따르고, 저장은 그 값을 보내지 않는다", async () => {
+      const { server } = await activeAgent({ github: null });
+      const first: Tab = {
+        ...TAB,
+        github: null,
+        settings_revision: null,
+        push_attached: "deny",
+        legacy_defaults: SETTINGS,
+      };
+      let live: Tab = first;
+      const sent: Record<string, unknown>[] = [];
+      renderAt(
+        DETAIL,
+        routesFor(server, first, {
+          [`GET ${PATH}/github`]: () => json(200, live),
+          [ACCESS]: async () => {
+            // The release active when the row was made allows the push.
+            live = { ...withDocs(1), push_attached: "allow" };
+            return json(200, {
+              settings_revision: 1,
+              receipt_id: RECEIPT_ID,
+              enabled: true,
+              repository: {
+                ref: "r1.docs-site",
+                repository: "acme/docs-site",
+                private: null,
+              },
+            });
+          },
+          [`PUT ${PATH}/github/settings`]: async (request) => {
+            sent.push((await request.json()) as Record<string, unknown>);
+            return json(200, { settings_revision: 2, receipt_id: RECEIPT_ID });
+          },
+        }),
+      );
+      const user = await setupUser();
+      await screen.findByRole("heading", {
+        name: "에이전트가 쓸 수 있는 기능",
+      });
+      const select = screen.getByLabelText(
+        "첨부 저장소 push",
+      ) as HTMLSelectElement;
+      expect(select.value).toBe("deny");
+      await user.click(switchNamed(WORKFLOWS));
+      await user.click(repoSwitch("docs-site"));
+      await waitFor(() => expect(select.value).toBe("allow"));
+      const save = (await screen.findByRole("button", {
+        name: "저장",
+      })) as HTMLButtonElement;
+      await waitFor(() => expect(save.disabled).toBe(false));
+      await user.click(save);
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]?.expected_revision).toBe(1);
+      expect(sent[0]).not.toHaveProperty("push_attached");
+    });
+
     test("스위치 응답을 기다리는 사이에 만든 초안도 응답 뒤에 옮겨 받는다", async () => {
       let release: () => void = () => {};
       const held = new Promise<void>((resolve) => {
