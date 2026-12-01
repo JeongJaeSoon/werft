@@ -429,12 +429,12 @@ for i in $(seq 1 90); do
   [ "$(ap_get "/v1/sessions/$QSID" | head -1 | jq -r .status)" = needs_input ] && break
   sleep 2
 done
-ap_get "/v1/sessions/$QSID/pending-requests"
+ap_web GET "/v1/sessions/$QSID/pending-requests"
 node "$B" "$RUN" open /
 node "$B" "$RUN" shot home-request
 REQ=$(ap_get "/v1/sessions/$QSID/pending-requests" | head -1 | jq -r '.items[0].request_id')
 printf 'REQ=%s\n' "$REQ"
-ap_post "/v1/sessions/$QSID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r,kind:"permission",action:"allow"}')"
+ap_web POST "/v1/sessions/$QSID/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r,kind:"permission",action:"allow"}')"
 ap_curl key -N --max-time 5 "$API/v1/sessions/$QSID/events" > "$EVIDENCE/pending-events.txt" || test "$?" = 28
 ```
 
