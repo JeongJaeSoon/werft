@@ -85,7 +85,8 @@ function result(uuid: string): NativeSdkMessage {
 
 /**
  * A run that takes approval-wait checkpoints, as the real engine does once
- * its transcript mirror holds the turn; the fake engine keeps no mirror.
+ * its transcript mirror holds the turn; the fake engine keeps no mirror. Its
+ * admission hold guards nothing: the parked run admits no tool after it.
  */
 function approvalCheckpointing(run: AgentRun): AgentRun {
   const ready: ReadyCheckpoint = {
@@ -111,6 +112,9 @@ function approvalCheckpointing(run: AgentRun): AgentRun {
                 preparation: ready,
               })
             : target.leaseCheckpoint(point);
+      }
+      if (key === "holdAdmission") {
+        return () => ({ release: () => {} });
       }
       if (key === "prepareCheckpoint") {
         return (point: CheckpointPoint) =>
