@@ -199,3 +199,59 @@ describe("the start check on the pinned engine", () => {
     );
   }, 60_000);
 });
+
+describe("two versions from one repository share a plugin name", () => {
+  function plugin(home: string, dir: string, skill: string): string {
+    const path = join(home, dir);
+    mkdirSync(join(path, ".claude-plugin"), { recursive: true });
+    writeFileSync(
+      join(path, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name: "skills" }),
+    );
+    mkdirSync(join(path, "skills", skill), { recursive: true });
+    writeFileSync(
+      join(path, "skills", skill, "SKILL.md"),
+      `---\nname: ${skill}\ndescription: "same-slug-probe-${skill}"\n---\nbody-of-${dir}\n`,
+    );
+    return path;
+  }
+
+  test("the engine lists both, and each call launches its own version's files", async () => {
+    const { config } = await session();
+    const home = config.home;
+    const pdf = plugin(home, "bundle-pdf", "pdf");
+    const docx = plugin(home, "bundle-docx", "docx");
+    let step = 0;
+    server = startFakeAnthropicServer(() => {
+      step += 1;
+      if (step === 1) return toolReply("Skill", { skill: "skills:pdf" });
+      if (step === 2) return toolReply("Skill", { skill: "skills:docx" });
+      return textReply("done");
+    });
+    const run = start(
+      {
+        ...config,
+        identities: { plugins: { [pdf]: "digest-pdf", [docx]: "digest-docx" } },
+        plugins: [
+          { type: "local", path: pdf },
+          { type: "local", path: docx },
+        ],
+      },
+      server.url,
+    );
+    const frames = consume(run);
+    await run.ready();
+    run.send({ message: "use both", uuid: crypto.randomUUID() });
+    await frames;
+    const asked = JSON.stringify(server.requests);
+    expect(asked).toContain("same-slug-probe-pdf");
+    expect(asked).toContain("same-slug-probe-docx");
+    const last = JSON.stringify(server.requests.at(-1)?.body.messages);
+    expect(last).toContain("Launching skill: skills:pdf");
+    expect(last).toContain("Launching skill: skills:docx");
+    expect(last).toContain(`Base directory for this skill: ${join(pdf, "skills", "pdf")}`);
+    expect(last).toContain(`Base directory for this skill: ${join(docx, "skills", "docx")}`);
+    expect(last).toContain("body-of-bundle-pdf");
+    expect(last).toContain("body-of-bundle-docx");
+  }, 60_000);
+});
