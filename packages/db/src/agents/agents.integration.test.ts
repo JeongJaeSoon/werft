@@ -59,6 +59,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { createPostgresSessionReader } from "../sessions/postgres-unit-of-work.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -224,9 +225,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     const ids: string[] = createdAt.map(() => randomUUID());
     const teamId = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, created_at)
+      withAdminTeam(`INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, created_at)
        SELECT id, $1, $4, 'seed-' || id, 'seed', at
-       FROM unnest($2::uuid[], $3::timestamptz[]) AS seed(id, at)`,
+       FROM unnest($2::uuid[], $3::timestamptz[]) AS seed(id, at)`),
       [workspaceId, ids, createdAt, teamId],
     );
     return ids;

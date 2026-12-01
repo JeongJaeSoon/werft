@@ -29,6 +29,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   fixtureTeam,
   joinFixtureTeam,
@@ -134,7 +135,7 @@ integration("usage breakdown on PostgreSQL", () => {
       [agentX, "Checkout fixer"],
       [agentY, "Docs writer"],
     ] as const) {
-      await db.insert(agents).values({
+      await fixtureAgent(db, {
         id: agentId,
         workspaceId,
         managingTeamId: await fixtureTeam(db, workspaceId),

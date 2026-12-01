@@ -168,13 +168,9 @@ export type AcceptSessionResult =
   | { outcome: "caller_limited"; dimension: CallerLimitDimension }
   /** A preview by someone who no longer manages the agent. */
   | { outcome: "preview_refused" }
-  /**
-   * `agent_ownerless`: no one has administered the agent for the whole grace
-   * period, judged in the write alone.
-   */
   | {
       outcome: "not_runnable";
-      reason: "agent_inactive" | "agent_ownerless" | "release_unapproved";
+      reason: "agent_inactive" | "release_unapproved";
     }
   | { outcome: "credential_unbound"; receiptId: string }
   /** A declared name has no value for this agent; no session was created. */

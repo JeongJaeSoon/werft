@@ -14,7 +14,6 @@ import * as schema from "./schema.ts";
 import {
   agentAdmins,
   agentReleases,
-  agents,
   attempts,
   events,
   linkedAccounts,
@@ -34,6 +33,7 @@ import {
   createPostgresWorkerUnitOfWork,
   moveSessionsToSuccessors,
 } from "./sessions/worker-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
@@ -85,7 +85,7 @@ async function world(options: { installation?: "verified" | "pending" } = {}) {
     workspaceId,
     name: "managers",
   });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: teamId,

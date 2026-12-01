@@ -33,6 +33,7 @@ import {
   verifySlackInstallation,
 } from "../surface/slack-installations.ts";
 import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
@@ -107,7 +108,7 @@ integration("surface bindings on PostgreSQL", () => {
   async function slackAgent(owner: Caller, teamId?: string) {
     const workspaceId = owner.ownerId;
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -492,7 +493,7 @@ integration("surface bindings on PostgreSQL", () => {
     const member = await person(workspaceId, "member");
     const { agentId } = await slackAgent(owner);
     const unlinked = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: unlinked,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -531,7 +532,7 @@ integration("surface bindings on PostgreSQL", () => {
     expect(await store().list(owner.ownerId, first.agentId, 10)).toEqual([]);
 
     const next = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: next,
       workspaceId: owner.ownerId,
       managingTeamId: await fixtureTeam(db, owner.ownerId),

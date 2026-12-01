@@ -33,6 +33,7 @@ import { createPostgresJudgmentBatchStore } from "../conversations/judgment-batc
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
@@ -68,11 +69,15 @@ integration("M1 judgment records", () => {
     );
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'judged', 'judged', 'active', 'shadow')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'judged', 'judged', 'active', 'shadow')",
+      ),
       [agentId, workspaceId, team],
     );
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'other', 'other', 'active', 'shadow')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status, conversation_rollout) VALUES ($1, $2, $3, 'other', 'other', 'active', 'shadow')",
+      ),
       [otherAgentId, workspaceId, team],
     );
     const versionId = randomUUID();

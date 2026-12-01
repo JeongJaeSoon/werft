@@ -11,6 +11,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   type Caller,
@@ -121,16 +122,17 @@ describe("M1 shadow records over the real policy (a1/S3)", () => {
         role: who === "owner" ? "owner" : who === "admin" ? "admin" : "member",
       });
     }
-    await db.insert(schema.agents).values({
-      id: agentId,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: "listener",
-      name: "Listener",
-    });
-    await db
-      .insert(schema.agentAdmins)
-      .values({ workspaceId, agentId, userId: ids.agentAdmin });
+    await fixtureAgent(
+      db,
+      {
+        id: agentId,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: "listener",
+        name: "Listener",
+      },
+      { userId: ids.agentAdmin },
+    );
     const installationId = crypto.randomUUID();
     await pool.query(
       "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0SHADOW', $3)",

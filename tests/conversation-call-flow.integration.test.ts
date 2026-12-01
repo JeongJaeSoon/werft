@@ -8,7 +8,6 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
-  agents,
   budgetAccounts,
   budgetReservations,
   conversationCalls,
@@ -17,6 +16,7 @@ import {
   memberTeams,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
 import {
   type BudgetRoot,
@@ -91,7 +91,7 @@ integration("conversation call through the egress proxy on PostgreSQL", () => {
       .insert(memberTeams)
       .values({ id: teamId, workspaceId, name: "team" });
     agentId = crypto.randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: teamId,

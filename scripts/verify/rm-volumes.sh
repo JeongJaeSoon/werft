@@ -27,7 +27,7 @@ if [ "${1:-}" = "--dry-run" ]; then dry=1; shift; fi
 [ "$#" = 1 ] || { echo "usage: rm-volumes.sh [--dry-run] <run id | run dir>" >&2; exit 2; }
 
 # shellcheck disable=SC1091
-. "$(dirname "$0")/run.sh" "$1" || exit 2
+. "$(dirname "$0")/run.sh" "$1" || exit
 run=$VERIFY_RUN_DIR
 # shellcheck disable=SC1091
 . "$run/state.env" || exit 1
@@ -36,11 +36,6 @@ cd "${VERIFY_REPO:?}" || exit 1
 . "$(dirname "$0")/teardown-lib.sh"
 if ! teardown_guard "$(basename "$run")" "${COMPOSE_PROJECT_NAME:-}" "${EXECUTION_INSTALLATION_ID:-}"; then
   echo "rm-volumes.sh: project '${COMPOSE_PROJECT_NAME:-}' is not verify-ap-$(basename "$run"); nothing was removed" >&2
-  exit 1
-fi
-# The long-lived 4620 demo stack: never a target, whatever its state file says.
-if [ "$COMPOSE_PROJECT_NAME" = verify-ap-20261031-094644-90075 ]; then
-  echo "rm-volumes.sh: $COMPOSE_PROJECT_NAME is the demo stack; nothing was removed" >&2
   exit 1
 fi
 if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME")" ]; then

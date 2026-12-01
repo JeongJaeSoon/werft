@@ -22,7 +22,6 @@ import {
 import * as schema from "./schema.ts";
 import {
   agentReleases,
-  agents,
   agentVersions,
   attempts,
   envVariableGrants,
@@ -37,6 +36,7 @@ import {
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
@@ -99,7 +99,7 @@ integration("user variables on PostgreSQL", () => {
 
   async function agentOn(workspaceId: string) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
