@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   containerNameFor,
   networkNameFor,
   workspaceVolumePrefixFor,
 } from "@werft-ai/execution-local-docker";
 import {
+  armedAt,
   cleanUp,
   type DockerCall,
   refusal,
@@ -33,7 +36,7 @@ type Fake = {
     Id: string;
     Names: string[];
     Labels: Labels;
-    Created: number;
+    Created?: number;
   }[];
   networks?: {
     Id: string;
@@ -112,6 +115,7 @@ const ALLOWED = [
 const own: Labels = {
   "com.docker.compose.project": PROJECT,
   "werft.installation": PROJECT,
+  "werft.managed": "true",
 };
 const ownProxy = {
   Id: "proxy",
@@ -126,7 +130,7 @@ const stack: Fake = {
     {
       Id: "w2",
       Names: ["/ap-worker-2"],
-      Labels: { "werft.installation": PROJECT },
+      Labels: { "werft.installation": PROJECT, "werft.managed": "true" },
       Created: later,
     },
   ],
@@ -186,6 +190,21 @@ describe("stack-cleanup start guard", () => {
     expect(refusal(environment)).not.toBeNull();
   });
 
+  test("a restarted container keeps its first arming time; a new one takes now", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-"));
+    try {
+      const path = join(dir, "armed");
+      const now = Date.now();
+      expect(await armedAt(path)).toBeGreaterThanOrEqual(now);
+      writeFileSync(path, "");
+      expect(await armedAt(path)).toBeGreaterThanOrEqual(now);
+      writeFileSync(path, String(ARMED));
+      expect(await armedAt(path)).toBe(ARMED);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
   test("reads the volume label namespace as the scheduler does", () => {
     expect(volumeNamespaceOf(undefined)).toBe("werft");
     expect(volumeNamespaceOf("")).toBe("werft");
@@ -236,15 +255,21 @@ describe("stack-cleanup on stop", () => {
       }),
       JSON.stringify({ label: [`werft.egress-proxy=${PROJECT}`] }),
       JSON.stringify({ label: [`werft.installation=${PROJECT}`] }),
-      JSON.stringify({ label: [`werft.installation=${PROJECT}`] }),
-      JSON.stringify({ label: [`acme.installation=${PROJECT}`] }),
+      JSON.stringify({
+        label: [`werft.installation=${PROJECT}`, "werft.worker-network=true"],
+      }),
+      JSON.stringify({
+        label: [`acme.installation=${PROJECT}`, "acme.managed=true"],
+      }),
     ]);
   });
 
   test("a scheduler still running (out-of-order stop): no delete at all", async () => {
     const { docker, calls } = fakeDocker({ ...stack, schedulerRunning: true });
     const lines: string[] = [];
-    await cleanUp(docker, target, (line) => lines.push(line));
+    expect(
+      await cleanUp(docker, target, (line) => lines.push(line)),
+    ).toHaveLength(1);
     expect(changesOf(calls)).toEqual([]);
     expect(lines.join("\n")).toContain("scheduler is still running");
   });
@@ -258,7 +283,9 @@ describe("stack-cleanup on stop", () => {
       ],
     });
     const lines: string[] = [];
-    await cleanUp(docker, target, (line) => lines.push(line));
+    expect(
+      await cleanUp(docker, target, (line) => lines.push(line)),
+    ).toHaveLength(1);
     expect(changesOf(calls)).toEqual([]);
     expect(lines.join("\n")).toContain(`${PROJECT}r`);
   });
@@ -321,6 +348,63 @@ describe("stack-cleanup on stop", () => {
     });
     await cleanUp(docker, target, () => {});
     expect(changesOf(calls)).toEqual([]);
+  });
+
+  test("a container the scheduler did not make is left", async () => {
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      containers: [
+        {
+          Id: "helper",
+          Names: ["/helper"],
+          Labels: {
+            "com.docker.compose.project": PROJECT,
+            "werft.installation": PROJECT,
+          },
+          Created: later,
+        },
+      ],
+    });
+    await cleanUp(docker, target, () => {});
+    expect(changesOf(calls)).toEqual([]);
+  });
+
+  test("Docker's whole-second times: the second before arming goes, two before stay", async () => {
+    const second = ARMED / 1000;
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      containers: [
+        { Id: "same", Names: ["/same"], Labels: own, Created: second - 1 },
+        { Id: "older", Names: ["/older"], Labels: own, Created: second - 2 },
+        {
+          Id: "untimed",
+          Names: ["/untimed"],
+          Labels: own,
+          Created: undefined,
+        },
+      ],
+      volumes: [
+        { Name: "no-time", CreatedAt: "" },
+        { Name: "garbled", CreatedAt: "yesterday" },
+      ],
+    });
+    await cleanUp(docker, target, () => {});
+    expect(changesOf(calls)).toEqual([
+      "DELETE /containers/same?force=true&v=true",
+    ]);
+  });
+
+  test("a refused disconnect is logged", async () => {
+    const { docker: inner } = fakeDocker(stack);
+    const lines: string[] = [];
+    const docker: DockerCall = async (method, path, body) =>
+      method === "POST"
+        ? { status: 500, body: null }
+        : inner(method, path, body);
+    await cleanUp(docker, target, (line) => lines.push(line));
+    expect(lines.join("\n")).toContain(
+      "could not take proxy off network werft-net-1",
+    );
   });
 
   test("a refused removal is reported, the rest still goes", async () => {

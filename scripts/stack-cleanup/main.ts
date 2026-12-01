@@ -18,7 +18,8 @@ export type Target = {
   installationId: string;
   volumeNamespace: string;
   /**
-   * Epoch ms. This stack's scheduler starts only after this service is
+   * Epoch ms: when this container first armed (kept across a restart of the
+   * same container). This stack's scheduler starts only after this service is
    * healthy, so anything carrying the installation label that is older was
    * made by someone else and is left alone.
    */
@@ -32,8 +33,8 @@ const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 // scripts/verify/protected.sh.
 const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
 export const ARMED_FILE = "/tmp/stack-cleanup-armed";
-// Docker reports volume and network times to the second.
-const CLOCK_SLACK_MS = 2_000;
+// Docker reports container and volume times to the second, rounded down.
+const CLOCK_SLACK_MS = 1_000;
 
 /**
  * Why this stack may not run the cleanup, or null. Networks and volumes carry
@@ -126,7 +127,7 @@ export async function cleanUp(
   );
   if (schedulers.length > 0) {
     log("removed nothing: this stack's scheduler is still running");
-    return failed;
+    return ["everything: the scheduler is still running"];
   }
 
   // Another project under the same id (its proxy, or any container of it)
@@ -137,7 +138,9 @@ export async function cleanUp(
   );
   const containers = await list<Container>(
     docker,
-    containersWith({ label: [`werft.installation=${installationId}`] }),
+    containersWith({
+      label: [`werft.installation=${installationId}`],
+    }),
   );
   const others = [...proxies, ...containers].filter(foreign);
   if (others.length > 0) {
@@ -146,11 +149,13 @@ export async function cleanUp(
         ...new Set(others.map((c) => c.Labels?.[COMPOSE_PROJECT])),
       ].join(", ")}`,
     );
-    return failed;
+    return [`everything: installation ${installationId} is shared`];
   }
 
   for (const container of containers) {
     const name = container.Names?.[0]?.replace(/^\//, "") ?? container.Id;
+    // Only the scheduler's own workers; the rest still blocked the run above.
+    if (container.Labels?.["werft.managed"] !== "true") continue;
     if (
       !young(container.Created && container.Created * 1000, `container ${name}`)
     )
@@ -164,7 +169,7 @@ export async function cleanUp(
 
   const networks = await list<Network>(
     docker,
-    `/networks?filters=${filters({ label: [`werft.installation=${installationId}`] })}`,
+    `/networks?filters=${filters({ label: [`werft.installation=${installationId}`, "werft.worker-network=true"] })}`,
   );
   for (const network of networks) {
     if (!young(Date.parse(network.Created ?? ""), `network ${network.Name}`))
@@ -183,11 +188,17 @@ export async function cleanUp(
       log(`left network ${network.Name}: another project's container is on it`);
       continue;
     }
-    for (const container of attached)
-      await docker("POST", `/networks/${network.Id}/disconnect`, {
-        Container: container.Id,
-        Force: true,
-      });
+    for (const container of attached) {
+      const { status } = await docker(
+        "POST",
+        `/networks/${network.Id}/disconnect`,
+        { Container: container.Id, Force: true },
+      );
+      if (status >= 300 && status !== 404)
+        log(
+          `could not take ${container.Id} off network ${network.Name}: Docker answered ${status}`,
+        );
+    }
     await done(
       `network ${network.Name}`,
       docker("DELETE", `/networks/${network.Id}`),
@@ -196,7 +207,7 @@ export async function cleanUp(
 
   const volumes = await docker(
     "GET",
-    `/volumes?filters=${filters({ label: [`${target.volumeNamespace}.installation=${installationId}`] })}`,
+    `/volumes?filters=${filters({ label: [`${target.volumeNamespace}.installation=${installationId}`, `${target.volumeNamespace}.managed=true`] })}`,
   );
   if (volumes.status !== 200)
     throw new Error(`GET /volumes answered ${volumes.status}`);
@@ -209,6 +220,16 @@ export async function cleanUp(
     );
   }
   return failed;
+}
+
+// The container's own file system outlives a stop and start, not a recreate.
+export async function armedAt(path = ARMED_FILE): Promise<number> {
+  const before = Number(
+    await Bun.file(path)
+      .text()
+      .catch(() => ""),
+  );
+  return before > 0 ? before : Date.now();
 }
 
 export function socketDocker(socket: string): DockerCall {
@@ -239,7 +260,7 @@ if (import.meta.main) {
     volumeNamespace: volumeNamespaceOf(
       process.env.EXECUTION_VOLUME_LABEL_NAMESPACE,
     ),
-    notBefore: Date.now(),
+    notBefore: await armedAt(),
   };
   const docker = socketDocker("/var/run/docker.sock");
   const log = (line: string) => console.log(`stack-cleanup: ${line}`);
@@ -260,7 +281,7 @@ if (import.meta.main) {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
-  await Bun.write(ARMED_FILE, "");
+  await Bun.write(ARMED_FILE, String(target.notBefore));
   log(`armed for project ${target.project}`);
   setInterval(() => {}, 1 << 30);
 }

@@ -162,7 +162,7 @@ docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model
 - 이 줄은 컨테이너, 그 익명 volume, compose의 네트워크와 이름 있는 volume(`postgres-data`·`local-s3-data`·`fake-github-key`)을 지운다.
 - scheduler가 만든 worker 컨테이너(와 그 익명 volume), `werft-net-*` 네트워크, `werft-ws-` 작업공간 volume도 함께 지운다. `up.sh`가 모든 run에 더하는 `scripts/verify/compose.cleanup.yml`의 `stack-cleanup` 서비스가 맡는다. 이 서비스는 compose가 자기를 세울 때 이 run의 installation label로 그것들을 지운다(`scripts/stack-cleanup/`). scheduler가 이 서비스에 기대므로 down은 scheduler를 먼저 세운다. 그래서 정리하는 동안 새 worker가 뜨지 않는다. 정리할 때 이 run의 scheduler가 아직 돌고 있으면 아무것도 지우지 않는다.
 - `-f scripts/verify/compose.cleanup.yml`을 빠뜨리면 compose가 `stack-cleanup`을 모르는 컨테이너로 두고 세우지 않는다. 그러면 정리가 돌지 않고 그 컨테이너도 남는다. `-p`만 준 `down --volumes`는 compose가 label로 서비스를 찾으므로 같이 지운다.
-- 시험 스택은 서비스 이름 없이 stop·restart·`rm -s`만 해도 작업공간이 지워진다. `stack-cleanup`은 down과 전체 stop을 가르지 못한다. 스택 전체를 세우되 작업공간을 남기려면 먼저 `ap_compose kill -s SIGKILL stack-cleanup`으로 끈다. SIGKILL에는 정리가 돌지 않는다.
+- 시험 스택은 서비스 이름 없이 stop·restart·`rm -s`만 해도 작업공간이 지워진다. compose가 scheduler를 먼저 세우고, `stack-cleanup`은 down과 전체 stop을 가르지 못한다. 스택 전체를 세우되 작업공간을 남기려면 먼저 `ap_compose kill -s SIGKILL stack-cleanup`으로 끈다. SIGKILL에는 정리가 돌지 않는다.
 - Docker Desktop을 끄거나 재시작하면 compose의 순서를 따르지 않고 컨테이너가 SIGTERM을 받는다. scheduler가 아직 돌고 있으면 `stack-cleanup`은 아무것도 지우지 않고, scheduler가 먼저 멈췄으면 정리가 돈다. 그래서 다시 켠 run은 작업공간을 잃었을 수도, 자원을 남겼을 수도 있다. 이것은 남는 동작이다. 남은 자원은 `down.sh`와 `rm-volumes.sh`가 이름으로 지운다.
 - 4620 데모 스택과 `werft-fresh`는 어떤 꼴로도 내리지 않는다. 이 줄은 스크립트의 거절을 거치지 않으므로 치기 전에 run id를 기록한 값과 맞춰 본다.
 - overlay를 더해 띄운 run은 그 파일을 `-f`로 더 적는다(예: `-f infra/compose.mock-slack.yml`). Keycloak overlay는 필수 값이 없으면 compose가 거절하므로 적지 않는다. 그러면 `keycloak` 컨테이너가 남으니 아래대로 보고한다.
@@ -175,12 +175,11 @@ docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model
 이미지와 run 디렉터리는 남는다(아래). scheduler가 만든 자원은 `stack-cleanup`이 지운다. 다만 다음 경우에는 남는다.
 
 - `stack-cleanup`이 생기기 전에 띄운 run. `state.env`의 `COMPOSE_FILE`에 `compose.cleanup.yml`이 없다.
-- 같은 installation id를 쓰는 egress proxy나 컨테이너가 다른 project에 있을 때. 이때 `stack-cleanup`은 아무것도 지우지 않는다.
+- 같은 installation id를 쓰는 egress proxy나 컨테이너가 다른 project에 있을 때. 다른 곳에서 build해 다른 compose project의 label이 붙은 worker 이미지도 이 경우다. 이때 `stack-cleanup`은 아무것도 지우지 않는다.
 - 정리할 때 이 run의 scheduler가 아직 돌고 있을 때(위 Docker Desktop의 경우). 이때도 아무것도 지우지 않는다.
-- 지금 떠 있는 `stack-cleanup`보다 먼저 만들어진 자원. 서비스를 다시 만들면(overlay를 바꾼 `up` 등) 그 전 worker·네트워크·작업공간은 남는다.
+- `stack-cleanup` 컨테이너가 처음 뜬 시각보다 먼저 만들어진 자원(Docker 시각이 초 단위라 1초 여유를 둔다). 같은 컨테이너를 다시 시작하면(stop 뒤 start, SIGKILL 뒤 `up`) 그 시각이 이어진다. 컨테이너를 새로 만들면(overlay를 바꾼 `up`, `--force-recreate`) 그 전 worker·네트워크·작업공간은 남는다.
+- scheduler가 만들지 않은 것. `werft.managed`(네트워크는 `werft.worker-network`) label이 없는 컨테이너·네트워크·volume은 건드리지 않는다.
 - 다른 project의 컨테이너가 붙은 `werft-net-*` 네트워크. 그 컨테이너도 떼어 내지 않는다.
-- worker 컨테이너에 다른 compose project의 label이 붙어 있을 때. 다른 곳에서 build한 이미지가 그렇다.
-
 내린 뒤 이 run의 label로 0개인지 확인한다.
 
 ```sh
