@@ -63,8 +63,8 @@ export type SetManagingTeamResult =
  * `subject_inactive`: one that would leave the agent with no one to approve.
  * `not_ownerless`: the agent is archived, or someone administers it now.
  * `subject_changing`: the team's members kept changing under the naming
- * (none of the members it read was still active once locked, several
- * times); asking again may succeed.
+ * (a full sample it read had no active team member left once locked,
+ * every attempt); asking again may succeed.
  */
 export type AssignOwnerlessResult =
   | { outcome: "assigned"; agent: Agent; admins: AgentAdmins }

@@ -170,7 +170,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.",
   BOOTSTRAP_DONE: "An owner already exists; bootstrap runs once.",
   REVISION_CONFLICT:
-    "Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.",
+    "`expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
   SESSION_PAUSED: "The session is pausing or paused; resume it first.",
   SESSION_RESUMING: "The session is resuming; wait for the resume receipt.",
   SESSION_STOPPED: "The session is stopping or stopped; resume it first.",

@@ -283,10 +283,11 @@ integration(
     }, 30_000);
 
     // The team already administers the agent; its only member is removed, so
-    // the agent is ownerless. The naming starts from a read that still has
-    // that member, and while it waits on the team lock the member is added
-    // back: the admin row is already there, the naming adds nothing and must
-    // not claim it did.
+    // the agent is ownerless. A held transaction locks the team and adds the
+    // member back, uncommitted. The naming starts from a read that still has
+    // that member, waits on the team lock, and goes on once the re-add
+    // commits: the admin row is already there, so the naming adds nothing and
+    // must not claim it did.
     test("a team already admin of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
       const r = await round();
       await db.insert(agentAdminTeams).values({
