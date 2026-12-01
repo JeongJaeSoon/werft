@@ -1438,7 +1438,8 @@ export function createPostgresExtensionBundleStore(
           planned.find((row) => row.id === remeasure.rejected.id)?.review ===
           "rejected";
         // The plan the rejection would make now: as planned still when it
-        // names the same versions.
+        // measures the same version from the same baseline. With an archived
+        // first version measured, the next one moving on changes nothing.
         const now = stands
           ? (
               await remeasureAfter(tx, input.workspaceId, {
@@ -1450,13 +1451,12 @@ export function createPostgresExtensionBundleStore(
           : undefined;
         const asPlanned =
           now !== undefined &&
-          now.next.id === remeasure.next.id &&
-          (now.baseline?.id ?? null) === (remeasure.baseline?.id ?? null) &&
-          (now.first?.id ?? null) === (remeasure.first?.id ?? null);
+          (now.first ?? now.next).id ===
+            (remeasure.first ?? remeasure.next).id &&
+          (now.first === undefined) === (remeasure.first === undefined) &&
+          (now.baseline?.id ?? null) === (remeasure.baseline?.id ?? null);
         if (
           !stands ||
-          nextRow === undefined ||
-          nextRow.review === "rejected" ||
           measuredRow === undefined ||
           measuredRow.review === "rejected" ||
           // Measured from no version, with none current to hold it to, the

@@ -3043,6 +3043,57 @@ describe("an update's notice", () => {
     });
   });
 
+  test("an archived first version measured while the next one is archived too writes its measure, so a later read that fails cannot leave the warning gone", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("Revision 1.");
+    const bodies = ["Revision 2.", "Revision 3.", "Revision 4.", "Revision 5."];
+    const commits = [COMMIT_B, COMMIT_C, COMMIT_D, "5".repeat(40)];
+    const later = [];
+    for (const [i, body] of bodies.entries()) {
+      const result = await ws.check(`${body}\nSee https://a.example/x.`, {
+        commit: commits[i],
+      });
+      if (result.outcome !== "registered") throw new Error(result.outcome);
+      later.push(result.bundle);
+    }
+    const [two, three, four] = later;
+    if (one.outcome !== "registered" || !two || !three || !four) {
+      throw new Error("not registered");
+    }
+    await ws.store.archive({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: three.id,
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    let reads = 0;
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      if (String(args[0]).includes(three.digest)) {
+        reads += 1;
+        if (reads > 1) throw new Error("object store down");
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: four.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        });
+      }
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.id,
+      review: "rejected",
+    });
+    expect(reads).toBe(1);
+    expect((await ws.skill()).notice?.findings).toMatchObject([
+      { rule: "new_url", samples: ["a.example"] },
+    ]);
+  });
+
   test("a measure whose next version was archived meanwhile measures nothing, and the rejected version's warning goes", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
