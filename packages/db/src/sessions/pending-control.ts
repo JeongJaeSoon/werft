@@ -448,7 +448,12 @@ export function createPostgresWorkerPendingStore(
           (grant
             ? // Left for this very turn, handed to this attempt and not spent.
               row.settledAt === null &&
-              (await grantUnspent(tx, fence, input.grantRequestId, input.turnId))
+              (await grantUnspent(
+                tx,
+                fence,
+                input.grantRequestId,
+                input.turnId,
+              ))
             : // The worker said the run never took it: it allowed nothing.
               (row.settled === null || row.settled === "answered") &&
               answer.data.remember === "session") &&

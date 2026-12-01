@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import {
-  type AuthorizationDecision,
-  type AuthorizationRequest,
-  type AuthorizationSubject,
+import type {
+  AuthorizationDecision,
+  AuthorizationRequest,
+  AuthorizationSubject,
   CALLER_LIMIT_DIMENSION_VALUES,
 } from "@werft-ai/contracts";
 import { POLICY_VERSION } from "./policy.ts";

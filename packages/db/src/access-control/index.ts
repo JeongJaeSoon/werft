@@ -5,6 +5,7 @@ export {
 } from "./action-notices.ts";
 export { reachesBeforePublishNow } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
+export { callerRefusalNow } from "./agent-caller-limits.ts";
 export {
   revokeInstallationIdentities,
   werftBotUserIds,
@@ -15,7 +16,6 @@ export {
   enqueueRuntimeRetiredNotices,
   enqueueWorkerImageReplacedNotices,
 } from "./model-cut-notices.ts";
-export { callerRefusalNow } from "./agent-caller-limits.ts";
 export { sessionAllowCovers } from "./request-places.ts";
 export {
   keyReaches,

@@ -157,8 +157,9 @@ export const workerCapabilitiesSchema = z
     werft_mcp: z.literal(true).optional(),
     /**
      * The worker keeps a permission answer's `remember` itself, never in the
-     * engine, and asks `/session-allow` before each call it would cover. A
-     * worker without the key gets no `remember`, in answers or grants.
+     * engine, and asks before each call it would cover (`/allow-check`, or
+     * `/session-allow` from an older image). A worker without the key gets no
+     * `remember`, in answers or grants.
      */
     session_allow_check: z.literal(true).optional(),
   })

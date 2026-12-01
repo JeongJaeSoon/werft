@@ -1,4 +1,6 @@
 import {
+  type AllowCheckRequest,
+  type AllowCheckResponse,
   type ApiErrorCode,
   type AppendEventsRequest,
   type AppendEventsResponse,
@@ -37,8 +39,6 @@ import {
   type RestorePlanRequest,
   type RestorePlanResponse,
   type RuntimeConfig,
-  type AllowCheckRequest,
-  type AllowCheckResponse,
   type SessionEventPayload,
   type SessionRuntime,
   type WorkerEvent,

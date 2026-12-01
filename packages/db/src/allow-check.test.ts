@@ -161,7 +161,7 @@ async function allowedRequest(
 ) {
   const workspace =
     inWorkspace || anotherAdminAnswers ? await workspaceSession() : null;
-  const by =
+  const by: Caller =
     workspace === null
       ? OWNER
       : anotherAdminAnswers
@@ -337,7 +337,7 @@ describe("a caller limit narrowed while the session runs", () => {
   const refused = {
     allowed: false,
     caller_limited: {
-      dimension: "tool",
+      dimension: "tool" as const,
       message:
         "A limit set on the people who use this agent does not allow this tool",
     },

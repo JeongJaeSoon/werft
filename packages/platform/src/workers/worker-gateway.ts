@@ -2084,9 +2084,7 @@ export function createWorkerGateway(deps: {
         turnId: request.turn_id,
         allow: request.allow,
       });
-    const limited = (
-      dimension: CallerLimitDimension,
-    ): AllowCheckResponse => ({
+    const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
       caller_limited: { dimension, message: callerLimitedMessage(dimension) },
     });
