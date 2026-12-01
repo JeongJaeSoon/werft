@@ -111,16 +111,17 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   permissionMode?: PermissionMode;
   /**
    * `mcp__<server>__<tool>` names of a platform server's tools the server
-   * judges itself. The run lets them past the engine's permission stage, after
-   * its allowlist check and the checkpoint admission. Not part of the
-   * checkpoint fingerprint: whether the engine asks changes no tool surface.
+   * judges itself. The run hands them to the engine as exact allow rules (in
+   * every mode but plan), so the permission stage lets them pass after the
+   * allowlist check and the checkpoint admission, and a same-name deny or ask
+   * rule still wins. Not part of the checkpoint fingerprint: whether the
+   * engine asks changes no tool surface.
    */
   trustedTools?: readonly string[];
   /**
    * `mcp__werft__<tool>` names of the built-in `werft` server's tools. No
    * release pins them, so they are allowed without being in `tools`, and
-   * they read only, so the run lets them past the engine's permission stage
-   * like a trusted tool. They do not make the run one "with trusted tools":
+   * they read only, so the run gives them allow rules like a trusted tool. They do not make the run one "with trusted tools":
    * the auto mode rules follow `trustedTools` alone. Not part of the
    * checkpoint fingerprint.
    */

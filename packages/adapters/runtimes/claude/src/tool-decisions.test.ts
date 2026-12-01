@@ -184,9 +184,7 @@ describe("tool decisions the adapter reports", () => {
     expect(await ask("WebFetch", {}, "toolu_1")).toMatchObject({
       behavior: "deny",
     });
-    expect(await hook("PreToolUse", PUSH, {}, "toolu_2")).toMatchObject({
-      hookSpecificOutput: { permissionDecision: "allow" },
-    });
+    expect(await hook("PreToolUse", PUSH, {}, "toolu_2")).toEqual({});
     expect(await hook("PostToolUse", PUSH, {}, "toolu_2")).toEqual({});
   });
 

@@ -9,7 +9,12 @@ import { modeSettings } from "./engine-settings.ts";
 import { workspaceRules } from "./workspace-permissions.ts";
 
 const tools = new Set(["Bash", "Write"]);
-const base = { cwd: "/tenant/workspace", tools, trusted: false };
+const base = {
+  cwd: "/tenant/workspace",
+  tools,
+  trusted: false,
+  allowedTools: [] as string[],
+};
 
 describe("settings files", () => {
   // The two sets are separate literals in settings/auto.json; a rule edited in
@@ -185,6 +190,43 @@ describe("settings files", () => {
       const settings = modeSettings({ ...base, permissionMode });
       expect(settings).toEqual(workspace);
       expect(settings).not.toHaveProperty("autoMode");
+    }
+  });
+
+  test("the platform's tools are exact allow rules after the workspace's, in every mode but plan; ask and deny stay as they were", () => {
+    const PUSH = "mcp__github__request_push";
+    const READ = "mcp__conversation__read_thread";
+    const allowedTools = [PUSH, READ, "mcp__github__*", PUSH];
+    expect(
+      modeSettings({ ...base, permissionMode: "plan", allowedTools }),
+    ).toEqual({});
+    for (const permissionMode of [
+      undefined,
+      "default",
+      "acceptEdits",
+      "dontAsk",
+      "bypassPermissions",
+      "auto",
+    ]) {
+      const auto = permissionMode === "auto";
+      const workspace = workspaceRules(base.cwd, { auto });
+      const { permissions } = modeSettings({
+        ...base,
+        permissionMode,
+        allowedTools,
+      }) as { permissions: typeof workspace };
+      expect(permissions).toEqual({
+        ...workspace,
+        allow: [...workspace.allow, PUSH, READ],
+      });
+      // No rule of the engine's syntax that reaches past a name.
+      for (const rule of permissions.allow.filter((r) =>
+        r.startsWith("mcp__"),
+      )) {
+        expect(rule).toMatch(
+          /^mcp__[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*__[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/,
+        );
+      }
     }
   });
 });
