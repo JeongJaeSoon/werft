@@ -421,7 +421,7 @@ const aiLabelOf = (alias: "o" | "st") => {
       WHEN ${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'failure:%'
         OR ${row}.dedupe_key LIKE 'prompt:%'
         OR ${row}.dedupe_key LIKE 'after_turn:%' THEN (
-        ${actorOfTurn(expression(sql`${row}.session_id`), expression(sql`${row}.sources_turn`))})
+        ${actorOfTurn(alias)})
       WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN (
         SELECT CASE WHEN pi.id IS NULL
             THEN (p.requested_by ->> 'actor_user_id')::uuid
@@ -2585,7 +2585,7 @@ export function createPostgresSlackOutboxStore(
             FROM conversations cv
             JOIN slack_installations si ON si.id = ${t.installationId}
             WHERE cv.id = COALESCE(
-              ${parentConversationOf(expression(sql`"session_id"`))},
+              ${parentConversationOf('"session_id"')},
               (SELECT ct.conversation_id FROM conversation_turns ct
                WHERE ct.id = ${t.conversationTurnId}))
           )`,

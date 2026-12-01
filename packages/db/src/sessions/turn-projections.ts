@@ -244,13 +244,15 @@ export const joinTurn = (
 };
 
 /**
- * Who asked turn `sequence` of `session`, if a person did: a query the
- * caller puts in parentheses.
+ * Who asked the turn outer outbox row `row` speaks of (its `session_id` and
+ * `sources_turn`), if a person did: a query the caller puts in parentheses.
  */
-export const actorOfTurn = (session: Expression, sequence: Expression) =>
-  sql`SELECT rt.actor_id FROM turns rt
-         WHERE rt.session_id = ${session}
-           AND rt.sequence = ${sequence}`;
+export const actorOfTurn = (row: "o" | "st") => {
+  const at = sql.raw(row);
+  return sql`SELECT rt.actor_id FROM turns rt
+         WHERE rt.session_id = ${at}.session_id
+           AND rt.sequence = ${at}.sources_turn`;
+};
 
 /**
  * Turn `sequence` of `session` while a person can still answer a request of

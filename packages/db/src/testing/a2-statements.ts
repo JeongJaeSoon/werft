@@ -570,5 +570,37 @@ export async function a2Statements(
   );
   if (fence === undefined) throw new Error("the pass claimed no due row");
   await path("outbox.beginSend", () => outbox.beginSend(fence));
+
+  // A second card in that thread, pressed: the settle pass takes that card
+  // alone.
+  const pressed = randomUUID();
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at)
+    VALUES (${pressed}, ${answered}::uuid, ${asked?.id}, 'a2-attempt',
+      'permission', '{"kind":"permission","tool":"Bash","input":{}}'::jsonb,
+      'a2-input', now() + interval '1 hour')`);
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status, slack_ts, settle_state)
+    SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+      l.installation_id, 'input_notice', l.channel_id, l.thread_id,
+      l.session_id, l.id, '{"text":"card","blocks":[]}'::jsonb,
+      'prompt:' || l.id || ':' || ${pressed}, 'sent', '600.960002', 'due'
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE l.id = ${answeredLink}::uuid`);
+  await path("cards.claim (the pressed card)", async () => {
+    const taken = await cards.claim({
+      limit: 10,
+      leaseMs: 60_000,
+      graceMs: 0,
+      only: { channelId: "C0A2STMT", slackTs: "600.960002" },
+    });
+    if (taken.map((c) => c.slackTs).join() !== "600.960002")
+      throw new Error("the press took another card");
+  });
   return out;
 }

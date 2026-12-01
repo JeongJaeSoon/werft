@@ -43,10 +43,13 @@ export const joinSession = (
     : sql`JOIN ${table} ${at} ON ${at}.id = ${session}`;
 };
 
-/** The conversation `session` belongs to, if any: a scalar subquery. */
-export const parentConversationOf = (session: Expression) =>
+/**
+ * The conversation of the session the outer row's `"session_id"` names, if
+ * any: a scalar subquery.
+ */
+export const parentConversationOf = (session: '"session_id"') =>
   sql`(SELECT s.parent_conversation_id FROM sessions s
-               WHERE s.id = ${session})`;
+               WHERE s.id = ${sql.raw(session)})`;
 
 /**
  * Why closed task `session` closed: its own close reason; else completed
