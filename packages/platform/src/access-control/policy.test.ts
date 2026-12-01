@@ -543,7 +543,7 @@ const owner: Principal = {
   kind: "user",
   id: OWNER_USER,
   workspace_id: WORKSPACE_A,
-  role: "owner",
+  role: "admin",
   scopes: [...SESSION_SCOPE_VALUES],
 };
 
@@ -558,7 +558,7 @@ function workspaceKey(scopes: readonly SessionScope[]): Principal {
 }
 
 function personalKeyReader(
-  role: "owner" | "member",
+  role: "admin" | "member",
   status: "ok" | "disabled" = "ok",
 ): IdentityReader {
   return {
@@ -636,7 +636,7 @@ describe("management actions", () => {
       expect(
         await decide(
           onWorkspace(personal, action),
-          createAuthorizationPolicy({ identity: personalKeyReader("owner") }),
+          createAuthorizationPolicy({ identity: personalKeyReader("admin") }),
         ),
       ).toMatchObject({ outcome: "deny", reason_code: "role" });
     }
@@ -688,7 +688,7 @@ describe("personal and service keys", () => {
       outcome: "allow",
     });
     const asOwner = createAuthorizationPolicy({
-      identity: personalKeyReader("owner"),
+      identity: personalKeyReader("admin"),
     });
     expect(
       await decide(request(personal, { action: "session.recover" }), asOwner),
@@ -713,7 +713,7 @@ describe("personal and service keys", () => {
       await decide(
         request(personal),
         createAuthorizationPolicy({
-          identity: personalKeyReader("owner", "disabled"),
+          identity: personalKeyReader("admin", "disabled"),
         }),
       ),
     ).toMatchObject({ outcome: "deny", reason_code: "disabled" });
@@ -747,7 +747,7 @@ describe("personal and service keys", () => {
         reread: async (subject) => ({
           status: "ok",
           principal: subject.principal,
-          keyCreator: { userId: OWNER_USER, role: "owner" },
+          keyCreator: { userId: OWNER_USER, role: "admin" },
         }),
       },
     });

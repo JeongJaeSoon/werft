@@ -127,14 +127,14 @@ integration("achievement judgments on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
     const caller = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),

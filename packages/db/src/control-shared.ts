@@ -283,6 +283,18 @@ export function findPgError(
   return undefined;
 }
 
+// The constraint triggers that keep every workspace a live admin.
+const KEEP_ADMIN = [
+  "memberships_keep_admin_update",
+  "memberships_keep_admin_delete",
+  "users_keep_admin",
+];
+
+/** The commit was refused because a workspace would be left with no live admin. */
+export function leftWithoutAdmin(error: unknown): boolean {
+  return KEEP_ADMIN.includes(String(findPgError(error, "23514")?.constraint));
+}
+
 function isDeadlock(error: unknown): boolean {
   return findPgError(error, "40P01") !== undefined;
 }

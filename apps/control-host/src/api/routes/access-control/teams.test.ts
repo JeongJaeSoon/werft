@@ -397,7 +397,7 @@ describe("PATCH /v1/teams/{team_id}/members/{user_id}", () => {
     );
     expect(changed.status).toBe(200);
     expect(asked).toEqual([TEAM, USER, { role: "lead" }]);
-    expect((await call(app({}), "PATCH", path, { role: "owner" })).status).toBe(
+    expect((await call(app({}), "PATCH", path, { role: "admin" })).status).toBe(
       400,
     );
     expect(

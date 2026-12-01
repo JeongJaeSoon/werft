@@ -184,8 +184,8 @@ function world(
           kind: "user",
           id: crypto.randomUUID(),
           workspace_id: WORKSPACE,
-          role: "owner",
-          scopes: [...scopesForRole("owner")],
+          role: "admin",
+          scopes: [...scopesForRole("admin")],
         },
         { kind: "web" },
         crypto.randomUUID(),
@@ -194,7 +194,7 @@ function world(
       agentId: options.linkTo ?? AGENT,
       key: { appId: APP_ID, teamId: TEAM },
       credentialRef: `slack_app:${APP_ROW}/slack_bot_token`,
-      managerRoles: ["owner"],
+      managerRoles: ["admin"],
     });
   }
 

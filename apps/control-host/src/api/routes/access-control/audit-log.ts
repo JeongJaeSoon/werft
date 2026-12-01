@@ -115,7 +115,7 @@ export function registerAuditLogRoutes(
       return inflight;
     };
     // Runs whatever the export awaits: a slow page or a blocked write may
-    // not stretch how long a signed-out owner keeps receiving rows.
+    // not stretch how long a signed-out admin keeps receiving rows.
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const arm = () => {
       watchdog = setTimeout(

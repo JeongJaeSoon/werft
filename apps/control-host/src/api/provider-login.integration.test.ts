@@ -294,7 +294,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     });
     expect(response.status).toBe(200);
     const body = await signedInBody(response);
-    expect(body).toMatchObject({ workspace_id: workspaceId, role: "owner" });
+    expect(body).toMatchObject({ workspace_id: workspaceId, role: "admin" });
     const bob = await userByEmail("bob@example.com");
     expect(bob).toMatchObject({
       id: body.user_id,
@@ -444,7 +444,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     expect(await signedInBody(response)).toMatchObject({
       user_id: ownerId,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
     });
     expect(sessionCookie(response)).not.toBe("");
     expect(await db.$count(webSessions)).toBe(sessionsBefore + 1);

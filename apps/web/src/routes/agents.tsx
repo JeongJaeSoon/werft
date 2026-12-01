@@ -229,7 +229,7 @@ function AgentList({
     toFirstPage();
   };
   // Workspace managers are the ones who name a successor.
-  const manager = role === "owner" || role === "admin";
+  const manager = role === "admin";
   return (
     <div className="flex flex-col gap-4">
       {manager && counts.ownerless > 0 && scope !== "ownerless" ? (

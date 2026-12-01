@@ -85,7 +85,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
       store: createPostgresAgentWorkspaceMcpStore(db),
     });
 
-  async function person(workspaceId: string, role: "owner" | "member") {
+  async function person(workspaceId: string, role: "admin" | "member") {
     const userId = randomUUID();
     await db.insert(users).values({
       id: userId,
@@ -100,7 +100,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
   const callerOf = (
     workspaceId: string,
     userId: string,
-    role: "owner" | "member",
+    role: "admin" | "member",
   ): Caller =>
     callerFor(
       {
@@ -131,7 +131,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     const workspaceId = randomUUID();
     const slug = `ws-${workspaceId.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: workspaceId, slug, name: slug });
-    const ownerId = await person(workspaceId, "owner");
+    const ownerId = await person(workspaceId, "admin");
     const memberId = await person(workspaceId, "member");
     const agentId = randomUUID();
     await fixtureAgent(db, {
@@ -186,7 +186,7 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
       ownerId,
       tracker,
       wiki,
-      owner: callerOf(workspaceId, ownerId, "owner"),
+      owner: callerOf(workspaceId, ownerId, "admin"),
       member: callerOf(workspaceId, memberId, "member"),
     };
   }

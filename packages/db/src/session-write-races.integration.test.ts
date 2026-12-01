@@ -51,7 +51,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 // A write whose turn or answer carries this pauses inside its transaction,
 // every lock it took held (the trigger installed in beforeAll).
 const HOLD = "hold-locks";
@@ -443,7 +443,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   describe("the requester", () => {
     test("an agent key revoked after the decision creates and appends nothing", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const live = await key(ws, {});
       const sessionId = await session(live.caller, live.releaseId);
       expect(await revokeKey(owner, live.id)).toMatchObject({
@@ -459,7 +459,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a personal key revoked after the decision creates and appends nothing", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const holder = await person(ws);
       const personal = await key(ws, { personalOf: holder });
       const sessionId = await session(personal.caller);
@@ -488,7 +488,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a key bound to an agent creates nothing on another agent's release", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const mine = await agentRelease(ws, owner);
       const other = await agentRelease(ws, owner);
       const bound = await key(ws, { agentId: mine.agentId });
@@ -556,7 +556,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("an input after leaving the share's team, or the team's archive, is not found", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const creator = await person(ws);
       const leaver = await person(ws);
       const stayer = await person(ws);
@@ -585,7 +585,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a key's own session stays its own under any share", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const service = await key(ws, {});
       const sessionId = await session(service.caller, service.releaseId);
       await db.insert(schema.sessionShares).values({
@@ -619,7 +619,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a retry of a create accepted before the key was revoked replays; a new one is refused", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const live = await key(ws, {});
       expect(
         await create(live.caller, live.releaseId, "create-key"),
@@ -670,7 +670,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   describe("the answer", () => {
     async function answerable() {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const creator = await person(ws);
       const { agentId, releaseId } = await agentRelease(ws, owner);
       const sessionId = await session(creator, releaseId);
@@ -806,7 +806,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a key revoke and a Slack unlink wait for an input", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const speaker = await person(ws);
       const live = await key(ws, {});
       const keySession = await session(live.caller, live.releaseId);
@@ -826,7 +826,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     // input that holds its row; recording the use skips the row instead.
     test("a key's auth and last-use touch neither wait for nor deadlock with an input holding the key", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       for (let round = 0; round < 10; round++) {
         const live =
           round % 2 === 0
@@ -871,7 +871,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("a share change, a team member's removal and a team's archive wait for an input", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const creator = await person(ws);
       const viewer = await person(ws);
       const teamId = await team(owner, [viewer]);
@@ -896,7 +896,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
 
     test("an admin's removal, a demotion and a disable wait for an answer", async () => {
       const ws = await workspace();
-      const owner = await person(ws, "owner");
+      const owner = await person(ws, "admin");
       const creator = await person(ws);
       const helper = await person(ws);
       const viaTeam = await person(ws);
@@ -999,7 +999,7 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
   // a cycle among them would end one with a deadlock (40P01).
   test("inputs, answers and every revocation they race run together without deadlock", async () => {
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const creator = await person(ws);
     const helper = await person(ws);
     const viewer = await person(ws);

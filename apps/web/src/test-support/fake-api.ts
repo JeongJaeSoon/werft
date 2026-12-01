@@ -230,7 +230,7 @@ export const WORKSPACE_ID = "6d4c1f5e-4c39-4d7a-9a51-0f4f3c7a2b10";
 export const USER_ID = "0b1d0c7e-1f27-4a3e-8a8e-9c1b2d3e4f50";
 export const RECEIPT_ID = "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c";
 
-const OWNER_SCOPES: AuthMeResponse["scopes"] = [
+const ADMIN_SCOPES: AuthMeResponse["scopes"] = [
   "sessions:read",
   "sessions:write",
   "sessions:approve",
@@ -262,8 +262,7 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
 export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
   {
     member: MEMBER_PERMISSIONS,
-    admin: ADMIN_PERMISSIONS,
-    owner: [
+    admin: [
       ...ADMIN_PERMISSIONS,
       "audit_retention.manage",
       "audit_log.read",
@@ -272,15 +271,15 @@ export const PERMISSIONS: Record<WorkspaceRole, AuthMeResponse["permissions"]> =
     ],
   };
 
-/** Only an owner may hold sessions:recover; the contract rejects it on others. */
+/** Only an admin may hold sessions:recover; the contract rejects it on others. */
 export function me(
   scopes?: AuthMeResponse["scopes"],
-  role: WorkspaceRole = "owner",
+  role: WorkspaceRole = "admin",
 ): AuthMeResponse {
   scopes ??=
-    role === "owner"
-      ? OWNER_SCOPES
-      : OWNER_SCOPES.filter((scope) => scope !== "sessions:recover");
+    role === "admin"
+      ? ADMIN_SCOPES
+      : ADMIN_SCOPES.filter((scope) => scope !== "sessions:recover");
   return {
     principal: {
       kind: "user",
@@ -403,7 +402,7 @@ export function githubConnection(
   };
 }
 
-/** An active installation as owners read it; `detail: null` is a member's. */
+/** An active installation as admins read it; `detail: null` is a member's. */
 export function githubInstallation(
   over: Partial<Omit<GitHubSettingsInstallation, "detail">> & {
     readonly detail?: Partial<
@@ -449,7 +448,7 @@ export const keys = queryKeysOf(scopedClient);
 export function refusedActions(reason: MemberRefusal): MemberActions {
   const refused = { allowed: false, reason } as const;
   return {
-    change_role: { owner: refused, admin: refused, member: refused },
+    change_role: { admin: refused, member: refused },
     disable: refused,
     enable: refused,
   };
@@ -467,7 +466,6 @@ export function openActions(view: MemberView): MemberActions {
   const off = view.disabled_at !== null;
   return {
     change_role: {
-      owner: verdict(view.role !== "owner"),
       admin: verdict(view.role !== "admin"),
       member: verdict(view.role !== "member"),
     },
@@ -480,7 +478,7 @@ export function openActions(view: MemberView): MemberActions {
  * A GET /v1/members page. A row without `actions` gets them: the signed-in
  * user's own is refused as `self_protected`, as the server always does, and
  * any other is open. Without `assignable_roles` an invite may carry any role,
- * as an owner's may. A row without `administered_agents` or
+ * as an admin's may. A row without `administered_agents` or
  * `last_active_at` administers nothing and has never signed in.
  */
 export function memberPage(page: {
@@ -495,7 +493,7 @@ export function memberPage(page: {
 }) {
   return {
     ...page,
-    assignable_roles: page.assignable_roles ?? ["owner", "admin", "member"],
+    assignable_roles: page.assignable_roles ?? ["admin", "member"],
     items: page.items.map(
       (item): MemberRow => ({
         administered_agents: [],

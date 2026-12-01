@@ -50,7 +50,7 @@ function user(id: string, role: WorkspaceRole): Caller {
   );
 }
 
-const owner = user(OWNER, "owner");
+const owner = user(OWNER, "admin");
 const admin = user(ADMIN, "admin");
 const member = user(MEMBER, "member");
 const agentAdmin = user(AGENT_ADMIN, "member");

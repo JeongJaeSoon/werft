@@ -54,7 +54,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 const CATALOG: SessionCatalog = testSessionCatalog({
   repositories: {},
@@ -368,7 +368,7 @@ integration("the managing team on PostgreSQL", () => {
       slug: `ws-${workspaceId.slice(0, 8)}`,
       name: "ws",
     });
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const lead = await person(db, workspaceId, "member");
     const member = await person(db, workspaceId, "member");
     const outsider = await person(db, workspaceId, "member");
@@ -761,14 +761,14 @@ integration("the managing team on PostgreSQL", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId: elsewhere, userId: idOf(member), role: "owner" });
+      .values({ workspaceId: elsewhere, userId: idOf(member), role: "admin" });
     const foreignOwner = callerFor(
       {
         kind: "user",
         id: idOf(member),
         workspace_id: elsewhere,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),

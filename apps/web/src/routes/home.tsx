@@ -85,7 +85,6 @@ import {
   GoogleDriveMark,
   SlackMark,
 } from "../components/brand-marks.tsx";
-import { CredentialNeed } from "../components/credential-need.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
@@ -170,7 +169,7 @@ export function HomeScreen() {
   const intros: readonly Reader[] =
     role === undefined
       ? []
-      : role === "owner" || role === "admin"
+      : role === "admin"
         ? [role]
         : ["manager", "requester"];
   const now = useMinute(true);
@@ -201,7 +200,7 @@ export function HomeScreen() {
   });
   const sessions = useSessions();
   const waiting = useQuery(waitingSessionsQuery(client));
-  // The install's figures are the owner's alone; anyone else would get 403.
+  // The install's figures are the admins' alone; anyone else would get 403.
   const operator = useHasPermission("usage.installation_read");
   const limits = useQuery({
     queryKey: scopedKey(client, "limits"),
@@ -248,7 +247,7 @@ export function HomeScreen() {
         ? "unknown"
         : stateOf(members);
   const firstPage = sessions.data?.pages[0];
-  // An empty installation's first steps are the owner's alone.
+  // An empty installation's first steps are the admins' alone.
   const installs = useHasPermission("installation.settings.manage");
   const connections = useQuery({
     ...settingsConnectionsQuery(client, installs),
@@ -678,12 +677,9 @@ export function HomeScreen() {
       }
     />
   );
+  // An agent's own admin may not list agents, so its figures stay "not
+  // measured"; an admin gets the oversight cards instead.
   const agentCard = (agent: Agent) => {
-    // Only a workspace manager may list agents; an agent's own admin gets
-    // no summary and keeps "not measured". A failed refetch keeps its old
-    // data, which must not pass for the current figures.
-    const listed = managesAgents && !agents.isError ? agents.data : undefined;
-    const summary = listed?.items.find((item) => item.id === agent.id)?.summary;
     return (
       <GlanceCard
         key={agent.id}
@@ -691,25 +687,12 @@ export function HomeScreen() {
         eyebrow={t("home.glance.agent")}
         title={agent.name}
         badge={<AgentStateBadge agent={agent} />}
-        value={summary ? number.format(summary.needs_input_count) : unmeasured}
+        value={unmeasured}
         note={t("home.glance.agentWaitingNote")}
         rows={[
-          {
-            label: t("home.glance.running"),
-            value: summary ? number.format(summary.running_count) : unmeasured,
-          },
+          { label: t("home.glance.running"), value: unmeasured },
           { label: t("home.glance.recentSessions"), value: unmeasured },
-          {
-            label: t("home.glance.credentials"),
-            value: summary ? (
-              <CredentialNeed
-                refs={summary.version.credential_refs}
-                bound={summary.bound_credential_refs}
-              />
-            ) : (
-              unmeasured
-            ),
-          },
+          { label: t("home.glance.credentials"), value: unmeasured },
         ]}
         link={
           <MoreLink asChild size="control" arrow>
@@ -725,15 +708,13 @@ export function HomeScreen() {
   // the waiting count shows once, on the progress card.
   const glance = [mineCard, progressCard, accountsCard];
   const cards =
-    reader === "owner"
+    reader === "admin"
       ? [...glance, installCard, oversightCard]
-      : reader === "admin"
-        ? [...glance, ...managed.slice(0, 1).map(agentCard), oversightCard]
-        : reader === "manager"
-          ? [...glance, ...managed.slice(0, 2).map(agentCard)]
-          : reader === "requester"
-            ? glance
-            : null;
+      : reader === "manager"
+        ? [...glance, ...managed.slice(0, 2).map(agentCard)]
+        : reader === "requester"
+          ? glance
+          : null;
 
   return (
     <Page
@@ -848,18 +829,17 @@ export function HomeScreen() {
   );
 }
 
-type Reader = "owner" | "admin" | "manager" | "requester";
+type Reader = "admin" | "manager" | "requester";
 
 const INTRO = {
-  owner: "home.intro.owner",
   admin: "home.intro.admin",
   manager: "home.intro.manager",
   requester: "home.intro.requester",
 } as const satisfies Record<Reader, MessageKey>;
 
 /**
- * Home is written for four readers: the owner, an admin, a member who manages
- * an agent, and any other member, told apart by the role and the agents the
+ * Home is written for three readers: an admin, a member who manages an
+ * agent, and any other member, told apart by the role and the agents the
  * reader manages. Undecided until those agents are read, so the page does not
  * change under the reader.
  */
@@ -876,14 +856,14 @@ function useReader(): {
   // Same query as the agents section below, so it is read once.
   const administered = useQuery({
     ...administeredAgentsQuery(client),
-    enabled: role !== undefined && role !== "owner",
+    enabled: role !== undefined && role !== "admin",
   });
   const agents = administered.data?.items ?? [];
   const failure = undefined;
   // A session without a role (an API key) never gets a reader; nothing is
   // on its way for it either.
   const deciding = administered.isLoading;
-  if (role === "owner") return { reader: "owner", agents, failure, deciding };
+  if (role === "admin") return { reader: "admin", agents, failure, deciding };
   if (administered.isError)
     return {
       reader: undefined,
@@ -896,7 +876,6 @@ function useReader(): {
     };
   if (role === undefined || !administered.isSuccess)
     return { reader: undefined, agents, failure, deciding };
-  if (role === "admin") return { reader: "admin", agents, failure, deciding };
   return {
     reader: agents.length > 0 ? "manager" : "requester",
     agents,

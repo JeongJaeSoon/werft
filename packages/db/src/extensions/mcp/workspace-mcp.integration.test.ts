@@ -81,7 +81,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
 
   async function member(
     workspaceId: string,
-    role: "owner" | "admin" | "member",
+    role: "admin" | "member",
     displayName: string = role,
   ) {
     const userId = randomUUID();
@@ -113,7 +113,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const ws = await workspace();
     return {
       ws,
-      owner: await member(ws, "owner"),
+      owner: await member(ws, "admin"),
       admin: await member(ws, "admin", "Admin Kim"),
       plain: await member(ws, "member"),
     };

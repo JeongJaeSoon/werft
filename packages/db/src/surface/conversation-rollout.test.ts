@@ -28,7 +28,7 @@ const CHANNEL = "C0ROLLOUT";
 
 let client: PGlite;
 let db: Database;
-let ws: { id: string; owner: string; admin: string; member: string };
+let ws: { id: string; admin: string; member: string };
 let agentId: string;
 let installationId: string;
 let conversationId: string;
@@ -58,7 +58,6 @@ beforeEach(async () => {
   );
   ws = {
     id,
-    owner: await user(id, "owner"),
     admin: await user(id, "admin"),
     member: await user(id, "member"),
   };
@@ -234,9 +233,6 @@ describe("the conversation switch", () => {
     expect(await set("on", "operator_cli")).toEqual({
       outcome: "on_requires_shadow",
     });
-    expect(await set("on", { userId: ws.owner })).toEqual({
-      outcome: "on_requires_shadow",
-    });
     expect(await rolloutNow()).toBe("off");
     expect(await rolloutReceipts()).toEqual([]);
   });
@@ -259,10 +255,10 @@ describe("the conversation switch", () => {
     expect(await rolloutReceipts()).toHaveLength(4);
   });
 
-  test("on → shadow and on → off are taken, by owners, admins and the operator CLI", async () => {
+  test("on → shadow and on → off are taken, by admins and the operator CLI", async () => {
     await set("shadow");
     await set("on");
-    expect(await set("shadow", { userId: ws.owner })).toMatchObject({
+    expect(await set("shadow", { userId: ws.admin })).toMatchObject({
       outcome: "changed",
       before: "on",
       after: "shadow",
@@ -311,8 +307,8 @@ describe("the conversation switch", () => {
     expect(await rolloutReceipts()).toHaveLength(2);
   });
 
-  test("owners and admins change it; a member is not an admin; another workspace's agent is not found", async () => {
-    expect((await set("shadow", { userId: ws.owner })).outcome).toBe("changed");
+  test("an admin changes it; a member is not an admin; another workspace's agent is not found", async () => {
+    expect((await set("shadow", { userId: ws.admin })).outcome).toBe("changed");
     expect(await set("off", { userId: ws.member })).toEqual({
       outcome: "not_admin",
     });
@@ -722,7 +718,7 @@ describe("the conversation gate", () => {
     expect(await gate()).toEqual({ open: true, rollout: "on" });
     await client.query(
       "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
-      [agentId, ws.owner],
+      [agentId, ws.admin],
     );
     expect(await gate()).toEqual({ open: false, reason: "agent_not_found" });
   });
@@ -798,7 +794,7 @@ describe("the pre-deploy check for raised agents the approval held closed", () =
     expect(await check()).toEqual([agentId]);
     await client.query(
       "UPDATE agents SET status = 'archived', deleted_at = now(), deleted_by = $2 WHERE id = $1",
-      [agentId, ws.owner],
+      [agentId, ws.admin],
     );
     expect(await check()).toEqual([]);
   });

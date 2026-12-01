@@ -22,7 +22,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "owner",
+  role: "admin",
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };

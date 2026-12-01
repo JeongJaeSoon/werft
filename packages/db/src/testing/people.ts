@@ -93,7 +93,7 @@ export async function cast(
     slug: `ws-${workspaceId.slice(0, 8)}`,
     name: "ws",
   });
-  const owner = await person(db, workspaceId, "owner");
+  const owner = await person(db, workspaceId, "admin");
   const lead = await person(db, workspaceId, "member");
   const member = await person(db, workspaceId, "member");
   const managing = await newTeam(db, owner);

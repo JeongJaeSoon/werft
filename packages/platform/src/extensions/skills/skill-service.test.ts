@@ -25,7 +25,7 @@ const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000c1";
 const USER = "019a0000-0000-7000-8000-0000000000d1";
 
-const caller = (surface: "web" | "api", role: "owner" | "member" = "owner") =>
+const caller = (surface: "web" | "api", role: "admin" | "member" = "admin") =>
   callerFor(
     {
       kind: "user",
@@ -538,7 +538,7 @@ describe("the skill service", () => {
       agentId: AGENT,
       kind: "attach",
       mode: "optional",
-      managerRoles: ["owner", "admin"],
+      managerRoles: ["admin"],
     });
     expect(
       await service.deleteAgentAttachment(web, AGENT, "research"),

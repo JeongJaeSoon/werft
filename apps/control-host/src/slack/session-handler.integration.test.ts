@@ -154,7 +154,7 @@ const BOT_USER = "U0BOT";
 const PERSON = "U0OWNER";
 const CHANNEL = "C0OPS";
 const BOT_CREDENTIAL = "fake-bot-credential";
-const MANAGERS = ["owner", "admin"] as const;
+const MANAGERS = ["admin"] as const;
 const LIMITS = {
   EXECUTION_SLOT_LIMIT: "10",
   QUEUED_INPUT_LIMIT_PER_SESSION: "20",
@@ -275,13 +275,13 @@ async function agentInSlack(
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "owner" });
+    .values({ workspaceId, userId: ownerId, role: "admin" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },

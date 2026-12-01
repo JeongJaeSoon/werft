@@ -40,7 +40,7 @@ import { bindCredentialRef } from "./credential-bindings.ts";
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
 // binding.manage's roles.
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
@@ -154,7 +154,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("an event's app and team resolve to the one linked agent", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const key = await installed(workspaceId);
 
@@ -209,7 +209,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("an install names one agent: a second agent is refused, the same one told it exists", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const first = await agent(workspaceId);
     const second = await agent(workspaceId);
     const key = await installed(workspaceId);
@@ -230,7 +230,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("two agents racing for one install: exactly one wins", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const contenders = await Promise.all(
       Array.from({ length: 4 }, () => agent(workspaceId)),
     );
@@ -256,7 +256,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("after a revoke the same event is dropped; linking again makes a new row", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const key = await installed(workspaceId);
     const linked = await linkAs(owner, agentId, key);
@@ -305,7 +305,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("an event is judged from one statement, so install, identity and agent share a snapshot", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const key = await installed(workspaceId);
     expect((await linkAs(owner, agentId, key)).outcome).toBe("linked");
@@ -323,7 +323,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("events from another app, an unverified, revoked or reinstalled app are dropped", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const key = await installed(workspaceId);
     expect((await linkAs(owner, agentId, key)).outcome).toBe("linked");
@@ -371,7 +371,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("an unverified install, or one in another workspace, cannot be linked", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const pending = {
       appId: `A${randomUUID().slice(0, 8).toUpperCase()}`,
@@ -437,7 +437,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("the bot token's name is the identity's alone, both ways, until it is revoked", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const research = await agent(workspaceId);
     const finance = await agent(workspaceId);
     const bindToAgent = (credentialRef: string) =>
@@ -550,7 +550,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("an archived agent cannot be linked, and its app's events are dropped", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const key = await installed(workspaceId);
     expect((await linkAs(owner, agentId, key)).outcome).toBe("linked");
@@ -574,7 +574,7 @@ integration("agent identities on PostgreSQL", () => {
 
   test("lists an agent's identities, active first, and revokes only within its agent", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const agentId = await agent(workspaceId);
     const otherAgent = await agent(workspaceId);
     const old = await linkAs(owner, agentId, await installed(workspaceId));
@@ -603,7 +603,7 @@ integration("agent identities on PostgreSQL", () => {
 
     async function linkedAgent() {
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "owner");
+      const owner = await person(workspaceId, "admin");
       const agentId = await agent(workspaceId);
       const key = await installed(workspaceId);
       const credentialRef = `slack/${randomUUID().slice(0, 8)}`;

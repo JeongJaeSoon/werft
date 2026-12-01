@@ -8,7 +8,7 @@
           "kind": "user",
           "id": "00000000-0000-4000-8000-000000000001",
           "workspace_id": "00000000-0000-4000-8000-000000000002",
-          "role": "owner",
+          "role": "admin",
           "scopes": ["sessions:read"]
         },
         "user": {

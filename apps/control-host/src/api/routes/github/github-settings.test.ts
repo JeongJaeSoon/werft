@@ -255,7 +255,7 @@ describe("the GitHub settings API", () => {
   test("connections: every App, two of one role too; a failed one beside the rest; members read no detail", async () => {
     const { call } = appWith(threeApps());
     const asOwner = githubSettingsResponseSchema.parse(
-      (await call("GET", { cookie: cookieFor("owner") })).json,
+      (await call("GET", { cookie: cookieFor("admin") })).json,
     );
     expect(
       asOwner.connections.map((each) => [
@@ -303,7 +303,7 @@ describe("the GitHub settings API", () => {
 
   test("an owner reads the ceiling and raises it at the revision read", async () => {
     const { call, memory } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const read = await call("GET", { cookie: owner });
     expect(read.status).toBe(200);
     expect(githubSettingsResponseSchema.parse(read.json)).toEqual({
@@ -348,7 +348,7 @@ describe("the GitHub settings API", () => {
 
   test("a stale revision is 409 REVISION_CONFLICT and changes nothing", async () => {
     const { call, memory } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     await call("PUT", {
       cookie: owner,
       body: { ceiling: ACTIONS_ON, revision: 0 },
@@ -391,7 +391,7 @@ describe("the GitHub settings API", () => {
 
   test("another workspace's path is not found; a malformed body is refused", async () => {
     const { call, memory } = appWith();
-    const stranger = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
+    const stranger = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
     expect((await call("GET", { cookie: stranger })).status).toBe(404);
     expect(
       (
@@ -401,7 +401,7 @@ describe("the GitHub settings API", () => {
         })
       ).status,
     ).toBe(404);
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const body of [
       { ceiling: ACTIONS_ON },
       { ceiling: { actions: true }, revision: 0 },
@@ -442,7 +442,7 @@ describe("PUT the pull request settings", () => {
   test("a body past the request limit is 413", async () => {
     const { call } = appWith();
     const response = await call("PUT", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       path,
       body: { pad: "a".repeat(REQUEST_BODY_MAX_BYTES) },
     });
@@ -451,7 +451,7 @@ describe("PUT the pull request settings", () => {
 
   test("an owner saves them at their own revision; the ceiling's does not move", async () => {
     const { call, memory } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const put = await call("PUT", {
       cookie: owner,
       path,
@@ -476,7 +476,7 @@ describe("PUT the pull request settings", () => {
   test("a stale revision is 409 REVISION_CONFLICT", async () => {
     const { call, memory } = appWith();
     await call("PUT", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       path,
       body: { pull_request: LAYOUT, revision: 0 },
     });
@@ -495,7 +495,7 @@ describe("PUT the pull request settings", () => {
 
   test("a template the platform would not use is 400 with its reason", async () => {
     const { call, memory } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const [text, reason] of [
       ["# S\n<!-- open", "template_unsupported"],
       ["a".repeat(16 * 1024), null],
@@ -539,14 +539,14 @@ describe("PUT the pull request settings", () => {
     expect(
       (
         await call("PUT", {
-          cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
+          cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
           path,
           body,
         })
       ).status,
     ).toBe(404);
     expect((await call("PUT", { path, body })).status).toBe(401);
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const bad of [
       { pull_request: LAYOUT },
       { pull_request: { ...LAYOUT, session_link: "host" }, revision: 0 },
@@ -570,7 +570,7 @@ describe("PUT the GitHub OAuth client secret", () => {
   test("without an author App it is 409 GITHUB_LINK_NOT_CONFIGURED", async () => {
     const { call } = appWith();
     const response = await call("PUT", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       path,
       body: {},
     });
@@ -591,7 +591,7 @@ describe("PUT the GitHub OAuth client secret", () => {
     expect(
       (
         await call("PUT", {
-          cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
+          cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
           path,
           body: {},
         })
@@ -602,7 +602,7 @@ describe("PUT the GitHub OAuth client secret", () => {
 
   test("a body without a secret is 400 and an oversized one 413", async () => {
     const { call } = appWith({ authorApp: true });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect((await call("PUT", { cookie: owner, path, body: {} })).status).toBe(
       400,
     );
@@ -620,7 +620,7 @@ describe("PUT the GitHub OAuth client secret", () => {
   test("with the secret store off it is 503", async () => {
     const { call } = appWith({ authorApp: true, secretsOn: false });
     const response = await call("PUT", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       path,
       body: {},
     });
@@ -644,7 +644,7 @@ describe("PUT the App people link their accounts with", () => {
 
   test("an owner names an author connection; a reviewer one is 400, an unknown one 404", async () => {
     const { call } = appWith({ authorApp: true, apps });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const stored = await call("PUT", {
       cookie: owner,
       path,
@@ -684,7 +684,7 @@ describe("PUT the App people link their accounts with", () => {
     expect(
       (
         await call("PUT", {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
           path,
           body,
           workspaceId: OTHER_WORKSPACE,
@@ -693,14 +693,14 @@ describe("PUT the App people link their accounts with", () => {
     ).toBe(404);
     for (const bad of [{}, { connection_id: "conn-a" }]) {
       expect(
-        (await call("PUT", { cookie: cookieFor("owner"), path, body: bad }))
+        (await call("PUT", { cookie: cookieFor("admin"), path, body: bad }))
           .status,
       ).toBe(400);
     }
     expect(
       (
         await call("PUT", {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
           path,
           body: { connection_id: "a".repeat(REQUEST_BODY_MAX_BYTES) },
         })
@@ -708,7 +708,7 @@ describe("PUT the App people link their accounts with", () => {
     ).toBe(413);
     const off = appWith({ authorApp: true });
     expect(
-      (await off.call("PUT", { cookie: cookieFor("owner"), path, body }))
+      (await off.call("PUT", { cookie: cookieFor("admin"), path, body }))
         .status,
     ).toBe(503);
   });
@@ -720,7 +720,7 @@ describe("storing the GitHub OAuth client secret", () => {
     const { call } = appWith({ authorApp: true, stored });
     const typed = fakeGitHubClientSecret();
     const response = await call("PUT", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       path: "/oauth-client-secret",
       body: { client_id: "Iv23liClient", client_secret: typed },
     });

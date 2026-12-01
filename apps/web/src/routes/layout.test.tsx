@@ -434,7 +434,7 @@ describe("app shell", () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const trigger = within(region).getByRole("button", {
-      name: "Owner owner@example.com · 오너",
+      name: "Owner owner@example.com · 어드민",
     });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("menu")).toBeNull();
@@ -443,10 +443,10 @@ describe("app shell", () => {
     const user = await setupUser();
     await user.click(trigger);
     const menu = screen.getByRole("menu", {
-      name: "Owner owner@example.com · 오너",
+      name: "Owner owner@example.com · 어드민",
     });
     expect(within(menu).getByText("owner@example.com")).toBeDefined();
-    expect(within(menu).getByText("오너 · Acme")).toBeDefined();
+    expect(within(menu).getByText("어드민 · Acme")).toBeDefined();
     // Each submenu item shows its current value after the label.
     expect(
       within(menu)
@@ -690,7 +690,7 @@ describe("focus after a page change", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 오너",
+        name: "Owner owner@example.com · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -718,7 +718,7 @@ describe("focus after a page change", () => {
           return json(200, {
             user_id: me().user?.id,
             workspace_id: me().workspace?.id,
-            role: "owner",
+            role: "admin",
             scopes: me().scopes,
             expires_at: "2026-10-12T00:00:00.000Z",
           });
@@ -734,7 +734,7 @@ describe("focus after a page change", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 오너",
+          name: "Owner owner@example.com · 어드민",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -1014,7 +1014,7 @@ describe("who the cache belongs to", () => {
     await screen.findByRole("link", { name: "세션 답변 대기 1개" });
     const user = await setupUser();
     await user.click(
-      screen.getByRole("button", { name: "Owner owner@example.com · 오너" }),
+      screen.getByRole("button", { name: "Owner owner@example.com · 어드민" }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
     await screen.findByText("로그아웃했습니다.");

@@ -154,7 +154,7 @@ export function createAgentAdminService(deps: {
     },
 
     /**
-     * Replaces the agent's managing team. Owners and admins name any live
+     * Replaces the agent's managing team. Admins name any live
      * team; anyone else who administers the agent only a team they are in.
      */
     async setManagingTeam(

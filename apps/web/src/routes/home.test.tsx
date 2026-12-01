@@ -64,7 +64,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "owner",
+  role: "admin",
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };
@@ -408,22 +408,6 @@ describe("bootstrap checklist", () => {
     await waitFor(() =>
       expect(read().slice(0, 3)).toEqual(["done", "pending", "pending"]),
     );
-  });
-
-  test("관리자에게는 설치 단계가 없고 연결 목록도 묻지 않는다", async () => {
-    const { api } = renderAt("/", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner], next_cursor: null })),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
-      ...noSessions,
-    });
-    const read = await states();
-    await waitFor(() => expect(read()).toHaveLength(4));
-    expect(
-      api.calls.some((c) => c.path === "/v1/installation/settings/connections"),
-    ).toBe(false);
   });
 });
 
@@ -1408,8 +1392,7 @@ describe("홈 요약", () => {
   });
 
   test.each([
-    ["owner", [], "설치 전체 현황과 워크스페이스 점검 항목입니다."],
-    ["admin", [], "내 세션과 관리하는 에이전트, 워크스페이스 점검 항목입니다."],
+    ["admin", [], "설치 전체 현황과 워크스페이스 점검 항목입니다."],
     [
       "member",
       [agentServer().detail().agent],
@@ -1598,16 +1581,6 @@ describe("홈 요약", () => {
       "member",
       ["내가 시작한 세션 기준", "진행 상황", "연결 상태", "AGENT", "AGENT"],
     ],
-    [
-      "admin",
-      [
-        "내가 시작한 세션 기준",
-        "진행 상황",
-        "연결 상태",
-        "AGENT",
-        "확인할 항목",
-      ],
-    ],
   ] as const)(
     "%s가 관리하는 에이전트는 카드로 보인다",
     async (role, titles) => {
@@ -1653,29 +1626,7 @@ describe("홈 요약", () => {
 
   describe("관리하는 에이전트 카드", () => {
     const agent = agentServer().detail().agent;
-    const summary = (refs: string[], bound: string[]) => ({
-      version: {
-        version_no: 1,
-        role: "reviewer",
-        instructions: "Review.",
-        mcp_servers: [],
-        credential_refs: refs,
-      },
-      connection_id: null,
-      release_label: null,
-      release_model: null,
-      bound_credential_refs: bound,
-      admins: ["Owner"],
-      needs_input_count: 2,
-      running_count: 1,
-      slack_action: null,
-      engine: null,
-      channels: [],
-    });
-    const agentCardOf = async (
-      role: "admin" | "member",
-      agents: () => Response,
-    ) => {
+    const agentCardOf = async (role: "member", agents: () => Response) => {
       const harness = renderAt("/", {
         ...homeRoutes(),
         "GET /v1/auth/me": () => json(200, me(undefined, role)),
@@ -1697,28 +1648,6 @@ describe("홈 요약", () => {
     };
 
     test.each([
-      [[], [], "필요 없음"],
-      [["github", "slack"], ["github", "slack"], "연결됨 2개"],
-      [["github", "slack"], ["github"], "연결 필요 1개"],
-    ])(
-      "admin 카드는 summary의 답 대기·작업 중·자격 증명을 보인다 (%p, %p)",
-      async (refs, bound, credentials) => {
-        const { card } = await agentCardOf("admin", () =>
-          json(200, {
-            items: [{ ...agent, summary: summary(refs, bound) }],
-            next_cursor: null,
-          }),
-        );
-        await waitFor(() => expect(card()?.value).toBe("2"));
-        expect(card()?.rows).toEqual([
-          ["작업 중", "1"],
-          ["최근 7일 세션", "—미계측"],
-          ["자격 증명", credentials],
-        ]);
-      },
-    );
-
-    test.each([
       ["읽기가 실패하면", () => apiError(500, "INTERNAL", "boom")],
       [
         "summary가 없으면",
@@ -1726,9 +1655,9 @@ describe("홈 요약", () => {
       ],
       ["항목이 없으면", () => json(200, { items: [], next_cursor: null })],
     ])(
-      "admin 카드는 %s 미계측 그대로이고 0을 만들지 않는다",
+      "관리하는 멤버의 카드는 %s 미계측 그대로이고 0을 만들지 않는다",
       async (_, agents) => {
-        const { card, services } = await agentCardOf("admin", agents);
+        const { card, services } = await agentCardOf("member", agents);
         await waitFor(() =>
           expect(
             services.queryClient.getQueryState(keys.agents)?.status,
@@ -1742,29 +1671,6 @@ describe("홈 요약", () => {
         ]);
       },
     );
-
-    test("다시 읽기가 실패하면 앞서 읽은 summary를 보이지 않는다", async () => {
-      let fails = false;
-      const { card, services } = await agentCardOf("admin", () =>
-        fails
-          ? apiError(500, "INTERNAL", "boom")
-          : json(200, {
-              items: [{ ...agent, summary: summary([], []) }],
-              next_cursor: null,
-            }),
-      );
-      await waitFor(() => expect(card()?.value).toBe("2"));
-      fails = true;
-      await act(() =>
-        services.queryClient.refetchQueries({ queryKey: keys.agents }),
-      );
-      await waitFor(() => expect(card()?.value).toBe("—미계측"));
-      expect(card()?.rows).toEqual([
-        ["작업 중", "—미계측"],
-        ["최근 7일 세션", "—미계측"],
-        ["자격 증명", "—미계측"],
-      ]);
-    });
 
     test("목록을 읽을 수 없는 구성원 관리자 카드는 미계측이고 목록을 부르지 않는다", async () => {
       const { card, api } = await agentCardOf("member", () =>

@@ -22,7 +22,7 @@ export const teamIdSchema = z.uuid();
 
 /**
  * A `lead` administers every agent the team manages; a `member` does not.
- * Only owners and admins set it (`team.manage`).
+ * Only admins set it (`team.manage`).
  */
 export const TEAM_MEMBER_ROLE_VALUES = ["lead", "member"] as const;
 export const teamMemberRoleSchema = z.enum(TEAM_MEMBER_ROLE_VALUES);

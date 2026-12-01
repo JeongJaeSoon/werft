@@ -259,7 +259,7 @@ integration("secret values on PostgreSQL", () => {
     const store = createPostgresSecretStore(db, key);
     const workspaceId = await workspace();
     const slot = configToken(workspaceId);
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const value = fakeToken();
     const put = await store.put(slot, value, { audit: owner.audit });
     expect(put).toMatchObject({
@@ -322,7 +322,7 @@ integration("secret values on PostgreSQL", () => {
     expect(await store.put(slot, fakeToken(), { audit: member.audit })).toEqual(
       { outcome: "outranked" },
     );
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })

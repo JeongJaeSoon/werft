@@ -110,7 +110,7 @@ let postedScope: SurfacePromptCard["conversationScope"];
 
 beforeEach(() => {
   calls = [];
-  role = "owner";
+  role = "admin";
   answerError = null;
   continueError = null;
   startFreshError = null;

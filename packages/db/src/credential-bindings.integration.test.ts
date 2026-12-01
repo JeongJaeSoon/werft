@@ -38,7 +38,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const BINDERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const BINDERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
@@ -172,7 +172,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("owners, admins and the agent's admins bind; a member does not", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const admin = await person(workspaceId, "admin");
     const member = await person(workspaceId, "member");
     const agentAdmin = await person(workspaceId, "member");
@@ -242,7 +242,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("a release's unbound names follow binding and revoking", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const { agentId, releaseId } = await agentWith(workspaceId, [
       "mcp-notion",
       "slack_bot_token",
@@ -289,7 +289,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("the running count is the agent's open sessions whose card names it", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const { agentId, releaseId } = await agentWith(workspaceId, [
       "slack_bot_token",
     ]);
@@ -324,7 +324,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("a session's acceptance and an unbind serialize on the binding", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const { agentId, releaseId } = await agentWith(workspaceId, [
       "slack_bot_token",
     ]);
@@ -374,7 +374,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("an agent identity's credential is never an agent's, either way round", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const { agentId } = await agentWith(workspaceId, undefined);
     const identity = (credentialRef: string) =>
       db.insert(credentialBindings).values({
@@ -403,7 +403,7 @@ integration("credential bindings on PostgreSQL", () => {
 
     // The same name in another workspace is someone else's.
     const other = await workspace();
-    const otherOwner = await person(other, "owner");
+    const otherOwner = await person(other, "admin");
     const otherAgent = await agentWith(other, undefined);
     expect(
       await bind(otherOwner, otherAgent.agentId, "slack_bot_token"),
@@ -412,7 +412,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("an identity's link binds and releases through the same functions", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const { agentId } = await agentWith(workspaceId, undefined);
     const identityId = randomUUID();
     const link = (credentialRef: string, targetId = identityId) =>
@@ -454,7 +454,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("names are references, not values", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const { agentId } = await agentWith(workspaceId, undefined);
     for (const credentialRef of ["Slack", "a b", "-x", "x".repeat(129), ""]) {
       expect(
@@ -474,7 +474,7 @@ integration("credential bindings on PostgreSQL", () => {
 
   test("contacts are the agent's live admins, else owners and admins", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const admin = await person(workspaceId, "admin");
     const agentAdmin = await person(workspaceId, "member");
     await person(workspaceId, "member");

@@ -91,12 +91,10 @@ export const API_ERROR_CODE_VALUES = [
   // An invite that was revoked, replaced by a newer one, or has expired.
   "INVITE_EXPIRED",
   "INVITE_USED",
-  // The change would leave the workspace with no live owner.
-  "LAST_OWNER",
+  // The change would leave the workspace with no live admin.
+  "LAST_ADMIN",
   // Removing the last person or team that administers an agent.
   "LAST_AGENT_ADMIN",
-  // An admin granting the owner role or changing an owner's.
-  "OWNER_PROTECTED",
   // A manager changing their own role or access.
   "SELF_PROTECTED",
   // A role change for a member whose membership is disabled.

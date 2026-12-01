@@ -781,7 +781,7 @@ describe("POST /v1/agents", () => {
       body,
     );
     expect(created.status).toBe(201);
-    expect(asked).toEqual({ id: TEAM, managerRoles: ["owner", "admin"] });
+    expect(asked).toEqual({ id: TEAM, managerRoles: ["admin"] });
     const missing = await send(
       app(store({ create: async () => ({ outcome: "team_not_found" }) })),
       "POST",

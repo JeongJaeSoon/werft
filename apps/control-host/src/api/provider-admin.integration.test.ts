@@ -388,7 +388,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
       await started.json(),
     );
     const back = await idp.authorize(authorization_url, alice);
-    const setRole = (role: "owner" | "admin") =>
+    const setRole = (role: "admin") =>
       db
         .update(memberships)
         .set({ role })
@@ -401,7 +401,7 @@ integration("sign-in provider settings on PostgreSQL", () => {
       });
       expect(late.status).toBe(401);
     } finally {
-      await setRole("owner");
+      await setRole("admin");
     }
     expect(
       (await refusalOf(await send("POST", path("/enable"), { cookie: owner })))

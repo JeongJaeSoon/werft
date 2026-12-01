@@ -65,7 +65,7 @@ const COLUMNS = [
 
 /**
  * The model settings' connections: the operator file's and the database's in
- * one table, each marked by where it comes from. Only the owner reads them.
+ * one table, each marked by where it comes from. Only an admin reads them.
  */
 export function ModelConnections() {
   const { t } = useI18n();
@@ -445,7 +445,7 @@ function ModelsDialog({
   const { client } = useWerft();
   const role = useRole();
   const [error, setError] = useState<string | null>(null);
-  // Null until the owner toggles one, so the saved list shows through.
+  // Null until an admin toggles one, so the saved list shows through.
   const [checked, setChecked] = useState<ReadonlySet<string> | null>(null);
   const discovery = useQuery(
     connectionModelsQuery(client, id ?? "", id !== null),

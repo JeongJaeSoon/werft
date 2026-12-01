@@ -58,7 +58,6 @@ const member = (user_id: string, display_name: string) => ({
   created_at: "2026-10-01T00:00:00.000Z",
   actions: {
     change_role: {
-      owner: { allowed: true },
       admin: { allowed: true },
       member: { allowed: true },
     },
@@ -73,12 +72,12 @@ const members = () =>
   json(200, {
     items: [member(USER_ID, "Owner"), member(MEMBER_ID, "Mina")],
     next_cursor: null,
-    assignable_roles: ["owner", "admin", "member"],
+    assignable_roles: ["admin", "member"],
   });
 
 const routes = (
   events: (request?: Request) => Response,
-  role: "owner" | "admin" | "member" = "owner",
+  role: "admin" | "member" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   "GET /v1/members": members,
@@ -449,18 +448,6 @@ describe("설정 › 감사 기록", () => {
     expect(screen.queryByRole("group", { name: "적용한 필터" })).toBeNull();
   });
 
-  test("owner가 아니면 메뉴에도 없고 주소로 열어도 없는 화면이며 기록을 읽지 않는다", async () => {
-    const { api } = renderAt(
-      PAGE,
-      routes(() => page([row({})]), "admin"),
-    );
-    expect(await screen.findByText(/찾을 수 없/)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "감사 기록" })).toBeNull();
-    expect(api.calls.some((call) => call.path === "/v1/audit/events")).toBe(
-      false,
-    );
-  });
-
   test("owner의 설정 메뉴에 감사 기록이 있다", async () => {
     renderAt(
       PAGE,
@@ -626,12 +613,12 @@ describe("설정 › 감사 기록", () => {
           ? json(200, {
               items: [member(LATE, "Late")],
               next_cursor: null,
-              assignable_roles: ["owner", "admin", "member"],
+              assignable_roles: ["admin", "member"],
             })
           : json(200, {
               items: [member(USER_ID, "Owner")],
               next_cursor: "m2",
-              assignable_roles: ["owner", "admin", "member"],
+              assignable_roles: ["admin", "member"],
             }),
     });
     const grid = await table();

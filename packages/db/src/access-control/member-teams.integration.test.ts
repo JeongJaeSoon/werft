@@ -72,7 +72,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("owners and admins create, rename and delete teams; names are unique while live", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const admin = await person(db, workspaceId, "admin");
     const plain = await person(db, workspaceId, "member");
 
@@ -153,7 +153,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
     // Another workspace's team does not exist here.
     const elsewhere = await workspace();
-    const stranger = await person(db, elsewhere, "owner");
+    const stranger = await person(db, elsewhere, "admin");
     expect(
       await teams().rename({
         actor: acting(stranger),
@@ -166,7 +166,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("members join at once, leave at once, and the receipt names the person", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const joiner = await person(db, workspaceId, "member");
     const disabled = await person(db, workspaceId, "member");
     await db
@@ -235,7 +235,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("the team list counts each team's current members", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const first = await person(db, workspaceId, "member");
     const second = await person(db, workspaceId, "member");
     const team = await newTeam(owner, "a-staffed");
@@ -258,7 +258,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a person's joined teams are the live teams they are in now; isMember agrees", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const mine = await person(db, workspaceId, "member");
     const other = await person(db, workspaceId, "member");
     const kept = await newTeam(owner, "b-kept");
@@ -308,7 +308,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a disabled member's team row is frozen: no removal, no role change, no receipt", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const off = await person(db, workspaceId, "member");
     const suspended = await person(db, workspaceId, "member");
     const team = await newTeam(owner);
@@ -448,7 +448,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("one's own teams page by name too", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const mine = await person(db, workspaceId, "member");
     const joined = await seedTeams(workspaceId, ["c", "a", "e", "b", "d"]);
     for (const team of joined)
@@ -466,7 +466,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a rename mid-walk moves that team only; the others show once", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const [, , early] = await seedTeams(workspaceId, ["b", "c", "a", "d", "e"]);
     const first = await teams().list(workspaceId, { limit: 2 });
     expect(first.items.map((team) => team.name)).toEqual(["a", "b"]);
@@ -529,7 +529,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("adding a member queues behind a suspension of them instead of deadlocking it", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     // The suspension below locks the lower user_id first; make that the
     // joiner, the order in which the add used to deadlock.
     let joiner = await person(db, workspaceId, "member");
@@ -574,7 +574,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
 
   test("a reused receipt id fails the write rather than reading as a name clash", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const receiptId = randomUUID();
     const create = (name: string) =>
       teams().create({
@@ -597,7 +597,7 @@ integration("teams and teams as agent admins on PostgreSQL", () => {
   });
   test("owners and admins set a team's monthly budget limit; its agent's own work runs within it", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const admin = await person(db, workspaceId, "admin");
     const plain = await person(db, workspaceId, "member");
     const team = await newTeam(owner);

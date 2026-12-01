@@ -317,8 +317,8 @@ export function registerPublicAuthRoutes(
     await passwords.admitTokenRequest(passwords.clientOf(context));
     const raw = await parseJsonBody(context, setupTokenOnlySchema);
     const token = typeof raw.setup_token === "string" ? raw.setup_token : null;
-    // A live link exists only while no live owner does, so a caller without
-    // one cannot tell an install with a live owner from one without.
+    // A live link exists only while no live admin does, so a caller without
+    // one cannot tell an install with a live admin from one without.
     const tokenHash = token === null ? null : hashWebSessionToken(token);
     if (
       tokenHash === null ||
@@ -350,7 +350,7 @@ export function registerPublicAuthRoutes(
         }),
       );
       deps.logger?.info(
-        recovered ? "Bootstrap recovered an owner" : "Bootstrap completed",
+        recovered ? "Bootstrap recovered an admin" : "Bootstrap completed",
         { user_id: user.id, workspace_id: workspace.id },
       );
       return jsonWithSchema(
@@ -359,12 +359,12 @@ export function registerPublicAuthRoutes(
         {
           user_id: user.id,
           workspace: workspaceView(workspace),
-          role: "owner",
+          role: "admin",
         },
         201,
       );
     } catch (error) {
-      // The loser of two requests with one link: the winner made the owner.
+      // The loser of two requests with one link: the winner made the admin.
       if (error instanceof BootstrapDoneError) {
         throw new ApiHttpError(409, "BOOTSTRAP_DONE", "Bootstrap already done");
       }
@@ -409,7 +409,7 @@ export function registerPublicAuthRoutes(
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an owner who may still issue one, or from the operator's recovery command.",
+        "This password reset link was withdrawn: whoever issued it can no longer reset this account. A new link has to come from an admin who may still issue one, or from the operator's recovery command.",
         false,
         undefined,
         { reason_code: "reset_link_withdrawn" },
@@ -1146,7 +1146,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       throw new ApiHttpError(
         409,
         "REVISION_CONFLICT",
-        "The emergency admin keeps their password; name another owner first",
+        "The emergency admin keeps their password; name another admin first",
         false,
         undefined,
         { reason_code: "emergency_admin" },
@@ -1171,7 +1171,7 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "Password reset links are issued from an owner's session",
+        "Password reset links are issued from an admin's session",
       );
     }
     if (principal.workspace_id !== params.id) {
@@ -1181,18 +1181,18 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
       { userId: principal.id, role: principal.role },
       params.userId,
     );
-    if (denial === "owner_required") {
+    if (denial === "admin_required") {
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "Only an owner can issue a password reset link",
+        "Only an admin can issue a password reset link",
       );
     }
     if (denial === "self_protected") {
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "An owner cannot issue a password reset link for themselves",
+        "An admin cannot issue a password reset link for themselves",
       );
     }
     const body = await parseJsonBody(context, issuePasswordResetRequestSchema);
@@ -1232,11 +1232,11 @@ export function registerAuthRoutes(router: ApiRouter, deps: AuthRouteDeps) {
           "UNAUTHORIZED",
           "Session is no longer valid",
         );
-      case "owner_elsewhere":
+      case "admin_elsewhere":
         throw new ApiHttpError(
           403,
           "FORBIDDEN",
-          "The member owns another workspace; only that workspace can reset them",
+          "The member administers another workspace; only that workspace can reset them",
         );
       case "password_closed":
         throw new ApiHttpError(

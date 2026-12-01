@@ -184,7 +184,7 @@ class Web {
 
 // ---------------------------------------------------------------- people
 
-type Role = "owner" | "admin" | "member";
+type Role = "admin" | "member";
 type Person = {
   key: string;
   email: string;
@@ -201,7 +201,7 @@ const PEOPLE: Person[] = [
     key: "owner",
     email: "demo-owner@example.test",
     name: "Demo Owner",
-    role: "owner",
+    role: "admin",
     slackUser: "U0OWNER",
     link: "active",
   },
@@ -225,7 +225,7 @@ const PEOPLE: Person[] = [
     key: "owner2",
     email: "hana.jung@example.test",
     name: "정하나",
-    role: "owner",
+    role: "admin",
   },
   {
     key: "alex",
@@ -268,7 +268,7 @@ const PEOPLE: Person[] = [
     key: "empty",
     email: "empty.owner@example.test",
     name: "빈 워크스페이스 관리자",
-    role: "owner",
+    role: "admin",
     emptyWorkspace: true,
   },
 ];
@@ -1083,7 +1083,7 @@ async function ensureGitHubApp(workspaceId: string) {
         },
       },
       receiptId: crypto.randomUUID(),
-      roles: ["owner"],
+      roles: ["admin"],
     },
   );
   if (result.outcome !== "stored")
@@ -2307,7 +2307,7 @@ async function main() {
     `limits: ${JSON.stringify(limits?.limits ?? null)} usage: ${JSON.stringify(limits?.usage ?? null)}`,
   );
   await step("usage history", () => usageHistory(limits));
-  // An owner reading a private session leaves an audit trail.
+  // An admin reading a private session leaves an audit trail.
   const privateId = ids["session:비공개 세션 — 인사 평가 메모 정리"];
   if (privateId)
     await step("audit read", () =>

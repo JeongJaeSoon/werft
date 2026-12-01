@@ -27,7 +27,7 @@ const PIN = {
   features: { ...GITHUB_FEATURES_NONE, actions: true },
   actions_allow: [{ workflow: "ci.yml" }],
 };
-const MANAGERS = ["owner", "admin"] as const;
+const MANAGERS = ["admin"] as const;
 
 integration("turning one repository on or off on PostgreSQL", () => {
   let database: TempDatabase;
@@ -67,7 +67,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
   async function fixture(
     options: {
       release?: boolean;
-      role?: "owner" | "member";
+      role?: "admin" | "member";
       app?: boolean;
       /** The release's `github` pin; releases cannot be changed later. */
       github?: unknown;
@@ -88,7 +88,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
     );
     await pool.query(
       "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, $3)",
-      [workspaceId, userId, options.role ?? "owner"],
+      [workspaceId, userId, options.role ?? "admin"],
     );
     const teamId = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
@@ -144,7 +144,7 @@ integration("turning one repository on or off on PostgreSQL", () => {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: options.role ?? "owner",
+        role: options.role ?? "admin",
         scopes: ["sessions:read", "sessions:write"],
       },
       { kind: "web" },

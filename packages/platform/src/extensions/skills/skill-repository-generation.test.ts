@@ -21,7 +21,7 @@ const ID = "019a0000-0000-7000-8000-0000000000c1";
 const SKILL = "019a0000-0000-7000-8000-0000000000c2";
 const VERSION = "019a0000-0000-7000-8000-0000000000c3";
 
-const caller = (role: "owner" | "member" = "owner") =>
+const caller = (role: "admin" | "member" = "admin") =>
   callerFor(
     {
       kind: "user",

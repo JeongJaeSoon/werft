@@ -25,8 +25,7 @@ import {
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const OTHER = "019a0000-0000-7000-8000-0000000000a2";
 const USERS = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
-  admin: "019a0000-0000-7000-8000-0000000000c2",
+  admin: "019a0000-0000-7000-8000-0000000000c1",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const BASE = "https://hooks.example.test/in";
@@ -46,7 +45,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -116,13 +115,13 @@ function admin(
 }
 
 describe("the GitHub webhook settings service", () => {
-  test("is the signed-in owner's: an admin, a member and an owner's API key read, save and send nothing", async () => {
+  test("is the signed-in admin's: a member and an admin's API key read, save and send nothing", async () => {
     const {
       admin: service,
       saves,
       sent,
     } = admin({ publicUrl: BASE }, [app(7, [WORKSPACE])]);
-    for (const who of [caller("admin"), caller("member"), apiKey]) {
+    for (const who of [caller("member"), apiKey]) {
       for (const attempt of [
         service.read(who),
         service.change(who, { webhook_public_url: "https://new.example.test" }),
@@ -141,7 +140,7 @@ describe("the GitHub webhook settings service", () => {
       app(8, [WORKSPACE, OTHER]),
       app(9, [OTHER]),
     ]);
-    expect(await service.read(caller("owner"))).toEqual({
+    expect(await service.read(caller("admin"))).toEqual({
       webhook_public_url: BASE,
       webhook_url: URL,
       apps: [
@@ -151,7 +150,7 @@ describe("the GitHub webhook settings service", () => {
       ],
     });
     const empty = admin(null);
-    expect(await empty.admin.read(caller("owner"))).toEqual({
+    expect(await empty.admin.read(caller("admin"))).toEqual({
       webhook_public_url: null,
       webhook_url: null,
       apps: [],
@@ -169,10 +168,10 @@ describe("the GitHub webhook settings service", () => {
       [app(7, [WORKSPACE]), app(8, [OTHER]), app(9, [OTHER], null)],
       { 8: "url_refused" },
     );
-    const answer = await service.change(caller("owner"), {
+    const answer = await service.change(caller("admin"), {
       webhook_public_url: ` ${BASE}/ `,
     });
-    expect(saves).toEqual([{ value: BASE, userId: USERS.owner }]);
+    expect(saves).toEqual([{ value: BASE, userId: USERS.admin }]);
     expect(answer.receipt_id).toBeString();
     expect(answer.webhook_url).toBe(URL);
     expect(answer.updates).toEqual([
@@ -230,11 +229,11 @@ describe("the GitHub webhook settings service", () => {
       },
       warn: () => {},
     });
-    const first = service.change(caller("owner"), {
+    const first = service.change(caller("admin"), {
       webhook_public_url: "https://a.example.test",
     });
     await Bun.sleep(0);
-    await service.change(caller("owner"), {
+    await service.change(caller("admin"), {
       webhook_public_url: "https://b.example.test",
     });
     releaseFirst();
@@ -273,7 +272,7 @@ describe("the GitHub webhook settings service", () => {
           await memory.store.setPublicUrl({
             value: next,
             audit: {
-              userId: USERS.owner,
+              userId: USERS.admin,
               workspaceId: WORKSPACE,
               receiptId: crypto.randomUUID(),
             },
@@ -283,7 +282,7 @@ describe("the GitHub webhook settings service", () => {
       },
       warn: () => {},
     });
-    const answer = await service.change(caller("owner"), {
+    const answer = await service.change(caller("admin"), {
       webhook_public_url: "https://a.example.test",
     });
     expect(answer.updates).toEqual([
@@ -336,7 +335,7 @@ describe("the GitHub webhook settings service", () => {
           await memory.store.setPublicUrl({
             value: "https://b.example.test",
             audit: {
-              userId: USERS.owner,
+              userId: USERS.admin,
               workspaceId: WORKSPACE,
               receiptId: crypto.randomUUID(),
             },
@@ -345,7 +344,7 @@ describe("the GitHub webhook settings service", () => {
         },
         warn: () => {},
       });
-      const answer = await service.change(caller("owner"), {
+      const answer = await service.change(caller("admin"), {
         webhook_public_url: "https://a.example.test",
       });
       expect(answer.updates).toEqual([
@@ -357,10 +356,10 @@ describe("the GitHub webhook settings service", () => {
 
   test("an updated App gets one PATCH when the address did not move, and one more per address saved since", async () => {
     const still = admin(null, [app(7, [WORKSPACE])]);
-    await still.admin.change(caller("owner"), { webhook_public_url: BASE });
+    await still.admin.change(caller("admin"), { webhook_public_url: BASE });
     expect(still.sent.map(({ url }) => url)).toEqual([URL]);
     const retried = admin({ publicUrl: BASE }, [app(7, [WORKSPACE])]);
-    await retried.admin.retry(caller("owner"), { app_ids: [7] });
+    await retried.admin.retry(caller("admin"), { app_ids: [7] });
     expect(retried.sent.map(({ url }) => url)).toEqual([URL]);
   });
 
@@ -368,7 +367,7 @@ describe("the GitHub webhook settings service", () => {
     const { admin: service, sent } = admin({ publicUrl: BASE }, [
       app(7, [WORKSPACE]),
     ]);
-    const answer = await service.change(caller("owner"), {
+    const answer = await service.change(caller("admin"), {
       webhook_public_url: BASE,
     });
     expect(answer.receipt_id).toBeUndefined();
@@ -383,7 +382,7 @@ describe("the GitHub webhook settings service", () => {
         sent,
         row,
       } = admin({ publicUrl: BASE }, [app(7, [WORKSPACE])]);
-      const answer = await service.change(caller("owner"), {
+      const answer = await service.change(caller("admin"), {
         webhook_public_url: cleared,
       });
       expect(answer).toMatchObject({
@@ -407,7 +406,7 @@ describe("the GitHub webhook settings service", () => {
     const { admin: service, saves, sent } = admin(null, [app(7, [WORKSPACE])]);
     expect(
       await refusal(
-        service.change(caller("owner"), { webhook_public_url: value }),
+        service.change(caller("admin"), { webhook_public_url: value }),
       ),
     ).toEqual({
       code: "BAD_REQUEST",
@@ -424,7 +423,7 @@ describe("the GitHub webhook settings service", () => {
       saves,
     } = admin({ publicUrl: BASE }, [app(7, [WORKSPACE]), app(8, [OTHER])]);
     expect(
-      await service.retry(caller("owner"), { app_ids: [8, 8, 404] }),
+      await service.retry(caller("admin"), { app_ids: [8, 8, 404] }),
     ).toEqual({
       updates: [
         { app_id: 8, name: "werft-8", outcome: "updated" },
@@ -444,7 +443,7 @@ describe("the GitHub webhook settings service", () => {
     for (const initial of [null, { publicUrl: null }]) {
       const { admin: service, sent } = admin(initial, [app(7, [WORKSPACE])]);
       expect(
-        await refusal(service.retry(caller("owner"), { app_ids: [7] })),
+        await refusal(service.retry(caller("admin"), { app_ids: [7] })),
       ).toEqual({
         code: "REVISION_CONFLICT",
         details: { reason_code: "webhook_url_unset" },
@@ -459,7 +458,7 @@ describe("the webhook URL Apps and the skill sync read", () => {
     const { store } = memoryStore(null);
     const url = githubWebhookUrlFrom(store);
     const audit = {
-      userId: USERS.owner,
+      userId: USERS.admin,
       workspaceId: WORKSPACE,
       receiptId: "r",
     };

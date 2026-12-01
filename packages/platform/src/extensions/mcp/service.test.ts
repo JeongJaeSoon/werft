@@ -37,7 +37,7 @@ function user(id: string, role: WorkspaceRole): Caller {
     crypto.randomUUID(),
   );
 }
-const owner = user(OWNER, "owner");
+const owner = user(OWNER, "admin");
 const admin = user(ADMIN, "admin");
 const member = user(MEMBER, "member");
 const ownerKey = callerFor(
@@ -46,7 +46,7 @@ const ownerKey = callerFor(
     id: KEY,
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   },
   { kind: "api" },
   crypto.randomUUID(),

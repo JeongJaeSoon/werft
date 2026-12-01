@@ -77,7 +77,7 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
       [userId, `${userId}@example.invalid`],
     );
     await pool.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
       [workspaceId, userId],
     );
     return { workspaceId, userId };

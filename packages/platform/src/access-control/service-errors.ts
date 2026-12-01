@@ -30,11 +30,11 @@ export class AuthorizationUndecidedError extends SessionServiceError {
 export const NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "Resource not found");
 
-/** The emergency admin stays a live owner with a password. */
+/** The emergency admin stays a live admin with a password. */
 export const EMERGENCY_ADMIN = () =>
   new SessionServiceError(
     "REVISION_CONFLICT",
-    "This person is the emergency admin; name another owner first",
+    "This person is the emergency admin; name another admin first",
     undefined,
     { reason_code: "emergency_admin" },
   );
@@ -49,7 +49,7 @@ export const TEAM_NOT_FOUND = () =>
   new SessionServiceError("NOT_FOUND", "No team in this workspace has that id");
 
 /**
- * Anyone but an owner or admin names, as a managing team, only a team they are
+ * Anyone but an admin names, as a managing team, only a team they are
  * in, and names no admin team at all.
  */
 export const TEAM_NOT_ALLOWED = () =>

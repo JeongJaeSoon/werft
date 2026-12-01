@@ -62,7 +62,7 @@ export function useAchievementJudge() {
 /**
  * Sets up the achievement judge's decision model: the installation's
  * `openai_decisions` connections, written through the settings API like any
- * other connection, so only the owner can.
+ * other connection, so only an admin can.
  */
 export function useDecisionModelSetup(
   onOutcome: (outcome: Outcome | null) => void,

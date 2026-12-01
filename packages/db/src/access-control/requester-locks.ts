@@ -456,7 +456,7 @@ export async function lockAgentUse(
 /**
  * Whether the requester may feed a preview session of `agentId` now: a
  * person signed in themselves (no key, no Slack link) who manages the agent,
- * as a workspace owner or admin or one of its admins (`administers`). The
+ * as a workspace admin or one of its admins (`administers`). The
  * admin rows are share-locked here in the documented order, so a demotion
  * that commits after this either waits for the write or is seen by it.
  */

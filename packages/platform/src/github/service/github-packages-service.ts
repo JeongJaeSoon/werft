@@ -40,7 +40,7 @@ function refused(outcome: GitHubPackagesWriteRefusal | "not_found"): never {
 
 /**
  * The workspace's GitHub Packages bot token and package allowlist. Members
- * read the summary; an owner or admin signed in to the console changes it.
+ * read the summary; an admin signed in to the console changes it.
  * A token is stored only after GitHub says it is a classic token whose one
  * scope is `read:packages`, and is never answered back.
  */

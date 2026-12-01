@@ -34,7 +34,7 @@ const COMMIT_B = "b".repeat(40);
 const URL = "https://github.com/anthropics/skills";
 
 const caller = (
-  role: "owner" | "admin" | "member" = "owner",
+  role: "admin" | "member" = "admin",
   surface: "web" | "api" = "web",
 ) =>
   callerFor(
@@ -718,7 +718,7 @@ describe("registering a skill repository", () => {
   test("only an owner or admin in a console session registers, and nothing is read for anyone else", async () => {
     const { service, state, rows } = setup();
     expect(
-      await refusal(service.register(caller("owner", "api"), { url: URL })),
+      await refusal(service.register(caller("admin", "api"), { url: URL })),
     ).toEqual(["FORBIDDEN", "web_session_required"]);
     expect(
       (await refusal(service.register(caller("member"), { url: URL })))[0],
@@ -1394,7 +1394,7 @@ describe("switching a skill on and off", () => {
     ).toBe("FORBIDDEN");
     expect(
       await refusal(
-        service.setSwitch(caller("owner", "api"), id, pdf.id, true),
+        service.setSwitch(caller("admin", "api"), id, pdf.id, true),
       ),
     ).toEqual(["FORBIDDEN", "web_session_required"]);
     await service.remove(caller(), id);

@@ -91,7 +91,7 @@ beforeAll(async () => {
     .insert(workspaces)
     .values({ id: workspaceId, slug: "acme", name: "Acme" });
   const hash = await Bun.password.hash(secret, { algorithm: "argon2id" });
-  for (const role of ["owner", "admin", "member"] as const) {
+  for (const role of ["admin", "member"] as const) {
     const [user] = await db
       .insert(users)
       .values({
@@ -193,14 +193,14 @@ integration(
       "private",
     );
     const open = await sessionWithCall(
-      "owner",
+      "admin",
       "owner's work",
       new Date(T0.getTime() + 1000),
     );
     const sessionsOf = (body: UsageToolCallsResponse) =>
       body.calls.map((call) => [call.session_id, call.title]);
 
-    const owner = await calls("owner", "installation");
+    const owner = await calls("admin", "installation");
     expect(sessionsOf(owner)).toEqual([
       [null, null],
       [open, "owner's work"],
@@ -213,7 +213,7 @@ integration(
       .update(sessionShares)
       .set({ scope: "workspace" })
       .where(eq(sessionShares.sessionId, hidden));
-    expect(sessionsOf(await calls("owner", "installation"))).toEqual([
+    expect(sessionsOf(await calls("admin", "installation"))).toEqual([
       [hidden, "member's private work"],
       [open, "owner's work"],
     ]);

@@ -148,7 +148,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 오너",
+        name: "Owner owner@example.com · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -180,7 +180,7 @@ describe("workspace shell", () => {
       );
       expect(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 오너",
+          name: "Owner owner@example.com · 어드민",
         }),
       ).toBeDefined();
       expect(callsTo(api.calls, "/v1/auth/me").length).toBe(3);
@@ -219,7 +219,7 @@ describe("workspace shell", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 오너",
+          name: "Owner owner@example.com · 어드민",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -240,7 +240,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 오너",
+        name: "Owner owner@example.com · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -264,7 +264,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 오너",
+        name: "Owner owner@example.com · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -301,7 +301,7 @@ describe("로그인", () => {
         return json(200, {
           user_id: me().user?.id,
           workspace_id: me().workspace?.id,
-          role: "owner",
+          role: "admin",
           scopes: me().scopes,
           expires_at: "2026-10-12T00:00:00.000Z",
         });
@@ -675,7 +675,7 @@ describe("i18n·반응형·키보드", () => {
       expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
       expect(
         screen.getByRole("button", {
-          name: "Owner owner@example.com · 오너",
+          name: "Owner owner@example.com · 어드민",
         }),
       ).toBeDefined();
       expect(window.innerWidth).toBe(width);
@@ -688,7 +688,7 @@ describe("i18n·반응형·키보드", () => {
     // axe label-content-name-mismatch compares an aria-label with the
     // visible text, avatar letter included; the name comes from content.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
-    expect(trigger.textContent).toBe("OOwner owner@example.com · 오너");
+    expect(trigger.textContent).toBe("OOwner owner@example.com · 어드민");
     // A long address is cut on screen; the title holds all of it.
     expect(
       within(trigger).getByText("owner@example.com").getAttribute("title"),

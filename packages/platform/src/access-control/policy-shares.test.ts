@@ -34,7 +34,7 @@ const KEY = "019a0000-0000-7000-8000-0000000000f1";
 const OTHER_KEY = "019a0000-0000-7000-8000-0000000000f2";
 
 const USERS = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
+  other_admin: "019a0000-0000-7000-8000-0000000000c1",
   admin: "019a0000-0000-7000-8000-0000000000c2",
   creator: "019a0000-0000-7000-8000-0000000000c3",
   member: "019a0000-0000-7000-8000-0000000000c4",
@@ -47,8 +47,8 @@ const PERSONS = "019a0000-0000-7000-8000-00000000e0a1";
 const KEYS = "019a0000-0000-7000-8000-00000000e0b1";
 const OPEN = "019a0000-0000-7000-8000-00000000e0c1";
 // The creator's sessions shared with the workspace and with a team of the
-// member, the agent admin and the admin; a service key's shared with the
-// workspace.
+// member, the agent admin and the admin (not the other admin); a service
+// key's shared with the workspace.
 const CREATORS_OPEN = "019a0000-0000-7000-8000-00000000e0d1";
 const CREATORS_TEAM = "019a0000-0000-7000-8000-00000000e0e1";
 const KEYS_OPEN = "019a0000-0000-7000-8000-00000000e0f1";
@@ -98,7 +98,7 @@ const agents: AgentAuthority = {
 };
 
 type Who =
-  | "owner"
+  | "other_admin"
   | "admin"
   | "creator"
   | "member"
@@ -108,7 +108,7 @@ type Who =
   | "creators_key";
 
 const ROLES: Record<keyof typeof USERS, WorkspaceRole> = {
-  owner: "owner",
+  other_admin: "admin",
   admin: "admin",
   creator: "member",
   member: "member",
@@ -227,11 +227,11 @@ describe("a private session", () => {
     }
   });
 
-  test("does not exist for anyone else, owner and admin included", async () => {
+  test("does not exist for anyone else, both admins included", async () => {
     for (const who of [
       "member",
       "agent_admin",
-      "owner",
+      "other_admin",
       "admin",
       "service_key",
     ] as const) {
@@ -251,7 +251,9 @@ describe("a private session", () => {
     expect(await reason("other_key", "session.read", on(KEYS))).toBe(
       "not_found",
     );
-    expect(await reason("owner", "session.read", on(KEYS))).toBe("not_found");
+    expect(await reason("other_admin", "session.read", on(KEYS))).toBe(
+      "not_found",
+    );
   });
 
   test("the share is judged before the key's scopes", async () => {
@@ -274,7 +276,7 @@ describe("a manager outside the share", () => {
   test("ends, recovers or takes it over only with a reason", async () => {
     for (const [action, who, without] of [
       ["session.control", "admin", "not_found"],
-      ["session.recover", "owner", "not_found"],
+      ["session.recover", "other_admin", "not_found"],
       ["member.manage", "admin", "justification_required"],
     ] as const) {
       expect(await reason(who, action, on(PERSONS))).toBe(without);
@@ -292,28 +294,22 @@ describe("a manager outside the share", () => {
   test("still cannot read or write it with a reason", async () => {
     for (const action of ["session.read", "session.submit"] as const) {
       expect(
-        await reason("owner", action, on(PERSONS), { justification: "x" }),
+        await reason("other_admin", action, on(PERSONS), {
+          justification: "x",
+        }),
       ).toBe("not_found");
     }
   });
 
-  test("recovery stays the owner's", async () => {
-    expect(
-      await reason("admin", "session.recover", on(PERSONS), {
-        justification: "x",
-      }),
-    ).toBe("role");
-  });
-
   test("needs no reason for a session in the share", async () => {
     expect(await reason("admin", "member.manage", on(OPEN))).toBe("ok");
-    expect(await reason("owner", "session.control", on(OPEN))).toBe("ok");
+    expect(await reason("other_admin", "session.control", on(OPEN))).toBe("ok");
   });
 });
 
 describe("audit read (D22)", () => {
-  test("is the owner's and the admin's, with a reason every time", async () => {
-    for (const who of ["owner", "admin"] as const) {
+  test("is an admin's, with a reason every time", async () => {
+    for (const who of ["admin"] as const) {
       for (const id of [PERSONS, OPEN]) {
         expect(await reason(who, "session.audit_read", on(id))).toBe(
           "justification_required",
@@ -345,10 +341,10 @@ describe("audit read (D22)", () => {
 });
 
 describe("session.share (D21)", () => {
-  // o allowed, x refused. Columns: owner, admin, creator, member, agent
-  // admin, service key, the creator's personal key.
+  // o allowed, x refused. Columns: other admin, admin, creator, member,
+  // agent admin, service key, the creator's personal key.
   const WHO: Who[] = [
-    "owner",
+    "other_admin",
     "admin",
     "creator",
     "member",
@@ -378,7 +374,7 @@ describe("session.share (D21)", () => {
       "not_found",
     );
     expect(await reason("member", "session.share", on(OPEN))).toBe("ok");
-    expect(await reason("owner", "session.share", on(OPEN))).toBe("role");
+    expect(await reason("other_admin", "session.share", on(OPEN))).toBe("role");
   });
 
   test("without a store whose session it is cannot be read", async () => {
@@ -400,10 +396,10 @@ describe("session.approve (94S-798)", () => {
   // Seeing a session through its share is not answering for its creator.
   // o allowed, r refused (403), n not found (404), s the key that started
   // the session (every fixture session was started through the service
-  // key). Columns: owner, admin, creator, member, agent admin,
+  // key). Columns: other admin, admin, creator, member, agent admin,
   // service key, the creator's personal key.
   const WHO: Who[] = [
-    "owner",
+    "other_admin",
     "admin",
     "creator",
     "member",
@@ -529,10 +525,10 @@ describe("session.approve (94S-798)", () => {
 describe("session.rename (94S-804)", () => {
   // The same people as session.approve: seeing a session through its share
   // is not naming it. o allowed, r refused (403), n not found (404).
-  // Columns: owner, admin, creator, member, agent admin, service key, the
-  // creator's personal key.
+  // Columns: other admin, admin, creator, member, agent admin, service key,
+  // the creator's personal key.
   const WHO: Who[] = [
-    "owner",
+    "other_admin",
     "admin",
     "creator",
     "member",
@@ -576,7 +572,10 @@ describe("session.rename (94S-804)", () => {
 
   test("names one session: never the collection", async () => {
     expect(
-      await reason("owner", "session.rename", { kind: "session", id: null }),
+      await reason("other_admin", "session.rename", {
+        kind: "session",
+        id: null,
+      }),
     ).toBe("role");
   });
 });
@@ -622,7 +621,7 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       ["member", false],
       ["creator", true],
       ["agent_admin", true],
-      ["owner", true],
+      ["other_admin", true],
       ["admin", true],
     ] as const) {
       const { pending, caller, rows } = service(who);
@@ -754,12 +753,12 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
 });
 
 describe("session.admin_list", () => {
-  test("is the owner's and the admin's alone", async () => {
+  test("is an admin's alone", async () => {
     const onWorkspace = { kind: "workspace", id: WORKSPACE } as const;
     const got = await Promise.all(
       (
         [
-          "owner",
+          "other_admin",
           "admin",
           "member",
           "agent_admin",
@@ -795,7 +794,7 @@ describe("what is kept", () => {
 
   test("every allowed audit read, share and reasoned action, with its reason", async () => {
     const { rows, decisions } = log();
-    await decide("owner", "session.audit_read", on(PERSONS), {
+    await decide("other_admin", "session.audit_read", on(PERSONS), {
       justification: "incident 42",
       decisions,
     });

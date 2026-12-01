@@ -36,10 +36,10 @@
 #
 # A release that read keys from Secrets Manager gets the fake GitHub App's
 # key handed into its secrets service after stage 1 comes up, and the keys
-# of its connections and repositories are stored as the first owner after
-# the migrate, the way an operator does after this upgrade. The migrate
-# retires its catalog MCP servers with their stored values, so none is
-# stored for them.
+# of its connections and repositories are stored as the first owner before
+# the migrate: the migrate makes every owner an admin, whom the old release
+# no longer lets write installation settings. The migrate retires its
+# catalog MCP servers with their stored values, so none is stored for them.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -230,15 +230,6 @@ if [ -n "$secrets" ]; then
   sleep 25
 fi
 drive 1
-
-echo "== stage 2: migrate of ${new_control_host:-this checkout}" >&2
-built=()
-[ -n "$new_control_host" ] || built+=(migrate api)
-[ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
-[ "${#built[@]}" = 0 ] || dc build "${built[@]}" >"$out/build.log" 2>&1 ||
-  { tail -50 "$out/build.log" >&2; exit 1; }
-dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
-  { tail -50 "$out/migrate.log" >&2; exit 1; }
 compat_owner_cookie() { env -u ANTHROPIC_API_KEY bun run tests/e2e/owner-cookie.ts; }
 # The fake providers take any key.
 placeholder_key=compat-placeholder-key
@@ -250,6 +241,26 @@ esac
 seed_credentials compat_owner_cookie "${seeds[@]}" -- \
   docker exec -i -e SEED_COOKIE "$fake_git" bun run packages/testkit/src/seed-credentials-main.ts \
   >"$out/seed.log" 2>&1 || { cat "$out/seed.log" >&2; exit 1; }
+
+echo "== stage 2: migrate of ${new_control_host:-this checkout}" >&2
+built=()
+[ -n "$new_control_host" ] || built+=(migrate api)
+[ -n "$new_egress_proxy" ] || built+=("${proxies[@]}")
+[ "${#built[@]}" = 0 ] || dc build "${built[@]}" >"$out/build.log" 2>&1 ||
+  { tail -50 "$out/build.log" >&2; exit 1; }
+dc run --rm --no-deps migrate >"$out/migrate.log" 2>&1 ||
+  { tail -50 "$out/migrate.log" >&2; exit 1; }
+# The old release reads the first owner as an admin now and refuses its
+# settings writes until stage 4 replaces it. The cookie goes on stdin, not
+# in a process listing.
+refused="$(compat_owner_cookie | sed 's/^/cookie: /' |
+  curl -sS -o /dev/null -w '%{http_code}' -X POST -H @- \
+    -H 'content-type: application/json' -H 'x-requested-with: werft-web' \
+    -H "idempotency-key: compat-after-migrate-$project" \
+    --data '{"value":"compat-placeholder-key"}' \
+    "$E2E_API_URL/v1/installation/settings/repositories/sample-app/credential")"
+[ "$refused" = 403 ] ||
+  { echo "compat: the old release answered $refused, not 403, to a former owner's settings write after the migrate" >&2; exit 1; }
 drive 2
 
 echo "== stage 3: the proxy of ${new_egress_proxy:-this checkout}" >&2

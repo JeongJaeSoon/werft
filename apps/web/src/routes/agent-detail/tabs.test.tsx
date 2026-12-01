@@ -1178,7 +1178,7 @@ describe("에이전트 상세 탭", () => {
                 user_id: USER_ID,
                 email: "minho@acme.test",
                 display_name: "이민호",
-                role: "owner",
+                role: "admin",
                 disabled_at: null,
                 created_at: "2026-10-01T00:00:00.000Z",
               },

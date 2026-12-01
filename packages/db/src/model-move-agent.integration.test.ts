@@ -15,7 +15,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
@@ -131,14 +131,25 @@ integration("an agent moves to the next model of its series", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
+    // Another admin keeps the workspace a live admin while the caller is demoted.
+    const keeper = randomUUID();
+    await db.insert(users).values({
+      id: keeper,
+      email: `${keeper}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "keeper",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: keeper, role: "admin" });
     return callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),
@@ -306,11 +317,16 @@ integration("an agent moves to the next model of its series", () => {
     });
   }
 
-  async function demote(caller: Caller, role: "member" | "owner") {
+  async function demote(caller: Caller, role: "member" | "admin") {
     await db
       .update(memberships)
       .set({ role })
-      .where(eq(memberships.workspaceId, caller.ownerId));
+      .where(
+        and(
+          eq(memberships.workspaceId, caller.ownerId),
+          eq(memberships.userId, caller.actor?.userId ?? ""),
+        ),
+      );
   }
 
   test("a move that fails before any release is made is kept on the agent, and only for the state it failed in", async () => {
@@ -362,7 +378,7 @@ integration("an agent moves to the next model of its series", () => {
     await runner.runOnce();
     expect(await failureOf(caller, agentId)).not.toBeNull();
 
-    await demote(caller, "owner");
+    await demote(caller, "admin");
     expect(await runner.runOnce()).toBe(1);
 
     expect(await activeModel(agentId)).toBe("claude-opus-5-1");
@@ -382,7 +398,7 @@ integration("an agent moves to the next model of its series", () => {
     await failingRunner().runOnce();
     expect(await failureOf(caller, agentId)).not.toBeNull();
 
-    await demote(caller, "owner");
+    await demote(caller, "admin");
     await service(CUT).updateAgent(caller, agentId, {
       card: card("claude-opus-5-1"),
     });

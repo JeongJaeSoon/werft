@@ -444,7 +444,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       ),
       send("GET", "/v1/invites", undefined, headers),
       send("GET", "/v1/members", undefined, headers),
-      send("PATCH", `/v1/members/${memberId}`, { role: "owner" }, headers),
+      send("PATCH", `/v1/members/${memberId}`, { role: "admin" }, headers),
       send("DELETE", `/v1/invites/${crypto.randomUUID()}`, undefined, headers),
     ]);
     expect(refused.map((response) => response.status)).toEqual([
@@ -561,7 +561,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     const promoted = await send(
       "PATCH",
       `/v1/members/${memberId}`,
-      { role: "owner" },
+      { role: "admin" },
       as(ownerCookie),
     );
     expect(promoted.status).toBe(200);
@@ -613,7 +613,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
     const restored = await send(
       "PATCH",
       `/v1/members/${ownerId}`,
-      { role: "owner" },
+      { role: "admin" },
       as(memberCookie),
     );
     expect(restored.status).toBe(200);
@@ -752,7 +752,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
         passwordHash: await hashPassword(PASSWORD),
         displayName: "Owner elsewhere",
       });
-      await db.insert(memberships).values({ ...elsewhere, role: "owner" });
+      await db.insert(memberships).values({ ...elsewhere, role: "admin" });
       await db.insert(loginMethods).values({
         id: crypto.randomUUID(),
         userId: elsewhere.userId,
@@ -785,7 +785,7 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
       // Stepping down yourself is refused outright, so both stay.
       await db
         .update(memberships)
-        .set({ role: "owner" })
+        .set({ role: "admin" })
         .where(sql`${memberships.userId} IN (${ownerId}, ${coOwnerId})`);
       const stepDowns = await Promise.all([
         send(

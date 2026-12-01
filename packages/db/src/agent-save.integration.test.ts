@@ -127,14 +127,14 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
     return callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),
@@ -378,7 +378,7 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
     const agentsService = service();
     const agentsStore = store();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const roles = ["owner", "admin"] as const;
+    const roles = ["admin"] as const;
     // A: a different card, judged and waiting for its release.
     const a = card("A");
     const judged = await agentsStore.update({
@@ -442,7 +442,7 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
     const agentsService = service();
     const agentsStore = store();
     const made = await newAgent(caller, { connection_id: TEST_CONNECTION_ID });
-    const roles = ["owner", "admin"] as const;
+    const roles = ["admin"] as const;
     const a = card("same");
     const judge = () =>
       agentsStore.update({

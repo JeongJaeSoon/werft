@@ -27,7 +27,7 @@ import { createPostgresAgentAdminStore } from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 integration("agent ownership on PostgreSQL", () => {
   let database: TempDatabase;
@@ -68,14 +68,14 @@ integration("agent ownership on PostgreSQL", () => {
       slug: `ws-${workspaceId.slice(0, 8)}`,
       name: "ws",
     });
-    const ownerId = await person(workspaceId, "owner");
+    const ownerId = await person(workspaceId, "admin");
     const owner: Caller = callerFor(
       {
         kind: "user",
         id: ownerId,
         workspace_id: workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),

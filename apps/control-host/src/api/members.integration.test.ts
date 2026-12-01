@@ -724,7 +724,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     const userId = await addMember(email);
     await db
       .update(memberships)
-      .set({ role: "owner" })
+      .set({ role: "admin" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${userId}`);
     return userId;
   }
@@ -871,7 +871,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       [
         await managing("POST", "/v1/invites", adminCookie, {
           email: "new-owner@example.com",
-          role: "owner",
+          role: "admin",
         }),
         403,
         { outcome: "deny", reason: "owner_protected" },

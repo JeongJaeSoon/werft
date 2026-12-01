@@ -62,7 +62,7 @@ const config = (
 
 const routes = (
   current: () => InstallationConfig,
-  role: "owner" | "admin" = "owner",
+  role: "admin" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   [`GET ${API}`]: () => json(200, current()),
@@ -179,18 +179,6 @@ describe("설정 › 실행 한도의 응답 대기 시간", () => {
     await user.click(saveButton());
     await waitFor(() => expect(area.textContent).toContain(INVALID));
     expect(document.activeElement === field(area)).toBe(true);
-  });
-
-  test("owner가 아닌 admin에게는 권한 없음 화면만 보이고 설정을 읽지 않는다", async () => {
-    const { api } = renderAt(
-      PAGE,
-      routes(() => config(1800, false), "admin"),
-    );
-    await screen.findByRole("heading", { name: "실행 한도" });
-    expect(screen.queryByRole("group", { name: "사람 응답" }) === null).toBe(
-      true,
-    );
-    expect(api.calls.some((call) => call.path === API)).toBe(false);
   });
 });
 

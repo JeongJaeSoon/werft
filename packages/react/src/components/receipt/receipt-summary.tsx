@@ -24,6 +24,9 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   revoke_execution: "실행 권한 회수",
   issue_password_reset: "비밀번호 재설정 링크 발급",
   reset_password: "비밀번호 재설정",
+  recover_admin: "admin 복구",
+  bootstrap_admin: "첫 admin 생성",
+  // Rows written before owner and admin became one role.
   recover_owner: "owner 복구",
   bootstrap_owner: "첫 owner 생성",
   lock_login: "로그인 잠금",

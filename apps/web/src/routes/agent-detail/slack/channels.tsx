@@ -309,8 +309,8 @@ export function SlackChannels({
         notify(slackFailure(failure, t), { silent: true });
     },
   });
-  // The server lets only the agent's own admins approve: a workspace owner or
-  // admin who is not one sees the row wait like anyone else.
+  // The server lets only the agent's own admins approve: a workspace admin
+  // who is not one sees the row wait like anyone else.
   const canApprove = useAdministersAgent();
   const approve = useMutation({
     onMutate: () => setNotice(""),

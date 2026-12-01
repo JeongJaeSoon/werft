@@ -246,7 +246,7 @@ integration("auth API on PostgreSQL", () => {
     expect(membership).toMatchObject({
       userId: body.user_id,
       workspaceId,
-      role: "owner",
+      role: "admin",
     });
 
     expect(await db.$count(setupLinks)).toBe(0);
@@ -307,7 +307,7 @@ integration("auth API on PostgreSQL", () => {
       kind: "user",
       id: body.user_id,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
     });
     expect(view.workspace?.slug).toBe("acme");
     expect(view.user?.email).toBe("owner@example.com");
@@ -541,7 +541,7 @@ integration("auth API on PostgreSQL", () => {
     const demotedAt = Date.now();
     // The re-check runs every half interval, so one interval is the bound.
     expect(await endOf(demoted, demotedAt)).toBeLessThan(KEEPALIVE_MS + 50);
-    await db.update(memberships).set({ role: "owner" });
+    await db.update(memberships).set({ role: "admin" });
 
     const loggedOut = await cookieStream(value);
     const logout = await app.request("/v1/auth/logout", {

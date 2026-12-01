@@ -67,7 +67,7 @@ integration("login provider admin store", () => {
     });
     await db
       .insert(memberships)
-      .values({ workspaceId, userId: ownerId, role: "owner" });
+      .values({ workspaceId, userId: ownerId, role: "admin" });
     // An older membership elsewhere, off: turned back on, the owner's
     // session lands there as a member.
     await db
@@ -833,7 +833,7 @@ integration("login provider admin store", () => {
       () =>
         db
           .update(memberships)
-          .set({ role: "owner" })
+          .set({ role: "admin" })
           .where(
             and(
               eq(memberships.userId, ownerId),

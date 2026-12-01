@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import * as schema from "@werft-ai/db";
-import { bootstrapOwner, memberships, users } from "@werft-ai/db";
+import { bootstrapAdmin, memberships, users } from "@werft-ai/db";
 import { liveSetupLinkHash } from "@werft-ai/db/testing/setup-link";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq } from "drizzle-orm";
@@ -42,7 +42,7 @@ integration("seedDemoAccounts on PostgreSQL", () => {
     ).map(({ email, role }) => `${email}:${role}`);
 
   async function otherOwner() {
-    await bootstrapOwner(db, {
+    await bootstrapAdmin(db, {
       userId: randomUUID(),
       email: "someone@example.test",
       passwordHash: await hashPassword("someone-else-password"),

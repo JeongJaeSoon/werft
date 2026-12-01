@@ -180,7 +180,7 @@ export function PasswordLoginSettings() {
     t("loginProviders.access.open"),
     t("loginProviders.emergency.change"),
   ];
-  const others = candidates.filter((owner) => owner.user_id !== admin?.user_id);
+  const others = candidates.filter((other) => other.user_id !== admin?.user_id);
   const closeReason =
     settings.enabled_providers === 0
       ? t("loginProviders.access.reason.noProvider")
@@ -354,9 +354,9 @@ export function PasswordLoginSettings() {
         <Field>
           <FieldLabel>{t("loginProviders.emergency.field")}</FieldLabel>
           <NativeSelect name="user_id" required>
-            {others.map((owner) => (
-              <NativeSelectOption key={owner.user_id} value={owner.user_id}>
-                {owner.display_name} ({owner.email})
+            {others.map((other) => (
+              <NativeSelectOption key={other.user_id} value={other.user_id}>
+                {other.display_name} ({other.email})
               </NativeSelectOption>
             ))}
           </NativeSelect>

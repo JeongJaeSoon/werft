@@ -50,7 +50,7 @@ type ManagerRoles = {
   /**
    * Also required of the person, whatever team right they hold: a model
    * migration acts for the person who activated the release and needs them
-   * to still be an owner or admin.
+   * to still be an admin.
    */
   requireRoles?: readonly WorkspaceRole[];
 };

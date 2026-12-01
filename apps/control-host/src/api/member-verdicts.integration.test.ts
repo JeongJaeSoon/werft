@@ -42,7 +42,7 @@ import { registerMemberRoutes } from "./routes/access-control/members.ts";
 const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const PASSWORD = "verdicts-password-1";
-const ROLES: readonly WorkspaceRole[] = ["owner", "admin", "member"];
+const ROLES: readonly WorkspaceRole[] = ["admin", "admin", "member"];
 const STATES = {
   live: { membership: false, account: false },
   "membership off": { membership: true, account: false },
@@ -126,7 +126,7 @@ integration("the member list offers what the writes accept", () => {
   });
 
   /**
-   * The actor, a second live owner (so an owner target is never the last
+   * The actor, a second live admin (so an admin target is never the last
    * one by count), filler rows that push the target off the first page, and
    * the target, oldest first.
    */
@@ -163,7 +163,7 @@ integration("the member list offers what the writes accept", () => {
       return { id, email };
     };
     const actor = await add(actorRole, 0);
-    await add("owner", 1);
+    await add("admin", 1);
     await add("member", 2);
     const subject =
       target === "self"
@@ -260,13 +260,12 @@ integration("the member list offers what the writes accept", () => {
   }
 
   const cases: readonly {
-    actorRole: "owner" | "admin";
+    actorRole: "admin";
     target: { role: WorkspaceRole; state: State } | "self";
   }[] = [
-    { actorRole: "owner", target: "self" },
-    { actorRole: "owner", target: { role: "owner", state: "live" } },
-    { actorRole: "owner", target: { role: "member", state: "live" } },
-    { actorRole: "admin", target: { role: "owner", state: "live" } },
+    { actorRole: "admin", target: "self" },
+    { actorRole: "admin", target: { role: "admin", state: "live" } },
+    { actorRole: "admin", target: { role: "member", state: "live" } },
     { actorRole: "admin", target: { role: "member", state: "membership off" } },
     { actorRole: "admin", target: { role: "member", state: "account off" } },
   ];
@@ -299,10 +298,9 @@ integration("the member list offers what the writes accept", () => {
         } else {
           const statuses = {
             self_protected: 403,
-            owner_protected: 403,
             member_disabled: 409,
             account_disabled: 409,
-            last_owner: 409,
+            last_admin: 409,
           } as const;
           expect(answer, label).toEqual({
             status: statuses[verdict.reason],
@@ -315,8 +313,8 @@ integration("the member list offers what the writes accept", () => {
   }
 
   // The roles the list says an invite may carry are the ones POST /v1/invites
-  // takes; any other is refused as owner_protected and stores nothing.
-  for (const actorRole of ["owner", "admin"] as const) {
+  // takes: every role, each stored once.
+  for (const actorRole of ["admin"] as const) {
     test(`${actorRole}: assignable_roles is what an invite accepts`, async () => {
       const { workspaceId, actor, subject } = await workspaceWith(actorRole, {
         role: "member",
@@ -329,11 +327,7 @@ integration("the member list offers what the writes accept", () => {
       ].map((body) => listMembersResponseSchema.parse(body));
       const assignable = pages[0]?.assignable_roles ?? [];
       expect(pages[1]?.assignable_roles).toEqual(assignable);
-      expect(assignable).toEqual(
-        actorRole === "owner"
-          ? ["owner", "admin", "member"]
-          : ["admin", "member"],
-      );
+      expect(assignable).toEqual(["admin", "member"]);
       for (const role of ROLES) {
         const response = await app.request("/v1/invites", {
           method: "POST",
@@ -351,11 +345,7 @@ integration("the member list offers what the writes accept", () => {
         expect(
           { status: response.status, code: body.error?.code },
           role,
-        ).toEqual(
-          assignable.includes(role)
-            ? { status: 201, code: undefined }
-            : { status: 403, code: "OWNER_PROTECTED" },
-        );
+        ).toEqual({ status: 201, code: undefined });
       }
       const stored = await db
         .select({ role: schema.invites.role })

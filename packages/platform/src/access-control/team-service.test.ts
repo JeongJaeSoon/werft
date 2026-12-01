@@ -37,7 +37,7 @@ const USERS = {
 } as const;
 type Who = keyof typeof USERS;
 const ROLE: Record<Who, WorkspaceRole> = {
-  owner: "owner",
+  owner: "admin",
   admin: "admin",
   member: "member",
   agent_admin: "member",
@@ -202,7 +202,7 @@ const CHANGES = {
 
 describe("team.manage by role (design 4.1, D23)", () => {
   for (const [name, run] of Object.entries(CHANGES)) {
-    for (const who of ["owner", "admin"] as const) {
+    for (const who of ["admin"] as const) {
       test(`${who} may ${name} a team`, async () => {
         const s = services();
         expect(await refusal(run(s, caller(who)))).toBe("allowed");
@@ -251,7 +251,7 @@ describe("team.manage by role (design 4.1, D23)", () => {
     expect(s.calls).toContain(
       `list:${JSON.stringify({ limit: 2, cursor: "c" })}`,
     );
-    expect(await s.teams.getTeam(caller("owner"), TEAM)).toMatchObject({
+    expect(await s.teams.getTeam(caller("admin"), TEAM)).toMatchObject({
       id: TEAM,
       members: [],
     });
@@ -281,7 +281,7 @@ describe("team.manage by role (design 4.1, D23)", () => {
         },
       },
     });
-    const owner = caller("owner");
+    const owner = caller("admin");
     expect(await refusal(teams.createTeam(owner, { name: "x" }))).toMatchObject(
       { code: "ALREADY_EXISTS" },
     );
@@ -320,7 +320,7 @@ test("a team's budget limit: what is set, unchanged and a gone team", async () =
       },
     },
   });
-  const owner = caller("owner");
+  const owner = caller("admin");
   const ask = () =>
     teams.putTeamBudgetLimit(owner, TEAM, { cost_usd: 12.5, tokens: 1000 });
   expect(await ask()).toEqual({
@@ -366,7 +366,7 @@ test("the agent's last admin's removal is LAST_AGENT_ADMIN", async () => {
   for (const kind of ["users", "teams"] as const) {
     expect(
       await refusal(
-        service.removeAgentAdmin(caller("owner"), AGENT, kind, TEAM),
+        service.removeAgentAdmin(caller("admin"), AGENT, kind, TEAM),
       ),
     ).toMatchObject({ code: "LAST_AGENT_ADMIN" });
   }
@@ -384,7 +384,7 @@ test("a disabled member's removal from a team is MEMBER_DISABLED", async () => {
     },
   });
   expect(
-    await refusal(teams.removeTeamMember(caller("owner"), TEAM, USERS.member)),
+    await refusal(teams.removeTeamMember(caller("admin"), TEAM, USERS.member)),
   ).toMatchObject({ code: "MEMBER_DISABLED" });
 });
 
@@ -417,7 +417,7 @@ describe("agent.admin.manage by role (design 4.1)", () => {
     return { service, changed };
   }
 
-  for (const who of ["owner", "admin"] as const) {
+  for (const who of ["admin"] as const) {
     test(`${who} may name a team the agent's admin`, async () => {
       const { service, changed } = agentAdmins();
       const result = await service.addAgentAdmin(
@@ -475,7 +475,7 @@ describe("agent.admin.manage by role (design 4.1)", () => {
     });
     await service.addAgentAdmin(caller("admin"), AGENT, "teams", TEAM);
     await service.addAgentAdmin(caller("admin"), AGENT, "users", USERS.member);
-    // Both lists are ["owner", "admin"] today, so identity is what tells the
+    // Both lists are ["admin"] today, so identity is what tells the
     // two policies apart.
     expect(asked[0]).toBe(MANAGEMENT_ROLES["team.manage"]);
     expect(asked[1]).toBe(MANAGEMENT_ROLES["agent.admin.manage"]);

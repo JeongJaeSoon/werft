@@ -60,7 +60,7 @@ const keyStore = {
       workspaceId: WORKSPACE,
       kind: "personal" as const,
       createdByUserId: crypto.randomUUID(),
-      creatorRole: "owner" as const,
+      creatorRole: "admin" as const,
       scopes: [
         "sessions:read" as const,
         "sessions:write" as const,
@@ -232,7 +232,7 @@ async function pasteConfigToken() {
 describe("the agent Slack app API", () => {
   test("settings persist before app creation and require an agent manager", async () => {
     const path = `${appPath(IDLE_AGENT)}/settings`;
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect((await call("GET", path, { cookie: owner })).json).toEqual({
       mention_only: true,
     });
@@ -322,7 +322,7 @@ describe("the agent Slack app API", () => {
     ).toBe(404);
   });
   test("without a config token, creation answers 409 and records a failed attempt", async () => {
-    const response = await create(AGENT, cookieFor("owner"));
+    const response = await create(AGENT, cookieFor("admin"));
     expect(response.status).toBe(409);
     expect(code(response.json)).toMatchObject({
       code: "CONFIG_TOKEN_INVALID",
@@ -365,7 +365,7 @@ describe("the agent Slack app API", () => {
       scopes: { bot: [...BOT_SCOPES] },
     });
 
-    const again = await create(AGENT, cookieFor("owner"));
+    const again = await create(AGENT, cookieFor("admin"));
     expect(again.json).toMatchObject({
       created: false,
       slack_app: { id: created.slack_app.id, app_id: "A0FAKE1" },
@@ -459,7 +459,7 @@ describe("the agent Slack app API", () => {
       await call("GET", appPath(AGENT), { key: true }),
       await call("POST", appPath(LOST_AGENT), { key: true, body: {} }),
       await call("POST", appPath(LOST_AGENT), {
-        cookie: cookieFor("owner"),
+        cookie: cookieFor("admin"),
         csrf: false,
         body: {},
       }),
@@ -468,7 +468,7 @@ describe("the agent Slack app API", () => {
       }),
       await call("POST", `${appPath(AGENT)}/events/recheck`, { key: true }),
       await call("POST", `${appPath(AGENT)}/events/recheck`, {
-        cookie: cookieFor("owner"),
+        cookie: cookieFor("admin"),
         csrf: false,
       }),
     ]) {
@@ -479,7 +479,7 @@ describe("the agent Slack app API", () => {
   });
 
   test("an agent with no active release, unknown or elsewhere gets no app", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const idle = await create(IDLE_AGENT, owner);
     expect(idle.status).toBe(409);
     expect(code(idle.json).code).toBe("AGENT_NOT_ACTIVE");
@@ -499,7 +499,7 @@ describe("the agent Slack app API", () => {
   });
 
   test("a lost create answer leaves the row creating; a retry is told so", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     slack.state.next.create = async () => {
       throw new SlackApiError("apps.manifest.create", "timeout", false);
     };
@@ -525,7 +525,7 @@ describe("the agent Slack app API", () => {
   test("a config token of another Slack user is warned about on the next create", async () => {
     slack.state.userId = "U0OTHER";
     await pasteConfigToken();
-    const response = await create(NEXT_AGENT, cookieFor("owner"));
+    const response = await create(NEXT_AGENT, cookieFor("admin"));
     expect(response.status).toBe(200);
     expect(response.json.warnings).toEqual([
       {
@@ -536,7 +536,7 @@ describe("the agent Slack app API", () => {
     ]);
     // The app made before the paste is one the new issuer may not manage.
     const older = await call("GET", appPath(AGENT), {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
     });
     expect(getSlackAppResponseSchema.parse(older.json).warnings).toEqual([
       {
@@ -546,7 +546,7 @@ describe("the agent Slack app API", () => {
       },
     ]);
     const newer = await call("GET", appPath(NEXT_AGENT), {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
     });
     expect(getSlackAppResponseSchema.parse(newer.json).warnings).toEqual([]);
     slack.state.userId = "U0ISSUER";
@@ -555,7 +555,7 @@ describe("the agent Slack app API", () => {
 
 describe("deleting a Slack app", () => {
   test("only an app of this workspace is named", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const created = [...apps.rows.values()].find(
       (row) => row.agentId === AGENT && row.state === "created",
     );
@@ -563,7 +563,7 @@ describe("deleting a Slack app", () => {
     expect(
       (
         await call("DELETE", deletePath(created.id, OTHER_WORKSPACE), {
-          cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
+          cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
         })
       ).status,
     ).toBe(404);
@@ -603,7 +603,7 @@ describe("deleting a Slack app", () => {
     expect(
       (
         await call("GET", listPath(OTHER_WORKSPACE), {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
         })
       ).status,
     ).toBe(404);
@@ -657,7 +657,7 @@ describe("a Slack app's secrets", () => {
       createdAt: now,
       updatedAt: now,
     });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const value = `manual-${crypto.randomUUID()}`;
     const set = await call(
       "PUT",
@@ -694,7 +694,7 @@ describe("a Slack app's secrets", () => {
   });
 
   test("a bad purpose or a malformed app id is 400 before any lookup", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     kindLookups.length = 0;
     for (const path of [
       secretPath(manualId, "slack_config_token"),
@@ -730,7 +730,7 @@ describe("the agent's Slack bot allow list API", () => {
   const path = `${appPath(BOTS_AGENT)}/bots`;
 
   test("an agent without a working app answers 409, then the list saves and reads back", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const before = await call("GET", path, { cookie: owner });
     expect(before.status).toBe(409);
     expect(code(before.json).code).toBe("SLACK_NOT_INSTALLED");
@@ -783,7 +783,7 @@ describe("the agent's Slack bot allow list API", () => {
   });
 
   test("the agent's own bot, another Werft agent's, duplicates and members are refused", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const [id, reason] of [
       ["U0NOTES", "slack_bot_own"],
       ["U0WRITER", "slack_bot_werft_agent"],
@@ -840,7 +840,7 @@ describe("the agent's Slack bot allow list API", () => {
 
 test("without a master key every route answers 503", async () => {
   const off = appWith(false);
-  const owner = cookieFor("owner");
+  const owner = cookieFor("admin");
   for (const response of [
     await off("GET", appPath(AGENT), { cookie: owner }),
     await off("POST", appPath(AGENT), { cookie: owner, body: {} }),
