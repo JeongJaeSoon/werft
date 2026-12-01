@@ -1053,7 +1053,11 @@ export async function a2Statements(
     !lostFacts?.unknownTurn ||
     lostFacts.runningTurn ||
     lostFacts.executionRevoked ||
-    (await statuses.facts(working))?.queuedTurn !== false
+    (await statuses.facts(working))?.queuedTurn !== false ||
+    queuedFacts.answerableRequest ||
+    busyFacts.answerableRequest ||
+    lostFacts.answerableRequest ||
+    (await statuses.facts(answered))?.answerableRequest !== true
   ) {
     throw new Error("the thread's status read another session's turns");
   }
