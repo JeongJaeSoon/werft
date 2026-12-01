@@ -10,6 +10,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import {
   fixtureRelease,
+  sessionPinColumns,
   TEST_MODEL,
   TEST_RUNTIME_VERSION,
   testSessionCatalog,
@@ -408,6 +409,33 @@ describe("a session whose model left its connection, with a successor listed", (
       expect(await row(sessionId)).toEqual(before);
     });
   }
+
+  test("a Pi one, whose pin this build could move, is neither moved nor bound on a gateway that installs Claude alone", async () => {
+    const gateway = testWorkerGateway(db, MOVING, {
+      engines: [{ engine: "claude", runtime: "claude_agent_sdk" }],
+    });
+    const sessionId = await queuedSession();
+    // The pin a Pi release writes verifies here: only the engines the claim
+    // names keep its model where it is.
+    await db
+      .update(schema.sessions)
+      .set(
+        sessionPinColumns(TEST_MODEL, {
+          runtime: { kind: "pi_coding_agent", version: "1.0.0" },
+        }),
+      )
+      .where(eq(schema.sessions.id, sessionId));
+    const launch = await launchSession(db, { sessionId });
+    const before = await row(sessionId);
+    expect(before?.runtimeSpec).toMatchObject({
+      runtime: { kind: "pi_coding_agent" },
+    });
+    expect(await refusal(claim(gateway, launch))).toMatchObject({
+      status: 404,
+      code: "NOT_FOUND",
+    });
+    expect(await row(sessionId)).toEqual(before);
+  });
 
   test("a Claude one moves to the successor and is bound", async () => {
     const gateway = testWorkerGateway(db, MOVING, {
