@@ -285,6 +285,48 @@ describe("read", () => {
   });
 });
 
+describe("review", () => {
+  test("an approval asks GitHub first: a repository it no longer answers for is refused before anything is written; a rejection is not asked", async () => {
+    const { store, rows } = fakeStore();
+    const reviewed: string[] = [];
+    let access: "readable" | "unreadable" | "not_repository" = "unreadable";
+    const asked: string[] = [];
+    const service = createExtensionBundleService({
+      store: {
+        ...store,
+        async review(input) {
+          reviewed.push(input.review);
+          return { outcome: "not_found" };
+        },
+      },
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+      repositoryAccess: async (_workspaceId, name) => {
+        asked.push(name);
+        return access;
+      },
+    });
+    const result = await register(service, clean());
+    if (result.outcome !== "registered") throw new Error(result.outcome);
+    const review = (decision: "approved" | "rejected") =>
+      service.review({
+        principal: principal(WS_A),
+        bundleId: result.bundle.id,
+        review: decision,
+      });
+    expect(await review("approved")).toEqual({
+      outcome: "repository_unreadable",
+    });
+    expect(reviewed).toEqual([]);
+    await review("rejected");
+    expect(reviewed).toEqual(["rejected"]);
+    for (access of ["readable", "not_repository"] as const)
+      await review("approved");
+    expect(reviewed).toEqual(["rejected", "approved", "approved"]);
+    expect(asked).toEqual(Array(3).fill(rows[0]?.name));
+  });
+});
+
 describe("bundleObjectKey", () => {
   test("refuses an id or digest that could add a path segment", () => {
     const digest = "a".repeat(64);
