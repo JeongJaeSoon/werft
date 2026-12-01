@@ -5,9 +5,9 @@ export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
   cutTurnsOf,
   type SessionStopParticipation,
-  type StoppedSessionGuard,
   sessionMadeUnderLinkKey,
   stopJoiningSession,
+  stoppableSessions,
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";

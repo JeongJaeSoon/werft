@@ -16,6 +16,7 @@ import {
   lockChannelKind,
   type SessionStopParticipation,
   sessionMadeUnderLinkKey,
+  stoppableSessions,
   stopSessionsWork,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -142,15 +143,13 @@ export async function stopChannelWork(
   input: { now: Date; attempt: number },
 ): Promise<EmergencyStopCounts> {
   const team = installationTeam(place.installationId);
+  const open = stoppableSessions(place.workspaceId);
   const made = sessionMadeUnderLinkKey("l");
-  const stopped = await stopSessionsWork(
-    tx,
-    {
-      workspaceId: place.workspaceId,
-      guard: (session) => {
-        const s = sql.raw(session);
-        return sql`(
-          ${s}.id IN (
+  const held = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      ${open.select}
+        AND (
+          ${open.id} IN (
             SELECT l.session_id FROM session_links l
             WHERE l.installation_id IN (${installsOf(place.installationIds)})
               AND l.channel_id = ${place.channelId}
@@ -158,7 +157,7 @@ export async function stopChannelWork(
               AND l.session_id IS NOT NULL)
           -- A thread's session made but not yet linked: its link holds the
           -- key the session was made under.
-          OR ${s}.id IN (
+          OR ${open.id} IN (
             SELECT ${made.session}
             FROM session_links l
             ${made.join}
@@ -167,11 +166,14 @@ export async function stopChannelWork(
               AND l.agent_id = ${place.agentId}::uuid
               AND l.session_id IS NULL
               AND ${made.made})
-          OR ${s}.parent_conversation_id IN (
+          OR ${open.parentConversation} IN (
             ${channelConversationIds(place, team)})
-        )`;
-      },
-    },
+        )
+      ${open.order}`),
+  ).map((row) => row.id);
+  const stopped = await stopSessionsWork(
+    tx,
+    held,
     input,
     slackSessionStopParticipation,
   );

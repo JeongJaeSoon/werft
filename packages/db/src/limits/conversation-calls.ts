@@ -1694,6 +1694,7 @@ export async function expireTurnCalls(
   tx: Database,
   turnIds: readonly string[],
 ): Promise<void> {
+  if (turnIds.length === 0) return;
   const ids = sql.join(
     turnIds.map((id) => sql`${id}::uuid`),
     sql`, `,

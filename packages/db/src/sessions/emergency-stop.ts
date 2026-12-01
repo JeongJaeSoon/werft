@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { TURN_EMERGENCY_STOPPED_REASON } from "@werft-ai/contracts";
 import { publicStatus } from "@werft-ai/platform";
-import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { settleTurnPushIntents } from "../action/push-intents.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
@@ -17,7 +17,6 @@ import {
   turns,
   unassignedSessions,
 } from "../schema.ts";
-import { rowsOf } from "../statement-rows.ts";
 import { cancelQueuedInput, stopExecution } from "./control-unit-of-work.ts";
 import { PAUSE } from "./drain.ts";
 import { pauseReceiptResult } from "./pause-control.ts";
@@ -35,21 +34,36 @@ export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
  * did that itself.
  */
 export type SessionStopParticipation = {
-  /** Right after the stop cut the session's running turns. */
+  /**
+   * Once the stop has cut the session's running turns and settled what hung
+   * on them (interrupts, push intents, queued messages, input receipts).
+   */
   turnsCut(tx: Database, sessionId: string): Promise<void>;
 };
 
 const NEEDS_SURFACE = "a stop of a session needs its surface's part";
 
-/**
- * Which of the workspace's open sessions a stop covers: a condition on the
- * session row named `s`, which the surface writes and this statement keeps.
- */
-export type StoppedSessionGuard = (session: "s") => SQL;
+const refuseWithoutSurface = (participation: SessionStopParticipation) => {
+  if (typeof participation?.turnsCut !== "function")
+    throw new Error(NEEDS_SURFACE);
+};
 
 /**
- * The open sessions of the workspace `guard` holds, each stopped in id
- * order in the caller's transaction: its running turn fails as cut off, its
+ * The workspace's sessions a stop may cover, those not closing or closed, as
+ * `s`: the statement up to its condition on them, the id and parent
+ * conversation it tests, and the id order a stop locks them in.
+ */
+export const stoppableSessions = (workspaceId: string) => ({
+  select: sql`SELECT s.id::text AS id FROM sessions s
+      WHERE s.workspace_id = ${workspaceId}::uuid
+        AND s.admission_state NOT IN ('closing', 'closed')`,
+  id: sql`s.id`,
+  parentConversation: sql`s.parent_conversation_id`,
+  order: sql`ORDER BY s.id`,
+});
+
+/**
+ * The sessions, each stopped in id order in the caller's transaction: its running turn fails as cut off, its
  * queued input is cancelled and its worker is fenced out, so nothing it does
  * after this is taken. One with a restore point is paused for
  * `emergency_stopped`, one already paused is marked so; neither resumes
@@ -58,21 +72,13 @@ export type StoppedSessionGuard = (session: "s") => SQL;
  */
 export async function stopSessionsWork(
   tx: Database,
-  scope: { workspaceId: string; guard: StoppedSessionGuard },
+  sessionIds: readonly string[],
   input: { now: Date; attempt: number },
   participation: SessionStopParticipation,
 ): Promise<{ sessions: number; turns: number }> {
-  if (participation === undefined) throw new Error(NEEDS_SURFACE);
-  const held = rowsOf<{ id: string }>(
-    await tx.execute(sql`
-      SELECT s.id::text AS id FROM sessions s
-      WHERE s.workspace_id = ${scope.workspaceId}::uuid
-        AND s.admission_state NOT IN ('closing', 'closed')
-        AND ${scope.guard("s")}
-      ORDER BY s.id`),
-  );
+  refuseWithoutSurface(participation);
   const counts = { sessions: 0, turns: 0 };
-  for (const { id } of held) {
+  for (const id of [...sessionIds].sort()) {
     const stopped = await stopSession(tx, id, input, participation);
     if (stopped.paused) counts.sessions += 1;
     counts.turns += stopped.cut;
@@ -91,7 +97,7 @@ export async function stopJoiningSession(
   sessionId: string,
   participation: SessionStopParticipation,
 ): Promise<void> {
-  if (participation === undefined) throw new Error(NEEDS_SURFACE);
+  refuseWithoutSurface(participation);
   await stopSession(
     tx,
     sessionId,
@@ -101,7 +107,7 @@ export async function stopJoiningSession(
 }
 
 /**
- * The session a thread's link was made under as its idempotency key, before
+ * The session made with a thread link's id as its idempotency key, before
  * the link held it: what the outer statement selects, the joins from the
  * link named `link`, and that the session was made.
  */
