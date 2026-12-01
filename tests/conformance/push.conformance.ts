@@ -40,7 +40,11 @@ async function sessionWithCommit(name: string): Promise<Committed> {
     "cd /workspace",
     `echo ${id} > ${file}`,
     `git add ${file}`,
-    "git -c user.name=conformance -c user.email=conformance@example.test commit -q -m conformance",
+    // The policy refuses `git -c` (a config value can run a command), so the
+    // author comes from the workspace repository's own config.
+    "git config user.name conformance",
+    "git config user.email conformance@example.test",
+    "git commit -q -m conformance",
   ].join(" && ");
   const created = await agent.starter.request<{ session_id: string }>(
     "POST",
