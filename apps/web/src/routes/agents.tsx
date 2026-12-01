@@ -229,7 +229,8 @@ function AgentList({
     toFirstPage();
   };
   // Workspace managers are the ones who name a successor.
-  const manager = role === "owner" || role === "admin";
+  const manager = role === "admin";
+  const canAssign = useHasPermission("agent.ownerless.manage");
   return (
     <div className="flex flex-col gap-4">
       {manager && counts.ownerless > 0 && scope !== "ownerless" ? (
@@ -248,6 +249,13 @@ function AgentList({
               >
                 {t("agents.ownerless.show")}
               </Button>
+              {canAssign ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link to="/settings/workspace/ownerless-agents">
+                    {t("agents.ownerless.assign")}
+                  </Link>
+                </Button>
+              ) : null}
             </span>
           </AlertDescription>
         </Alert>

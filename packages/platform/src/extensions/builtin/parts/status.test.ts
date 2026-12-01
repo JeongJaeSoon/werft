@@ -140,6 +140,11 @@ function policy(
           ? "member"
           : "not_member";
       },
+      async answerMembership({ channelId, userId }) {
+        return member.includes(channelId) && userId === INSIDER
+          ? "member"
+          : "not_member";
+      },
     },
   });
 }

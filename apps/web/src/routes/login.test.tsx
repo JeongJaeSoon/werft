@@ -36,7 +36,7 @@ const CALLBACK_PAGE = `/auth/callback/${GOOGLE.id}`;
 const signedIn = {
   user_id: me().user?.id,
   workspace_id: me().workspace?.id,
-  role: "owner",
+  role: "admin",
   scopes: me().scopes,
   expires_at: "2026-10-12T00:00:00.000Z",
 };

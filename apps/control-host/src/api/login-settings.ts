@@ -11,7 +11,7 @@ import {
   type LoginSettingsStore,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { requireSignInOwner } from "./provider-admin.ts";
+import { requireSignInAdmin } from "./provider-admin.ts";
 
 type Refusal =
   | "no_provider"
@@ -26,7 +26,7 @@ const REFUSED: Record<Refusal, string> = {
   locks_out_actor:
     "You would not get back in: sign in once with a provider that is on first, so it is connected to your account",
   not_eligible:
-    "The emergency admin must be an owner who is on and has a password",
+    "The emergency admin must be an admin who is on and has a password",
 };
 
 const refused = (reason: Refusal) =>
@@ -46,8 +46,8 @@ const viewOf = (record: LoginSettingsRecord): LoginSettingsView => ({
 });
 
 /**
- * The owner's password switch and emergency admin. Both methods re-check the
- * caller; the store refuses a change that would leave nobody, or the owner
+ * The admins' password switch and emergency admin. Both methods re-check the
+ * caller; the store refuses a change that would leave nobody, or the admin
  * asking, a way in.
  */
 export function createLoginSettingsAdmin(deps: {
@@ -56,7 +56,7 @@ export function createLoginSettingsAdmin(deps: {
 }) {
   return {
     async read(caller: Caller): Promise<LoginSettingsResponse> {
-      const { userId, workspaceId } = await requireSignInOwner(
+      const { userId, workspaceId } = await requireSignInAdmin(
         deps.authorization,
         caller,
       );
@@ -78,7 +78,7 @@ export function createLoginSettingsAdmin(deps: {
       caller: Caller,
       change: UpdateLoginSettingsRequest,
     ): Promise<UpdateLoginSettingsResponse> {
-      const audit = await requireSignInOwner(deps.authorization, caller);
+      const audit = await requireSignInAdmin(deps.authorization, caller);
       const { password_login: value, emergency_admin_user_id: userId } = change;
       // The request schema lets through exactly one of the two.
       if ((value === undefined) === (userId === undefined)) {

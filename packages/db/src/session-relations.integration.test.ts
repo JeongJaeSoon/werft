@@ -608,7 +608,7 @@ integration("who started a session on PostgreSQL", () => {
       });
       await db
         .insert(memberships)
-        .values({ workspaceId, userId: id, role: "owner" });
+        .values({ workspaceId, userId: id, role: "admin" });
     }
     let at = Date.parse("2026-10-24T00:00:00Z");
     const session = async (

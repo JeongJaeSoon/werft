@@ -30,7 +30,6 @@ const KEY = "019a0000-0000-7000-8000-0000000000f1";
 const OTHER_KEY = "019a0000-0000-7000-8000-0000000000f2";
 
 const USERS: Record<WorkspaceRole | "agent_admin", string> = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
   admin: "019a0000-0000-7000-8000-0000000000c2",
   member: "019a0000-0000-7000-8000-0000000000c3",
   agent_admin: "019a0000-0000-7000-8000-0000000000c4",
@@ -79,14 +78,12 @@ function key(
 }
 
 type Column =
-  | "owner"
   | "admin"
   | "member"
   | "agent_admin"
   | "service_key"
   | "personal_key";
 const COLUMNS: Column[] = [
-  "owner",
   "admin",
   "member",
   "agent_admin",
@@ -99,7 +96,6 @@ function subject(column: Column): { caller: Caller; identity: IdentityReader } {
     reread: async (s) => ({ status: "ok", principal: s.principal }),
   };
   switch (column) {
-    case "owner":
     case "admin":
     case "member":
       return {
@@ -121,16 +117,16 @@ function subject(column: Column): { caller: Caller; identity: IdentityReader } {
         identity: plain,
       };
     case "personal_key":
-      // An owner's personal key: still a key, so no management action.
+      // An admin's personal key: still a key, so no management action.
       return {
         caller: callerFor(key(), { kind: "api" }, "r", {
-          creatorId: USERS.owner,
+          creatorId: USERS.admin,
         }),
         identity: {
           reread: async (s) => ({
             status: "ok",
             principal: s.principal,
-            keyCreator: { userId: USERS.owner, role: "owner" },
+            keyCreator: { userId: USERS.admin, role: "admin" },
           }),
         },
       };
@@ -159,7 +155,7 @@ async function allowed(
 const onWorkspace = { kind: "workspace", id: WORKSPACE } as const;
 const onAgentA = { kind: "agent", id: AGENT_A } as const;
 
-// o allowed, x refused. Columns: owner, admin, member, member + admin of
+// o allowed, x refused. Columns: admin, member, member + admin of
 // AGENT_A, service key, personal key.
 const TABLE: [
   string,
@@ -167,114 +163,109 @@ const TABLE: [
   Omit<AuthorizationResource, "owner_scope">,
   string,
 ][] = [
-  ["설정·비용 상한 변경", "workspace.manage", onWorkspace, "ooxxxx"],
-  // That an admin cannot touch the owner role is the store's; see
-  // invites.integration.test.ts.
-  ["멤버 초대·역할 변경", "member.manage", onWorkspace, "ooxxxx"],
-  ["Slack guest 사용 켜기·끄기", "workspace.manage", onWorkspace, "ooxxxx"],
-  ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxxx"],
-  // Figures summed over every owner, the personal keys included in the
+  ["설정·비용 상한 변경", "workspace.manage", onWorkspace, "oxxxx"],
+  ["멤버 초대·역할 변경", "member.manage", onWorkspace, "oxxxx"],
+  ["Slack guest 사용 켜기·끄기", "workspace.manage", onWorkspace, "oxxxx"],
+  ["감사 보존 기간 변경", "audit_retention.manage", onWorkspace, "oxxxx"],
+  // Figures summed over every admin, the personal keys included in the
   // refusal.
   [
     "설치 전체 사용량·한도 읽기",
     "usage.installation_read",
     onWorkspace,
-    "ooxxxx",
+    "oxxxx",
   ],
   // Each person's conversation cost: the whole workspace for its managers,
   // one agent's share for that agent's admins, never another agent's.
-  ["사람별 사용량 읽기(전체)", "usage.people_read", onWorkspace, "ooxxxx"],
-  ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "ooxoxx"],
+  ["사람별 사용량 읽기(전체)", "usage.people_read", onWorkspace, "oxxxx"],
+  ["그 에이전트의 사람별 사용량 읽기", "usage.people_read", onAgentA, "oxoxx"],
   [
     "다른 에이전트의 사람별 사용량 (에이전트 admin)",
     "usage.people_read",
     { kind: "agent", id: AGENT_B },
-    "ooxxxx",
+    "oxxxx",
   ],
   [
     "설치 설정 내보내기·가져오기",
     "installation.settings.manage",
     onWorkspace,
-    "oxxxxx",
+    "oxxxx",
   ],
-  ["팀 만들기·구성원 관리", "team.manage", onWorkspace, "ooxxxx"],
-  ["모든 에이전트의 key 발급·폐기", "api_key.manage", onWorkspace, "ooxxxx"],
-  ["그 에이전트의 key 발급·폐기", "api_key.manage", onAgentA, "ooxoxx"],
-  ["개인 key 발급·폐기(자기 것)", "api_key.manage_own", onWorkspace, "ooooxx"],
-  ["에이전트 만들기", "agent.create", onWorkspace, "ooooxx"],
-  ["외부 계정 연결(자기 것)", "account.link", onWorkspace, "ooooxx"],
-  ["정의 수정·release·활성화", "agent.manage", onAgentA, "ooxoxx"],
-  ["도구 권한 정책 변경", "agent.manage", onAgentA, "ooxoxx"],
-  ["자격 참조 연결·해제", "credential.bind", onAgentA, "ooxoxx"],
+  ["팀 만들기·구성원 관리", "team.manage", onWorkspace, "oxxxx"],
+  ["모든 에이전트의 key 발급·폐기", "api_key.manage", onWorkspace, "oxxxx"],
+  ["그 에이전트의 key 발급·폐기", "api_key.manage", onAgentA, "oxoxx"],
+  ["개인 key 발급·폐기(자기 것)", "api_key.manage_own", onWorkspace, "oooxx"],
+  ["에이전트 만들기", "agent.create", onWorkspace, "oooxx"],
+  ["외부 계정 연결(자기 것)", "account.link", onWorkspace, "oooxx"],
+  ["정의 수정·release·활성화", "agent.manage", onAgentA, "oxoxx"],
+  ["도구 권한 정책 변경", "agent.manage", onAgentA, "oxoxx"],
+  ["자격 참조 연결·해제", "credential.bind", onAgentA, "oxoxx"],
   [
     "워크스페이스 변수 읽기·쓰기·허락",
     "variable.workspace.manage",
     onWorkspace,
-    "ooxxxx",
+    "oxxxx",
   ],
-  ["그 에이전트의 변수 읽기·쓰기", "variable.agent.manage", onAgentA, "ooxoxx"],
+  ["그 에이전트의 변수 읽기·쓰기", "variable.agent.manage", onAgentA, "oxoxx"],
   [
     "다른 에이전트의 변수 (에이전트 admin)",
     "variable.agent.manage",
     { kind: "agent", id: AGENT_B },
-    "ooxxxx",
+    "oxxxx",
   ],
-  ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "ooxoxx"],
-  ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "ooxoxx"],
-  ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "ooxoxx"],
-  // A private channel is that agent's admins' call alone: a workspace owner
-  // or admin who does not administer the agent is refused.
-  ["비공개 채널 승인·거절", "binding.approve", onAgentA, "xxxoxx"],
+  ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "oxoxx"],
+  ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "oxoxx"],
+  ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "oxoxx"],
+  // A private channel is that agent's admins' call alone: a workspace admin
+  // who does not administer the agent is refused.
+  ["비공개 채널 승인·거절", "binding.approve", onAgentA, "xxoxx"],
   [
     "다른 에이전트의 비공개 채널 승인 (에이전트 admin)",
     "binding.approve",
     { kind: "agent", id: AGENT_B },
-    "xxxxxx",
+    "xxxxx",
   ],
-  ["그 에이전트의 사용량 읽기", "usage.agent_read", onAgentA, "ooxoxx"],
-  ["그 에이전트의 M1 판단 기록 읽기", "judgment.read", onAgentA, "ooxoxx"],
+  ["그 에이전트의 사용량 읽기", "usage.agent_read", onAgentA, "oxoxx"],
+  ["그 에이전트의 M1 판단 기록 읽기", "judgment.read", onAgentA, "oxoxx"],
   [
     "그 에이전트의 대화 턴 목록 읽기",
     "conversation_turn.read",
     onAgentA,
-    "ooxoxx",
+    "oxoxx",
   ],
   [
     "다른 에이전트의 대화 턴 목록 (에이전트 admin)",
     "conversation_turn.read",
     { kind: "agent", id: AGENT_B },
-    "ooxxxx",
+    "oxxxx",
   ],
-  ["에이전트 보관", "agent.manage", onAgentA, "ooxoxx"],
+  ["에이전트 보관", "agent.manage", onAgentA, "oxoxx"],
   [
     "성과 구분·type·규칙·판정 설정 읽기",
     "workspace.read",
     onWorkspace,
-    "ooooxo",
+    "oooxo",
   ],
-  [
-    "성과 규칙·판정 설정 관리",
-    "achievement_rule.manage",
-    onWorkspace,
-    "ooxxxx",
-  ],
-  ["그 에이전트의 성과 확인·거절", "achievement.review", onAgentA, "ooxoxx"],
-  ["보관한 에이전트 되살리기", "agent.restore", onAgentA, "oxxxxx"],
+  ["성과 규칙·판정 설정 관리", "achievement_rule.manage", onWorkspace, "oxxxx"],
+  ["그 에이전트의 성과 확인·거절", "achievement.review", onAgentA, "oxoxx"],
+  ["보관한 에이전트 되살리기", "agent.restore", onAgentA, "oxxxx"],
   // Every agent, across the workspace, is the roles' alone.
-  ["모든 에이전트 관리", "agent.manage", onWorkspace, "ooxxxx"],
+  ["모든 에이전트 관리", "agent.manage", onWorkspace, "oxxxx"],
+  // Not an agent's admin's: the list spans the workspace.
+  [
+    "관리자 없는 에이전트 목록·관리자 지정",
+    "agent.ownerless.manage",
+    onWorkspace,
+    "oxxxx",
+  ],
   // agent-rbac (b): every member lists agents, the store keeping the rows to
   // those they are inside; one agent reads only for those inside it. A
   // personal key reads as its creator, an agent key only its own row through
   // session.submit.
-  ["에이전트 목록·개수", "agent.read", onWorkspace, "ooooxo"],
-  ["에이전트 정보 읽기", "agent.read", onAgentA, "ooxoxo"],
-  ["에이전트 설정 읽기", "agent.settings_read", onAgentA, "ooxoxo"],
-  [
-    "복구 결정",
-    "session.recover",
-    { kind: "session", id: SESSION_A },
-    "oxxxoo",
-  ],
+  ["에이전트 목록·개수", "agent.read", onWorkspace, "oooxo"],
+  ["에이전트 정보 읽기", "agent.read", onAgentA, "oxoxo"],
+  ["에이전트 설정 읽기", "agent.settings_read", onAgentA, "oxoxo"],
+  ["복구 결정", "session.recover", { kind: "session", id: SESSION_A }, "oxxoo"],
 ];
 
 describe("design 4.1 role table", () => {
@@ -307,8 +298,8 @@ describe("design 4.1 role table", () => {
     }
   });
 
-  test("a workspace owner or admin approves a private channel only as one of the agent's admins", async () => {
-    for (const role of ["owner", "admin"] as const) {
+  test("a workspace admin approves a private channel only as one of the agent's admins", async () => {
+    for (const role of ["admin"] as const) {
       const policy = createAuthorizationPolicy({
         identity: {
           reread: async (s) => ({ status: "ok", principal: s.principal }),
@@ -337,9 +328,11 @@ describe("design 4.1 role table", () => {
     }
   });
 
-  test("an admin holds a member's session scopes: everything but recovery", () => {
-    expect(scopesForRole("admin")).toEqual(scopesForRole("member"));
-    expect(scopesForRole("admin")).not.toContain("sessions:recover");
+  test("an admin holds a member's session scopes and recovery", () => {
+    expect(scopesForRole("admin")).toEqual([
+      ...scopesForRole("member"),
+      "sessions:recover",
+    ]);
   });
 });
 
@@ -486,7 +479,7 @@ describe("the resource's agent", () => {
 });
 
 describe("reading an agent: who is inside it (agent-rbac (b))", () => {
-  // W: the owner. L: AGENT_A's admin. T: a member of its managing team.
+  // W: an admin. L: AGENT_A's admin. T: a member of its managing team.
   // O: a member outside it. AGENT_GONE is no agent at all.
   const TEAM_MEMBER = "019a0000-0000-7000-8000-0000000000c5";
   const AGENT_GONE = "019a0000-0000-7000-8000-00000000a0ff";
@@ -505,7 +498,7 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     },
   };
   const WHO = {
-    W: user("owner", USERS.owner),
+    W: user("admin", USERS.admin),
     L: user("member", USERS.agent_admin),
     T: user("member", TEAM_MEMBER),
     O: user("member", USERS.member),
@@ -558,7 +551,7 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     });
   });
 
-  test("no such agent is not_found to everyone, the owner too", async () => {
+  test("no such agent is not_found to everyone, an admin too", async () => {
     const gone = {
       W: "not_found",
       L: "not_found",
@@ -688,19 +681,18 @@ describe("starting a session: only those inside the agent (agent-rbac (b))", () 
   }
 
   const WHO = {
-    owner: user("owner", USERS.owner),
     W: user("admin", USERS.admin),
     L: user("member", USERS.agent_admin),
     T: user("member", TEAM_MEMBER),
     O: user("member", USERS.member),
   };
 
-  test("the owner, an admin, the agent's admin and its team start it; a member outside does not", async () => {
+  test("an admin, the agent's admin and its team start it; a member outside does not", async () => {
     const got: Record<string, string> = {};
     for (const [who, principal] of Object.entries(WHO)) {
       got[who] = await reason(principal);
     }
-    expect(got).toEqual({ owner: "ok", W: "ok", L: "ok", T: "ok", O: "role" });
+    expect(got).toEqual({ W: "ok", L: "ok", T: "ok", O: "role" });
   });
 
   test("a personal key starts as its creator; an agent key is inside its agent; a key with neither is outside", async () => {

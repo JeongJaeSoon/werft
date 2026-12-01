@@ -262,7 +262,7 @@ export function expiryState(
 }
 
 /**
- * The agents an agent's admin may bind a key to. Owners and admins bind to any
+ * The agents an agent's admin may bind a key to. Admins bind to any
  * agent and search for it instead, so they read none.
  */
 function useAdministeredAgents() {
@@ -275,7 +275,7 @@ function useAdministeredAgents() {
 }
 
 /**
- * Whether this person issues agent keys at all: an owner or admin for every
+ * Whether this person issues agent keys at all: an admin for every
  * agent, an agent's admin for that agent. While the agents load it is not yet
  * known, and the agent tab stays out of the way.
  */
@@ -1042,7 +1042,7 @@ function AgentKeyForm({ busy, send }: FormProps) {
   const { client } = useWerft();
   const held = useMe()?.scopes ?? [];
   const everywhere = useHasPermission("api_key.manage");
-  // Owners and admins search every agent on the server, a page at a time;
+  // Admins search every agent on the server, a page at a time;
   // an agent's admin picks from the agents they administer.
   const [term, setTerm] = useState("");
   const q = term.trim() || undefined;

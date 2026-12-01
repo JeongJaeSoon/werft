@@ -4,14 +4,15 @@ import {
   type AuthorizationReason,
   auditRetentionDaysSchema,
 } from "@werft-ai/contracts";
-import type {
-  AuditRetentionStore,
-  DecisionEntry,
-  DecisionLog,
-  RefusalOf,
-  UnrecordedAllow,
+import {
+  type AuditRetentionStore,
+  type DecisionEntry,
+  type DecisionLog,
+  MANAGEMENT_ROLES,
+  type RefusalOf,
+  type UnrecordedAllow,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { lockActorAccount } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -126,29 +127,31 @@ export function createPostgresAuditRetention(
   db: Database,
 ): AuditRetentionStore {
   return {
-    async setAuditRetentionDays({ workspaceId, ownerUserId, principal, days }) {
+    async setAuditRetentionDays({ workspaceId, adminUserId, principal, days }) {
       // A value the settings schema refuses would break every later read.
       auditRetentionDaysSchema.parse(days);
-      // Same lock as offboarding takes, so an owner disabled mid-request
+      // Same lock as offboarding takes, so an admin disabled mid-request
       // cannot still write the setting.
       return db.transaction(async (tx) => {
-        await lockActorAccount(tx, ownerUserId);
-        const owner = await tx
+        await lockActorAccount(tx, adminUserId);
+        const admin = await tx
           .select({ userId: memberships.userId })
           .from(memberships)
           .innerJoin(users, eq(users.id, memberships.userId))
           .where(
             and(
               eq(memberships.workspaceId, workspaceId),
-              eq(memberships.userId, ownerUserId),
-              eq(memberships.role, "owner"),
+              eq(memberships.userId, adminUserId),
+              inArray(memberships.role, [
+                ...(MANAGEMENT_ROLES["audit_retention.manage"] ?? []),
+              ]),
               isNull(memberships.disabledAt),
               isNull(users.disabledAt),
             ),
           )
           .limit(1)
           .for("share", { of: memberships });
-        if (owner.length === 0) return false;
+        if (admin.length === 0) return false;
         // The row is held so the value before is the one this replaces.
         const [before] = await tx
           .select({

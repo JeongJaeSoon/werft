@@ -1343,7 +1343,7 @@ describe("저장소 스킬", () => {
     ).toBe(true);
   });
 
-  test("버전 화면은 승인 없이 거절만 두고, 사람이 승인하지 않는다고 말한다", async () => {
+  test("승인된 버전 화면은 거절만 두고, 자동 검사가 알린 변화는 저장소 화면에서 본다고 말한다", async () => {
     const current = version(1, {
       name: "triage",
       source: "github",
@@ -1358,7 +1358,7 @@ describe("저장소 스킬", () => {
     });
     expect(
       await screen.findByText(
-        "저장소 스킬의 버전은 사람이 승인하지 않습니다. 원본이 바뀌어 자동 검사를 통과하면 새 버전이 생깁니다.",
+        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
@@ -1534,27 +1534,32 @@ describe("저장소 스킬", () => {
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
   });
 
-  test("대기 중인 저장소 스킬 버전에도 승인 단추가 없다", async () => {
+  test("대기 중인 저장소 스킬 버전은 판 화면에서 승인하지 않고, 자동 검사 결과와 함께 저장소 화면에서 승인한다고 말한다", async () => {
     const waiting = version(2, {
       name: "triage",
       source: "github",
       review: "pending",
       git: repositorySkill().versions[0]?.git ?? null,
     });
-    renderAt(`/settings/workspace/skills/triage/versions/${waiting.id}`, {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...listed(repositorySkill()),
-      [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
-        json(200, filesOf(waiting)),
-    });
-    expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/저장소 스킬의 버전은 사람이 승인하지 않습니다/) ===
-          null,
-      ).toBe(false),
+    const { api } = renderAt(
+      `/settings/workspace/skills/triage/versions/${waiting.id}`,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...listed(repositorySkill()),
+        [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
+          json(200, filesOf(waiting)),
+      },
     );
-    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+    expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
+    expect(
+      screen.getByText(
+        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화를 보고 승인하는 일은 저장소 화면의 승인 대기에서 합니다.",
+      ),
+    ).toBeDefined();
+    await expect(
+      screen.findByRole("button", { name: "승인" }, { timeout: 500 }),
+    ).rejects.toThrow();
+    expect(api.calls.filter(({ method }) => method !== "GET")).toEqual([]);
   });
 });
 

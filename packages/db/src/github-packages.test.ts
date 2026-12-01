@@ -100,7 +100,7 @@ describe("the GitHub Packages store", () => {
         workspaceId,
         token: BOT,
         facts: FACTS,
-        audit: await auditAs("owner"),
+        audit: await auditAs("admin"),
       }),
     ).toEqual({ outcome: "stored" });
     const settings = await store.get(workspaceId);
@@ -140,14 +140,14 @@ describe("the GitHub Packages store", () => {
   });
 
   test("the allowlist moves one revision at a time, before or after a token", async () => {
-    const audit = await auditAs("owner");
+    const audit = await auditAs("admin");
     await store.putToken({ workspaceId, token: BOT, facts: FACTS, audit });
     expect(
       await store.putAllowlist({
         workspaceId,
         allowlist: [ENTRY],
         revision: 0,
-        audit: await auditAs("owner"),
+        audit: await auditAs("admin"),
       }),
     ).toEqual({ outcome: "stored" });
     expect(
@@ -155,7 +155,7 @@ describe("the GitHub Packages store", () => {
         workspaceId,
         allowlist: [],
         revision: 0,
-        audit: await auditAs("owner"),
+        audit: await auditAs("admin"),
       }),
     ).toEqual({ outcome: "revision_conflict" });
     expect(await store.get(workspaceId)).toMatchObject({
@@ -204,13 +204,13 @@ describe("the GitHub Packages store", () => {
       workspaceId,
       token: BOT,
       facts: FACTS,
-      audit: await auditAs("owner"),
+      audit: await auditAs("admin"),
     });
     await store.putAllowlist({
       workspaceId,
       allowlist: [ENTRY],
       revision: 0,
-      audit: await auditAs("owner"),
+      audit: await auditAs("admin"),
     });
     const accepted = await createPostgresSessionUnitOfWork(
       db,

@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.2",
-  "commit": "2fedef064aec239b1cf13c2d405873c1fb568a39",
+  "release": "v0.6.3",
+  "commit": "776950e42bb21ca29d2fad90399843d6017022bc",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -47,6 +47,10 @@
                   "const": true
                 },
                 "workspace_mcp": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "workspace_mcp_wide": {
                   "type": "boolean",
                   "const": true
                 },
@@ -507,7 +511,7 @@
                 },
                 "mcp_servers": {
                   "minItems": 1,
-                  "maxItems": 10,
+                  "maxItems": 66,
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -1125,7 +1129,7 @@
                   },
                   "mcp_servers": {
                     "minItems": 1,
-                    "maxItems": 10,
+                    "maxItems": 66,
                     "type": "array",
                     "items": {
                       "type": "object",
@@ -3848,6 +3852,10 @@
                   "const": true
                 },
                 "workspace_mcp": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "workspace_mcp_wide": {
                   "type": "boolean",
                   "const": true
                 },

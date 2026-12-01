@@ -58,7 +58,7 @@ const ROLES: Record<Person, WorkspaceRole> = {
   member: "member",
   nonmember: "member",
   requester: "member",
-  owner: "owner",
+  owner: "admin",
   outsider: "member",
 };
 const IN_CHANNEL: readonly string[] = [USERS.member, USERS.outsider];
@@ -126,6 +126,9 @@ function members(
     async cachedMembership(input) {
       cachedAsked.push(input.userId);
       if (cached(input.userId) === "pending") return "pending";
+      return answer(input.userId) ? "member" : "not_member";
+    },
+    async answerMembership(input) {
       return answer(input.userId) ? "member" : "not_member";
     },
   };
@@ -520,6 +523,7 @@ describe("the private channels a read across sessions takes", () => {
     const check: ChannelMemberCheckable = {
       isMember: async () => true,
       membership: async () => "member",
+      answerMembership: async () => "member",
       async cachedMembership() {
         running += 1;
         most = Math.max(most, running);

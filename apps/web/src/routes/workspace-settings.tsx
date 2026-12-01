@@ -62,7 +62,7 @@ export function WorkspacePage({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** Workspace-wide settings an owner or admin opens from the menu. */
+/** Workspace-wide settings an admin opens from the menu. */
 export function WorkspaceSettingsScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const workspaceManage = useHasPermission("workspace.manage");
@@ -188,7 +188,7 @@ function ReadOnlySettings() {
 }
 
 /**
- * How long refused and allowed decisions are kept. Only an owner changes it; a
+ * How long refused and allowed decisions are kept. Only an admin changes it; a
  * value outside the server's bounds is refused here, before the request. This
  * card is the audit retention.
  */
@@ -309,7 +309,7 @@ function AuditRetention({ onOutcome }: { readonly onOutcome: OnOutcome }) {
 
 /**
  * Whether the engine checks a WebFetch host with Anthropic first. On by
- * default; owners and admins flip it, and the switch sends the opposite of
+ * default; admins flip it, and the switch sends the opposite of
  * what the server last said, as the Slack guest switch does.
  */
 function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
@@ -394,7 +394,7 @@ function WebFetchPreflight({ onOutcome }: { readonly onOutcome: OnOutcome }) {
 }
 
 /**
- * Whether Slack guests may call agents. Owners and admins flip it; the switch
+ * Whether Slack guests may call agents. Admins flip it; the switch
  * sends the opposite of what the server last said, so a stale screen cannot
  * undo a change it never saw.
  */

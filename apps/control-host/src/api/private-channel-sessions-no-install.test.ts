@@ -352,11 +352,13 @@ describe("after apply, over HTTP", () => {
     isMember: async () => false,
     membership: async () => "unconfirmed",
     cachedMembership: async () => "unconfirmed",
+    answerMembership: async () => "unconfirmed",
   };
   const reinstalled: ChannelMemberCheckable = {
     isMember: async () => true,
     membership: async () => "member",
     cachedMembership: async () => "member",
+    answerMembership: async () => "member",
   };
 
   function api(channelMembers: ChannelMemberCheckable) {

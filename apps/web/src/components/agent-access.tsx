@@ -20,8 +20,8 @@ const AdministersAgent = createContext(false);
 export const AdministersAgentProvider = AdministersAgent.Provider;
 
 /**
- * Whether the viewer is one of the agent's own admins. A workspace owner or
- * admin manages every agent but is one only by the same rule as anyone, and
+ * Whether the viewer is one of the agent's own admins. A workspace admin
+ * manages every agent but is one only by the same rule as anyone, and
  * only an agent's admins approve its private channels.
  */
 export function useAdministersAgent(): boolean {

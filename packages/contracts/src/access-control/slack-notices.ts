@@ -491,9 +491,8 @@ const NOTICE_FOR: Record<
   // A key's refusal: no key acts on Slack, and it reads as not_found.
   private_channel_key: "outOfShare",
   // Member and key rules: decided on the web, never for a Slack action.
-  owner_protected: "noRight",
   self_protected: "noRight",
-  last_owner: "noRight",
+  last_admin: "noRight",
   emergency_admin: "noRight",
   scope_not_grantable: "noRight",
   // Conversation posts: judged on the web only until Slack opens them.

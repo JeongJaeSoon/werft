@@ -1437,7 +1437,7 @@ describe("provider sign-in routes", () => {
     expect((await started.json()).error.retryable).toBe(true);
   });
 
-  describe("the callback of an owner's test", () => {
+  describe("the callback of an admin's test", () => {
     const ownerSession: ResolvedWebSession = {
       sessionId: OWNER.sessionId,
       userId: OWNER.userId,
@@ -1445,7 +1445,7 @@ describe("provider sign-in routes", () => {
       displayName: "Owner",
       locale: null,
       workspaceId: OWNER.workspaceId,
-      role: "owner",
+      role: "admin",
       expiresAt: new Date(Date.now() + 60_000),
     };
 
@@ -1547,11 +1547,10 @@ describe("provider sign-in routes", () => {
 
     const others: Array<[string, ResolvedWebSession | null]> = [
       ["no console session", null],
-      ["an admin's session", { ...ownerSession, role: "admin" }],
       ["a member's session", { ...ownerSession, role: "member" }],
-      ["another owner's session", { ...ownerSession, userId: OTHER_ID }],
-      ["the owner's other session", { ...ownerSession, sessionId: OTHER_ID }],
-      ["the owner's third session", { ...ownerSession, sessionId: RECEIPT_ID }],
+      ["another admin's session", { ...ownerSession, userId: OTHER_ID }],
+      ["the admin's other session", { ...ownerSession, sessionId: OTHER_ID }],
+      ["the admin's third session", { ...ownerSession, sessionId: RECEIPT_ID }],
     ];
     for (const [what, session] of others) {
       test(`with ${what} it is 401: nothing recorded, nobody signed in`, async () => {
@@ -1572,7 +1571,7 @@ describe("provider sign-in routes", () => {
       });
     }
 
-    test("the policy decides, as the session is now: an owner's session it refuses is 401", async () => {
+    test("the policy decides, as the session is now: an admin's session it refuses is 401", async () => {
       const asked: unknown[] = [];
       const allowed = createAuthorizationPolicy();
       const h = testHarness(ownerSession, {
@@ -1591,7 +1590,7 @@ describe("provider sign-in routes", () => {
           action: "installation.settings.manage",
           resource: { kind: "workspace", id: OWNER.workspaceId },
           subject: {
-            principal: { kind: "user", id: OWNER.userId, role: "owner" },
+            principal: { kind: "user", id: OWNER.userId, role: "admin" },
           },
         },
       ]);

@@ -9,7 +9,7 @@ import type { AgentUsageScope } from "@werft-ai/contracts";
  * when several hold:
  * - `public`: the agent is open to the workspace.
  * - `team`: a live member of a team the private agent lists.
- * - `workspace`: a workspace owner or admin.
+ * - `workspace`: a workspace admin.
  * - `agent_admin`: the agent's admin, directly, through a lent team, or as
  *   lead of its managing team.
  * - `manager`: a live member of its managing team.

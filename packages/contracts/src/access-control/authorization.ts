@@ -39,25 +39,23 @@ export const SESSION_SCOPE_VALUES = [
 ] as const;
 export const sessionScopeSchema = z.enum(SESSION_SCOPE_VALUES);
 
-export const WORKSPACE_ROLE_VALUES = ["owner", "admin", "member"] as const;
+export const WORKSPACE_ROLE_VALUES = ["admin", "member"] as const;
 export const workspaceRoleSchema = z.enum(WORKSPACE_ROLE_VALUES);
 /** The roles that manage the workspace and everything in it. */
 export const WORKSPACE_MANAGER_ROLES = [
-  "owner",
   "admin",
 ] as const satisfies readonly (typeof WORKSPACE_ROLE_VALUES)[number][];
 
 export type SessionScope = z.infer<typeof sessionScopeSchema>;
 export type WorkspaceRole = z.infer<typeof workspaceRoleSchema>;
 
-// Owner gets everything; admin and member everything but recovery
-// (admin's session rights are a member's).
+// Admin gets everything; member everything but recovery.
 const MEMBER_SCOPES = SESSION_SCOPE_VALUES.filter(
   (scope) => scope !== "sessions:recover",
 );
 
 export function scopesForRole(role: WorkspaceRole): readonly SessionScope[] {
-  return role === "owner" ? SESSION_SCOPE_VALUES : MEMBER_SCOPES;
+  return role === "admin" ? SESSION_SCOPE_VALUES : MEMBER_SCOPES;
 }
 
 /**
@@ -168,7 +166,7 @@ export const principalSchema = z
     // The role is the ceiling, not a label beside it: a membership may hand a
     // user fewer scopes than the role allows, never more. Without this a
     // `member` row carrying `sessions:recover` would walk straight into
-    // owner-only recovery.
+    // admin-only recovery.
     for (const scope of scopesExceeding(
       principal.scopes,
       scopesForRole(principal.role),
@@ -329,10 +327,9 @@ export const audienceRefSchema = z
 export const AUTHORIZATION_ACTION_VALUES = [
   "workspace.read",
   "workspace.manage",
-  // Owner-only, unlike the rest of the workspace settings.
   "audit_retention.manage",
-  // Listing and exporting the workspace's decision rows and receipts:
-  // the owner's alone, and each read is itself on record.
+  // Listing and exporting the workspace's decision rows and receipts: each
+  // read is itself on record.
   "audit_log.read",
   // Invites, roles, offboarding and taking over what a member leaves behind.
   "member.manage",
@@ -353,9 +350,11 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
-  // Bringing an archived agent back is the owner's alone.
   "agent.restore",
   "agent.admin.manage",
+  // The workspace's agents no one administers, and naming an admin of one:
+  // the workspace's owner and admins.
+  "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
   "credential.bind",
@@ -387,13 +386,13 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // Starting a task from a conversation.
   "task.spawn",
   // Figures summed over every owner: GET /v1/limits and the installation
-  // usage summary (the workspace's owner and admins).
+  // usage summary (the workspace's admins).
   "usage.installation_read",
   // One agent's summed usage: its workspace's managers and its admins,
   // recorded under its own name rather than agent.manage.
   "usage.agent_read",
   // What each person's own conversation calls cost, no text: the workspace's
-  // owner and admins for all of it, an agent's admins for that agent's share.
+  // admins for all of it, an agent's admins for that agent's share.
   // Apart from installation_read so its readers can move alone.
   "usage.people_read",
   // One agent's M1 judgment records in its Slack channels: its workspace's
@@ -403,7 +402,7 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // every place's turns alike.
   "conversation_turn.read",
   // The installation's connections, repositories and remote MCP servers,
-  // and the settings document that exports and imports them: the owner.
+  // and the settings document that exports and imports them.
   "installation.settings.manage",
   // Achievement categories, types, rules and the judge settings.
   "achievement_rule.manage",
@@ -443,6 +442,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.manage": new Set(["workspace", "agent"]),
   "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
+  "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),
@@ -616,13 +616,11 @@ export const AUTHORIZATION_REASON_VALUES = [
   // as not_found, so the session's existence stays hidden.
   "private_channel_key",
   // A member rule the store decides under its row locks, after the role
-  // allowed the act: only an owner touches an owner or grants the owner
-  // role; nobody turns off or demotes themselves; the last live owner
-  // stays; the emergency admin stays an enabled owner; a key holds no scope
-  // its issuer lacks.
-  "owner_protected",
+  // allowed the act: nobody turns off or demotes themselves; the last live
+  // admin stays; the emergency admin stays an enabled admin; a key holds no
+  // scope its issuer lacks.
   "self_protected",
-  "last_owner",
+  "last_admin",
   "emergency_admin",
   "scope_not_grantable",
   // Access decisions.

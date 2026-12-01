@@ -7,16 +7,16 @@ import {
 import { Link, useParams } from "@tanstack/react-router";
 import { type ApiError, isApiError, unwrap } from "@werft-ai/client";
 import type {
-  AcknowledgeSkillRepositoryNoticeResponse,
   CheckSkillRepositoryResponse,
   PutSkillRepositoryRefResponse,
   PutSkillRepositorySkillSwitchResponse,
   RemoveSkillRepositoryResponse,
   SkillRepositoryDetail,
-  SkillRepositoryNoticeView,
+  SkillRepositoryPendingVersionView,
   SkillRepositorySkillView,
   SkillRepositoryUsage,
   SkillRepositoryView,
+  SkillVersionChangeResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -70,12 +70,14 @@ import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
 import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import { skillRefusalText } from "./settings-skills.tsx";
 import {
+  APPROVAL_REFUSAL,
+  awaitingApproval,
   discoveryText,
   gateRuleText,
   issueReasons,
   noticeFindingText,
-  openNotice,
   REPOSITORY_WAIT,
   refusedAsRemoved,
   repositoryRefusalText,
@@ -296,7 +298,7 @@ export function SkillRepositoryScreen() {
   const { repositoryId } = useParams({
     from: "/authed/settings/workspace/skills/repositories/$repositoryId",
   });
-  // Owners and admins only, as the API answers; a member's request is not sent.
+  // Admins only, as the API answers; a member's request is not sent.
   if (!manages) return <StatusScreen kind="forbidden" />;
   // Another repository's page starts without this one's notices and waits.
   return <Repository key={repositoryId} repositoryId={repositoryId} />;
@@ -715,16 +717,7 @@ function Repository({
           onLeft={leave}
           read={generation}
         />
-        {removed ? null : (
-          <RepositoryNotices
-            repository={repository}
-            read={generation}
-            skills={skills}
-            titleRef={titleRef}
-            onRemoved={sayRemoved}
-            onChanged={sayChanged}
-          />
-        )}
+        {removed ? null : <RepositoryApprovals skills={skills} />}
         {removed ? null : (
           <RemoveRepository
             repository={repository}
@@ -1858,9 +1851,18 @@ function flipOutcome(
       if (unwritten(answer.check) || skill.last_check === null)
         return notice("skills.repos.switch.onKept");
       return notice(
-        skill.last_check.result === "passed"
-          ? "skills.repos.switch.on"
-          : "skills.repos.switch.onHeld",
+        skill.last_check.result !== "passed"
+          ? "skills.repos.switch.onHeld"
+          : skill.pending_version !== null
+            ? "skills.repos.switch.onWithPending"
+            : "skills.repos.switch.on",
+      );
+    case "awaiting_approval":
+      // A refused one shows no Review button: the card says why.
+      return notice(
+        skill.pending_version?.refusal
+          ? "skills.repos.switch.onAwaitingRefused"
+          : "skills.repos.switch.onAwaiting",
       );
     case "failed":
       return error("skills.repos.switch.onFailed");
@@ -2107,313 +2109,174 @@ function SkillRow({
   );
 }
 
-type Acknowledging = {
+type Approving = {
   readonly skill: SkillRepositorySkillView;
-  readonly notice: SkillRepositoryNoticeView;
-  /** The name the notice was shown under. */
+  readonly pending: SkillRepositoryPendingVersionView;
+  /** The name the version was shown under. */
   readonly name: string;
-  /** The one the notice was shown at, whatever is read before it is sent. */
-  readonly generation: SkillRepositoryView["generation"];
 };
 
-/**
- * Where the focus goes once a notice leaves the list: the first that stood
- * after it in the list last shown and is still there, else the last one left.
- */
-const nextNotice = (
-  ids: readonly string[],
-  before: readonly string[],
-  gone: string,
-) =>
-  before.slice(before.indexOf(gone) + 1).find((id) => ids.includes(id)) ??
-  ids.at(-1);
-
 // GitHub's own address only; a link that runs script never reaches the page.
-const compareUrl = (notice: SkillRepositoryNoticeView) =>
-  notice.compare_url?.startsWith("https://github.com/")
-    ? notice.compare_url
-    : null;
+const compareUrl = (url: string | null) =>
+  url?.startsWith("https://github.com/") ? url : null;
+
+/** What the automatic check found in what changed, as the manager reads it. */
+function ApprovalFindings({
+  pending,
+}: {
+  readonly pending: SkillRepositoryPendingVersionView;
+}) {
+  const { t } = useI18n();
+  const findings = [...pending.notices, ...pending.warnings];
+  if (findings.length === 0)
+    return (
+      <Text as="span" variant="meta">
+        {t("skills.repos.approval.noFindings")}
+      </Text>
+    );
+  return (
+    <ul className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0">
+      {findings.map((finding, index) => (
+        <li key={`${finding.rule}-${index}`}>
+          <Text as="span" variant="meta" className="wrap-anywhere">
+            {noticeFindingText(t, finding)}
+          </Text>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /**
- * Updates already in use that a manager should know about. Acknowledging
- * approves nothing; held-back updates and failures stay in the skills table.
+ * Versions the automatic check passed that wait for a manager's approval;
+ * held-back updates and failures stay in the skills table.
  */
-function RepositoryNotices({
-  repository,
-  read,
+function RepositoryApprovals({
   skills,
-  titleRef,
-  onRemoved,
-  onChanged,
 }: {
-  readonly repository: SkillRepositoryView;
-  /** The latest generation the page has read. */
-  readonly read: number | undefined;
   readonly skills: SkillRepositoryDetail["skills"];
-  readonly titleRef: RefObject<HTMLHeadingElement | null>;
-  /** What the page says once it reads the repository removed. */
-  readonly onRemoved: (outcome: Outcome, upTo?: number) => void;
-  /** The repository moved on: said once for the page, whichever call saw it. */
-  readonly onChanged: (
-    outcome: Outcome,
-    upTo?: number,
-    overtaken?: boolean,
-  ) => void;
 }) {
   const { t } = useI18n();
   const { client } = useWerft();
+  const cache = useQueryClient();
+  const role = useRole();
   const sectionId = useId();
-  const listRef = useRef<HTMLUListElement>(null);
-  const writes = useContext(RepositoryWrites);
-  const [outcome, setOutcome] = useState<Told | null>(null);
-  // An answer for a generation the page has read past says nothing, nor
-  // takes the place of what a later call said.
-  const tell = (told: Told) => {
-    if (!outgrown(writes.generation(), told.upTo)) setOutcome(told);
-  };
-  // The notice pressed, to hand its focus on once the list shown has let it
-  // go, whatever the answer: acknowledged, or gone meanwhile. One that is
-  // still there keeps its button, and the focus with it.
-  const [handOff, setHandOff] = useState<{
-    readonly skillId: string;
-  } | null>(null);
-  // A directory whose SKILL.md was renamed keeps its notice; the library
-  // names the notice's version by the name it was registered by, and two
-  // notices under one name tell their directories apart.
-  const libraryRead = useQuery(skillsQuery(client));
-  const versionNames = new Map<string, string>();
-  for (const item of libraryRead.data?.items ?? [])
-    for (const version of item.versions)
-      versionNames.set(version.id, item.name);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [confirming, setConfirming] = useState<Approving | null>(null);
   const pathOf = (skill: SkillRepositorySkillView) =>
     skill.path === "" ? t("skills.repos.skills.root") : skill.path;
   const named = skills.flatMap((skill) => {
-    const notice = openNotice(skill);
-    return notice
-      ? [
-          {
-            skill,
-            notice,
-            name: versionName(
-              t,
-              skill,
-              notice.to.version_id,
-              versionNames,
-              libraryUnread(libraryRead),
-            ),
-          },
-        ]
+    const pending = awaitingApproval(skill);
+    return pending
+      ? [{ skill, pending, name: skill.name ?? pathOf(skill) }]
       : [];
   });
+  // Two directories under one name tell themselves apart by their paths.
   const open = named.map((row) =>
     named.filter((other) => other.name === row.name).length > 1
-      ? {
-          ...row,
-          name: `${row.name} (${pathOf(row.skill)})`,
-        }
+      ? { ...row, name: `${row.name} (${pathOf(row.skill)})` }
       : row,
   );
-  const acknowledge = useRepositoryWrite(
-    ({ skill, notice, generation }: Acknowledging) =>
+  const approve = useMutation<SkillVersionChangeResponse, ApiError, Approving>({
+    mutationFn: ({ pending }) =>
       unwrap(
-        client.POST(
-          "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
-          {
-            params: {
-              path: { id: repository.id, skill_id: skill.id },
-              header: sentGeneration({ generation }),
-            },
-            body: { version_id: notice.to.version_id },
+        client.POST("/v1/workspace/skills/versions/{id}/review", {
+          params: { path: { id: pending.version_id } },
+          // The check shown: one run since refuses, instead of approving
+          // what nobody saw.
+          body: {
+            decision: "approved",
+            ...(pending.checked_at === null
+              ? {}
+              : { checked_at: pending.checked_at }),
           },
-        ),
-      ) as Promise<AcknowledgeSkillRepositoryNoticeResponse>,
-    {
-      onStart: ({ skill }) => {
-        setOutcome(null);
-        setHandOff({ skillId: skill.id });
-      },
-      onDone: (answer, { name, generation }) =>
-        tell({
-          outcome: {
-            kind: "notice",
-            text: t(
-              answer.receipt_id === null
-                ? "skills.repos.notice.already"
-                : "skills.repos.notice.acknowledged",
-              { name },
-            ),
-          },
-          upTo: answeredUpTo(answer.repository.generation, generation),
         }),
-      onRefused: (text, error, { generation }, overtaken) => {
-        // This section goes with the repository; the page says it, once.
-        if (refusedAsRemoved(error))
-          onRemoved({ kind: "error", text }, removedUpTo(generation));
-        else if (error.code === "VERSION_MISMATCH") {
-          onChanged(
-            { kind: "error", text },
-            refusedUpTo(error, generation),
-            overtaken,
-          );
-        } else
-          tell({
-            outcome: { kind: "error", text },
-            upTo: refusedUpTo(error, generation),
-          });
-      },
-    },
-  );
-  // Sent before the repository was removed and registered again, a notice
-  // holds neither the buttons of the one shown now nor what it says.
-  const sending =
-    acknowledge.isPending && !outgrown(read, acknowledge.variables?.generation);
-  const told =
-    outcome !== null && !outgrown(read, outcome.upTo) ? outcome.outcome : null;
-  const shown = open.length;
-  // The notice holding the focus, to hand it on when a read takes it away,
-  // as when another manager acknowledged it.
-  const holding = useRef<{
-    readonly skillId: string;
-  } | null>(null);
-  const openIds = open.map(({ skill }) => skill.id).join(",");
-  // The list as last shown, read by the effects below before the last one
-  // moves it on: a notice that left is placed by where it last stood.
-  const shownBefore = useRef(openIds);
-  const handOn = useCallback(
-    (gone: string) => {
-      const focused = document.activeElement;
-      if (focused !== null && focused !== document.body && focused.isConnected)
-        return;
-      const ids = (list: string) => (list === "" ? [] : list.split(","));
-      const id = nextNotice(ids(openIds), ids(shownBefore.current), gone);
-      const next =
-        id === undefined
-          ? null
-          : listRef.current?.querySelector<HTMLElement>(
-              `[data-acknowledge="${id}"]`,
-            );
-      (next ?? document.getElementById(sectionId))?.focus();
-    },
-    [openIds, sectionId],
-  );
-  useEffect(() => {
-    const held = holding.current;
-    if (held === null || openIds.split(",").includes(held.skillId)) return;
-    holding.current = null;
-    handOn(held.skillId);
-  }, [openIds, handOn]);
-  const gone =
-    handOff !== null && !open.some(({ skill }) => skill.id === handOff.skillId);
-  useEffect(() => {
-    if (handOff === null || !gone) return;
-    setHandOff(null);
-    // A notice that changed meanwhile is still there, and so is its button.
-    handOn(handOff.skillId);
-  }, [handOff, gone, handOn]);
-  useEffect(() => {
-    shownBefore.current = openIds;
-  }, [openIds]);
-  // What was said stays when the last notice goes, and the focus with it;
-  // so does the section while one is sent, whichever lands first.
-  const visible = shown > 0 || told !== null || handOff !== null || sending;
-  // Gone with nothing said here, as when the page says why: the focus it
-  // held goes to the title.
-  const wasVisible = useRef(visible);
-  useEffect(() => {
-    const before = wasVisible.current;
-    wasVisible.current = visible;
-    if (!before || visible) return;
-    const focused = document.activeElement;
-    if (focused === null || focused === document.body || !focused.isConnected)
-      titleRef.current?.focus();
-  }, [visible, titleRef]);
-  if (!visible) return null;
+      ) as Promise<SkillVersionChangeResponse>,
+    onMutate: () => setOutcome(null),
+    onSuccess: (_answer, { name, pending }) =>
+      setOutcome({
+        kind: "notice",
+        text: t("skills.repos.approval.approved", {
+          name,
+          version: pending.version,
+        }),
+      }),
+    onError: (error) =>
+      setOutcome({ kind: "error", text: skillRefusalText(t, error, role) }),
+    // The repository says what waits now, and the library's count with it.
+    onSettled: () =>
+      Promise.all([
+        cache.invalidateQueries({ queryKey: skillRepositoriesKey(client) }),
+        cache.invalidateQueries({ queryKey: skillsKey(client) }),
+      ]).then(() => setConfirming(null)),
+  });
+  if (open.length === 0 && outcome === null) return null;
+  const shown = confirming?.pending;
+  const shownCompare = shown ? compareUrl(shown.compare_url) : null;
   return (
     <SettingsSection
       id={sectionId}
       tabIndex={-1}
-      title={t("skills.repos.notices.title")}
-      description={t("skills.repos.notices.description")}
+      title={t("skills.repos.approvals.title")}
+      description={t("skills.repos.approvals.description")}
     >
-      <OutcomeLine outcome={told} live />
-      {shown === 0 ? null : (
+      <OutcomeLine outcome={outcome} live />
+      {open.length === 0 ? null : (
         <ul
-          ref={listRef}
           className="m-0 flex list-none flex-col gap-3 p-0"
-          aria-label={t("skills.repos.notices.title")}
+          aria-label={t("skills.repos.approvals.title")}
         >
-          {open.map(({ skill, notice, name }) => {
-            const compare = compareUrl(notice);
-            const pending =
-              sending && acknowledge.variables?.skill.id === skill.id;
+          {open.map((row) => {
+            const { skill, pending, name } = row;
+            const compare = compareUrl(pending.compare_url);
             return (
               <li
                 key={skill.id}
                 className="flex flex-col items-start gap-2 rounded-card border bg-card p-4"
-                onFocus={() => {
-                  holding.current = { skillId: skill.id };
-                }}
-                onBlur={(event) => {
-                  // Gone from the page, a row may blur with nowhere to go;
-                  // only focus that moved on lets it go.
-                  const next = event.relatedTarget;
-                  if (next !== null && !event.currentTarget.contains(next))
-                    holding.current = null;
-                }}
               >
                 <Text as="span" weight="medium" className="wrap-anywhere">
-                  {t("skills.repos.notice.title", {
+                  {t("skills.repos.approval.title", {
                     name,
-                    from: notice.from.version,
-                    to: notice.to.version,
+                    version: pending.version,
                   })}
                 </Text>
-                {notice.findings.length > 0 ? (
-                  <ul className="m-0 flex list-none flex-col gap-[var(--werft-row-line-gap)] p-0">
-                    {notice.findings.map((finding) => (
-                      <li key={finding.rule}>
-                        <Text
-                          as="span"
-                          variant="meta"
-                          className="wrap-anywhere"
-                        >
-                          {noticeFindingText(t, finding)}
-                        </Text>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                <Text as="span" variant="meta">
+                  {pending.baseline === null
+                    ? t("skills.repos.approval.first")
+                    : t("skills.repos.approval.since", {
+                        version: pending.baseline.version,
+                      })}
+                </Text>
+                <ApprovalFindings pending={pending} />
+                {pending.refusal === null ? null : (
+                  <Alert variant="amber" role="status">
+                    <AlertDescription>
+                      {t(APPROVAL_REFUSAL[pending.refusal])}
+                    </AlertDescription>
+                  </Alert>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    data-acknowledge={skill.id}
-                    aria-label={t("skills.repos.notice.acknowledgeFor", {
-                      name,
-                    })}
-                    // Held, not disabled, so the focus stays while it is sent.
-                    aria-disabled={sending || undefined}
-                    onClick={() => {
-                      if (!sending)
-                        acknowledge.mutate({
-                          skill,
-                          notice,
-                          name,
-                          generation: repository.generation,
-                        });
-                    }}
-                  >
-                    {pending
-                      ? t("skills.repos.notice.acknowledging")
-                      : t("skills.repos.notice.acknowledge")}
-                  </Button>
+                  {pending.refusal === null ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      aria-label={t("skills.repos.approval.reviewFor", {
+                        name,
+                        version: pending.version,
+                      })}
+                      disabled={approve.isPending}
+                      onClick={() => setConfirming(row)}
+                    >
+                      {t("skills.repos.approval.review")}
+                    </Button>
+                  ) : null}
                   {compare === null ? null : (
                     <TextLink
                       href={compare}
                       target="_blank"
                       newTabLabel={t("github.newTab")}
                     >
-                      {t("skills.repos.notice.compare")}
+                      {t("skills.repos.approval.compare")}
                     </TextLink>
                   )}
                 </div>
@@ -2422,6 +2285,55 @@ function RepositoryNotices({
           })}
         </ul>
       )}
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(next) => {
+          if (!next && !approve.isPending) setConfirming(null);
+        }}
+        title={
+          confirming
+            ? t("skills.repos.approval.dialogTitle", {
+                name: confirming.name,
+                version: confirming.pending.version,
+              })
+            : ""
+        }
+        consequence={t("skills.repos.approval.dialogConsequence")}
+        confirmLabel={
+          approve.isPending
+            ? t("skills.repos.approval.approving")
+            : t("skills.repos.approval.confirm")
+        }
+        cancelLabel={t("common.cancel")}
+        busy={approve.isPending}
+        // Approved, the row and its button go; the section takes the focus.
+        fallbackFocus={() => document.getElementById(sectionId)}
+        onConfirm={() => {
+          if (confirming) approve.mutate(confirming);
+        }}
+      >
+        {shown ? (
+          <div className="flex flex-col gap-2">
+            <Text as="span" variant="meta">
+              {shown.baseline === null
+                ? t("skills.repos.approval.first")
+                : t("skills.repos.approval.since", {
+                    version: shown.baseline.version,
+                  })}
+            </Text>
+            <ApprovalFindings pending={shown} />
+            {shownCompare === null ? null : (
+              <TextLink
+                href={shownCompare}
+                target="_blank"
+                newTabLabel={t("github.newTab")}
+              >
+                {t("skills.repos.approval.compare")}
+              </TextLink>
+            )}
+          </div>
+        ) : null}
+      </ConfirmDialog>
     </SettingsSection>
   );
 }

@@ -156,6 +156,14 @@ export function hasOwner(
   );
 }
 
+/**
+ * Whether no one live administers the selected agent now (`hasOwner`). An
+ * archived agent runs nothing, so it is never ownerless.
+ */
+export function ownerlessNow(db: Database) {
+  return sql<boolean>`(${agents.status} <> 'archived' and not ${hasOwner(db, agents.workspaceId, agents.id)})`;
+}
+
 const managerRow = alias(memberships, "manager_membership");
 const publishedAgent = alias(agents, "published_agent");
 
@@ -232,7 +240,7 @@ export async function reachesBeforePublishNow(
 
 /**
  * True where `userId`, a live member of `workspaceId`, is inside `agentId`:
- * an owner or admin, one of its admins (`administers`), or a live member of
+ * an admin, one of its admins (`administers`), or a live member of
  * its live managing team once the agent is published (`reachesBeforePublish`).
  */
 export function insideAgent(

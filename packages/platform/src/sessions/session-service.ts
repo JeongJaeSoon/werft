@@ -1463,7 +1463,7 @@ export function createSessionService(deps: {
       input: {
         idempotencyKey: string;
         body: TerminateSessionRequest;
-        // An owner or admin stopping a session outside its share; the
+        // An admin stopping a session outside its share; the
         // reason then also becomes the stop reason.
         justification?: string;
       },

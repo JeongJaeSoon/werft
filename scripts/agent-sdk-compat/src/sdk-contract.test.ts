@@ -691,9 +691,11 @@ describe.serial("Agent SDK 0.3.319 and Claude Code 2.1.319", () => {
     expect(await readFile(outputPath, "utf8")).toBe("x");
   }, 60_000);
 
-  // A platform tool (`trusted`) gets a PreToolUse allow from the adapter and
-  // nothing else: the claim is that the allow takes the call out of the
-  // whole permission stage, the auto classifier included. The auto stage is
+  // A PreToolUse allow on a platform tool (`trusted`), with no rule of the
+  // same name: the claim is that the allow takes the call out of the whole
+  // permission stage, the auto classifier included. The adapter now hands
+  // such tools to the engine as exact allow rules instead; this pins what a
+  // hook allow does on the engine. The auto stage is
   // in play only on a model it is offered for (`claude-sonnet-5`; on
   // `claude-sonnet-4-5`, the harness default, auto asks canUseTool and never
   // judges). On the fake upstream the control run is refused by the safety

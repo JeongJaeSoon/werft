@@ -28,7 +28,7 @@ import { createPostgresTeamStore } from "./member-teams.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 integration("teams as agent admins on PostgreSQL", () => {
   let database: TempDatabase;
@@ -100,7 +100,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   test("a team administers an agent through its live members, read at every decision", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const managed = await person(db, workspaceId, "member");
     const outside = await person(db, workspaceId, "member");
     const agentId = await agent(workspaceId, idOf(owner));
@@ -167,7 +167,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   test("who may change an agent's admins, and to whom", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const creator = await person(db, workspaceId, "member");
     const plain = await person(db, workspaceId, "member");
     const agentId = await agent(workspaceId, idOf(creator), idOf(owner));
@@ -214,7 +214,7 @@ integration("teams as agent admins on PostgreSQL", () => {
       outcome: "subject_not_found",
     });
     const elsewhere = await workspace();
-    const foreignTeam = await newTeam(await person(db, elsewhere, "owner"));
+    const foreignTeam = await newTeam(await person(db, elsewhere, "admin"));
     expect(await change(owner, { kind: "team", id: foreignTeam.id })).toEqual({
       outcome: "subject_not_found",
     });
@@ -259,7 +259,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   test("only a team manager names an admin team; an agent admin only takes one off (94S-837)", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const manager = await person(db, workspaceId, "admin");
     const lead = await person(db, workspaceId, "member");
     const agentId = await agent(workspaceId, idOf(owner));
@@ -332,7 +332,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   test("two admins removing each other at once: one wins, the other is refused", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     for (let round = 0; round < 5; round++) {
       const a = await person(db, workspaceId, "member");
       const b = await person(db, workspaceId, "member");
@@ -357,7 +357,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   test("a team admin issues and sees the agent's keys until they leave the team", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const managed = await person(db, workspaceId, "member");
     const agentId = await agent(workspaceId, idOf(owner));
     const team = await newTeam(owner);
@@ -410,7 +410,7 @@ integration("teams as agent admins on PostgreSQL", () => {
 
   test("a member's key issue waits out a team delete instead of deadlocking it", async () => {
     const workspaceId = await workspace();
-    const owner = await person(db, workspaceId, "owner");
+    const owner = await person(db, workspaceId, "admin");
     const managed = await person(db, workspaceId, "member");
     const agentId = await agent(workspaceId, idOf(owner));
     const team = await newTeam(owner);

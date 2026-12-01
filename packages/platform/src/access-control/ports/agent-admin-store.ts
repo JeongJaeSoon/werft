@@ -1,4 +1,9 @@
-import type { Agent, WorkspaceRole } from "@werft-ai/contracts";
+import type {
+  AdminSubjectInactiveReason,
+  Agent,
+  OwnerlessReason,
+  WorkspaceRole,
+} from "@werft-ai/contracts";
 import type { TeamActor } from "./team-store.ts";
 
 export type AgentAdminSubject = { kind: "user" | "team"; id: string };
@@ -37,7 +42,7 @@ export type AgentAdminChangeResult =
     };
 
 /**
- * `team_not_found`: no live team by that id (for an owner or admin).
+ * `team_not_found`: no live team by that id (for an admin).
  * `team_not_allowed`: anyone else naming a team they are not in.
  * `team_holding`: the team only holds agents that had none before teams were
  * required; no one names it as a destination.
@@ -50,6 +55,27 @@ export type SetManagingTeamResult =
         | "team_not_found"
         | "team_not_allowed"
         | "team_holding"
+        | "actor_inactive";
+    };
+
+/**
+ * `subject_not_found`: no member or team by that id in the workspace.
+ * `subject_inactive`: a disabled person, a deleted team, or a team the
+ * naming found no active member in.
+ * `not_ownerless`: the agent is archived, or someone administers it now.
+ * `subject_changing`: the team's members kept changing under the naming
+ * (a full sample it read had no active team member left once locked,
+ * every attempt); asking again may succeed.
+ */
+export type AssignOwnerlessResult =
+  | { outcome: "assigned"; agent: Agent; admins: AgentAdmins }
+  | { outcome: "subject_inactive"; reason: AdminSubjectInactiveReason }
+  | {
+      outcome:
+        | "not_found"
+        | "subject_not_found"
+        | "not_ownerless"
+        | "subject_changing"
         | "actor_inactive";
     };
 
@@ -81,6 +107,30 @@ export interface AgentAdminStore {
     teamId: string;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<SetManagingTeamResult>;
+  /**
+   * The workspace's agents no one live administers now (`ownerless`),
+   * earliest `ownerless_since` first and those not yet marked last, at most
+   * `limit`, and how many there are.
+   */
+  listOwnerless(
+    workspaceId: string,
+    limit: number,
+  ): Promise<{
+    items: { agent: Agent; reason: OwnerlessReason }[];
+    count: number;
+  }>;
+  /**
+   * Names an admin of an agent no one administers, in one transaction that
+   * re-reads the actor's role against `managerRoles` and refuses unless the
+   * agent has a live admin afterwards.
+   */
+  assignOwnerless(input: {
+    actor: TeamActor;
+    receiptId: string;
+    agentId: string;
+    subject: AgentAdminSubject;
+    managerRoles: readonly WorkspaceRole[];
+  }): Promise<AssignOwnerlessResult>;
   /** The agents this person administers, directly or through a team. */
   listAdministered(
     workspaceId: string,

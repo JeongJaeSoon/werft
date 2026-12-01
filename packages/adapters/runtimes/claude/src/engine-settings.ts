@@ -7,24 +7,53 @@ import { workspaceRules } from "./workspace-permissions.ts";
 const plan = z.object({}).strict().parse(planSettings);
 
 /**
+ * An `mcp__<server>__<tool>` name the engine's rule syntax reads one way
+ * only: no wildcard or bracket, and no `_` at either end of a part or `__`
+ * inside one, so `docs` + `_read` and `docs_` + `read` cannot meet.
+ */
+const EXACT_MCP_NAME =
+  /^mcp__[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*__[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$/;
+
+/**
+ * The tools the platform lets run without the engine's permission stage, as
+ * exact allow rules. A name the rule syntax could read another way is left
+ * out, so the engine judges that call as it judges any other.
+ */
+export function engineAllowedTools(names: Iterable<string>): string[] {
+  return [...new Set(names)].filter((name) => EXACT_MCP_NAME.test(name));
+}
+
+/**
  * The rules the engine gets for a permission mode, next to its attribution:
- * the shared workspace policy's rules for every mode but plan,
+ * the shared workspace policy's rules for every mode but plan, with the
+ * platform's own tools (`allowedTools`) as exact allow rules after them,
  * auto's classifier rules of `settings/auto.json` beside them in auto, and
  * `settings/plan.json` (nothing) for plan.
  *
- * In auto the same routine commands run unasked as in default, what an
- * `ask` rule carves out goes to a person, never to the classifier, and what a
- * `deny` rule names is refused before either. The engine
- * drops an allow rule for an interpreter or script runner (`bun run`,
- * `npm run`, ...) when it enters auto, and the classifier judges those.
+ * In auto the shell allow narrows to the programs with no judged shape, so
+ * the classifier judges the policy's judged lines and the routine commands of
+ * their programs alike; an `ask` rule still goes to a person, never to the
+ * classifier, and what a `deny` rule names is refused before either. The
+ * engine skips the classifier for what it would allow in acceptEdits (a file
+ * edit inside the workspace, `sed -i` on one, `mkdir` there).
+ *
+ * An allow rule loses to a deny or ask rule of the same name, as every allow
+ * does: the engine judges deny, then ask, then allow.
  */
 export function modeSettings(input: {
   cwd: string;
   permissionMode: string | undefined;
   trusted: boolean;
+  allowedTools: Iterable<string>;
 }) {
   if (input.permissionMode === "plan") return plan;
-  const rules = workspaceRules(input.cwd);
+  const workspace = workspaceRules(input.cwd, {
+    auto: input.permissionMode === "auto",
+  });
+  const rules = {
+    ...workspace,
+    allow: [...workspace.allow, ...engineAllowedTools(input.allowedTools)],
+  };
   const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
   if (input.permissionMode === "auto") {
     return { ...permissions, autoMode: platformAutoMode(input.trusted) };

@@ -13,7 +13,8 @@ import { docker, dockerWith } from "./docker.ts";
  * A skill repository from the console to a session. The stack's API reaches
  * GitHub through the fake (MOCK_GITHUB_API_URL in tests/e2e/compose.yml),
  * which serves a public anthropics/skills. The owner adds it, switches one
- * skill on and requires it of the agent; a session reads the skill. Switched
+ * skill on, approves the version the check leaves waiting and requires it of
+ * the agent; a session reads the skill. Switched
  * off, a new session starts without it, and the session that pinned it still
  * reads it after a pause and resume, though upstream has moved on to a newer
  * current version meanwhile.
@@ -41,6 +42,7 @@ type Detail = {
     name: string | null;
     enabled: boolean;
     current_version_id: string | null;
+    pending_version: { version_id: string } | null;
   }[];
 };
 type Extension = { name: string; digest: string; scope: string };
@@ -175,6 +177,46 @@ async function extensionsOf(sessionId: string): Promise<Extension[] | null> {
   return detail.extensions ?? null;
 }
 
+/**
+ * The skill's row once its check left a version waiting other than
+ * `before`, approved as a manager does from the repository page; the version
+ * approved becomes current.
+ */
+async function approveWaiting(
+  repository: string,
+  skillId: string,
+  before: string | null,
+): Promise<string> {
+  const waiting = await poll(
+    `${SKILL} to have a version waiting for approval`,
+    120_000,
+    async () => {
+      const id = (await web<Detail>(200, "GET", repository)).skills.find(
+        (skill) => skill.id === skillId,
+      )?.pending_version?.version_id;
+      return id && id !== before ? id : null;
+    },
+  );
+  const skill = (await web<Detail>(200, "GET", repository)).skills.find(
+    (one) => one.id === skillId,
+  );
+  // Waiting, it is not what agents get.
+  expect(skill?.current_version_id ?? null).toBe(before);
+  const approved = await web<{ version: { id: string; current: boolean } }>(
+    200,
+    "POST",
+    `/v1/workspace/skills/versions/${waiting}/review`,
+    { decision: "approved" },
+  );
+  expect(approved.version).toMatchObject({ id: waiting, current: true });
+  expect(
+    (await web<Detail>(200, "GET", repository)).skills.find(
+      (one) => one.id === skillId,
+    ),
+  ).toMatchObject({ current_version_id: waiting, pending_version: null });
+  return waiting;
+}
+
 let agentId: string | undefined;
 let repositoryPath: string | undefined;
 let pushed = false;
@@ -201,7 +243,7 @@ afterAll(async () => {
 
 describe("a skill repository over public HTTP", () => {
   test(
-    "add → switch on → require of the agent → a session reads it → upstream moves on → switch off → a new session has none → the pinned session, resumed, still reads the version it pinned",
+    "add → switch on → approve → require of the agent → a session reads it → upstream moves on → check now → approve → switch off → a new session has none → the pinned session, resumed, still reads the version it pinned",
     async () => {
       await registerAuthorApp();
 
@@ -223,16 +265,10 @@ describe("a skill repository over public HTTP", () => {
       if (listed === undefined) throw new Error(`${SKILL} is not listed`);
       const switchPath = `${repository}/skills/${listed.id}/switch`;
 
-      // 2. switch on: the gate passes a version, which becomes current.
+      // 2. switch on: the gate passes a version, which waits for a
+      // manager; approved, it becomes current.
       await web(200, "PUT", switchPath, { enabled: true });
-      const versionId = await poll(
-        `${SKILL} to have a current version`,
-        120_000,
-        async () =>
-          (await web<Detail>(200, "GET", repository)).skills.find(
-            (skill) => skill.id === listed.id,
-          )?.current_version_id ?? null,
-      );
+      const versionId = await approveWaiting(repository, listed.id, null);
 
       // 3. require that version of the stack's agent, as the console does.
       const { items } = await web<{
@@ -271,21 +307,14 @@ describe("a skill repository over public HTTP", () => {
       );
       expect(await printed(pinnedId, read.turn_id)).toContain(MARKER);
 
-      // 5. upstream moves on: a check makes the new commit's content the
-      // skill's current version, which the pinned session must not take.
+      // 5. upstream moves on: a check leaves the new commit's content
+      // waiting, the version before it current until a manager approves it;
+      // approved, it is the skill's current version, which the pinned
+      // session must not take.
       pushed = true;
       await pushUpstream(skillMd(NEXT_MARKER));
       await web(200, "POST", `${repository}/check`);
-      await poll(
-        `${SKILL} to have a newer current version`,
-        120_000,
-        async () => {
-          const current = (
-            await web<Detail>(200, "GET", repository)
-          ).skills.find((skill) => skill.id === listed.id)?.current_version_id;
-          return current && current !== versionId ? current : null;
-        },
-      );
+      await approveWaiting(repository, listed.id, versionId);
 
       // 6. switch off.
       await web(200, "PUT", switchPath, { enabled: false });

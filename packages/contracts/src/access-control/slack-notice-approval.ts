@@ -5,7 +5,7 @@ export const getSlackNoticeResponseSchema = z
   .object({
     /** The agent's conversation switch. */
     rollout: conversationRolloutSchema,
-    /** The reader may change `rollout`: a workspace owner or admin. */
+    /** The reader may change `rollout`: a workspace admin. */
     can_approve: z.boolean(),
   })
   .strict();

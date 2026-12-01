@@ -654,7 +654,7 @@ integration("Git skill sources on PostgreSQL", () => {
 
   test("one manager turns auto-approve on and no other is asked, also the one who registered the skill; a member cannot; off clears it", async () => {
     const { workspaceId, admin } = await registered("auto");
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const member = await person(workspaceId, "member");
     expect(await autoApprove(workspaceId, "auto", "on", member.caller)).toEqual(
       { outcome: "outranked" },
@@ -779,7 +779,7 @@ integration("Git skill sources on PostgreSQL", () => {
     expect(approved.bundle).toMatchObject({
       version: 2,
       review: "approved",
-      reviewedBy: null,
+      reviewedBy: admin.userId,
       current: true,
     });
     expect(approved.bundle.reviewedAt).not.toBeNull();
@@ -1093,7 +1093,7 @@ integration("Git skill sources on PostgreSQL", () => {
         version === "first" ? body : "First.",
       );
       if (version === "next") {
-        const owner = await person(workspaceId, "owner");
+        const owner = await person(workspaceId, "admin");
         const approved = await service().review({
           principal: owner.caller,
           bundleId: first.bundle.id,
@@ -1141,7 +1141,7 @@ integration("Git skill sources on PostgreSQL", () => {
 
   test("the content found again: a version still waiting is judged, each time; one a person rejected, or one approved already, is left alone", async () => {
     const { workspaceId, admin, first } = await registered("waiting");
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const approvals = async () =>
       (
         await db
@@ -1202,7 +1202,7 @@ integration("Git skill sources on PostgreSQL", () => {
         id: first.bundle.id,
         version: 1,
         review: "approved",
-        reviewedBy: null,
+        reviewedBy: admin.userId,
         current: true,
       },
     });

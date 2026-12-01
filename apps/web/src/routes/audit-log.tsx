@@ -196,7 +196,7 @@ function auditActorsQuery(client: ApiClient) {
   };
 }
 
-/** Settings > Workspace > Audit log: the owner's alone, menu and address. */
+/** Settings > Workspace > Audit log: the admins' alone, menu and address. */
 export function AuditLogScreen() {
   const { t } = useI18n();
   if (!useHasPermission("audit_log.read")) {

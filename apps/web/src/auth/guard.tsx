@@ -19,7 +19,6 @@ import {
 
 /** The roles a member can be given; client.test.ts pins it to the contract. */
 export const WORKSPACE_ROLE_VALUES: readonly WorkspaceRole[] = [
-  "owner",
   "admin",
   "member",
 ];
@@ -36,7 +35,7 @@ const OFFERED: MemberVerdict = { allowed: true };
 export function offeredActions(member: MemberRow): MemberActions {
   return (
     member.actions ?? {
-      change_role: { owner: OFFERED, admin: OFFERED, member: OFFERED },
+      change_role: { admin: OFFERED, member: OFFERED },
       disable: OFFERED,
       enable: OFFERED,
     }
@@ -46,7 +45,7 @@ export function offeredActions(member: MemberRow): MemberActions {
 /**
  * The roles an invite may carry; POST /v1/invites refuses any other. An API
  * older than the field leaves it out: offer every role and let the server's
- * refusal speak, rather than lock the owner out too.
+ * refusal speak, rather than lock the admin out too.
  */
 export function offeredInviteRoles(
   page: Pick<ListMembersResponse, "assignable_roles"> | undefined,
@@ -93,6 +92,7 @@ export type ManagedPermission = Extract<
   | "agent.create"
   | "agent.manage"
   | "agent.admin.manage"
+  | "agent.ownerless.manage"
   | "api_key.manage"
   | "api_key.manage_own"
   | "audit_retention.manage"

@@ -54,7 +54,7 @@ function signIn(role: MembershipRole) {
     signOut: () => sessions.delete(key),
     demote: () => {
       const session = sessions.get(key);
-      if (session) sessions.set(key, { ...session, role: "admin" });
+      if (session) sessions.set(key, { ...session, role: "member" });
     },
   };
 }
@@ -80,7 +80,7 @@ const keyStore = {
       kind: "personal" as const,
       agentId: null,
       createdByUserId: crypto.randomUUID(),
-      creatorRole: "owner" as const,
+      creatorRole: "admin" as const,
       scopes: ["sessions:read" as const, "sessions:write" as const],
     };
   },
@@ -241,7 +241,7 @@ afterEach(() => {
 
 test("an owner reads a page, and the read is on record as an allow", async () => {
   const { app } = appWith({ rows: 3 });
-  const response = await get(app, signIn("owner"), "?limit=2");
+  const response = await get(app, signIn("admin"), "?limit=2");
   expect(response.status).toBe(200);
   const page = listAuditEventsResponseSchema.parse(await response.json());
   expect(page.items).toHaveLength(2);
@@ -258,7 +258,7 @@ test("an owner reads a page, and the read is on record as an allow", async () =>
   ]);
 });
 
-for (const role of ["admin", "member"] as const) {
+for (const role of ["member"] as const) {
   test(`${role} is refused, nothing is read, and the refusal is on record`, async () => {
     const { app, reader } = appWith();
     const response = await get(app, signIn(role));
@@ -294,7 +294,7 @@ test("an API key is refused whatever its scopes, and the refusal is on record", 
 test("no credential is 401, a bad query or cursor 400, a storage outage 503", async () => {
   const { app } = appWith();
   expect((await get(app, {})).status).toBe(401);
-  const owner = signIn("owner");
+  const owner = signIn("admin");
   for (const query of [
     "?limit=0",
     "?limit=201",
@@ -319,7 +319,7 @@ test("an export streams every row with its cursor, then the end line, recorded o
   const { app, reader } = appWith({ rows: 7 }, { pageRows: 3 });
   const response = await get(
     app,
-    signIn("owner"),
+    signIn("admin"),
     "?limit=1",
     AUDIT_EXPORT_MEDIA_TYPE,
   );
@@ -342,7 +342,7 @@ test("an export streams every row with its cursor, then the end line, recorded o
 test("an export stops at its row cap and says where to continue", async () => {
   const { app } = appWith({ rows: 12 }, { pageRows: 2, maxRows: 5 });
   const body = await lines(
-    await get(app, signIn("owner"), "?cursor=1", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("admin"), "?cursor=1", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(body).toHaveLength(6);
   expect(auditExportEndSchema.parse(body.at(-1))).toEqual({
@@ -362,7 +362,7 @@ test("a second export of the workspace while one runs is 429", async () => {
     { rows: 4, onPage: (call) => (call === 2 ? held : undefined) },
     { pageRows: 2 },
   );
-  const owner = signIn("owner");
+  const owner = signIn("admin");
   const first = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
   expect(first.status).toBe(200);
   const second = await get(app, owner, "", AUDIT_EXPORT_MEDIA_TYPE);
@@ -404,7 +404,7 @@ test("an owner demoted mid-export gets no more rows and no end line", async () =
     authorization,
   );
   const body = await lines(
-    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(body).toHaveLength(2);
   expect(body.some((line) => (line as { kind: string }).kind === "end")).toBe(
@@ -414,7 +414,7 @@ test("an owner demoted mid-export gets no more rows and no end line", async () =
 
 test("signing out or losing the role mid-export ends it without the end line", async () => {
   for (const change of ["sign_out", "role"] as const) {
-    const owner = signIn("owner");
+    const owner = signIn("admin");
     const { app } = appWith(
       {
         rows: 6,
@@ -444,7 +444,7 @@ test("an export past its time limit ends without the end line", async () => {
     { pageRows: 2, maxMs: 30 },
   );
   const body = await lines(
-    await get(app, signIn("owner"), "", AUDIT_EXPORT_MEDIA_TYPE),
+    await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
   expect(body).toHaveLength(2);
 });
@@ -465,7 +465,7 @@ test("an owner counts each kind for the list's filters, and the count is on reco
   const { app, reader } = appWith({ rowsPerKind: { decision: 7, receipt: 3 } });
   const response = await counts(
     app,
-    signIn("owner"),
+    signIn("admin"),
     "?from=2026-11-01T00:00:00.000Z&actor_user_id=019a0000-0000-7000-8000-0000000000e1",
   );
   expect(response.status).toBe(200);
@@ -493,7 +493,7 @@ test("an owner counts each kind for the list's filters, and the count is on reco
 });
 
 test("a count stops at 1000: exactly 1000 is not more, 1001 is, and so is a sum past it", async () => {
-  const owner = signIn("owner");
+  const owner = signIn("admin");
   const read = async (decision: number, receipt: number) => {
     const { app } = appWith({ rowsPerKind: { decision, receipt } });
     return countAuditEventsResponseSchema.parse(
@@ -517,7 +517,7 @@ test("a count stops at 1000: exactly 1000 is not more, 1001 is, and so is a sum 
   expect((await read(600, 401)).total).toEqual({ count: 1000, more: true });
 });
 
-for (const role of ["admin", "member"] as const) {
+for (const role of ["member"] as const) {
   test(`${role} is refused a count, nothing is read, and the refusal is on record`, async () => {
     const { app, reader } = appWith();
     const response = await counts(app, signIn(role));
@@ -537,7 +537,7 @@ test("an API key is refused a count, and a bad query is 400", async () => {
   expect((await counts(app, { key: KEY })).status).toBe(403);
   expect(reader.calls).toBe(0);
   expect((await counts(app, {})).status).toBe(401);
-  const owner = signIn("owner");
+  const owner = signIn("admin");
   for (const query of ["?kind=other", "?limit=5", "?cursor=x"]) {
     expect((await counts(app, owner, query)).status, query).toBe(400);
   }

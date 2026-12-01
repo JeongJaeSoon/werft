@@ -16,7 +16,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
-import { modeSettings } from "./engine-settings.ts";
+import { engineAllowedTools, modeSettings } from "./engine-settings.ts";
 import { MirrorProgress } from "./mirror-progress.ts";
 import { expectedPluginSkills } from "./plugin-skills.ts";
 import {
@@ -235,6 +235,13 @@ export function buildSdkOptions(
   const servedTools = new Set(config.servedTools ?? []);
   // The built-in `werft` server's tools are in no release's list.
   const permittedTools = new Set([...config.tools, ...servedTools]);
+  // The platform's own tools pass the engine's permission stage by these
+  // exact allow rules, never by a hook's allow. Plan mode gets none.
+  const ruleAllowed = new Set(
+    config.permissionMode === "plan"
+      ? []
+      : engineAllowedTools([...trustedTools, ...servedTools]),
+  );
   const bypass = config.permissionMode === "bypassPermissions";
   // Neither mode calls canUseTool for a call it lets through.
   const unattended = bypass || config.permissionMode === "auto";
@@ -250,6 +257,7 @@ export function buildSdkOptions(
       cwd: config.cwd,
       permissionMode: config.permissionMode,
       trusted: trustedTools.size > 0,
+      allowedTools: ruleAllowed,
     }),
   };
   const disallowed = [...(config.disallowedTools ?? [])];
@@ -365,9 +373,8 @@ export function buildSdkOptions(
     // The checkpoint quiescence gate. PreToolUse runs for
     // every tool before the permission check, auto-allowed ones included, so
     // it is where a checkpoint lease refuses a new writer; the other three
-    // are the ways a tool it admitted can end. An allow answers nothing
-    // except for a `trusted` tool, for which it is the point: "allow" here
-    // skips the permission check.
+    // are the ways a tool it admitted can end. It never answers allow: what
+    // passes the permission check unasked does so by the engine's rules.
     hooks: {
       PreToolUse: [
         {
@@ -441,35 +448,18 @@ export function buildSdkOptions(
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
                 return deny(admission.message, "hook_deny");
-              // The one judgment this skips is the engine's permission
-              // stage (a person's answer, the auto classifier). It comes
-              // last so the allowlist, the admission guard and the ledger
-              // record above still bind a trusted tool. Plan mode keeps
-              // asking: it promises no side effects.
-              if (
-                "tool_name" in input &&
-                (trustedTools.has(input.tool_name) ||
-                  servedTools.has(input.tool_name)) &&
-                config.permissionMode !== "plan"
-              ) {
-                decisions.admitted(
-                  input.tool_use_id,
-                  input.tool_name,
-                  toolInput,
-                  "trusted_tool",
-                );
-                return {
-                  hookSpecificOutput: {
-                    hookEventName: "PreToolUse" as const,
-                    permissionDecision: "allow" as const,
-                  },
-                };
-              }
+              // A tool the platform's allow rule names is credited to it once
+              // it ran; a same-name ask goes to canUseTool, which reports
+              // the person's answer instead.
               decisions.admitted(
                 input.tool_use_id,
                 toolName,
                 toolInput,
-                unattended ? "permission_mode" : "engine_internal",
+                ruleAllowed.has(toolName)
+                  ? "trusted_tool"
+                  : unattended
+                    ? "permission_mode"
+                    : "engine_internal",
               );
               return {};
             },
@@ -516,8 +506,8 @@ export function buildSdkOptions(
           sessionStoreFlush: "eager" as const,
         }),
     settings,
-    // A key of its own, beside the mode's settings: auto and plan modes
-    // build theirs without permission rules, and a deny must hold in them too.
+    // A key of its own, beside the mode's settings: plan mode builds its
+    // settings without permission rules, and a deny must hold there too.
     ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
     settingSources: config.settingSources ?? ["project"],
     strictMcpConfig: true,

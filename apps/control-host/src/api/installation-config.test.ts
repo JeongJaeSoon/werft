@@ -49,8 +49,8 @@ test("both the read and the save answer whether this deployment can archive", as
     kind: "user",
     id: "019a0000-0000-7000-8000-0000000000c1",
     workspace_id: WORKSPACE,
-    role: "owner",
-    scopes: [...scopesForRole("owner")],
+    role: "admin",
+    scopes: [...scopesForRole("admin")],
   };
   const owner = callerFor(principal, { kind: "web" }, crypto.randomUUID());
   expect((await admin.read(owner)).session_archive).toEqual(status);

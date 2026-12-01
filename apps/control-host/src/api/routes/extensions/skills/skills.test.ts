@@ -84,7 +84,7 @@ const send = async (
 
 // A console session of `role`, the way the cookie path resolves one.
 const signedIn = (
-  role: "owner" | "member",
+  role: "admin" | "member",
   service: Partial<SkillService>,
   skillUploads = true,
 ) =>
@@ -166,12 +166,12 @@ describe("workspace skills", () => {
     const big = REQUEST_BODY_MAX_BYTES * 1.5;
     const post = (app: ReturnType<typeof signedIn>, body: string) =>
       app.request(base, { method: "POST", headers: cookieHeaders, body });
-    const created = await post(signedIn("owner", { register }), upload(big));
+    const created = await post(signedIn("admin", { register }), upload(big));
     expect(created.status).toBe(201);
     expect(seen).toBe(big);
     registerSkillResponseSchema.parse(await created.json());
     seen = 0;
-    const slashed = await signedIn("owner", { register }).request(`${base}/`, {
+    const slashed = await signedIn("admin", { register }).request(`${base}/`, {
       method: "POST",
       headers: cookieHeaders,
       body: upload(big),
@@ -185,7 +185,7 @@ describe("workspace skills", () => {
       // other route; so does a caller without a console session, and an
       // installation that serves no skill routes.
       post(signedIn("member", { register }), upload(big)),
-      post(signedIn("owner", { register }, false), upload(big)),
+      post(signedIn("admin", { register }, false), upload(big)),
       send({ register }, "POST", base, upload(big)),
     ]) {
       expect((await refused).status).toBe(413);
@@ -193,14 +193,14 @@ describe("workspace skills", () => {
     expect(seen).toBe(0);
 
     const tooBig = await post(
-      signedIn("owner", { register }),
+      signedIn("admin", { register }),
       upload(SKILL_UPLOAD_BODY_MAX_BYTES),
     );
     expect(tooBig.status).toBe(413);
     expect(seen).toBe(0);
 
     const tooMany = await post(
-      signedIn("owner", { register }),
+      signedIn("admin", { register }),
       JSON.stringify({
         name: "research",
         files: Array.from({ length: SKILL_UPLOAD_FILES_MAX + 1 }, (_, i) => ({
@@ -233,7 +233,7 @@ describe("workspace skills", () => {
       REQUEST_BODY_MAX_BYTES * 2,
     );
     let reached = 0;
-    const app = signedIn("owner", {});
+    const app = signedIn("admin", {});
     const server = Bun.serve({
       port: 0,
       // server.ts's cap; ingest.integration.test.ts pins that line.
@@ -350,6 +350,23 @@ describe("workspace skills", () => {
         ),
       ),
     ).toEqual([403, "FORBIDDEN", "self_review"]);
+    // A repository's version whose approval no longer holds.
+    for (const reason of [
+      "baseline_changed",
+      "not_latest",
+      "repository_changed",
+      "repository_unreadable",
+    ])
+      expect(
+        await status(
+          send(
+            { review: fail("REVISION_CONFLICT", reason) },
+            "POST",
+            review,
+            JSON.stringify({ decision: "approved" }),
+          ),
+        ),
+      ).toEqual([409, "REVISION_CONFLICT", reason]);
     expect(
       (
         await send(

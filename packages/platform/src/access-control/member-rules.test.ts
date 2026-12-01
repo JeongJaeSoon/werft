@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import {
+  assignableRoles,
   type MemberTarget,
   managesMembers,
-  mayGrantRole,
   memberActions,
   memberVerdict,
 } from "./member-rules.ts";
@@ -28,23 +28,17 @@ function target(
 
 describe("memberVerdict", () => {
   test("the managers are the policy's member.manage roles", () => {
-    expect(["owner", "admin", "member"].filter(managesMembers)).toEqual([
-      "owner",
-      "admin",
-    ]);
+    expect(["admin", "member"].filter(managesMembers)).toEqual(["admin"]);
   });
 
-  test("only an owner grants the owner role", () => {
-    expect(mayGrantRole("owner", "owner")).toBe(true);
-    expect(mayGrantRole("admin", "owner")).toBe(false);
-    expect(mayGrantRole("admin", "admin")).toBe(true);
+  test("an admin grants every role", () => {
+    expect(assignableRoles()).toEqual(["admin", "member"]);
   });
 
   test("yourself comes first, whatever the action", () => {
-    const self = { ...target("owner"), userId: ACTOR };
-    expect(memberActions({ userId: ACTOR, role: "owner" }, self)).toEqual({
+    const self = { ...target("admin"), userId: ACTOR };
+    expect(memberActions({ userId: ACTOR, role: "admin" }, self)).toEqual({
       change_role: {
-        owner: { allowed: false, reason: "self_protected" },
         admin: { allowed: false, reason: "self_protected" },
         member: { allowed: false, reason: "self_protected" },
       },
@@ -53,27 +47,29 @@ describe("memberVerdict", () => {
     });
   });
 
-  test("an admin neither touches an owner nor grants the role", () => {
+  test("an admin changes and disables another admin like a member", () => {
     const admin = { userId: ACTOR, role: "admin" } as const;
-    expect(memberActions(admin, target("owner"))).toEqual({
+    expect(memberActions(admin, target("admin"))).toEqual({
       change_role: {
-        owner: { allowed: false, reason: "owner_protected" },
-        admin: { allowed: false, reason: "owner_protected" },
-        member: { allowed: false, reason: "owner_protected" },
+        admin: { allowed: false, reason: "unchanged" },
+        member: { allowed: true },
       },
-      disable: { allowed: false, reason: "owner_protected" },
-      enable: { allowed: false, reason: "owner_protected" },
+      disable: { allowed: true },
+      enable: { allowed: false, reason: "unchanged" },
     });
     expect(memberActions(admin, target("member")).change_role).toEqual({
-      owner: { allowed: false, reason: "owner_protected" },
       admin: { allowed: true },
       member: { allowed: false, reason: "unchanged" },
     });
   });
 
-  test("an owner may demote another owner: no count of owners is asked", () => {
+  test("a member manages nobody", () => {
+    expect(managesMembers("member")).toBe(false);
+  });
+
+  test("an admin may demote another admin: no count of admins is asked", () => {
     expect(
-      memberVerdict({ userId: ACTOR, role: "owner" }, target("owner"), {
+      memberVerdict({ userId: ACTOR, role: "admin" }, target("admin"), {
         kind: "change_role",
         role: "member",
       }),
@@ -104,7 +100,7 @@ describe("memberVerdict", () => {
     ],
   ] as const)("%s", (_name, off, roleReason, disable, enable) => {
     const actions = memberActions(
-      { userId: ACTOR, role: "owner" },
+      { userId: ACTOR, role: "admin" },
       target("member", off),
     );
     expect(actions.change_role.admin).toEqual({

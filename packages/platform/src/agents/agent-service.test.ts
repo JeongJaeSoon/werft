@@ -241,7 +241,7 @@ function branchAt(state: {
   };
 }
 
-const person = (role: "owner" | "member") =>
+const person = (role: "admin" | "member") =>
   callerFor(
     {
       kind: "user",
@@ -254,7 +254,7 @@ const person = (role: "owner" | "member") =>
     crypto.randomUUID(),
   );
 
-const owner = person("owner");
+const owner = person("admin");
 
 async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
@@ -1395,8 +1395,12 @@ describe("activation and the agent's extension bundles", () => {
       version: null,
       archivedAt: null,
       current: false,
+      gate: null,
+      gateAutoApproved: false,
     },
     availability: "ok",
+    ofRepository: false,
+    pinnedBeforeApproval: false,
   };
   const extensions = {
     store: {

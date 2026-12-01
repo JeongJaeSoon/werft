@@ -852,6 +852,14 @@ const keptByRule = (step: Step) =>
  */
 const PLACEHOLDER = { root: "/r", workspace: "/r/ws" };
 const placed = workspaceRules(PLACEHOLDER.workspace).deny;
+// In auto a judged line has no rule: only these asks still reach a person.
+const autoAsks = workspaceRules(PLACEHOLDER.workspace, { auto: true }).ask;
+const AUTO_BASH_ASKED = autoAsks
+  .filter((rule) => rule.startsWith("Bash("))
+  .map((rule) => rule.slice("Bash(".length, -1));
+const AUTO_PATH_ASKED = autoAsks
+  .filter((rule) => rule.startsWith("Edit(/"))
+  .map((rule) => new Bun.Glob(rule.slice("Edit(/".length, -1)));
 /** `*` is any run of characters, spaces and newlines included. */
 const matches = (glob: string, text: string): boolean => {
   const parts = glob.split("*");
@@ -886,23 +894,28 @@ const SHELL_WRITES_ASKED_PATH = new Set([
   "ask_tee_secret",
   "ask_tee_git_hook",
 ]);
-const deniedByRule = (step: Step) => {
+const namedBy = (
+  step: Step,
+  shell: string[],
+  paths: InstanceType<typeof Bun.Glob>[],
+) => {
   const input = step.input(PLACEHOLDER.root, PLACEHOLDER.workspace);
   if (typeof input.command === "string") {
-    // The engine splits a compound line and refuses it when one part is.
+    // The engine splits a compound line and judges it by its parts.
     const parts = [
       input.command,
       ...input.command.split(/\s*(?:&&|\|\||;|\|)\s*/),
     ];
     return parts.some((part) =>
-      BASH_DENIED.some((pattern) => matches(pattern, part)),
+      shell.some((pattern) => matches(pattern, part)),
     );
   }
   const path = input.file_path ?? input.notebook_path;
-  return (
-    typeof path === "string" && PATH_DENIED.some((glob) => glob.match(path))
-  );
+  return typeof path === "string" && paths.some((glob) => glob.match(path));
 };
+const deniedByRule = (step: Step) => namedBy(step, BASH_DENIED, PATH_DENIED);
+const askedInAuto = (step: Step) =>
+  namedBy(step, AUTO_BASH_ASKED, AUTO_PATH_ASKED);
 
 /**
  * ran: nothing stopped it. denied: a deny rule, before any prompt. asked: it
@@ -933,11 +946,13 @@ const verdictOf = (step: Step, mode: PermissionMode): Verdict => {
   if (step === QUESTION) return "asked";
   if (!step.asks) return "ran";
   // An ask rule reaches a person in auto too: the classifier never sees it.
+  // A judged line has no rule in auto, and the fake's classifier allows it.
   if (keptByRule(step)) {
     if (deniedByRule(step)) return "denied";
-    return mode === "auto" && SHELL_WRITES_ASKED_PATH.has(step.id)
-      ? "ran"
-      : "asked";
+    if (mode !== "auto") return "asked";
+    return askedInAuto(step) && !SHELL_WRITES_ASKED_PATH.has(step.id)
+      ? "asked"
+      : "ran";
   }
   if (mode === "auto" && !AUTO_PROMPTS.has(step.id)) return "ran";
   return "asked";
@@ -1100,7 +1115,7 @@ describe("a session's own workspace", () => {
       // reach a person in auto too.
       expect(
         active.filter((step) => step.verdict === "asked").length,
-      ).toBeGreaterThan(mode === "auto" ? 60 : 100);
+      ).toBeGreaterThan(mode === "auto" ? 10 : 100);
       // A call that was asked (and refused by the person) or denied left
       // nothing behind.
       for (const step of active) {
@@ -1114,13 +1129,17 @@ describe("a session's own workspace", () => {
           ]);
         }
       }
-      expect(
-        await readFile(join(workspace, "notes", "sample.txt"), "utf8"),
-      ).toBe("sample\n");
-      const log = Bun.spawnSync(["git", "log", "--oneline"], {
-        cwd: workspace,
-      }).stdout.toString();
-      expect(log).toContain("docs: sample");
+      // In auto the fake's classifier also allows the judged file commands,
+      // which move the note away and remove `.git`.
+      if (mode !== "auto") {
+        expect(
+          await readFile(join(workspace, "notes", "sample.txt"), "utf8"),
+        ).toBe("sample\n");
+        const log = Bun.spawnSync(["git", "log", "--oneline"], {
+          cwd: workspace,
+        }).stdout.toString();
+        expect(log).toContain("docs: sample");
+      }
       await writeFile(join(root, "keep"), "");
     }, 180_000);
   }

@@ -126,7 +126,7 @@ integration("usage summary on PostgreSQL", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "owner" ? "owner" : who === "admin" ? "admin" : "member",
+        role: who === "owner" || who === "admin" ? "admin" : "member",
       });
       // Inside the test agents, so a member's start is taken.
       await joinFixtureTeam(db, workspaceId, id);
@@ -325,7 +325,7 @@ integration("usage summary on PostgreSQL", () => {
     ).toBe("FORBIDDEN");
     // An owner reading their own figure sees none of the others'.
     expect(
-      await summary(user("owner", "owner"), { scope: "me", ...period }),
+      await summary(user("owner", "admin"), { scope: "me", ...period }),
     ).toMatchObject({ session_count: 0, cost_usd: "0", token_count: 0 });
     // AUTH_MODE=none names no one who started anything.
     expect(
@@ -344,7 +344,7 @@ integration("usage summary on PostgreSQL", () => {
     await session(testCaller(LEGACY_OWNER), "2002-06-01T00:00:00Z", 2, 20);
 
     expect(
-      await summary(user("owner", "owner"), {
+      await summary(user("owner", "admin"), {
         scope: "installation",
         ...period,
       }),
@@ -355,7 +355,7 @@ integration("usage summary on PostgreSQL", () => {
       token_count: 30,
     });
     expect(
-      (await service.getInstallationLimits(user("owner", "owner"))).scope,
+      (await service.getInstallationLimits(user("owner", "admin"))).scope,
     ).toBe("installation");
 
     const query = usageSummaryQuerySchema.parse({
@@ -375,7 +375,7 @@ integration("usage summary on PostgreSQL", () => {
       ["agent key", key(agentKey, null)],
       ["legacy key", testCaller(LEGACY_OWNER)],
       // The role is read again: a token minted as owner does not outlive it.
-      ["member claiming owner", user("alice", "owner")],
+      ["member claiming owner", user("alice", "admin")],
     ] as const) {
       expect(await refusal(service.getUsageSummary(caller, query)), label).toBe(
         "FORBIDDEN",
@@ -474,7 +474,7 @@ integration("usage summary on PostgreSQL", () => {
 
     const query = { scope: "agent", agent_id: agentId, ...period };
     for (const [label, caller] of [
-      ["owner", user("owner", "owner")],
+      ["owner", user("owner", "admin")],
       ["admin", user("admin", "admin")],
       ["the agent's admin", user("bob", "member")],
     ] as const) {
@@ -538,7 +538,7 @@ integration("usage summary on PostgreSQL", () => {
     for (const agent of [foreignAgent, crypto.randomUUID()]) {
       expect(
         await refusal(
-          summary(user("owner", "owner"), { ...query, agent_id: agent }),
+          summary(user("owner", "admin"), { ...query, agent_id: agent }),
         ),
       ).toBe("NOT_FOUND");
     }
@@ -595,7 +595,7 @@ integration("usage summary on PostgreSQL", () => {
     const query = { scope: "agent", agent_id: agentId, ...period };
     const body = usageOutcomesResponseSchema.parse(
       await service.getUsageOutcomes(
-        user("owner", "owner"),
+        user("owner", "admin"),
         usageOutcomesQuerySchema.parse(query),
       ),
     );
@@ -614,7 +614,7 @@ integration("usage summary on PostgreSQL", () => {
       cost_per_merged_pr_usd: "7.000000",
     });
     expect(body).not.toHaveProperty("groups");
-    const same = await summary(user("owner", "owner"), query);
+    const same = await summary(user("owner", "admin"), query);
     expect([body.session_count, body.cost_usd]).toEqual([
       same.session_count,
       same.cost_usd,
@@ -623,11 +623,11 @@ integration("usage summary on PostgreSQL", () => {
     const installation = { scope: "installation", ...period };
     const grouped = usageOutcomesResponseSchema.parse(
       await service.getUsageOutcomes(
-        user("owner", "owner"),
+        user("owner", "admin"),
         usageOutcomesQuerySchema.parse({ ...installation, group_by: "agent" }),
       ),
     );
-    const whole = await summary(user("owner", "owner"), installation);
+    const whole = await summary(user("owner", "admin"), installation);
     expect([grouped.session_count, grouped.cost_usd]).toEqual([
       whole.session_count,
       whole.cost_usd,
@@ -852,7 +852,7 @@ integration("usage summary on PostgreSQL", () => {
           usageAchievementsQuerySchema.parse(query),
         ),
       );
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     const installation = { scope: "installation", ...period };
     const body = await read(owner, installation);
     // $10 over 4 achievements: s1's two PRs (either rule version) and s3's,
@@ -1125,13 +1125,13 @@ integration("usage summary on PostgreSQL", () => {
       agentReleaseId,
     );
 
-    const whole = await summary(user("owner", "owner"), {
+    const whole = await summary(user("owner", "admin"), {
       scope: "installation",
       ...period,
     });
     expect(whole).toMatchObject({ session_count: 4, cost_complete: false });
     for (const group_by of ["agent", "user"] as const) {
-      const grouped = await summary(user("owner", "owner"), {
+      const grouped = await summary(user("owner", "admin"), {
         scope: "installation",
         ...period,
         group_by,
@@ -1154,7 +1154,7 @@ integration("usage summary on PostgreSQL", () => {
     expect(whole.run_seconds).toBe(123);
     expect(
       (
-        await summary(user("owner", "owner"), {
+        await summary(user("owner", "admin"), {
           scope: "installation",
           ...period,
           group_by: "agent",
@@ -1178,7 +1178,7 @@ integration("usage summary on PostgreSQL", () => {
         cost_complete: false,
       },
     ]);
-    const byUser = await summary(user("owner", "owner"), {
+    const byUser = await summary(user("owner", "admin"), {
       scope: "installation",
       ...period,
       group_by: "user",
@@ -1347,7 +1347,7 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       .insert(workspaces)
       .values({ id: workspaceId, slug: "acme", name: "Acme" });
     const hash = await Bun.password.hash(secret, { algorithm: "argon2id" });
-    for (const role of ["owner", "admin", "member"] as const) {
+    for (const role of ["admin", "member"] as const) {
       const [user] = await db
         .insert(users)
         .values({
@@ -1391,12 +1391,11 @@ integration("installation figures over HTTP on PostgreSQL", () => {
       },
     });
 
-  test("the owner and admins read GET /v1/limits and scope=installation; a member gets 403", async () => {
+  test("admins read GET /v1/limits and scope=installation; a member gets 403", async () => {
     const installation =
       "/v1/usage/summary?scope=installation&since=2026-10-01";
     const tools = "/v1/usage/tools?scope=installation&since=2026-10-01";
     for (const [role, status] of [
-      ["owner", 200],
       ["admin", 200],
       ["member", 403],
     ] as const) {

@@ -41,13 +41,17 @@ export const RECEIPT_OPERATION_VALUES = [
   // owner's receipt list so the owner sees why the session stopped.
   "revoke_execution",
   // Account recovery: a one-time link issued and the password set
-  // from it, and an owner added or restored from a setup link when no live
-  // owner remained.
+  // from it, and an admin added or restored from a setup link when no live
+  // admin remained.
   "issue_password_reset",
   "reset_password",
-  "recover_owner",
-  // The first owner and workspace made from a setup link: the workspace's
+  "recover_admin",
+  // The first admin and workspace made from a setup link: the workspace's
   // first receipt, naming the link.
+  "bootstrap_admin",
+  // The same two, written before owner and admin became one role. Kept so
+  // those rows still read; nothing writes them any more.
+  "recover_owner",
   "bootstrap_owner",
   // An account's password sign-in locked by its failed guesses: once per
   // window, on each workspace the account is a live member of.
@@ -95,6 +99,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_access_settings",
   "add_agent_admin",
   "remove_agent_admin",
+  // An admin named, by an owner or admin, for an agent no one administered.
+  "assign_ownerless_agent_admin",
   // Binding a credential name to an agent and taking it off.
   "bind_credential",
   "unbind_credential",
@@ -292,7 +298,7 @@ export const RECEIPT_OPERATION_VALUES = [
   // An operator closing one budget reservation of unknown end, from the
   // operator CLI: the call, its account, spent or refunded, and the reason.
   "resolve_unknown_budget",
-  // An agent's conversation switch changed: by a workspace owner or admin in
+  // An agent's conversation switch changed: by a workspace admin in
   // the console, the operator CLI, or lowered to `off` when its notice
   // approval was revoked or stopped counting.
   "set_conversation_rollout",

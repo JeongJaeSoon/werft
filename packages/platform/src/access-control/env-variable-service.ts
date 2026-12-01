@@ -19,8 +19,8 @@ import type {
 import { requirePermitted } from "./require-permitted.ts";
 import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
 
-// User variables. Owners and admins manage the workspace's own; an agent's
-// admins, owners and admins manage that agent's. Never an API key: both actions
+// User variables. Admins manage the workspace's own; an agent's
+// admins and workspace admins manage that agent's. Never an API key: both actions
 // sit in MANAGEMENT_ROLES, which the policy holds to people. A value is only
 // ever put in or, for a plain variable, read back; no message or detail below
 // carries one.

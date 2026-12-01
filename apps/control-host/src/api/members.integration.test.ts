@@ -252,7 +252,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     return user.id;
   }
 
-  test("setup: an owner, a member, and their cookies", async () => {
+  test("setup: the first admin, a member, and their cookies", async () => {
     const boot = await post("/v1/auth/bootstrap", {
       setup_token: await liveSetupToken(db),
       email: "owner@example.com",
@@ -376,7 +376,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       scopes: ALL,
       personalFor: memberId,
     });
-    // The owner's key: what the offboarding must leave running.
+    // The first admin's key: what the offboarding must leave running.
     const others = await issueApiKey(keys, {
       workspaceId,
       scopes: ALL,
@@ -469,7 +469,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .from(schema.authzDecisions)
       .where(eq(schema.authzDecisions.action, "member.manage"))
       .orderBy(schema.authzDecisions.at);
-    // One row per request: the owner turning themselves off is kept as the
+    // One row per request: the admin turning themselves off is kept as the
     // refusal it was, not as the role's allow.
     expect(kept.slice(decisionsBefore)).toEqual([
       { outcome: "deny", reason: "role", actor: memberId },
@@ -520,7 +520,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     ).toBe(true);
   });
 
-  test("an owner's takeover leaves them on the receipt and as the requester", async () => {
+  test("an admin's takeover leaves them on the receipt and as the requester", async () => {
     const listed = listTakeoversResponseSchema.parse(
       await (await get("/v1/takeovers", { Cookie: ownerCookie })).json(),
     );
@@ -702,11 +702,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${adminId}`);
     const adminCookie = await login("admin@example.com");
 
-    const outranked = await access("disable", ownerId, adminCookie);
-    expect(outranked.status).toBe(403);
-    expect(await decisionsOf(outranked)).toEqual([
-      { outcome: "deny", reason: "owner_protected" },
-    ]);
     const self = await access("disable", adminId, adminCookie);
     expect(self.status).toBe(403);
     expect(await decisionsOf(self)).toEqual([
@@ -720,19 +715,19 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  async function owner(email: string) {
+  async function anotherAdmin(email: string) {
     const userId = await addMember(email);
     await db
       .update(memberships)
-      .set({ role: "owner" })
+      .set({ role: "admin" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${userId}`);
     return userId;
   }
 
   test("the emergency admin is not turned off, and that refusal is the one row", async () => {
-    // The bootstrap owner is the emergency admin.
-    await owner("third-owner@example.com");
-    const otherCookie = await login("third-owner@example.com");
+    // The bootstrap admin is the emergency admin.
+    await anotherAdmin("third-admin@example.com");
+    const otherCookie = await login("third-admin@example.com");
     const refused = await access("disable", ownerId, otherCookie);
     expect(refused.status).toBe(409);
     expect(await decisionsOf(refused)).toEqual([
@@ -740,9 +735,9 @@ integration("members and actors over HTTP on PostgreSQL", () => {
     ]);
   });
 
-  test("two owners turning each other off at once: one change, one refusal, a row each", async () => {
-    const a = await owner("owner-a@example.com");
-    const b = await owner("owner-b@example.com");
+  test("two admins turning each other off at once: one change, one refusal, a row each", async () => {
+    const a = await anotherAdmin("admin-a@example.com");
+    const b = await anotherAdmin("admin-b@example.com");
     const store = createPostgresMemberStore(db);
     // Both past the policy, so the store's locks decide between them.
     const off = (by: string, target: string) => {
@@ -772,7 +767,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         })
         .then((result) => ({ result, requestId: allowed.request.request_id }));
     };
-    // Both owners' rows held, so the two changes are sure to queue on them
+    // Both admins' rows held, so the two changes are sure to queue on them
     // together rather than run one after the other.
     const holder = await pool.connect();
     let settled: Awaited<ReturnType<typeof off>>[];
@@ -820,7 +815,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       run(async (tx) => {
         await tx
           .update(memberships)
-          .set({ role: "admin" })
+          .set({ role: "member" })
           .where(sql`workspace_id = ${workspaceId} AND user_id = ${ownerId}`);
         throw new Error("receipt insert failed");
       }),
@@ -832,7 +827,7 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .select({ role: memberships.role })
       .from(memberships)
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${ownerId}`);
-    expect(kept?.role).toBe("owner");
+    expect(kept?.role).toBe("admin");
   });
 
   const managing = (
@@ -854,8 +849,8 @@ integration("members and actors over HTTP on PostgreSQL", () => {
       .set({ role: "admin" })
       .where(sql`workspace_id = ${workspaceId} AND user_id = ${adminId}`);
     const adminCookie = await login("role-admin@example.com");
-    await owner("role-owner@example.com");
-    const otherOwnerCookie = await login("role-owner@example.com");
+    await anotherAdmin("role-other-admin@example.com");
+    const otherAdminCookie = await login("role-other-admin@example.com");
     await addMember("role-member@example.com");
     const memberCookie = await login("role-member@example.com");
 
@@ -869,21 +864,6 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         { outcome: "deny", reason: "role" },
       ],
       [
-        await managing("POST", "/v1/invites", adminCookie, {
-          email: "new-owner@example.com",
-          role: "owner",
-        }),
-        403,
-        { outcome: "deny", reason: "owner_protected" },
-      ],
-      [
-        await managing("PATCH", `/v1/members/${ownerId}`, adminCookie, {
-          role: "member",
-        }),
-        403,
-        { outcome: "deny", reason: "owner_protected" },
-      ],
-      [
         await managing("PATCH", `/v1/members/${adminId}`, adminCookie, {
           role: "member",
         }),
@@ -891,16 +871,16 @@ integration("members and actors over HTTP on PostgreSQL", () => {
         { outcome: "deny", reason: "self_protected" },
       ],
       [
-        // The bootstrap owner is the emergency admin.
-        await managing("PATCH", `/v1/members/${ownerId}`, otherOwnerCookie, {
-          role: "admin",
+        // The bootstrap admin is the emergency admin.
+        await managing("PATCH", `/v1/members/${ownerId}`, otherAdminCookie, {
+          role: "member",
         }),
         409,
         { outcome: "deny", reason: "emergency_admin" },
       ],
       [
         await managing("POST", "/v1/invites", ownerCookie, {
-          email: "by-owner@example.com",
+          email: "by-first-admin@example.com",
           role: "member",
         }),
         201,

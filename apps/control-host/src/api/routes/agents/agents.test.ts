@@ -3,6 +3,7 @@ import {
   AGENT_NAME_MAX_LENGTH,
   type AgentDetail,
   type AgentRelease,
+  type AgentSummary,
   activateAgentResponseSchema,
   activationCredentialUnboundDetailsSchema,
   agentDetailSchema,
@@ -314,6 +315,37 @@ describe("GET /v1/agents", () => {
       items: [{ ...detail.agent, activation: "draft" }],
       next_cursor: null,
     });
+  });
+
+  test("lists an agent whose active release runs a runtime this build no longer runs, its engine as stored", async () => {
+    const summary: AgentSummary = {
+      version: {
+        version_no: 1,
+        role: null,
+        instructions: null,
+        mcp_servers: [],
+        credential_refs: [],
+      },
+      connection_id: "codex-main",
+      release_label: null,
+      release_model: "gpt-5",
+      bound_credential_refs: [],
+      admins: [],
+      needs_input_count: 0,
+      running_count: 0,
+      slack_action: null,
+      engine: "codex_app_server",
+      channels: [],
+    };
+    const response = await send(
+      app(store({ summaries: async () => new Map([[AGENT, summary]]) })),
+      "GET",
+      "/v1/agents?include=summary",
+    );
+    expect(response.status).toBe(200);
+    expect(listAgentsResponseSchema.parse(await response.json()).items).toEqual(
+      [{ ...detail.agent, activation: "draft", summary }],
+    );
   });
 
   test("hands the store the cursor and limit, 50 by default, and returns its next_cursor", async () => {
@@ -781,7 +813,7 @@ describe("POST /v1/agents", () => {
       body,
     );
     expect(created.status).toBe(201);
-    expect(asked).toEqual({ id: TEAM, managerRoles: ["owner", "admin"] });
+    expect(asked).toEqual({ id: TEAM, managerRoles: ["admin"] });
     const missing = await send(
       app(store({ create: async () => ({ outcome: "team_not_found" }) })),
       "POST",

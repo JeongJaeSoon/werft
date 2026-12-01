@@ -20,7 +20,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 
 // An operator's view and resolve of budget reservations whose end is unknown
 // (the reconciler's unknown_at). There is no route: whoever can run a command
-// in the API container runs it, naming the workspace owner or admin it is
+// in the API container runs it, naming the workspace admin it is
 // done for.
 
 export const BUDGET_UNKNOWN_EXIT = {

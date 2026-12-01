@@ -1,7 +1,5 @@
 export const homeKo = {
-  "home.intro.owner": "설치 전체 현황과 워크스페이스 점검 항목입니다.",
-  "home.intro.admin":
-    "내 세션과 관리하는 에이전트, 워크스페이스 점검 항목입니다.",
+  "home.intro.admin": "설치 전체 현황과 워크스페이스 점검 항목입니다.",
   "home.intro.manager":
     "{name} 님이 관리하는 에이전트와 내 세션을 기준으로 구성했습니다.",
   "home.intro.requester":
@@ -103,9 +101,7 @@ export const homeKo = {
 };
 
 export const homeEn: Record<keyof typeof homeKo, string> = {
-  "home.intro.owner": "Installation-wide status and workspace checks.",
-  "home.intro.admin":
-    "Your sessions, the agents you manage, and workspace checks.",
+  "home.intro.admin": "Installation-wide status and workspace checks.",
   "home.intro.manager":
     "Built from the agents {name} manages and their own sessions.",
   "home.intro.requester":
@@ -211,9 +207,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
 };
 
 export const homeJa: Record<keyof typeof homeKo, string> = {
-  "home.intro.owner": "インストール全体の状況とワークスペースの点検項目です。",
-  "home.intro.admin":
-    "自分のセッション、担当エージェント、ワークスペースの点検項目です。",
+  "home.intro.admin": "インストール全体の状況とワークスペースの点検項目です。",
   "home.intro.manager":
     "{name} さんの担当エージェントと自分のセッションをもとに表示しています。",
   "home.intro.requester":

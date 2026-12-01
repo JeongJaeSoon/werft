@@ -57,7 +57,7 @@ const noAuthorApp = () =>
 
 /**
  * The workspace's GitHub ceiling: what
- * its agents may turn on. Members read it; an owner or admin signed in to
+ * its agents may turn on. Members read it; an admin signed in to
  * the console changes it. The gate applies it at every token issue, so a
  * lowered ceiling refuses the next one.
  */

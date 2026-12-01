@@ -278,7 +278,7 @@ export function createSlackLinkAppService(deps: {
       return made;
     },
 
-    /** An owner or admin making the link app ahead of anyone linking. */
+    /** An admin making the link app ahead of anyone linking. */
     async createLinkApp(
       caller: Caller,
       request: { replace_uncertain: boolean },

@@ -66,7 +66,7 @@ const agentAuthority: AgentAuthority = {
   isAdmin: async () => false,
 };
 
-const owner = user("owner");
+const admin = user("admin");
 const query = (
   q: string,
   more: Partial<SearchSlackChannelsQuery> = {},
@@ -171,11 +171,11 @@ function world(
     botToken,
     service,
     lookup: (ids: string[]) =>
-      service.lookupSlackChannels(owner, AGENT, { ids }),
+      service.lookupSlackChannels(admin, AGENT, { ids }),
     cache,
     listCalls,
     search: (q: string, more: Partial<SearchSlackChannelsQuery> = {}) =>
-      service.searchSlackChannels(owner, AGENT, query(q, more)),
+      service.searchSlackChannels(admin, AGENT, query(q, more)),
     advance: (ms: number) => {
       clock += ms;
     },
@@ -549,7 +549,7 @@ describe("searching an agent's Slack channels", () => {
     );
     await search("de");
     expect(
-      await bindings.putSlackBinding(owner, AGENT, {
+      await bindings.putSlackBinding(admin, AGENT, {
         channel_id: "C0X",
         channel_kind: "public_channel",
         mode: "on",
@@ -630,7 +630,7 @@ describe("searching an agent's Slack channels", () => {
   test("no app, no bot token or a token Slack refuses answers SLACK_NOT_INSTALLED", async () => {
     const { service } = world();
     expect(
-      (await refusal(service.searchSlackChannels(owner, BARE_AGENT, query(""))))
+      (await refusal(service.searchSlackChannels(admin, BARE_AGENT, query(""))))
         .code,
     ).toBe("SLACK_NOT_INSTALLED");
     const tokenless = world({ botToken: false });
@@ -691,7 +691,7 @@ describe("searching an agent's Slack channels", () => {
   test("an agent not in the caller's workspace is not found", async () => {
     const { service } = world();
     const missing = await refusal(
-      service.searchSlackChannels(owner, crypto.randomUUID(), query("")),
+      service.searchSlackChannels(admin, crypto.randomUUID(), query("")),
     );
     expect(missing.code).toBe("NOT_FOUND");
   });

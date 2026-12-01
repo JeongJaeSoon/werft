@@ -24,6 +24,9 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   revoke_execution: "실행 권한 회수",
   issue_password_reset: "비밀번호 재설정 링크 발급",
   reset_password: "비밀번호 재설정",
+  recover_admin: "admin 복구",
+  bootstrap_admin: "첫 admin 생성",
+  // Rows written before owner and admin became one role.
   recover_owner: "owner 복구",
   bootstrap_owner: "첫 owner 생성",
   lock_login: "로그인 잠금",
@@ -58,6 +61,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_agent_access_settings: "에이전트 접근 설정 변경",
   add_agent_admin: "에이전트 관리자 지정",
   remove_agent_admin: "에이전트 관리자 해제",
+  assign_ownerless_agent_admin: "관리자 없는 에이전트의 관리자 지정",
   bind_credential: "자격 연결",
   unbind_credential: "자격 연결 해제",
   link_agent_identity: "에이전트 Slack 앱 연결",

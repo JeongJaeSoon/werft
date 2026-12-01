@@ -2276,6 +2276,20 @@
       "when": 1796100202040,
       "tag": "0415_codex_purge_deletes",
       "breakpoints": true
+    },
+    {
+      "idx": 416,
+      "version": "7",
+      "when": 1796105786302,
+      "tag": "0416_extension_bundle_gate",
+      "breakpoints": true
+    },
+    {
+      "idx": 417,
+      "version": "7",
+      "when": 1796140670094,
+      "tag": "0417_merge_owner_into_admin",
+      "breakpoints": true
     }
   ]
 }

@@ -60,6 +60,7 @@ type NavPath =
   | "/settings/workspace/login"
   | "/settings/workspace/limits"
   | "/settings/workspace/audit-log"
+  | "/settings/workspace/ownerless-agents"
   | "/settings/workspace/model-connections"
   | "/settings/workspace/mcp-servers"
   | "/settings/workspace/skills"
@@ -223,14 +224,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       exact: true,
     });
   }
-  // Every member reads the rules; only owners and admins change them.
+  // Every member reads the rules; only admins change them.
   workspace.push({
     to: "/settings/workspace/achievement-rules",
     label: "achievementRules.nav",
     icon: SettingsIcon,
   });
   // What agents connect to: Slack and GitHub for the workspace managers, the
-  // model connections and MCP servers for the installation owner. One group,
+  // model connections and MCP servers for the installation's admins. One group,
   // a page each.
   const agentConnections: NavItem[] = [];
   if (workspaceManage) {
@@ -243,7 +244,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
   }
   const installationManage = useHasPermission("installation.settings.manage");
   if (installationManage) {
-    // Who signs in, and through which provider, is the owner's to set.
+    // Who signs in, and through which provider, is an admin's to set.
     workspace.push({
       to: "/settings/workspace/login",
       label: "loginProviders.nav",
@@ -283,6 +284,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       to: "/settings/workspace/api-keys",
       label: "apiKeys.orgTitle",
       icon: KeyRound,
+    });
+  }
+  // Naming an admin of an agent no one administers is the workspace managers'.
+  if (useHasPermission("agent.ownerless.manage")) {
+    workspace.push({
+      to: "/settings/workspace/ownerless-agents",
+      label: "ownerlessAgents.nav",
+      icon: SettingsIcon,
     });
   }
   if (useHasPermission("audit_log.read")) {

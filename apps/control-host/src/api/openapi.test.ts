@@ -544,6 +544,8 @@ describe("OpenAPI document", () => {
         "/v1/agents/{id}/admins",
         "/v1/agents/{id}/admins/{kind}/{subject_id}",
         "/v1/administered-agents",
+        "/v1/ownerless-agents",
+        "/v1/ownerless-agents/{id}/admins",
         "/v1/usable-agents",
         "/v1/teams",
         "/v1/my-teams",
@@ -573,7 +575,6 @@ describe("OpenAPI document", () => {
         "/v1/workspace/skill-repositories/{id}",
         "/v1/workspace/skill-repositories/{id}/check",
         "/v1/workspace/skill-repositories/{id}/ref",
-        "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
         "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
         "/v1/workspace/skill-repositories/{id}/usage",
         "/v1/workspace/skills",
@@ -702,7 +703,7 @@ describe("OpenAPI document", () => {
     expect(bootstrap?.responses["409"]).toEqual(
       expect.objectContaining({
         description: expect.stringMatching(
-          /^- `BOOTSTRAP_DONE`: An owner already exists/,
+          /^- `BOOTSTRAP_DONE`: An admin already exists/,
         ),
       }),
     );

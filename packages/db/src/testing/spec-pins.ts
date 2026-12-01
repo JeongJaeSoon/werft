@@ -137,6 +137,8 @@ export async function makeFixtureRelease(
     spec?: Partial<SpecSource>;
     /** The release's policy pins; none by default. */
     policyPins?: Record<string, unknown>;
+    /** Card fields over the bare default, e.g. capabilities a summary reads. */
+    card?: Record<string, unknown>;
   } = {},
 ): Promise<string> {
   const workspaceId = options.workspaceId ?? randomUUID();
@@ -164,7 +166,13 @@ export async function makeFixtureRelease(
     id: versionId,
     agentId,
     versionNo: 1,
-    card: { model, capabilities: {}, language: "follow-user", rules: [] },
+    card: {
+      model,
+      capabilities: {},
+      language: "follow-user",
+      rules: [],
+      ...options.card,
+    },
     contentSha256: "0".repeat(64),
   });
   const releaseId = `sha256:${randomUUID().replaceAll("-", "").padEnd(64, "0")}`;

@@ -17,18 +17,20 @@ export const errorsKo = {
   "error.PAYLOAD_TOO_LARGE": "입력이 너무 깁니다 — 줄여서 다시 보내세요.",
   "error.INVITE_EXPIRED": "만료됐거나 회수된 초대입니다.",
   "error.INVITE_USED": "이미 쓰인 초대입니다.",
-  "error.LAST_OWNER":
-    "마지막 오너는 역할을 바꾸거나 비활성화할 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+  "error.LAST_ADMIN":
+    "마지막 어드민은 역할을 바꾸거나 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
   "error.LAST_AGENT_ADMIN":
     "마지막 에이전트 관리자는 뺄 수 없습니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+  "error.ADMIN_SUBJECT_INACTIVE":
+    "비활성 사람이나 활성 구성원이 없는 팀은 관리자로 정할 수 없습니다 — 활성 구성원이나 그런 사람이 있는 팀을 고르세요.",
+  "error.AGENT_NOT_OWNERLESS":
+    "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   "error.SELF_PROTECTED":
     "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 오너나 어드민에게 요청하세요.",
   "error.MEMBER_DISABLED":
     "비활성화된 구성원의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
   "error.ACCOUNT_DISABLED":
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
-  "error.OWNER_PROTECTED":
-    "오너 역할을 주거나 오너의 역할·접근(비활성화·정지·다시 활성화)을 바꾸는 일은 오너만 할 수 있습니다 — 오너에게 요청하세요.",
   "error.UNSUPPORTED_CAPABILITY":
     "카드 모델을 이 연결이 제공하지 않거나, 연결이 켜져 있지 않거나, 이 연결을 돌릴 런타임이 없습니다.",
   "error.REVISION_CONFLICT":
@@ -70,18 +72,20 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
     "The input is too long — shorten it and try again.",
   "error.INVITE_EXPIRED": "This invite has expired or was revoked.",
   "error.INVITE_USED": "This invite has already been used.",
-  "error.LAST_OWNER":
-    "The last owner cannot change their role or be disabled — make someone else an owner first.",
+  "error.LAST_ADMIN":
+    "The last admin cannot change their role or be disabled — make someone else an admin first.",
   "error.LAST_AGENT_ADMIN":
     "The agent's last admin can't be removed — add another person or team as an admin first.",
+  "error.ADMIN_SUBJECT_INACTIVE":
+    "A disabled person or a team with no active member can't be the admin — pick an active member or a team that has one.",
+  "error.AGENT_NOT_OWNERLESS":
+    "This agent already has an admin or is archived — check the list again.",
   "error.SELF_PROTECTED":
     "You cannot change your own role or access — ask another owner or admin.",
   "error.MEMBER_DISABLED":
     "A disabled member's role cannot change — enable them first.",
   "error.ACCOUNT_DISABLED":
     "This person's account is suspended — lift the suspension before changing their role or enabling them.",
-  "error.OWNER_PROTECTED":
-    "Only an owner can grant the owner role or change an owner's role or access (disable, suspend, re-enable) — ask an owner.",
   "error.UNSUPPORTED_CAPABILITY":
     "The connection does not offer the card's model, the connection is not enabled, or no runtime serves it.",
   "error.REVISION_CONFLICT":
@@ -127,18 +131,20 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
     "入力内容が長すぎます。短くしてからもう一度お試しください。",
   "error.INVITE_EXPIRED": "この招待は期限切れか、取り消されています。",
   "error.INVITE_USED": "この招待はすでに使用されています。",
-  "error.LAST_OWNER":
-    "最後のオーナーは、ロールの変更も無効化もできません。先にほかの人をオーナーにしてください。",
+  "error.LAST_ADMIN":
+    "最後のアドミンは、ロールの変更も無効化もできません。先にほかの人をアドミンにしてください。",
   "error.LAST_AGENT_ADMIN":
     "最後のエージェント管理者は外せません — 先に別の人かチームを管理者に追加してください。",
+  "error.ADMIN_SUBJECT_INACTIVE":
+    "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
+  "error.AGENT_NOT_OWNERLESS":
+    "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   "error.SELF_PROTECTED":
     "自分のロールやアクセスは自分で変更できません。ほかのオーナーかアドミンに依頼してください。",
   "error.MEMBER_DISABLED":
     "無効化されたメンバーのロールは変更できません。先に再有効化してください。",
   "error.ACCOUNT_DISABLED":
     "このユーザーのアカウントは停止中です。ロールの変更や再有効化の前に、アカウントの停止を解除してください。",
-  "error.OWNER_PROTECTED":
-    "オーナーのロールの付与や、オーナーのロール・アクセス（無効化・停止・再有効化）の変更ができるのはオーナーのみです。オーナーに依頼してください。",
   "error.UNSUPPORTED_CAPABILITY":
     "カードのモデルをこの接続が提供していないか、接続が有効でないか、この接続を動かすランタイムがありません。",
   "error.REVISION_CONFLICT":
