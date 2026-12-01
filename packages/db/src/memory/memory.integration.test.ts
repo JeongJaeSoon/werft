@@ -29,6 +29,7 @@ import {
   memoryRevisions,
   memoryTombstones,
 } from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
   memoryDocumentVisibleSql,
@@ -191,7 +192,9 @@ integration("memory schema (0299)", () => {
     ] as const) {
       const team = await fixtureTeamSql(pool, workspace);
       await pool.query(
-        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        ),
         [id, workspace, team, `agent-${id.slice(0, 8)}`],
       );
     }

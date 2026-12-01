@@ -260,8 +260,6 @@ const CLOSE_REJECTIONS: Record<
 
 const NOT_RUNNABLE_MESSAGES = {
   agent_inactive: "This agent is paused or archived and starts no new session",
-  agent_ownerless:
-    "No one has administered this agent for the grace period, so it starts no new session until someone does",
   release_unapproved:
     "This release was never approved; activate it before starting a session on it",
 } as const;
@@ -654,7 +652,7 @@ export function createSessionService(deps: {
   }
 
   function notRunnable(
-    reason: "agent_inactive" | "agent_ownerless" | "release_unapproved",
+    reason: "agent_inactive" | "release_unapproved",
     release: { id: string; agent_id: string },
   ) {
     return new SessionServiceError(

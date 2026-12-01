@@ -10,12 +10,12 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import * as schema from "../schema.ts";
 import {
-  agents,
   slackApps,
   slackInboundEvents,
   slackInstallations,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   createPostgresSlackInboundEventStore,
@@ -58,7 +58,7 @@ async function agentApp() {
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
   const agentId = randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),

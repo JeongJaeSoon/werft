@@ -39,6 +39,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -138,7 +139,7 @@ integration("caller limits on session create and input", () => {
   ) {
     const agentId = randomUUID();
     const managingTeamId = await fixtureTeam(db, workspaceId);
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId,

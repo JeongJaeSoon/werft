@@ -18,6 +18,7 @@ import { createPostgresConversationStore } from "../conversations/conversation-s
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import { lockSlackSourceMark } from "../conversations/index.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { deleteConversationRecords } from "./conversation-records.ts";
@@ -63,7 +64,9 @@ integration("admin delete of a conversation's records on PostgreSQL", () => {
     }
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      ),
       [agentId, workspaceId, team, `agent-${agentId.slice(0, 8)}`],
     );
   }, 120_000);

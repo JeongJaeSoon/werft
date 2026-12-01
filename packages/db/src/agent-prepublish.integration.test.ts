@@ -43,6 +43,7 @@ import {
   createPostgresSessionUnitOfWork,
 } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -119,7 +120,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   // The agent with one release, never activated: unpublished.
   async function agent(workspaceId: string, managingTeamId?: string) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: managingTeamId ?? (await fixtureTeam(db, workspaceId)),

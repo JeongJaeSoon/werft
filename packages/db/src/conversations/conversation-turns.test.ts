@@ -13,6 +13,7 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { purgeUnknownSlackSourceMarks } from "../surface/slack-source-marks.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
 import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
@@ -138,7 +139,9 @@ describe("conversation turns (0345)", () => {
     );
     const team = await fixtureTeam(db, workspaceId);
     await client.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'agent', 'agent', 'active')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'agent', 'agent', 'active')",
+      ),
       [agentId, workspaceId, team],
     );
     const store = createPostgresConversationStore(db);

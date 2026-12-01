@@ -20,7 +20,6 @@ import {
 import { createPostgresPushRequests } from "./action/push-requests.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   pushIntents,
   pushRequests,
   sessionLinks,
@@ -32,6 +31,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -99,7 +99,7 @@ integration("action_notice rows on PostgreSQL", () => {
       displayName: locale,
       locale,
     });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

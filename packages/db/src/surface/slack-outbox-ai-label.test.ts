@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // v1-b/G2: the send, a card's redraw and a notice's redraw read the AI line:
@@ -63,7 +64,9 @@ beforeAll(async () => {
     [INSTALL, WORKSPACE],
   );
   await client.query(
-    "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'payments', 'Payments Agent', $3)",
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'payments', 'Payments Agent', $3)",
+    ),
     [AGENT, WORKSPACE, crypto.randomUUID()],
   );
   for (const [id, name] of [
