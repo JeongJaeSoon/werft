@@ -175,7 +175,7 @@ export function createPendingRequestService(deps: {
           surface: actor.subject.surface.kind,
           decisionId: decision.decision_id,
         },
-        sessionAllowSubject: actor.subject,
+        answererSubject: actor.subject,
       });
       switch (result.outcome) {
         case "conflict":

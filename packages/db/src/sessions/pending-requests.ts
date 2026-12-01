@@ -969,7 +969,12 @@ export function createPostgresPendingRequests(
               input.answer.kind === "permission" &&
               input.answer.decision === "allow" &&
               input.answer.remember === "session"
-                ? (input.sessionAllowSubject ?? null)
+                ? (input.answererSubject ?? null)
+                : null,
+            allowSubject:
+              input.answer.kind === "permission" &&
+              input.answer.decision === "allow"
+                ? (input.answererSubject ?? null)
                 : null,
           })
           .where(eq(pendingRequests.requestId, pending.requestId));

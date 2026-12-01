@@ -1,4 +1,6 @@
 import type {
+  AllowCheckRequest,
+  AllowCheckResponse,
   ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
@@ -30,8 +32,6 @@ import type {
   RepositoryPinsResponse,
   RestorePlanRequest,
   RestorePlanResponse,
-  SessionAllowRequest,
-  SessionAllowResponse,
   WorkerReadyRequest,
   WorkerReadyResponse,
 } from "@werft-ai/contracts";
@@ -118,11 +118,12 @@ export interface WorkerGatewayClient {
     request: RepositoryPinsRequest,
   ): Promise<RepositoryPinsResponse>;
   /**
-   * Whether the session allow `grant_request_id` answered still stands for
-   * this call. Optional, as `protectedCommits`: a worker without it asks
-   * every such call again.
+   * Whether an allow the worker holds (a session allow, or the grant a
+   * parked allow left for this turn) still stands for this call, and whether
+   * a caller limit refuses it. Optional, as `protectedCommits`: a worker
+   * without it asks every such call again.
    */
-  sessionAllow?(request: SessionAllowRequest): Promise<SessionAllowResponse>;
+  allowCheck?(request: AllowCheckRequest): Promise<AllowCheckResponse>;
   /**
    * The committed checkpoint judged against what this worker runs. Asked
    * after the claim, before the engine starts.

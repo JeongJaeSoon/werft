@@ -3,18 +3,19 @@ import type {
   AuthorizationDecision,
   AuthorizationRequest,
   AuthorizationSubject,
+  CALLER_LIMIT_DIMENSION_VALUES,
 } from "@werft-ai/contracts";
 import { POLICY_VERSION } from "./policy.ts";
 import type { CallerLimitRuleFacts } from "./ports/agent-caller-limits-store.ts";
 
-export const CALLER_LIMIT_DIMENSION_VALUES = [
-  "repository",
-  "credential",
-  "mcp_server",
-  "tool",
-] as const;
 export type CallerLimitDimension =
   (typeof CALLER_LIMIT_DIMENSION_VALUES)[number];
+
+// Names the kind that was blocked and nothing else: not the rule, the team it
+// came from or the value, which the caller may not be shown.
+export function callerLimitedMessage(dimension: CallerLimitDimension): string {
+  return `A limit set on the people who use this agent does not allow this ${dimension.replace("_", " ")}`;
+}
 
 export type CallerLimit = {
   v: 1;

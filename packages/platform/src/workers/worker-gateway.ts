@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
+  AllowCheckRequest,
+  AllowCheckResponse,
   ApiErrorCode,
   AppendEventsRequest,
   AppendEventsResponse,
@@ -76,6 +78,8 @@ import { messageOf } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
+  type CallerLimitDimension,
+  callerLimitedMessage,
 } from "../access-control/index.ts";
 import type { CommitAttributionLedger } from "../action/ports/commit-attributions.ts";
 import { repoRefOf } from "../action/ports/forge.ts";
@@ -2065,6 +2069,81 @@ export function createWorkerGateway(deps: {
     return pending;
   }
 
+  // The person who allowed the request, judged as they stand now on the
+  // request they answered: a member who took it over from a requester who
+  // left still passes only while that holds. Their Slack click's channel no
+  // longer stands in for the member check. A caller limit that now refuses
+  // the turn's requester refuses the call, whoever allowed it.
+  async function judgeAllow(
+    principal: WorkerPrincipal,
+    request: AllowCheckRequest,
+    olderWorker = false,
+  ): Promise<AllowCheckResponse> {
+    const fence = requireScope(principal, request);
+    const read = () =>
+      requirePending().sessionAllowAtomic({
+        fence,
+        grantRequestId: request.request_id,
+        turnId: request.turn_id,
+        allow: request.allow,
+        inputHash: request.input_hash,
+        ...(olderWorker ? { olderWorker: true as const } : {}),
+      });
+    const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
+      allowed: false,
+      caller_limited: { dimension, message: callerLimitedMessage(dimension) },
+    });
+    const before = await read();
+    if (before.outcome !== "ok") return rejected(before);
+    if (before.callerLimited !== undefined) {
+      return limited(before.callerLimited);
+    }
+    const subject = authorizationSubjectSchema.safeParse(before.grant?.subject);
+    if (
+      before.grant === null ||
+      !subject.success ||
+      deps.authorization === undefined
+    ) {
+      return { allowed: false };
+    }
+    const { channel_id: _clicked, ...surface } = subject.data.surface;
+    const decision = await deps.authorization
+      .authorize({
+        subject: { ...subject.data, surface },
+        action: "session.approve",
+        resource: {
+          kind: "session",
+          id: fence.sessionId,
+          owner_scope: before.grant.ownerScope,
+          pending_request_id: request.request_id,
+        },
+        request_id: request.tool_call_id,
+      })
+      .catch((error: unknown) => {
+        // Neither yes nor no: the worker asks again rather than a person.
+        if (error instanceof AuthorizationUndecidedError) {
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The allow could not be checked: storage is unavailable",
+            true,
+            undefined,
+            undefined,
+            error.retry?.afterSeconds,
+          );
+        }
+        throw error;
+      });
+    // The lease or the session may have moved while the policy was asked,
+    // and a limit set meanwhile refuses the call even when the policy says
+    // no: refused, it is not put to a person.
+    const after = await read();
+    if (after.outcome !== "ok") return rejected(after);
+    if (after.callerLimited !== undefined) return limited(after.callerLimited);
+    if (decision.outcome !== "allow") return { allowed: false };
+    return { allowed: after.grant !== null };
+  }
+
   return {
     async authenticate(token: string | null): Promise<WorkerPrincipal> {
       const principal = token
@@ -3324,68 +3403,27 @@ export function createWorkerGateway(deps: {
       return { invalidated: result.invalidated };
     },
 
-    // The person who allowed the request for the session, judged as they
-    // stand now on the request they answered: a member who took it over
-    // from a requester who left still passes only while that holds. Their
-    // Slack click's channel no longer stands in for the member check.
+    // A worker that does not ask `/allow-check` hears a caller limit's
+    // refusal as a plain no: the call goes to a person.
     async sessionAllow(
       principal: WorkerPrincipal,
       request: SessionAllowRequest,
     ): Promise<SessionAllowResponse> {
-      const fence = requireScope(principal, request);
-      const read = await requirePending().sessionAllowAtomic({
-        fence,
-        grantRequestId: request.grant_request_id,
-        turnId: request.turn_id,
-      });
-      if (read.outcome !== "ok") return rejected(read);
-      const subject = authorizationSubjectSchema.safeParse(read.grant?.subject);
-      if (
-        read.grant === null ||
-        !subject.success ||
-        deps.authorization === undefined
-      ) {
-        return { allowed: false };
-      }
-      const { channel_id: _clicked, ...surface } = subject.data.surface;
-      const decision = await deps.authorization
-        .authorize({
-          subject: { ...subject.data, surface },
-          action: "session.approve",
-          resource: {
-            kind: "session",
-            id: fence.sessionId,
-            owner_scope: read.grant.ownerScope,
-            pending_request_id: request.grant_request_id,
-          },
-          request_id: request.tool_call_id,
-        })
-        .catch((error: unknown) => {
-          // Neither yes nor no: the worker asks again rather than a person.
-          if (error instanceof AuthorizationUndecidedError) {
-            throw new WorkerGatewayError(
-              503,
-              "BACKEND_UNAVAILABLE",
-              "The session allow could not be checked: storage is unavailable",
-              true,
-              undefined,
-              undefined,
-              error.retry?.afterSeconds,
-            );
-          }
-          throw error;
-        });
-      if (decision.outcome !== "allow") return { allowed: false };
-      // The lease or the session may have moved while the policy was asked.
-      const after = await requirePending().sessionAllowAtomic({
-        fence,
-        grantRequestId: request.grant_request_id,
-        turnId: request.turn_id,
-      });
-      if (after.outcome !== "ok") return rejected(after);
-      return { allowed: after.grant !== null };
+      const { grant_request_id: requestId, ...call } = request;
+      const judged = await judgeAllow(
+        principal,
+        { ...call, allow: "session", request_id: requestId },
+        true,
+      );
+      return { allowed: judged.allowed };
     },
 
+    allowCheck(
+      principal: WorkerPrincipal,
+      request: AllowCheckRequest,
+    ): Promise<AllowCheckResponse> {
+      return judgeAllow(principal, request);
+    },
     async parkDeclined(
       principal: WorkerPrincipal,
       request: ParkDeclinedRequest,

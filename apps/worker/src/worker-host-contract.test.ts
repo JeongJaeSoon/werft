@@ -1015,6 +1015,9 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       input_hash: approvalInputHash("shell", { command: "run c1" }),
       remember_offer: [{ tool_name: "shell", rule_content: "run:*" }],
     });
+    // The parked grant's own check comes first; these are the later calls'.
+    const sessionChecks = (checks: readonly { allow: string }[]) =>
+      checks.filter((check) => check.allow === "session");
 
     test("a later call offering the same rule is allowed without a card while its giver still may", async () => {
       const run = new ScriptedRun();
@@ -1029,10 +1032,17 @@ describe("WorkerHost over a run that implements the contract itself", () => {
 
       await worker.runLoop();
 
-      expect(gateway.sessionAllowChecks).toMatchObject([
+      expect(gateway.allowChecks).toMatchObject([
         {
           turn_id: "1",
-          grant_request_id: "req_parked_c1",
+          allow: "grant",
+          request_id: "req_parked_c1",
+          tool_call_id: "c1",
+        },
+        {
+          turn_id: "1",
+          allow: "session",
+          request_id: "req_parked_c1",
           tool_call_id: "c2",
           input_hash: approvalInputHash("shell", { command: "run c2" }),
         },
@@ -1062,7 +1072,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
 
         await worker.runLoop();
 
-        expect(gateway.sessionAllowChecks).toEqual([]);
+        expect(sessionChecks(gateway.allowChecks)).toEqual([]);
         expect(gateway.registrations).toHaveLength(1);
       },
     );
@@ -1077,12 +1087,12 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       };
       const { gateway, worker } = host(run);
       gateway.grants = [parked()];
-      gateway.sessionAllowed = () => false;
+      gateway.allowed = (check) => check.allow === "grant";
       gateway.enqueue("hello");
 
       await worker.runLoop();
 
-      expect(gateway.sessionAllowChecks).toHaveLength(1);
+      expect(sessionChecks(gateway.allowChecks)).toHaveLength(1);
       expect(gateway.registrations.map((entry) => entry.request.kind)).toEqual([
         "permission",
         "permission",
@@ -1126,14 +1136,17 @@ describe("WorkerHost over a run that implements the contract itself", () => {
           retrySleep(slept),
         );
         gateway.grants = [parked()];
-        gateway.sessionAllowFailure = () =>
-          gateway.sessionAllowChecks.length === 1 ? undecided() : undefined;
+        gateway.allowCheckFailure = (check) =>
+          check.allow === "session" &&
+          sessionChecks(gateway.allowChecks).length === 1
+            ? undecided()
+            : undefined;
         gateway.enqueue("hello");
 
         await worker.runLoop();
 
         expect(slept).toEqual([1_000]);
-        expect(gateway.sessionAllowChecks).toHaveLength(2);
+        expect(sessionChecks(gateway.allowChecks)).toHaveLength(2);
         expect(gateway.registrations).toEqual([]);
         expect(scripted.answers[1]).toMatchObject({
           kind: "selected",
@@ -1152,7 +1165,8 @@ describe("WorkerHost over a run that implements the contract itself", () => {
           retrySleep(slept),
         );
         gateway.grants = [parked()];
-        gateway.sessionAllowFailure = undecided;
+        gateway.allowCheckFailure = (check) =>
+          check.allow === "session" ? undecided() : undefined;
         gateway.enqueue("hello");
 
         await worker.runLoop();
@@ -1160,7 +1174,7 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         // Asked at 0, 1, 3, 7, 11, 15 and 19 s; a wait to 20 s would leave
         // no time to ask.
         expect(slept).toEqual([1_000, 2_000, 4_000, 4_000, 4_000, 4_000]);
-        expect(gateway.sessionAllowChecks).toHaveLength(7);
+        expect(sessionChecks(gateway.allowChecks)).toHaveLength(7);
         expect(gateway.registrations).toHaveLength(1);
         expect(scripted.answers.slice(1)).not.toContainEqual(
           expect.objectContaining({ localId: "local-c2", kind: "selected" }),
@@ -1185,16 +1199,21 @@ describe("WorkerHost over a run that implements the contract itself", () => {
         // Undecided five times; the sixth ask, at 15 s with 5 s of the hold
         // left (the waits are cut short, the ask's own time is not), says
         // yes after 5.5 s.
-        gateway.sessionAllowFailure = () => {
-          const asked = gateway.sessionAllowChecks.length;
-          if (asked === 5) gateway.sessionAllowDelayMs = 5_500;
-          return asked <= 5 ? undecided() : undefined;
-        };
+        gateway.allowCheckDelay = (check) =>
+          check.allow === "session" &&
+          sessionChecks(gateway.allowChecks).length === 6
+            ? 5_500
+            : 0;
+        gateway.allowCheckFailure = (check) =>
+          check.allow === "session" &&
+          sessionChecks(gateway.allowChecks).length <= 5
+            ? undecided()
+            : undefined;
         gateway.enqueue("hello");
 
         await worker.runLoop();
 
-        expect(gateway.sessionAllowChecks).toHaveLength(6);
+        expect(sessionChecks(gateway.allowChecks)).toHaveLength(6);
         expect(gateway.registrations).toHaveLength(1);
         expect(scripted.answers.slice(1)).not.toContainEqual(
           expect.objectContaining({ localId: "local-c2", kind: "selected" }),
@@ -1225,12 +1244,13 @@ describe("WorkerHost over a run that implements the contract itself", () => {
           retrySleep(slept, 20),
         );
         gateway.grants = [parked()];
-        gateway.sessionAllowFailure = undecided;
+        gateway.allowCheckFailure = (check) =>
+          check.allow === "session" ? undecided() : undefined;
         gateway.enqueue("hello");
 
         await worker.runLoop();
 
-        expect(gateway.sessionAllowChecks.length).toBeLessThan(7);
+        expect(sessionChecks(gateway.allowChecks).length).toBeLessThan(7);
         expect(gateway.registrations).toEqual([]);
         expect(scripted.answers).toHaveLength(1);
       });
@@ -1245,14 +1265,16 @@ describe("WorkerHost over a run that implements the contract itself", () => {
           retrySleep(slept),
         );
         gateway.grants = [parked()];
-        gateway.sessionAllowFailure = () =>
-          new WorkerGatewayRequestError(403, "FORBIDDEN", "refused", false);
+        gateway.allowCheckFailure = (check) =>
+          check.allow === "session"
+            ? new WorkerGatewayRequestError(403, "FORBIDDEN", "refused", false)
+            : undefined;
         gateway.enqueue("hello");
 
         await worker.runLoop();
 
         expect(slept).toEqual([]);
-        expect(gateway.sessionAllowChecks).toHaveLength(1);
+        expect(sessionChecks(gateway.allowChecks)).toHaveLength(1);
         expect(gateway.registrations).toHaveLength(1);
       });
     });
@@ -1275,13 +1297,13 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       };
       const { gateway, worker } = host(run);
       gateway.grants = [parked()];
-      gateway.sessionAllowed = () => false;
-      gateway.sessionAllowDelayMs = 40;
+      gateway.allowed = (check) => check.allow === "grant";
+      gateway.allowCheckDelay = (check) => (check.allow === "session" ? 40 : 0);
       gateway.enqueue("hello");
 
       await worker.runLoop();
 
-      expect(gateway.sessionAllowChecks).toHaveLength(1);
+      expect(sessionChecks(gateway.allowChecks)).toHaveLength(1);
       expect(gateway.registrations).toEqual([]);
       expect(run.answers).toHaveLength(1);
     });
@@ -1295,13 +1317,13 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       };
       const { gateway, worker } = host(run);
       gateway.grants = [parked()];
-      gateway.sessionAllowDelayMs = 40;
+      gateway.allowCheckDelay = (check) => (check.allow === "session" ? 40 : 0);
       gateway.enqueue("hello");
 
       await worker.runLoop();
       await Bun.sleep(60);
 
-      expect(gateway.sessionAllowChecks).toHaveLength(1);
+      expect(sessionChecks(gateway.allowChecks)).toHaveLength(1);
       expect(gateway.registrations).toEqual([]);
       expect(run.answers.at(-1)).toMatchObject({
         kind: "cancelled",
@@ -1325,8 +1347,269 @@ describe("WorkerHost over a run that implements the contract itself", () => {
 
       await worker.runLoop();
 
-      expect(gateway.sessionAllowChecks).toEqual([]);
+      expect(sessionChecks(gateway.allowChecks)).toEqual([]);
       expect(gateway.registrations).toHaveLength(2);
+    });
+  });
+
+  describe("a parked grant, judged again before the call it allows", () => {
+    const grant = (id: string, command: string, remember = false) => ({
+      request_id: id,
+      turn_id: "1",
+      tool: "shell",
+      input_hash: approvalInputHash("shell", { command }),
+      ...(remember
+        ? { remember_offer: [{ tool_name: "shell", rule_content: "run:*" }] }
+        : {}),
+    });
+
+    test("a grant whose giver no longer may is given up and its call put to a person", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      gateway.allowed = () => false;
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.allowChecks).toMatchObject([
+        { allow: "grant", request_id: "req_parked_c1", tool_call_id: "c1" },
+      ]);
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected", optionKind: "allow_once" }),
+      );
+      expect(gateway.registrations).toHaveLength(1);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+    });
+
+    test("a grant given up is not covered by a session allow instead", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c0");
+        setTimeout(() => call(run, sent, "c1", RUN_RULE), 5);
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      // The first grant holds a session allow for run:*; the second one's
+      // giver no longer may, while the session allow would still stand.
+      gateway.allowed = (check) =>
+        check.allow === "session" || check.request_id === "req_parked_c0";
+      gateway.grants = [
+        grant("req_parked_c0", "run c0", true),
+        grant("req_parked_c1", "run c1"),
+      ];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.allowChecks.map((check) => check.allow)).toEqual([
+        "grant",
+        "grant",
+      ]);
+      expect(gateway.registrations.map((entry) => entry.announce)).toEqual([
+        { tool: "shell", tool_use_id: "c1" },
+      ]);
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ localId: "local-c1", kind: "selected" }),
+      );
+    });
+
+    test("a grant whose giver still may allows its call once, as before", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(run.answers).toEqual([
+        {
+          kind: "selected",
+          optionKind: "allow_once",
+          localId: "local-c1",
+          inputHash: approvalInputHash("shell", { command: "run c1" }),
+        },
+      ]);
+      expect(gateway.registrations).toEqual([]);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_consumed" },
+      ]);
+    });
+
+    test("a control-host without the check (404) spends no grant: the call goes to a person", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      gateway.allowCheckFailure = () =>
+        new WorkerGatewayRequestError(404, "NOT_FOUND", "Not found", false);
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected" }),
+      );
+      expect(gateway.registrations).toHaveLength(1);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+    });
+
+    test("a grant whose requester a caller limit now refuses is given up and its call refused, not asked", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      gateway.callerLimited = () => "tool";
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(run.answers).toEqual([
+        {
+          kind: "cancelled",
+          reason: "refused",
+          message:
+            "A limit set on the people who use this agent does not allow this tool",
+          localId: "local-c1",
+          inputHash: approvalInputHash("shell", { command: "run c1" }),
+        },
+      ]);
+      expect(gateway.registrations).toEqual([]);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+    });
+
+    test("a first /allow-check answer that comes past the hold spends no grant: the call goes to a person", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 400);
+      };
+      const { gateway, worker } = host(run, undefined, {
+        allowCheckHoldMs: 60,
+      });
+      gateway.allowCheckDelay = () => 150;
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.allowChecks).toHaveLength(1);
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected" }),
+      );
+      expect(gateway.registrations).toHaveLength(1);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+    });
+
+    test("a grant still in its check when the turn ends is reported unused by the turn's end", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 20);
+      };
+      const { gateway, worker } = host(run);
+      gateway.allowCheckDelay = () => 300;
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected" }),
+      );
+    });
+
+    test("a session allow a grant left is checked only once the grant's spending has landed", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => call(run, sent, "c2", RUN_RULE), 20);
+        setTimeout(() => finish(run, sent), 400);
+      };
+      const { gateway, worker } = host(run);
+      gateway.pendingControlDelay = (request) =>
+        (request.delivered?.length ?? 0) > 0 ? 100 : 0;
+      // As the gateway does: the session part counts once the grant is spent.
+      gateway.allowed = (check) =>
+        check.allow === "grant" ||
+        gateway.delivered.some(
+          (item) =>
+            item.request_id === "req_parked_c1" &&
+            item.outcome === "grant_consumed",
+        );
+      gateway.grants = [grant("req_parked_c1", "run c1", true)];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.allowChecks.map((check) => check.allow)).toEqual([
+        "grant",
+        "session",
+      ]);
+      expect(gateway.registrations).toEqual([]);
+      expect(run.answers.map((answer) => answer.kind)).toEqual([
+        "selected",
+        "selected",
+      ]);
+    });
+
+    test("a session allow whose requester a caller limit now refuses is dropped and its call refused, not asked", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c0");
+        setTimeout(() => call(run, sent, "c1", RUN_RULE), 5);
+        setTimeout(() => call(run, sent, "c2", RUN_RULE), 20);
+        setTimeout(() => finish(run, sent), 40);
+      };
+      const { gateway, worker } = host(run);
+      gateway.callerLimited = (check) =>
+        check.allow === "session" ? "mcp_server" : undefined;
+      gateway.grants = [grant("req_parked_c0", "run c0", true)];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(run.answers[1]).toMatchObject({
+        kind: "cancelled",
+        reason: "refused",
+        message:
+          "A limit set on the people who use this agent does not allow this mcp server",
+        localId: "local-c1",
+      });
+      // Dropped: the next call it would have covered goes to a person.
+      expect(gateway.allowChecks.map((check) => check.tool_call_id)).toEqual([
+        "c0",
+        "c1",
+      ]);
+      expect(gateway.registrations.map((entry) => entry.announce)).toEqual([
+        { tool: "shell", tool_use_id: "c2" },
+      ]);
     });
   });
 

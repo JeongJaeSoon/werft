@@ -12,7 +12,10 @@ import type {
   SurfaceKind,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
-import type { Principal } from "../../access-control/index.ts";
+import type {
+  CallerLimitDimension,
+  Principal,
+} from "../../access-control/index.ts";
 import type {
   FenceRejection,
   WorkerFence,
@@ -29,10 +32,11 @@ export type AnswerRequestInput = {
   // came from and the session.approve decision that let it through.
   approval: { surface: SurfaceKind; decisionId: string };
   /**
-   * Who allowed the request for the session, kept with the answer: each
-   * later call the allow covers judges this subject again.
+   * Who answered, kept with an allow: each later call a session allow
+   * covers, and the call a parked allow's grant is spent on, judges this
+   * subject again.
    */
-  sessionAllowSubject?: AuthorizationSubject;
+  answererSubject?: AuthorizationSubject;
 };
 
 export type AnswerRequestResult =
@@ -288,14 +292,30 @@ export type SessionAllowInput = {
   grantRequestId: string;
   /** The turn whose call the allow would cover: only its requester's. */
   turnId: string;
+  /**
+   * `session`: an allow kept for the session. `grant`: the allow a parked
+   * request left for this turn, not yet spent.
+   */
+  allow: "session" | "grant";
+  /** The call's input hash: a grant allows only the call it was asked for. */
+  inputHash: string;
+  /**
+   * An older worker's /session-allow, which asks before the report of a
+   * grant it spent lands: only a grant it gave up keeps a parked allow from
+   * covering the call.
+   */
+  olderWorker?: true;
 };
 
-// `grant` is null when the request is not a session allow of this session
-// with its giver on record.
+// `grant` is null when the request is not such an allow of this session
+// with its giver on record. `callerLimited` names what the turn's
+// requester's caller limits refuse now, read only for an allow that stands
+// otherwise.
 export type SessionAllowResult =
   | {
       outcome: "ok";
       grant: { ownerScope: string; subject: unknown } | null;
+      callerLimited?: CallerLimitDimension;
     }
   | FenceRejection;
 
