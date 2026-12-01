@@ -136,8 +136,9 @@ export const putAgentGitHubSettingsRequestSchema = z
     /** Must be one of `settings.repositories`. */
     start_repository_id: z.string().min(1).max(128).nullable(),
     /**
-     * Left out: a first save writes `allow`, a later one keeps the row's
-     * value. A caller from before the field therefore still saves.
+     * Left out: a first save takes the active release's value (`allow`
+     * without one), a later one keeps the row's value. A caller from before
+     * the field therefore still saves.
      */
     push_attached: pushAttachedSchema.optional(),
   })

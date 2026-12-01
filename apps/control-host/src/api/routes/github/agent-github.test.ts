@@ -190,8 +190,11 @@ describe("the agent GitHub API", () => {
       github: null,
       settings_revision: null,
       start_repository_id: null,
-      legacy_defaults: { repositories: [], push_approval: false },
+      legacy_defaults: { repositories: [] },
     });
+    expect(
+      agentGitHubResponseSchema.parse(read.json).legacy_defaults,
+    ).not.toHaveProperty("push_approval");
     const activity = await call("GET", `${github()}/activity`, {
       cookie: admin,
     });
@@ -307,7 +310,6 @@ describe("the agent GitHub API", () => {
   describe("saving the settings", () => {
     const settings = {
       repositories: [],
-      push_approval: false,
       features: {
         workflows: false,
         actions: false,
@@ -374,7 +376,8 @@ describe("the agent GitHub API", () => {
         {},
         { ...body(), expected_revision: "1" },
         { ...body(), extra: 1 },
-        { ...body(), settings: { ...settings, push_approval: "yes" } },
+        // The approval before push is gone: a client that still sends it is refused.
+        { ...body(), settings: { ...settings, push_approval: false } },
       ]) {
         expect(
           (await call("PUT", put, { cookie: owner, body: bad })).status,

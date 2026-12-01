@@ -12,7 +12,7 @@ API キーは `/v1` のセッション API を呼ぶ Bearer トークンであ�
 | `sessions:read` | セッション·ターン·イベント·使用量·receipt の読み取り |
 | `sessions:write` | セッションの作成、メッセージの送信、push リクエスト |
 | `sessions:control` | interrupt, pause, resume, close, terminate |
-| `sessions:approve` | 権限リクエストと質問への回答、push リクエストの承認·拒否、PR の作成とコメント |
+| `sessions:approve` | 権限リクエストと質問への回答、PR の作成とコメント |
 | `sessions:recover` | 復旧判断。`write` や `control` には含まれない |
 
 scope のないリクエストは、本文を読む前に 403 `FORBIDDEN` になる。`sessions:approve` は個人キーにもエージェントキーにも発行時に含められる。ただし、どのキーもそのキーで開始したセッションのリクエストは承認できない（403 `self_approval`）。別のキーか人が承認する。

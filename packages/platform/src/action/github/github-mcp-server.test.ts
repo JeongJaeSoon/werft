@@ -65,7 +65,6 @@ const creator: ReceiptActor = {
 function github(features: Partial<AgentGitHub["features"]> = {}): AgentGitHub {
   return {
     repositories: ["app"],
-    push_approval: true,
     features: {
       workflows: false,
       actions: false,

@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { SLACK_NOTICE_MESSAGES, type UserLocale } from "@werft-ai/contracts";
 import type {
-  PushSource,
   SurfaceCardClaim,
   SurfaceCardRendered,
   SurfaceCardSettleStore,
-  SurfaceOpenPushCard,
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import { settleSlackCards } from "./slack-card-settle.ts";
@@ -71,75 +69,15 @@ describe("settleSlackCards", () => {
     expect(pass).toMatchObject({ claimed: 2, deferred: 2, sent: 0 });
   });
 
-  test("pages past push cards that stay reject-only, so a later one still gets its Reject-only card", async () => {
-    const push = (seq: number, rendered: "open" | "reject_only") =>
-      ({
-        id: `card-${seq}`,
-        seq,
-        sessionId: `session-${seq}`,
-        rendered,
-        sessionCheckpointRevision: 2,
-        checkpointRevision: 1,
-        gitCommit: "a".repeat(40),
-        origin: "direct",
-      }) satisfies SurfaceOpenPushCard;
-    const open = [
-      push(1, "reject_only"),
-      push(2, "reject_only"),
-      push(3, "open"),
-    ];
-    const marked: string[] = [];
-    const store = {
-      expireInflight: async () => 0,
-      markDue: async () => 0,
-      openPushCards: async ({ limit, afterSeq }) =>
-        open
-          .filter((card) => afterSeq === null || card.seq > afterSeq)
-          .slice(0, limit),
-      markDueById: async (id) => {
-        marked.push(id);
-        return true;
-      },
-      claim: async () => [],
-    } as Partial<SurfaceCardSettleStore> as SurfaceCardSettleStore;
-    const pushSource = {
-      readPushSource: async () => ({
-        status: "ready",
-        revision: 2,
-        gitCommit: "b".repeat(40),
-      }),
-    } as unknown as PushSource;
-    const pass = await settleSlackCards({
-      store,
-      slack: { updateMessage: async () => {} },
-      botToken: async () => null,
-      logger: { info: () => {}, warn: () => {}, error: () => {} } as never,
-      pushSource,
-      batchSize: 1,
-      deadline: Date.now() + 60_000,
-    });
-    expect(marked).toEqual(["card-3"]);
-    expect(pass.due).toBe(1);
-  });
-
-  // Answer 15 (94S-2000): a private channel push whose requester left shows
-  // it; the label follows the requester out and back in.
-  describe("a push card whose requester left the private channel", () => {
-    const stalePushSource = {
-      readPushSource: async () => ({
-        status: "ready",
-        revision: 2,
-        gitCommit: "b".repeat(40),
-      }),
-    } as unknown as PushSource;
-
+  // A private channel card a person answers, whose requester left, shows it;
+  // the label follows the requester out and back in.
+  describe("a prompt card whose requester left the private channel", () => {
     async function redraw(input: {
       rendered: SurfaceCardRendered;
       kind?: "push" | "prompt";
-      stale?: boolean;
       left?: boolean;
     }) {
-      const kind = input.kind ?? "push";
+      const kind = input.kind ?? "prompt";
       const asked: unknown[] = [];
       const calls: unknown[] = [];
       const batches = [
@@ -180,16 +118,12 @@ describe("settleSlackCards", () => {
           : { kind: "question", state: "open" };
       const store = {
         markDue: async () => 0,
-        openPushCards: async () => [],
         expireInflight: async () => 0,
         claim: async () => batches.shift() ?? [],
         card: async () => ({
           locale: "ko",
           linkUrl: null,
           display,
-          ...(input.stale
-            ? { pushRevisions: { session: 2, request: 1, origin: "direct" } }
-            : {}),
         }),
         beginSend: async () => new Date(0),
         finish: async (_fence: unknown, sent: { rendered: string }) => {
@@ -210,7 +144,6 @@ describe("settleSlackCards", () => {
         },
         botToken: async () => "xoxb-test",
         logger: { info: () => {}, warn: () => {}, error: () => {} } as never,
-        ...(input.stale ? { pushSource: stalePushSource } : {}),
         ...(input.left === undefined
           ? {}
           : {
@@ -236,34 +169,27 @@ describe("settleSlackCards", () => {
     };
 
     test.each([
-      // [shown now, requester left, stale] → drawn
-      ["open", false, false, "open"],
-      ["open", true, false, "open_requester_left"],
-      ["open_requester_left", true, false, "open_requester_left"],
-      ["open_requester_left", false, false, "open"],
-      ["reject_only", true, true, "reject_only_requester_left"],
-      ["reject_only_requester_left", true, true, "reject_only_requester_left"],
-      ["reject_only_requester_left", false, true, "reject_only"],
-      ["open_requester_left", true, true, "reject_only_requester_left"],
-    ] as const)(
-      "%s, left %p, stale %p → %s",
-      async (shown, left, stale, drawn) => {
-        const { calls, asked } = await redraw({ rendered: shown, left, stale });
-        expect(asked).toEqual([
-          { workspaceId: "w", sessionId: "s", pushRequestId: "push-1" },
-        ]);
-        expect(calls.at(-1)).toEqual(
-          drawn === shown ? ["skip"] : ["finish", drawn],
-        );
-        if (drawn === shown) return;
-        const blocks = calls[0] as [string, unknown[], string];
-        const hasLabel = JSON.stringify(blocks[1]).includes(
-          "요청자가 채널을 나갔어요",
-        );
-        expect(hasLabel).toBe(drawn.endsWith("_requester_left"));
-        expect(blocks[2].includes("요청자가 채널을 나갔어요")).toBe(hasLabel);
-      },
-    );
+      // [shown now, requester left] → drawn
+      ["open", false, "open"],
+      ["open", true, "open_requester_left"],
+      ["open_requester_left", true, "open_requester_left"],
+      ["open_requester_left", false, "open"],
+    ] as const)("%s, left %p → %s", async (shown, left, drawn) => {
+      const { calls, asked } = await redraw({ rendered: shown, left });
+      expect(asked).toEqual([
+        { workspaceId: "w", sessionId: "s", pendingRequestId: "push-1" },
+      ]);
+      expect(calls.at(-1)).toEqual(
+        drawn === shown ? ["skip"] : ["finish", drawn],
+      );
+      if (drawn === shown) return;
+      const blocks = calls[0] as [string, unknown[], string];
+      const hasLabel = JSON.stringify(blocks[1]).includes(
+        "요청자가 채널을 나갔어요",
+      );
+      expect(hasLabel).toBe(drawn.endsWith("_requester_left"));
+      expect(blocks[2].includes("요청자가 채널을 나갔어요")).toBe(hasLabel);
+    });
 
     test("the label goes above the buttons", async () => {
       const { calls } = await redraw({ rendered: "open", left: true });
@@ -274,72 +200,11 @@ describe("settleSlackCards", () => {
       ]);
     });
 
-    test("as before: no requester check wired; a question card whose requester left is labelled as a push card is (94S-2175)", async () => {
+    test("with no requester check wired nothing is redrawn; a push card from before is neither asked about nor labelled", async () => {
       expect((await redraw({ rendered: "open" })).calls).toEqual([["skip"]]);
-      const prompt = await redraw({
-        rendered: "open",
-        kind: "prompt",
-        left: true,
-      });
-      expect(prompt.asked).toEqual([
-        { workspaceId: "w", sessionId: "s", pendingRequestId: "push-1" },
-      ]);
-      expect(prompt.calls).toEqual([
-        [
-          "edit",
-          [{ type: "section" }, label, { type: "actions" }],
-          "push card\n요청자가 채널을 나갔어요",
-        ],
-        ["finish", "open_requester_left"],
-      ]);
-      // Still in the channel: the card stays as posted.
-      const stays = await redraw({
-        rendered: "open",
-        kind: "prompt",
-        left: false,
-      });
-      expect(stays.calls).toEqual([["skip"]]);
-    });
-
-    test("a labelled card is compared as its choice when its push goes stale", async () => {
-      const marked: string[] = [];
-      const card = (id: string, rendered: SurfaceOpenPushCard["rendered"]) =>
-        ({
-          id,
-          seq: Number(id),
-          sessionId: "s",
-          rendered,
-          sessionCheckpointRevision: 2,
-          checkpointRevision: 1,
-          gitCommit: "a".repeat(40),
-          origin: "direct",
-        }) satisfies SurfaceOpenPushCard;
-      const store = {
-        expireInflight: async () => 0,
-        markDue: async () => 0,
-        openPushCards: async ({ afterSeq }: { afterSeq: number | null }) =>
-          afterSeq === null
-            ? [
-                card("1", "reject_only_requester_left"),
-                card("2", "open_requester_left"),
-              ]
-            : [],
-        markDueById: async (id: string) => {
-          marked.push(id);
-          return true;
-        },
-        claim: async () => [],
-      } as unknown as SurfaceCardSettleStore;
-      await settleSlackCards({
-        store,
-        slack: { updateMessage: async () => {} },
-        botToken: async () => null,
-        logger: { info: () => {}, warn: () => {}, error: () => {} } as never,
-        pushSource: stalePushSource,
-        batchSize: 20,
-        deadline: Date.now() + 60_000,
-      });
-      expect(marked).toEqual(["2"]);
+      const push = await redraw({ rendered: "open", kind: "push", left: true });
+      expect(push.asked).toEqual([]);
+      expect(push.calls).toEqual([["skip"]]);
     });
   });
 });
@@ -676,7 +541,6 @@ test("one dedupe key per turn and kind", () => {
 });
 
 test("one dedupe key per request and thread, the request id last and whole", () => {
-  expect(slackPromptDedupeKey("permission", "l1", "r:1")).toBe("prompt:l1:r:1");
-  expect(slackPromptDedupeKey("question", "l1", "r2")).toBe("prompt:l1:r2");
-  expect(slackPromptDedupeKey("push", "l1", "p1")).toBe("push:l1:p1");
+  expect(slackPromptDedupeKey("l1", "r:1")).toBe("prompt:l1:r:1");
+  expect(slackPromptDedupeKey("l1", "r2")).toBe("prompt:l1:r2");
 });

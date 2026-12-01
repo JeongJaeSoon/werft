@@ -6,7 +6,6 @@ import {
   type PushRefusal,
   type PushRequest,
   type PushRequestSnapshot,
-  type PushRequestView,
   pushBranchFor,
 } from "@werft-ai/contracts";
 import { namesWorkingTreeSnapshot } from "@werft-ai/runtime-core";
@@ -23,7 +22,6 @@ import {
 import type { PushIntentJob, PushIntentStore } from "../ports/push-intents.ts";
 import type { PushRequestStore } from "../ports/push-requests.ts";
 import {
-  createPushDecision,
   type PushActor,
   type PushSource,
   pushReceiptActor,
@@ -33,9 +31,9 @@ import {
 } from "./push-decision.ts";
 
 /**
- * Push requests: a human asks for the session's latest checkpoint to be pushed
- * to `agent/<session-id>`, and a holder of sessions:approve other than the key
- * that started the session approves or rejects exactly that commit. The push
+ * Push requests: the session's latest checkpoint (or a finished turn's pinned
+ * one) is pushed to `agent/<session-id>` when the session's push policy
+ * allows it, and refused when it does not; no person approves a push. The push
  * itself is the platform's (push-executor.ts).
  */
 export function createPushRequestService(deps: {
@@ -47,13 +45,12 @@ export function createPushRequestService(deps: {
   catalog: SessionCatalog;
 }) {
   const { authorization, store, intents, source, catalog } = deps;
-  const decision = createPushDecision({ authorization, store, source });
 
   // The session's share decides who may see or act on it, as for every other
   // session command; a session the caller cannot see is NOT_FOUND.
   const requireSession = (
     actor: PushActor,
-    action: "session.read" | "session.submit" | "session.approve",
+    action: "session.read" | "session.submit",
     sessionId: string,
   ) =>
     requirePermitted(authorization, actor.caller, action, {
@@ -62,8 +59,7 @@ export function createPushRequestService(deps: {
     });
 
   // The checks that need no checkpoint: the repository is the session's or
-  // one its release allows, and the attached-repository policy does not
-  // deny. Shared by a direct request, an intent made inside a turn, and the
+  // one its release allows, and the push policy allows. Shared by a direct request, an intent made inside a turn, and the
   // intent runner, which judges them again when it runs.
   async function judgeTarget(
     ownerId: string,
@@ -89,8 +85,8 @@ export function createPushRequestService(deps: {
     ) {
       return refusedWith("repository_not_allowed", repository);
     }
-    const decision = session.push;
-    if (decision === "deny") {
+    const policyApproval = session.policyApproval;
+    if (session.push !== "allow" || policyApproval === null) {
       return refusedWith("repository_not_allowed", repository);
     }
     return {
@@ -99,7 +95,7 @@ export function createPushRequestService(deps: {
       repositoryId,
       entry,
       pushClass: "push" as const,
-      policyApproval: decision === "allow" ? session.policyApproval : null,
+      policyApproval,
       repository,
     };
   }
@@ -190,8 +186,8 @@ export function createPushRequestService(deps: {
      * The runner's side: judges the gates again with the session as it is
      * now, verifies the pinned revision, and makes the push request in the
      * intent's own transition. The runner holds the stored actor's authority
-     * only: an approval happens only when the session's policy still gives
-     * it (judged here, from the session), never because the runner decided.
+     * only: the request is approved only when the session's policy still
+     * allows the push (judged here, from the session).
      */
     async createFromIntent(job: PushIntentJob) {
       const end = async (
@@ -381,22 +377,6 @@ export function createPushRequestService(deps: {
       return { items, intents: await intents.list(actor.ownerId, sessionId) };
     },
 
-    /** `list` for the REST API: each request with what `decide` would say now. */
-    async listView(
-      actor: PushActor,
-      sessionId: string,
-    ): Promise<ListPushRequestsResponse> {
-      const listed = await this.list(actor, sessionId);
-      return {
-        ...listed,
-        items: await decision.withApprovability(
-          actor.ownerId,
-          sessionId,
-          listed.items,
-        ),
-      };
-    },
-
     async get(
       actor: PushActor,
       sessionId: string,
@@ -409,21 +389,6 @@ export function createPushRequestService(deps: {
         throw new SessionServiceError("NOT_FOUND", "Resource not found");
       }
       return request;
-    },
-
-    /** `get` for the REST API; the agent's tools keep the plain request. */
-    async getView(
-      actor: PushActor,
-      sessionId: string,
-      pushRequestId: string,
-    ): Promise<PushRequestView> {
-      const request = await this.get(actor, sessionId, pushRequestId);
-      const [withVerdict] = await decision.withApprovability(
-        actor.ownerId,
-        sessionId,
-        [request],
-      );
-      return withVerdict ?? request;
     },
 
     /** `get_push_request`: needs `session.read` only, like `get`. */
@@ -440,8 +405,6 @@ export function createPushRequestService(deps: {
       }
       return snapshot;
     },
-
-    decide: decision.decide,
   };
 }
 

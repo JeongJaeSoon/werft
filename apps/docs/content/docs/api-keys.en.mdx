@@ -12,7 +12,7 @@ An API key is a Bearer token for calling the `/v1` session API. Send it with eve
 | `sessions:read` | Read sessions, turns, events, usage, and receipts |
 | `sessions:write` | Create sessions, send messages, and request pushes |
 | `sessions:control` | interrupt, pause, resume, close, and terminate |
-| `sessions:approve` | Answer permission requests and questions, approve or reject push requests, open PRs and comment on them |
+| `sessions:approve` | Answer permission requests and questions, open PRs and comment on them |
 | `sessions:recover` | Recovery decisions. Not included in `write` or `control` |
 
 A request without the scope gets 403 `FORBIDDEN` before the body is read. Both personal and agent keys can be issued with `sessions:approve`. No key approves requests of a session it started (403 `self_approval`); another key or a person approves them.

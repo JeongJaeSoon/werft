@@ -33,7 +33,6 @@ const NOT_READERS =
  */
 const BUILT = [
   "achievementRules.evidence.*",
-  "action.push.unapprovable.*",
   "action.tool.*",
   "agent.tabs.*",
   "agentGitHub.activity.**",

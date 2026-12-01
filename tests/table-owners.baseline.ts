@@ -211,8 +211,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/session-shares.ts -> agents",
     "packages/db/src/access-control/session-shares.ts -> conversations",
     "packages/db/src/access-control/session-shares.ts -> pending_requests",
-    "packages/db/src/access-control/session-shares.ts -> push_intents",
-    "packages/db/src/access-control/session-shares.ts -> push_requests",
     "packages/db/src/access-control/session-shares.ts -> receipts",
     "packages/db/src/access-control/session-shares.ts -> session_shares",
     "packages/db/src/access-control/session-shares.ts -> sessions",
