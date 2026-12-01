@@ -2898,7 +2898,7 @@ describe("an update's notice", () => {
       const shownBefore = await told();
       if ("register" in step) {
         const result = await ws.check(body(step.register, n), {
-          commit: `${(n % 9) + 1}`.repeat(39) + `${n % 10}`,
+          commit: `${String((n % 9) + 1).repeat(39)}${n % 10}`,
         });
         if (result.outcome !== "registered") throw new Error(result.outcome);
         versions.push({
@@ -3046,12 +3046,16 @@ describe("an update's notice", () => {
   test("an archived first version measured while the next one is archived too writes its measure, so a later read that fails cannot leave the warning gone", async () => {
     const ws = await switchedOn();
     const one = await ws.check("Revision 1.");
-    const bodies = ["Revision 2.", "Revision 3.", "Revision 4.", "Revision 5."];
-    const commits = [COMMIT_B, COMMIT_C, COMMIT_D, "5".repeat(40)];
+    const versions: [string, string][] = [
+      ["Revision 2.", COMMIT_B],
+      ["Revision 3.", COMMIT_C],
+      ["Revision 4.", COMMIT_D],
+      ["Revision 5.", "5".repeat(40)],
+    ];
     const later = [];
-    for (const [i, body] of bodies.entries()) {
+    for (const [body, commit] of versions) {
       const result = await ws.check(`${body}\nSee https://a.example/x.`, {
-        commit: commits[i],
+        commit,
       });
       if (result.outcome !== "registered") throw new Error(result.outcome);
       later.push(result.bundle);
