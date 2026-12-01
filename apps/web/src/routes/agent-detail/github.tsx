@@ -597,6 +597,9 @@ function GitHubSettings({
   // "allow": both now refuse a push.
   const retiredApproval =
     (data.github as { push_approval?: unknown } | null)?.push_approval === true;
+  const legacyPush =
+    retiredApproval ||
+    (data.push_attached !== "allow" && data.push_attached !== "deny");
   const basePushAttached: PushAttached = draft
     ? draft.from.pushAttached
     : data.push_attached === "allow" && !retiredApproval
@@ -639,10 +642,10 @@ function GitHubSettings({
             expected_revision: toSave.from.revision,
             settings: withoutRetiredApproval(toSave.settings),
             start_repository_id: toSave.start,
-            // Left out of an untouched first save, the server reads the
-            // release active under its lock, not the one this tab loaded.
-            ...(toSave.from.revision === null &&
-            toSave.pushAttached === toSave.from.pushAttached
+            // Left out when untouched: the server keeps the row's policy, or
+            // on a first save reads the release active under its lock, not
+            // what this tab loaded before a switch or activation landed.
+            ...(toSave.pushAttached === toSave.from.pushAttached && !legacyPush
               ? {}
               : { push_attached: toSave.pushAttached }),
           },

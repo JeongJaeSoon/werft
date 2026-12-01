@@ -1249,7 +1249,7 @@ describe("에이전트 GitHub 탭", () => {
           features: { ...SETTINGS.features, workflows: true, checks: true },
         },
         start_repository_id: null,
-        push_attached: "deny",
+        // Untouched, so the server keeps the row's policy.
       },
     ]);
     expect(
