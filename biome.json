@@ -13,7 +13,6 @@
       "!apps/docs/next-env.d.ts",
       "!.scratch",
       "!docs/openapi.json",
-      "!deploy/helm/werft/files/codex-sandbox-seccomp.json",
       "!packages/client/src/schema.gen.ts",
       "!packages/platform/src/limits/model-prices-litellm.gen.ts",
       "!docs/api/index.html",
