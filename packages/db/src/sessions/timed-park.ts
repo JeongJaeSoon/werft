@@ -1,5 +1,5 @@
 import {
-  ADMISSION_STATE_VALUES,
+  type ADMISSION_STATE_VALUES,
   ENDED_ATTEMPT_STATES,
   parseSessionId,
   permissionWaitRequestSchema,
@@ -224,6 +224,7 @@ async function turnFacts(
     attempt.executionGeneration === session.executionGeneration &&
     attempt.authRevision === session.authRevision &&
     attempt.leaseExpiresAt.getTime() > at.getTime();
+  // An answer resolves its row when taken; it is in flight until settled.
   const [answered] = await tx
     .select({ one: sql<number>`1` })
     .from(pendingRequests)
@@ -232,7 +233,8 @@ async function turnFacts(
         eq(pendingRequests.turnId, due.turnId),
         eq(pendingRequests.attemptId, due.attemptId),
         isNotNull(pendingRequests.answeredAt),
-        openRow,
+        isNull(pendingRequests.settledAt),
+        isNull(pendingRequests.parkedAt),
       ),
     )
     .limit(1);
@@ -248,7 +250,8 @@ async function turnFacts(
     turnLive,
     answerInFlight: answered !== undefined,
     interruptPending: await turnInterruptPending(tx, due.turnId),
-    checkpointValid: checkpoint !== undefined && checkpoint.invalidatedAt === null,
+    checkpointValid:
+      checkpoint !== undefined && checkpoint.invalidatedAt === null,
   };
 }
 

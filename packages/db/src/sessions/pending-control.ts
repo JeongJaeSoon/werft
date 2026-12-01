@@ -216,9 +216,7 @@ export function createPostgresWorkerPendingStore(
               : {
                   liveExpiresInMs: Math.max(
                     0,
-                    existing.createdAt.getTime() +
-                      input.ttlMs() -
-                      at.getTime(),
+                    existing.createdAt.getTime() + input.ttlMs() - at.getTime(),
                   ),
                 }),
           };
@@ -675,21 +673,9 @@ export function createPostgresWorkerPendingStore(
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
         const { session } = fenced;
-        if (
-          session.admissionState !== "pausing" ||
-          session.pauseReason !== "awaiting_input"
-        ) {
-          return { outcome: "ok", reverted: false };
-        }
-        const [pause] = await tx
-          .select({ id: receipts.id })
-          .from(receipts)
-          .where(openPauseReceipt(fence.sessionId))
-          .limit(1)
-          .for("update");
-        if (pause?.id !== input.pauseControlId) {
-          // A decline sent again after its answer was lost gets the same
-          // answer: the park it cancelled is the receipt it failed.
+        // A decline sent again after its answer was lost gets the same
+        // answer: the park it cancelled is the receipt it failed.
+        const declinedBefore = async () => {
           const [cancelled] = await tx
             .select({ id: receipts.id })
             .from(receipts)
@@ -702,8 +688,24 @@ export function createPostgresWorkerPendingStore(
               ),
             )
             .limit(1);
-          return { outcome: "ok", reverted: cancelled !== undefined };
+          return {
+            outcome: "ok" as const,
+            reverted: cancelled !== undefined,
+          };
+        };
+        if (
+          session.admissionState !== "pausing" ||
+          session.pauseReason !== "awaiting_input"
+        ) {
+          return declinedBefore();
         }
+        const [pause] = await tx
+          .select({ id: receipts.id })
+          .from(receipts)
+          .where(openPauseReceipt(fence.sessionId))
+          .limit(1)
+          .for("update");
+        if (pause?.id !== input.pauseControlId) return declinedBefore();
         // After the receipt lock's wait, before the first write.
         const now = await dbNow(tx);
         if (!leaseHeld(fenced.attempt, now)) {

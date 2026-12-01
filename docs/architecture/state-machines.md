@@ -26,9 +26,33 @@
 
 | 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
 | --- | --- | --- | --- |
-| active | pausing (`pause_reason = awaiting_input`) | 열린 요청이 park 시한까지 답을 받지 못했다(`openSystemPark`, `packages/db/src/sessions/pause-control.ts`) | 서버(worker의 pendingControl 응답에 `park`를 싣는다) |
+| active | pausing (`pause_reason = awaiting_input`) | 열린 요청이 park 시각(`park_at`)까지 답을 받지 못했다. 아래 "시간 park"의 조건을 세션 행 잠금 아래에서 다시 본다(`parkDueRequests`, `packages/db/src/sessions/timed-park.ts`가 `openSystemPark`를 연다) | reconciler pass. worker는 다음 pendingControl 응답에서 `park`를 받는다 |
+| pausing (`awaiting_input`) | active | worker가 park를 거절했다(`answer_applied`, `checkpoint_unavailable`, `not_now`). 그 park가 아직 열린 pause일 때만 | worker(`/park-declined`) |
 | pausing (`awaiting_input`) | paused | worker가 turn을 `input_wait_parked`로 끝내고 release했고 실행이 사라졌다 | worker(finalize), scheduler(실행 종료 확인) |
 | paused (`awaiting_input`) | resuming, 그다음 active | park된 요청 묶음의 마지막 답이 왔다. 이어 하는 turn이 queued로 생긴다(`packages/db/src/sessions/parked-group.ts`) | 답한 사람(API, Slack) |
+| active, 요청 `waiting` | active, 요청 `expired`(거절) | park 시각이 없는 요청이 live 대기(`pending_request_ttl_sec`)를 넘겼다. 시간 park가 꺼졌거나, worker나 런타임이 park하지 못하는 경우의 바닥이다 | worker 타이머 |
+
+#### 시간 park
+
+설치 키 `timed_park_enabled`(기본 꺼짐)가 켜져 있을 때만 요청이 park 시각을 받는다. 꺼져 있으면 위 표의 마지막 행만 일어난다.
+
+- 등록 때(`timedParkTerms`): worker가 `timed_park`를 알렸고 그 요청에 승인 대기 checkpoint가 있으면 `park_at` = 등록 시각 + `pending_request_park_after_sec`(기본 300초), `expires_at` = 등록 시각 + `parked_request_ttl_sec`(기본 7일)이다. 세션의 `permission_wait`는 둘 다 줄이기만 한다. 사람이 요청하지 않은 turn(API 키, Slack 봇, 에이전트)은 `park_at` = 등록 시각이다. park 대기가 live 대기보다 짧지 않거나 park 뒤 수명이 live 대기보다 짧으면 park 시각을 주지 않는다. worker는 응답의 `live_expires_in_ms`만큼만 기다린다.
+- pass(`timedParkDecision`): park 시각이 지났고, 세션이 `active`이며 사람의 pause가 없고, 요청을 낸 attempt가 그 turn을 열어 둔 채 lease를 쥐고 있고, 그 turn에 정산되지 않은 답과 interrupt가 없고, 요청의 승인 대기 checkpoint가 무효가 되지 않았을 때만 park를 연다. checkpoint가 무효면 park 시각을 지운다.
+- 거절 뒤(`settleDeclinedPark`): `not_now`(도구 실행 중처럼 지나가는 막힘)는 그 attempt의 요청에 60초 뒤 park 시각을 다시 준다. worker는 turn마다 다섯 번까지만 `not_now`를 보낸다. 다른 거절은 park 시각을 지우고 `expires_at`을 live 대기로 되돌린다(늦추지 않는다). 같은 거절을 다시 보내면 처음 답을 그대로 받는다.
+- 섞인 판: `timed_park`를 모르는 서버는 등록 본문을 400으로 거절하고, worker는 그 칸 없이 다시 보낸 뒤 그 attempt 동안 `not_now`를 쓰지 않는다. `timed_park`를 보내지 않는 worker의 요청은 park 시각을 받지 않는다.
+
+막을 전이:
+
+| 막을 전이 | 답 | 시험 |
+| --- | --- | --- |
+| 답이 오는 중인 turn을 시간 park | 열지 않는다 | `packages/db/src/timed-park.test.ts`의 `an answer already taken for the turn holds the park off` |
+| 사람이 pause한 세션을 시간 park | 열지 않는다 | 같은 파일의 `a session someone paused is not parked by the clock` |
+| 꺼진 동안 park 시각을 쓰거나 park를 연다 | 쓰지 않고 열지 않는다 | 같은 파일의 `off: no park time, the live expiry, no live wait in the answer, as before`, `off, a due request is not parked` |
+| `timed_park`가 없는 worker나 checkpoint 없는 요청에 park 시각 | 쓰지 않는다 | 같은 파일의 `on, from a worker that does not park on a timer: as before`, `on, without an approval-wait checkpoint: as before` |
+| worker가 거절한 park를 다음 pass가 바로 다시 연다 | 열지 않는다. `not_now`는 1분 뒤 | 같은 파일의 `for its checkpoint: active again, no park time, the expiry back to the live wait, and the pass does not open it again`, `not now: asked again a minute later, not at the next pass` |
+| 무효가 된 checkpoint로 park | 열지 않고 park 시각을 지운다 | 같은 파일의 `a voided checkpoint takes the park time away and parks nothing` |
+| 두 pass가 같은 turn을 두 번 park | 하나만 연다 | 같은 파일의 `two passes at once open one park` |
+| 지나가는 막힘의 `not_now`를 끝없이 | 다섯 번 뒤 `checkpoint_unavailable` | `apps/worker/src/worker-host-park.test.ts`의 `is declined not_now to a server that took timed_park, five times, then for good` |
 
 요청을 만드는 것은 둘이다.
 
@@ -43,8 +67,12 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 
 - 권한 요청이 줄어도 질문 요청의 기다림, park, 이어 하기는 그대로 동작한다.
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다. 답 없이 모두 만료된 park는 사람의 resume이 있어야 이어진다.
+- 시간 park는 승인 대기 checkpoint가 있는 요청에서만 열린다. 없으면 live 대기 뒤 거절이다.
+- 시간 park가 여는 길은 하나다: 켜져 있고, `active`이며 사람의 pause가 없고, turn이 살아 있고, 답과 interrupt가 없고, checkpoint가 유효하고, park 시각이 지났다. 판정표 전체를 `packages/db/src/sessions/timed-park.test.ts`의 `timedParkDecision, every case`가 고정한다.
+- park 뒤 수명은 등록 때 정해지고 park가 늘리지 않는다. 거절은 그 수명을 live 대기로 줄이기만 한다.
+- park 거절은 세션을 `active`로 되돌릴 뿐 `recovery_required`로 보내지 않는다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/db/src/timed-park.test.ts`의 `a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park`.
 
 ### 멈춤(stop)이 일으키는 전이
 

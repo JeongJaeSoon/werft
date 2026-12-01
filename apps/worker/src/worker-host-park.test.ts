@@ -4,6 +4,7 @@ import type { AgentRun } from "@werft-ai/runtime-core";
 import {
   approvalInputHash,
   type WorkerCheckpointState,
+  WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
 import type { ScriptedStep } from "@werft-ai/runtime-core/testing";
 import type { WorkerCheckpointPort } from "./checkpoint.ts";
@@ -333,6 +334,73 @@ describe("WorkerHost park", () => {
     host.drain("test over");
     await loop;
     expect(runtime.permissionDecisions).toEqual([{ behavior: "allow" }]);
+  });
+
+  describe("a timed park blocked by a tool still running", () => {
+    // The run reports a tool executing whenever it is asked whether it can park.
+    const busy = (run: AgentRun): AgentRun =>
+      new Proxy(run, {
+        get(target, property) {
+          if (property === "parkable") {
+            return () => ({ ok: false, reason: "tool_executing" });
+          }
+          const value = Reflect.get(target, property, target);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+
+    async function declinesOf(gateway: FakeWorkerGateway, parks: number) {
+      const { host } = harness(askingTurn(), { gateway, wrap: busy });
+      gateway.enqueue("run ls");
+      const loop = host.runLoop();
+      await waitFor(
+        () =>
+          gateway.registrations.some((r) => r.timed_park === undefined) ||
+          registered(gateway),
+        "the request to register",
+      );
+      for (let index = 0; index < parks; index += 1) {
+        gateway.control = {
+          ...PARK,
+          control_id: `0b6f7d1e-6a55-4c1e-9d59-2f7ad3a4c0${10 + index}`,
+        };
+        await waitFor(
+          () => gateway.parkDeclines.length === index + 1,
+          `decline ${index + 1}`,
+        );
+      }
+      host.drain("test over");
+      await loop;
+      return gateway.parkDeclines.map((decline) => decline.reason);
+    }
+
+    test("is declined not_now to a server that took timed_park, five times, then for good", async () => {
+      expect(await declinesOf(new FakeWorkerGateway(), 6)).toEqual([
+        "not_now",
+        "not_now",
+        "not_now",
+        "not_now",
+        "not_now",
+        "checkpoint_unavailable",
+      ]);
+    });
+
+    test("is declined for good to a server older than timed_park, as before", async () => {
+      const gateway = new FakeWorkerGateway();
+      gateway.registerFailures.push(
+        new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key: timed_park",
+          false,
+        ),
+      );
+      expect(await declinesOf(gateway, 1)).toEqual(["checkpoint_unavailable"]);
+      expect(gateway.registrations.map((r) => r.timed_park)).toEqual([
+        true,
+        undefined,
+      ]);
+    });
   });
 
   test("a grant answers the first matching call once; a second is asked again, and what is left is reported unused", async () => {

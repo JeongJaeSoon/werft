@@ -1,0 +1,411 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  parseSessionId,
+  type RegisterPendingRequest,
+} from "@werft-ai/contracts";
+import {
+  createAuthorizationPolicy,
+  createPendingRequestService,
+  type SessionCatalog,
+  type TimedParkSettings,
+} from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import * as schema from "./schema.ts";
+import {
+  approvalCheckpoints,
+  pendingRequests,
+  sessions,
+  turns,
+} from "./schema.ts";
+import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
+import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
+import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
+import { testWorkerGateway } from "./testing/gateway.ts";
+import { claimedSession } from "./testing/sessions.ts";
+import { testSessionCatalog } from "./testing/spec-pins.ts";
+
+/**
+ * Timed parks: a request a worker that parks on a timer registered with an
+ * approval-wait checkpoint gets a park time, and the reconciler's pass opens
+ * the system park once it is due. Off, everything is as before.
+ */
+
+const OWNER = testCaller("00000000-0000-4000-8000-00000000002c");
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const LIVE_MS = 1_800_000;
+const ON: TimedParkSettings = {
+  parkAfterMs: 300_000,
+  parkedTtlMs: 604_800_000,
+};
+const PASS = { limit: 100, dryRun: false, enabled: true };
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+function gatewayWith(timedPark: TimedParkSettings | null) {
+  return testWorkerGateway(db, CATALOG, {
+    pending: createPostgresWorkerPendingStore(db),
+    options: {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      leaseTtlMs: 60_000,
+      sleep: async () => {},
+      pendingTtlMs: LIVE_MS,
+      timedPark: async () => timedPark,
+    },
+  });
+}
+
+/** A turn of a claimed session, and how to register a request in it. */
+async function askingTurn(timedPark: TimedParkSettings | null = ON) {
+  const gateway = gatewayWith(timedPark);
+  const worker = await claimedSession(db, gateway, OWNER);
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  const scope = { ...worker.scope, turn_id: next.input.turn_id };
+  const register = (
+    options: { checkpoint?: boolean; timedPark?: boolean } = {},
+  ) => {
+    const requestId = `req_${crypto.randomUUID()}`;
+    const body: RegisterPendingRequest = {
+      ...scope,
+      request_id: requestId,
+      input_hash: "a".repeat(64),
+      request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+      announce: { tool_use_id: `toolu_${requestId}`, tool: "Bash" },
+      ...(options.checkpoint === false
+        ? {}
+        : {
+            checkpoint: {
+              revision: 0,
+              manifest_ref: `sessions/${worker.sessionId}/checkpoints/0000000000/${scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+              manifest_sha256: "c".repeat(64),
+              answers_through: 0,
+            },
+          }),
+      ...(options.timedPark === false ? {} : { timed_park: true as const }),
+    };
+    return gateway
+      .registerPending(worker.principal, body)
+      .then((response) => ({ requestId, response }));
+  };
+  return { ...worker, gateway, scope, register };
+}
+
+async function row(requestId: string) {
+  const [found] = await db
+    .select()
+    .from(pendingRequests)
+    .where(eq(pendingRequests.requestId, requestId));
+  if (!found) throw new Error("no row");
+  return found;
+}
+
+async function due(requestId: string) {
+  await db
+    .update(pendingRequests)
+    .set({ parkAt: new Date(Date.now() - 1_000) })
+    .where(eq(pendingRequests.requestId, requestId));
+}
+
+async function admission(sessionId: string) {
+  const [found] = await db
+    .select({
+      admission: sessions.admissionState,
+      pauseReason: sessions.pauseReason,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  return found;
+}
+
+async function controlOf(turn: Awaited<ReturnType<typeof askingTurn>>) {
+  const polled = await turn.gateway.pendingControl(turn.principal, {
+    ...turn.scope,
+    answers_after: 0,
+    settled: [],
+  });
+  return polled.control;
+}
+
+const ms = (from: Date, to: Date | null) =>
+  to === null ? null : to.getTime() - from.getTime();
+
+describe("registering a request", () => {
+  test("off: no park time, the live expiry, no live wait in the answer, as before", async () => {
+    const turn = await askingTurn(null);
+    const { requestId, response } = await turn.register();
+    const stored = await row(requestId);
+    expect(stored.parkAt).toBeNull();
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
+    expect(response.expires_in_ms).toBe(LIVE_MS);
+    expect(response.live_expires_in_ms).toBeUndefined();
+  });
+
+  test("on: a person's request parks in five minutes, is answerable for seven days, and the worker waits live", async () => {
+    const turn = await askingTurn();
+    const { requestId, response } = await turn.register();
+    const stored = await row(requestId);
+    expect(ms(stored.createdAt, stored.parkAt)).toBe(ON.parkAfterMs);
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(ON.parkedTtlMs);
+    expect(response.expires_in_ms).toBe(ON.parkedTtlMs);
+    expect(response.live_expires_in_ms).toBe(LIVE_MS);
+  });
+
+  test("on, from a worker that does not park on a timer: as before", async () => {
+    const turn = await askingTurn();
+    const { requestId, response } = await turn.register({ timedPark: false });
+    expect((await row(requestId)).parkAt).toBeNull();
+    expect(response.live_expires_in_ms).toBeUndefined();
+    expect(response.expires_in_ms).toBe(LIVE_MS);
+  });
+
+  test("on, without an approval-wait checkpoint: as before", async () => {
+    const turn = await askingTurn();
+    const { requestId, response } = await turn.register({ checkpoint: false });
+    expect((await row(requestId)).parkAt).toBeNull();
+    expect(response.live_expires_in_ms).toBeUndefined();
+  });
+
+  test("on, a turn an API key asked parks at once", async () => {
+    const turn = await askingTurn();
+    await db
+      .update(turns)
+      .set({ requesterKind: "api_key" })
+      .where(eq(turns.sessionId, turn.sessionId));
+    const { requestId } = await turn.register();
+    const stored = await row(requestId);
+    expect(ms(stored.createdAt, stored.parkAt)).toBe(0);
+  });
+
+  test("on, the session's permission_wait shortens both waits", async () => {
+    const turn = await askingTurn();
+    await db
+      .update(sessions)
+      .set({
+        permissionWaitOverride: {
+          park_after_seconds: 60,
+          expire_after_seconds: 86_400,
+        },
+      })
+      .where(eq(sessions.id, turn.sessionId));
+    const { requestId } = await turn.register();
+    const stored = await row(requestId);
+    expect(ms(stored.createdAt, stored.parkAt)).toBe(60_000);
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(86_400_000);
+  });
+
+  test("a replay keeps the row's terms and says the live wait again", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    const stored = await row(requestId);
+    const replay = await turn.gateway.registerPending(turn.principal, {
+      ...turn.scope,
+      request_id: requestId,
+      input_hash: "a".repeat(64),
+      request: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+      announce: { tool_use_id: `toolu_${requestId}`, tool: "Bash" },
+      timed_park: true,
+    });
+    expect(replay.expires_at).toBe(stored.expiresAt.toISOString());
+    expect(replay.live_expires_in_ms).toBeGreaterThan(LIVE_MS - 60_000);
+    expect(replay.live_expires_in_ms).toBeLessThanOrEqual(LIVE_MS);
+  });
+});
+
+describe("the pass over due requests", () => {
+  test("a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    expect(await parkDueRequests(db, PASS)).toEqual([
+      parseSessionId(turn.sessionId),
+    ]);
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: "awaiting_input",
+    });
+    expect((await controlOf(turn))?.kind).toBe("park");
+  });
+
+  test("before its park time nothing parks", async () => {
+    const turn = await askingTurn();
+    await turn.register();
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+  });
+
+  test("off, a due request is not parked", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    expect(await parkDueRequests(db, { ...PASS, enabled: false })).toEqual([]);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+    expect((await row(requestId)).parkAt).not.toBeNull();
+  });
+
+  test("a dry run names the session and parks nothing", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    expect(await parkDueRequests(db, { ...PASS, dryRun: true })).toEqual([
+      parseSessionId(turn.sessionId),
+    ]);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+  });
+
+  test("an answer already taken for the turn holds the park off", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    const sibling = await turn.register();
+    await due(requestId);
+    await createPendingRequestService({
+      authorization: createAuthorizationPolicy(),
+      store: createPostgresPendingRequests(db),
+    }).answer(OWNER, turn.sessionId, {
+      idempotencyKey: crypto.randomUUID(),
+      body: {
+        request_id: sibling.requestId,
+        kind: "permission",
+        decision: "allow",
+      },
+    });
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+  });
+
+  test("a session someone paused is not parked by the clock", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await db
+      .update(sessions)
+      .set({ admissionState: "pausing" })
+      .where(eq(sessions.id, turn.sessionId));
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "pausing",
+      pauseReason: null,
+    });
+  });
+
+  test("a voided checkpoint takes the park time away and parks nothing", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    const stored = await row(requestId);
+    await db
+      .update(approvalCheckpoints)
+      .set({ invalidatedAt: new Date() })
+      .where(eq(approvalCheckpoints.manifestRef, stored.checkpointRef ?? ""));
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect((await row(requestId)).parkAt).toBeNull();
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+  });
+
+  test("two passes at once open one park", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    const [a, b] = await Promise.all([
+      parkDueRequests(db, PASS),
+      parkDueRequests(db, PASS),
+    ]);
+    expect([...a, ...b]).toEqual([parseSessionId(turn.sessionId)]);
+  });
+});
+
+describe("a park the worker declines", () => {
+  async function parked() {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await parkDueRequests(db, PASS);
+    const control = await controlOf(turn);
+    if (control?.kind !== "park") throw new Error("no park");
+    const decline = (
+      reason: "answer_applied" | "checkpoint_unavailable" | "not_now",
+    ) =>
+      turn.gateway.parkDeclined(turn.principal, {
+        ...turn.scope,
+        pause_control_id: control.control_id,
+        reason,
+      });
+    return { ...turn, requestId, decline };
+  }
+
+  test("for its checkpoint: active again, no park time, the expiry back to the live wait, and the pass does not open it again", async () => {
+    const turn = await parked();
+    expect(await turn.decline("checkpoint_unavailable")).toEqual({
+      reverted: true,
+    });
+    const stored = await row(turn.requestId);
+    expect(stored.parkAt).toBeNull();
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+  });
+
+  test("with the answer applied: the same", async () => {
+    const turn = await parked();
+    await turn.decline("answer_applied");
+    const stored = await row(turn.requestId);
+    expect(stored.parkAt).toBeNull();
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
+  });
+
+  test("not now: asked again a minute later, not at the next pass", async () => {
+    const turn = await parked();
+    await turn.decline("not_now");
+    const stored = await row(turn.requestId);
+    const wait = (stored.parkAt?.getTime() ?? 0) - Date.now();
+    expect(wait).toBeGreaterThan(NOT_NOW_RETRY_MS - 10_000);
+    expect(wait).toBeLessThanOrEqual(NOT_NOW_RETRY_MS);
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(ON.parkedTtlMs);
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    await due(turn.requestId);
+    expect(await parkDueRequests(db, PASS)).toEqual([
+      parseSessionId(turn.sessionId),
+    ]);
+  });
+
+  test("sent again after its answer was lost, it gets the same answer", async () => {
+    const turn = await parked();
+    expect(await turn.decline("checkpoint_unavailable")).toEqual({
+      reverted: true,
+    });
+    expect(await turn.decline("checkpoint_unavailable")).toEqual({
+      reverted: true,
+    });
+  });
+});

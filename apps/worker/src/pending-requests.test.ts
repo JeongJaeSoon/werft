@@ -957,6 +957,66 @@ describe("PendingRequestRegistry", () => {
     expect(gateway.settled[0]?.outcome).toBe("expired");
   });
 
+  test("waits only the live wait of a request the server parks if nobody answers", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    gateway.registerPending = async (request) => ({
+      ...(await register(request)),
+      expires_in_ms: 604_800_000,
+      live_expires_in_ms: 5,
+    });
+    const harness = registry({ gateway, timeoutMs: 60_000 });
+    const started = Date.now();
+
+    const decision = await harness.ask(permission("req-timed"));
+
+    expect(decision.kind).toBe("cancelled");
+    expect(Date.now() - started).toBeLessThan(1_000);
+    await waitFor(() => gateway.settled.length === 1, "settlement");
+    expect(gateway.settled[0]?.outcome).toBe("expired");
+  });
+
+  test("offers timed_park, and a server that takes it is one that takes not_now", async () => {
+    const harness = registry();
+    expect(harness.registry.takesTimedPark).toBe(false);
+    void harness.ask(permission("req-offer"));
+    await harness.idFor("req-offer");
+    expect(harness.gateway.registered().map((r) => r.timed_park)).toEqual([
+      true,
+    ]);
+    expect(harness.registry.takesTimedPark).toBe(true);
+  });
+
+  test("a server older than timed_park refuses it: asked again without, and never offered again", async () => {
+    const gateway = new FakeWorkerGateway();
+    const register = gateway.registerPending.bind(gateway);
+    const bodies: RegisterPendingRequest[] = [];
+    gateway.registerPending = async (request) => {
+      bodies.push(request);
+      if (request.timed_park !== undefined) {
+        throw new WorkerGatewayRequestError(
+          400,
+          "BAD_REQUEST",
+          "Unrecognized key: timed_park",
+          false,
+        );
+      }
+      return register(request);
+    };
+    const harness = registry({ gateway });
+    void harness.ask(permission("req-old-1"));
+    await harness.idFor("req-old-1");
+    void harness.ask(permission("req-old-2"));
+    await harness.idFor("req-old-2");
+
+    expect(bodies.map((body) => body.timed_park)).toEqual([
+      true,
+      undefined,
+      undefined,
+    ]);
+    expect(harness.registry.takesTimedPark).toBe(false);
+  });
+
   test("gives up on a request the gateway never registered after its own timeout", async () => {
     const gateway = new FakeWorkerGateway();
     gateway.registerPending = () => new Promise(() => {});

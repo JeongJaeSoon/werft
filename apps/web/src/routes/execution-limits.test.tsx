@@ -800,6 +800,9 @@ describe("limitValueOf", () => {
         "session_archive_dry_run",
         // Not on this screen yet: saved through the API.
         "judgment_buffer_limit_per_channel",
+        "pending_request_park_after_sec",
+        "parked_request_ttl_sec",
+        "timed_park_enabled",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
     const archive = INSTALLATION_CONFIG.session_archive_after_days;

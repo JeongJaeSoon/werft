@@ -231,6 +231,11 @@ describe("reconciler run", () => {
       }),
       expect.objectContaining({
         level: "info",
+        message: "Unanswered requests parked",
+        fields: { dry_run: false, session_ids: ["session-p"] },
+      }),
+      expect.objectContaining({
+        level: "info",
         message: "Expired parked requests settled",
         fields: { dry_run: false, session_ids: ["session-f"] },
       }),
