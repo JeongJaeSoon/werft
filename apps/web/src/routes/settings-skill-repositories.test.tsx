@@ -877,7 +877,10 @@ describe("스킬 스위치", () => {
         skills = [
           {
             ...waiting(1, "pdf"),
-            last_check: check({ version_id: NEXT_VERSION_ID }),
+            last_check: check({
+              version_id: NEXT_VERSION_ID,
+              commit: sha("b"),
+            }),
           },
         ];
         return json(200, {
