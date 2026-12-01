@@ -306,7 +306,11 @@ export function uninstalledImageEngines(
     runtime === null || engines.has(runtime.engine)
       ? []
       : [
-          `${setting}_RUNTIME says ${setting} ${environment[setting] ?? "(unset)"} runs ${notInstalled(runtime.engine)}: remove that image from ${setting} and ${setting}_RUNTIME`,
+          `${setting}_RUNTIME says ${setting}${environment[setting] ? ` ${environment[setting]}` : ""} runs ${notInstalled(runtime.engine)}: ${
+            setting === "WORKER_IMAGE"
+              ? "set WORKER_IMAGE to an image of an installed engine and WORKER_IMAGE_RUNTIME to its runtime"
+              : "remove WORKER_IMAGE_PREVIOUS and WORKER_IMAGE_PREVIOUS_RUNTIME"
+          }`,
         ],
   );
 }

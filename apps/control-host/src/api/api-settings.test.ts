@@ -81,7 +81,7 @@ describe("apiSettingsFromEnv", () => {
           WORKER_IMAGE_RUNTIME: JSON.stringify(codex),
         }),
       ).toEqual([
-        "WORKER_IMAGE_RUNTIME says WORKER_IMAGE werft-worker-codex:dev runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGE and WORKER_IMAGE_RUNTIME",
+        "WORKER_IMAGE_RUNTIME says WORKER_IMAGE werft-worker-codex:dev runs the codex engine, which this build does not install (it runs claude): set WORKER_IMAGE to an image of an installed engine and WORKER_IMAGE_RUNTIME to its runtime",
       ]);
     });
 

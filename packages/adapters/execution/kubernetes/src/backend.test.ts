@@ -565,6 +565,7 @@ describe("inspect", () => {
     });
     for (const [reason, message] of [
       ["CreateContainerError", "failed to reserve container name"],
+      ["CreateContainerError", "cannot load seccomp profile"],
       ["CreateContainerConfigError", 'secret "nonce" not found'],
       ["ContainerCreating", ""],
     ] as const) {

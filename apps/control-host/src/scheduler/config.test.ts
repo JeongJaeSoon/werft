@@ -249,7 +249,7 @@ describe("schedulerConfigFromEnv", () => {
           WORKER_IMAGE_RUNTIME: JSON.stringify(codex),
         }),
       ).toThrow(
-        "WORKER_IMAGE_RUNTIME says WORKER_IMAGE werft-worker:dev runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGE and WORKER_IMAGE_RUNTIME",
+        "WORKER_IMAGE_RUNTIME says WORKER_IMAGE werft-worker:dev runs the codex engine, which this build does not install (it runs claude): set WORKER_IMAGE to an image of an installed engine and WORKER_IMAGE_RUNTIME to its runtime",
       );
       expect(() =>
         schedulerConfigFromEnv({
@@ -259,7 +259,7 @@ describe("schedulerConfigFromEnv", () => {
           WORKER_IMAGE_PREVIOUS_RUNTIME: JSON.stringify(codex),
         }),
       ).toThrow(
-        "WORKER_IMAGE_PREVIOUS_RUNTIME says WORKER_IMAGE_PREVIOUS werft-worker-codex:previous runs the codex engine",
+        "WORKER_IMAGE_PREVIOUS_RUNTIME says WORKER_IMAGE_PREVIOUS werft-worker-codex:previous runs the codex engine, which this build does not install (it runs claude): remove WORKER_IMAGE_PREVIOUS and WORKER_IMAGE_PREVIOUS_RUNTIME",
       );
     });
 
