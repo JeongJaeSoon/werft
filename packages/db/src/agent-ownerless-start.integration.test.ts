@@ -14,11 +14,15 @@ import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts"
 import { createPostgresMemberStore } from "./access-control/members.ts";
 import * as schema from "./schema.ts";
 import {
+  agentAdmins,
+  agentAdminTeams,
   agentReleases,
   agents,
   agentVersions,
+  apiKeys,
   credentialBindings,
   memberships,
+  memberTeams,
   sessions,
   users,
   workspaces,
@@ -40,10 +44,11 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 
 const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
 const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
-const REFUSED = { outcome: "not_runnable", reason: "agent_ownerless" } as const;
+const ACCEPTED = { outcome: "accepted" } as const;
+const INACTIVE = { outcome: "not_runnable", reason: "agent_inactive" } as const;
 
-// A new session of an agent no one has administered for the grace period is
-// refused in the write, judged on the live rows rather than on the mark.
+// An agent no one administers keeps starting new sessions however long ago
+// it was marked; only a pause or an archive stops a start.
 integration("starting an ownerless agent on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -142,8 +147,8 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       outcome: "added",
     });
     // Holds the agent's admin row once the keeper goes, and administers nothing.
-    await emptyAdminTeam(db, ws, agentId);
-    return { agentId, releaseId };
+    const adminTeamId = await emptyAdminTeam(db, ws, agentId);
+    return { agentId, releaseId, adminTeamId };
   }
 
   const create = (by: Caller, releaseId: string, key = randomUUID()) =>
@@ -213,27 +218,95 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       })
     ).items.map((row) => row.sessionId);
 
-  test("refused only once the mark is older than the grace period", async () => {
-    const w = await world();
+  // Takes every admin row off the agent: the keeper, then the empty admin
+  // team, which goes only with the team archived in the same transaction.
+  async function noAdminRows(w: {
+    owner: Caller;
+    keeper: Caller;
+    agentId: string;
+    adminTeamId: string;
+  }) {
     expect(await removeKeeper(w)).toMatchObject({ outcome: "removed" });
-    expect(await create(w.owner, w.releaseId)).toMatchObject({
-      outcome: "accepted",
+    await db.transaction(async (tx) => {
+      await tx
+        .update(memberTeams)
+        .set({ archivedAt: sql`now()` })
+        .where(eq(memberTeams.id, w.adminTeamId));
+      await tx
+        .delete(agentAdminTeams)
+        .where(eq(agentAdminTeams.teamId, w.adminTeamId));
     });
-    await markedAgo(w.agentId, "13 days 23 hours");
-    expect(await create(w.owner, w.releaseId)).toMatchObject({
-      outcome: "accepted",
+    const left = [
+      ...(await db
+        .select({ id: agentAdmins.agentId })
+        .from(agentAdmins)
+        .where(eq(agentAdmins.agentId, w.agentId))),
+      ...(await db
+        .select({ id: agentAdminTeams.agentId })
+        .from(agentAdminTeams)
+        .where(eq(agentAdminTeams.agentId, w.agentId))),
+    ];
+    expect(left).toEqual([]);
+  }
+
+  async function key(
+    w: { ws: string; owner: Caller; agentId: string },
+    kind: "personal" | "agent",
+  ) {
+    const id = randomUUID();
+    const creatorId = kind === "personal" ? idOf(w.owner) : null;
+    await db.insert(apiKeys).values({
+      id,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: w.ws,
+      workspaceId: w.ws,
+      kind,
+      scopes: [...scopesForRole("owner")],
+      createdByUserId: creatorId,
+      agentId: kind === "agent" ? w.agentId : null,
     });
-    await markedAgo(w.agentId, "14 days 1 minute");
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
+    return callerFor(
+      {
+        kind: "api_key",
+        id,
+        owner_id: w.ws,
+        workspace_id: w.ws,
+        scopes: [...scopesForRole("owner")],
+      },
+      { kind: "api" },
+      randomUUID(),
+      {
+        creatorId,
+        kind,
+        agentId: kind === "agent" ? w.agentId : null,
+      },
+    );
+  }
+
+  test("an agent with no admin row, marked 15 days ago, starts from the web, a personal key and its agent key", async () => {
+    const w = await world();
+    await noAdminRows(w);
+    await markedAgo(w.agentId, "15 days");
+    expect(await create(w.owner, w.releaseId)).toMatchObject(ACCEPTED);
+    expect(await create(await key(w, "personal"), w.releaseId)).toMatchObject(
+      ACCEPTED,
+    );
+    expect(await create(await key(w, "agent"), w.releaseId)).toMatchObject(
+      ACCEPTED,
+    );
+    expect(
+      await db.transaction((tx) => lockedNotRunnable(tx, w.releaseId)),
+    ).toBeNull();
   });
 
-  test("an old mark does not refuse once someone administers the agent again", async () => {
-    // The reconciler has not cleared the mark yet: ownership is read live.
+  test("an agent whose last admin was disabled 15 days ago still starts", async () => {
+    // Its admin rows stay; no one live administers it.
     const w = await world();
-    await markedAgo(w.agentId, "30 days");
-    expect(await create(w.owner, w.releaseId)).toMatchObject({
-      outcome: "accepted",
+    expect(await disable(w.owner, w.keeper)).toMatchObject({
+      outcome: "changed",
     });
+    await markedAgo(w.agentId, "15 days");
+    expect(await create(w.owner, w.releaseId)).toMatchObject(ACCEPTED);
   });
 
   test("a retry of an earlier start and input to an open session still go through", async () => {
@@ -241,9 +314,8 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     const key = randomUUID();
     const first = await create(w.owner, w.releaseId, key);
     if (first.outcome !== "accepted") throw new Error(first.outcome);
-    expect(await removeKeeper(w)).toMatchObject({ outcome: "removed" });
+    await noAdminRows(w);
     await markedAgo(w.agentId, "30 days");
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
 
     expect(await create(w.owner, w.releaseId, key)).toMatchObject({
       outcome: "replayed",
@@ -261,67 +333,53 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     ).toMatchObject({ outcome: "accepted" });
   });
 
-  test("a paused agent answers agent_inactive first", async () => {
-    const w = await world();
-    expect(await removeKeeper(w)).toMatchObject({ outcome: "removed" });
-    await markedAgo(w.agentId, "30 days");
-    await db
-      .update(agents)
-      .set({ status: "paused" })
-      .where(eq(agents.id, w.agentId));
-    expect(await create(w.owner, w.releaseId)).toEqual({
-      outcome: "not_runnable",
-      reason: "agent_inactive",
-    });
-  });
+  test.each([
+    ["paused", "paused", false],
+    ["archived", "archived", true],
+    // The admin trigger counts this row as alive; the start check must not.
+    ["archived with no deleted_at", "archived", false],
+  ] as const)(
+    "a %s agent with no admin answers agent_inactive",
+    async (_, status, deleted) => {
+      const w = await world();
+      await noAdminRows(w);
+      await markedAgo(w.agentId, "30 days");
+      const by = deleted
+        ? { deletedAt: new Date(), deletedBy: idOf(w.owner) }
+        : {};
+      await db
+        .update(agents)
+        .set({ status, ...by })
+        .where(eq(agents.id, w.agentId));
+      expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
+    },
+  );
 
-  test("a start that read before the last admin's disable committed goes through", async () => {
-    // Accepted on purpose. Disabling a member writes only their membership
-    // (or account) row, which the start reads without a lock; removing an
-    // admin on the agent itself locks the agent row and is waited for.
-    const w = await world();
-    await markedAgo(w.agentId, "30 days");
-    await holding(async (client) => {
-      await client.query(
-        "UPDATE memberships SET disabled_at = now() WHERE workspace_id = $1 AND user_id = $2",
-        [w.ws, idOf(w.keeper)],
-      );
-      expect(await create(w.owner, w.releaseId)).toMatchObject({
-        outcome: "accepted",
-      });
-      await client.query("COMMIT");
-    });
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
-  });
-
-  test("ownership is judged on what an admin removal committed while the lock waited", async () => {
+  test("the state is read after a pause that committed while the lock waited", async () => {
     // A start takes the agent row first in its usage check, so the judgement
-    // is called alone here to make its own lock the one that waits. The
-    // removal holds the agent row as the agent-side delete does.
+    // is called alone here to make its own lock the one that waits.
     const w = await world();
+    await noAdminRows(w);
     await markedAgo(w.agentId, "30 days");
     await holding(async (client, started) => {
       const holder = await backendPid(client);
-      await client.query(
-        "SELECT 1 FROM agents WHERE id = $1 FOR NO KEY UPDATE",
-        [w.agentId],
-      );
-      await client.query("DELETE FROM agent_admins WHERE agent_id = $1", [
+      await client.query("UPDATE agents SET status = 'paused' WHERE id = $1", [
         w.agentId,
       ]);
       const judged = db.transaction((tx) => lockedNotRunnable(tx, w.releaseId));
       started.push(judged);
       await waiting(holder, { onHolder: 1, onOthers: 0 });
       await client.query("COMMIT");
-      expect(await judged).toBe("agent_ownerless");
+      expect(await judged).toBe("agent_inactive");
     });
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
+    expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
   });
 
-  test("an admin removal waits for a start that holds the agent row", async () => {
+  test("a pause waits for a start that holds the agent row", async () => {
     // Holding the agent's credential binding parks the start right after its
     // agent lock, before it commits: the start share-locks the bindings.
     const w = await world();
+    await noAdminRows(w);
     await markedAgo(w.agentId, "30 days");
     const bindingId = randomUUID();
     await db.insert(credentialBindings).values({
@@ -341,15 +399,19 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       const start = create(w.owner, w.releaseId);
       started.push(start);
       await waiting(holder, { onHolder: 1, onOthers: 0 });
-      // The removal waits on the start, not on the held binding row.
-      const removal = removeKeeper(w);
-      started.push(removal);
+      // The pause waits on the start, not on the held binding row.
+      const pause = db
+        .update(agents)
+        .set({ status: "paused" })
+        .where(eq(agents.id, w.agentId));
+      const paused = pause.then(() => "paused");
+      started.push(paused);
       await waiting(holder, { onHolder: 1, onOthers: 1 });
       await client.query("COMMIT");
-      expect(await start).toMatchObject({ outcome: "accepted" });
-      expect(await removal).toMatchObject({ outcome: "removed" });
+      expect(await start).toMatchObject(ACCEPTED);
+      expect(await paused).toBe("paused");
     });
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
+    expect(await create(w.owner, w.releaseId)).toEqual(INACTIVE);
   });
 
   test("succession first, then takeover: each recovers its own part", async () => {
@@ -359,7 +421,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       outcome: "changed",
     });
     await markedAgo(w.agentId, "30 days");
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
+    expect(await create(w.owner, w.releaseId)).toMatchObject(ACCEPTED);
     expect(await awaitingTakeover(sessionId)).toBe(true);
 
     const heir = await person(w.ws);
@@ -437,8 +499,9 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       outcome: "taken_over",
     });
     expect(await listedFor(w.ws, w.agentId)).toEqual([]);
-    // Taking over a session names its requester, not an admin of the agent.
-    expect(await create(w.owner, w.releaseId)).toEqual(REFUSED);
+    // Taking over a session names its requester, not an admin of the agent;
+    // the agent starts either way.
+    expect(await create(w.owner, w.releaseId)).toMatchObject(ACCEPTED);
 
     const heir = await person(w.ws);
     expect(await admin(w.owner, w.agentId, heir)).toMatchObject({

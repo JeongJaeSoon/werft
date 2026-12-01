@@ -67,8 +67,6 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 에이전트의 릴리스가 쓰는 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 쓸 수 있는 연결과 모델로 새 릴리스를 만들고 활성화해야 해요",
   noActiveRelease:
     "이 에이전트는 아직 게시되지 않았어요. 웹 콘솔에서 미리 써 본 뒤 게시하면 Slack에서 쓸 수 있어요",
-  agentOwnerless:
-    "이 에이전트를 관리할 사람이 없어 새 세션을 시작할 수 없어요. 워크스페이스 관리자에게 에이전트 관리자를 정해 달라고 요청하세요",
   // A mention the agent does not hear (handling table rows 1 and 7, and
   // section 10's agent stops), once a day per person in the channel.
   channelOff: "이 채널에서는 꺼져 있어요",
@@ -246,8 +244,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このエージェントのリリースが使う接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールで使える接続とモデルの新しいリリースを作成して有効化する必要があります",
     noActiveRelease:
       "このエージェントはまだ公開されていません。Webコンソールで試してから公開すると、Slackで使えるようになります",
-    agentOwnerless:
-      "このエージェントを管理する人がいないため、新しいセッションを開始できません。ワークスペースの管理者にエージェントの管理者を決めてもらってください",
     channelOff: "このチャンネルではオフになっています",
     agentInactive:
       "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
@@ -382,8 +378,6 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The agent couldn't start because its release's connection was disabled or its model left the connection's list. An agent admin needs to create and activate a new release on an available connection and model in the web console",
     noActiveRelease:
       "This agent is not published yet. Try it in the web console and publish it to use it in Slack",
-    agentOwnerless:
-      "No one administers this agent, so it can't start a new session. Ask a workspace admin to assign an agent admin",
     channelOff: "This agent is turned off in this channel",
     agentInactive: "This agent is stopped right now. Contact the agent's admin",
     channelUnbound:
