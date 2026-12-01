@@ -137,10 +137,15 @@ function capturing(
   // The pointer the session stands at; -1 for none. Revisions start at 0,
   // as the gateway's pointer does.
   pointer: number,
+  // Restores the claim's pointer, as a resume out of `paused` must report.
+  restores = false,
 ): WorkerCheckpointPort {
   let revision = pointer;
   return {
-    restorePlan: async () => ({ mode: "new" }),
+    restorePlan: async ({ restore }) =>
+      restores && restore !== null
+        ? { mode: "resume", resume: "fake-session" }
+        : { mode: "new" },
     capture: async (preparation, context): Promise<CheckpointRef | null> => {
       if (preparation.status !== "ready") return null;
       // An approval-wait capture is a candidate for the next revision, as
@@ -188,6 +193,8 @@ integration(
       pointer = -1,
       approvalWait = false,
     ) {
+      // A timed park pauses the session, and its resume restores the pointer.
+      const restores = timedPark !== null;
       const states: Array<WorkerCheckpointState | undefined> = [];
       const shown =
         (level: string) => (event: string, fields?: Record<string, unknown>) =>
@@ -197,7 +204,7 @@ integration(
           ? silent
           : { info: shown("info"), warn: shown("warn"), error: shown("error") };
       const host = new WorkerHost({
-        checkpoints: capturing(states, pointer),
+        checkpoints: capturing(states, pointer, restores),
         execution: {
           bootstrapNonce: launch.nonce,
           generation: launch.generation,
