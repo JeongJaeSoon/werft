@@ -188,11 +188,6 @@ export const baseline: Baseline = {
     "packages/sdk/src/client.test.ts -> ../../../docs/openapi.json",
   ],
   undeclaredImports: [
-    // apps/worker/Dockerfile copies this file over src/index.ts together with
-    // variants/codex_app_server.package.json over package.json, and that
-    // manifest declares the engine. The checked-in manifest is the Claude
-    // image's and names one engine.
-    "packages/adapters/runtimes/registry/variants/codex_app_server.ts -> @werft-ai/runtime-codex",
     // Migration tooling under src that only packages/db/scripts and tests
     // load. drizzle-kit is a devDependency; as a dependency every image that
     // installs db would carry it.
