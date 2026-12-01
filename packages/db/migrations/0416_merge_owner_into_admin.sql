@@ -80,12 +80,13 @@ CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update" AFTER UPDATE OF "role"
 CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete" AFTER DELETE ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "users_keep_admin" AFTER UPDATE OF "disabled_at" ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."disabled_at" IS NULL AND NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
 -- A suspension does not see an admin row another transaction has just made
--- for the account (a new row, or one moved to it), so that transaction holds
--- the account row until it commits and the suspension waits to see the row.
+-- live for the account (inserted, promoted, enabled, or moved to it), so that
+-- transaction holds the account row until it commits and the suspension waits
+-- to see the row.
 CREATE OR REPLACE FUNCTION "memberships_hold_new_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM 1 FROM "users" WHERE "id" = NEW."user_id" FOR SHARE;
   RETURN NULL;
 END;
 $$;--> statement-breakpoint
-CREATE TRIGGER "memberships_hold_new_admin" AFTER INSERT OR UPDATE OF "user_id", "workspace_id" ON "memberships" FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL) EXECUTE FUNCTION "memberships_hold_new_admin"();
+CREATE TRIGGER "memberships_hold_new_admin" AFTER INSERT OR UPDATE OF "role", "disabled_at", "user_id", "workspace_id" ON "memberships" FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL) EXECUTE FUNCTION "memberships_hold_new_admin"();

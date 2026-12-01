@@ -207,50 +207,88 @@ integration(
       }
     }
 
-    test("a new admin row for an account and that account's suspension: whichever commits second is refused", async () => {
-      for (const suspensionFirst of [true, false]) {
-        const ws = await workspace();
-        const outgoing = await admin(ws);
-        // An account with no membership yet: a suspension cannot see the row
-        // the other transaction is adding for it.
-        const incoming = await admin();
-        const handOver: Write[] = [
+    const madeLive: Array<[string, (ws: string, userId: string) => Write[]]> = [
+      [
+        "inserted as an admin",
+        (ws, userId) => [
           [
             "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
-            [ws, incoming],
+            [ws, userId],
           ],
-          demote(ws, outgoing),
-        ];
-        const suspension: Write[] = [suspend(ws, incoming)];
-        const [early, late] = suspensionFirst
-          ? [suspension, handOver]
-          : [handOver, suspension];
-        const one = await pool.connect();
-        const two = await pool.connect();
-        try {
-          await one.query("BEGIN");
-          for (const [sql, params] of early) await one.query(sql, params);
-          await two.query("BEGIN");
-          const second = (async () => {
-            for (const [sql, params] of late) await two.query(sql, params);
-            await two.query("COMMIT");
-          })().then(
-            () => "committed",
-            (error: { code?: string }) => String(error.code),
-          );
-          await waitForLockWait();
-          await one.query("COMMIT");
-          expect({ suspensionFirst, second: await second }).toEqual({
-            suspensionFirst,
-            second: "23514",
-          });
-        } finally {
-          for (const client of [one, two]) {
-            await client.query("ROLLBACK").catch(() => undefined);
-            client.release();
+        ],
+      ],
+      [
+        "inserted as a member, then promoted",
+        (ws, userId) => [
+          [
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+            [ws, userId],
+          ],
+          [
+            "UPDATE memberships SET role = 'admin' WHERE workspace_id = $1 AND user_id = $2",
+            [ws, userId],
+          ],
+        ],
+      ],
+      [
+        "inserted off, then enabled",
+        (ws, userId) => [
+          [
+            "INSERT INTO memberships (workspace_id, user_id, role, disabled_at) VALUES ($1, $2, 'admin', now())",
+            [ws, userId],
+          ],
+          [
+            "UPDATE memberships SET disabled_at = NULL WHERE workspace_id = $1 AND user_id = $2",
+            [ws, userId],
+          ],
+        ],
+      ],
+    ];
+
+    test("an admin row made live for an account and that account's suspension: whichever commits second is refused", async () => {
+      for (const [how, made] of madeLive) {
+        for (const suspensionFirst of [true, false]) {
+          const ws = await workspace();
+          const outgoing = await admin(ws);
+          // An account with no membership yet: a suspension cannot see the row
+          // the other transaction is adding for it.
+          const incoming = await admin();
+          const handOver: Write[] = [
+            ...made(ws, incoming),
+            demote(ws, outgoing),
+          ];
+          const suspension: Write[] = [suspend(ws, incoming)];
+          const [early, late] = suspensionFirst
+            ? [suspension, handOver]
+            : [handOver, suspension];
+          const one = await pool.connect();
+          const two = await pool.connect();
+          try {
+            await one.query("BEGIN");
+            for (const [sql, params] of early) await one.query(sql, params);
+            await two.query("BEGIN");
+            const second = (async () => {
+              for (const [sql, params] of late) await two.query(sql, params);
+              await two.query("COMMIT");
+            })().then(
+              () => "committed",
+              (error: { code?: string }) => String(error.code),
+            );
+            await waitForLockWait();
+            await one.query("COMMIT");
+            expect({ how, suspensionFirst, second: await second }).toEqual({
+              how,
+              suspensionFirst,
+              second: "23514",
+            });
+          } finally {
+            for (const client of [one, two]) {
+              await client.query("ROLLBACK").catch(() => undefined);
+              client.release();
+            }
           }
+          expect(await liveAdmins(ws)).toBe(1);
         }
-        expect(await liveAdmins(ws)).toBe(1);
       }
     });
   },
