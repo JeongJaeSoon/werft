@@ -509,6 +509,7 @@ describe("PendingRequestRegistry", () => {
           repository_pins: true,
           workspace_mcp: true,
           workspace_mcp_wide: true,
+          qualified_extension_names: true,
           werft_mcp: true,
           session_allow_check: true,
         });

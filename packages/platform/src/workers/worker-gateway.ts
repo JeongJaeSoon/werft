@@ -2151,6 +2151,9 @@ export function createWorkerGateway(deps: {
         ...(request.capabilities?.workspace_mcp_wide === true
           ? { workspaceMcpWide: true as const }
           : {}),
+        ...(request.capabilities?.qualified_extension_names === true
+          ? { qualifiedExtensionNames: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2214,6 +2217,15 @@ export function createWorkerGateway(deps: {
             503,
             "BACKEND_UNAVAILABLE",
             "The session has more workspace MCP servers than this worker carries yet",
+            true,
+          );
+        // Retryable, nothing consumed, as above: the session waits for a
+        // worker that announces `qualified_extension_names`.
+        case "qualified_extension_names_unsupported":
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The session has a repository skill named <source>:<name> and this worker does not take such names yet",
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.

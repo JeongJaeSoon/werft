@@ -6,6 +6,7 @@ import {
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
 } from "../agents/agents.ts";
 import { runtimeEnvSchema } from "../agents/env-variables.ts";
+import { REGISTERED_SKILL_NAME_PATTERN } from "../api/skill-name.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
   postSessionAnswerRequestSchema,
@@ -147,6 +148,12 @@ export const workerCapabilitiesSchema = z
      * workspace servers.
      */
     workspace_mcp_wide: z.literal(true).optional(),
+    /**
+     * `runtime_config.extensions[].name` may be a repository skill's
+     * `<source>:<name>`. A worker without it is never handed a claim that
+     * pins such a name.
+     */
+    qualified_extension_names: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the built-in `werft` server. The
      * worker leaves that entry out of the checkpoint fingerprint, shows the
@@ -395,7 +402,9 @@ export const platformPromptSchema = z
 
 export const runtimeExtensionSchema = z
   .object({
-    name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+    // The workspace's name for it, which only labels the bundle: the engine
+    // reads the plugin name the bundle's own manifest carries.
+    name: z.string().regex(REGISTERED_SKILL_NAME_PATTERN),
     digest: sha256HexSchema,
     scope: z.enum(["workspace", "agent", "session"]),
   })

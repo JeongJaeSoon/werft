@@ -1992,6 +1992,10 @@ async function bindingOf(
   };
 }
 
+function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
+  return pinnedExtensionsOf(session).some((pin) => pin.name.includes(":"));
+}
+
 // A row from before extensions holds null; one created with none holds `[]`.
 function pinnedExtensionsOf(
   session: Pick<SessionRow, "extensions">,
@@ -2553,6 +2557,12 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             return { outcome: "workspace_mcp_wide_unsupported" };
           }
+          if (
+            input.qualifiedExtensionNames !== true &&
+            pinsQualifiedName(bound.session)
+          ) {
+            return { outcome: "qualified_extension_names_unsupported" };
+          }
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
           // bump the revision and then fail on the way out, leaving a
@@ -2735,6 +2745,14 @@ export function createPostgresWorkerUnitOfWork(
           workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
         ) {
           return { outcome: "workspace_mcp_wide_unsupported" };
+        }
+        // And for a repository skill's `<source>:<name>`, which an older
+        // worker's claim schema refuses.
+        if (
+          input.qualifiedExtensionNames !== true &&
+          pinsQualifiedName(locked)
+        ) {
+          return { outcome: "qualified_extension_names_unsupported" };
         }
 
         // Read once: the binding hands the worker exactly the restore the
