@@ -1,6 +1,6 @@
 # Slack 대화: 부르면 답하기(rollout on)
 
-대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 에이전트가 요청자 없이 그 글의 스레드에 답한다.
+대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 에이전트가 요청자 없이 그 글의 스레드에 답한다.
 
 ## Sub-features
 
@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 채널에서 에이전트를 멘션하거나 DM에 글을 쓰면, 같은 스레드에 👀와 답이 온다. 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
+owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 채널에서 에이전트를 멘션하거나 DM에 글을 쓰면 대화 턴이 돌고, 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 열린 작업의 스레드에 쓰면 그 작업이 받는다. 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
 
 ## Driving it with lib.sh
 
@@ -243,7 +243,7 @@ if [ "$CLOSED" = 1 ]; then
   z1_turns $((S + 2)) "$MAIN"
   z1_thread "$MAIN" $((S + 2))
 elif [ "$CODE" = 202 ]; then
-  echo "close was accepted but the task's link did not close in 60s: stopped here (a mention now takes the closing path)"
+  echo "close was accepted but the task's link was not seen closed in 60s: stopped here; read the close receipt and the session's state before going on"
 fi
 ```
 
@@ -331,4 +331,5 @@ for i in $(seq 1 24); do
   [ -z "$W" ] && { echo "worker containers: 0"; break; }
   sleep 5
 done
+[ -n "$W" ] && echo "worker containers still there after 2 minutes: $(printf '%s' "$W" | tr '\n' ' ') (do not take the stack down yet)"
 ```
