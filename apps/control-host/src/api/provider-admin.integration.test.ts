@@ -19,6 +19,7 @@ import {
   createPostgresLoginProviderAdminStore,
   createPostgresLoginProviderStore,
   loginMethods,
+  memberships,
   receipts,
   secretValues,
   users,
@@ -36,7 +37,7 @@ import {
   type MockOidcServer,
   startMockOidcServer,
 } from "@werft-ai/testkit/mock-oidc";
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { liveSetupToken } from "../testing/setup-link.ts";
@@ -186,17 +187,19 @@ integration("sign-in provider settings on PostgreSQL", () => {
       consoleOrigin: CONSOLE_ORIGIN,
       flowKey: derivedSecretKey(KEY, "login-flow-cookie"),
     });
+    const authorization = createAuthorizationPolicy({
+      agents: { agentOf: async () => null, isAdmin: async () => false },
+      decisions: { record: async () => {} },
+    });
     const auth = {
       identity,
       passwords: new PasswordChecks(),
       logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
       providers,
+      authorization,
     };
     const admin = createProviderAdmin({
-      authorization: createAuthorizationPolicy({
-        agents: { agentOf: async () => null, isAdmin: async () => false },
-        decisions: { record: async () => {} },
-      }),
+      authorization,
       store,
       login: providers,
       consoleOrigin: CONSOLE_ORIGIN,
@@ -371,6 +374,35 @@ integration("sign-in provider settings on PostgreSQL", () => {
   test("a test brought back without the owner's session is refused and unlocks nothing", async () => {
     const refused = await runTest(alice, "");
     expect(refused.status).toBe(401);
+    expect(
+      (await refusalOf(await send("POST", path("/enable"), { cookie: owner })))
+        .reason,
+    ).toBe("not_tested");
+  });
+
+  test("a test whose owner is demoted while it is at the provider is refused and unlocks nothing", async () => {
+    const started = await send("POST", path("/test/start"), { cookie: owner });
+    expect(started.status).toBe(200);
+    const flowCookie = cookieOf(started, LOGIN_FLOW_COOKIE_NAME);
+    const { authorization_url } = startProviderLoginResponseSchema.parse(
+      await started.json(),
+    );
+    const back = await idp.authorize(authorization_url, alice);
+    const setRole = (role: "owner" | "admin") =>
+      db
+        .update(memberships)
+        .set({ role })
+        .where(eq(memberships.userId, ownerId));
+    await setRole("admin");
+    try {
+      const late = await send("POST", "/v1/auth/oidc/callback", {
+        cookie: `${flowCookie}; ${owner}`,
+        body: { provider_id: provider.id, ...back },
+      });
+      expect(late.status).toBe(401);
+    } finally {
+      await setRole("owner");
+    }
     expect(
       (await refusalOf(await send("POST", path("/enable"), { cookie: owner })))
         .reason,
