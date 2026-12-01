@@ -1,6 +1,6 @@
 {
-  "id": "a76df957-0089-43b5-a980-39c641b4d22a",
-  "prevId": "376966bd-e24e-40e5-ab2c-6f9160baed19",
+  "id": "1ad7b059-9720-41ec-a084-c5c189ea2f4f",
+  "prevId": "0b368875-1002-44a1-a795-5c29bc6cc8fc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10782,7 +10782,7 @@
       "checkConstraints": {
         "invites_role_check": {
           "name": "invites_role_check",
-          "value": "\"invites\".\"role\" IN ('owner', 'admin', 'member')"
+          "value": "\"invites\".\"role\" IN ('admin', 'member')"
         },
         "invites_email_lower_check": {
           "name": "invites_email_lower_check",
@@ -12344,7 +12344,7 @@
       "checkConstraints": {
         "memberships_role_check": {
           "name": "memberships_role_check",
-          "value": "\"memberships\".\"role\" IN ('owner', 'admin', 'member')"
+          "value": "\"memberships\".\"role\" IN ('admin', 'member')"
         }
       },
       "isRLSEnabled": false
