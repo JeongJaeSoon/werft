@@ -738,6 +738,10 @@ function fallbackOnWire(fallback: RestoreFallback) {
 export function createWorkerGateway(deps: {
   work: WorkerUnitOfWork;
   catalog: SessionCatalog;
+  // The engines this build installs: a worker of another (an older image)
+  // is bound to nothing, and a token an older replica gave one is handed
+  // no input. Absent, any engine is.
+  engines?: readonly string[];
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
   checkpointProtocol?: CheckpointProtocol;
@@ -2070,6 +2074,7 @@ export function createWorkerGateway(deps: {
                   request.image_runtime.profile_digest_scheme,
               },
             }),
+        ...(deps.engines === undefined ? {} : { engines: deps.engines }),
         attemptId: `att_${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
@@ -2926,6 +2931,7 @@ export function createWorkerGateway(deps: {
               fence,
               now: now(),
               budget,
+              ...(deps.engines === undefined ? {} : { engines: deps.engines }),
             });
             if (result.outcome !== "ok") rejected(result);
             // A draining attempt is never handed new input, and neither is a

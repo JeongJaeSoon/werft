@@ -96,15 +96,19 @@ function project(catalog: CatalogSource): Projected {
 /**
  * The pairs a worker of `engine` runs: the one it reports, else the one its
  * launch was reserved for. With neither, every pair, as on a host of one
- * engine.
+ * engine. An engine not in `installed` (an older image's) runs none, even
+ * where no runtime list narrows the pairs.
  */
 export function runnableOfEngine(
   runnable: ClaimCatalog,
   engine: string | null | undefined,
+  installed?: readonly string[],
 ): ClaimCatalog {
-  if (typeof engine !== "string" || runnable.runtimeVersions === null) {
-    return runnable;
+  if (typeof engine !== "string") return runnable;
+  if (installed !== undefined && !installed.includes(engine)) {
+    return { ...runnable, runtimeVersions: [] };
   }
+  if (runnable.runtimeVersions === null) return runnable;
   return {
     ...runnable,
     runtimeVersions: runnable.runtimeVersions.filter(

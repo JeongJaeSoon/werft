@@ -134,6 +134,11 @@ export type ClaimInput = {
    * launch was reserved under; absent from a worker that predates it.
    */
   imageRuntime?: ImageRuntime;
+  /**
+   * The engines this build installs. A worker of another, by what it
+   * reports or else by its launch, is bound to nothing; absent, any is.
+   */
+  engines?: readonly string[];
   attemptId: string;
   credentialHash: Uint8Array;
   // The attempt's egress tokens, issued, extended and revoked with
@@ -316,6 +321,12 @@ export type NextInputInput = {
   now: Date;
   // A session that has spent this much is handed no new turn.
   budget: SessionBudget;
+  /**
+   * The engines this build installs. An attempt whose launch or session
+   * names another (an older replica bound it) is handed nothing and told to
+   * drain; absent, any is.
+   */
+  engines?: readonly string[];
 };
 export type DeliveredInput = {
   turnId: string;

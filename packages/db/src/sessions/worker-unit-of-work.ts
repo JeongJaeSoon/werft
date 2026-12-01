@@ -1338,6 +1338,23 @@ export function runsHere(
   return placementRefusal(placementOf(session), runnable) === null;
 }
 
+async function engineUninstalled(
+  tx: Database,
+  fenced: { session: SessionRow; attempt: AttemptRow },
+  installed: readonly string[] | undefined,
+): Promise<boolean> {
+  if (installed === undefined) return false;
+  const known = (engine: string | null) =>
+    engine === null || installed.includes(engine);
+  if (!known(fenced.session.runtimeEngine)) return true;
+  const [launch] = await tx
+    .select({ engine: workerLaunches.runtimeEngine })
+    .from(workerLaunches)
+    .where(eq(workerLaunches.claimedAttemptId, fenced.attempt.id))
+    .limit(1);
+  return launch !== undefined && !known(launch.engine);
+}
+
 function replayableBinding(
   session: SessionRow,
   attempt: AttemptRow,
@@ -2404,6 +2421,7 @@ export function createPostgresWorkerUnitOfWork(
         const runnable = runnableOfEngine(
           input.runnable,
           input.imageRuntime?.engine ?? launch.runtimeEngine,
+          input.engines,
         );
 
         // A retry of a claim whose response was lost gets the same binding
@@ -3081,6 +3099,11 @@ export function createPostgresWorkerUnitOfWork(
           ...(draining || modelMoved ? { draining: true as const } : {}),
           ...(overBudget ? { blocked: "BUDGET_EXCEEDED" as const } : {}),
         };
+        // An older replica bound this attempt to an engine this build does
+        // not run: it is handed nothing, not even a turn it already holds.
+        if (await engineUninstalled(tx, fenced, input.engines)) {
+          return { ...none, draining: true as const };
+        }
         if (!head) return none;
         const { message, turn } = head;
 

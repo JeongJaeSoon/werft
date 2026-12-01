@@ -2030,6 +2030,7 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger }),
+  engines: installedDescriptors.map(({ checkpointEngine }) => checkpointEngine),
   wakeup: notifier,
   telemetry,
   authorization,
