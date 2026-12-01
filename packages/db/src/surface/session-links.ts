@@ -185,7 +185,7 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
         // A turn a stop cut before this thread held the session, the
         // channel on again or not, is never told here as a failure.
         await markCutTurnsTold(tx, sessionId.toLowerCase());
-        await narrowLinkedSession(tx, linkId, sessionId.toLowerCase());
+        await narrowLinkedSession(tx, linkId);
       });
       return read(linkId);
     },

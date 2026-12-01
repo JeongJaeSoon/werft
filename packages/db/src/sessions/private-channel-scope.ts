@@ -19,31 +19,32 @@ export type SessionScopeRow = {
 };
 
 /**
- * The session, aliased `s`, narrowed to `private_channel` while `guard`
- * holds of it: from any scope but a private one. A missing guard narrows
- * nothing.
+ * The sessions, aliased `s`, `guard` holds of narrowed to
+ * `private_channel`: from any scope but a private one. A missing guard
+ * narrows none.
  */
-export async function narrowSessionToChannel(
+export async function narrowSessionsToChannel(
   tx: Database,
-  sessionId: string,
   guard: Condition,
 ): Promise<void> {
-  const narrowed = await tx.execute(sql`
+  const narrowed = rowsOf<{ session_id: string }>(
+    await tx.execute(sql`
     INSERT INTO session_shares (session_id, owner_id, workspace_id, scope,
       updated_by, updated_at, revision)
     SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL,
       ${DB_NOW}, 1
     FROM sessions s
-    WHERE s.id = ${sessionId}::uuid AND s.workspace_id IS NOT NULL
-      AND ${held(guard)}
+    WHERE s.workspace_id IS NOT NULL AND ${held(guard)}
     ON CONFLICT (session_id) DO UPDATE
       SET scope = EXCLUDED.scope, updated_by = NULL,
         updated_at = EXCLUDED.updated_at,
         revision = session_shares.revision + 1
       WHERE session_shares.scope NOT IN ('private', 'private_channel')
-    RETURNING session_id`);
-  if (rowsOf(narrowed).length > 0) {
-    await tx.execute(sql`SELECT pg_notify('session_events', ${sessionId})`);
+    RETURNING session_id`),
+  );
+  // Open streams re-read on this wakeup and end if they no longer see it.
+  for (const { session_id } of narrowed) {
+    await tx.execute(sql`SELECT pg_notify('session_events', ${session_id})`);
   }
 }
 
@@ -104,9 +105,9 @@ export async function sessionScopes(
  * `private_channel`, an empty parent is filled with `parentConversationId`
  * first, so the channel's members find the session. Only from the scope the
  * plan read: a share changed meanwhile wins, and nothing more is written.
- * Given a `receipt` result, the owner's `share_session` receipt is written
- * with it, so a failed receipt rolls the move back with it. Whether it was
- * written.
+ * Given a `receipt`, the owner's `share_session` receipt is written with
+ * the result it makes once the share is, so a failed receipt rolls the move
+ * back with it. Whether it was written.
  */
 export async function moveSessionShare(
   tx: Database,
@@ -114,7 +115,7 @@ export async function moveSessionShare(
   move: { from: SessionShareScope; to: SessionShareScope },
   options: {
     parentConversationId: string | null;
-    receipt: Record<string, unknown> | null;
+    receipt: (() => Record<string, unknown>) | null;
   },
 ): Promise<boolean> {
   if (move.to === "private_channel") {
@@ -148,7 +149,7 @@ export async function moveSessionShare(
         request_id: null,
       },
       status: "succeeded",
-      result: options.receipt,
+      result: options.receipt(),
     });
   }
   // Open streams re-read on this wakeup and end if they no longer see it.

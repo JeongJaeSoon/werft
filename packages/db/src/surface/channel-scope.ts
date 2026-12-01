@@ -16,7 +16,7 @@ import {
   condition,
   lockSessionsOf,
   moveSessionShare,
-  narrowSessionToChannel,
+  narrowSessionsToChannel,
   type SessionScopeRow,
   sessionScopes,
 } from "../sessions/index.ts";
@@ -125,15 +125,12 @@ export async function lockChannelKind(
 export async function narrowLinkedSession(
   tx: Database,
   linkId: string,
-  sessionId: string,
 ): Promise<void> {
-  await narrowSessionToChannel(
+  await narrowSessionsToChannel(
     tx,
-    sessionId,
-    condition(sql`EXISTS (SELECT 1 FROM session_links l
+    condition(sql`s.id IN (SELECT l.session_id FROM session_links l
       JOIN surface_bindings b ON b.id = l.surface_binding_id
-      WHERE l.id = ${linkId}::uuid AND l.session_id = s.id
-        AND b.surface_kind = 'private_channel')`),
+      WHERE l.id = ${linkId}::uuid AND b.surface_kind = 'private_channel')`),
   );
 }
 
@@ -325,7 +322,7 @@ export async function moveChannelSessionScope(
         receipt:
           change === undefined
             ? null
-            : {
+            : () => ({
                 scope: move.to,
                 previous_scope: move.from,
                 reason: change.reason,
@@ -339,7 +336,7 @@ export async function moveChannelSessionScope(
                       : 0,
                 ...change.ref,
                 by: change.by,
-              },
+              }),
       },
     );
     if (!written) {

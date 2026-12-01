@@ -428,7 +428,11 @@ export async function a2Statements(
   const inChannel = await standalone();
   await db
     .update(sessionShares)
-    .set({ scope: "workspace" })
+    .set({
+      scope: "workspace",
+      updatedBy: person,
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    })
     .where(eq(sessionShares.sessionId, inChannel));
   const channelLink = await linkOf(
     inChannel,
@@ -451,50 +455,84 @@ export async function a2Statements(
   await path("lockChannelSessions", () =>
     db.transaction((tx) => lockChannelSessions(tx, place)),
   );
-  // What a narrow leaves on the rows it reads: a row it locks or writes
-  // takes a new xmax, a row it only reads keeps its own; and the share row.
-  const narrowState = async (link: string, session: string) =>
+  // What the narrow's own transaction did to each row it reads, read in that
+  // transaction before it commits: a row it wrote is a version it made, a row
+  // it only locked names it as its locker, and any other row it left alone.
+  // The probe's statement is dropped from the path's list.
+  const narrowProbe = async (tx: Database, link: string, session: string) =>
     rowsOf<{ what: string; mark: string }>(
-      await db.execute(sql`
-        SELECT 'link' AS what, l.xmax::text AS mark FROM session_links l
+      await tx.execute(sql`
+        WITH me AS (SELECT (txid_current() % 4294967296)::text AS xid,
+          'a2-probe' AS probe)
+        SELECT 'link' AS what, CASE WHEN l.xmin::text = me.xid THEN 'written'
+            WHEN l.xmax::text = me.xid THEN 'locked' ELSE 'left' END AS mark
+          FROM session_links l, me WHERE l.id = ${link}::uuid
+        UNION ALL
+        SELECT 'binding', CASE WHEN b.xmin::text = me.xid THEN 'written'
+            WHEN b.xmax::text = me.xid THEN 'locked' ELSE 'left' END
+          FROM surface_bindings b JOIN session_links l
+            ON l.surface_binding_id = b.id, me
           WHERE l.id = ${link}::uuid
         UNION ALL
-        SELECT 'binding', b.xmax::text FROM surface_bindings b
-          JOIN session_links l ON l.surface_binding_id = b.id
-          WHERE l.id = ${link}::uuid
+        SELECT 'session', CASE WHEN s.xmin::text = me.xid THEN 'written'
+            WHEN s.xmax::text = me.xid THEN 'locked' ELSE 'left' END
+          FROM sessions s, me WHERE s.id = ${session}::uuid
         UNION ALL
-        SELECT 'session', s.xmax::text FROM sessions s
-          WHERE s.id = ${session}::uuid
-        UNION ALL
-        SELECT 'share', coalesce(sh.scope, '-') || ':'
-            || coalesce((sh.updated_by IS NULL)::text, '-') || ':'
-            || coalesce(sh.revision::text, '-')
-          FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id
+        SELECT 'share', CASE WHEN sh.session_id IS NULL THEN 'none'
+            WHEN sh.xmin::text = me.xid THEN 'written'
+            WHEN sh.xmax::text = me.xid THEN 'locked' ELSE 'left' END
+          FROM sessions s CROSS JOIN me
+          LEFT JOIN session_shares sh ON sh.session_id = s.id
           WHERE s.id = ${session}::uuid`),
-    );
-  const narrowedRows = async (
-    link: string,
-    session: string,
-    before: { what: string; mark: string }[],
-  ) =>
-    (await narrowState(link, session))
-      .map(({ what, mark }) =>
-        what === "share"
-          ? `share:${mark}`
-          : `${what}:${before.find((row) => row.what === what)?.mark === mark ? "kept" : "marked"}`,
-      )
+    )
+      .map(({ what, mark }) => `${what}:${mark}`)
       .sort()
       .join();
-  const narrowBefore = await narrowState(channelLink, inChannel);
-  await path("narrowLinkedSession", () =>
-    db.transaction((tx) => narrowLinkedSession(tx, channelLink, inChannel)),
+  // The share row's values: scope, whether a person is named, revision, and
+  // when it was written.
+  const shareOf = async (session: string) =>
+    rowsOf<{ scope: string; by: boolean; revision: number; at: string }>(
+      await db.execute(sql`
+        SELECT scope, updated_by IS NOT NULL AS by, revision,
+          updated_at::text AS at
+        FROM session_shares WHERE session_id = ${session}::uuid`),
+    )[0];
+  const narrowPath = async (
+    name: string,
+    link: string,
+    session: string,
+  ): Promise<string> => {
+    let probed = "";
+    await path(name, () =>
+      db.transaction(async (tx) => {
+        await narrowLinkedSession(tx, link);
+        probed = await narrowProbe(tx, link, session);
+      }),
+    );
+    out[name] = (out[name] ?? []).filter(
+      (text) => !text.includes("'a2-probe'"),
+    );
+    return probed;
+  };
+  const shareBefore = await shareOf(inChannel);
+  const narrowRows = await narrowPath(
+    "narrowLinkedSession",
+    channelLink,
+    inChannel,
   );
-  const narrowRows = await narrowedRows(channelLink, inChannel, narrowBefore);
+  const shareAfter = await shareOf(inChannel);
   if (
-    narrowRows !==
-    "binding:kept,link:kept,session:kept,share:private_channel:true:2"
+    narrowRows !== "binding:left,link:left,session:left,share:written" ||
+    shareBefore?.scope !== "workspace" ||
+    !shareBefore.by ||
+    shareAfter?.scope !== "private_channel" ||
+    shareAfter.by ||
+    shareAfter.revision !== shareBefore.revision + 1 ||
+    shareAfter.at === shareBefore.at
   ) {
-    throw new Error(`the narrow left ${narrowRows}`);
+    throw new Error(
+      `the narrow left ${narrowRows} ${JSON.stringify([shareBefore, shareAfter])}`,
+    );
   }
   await path("lockStopScope", () =>
     db.transaction((tx) => lockStopScope(tx, place, { kinds: true })),
@@ -1471,16 +1509,21 @@ export async function a2Statements(
     "C0A2STMT",
     "600.990201",
   );
-  const freshBefore = await narrowState(freshLink, fresh);
-  await path("narrowLinkedSession (no share row)", () =>
-    db.transaction((tx) => narrowLinkedSession(tx, freshLink, fresh)),
+  const freshRows = await narrowPath(
+    "narrowLinkedSession (no share row)",
+    freshLink,
+    fresh,
   );
-  const freshRows = await narrowedRows(freshLink, fresh, freshBefore);
+  const freshShare = await shareOf(fresh);
   if (
-    freshRows !==
-    "binding:kept,link:kept,session:marked,share:private_channel:true:1"
+    freshRows !== "binding:left,link:left,session:locked,share:written" ||
+    freshShare?.scope !== "private_channel" ||
+    freshShare.by ||
+    freshShare.revision !== 1
   ) {
-    throw new Error(`the narrow of no share left ${freshRows}`);
+    throw new Error(
+      `the narrow of no share left ${freshRows} ${JSON.stringify(freshShare)}`,
+    );
   }
   return out;
 }

@@ -7,10 +7,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { sessionShares, sessions, workspaces } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   lockSessionsOf,
-  narrowSessionToChannel,
+  moveSessionShare,
+  narrowSessionsToChannel,
   sessionScopes,
 } from "./private-channel-scope.ts";
 import { condition } from "./session-fragments.ts";
@@ -43,23 +45,90 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
       .from(sessionShares)
       .where(eq(sessionShares.sessionId, sessionId));
   const before = await share();
+  // Whether this transaction holds the session row: a lock names it as the
+  // row's locker.
+  const held = async (tx: Database) => {
+    const [row] = rowsOf<{ held: boolean }>(
+      await tx.execute(sql`
+        SELECT s.xmax::text = (txid_current() % 4294967296)::text AS held
+        FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+    );
+    return row?.held;
+  };
   const none = condition(sql` `);
   const theSession = condition(sql`s.id = ${sessionId}::uuid`);
 
   await db.transaction(async (tx) => {
     expect([...(await lockSessionsOf(tx, none))]).toEqual([]);
+    expect(await held(tx)).toBe(false);
     expect([
       ...(await lockSessionsOf(tx, condition(sql`id = ${sessionId}::uuid`))),
     ]).toEqual([sessionId]);
+    expect(await held(tx)).toBe(true);
   });
   expect(await sessionScopes(db, none)).toEqual([]);
   expect(
     (await sessionScopes(db, theSession)).map((row) => row.sessionId),
   ).toEqual([sessionId]);
-  await db.transaction((tx) => narrowSessionToChannel(tx, sessionId, none));
+  await db.transaction((tx) => narrowSessionsToChannel(tx, none));
   expect(await share()).toEqual(before);
-  await db.transaction((tx) =>
-    narrowSessionToChannel(tx, sessionId, theSession),
-  );
+  await db.transaction((tx) => narrowSessionsToChannel(tx, theSession));
   expect((await share()).map((row) => row.scope)).toEqual(["private_channel"]);
+});
+
+test("a move a changed share wins makes no receipt", async () => {
+  const { sessionId } = await newPartitionedSession(db, "scope");
+  const workspaceId = randomUUID();
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  await db
+    .update(sessions)
+    .set({ workspaceId })
+    .where(eq(sessions.id, sessionId));
+  const [row] = await db
+    .select({ ownerId: sessions.ownerId })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId));
+  const session = { sessionId, ownerId: row?.ownerId as string, workspaceId };
+  await db
+    .insert(sessionShares)
+    .values({ ...session, scope: "private" })
+    .onConflictDoUpdate({
+      target: sessionShares.sessionId,
+      set: { scope: "private" },
+    });
+  let made = 0;
+  const receipt = () => {
+    made += 1;
+    return {};
+  };
+
+  const written = await db.transaction((tx) =>
+    moveSessionShare(
+      tx,
+      session,
+      { from: "private_channel", to: "workspace" },
+      { parentConversationId: null, receipt },
+    ),
+  );
+  expect(written).toBe(false);
+  expect(made).toBe(0);
+  expect(
+    await db
+      .select({ scope: sessionShares.scope })
+      .from(sessionShares)
+      .where(eq(sessionShares.sessionId, sessionId)),
+  ).toEqual([{ scope: "private" }]);
+  expect(
+    await db.transaction((tx) =>
+      moveSessionShare(
+        tx,
+        session,
+        { from: "private", to: "workspace" },
+        { parentConversationId: null, receipt },
+      ),
+    ),
+  ).toBe(true);
+  expect(made).toBe(1);
 });
