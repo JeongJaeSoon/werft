@@ -1,5 +1,6 @@
 export {
   createPostgresSecretStore,
+  deleteOwnersSecretsInTx,
   deleteSecretInTx,
   describeSecret,
   describeSecrets,
