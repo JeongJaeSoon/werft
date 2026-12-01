@@ -21,7 +21,6 @@ import { createProviderExchangeLedger } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   attempts,
   events,
   linkedAccounts,
@@ -34,6 +33,7 @@ import {
   users,
 } from "./schema.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 
 let client: PGlite;
 let db: Database;
@@ -87,7 +87,7 @@ async function threaded(
     workspaceId: WORKSPACE,
     name: `team-${teamId.slice(0, 8)}`,
   });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId: WORKSPACE,
     managingTeamId: teamId,

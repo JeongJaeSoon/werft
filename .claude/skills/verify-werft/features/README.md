@@ -14,7 +14,7 @@
 - 경로·헤더·JSON 키는 적힌 그대로 쓴다.
 - 웹 사용자 행동은 `ap_web`, key 호출자는 `ap_get`·`ap_post`, 운영자 CLI는 `ap_key`·`ap_revoke`로 한다. 비밀번호·초대 token·key secret이 본문에 드는 요청은 `web-user.mjs`, 화면은 `browser.mjs`로 한다. 그 값을 명령에 쓰면 agent-guard가 거부한다.
 - 응답 마지막 줄이 HTTP 상태 코드다. 판정은 상태 코드와 본문의 `error.code`로 한다.
-- bootstrap은 한 run에 한 번만 된다. 다른 상태에서 시작해야 하면 `down.sh <run id>` 뒤 `up.sh`.
+- bootstrap은 한 run에 한 번만 된다. 다른 상태에서 시작해야 하면 [SKILL.md Cleanup](../SKILL.md#cleanup) 뒤 `up.sh`.
 
 ## 증거와 생략 보고
 

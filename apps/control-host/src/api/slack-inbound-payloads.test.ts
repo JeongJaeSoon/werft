@@ -2,12 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
-import {
-  agents,
-  slackApps,
-  slackInboundEvents,
-  workspaces,
-} from "@werft-ai/db";
+import { slackApps, slackInboundEvents, workspaces } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -59,7 +55,7 @@ async function seed() {
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
   const agentId = randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),

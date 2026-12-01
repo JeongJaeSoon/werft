@@ -58,6 +58,7 @@ import {
 } from "../schema.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   confirmExecutionGone,
   insertUnreservedLaunch,
@@ -1286,7 +1287,9 @@ integration("worker gateway on PostgreSQL", () => {
       [workspaceId, `ws-${workspaceId.slice(0, 8)}`],
     );
     await pool.query(
-      "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'a', 'a', (SELECT id FROM t))",
+      withAdminTeam(
+        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'a', 'a', (SELECT id FROM t))",
+      ),
       [agentId, workspaceId],
     );
     await pool.query(

@@ -4,6 +4,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER, readJournal } from "../migration-journal.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
 
 let client: PGlite;
@@ -29,7 +30,9 @@ async function seedAgent(slug: string, withTeam = false): Promise<string> {
   const id = crypto.randomUUID();
   await client.query(
     withTeam
-      ? `WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, $3, (SELECT id FROM t))`
+      ? withAdminTeam(
+          `WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, $3, $3, (SELECT id FROM t))`,
+        )
       : `INSERT INTO agents (id, workspace_id, slug, name) VALUES ($1, $2, $3, $3)`,
     [id, WORKSPACE, slug],
   );

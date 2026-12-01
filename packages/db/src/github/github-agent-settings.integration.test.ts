@@ -13,6 +13,7 @@ import { migrate } from "../migrate.ts";
 import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import * as schema from "../schema.ts";
 import { writeSecretInTx } from "../secrets/secret-values.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { migrationsThrough } from "../testing/migrations-through.ts";
 import { createPostgresGitHubAppStore } from "./github-apps.ts";
 
@@ -112,7 +113,9 @@ integration("GitHub agent settings, expand", () => {
       "github_apps_workspace_app_uniq",
     );
     await pool.query(
-      "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'b', 'b', (SELECT id FROM t))",
+      withAdminTeam(
+        "WITH t AS (INSERT INTO member_teams (id, workspace_id, name) VALUES (gen_random_uuid(), $2, gen_random_uuid()::text) RETURNING id) INSERT INTO agents (id, workspace_id, slug, name, managing_team_id) VALUES ($1, $2, 'b', 'b', (SELECT id FROM t))",
+      ),
       [randomUUID(), workspaceId],
     );
     expect(

@@ -17,12 +17,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  agents,
   channelContexts,
   conversations,
   users,
   workspaces,
 } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
@@ -99,7 +99,7 @@ describe("conversation call cost on the usage reads", () => {
         .insert(workspaces)
         .values({ id, slug: `ws-${id.slice(0, 8)}`, name: "ws" });
       for (const agentId of agentIds) {
-        await db.insert(agents).values({
+        await fixtureAgent(db, {
           id: agentId,
           workspaceId: id,
           managingTeamId: await fixtureTeam(db, id),
