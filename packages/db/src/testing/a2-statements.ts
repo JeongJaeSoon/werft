@@ -20,7 +20,7 @@ import {
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
 import type { PendingConversationRoute } from "@werft-ai/platform";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
@@ -890,6 +890,11 @@ export async function a2Statements(
       ${turnInput}::uuid, 1, 'reply', 'default_reply',
       min(created_at) - interval '1 millisecond'
     FROM conversation_judgments`);
+  // The held reply's judgment after the in-session one, so the claims'
+  // order does not rest on a clock that may not move between them.
+  await db.execute(sql`
+    UPDATE conversation_judgments SET created_at = created_at + interval '1 second'
+    WHERE input_id = ${heldReply}::uuid`);
   const judgments = createPostgresM1JudgmentStore(db);
   let claimed: Awaited<ReturnType<typeof judgments.claimReply>> = null;
   await path("m1.claimReply", async () => {
@@ -943,8 +948,9 @@ export async function a2Statements(
       inherited: [],
     },
   });
-  // One whose execution was revoked with a turn running; one whose turn's
-  // end is unknown.
+  // One with a turn running; one whose turn's end is unknown. The queued
+  // and the running ones had their execution revoked, so no two facts read
+  // the same across the three.
   const busy = await standalone();
   const lost = await standalone();
   await db
@@ -953,7 +959,7 @@ export async function a2Statements(
       executionRevokedAt: new Date(),
       executionRevokedReason: "agent_archived",
     })
-    .where(eq(sessions.id, busy));
+    .where(inArray(sessions.id, [busy, queued]));
   await db.insert(turns).values([
     { sessionId: busy, sequence: 1, message: "going", status: "running" },
     {
@@ -976,7 +982,7 @@ export async function a2Statements(
     !queuedFacts.queuedTurn ||
     queuedFacts.runningTurn ||
     queuedFacts.unknownTurn ||
-    queuedFacts.executionRevoked ||
+    !queuedFacts.executionRevoked ||
     busyFacts?.queuedTurn !== false ||
     !busyFacts.runningTurn ||
     busyFacts.unknownTurn ||
