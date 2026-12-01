@@ -3,7 +3,6 @@ import {
   type AgentChannel,
   type AgentSlackAction,
   type AgentSummary,
-  type RuntimeKind,
   retiredCatalogServerOf,
   storedAgentCapabilitiesSchema,
 } from "@werft-ai/contracts";
@@ -77,7 +76,9 @@ export async function agentSummaries(
       model: sql<
         string | null
       >`${agentReleases.runtimeConfigSnapshot}->>'model'`,
-      engine: sql<RuntimeKind | null>`${agentReleases.runtimeSpec} -> 'runtime' ->> 'kind'`,
+      engine: sql<
+        string | null
+      >`${agentReleases.runtimeSpec} -> 'runtime' ->> 'kind'`,
       githubEnabled: agents.githubEnabled,
       versionId: agentReleases.versionId,
       releasedAt: agentReleases.createdAt,

@@ -72,8 +72,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // 159. The branded session id and its parse put ./forms 7 bytes over 159,
   // so it moves to 160. The installation status's address list state and
   // its causes, with the held model call's event code, add 112 bytes under
-  // that.
-  "./schemas": 162 * 1024,
+  // that. The agent summary's stored engine kind and its description, merged
+  // with main's repository skill approval, put ./schemas 72 bytes over 162,
+  // so it moves to 163.
+  "./schemas": 163 * 1024,
   "./forms": 160 * 1024,
 };
 
