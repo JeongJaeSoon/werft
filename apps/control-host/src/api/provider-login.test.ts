@@ -22,6 +22,10 @@ import type {
   ResolvedWebSession,
 } from "@werft-ai/platform";
 import {
+  type AuthorizationPolicy,
+  createAuthorizationPolicy,
+} from "@werft-ai/platform";
+import {
   type MockOidcClaims,
   type MockOidcServer,
   startMockOidcServer,
@@ -541,7 +545,7 @@ function adminOf(overrides: Partial<LoginProvider> = {}) {
     secretId: OTHER_ID,
     secretVersion: 1 as number | null,
     known: "none" as LoginProviderEntryPreview,
-    outcome: "recorded" as "recorded" | "stale" | "not_found",
+    outcome: "recorded" as "recorded" | "stale" | "not_found" | "refused",
   };
   const recorded: RecordedTest[] = [];
   const admin: Pick<
@@ -657,6 +661,7 @@ describe("provider test sign-in", () => {
         configRevision: 4,
         slot: "current",
         clientSecret: CLIENT_SECRET,
+        sessionId: OWNER.sessionId,
         audit: {
           userId: OWNER.userId,
           workspaceId: OWNER.workspaceId,
@@ -838,6 +843,16 @@ describe("provider test sign-in", () => {
     });
   });
 
+  test("a pass the store refuses, the owner having lost the power while the provider answered, is refused", async () => {
+    const { stored, recorded, run } = testFor();
+    stored.outcome = "refused";
+    expect(await refusal(run(alice))).toEqual({
+      kind: "rejected",
+      reason: "test_session",
+    });
+    expect(recorded).toHaveLength(1);
+  });
+
   test("a provider that is gone when the test comes back is not found", async () => {
     const { stored, run } = testFor();
     expect(
@@ -948,6 +963,7 @@ describe("provider sign-in routes", () => {
       providerWork?: WorkGate;
       /** Whom the console session cookie of a request resolves to. */
       session?: ResolvedWebSession | null;
+      authorization?: AuthorizationPolicy;
     } = {},
   ) {
     const calls: ExternalSignInInput[] = [];
@@ -979,6 +995,7 @@ describe("provider sign-in routes", () => {
           identity,
           logger,
           passwords: new PasswordChecks(),
+          authorization: options.authorization ?? createAuthorizationPolicy(),
           ...(providers ? { providers } : {}),
           ...(options.providerWork
             ? { providerWork: options.providerWork }
@@ -1432,7 +1449,10 @@ describe("provider sign-in routes", () => {
       expiresAt: new Date(Date.now() + 60_000),
     };
 
-    function testHarness(session: ResolvedWebSession | null) {
+    function testHarness(
+      session: ResolvedWebSession | null,
+      authorization?: AuthorizationPolicy,
+    ) {
       const { admin, stored, recorded } = adminOf();
       const login = createProviderLogin({
         providers: storeOf([stored.row], CLIENT_SECRET),
@@ -1440,7 +1460,11 @@ describe("provider sign-in routes", () => {
         consoleOrigin: CONSOLE_ORIGIN,
         flowKey: FLOW_KEY,
       });
-      const h = harness({ providers: login, session });
+      const h = harness({
+        providers: login,
+        session,
+        ...(authorization ? { authorization } : {}),
+      });
       /** A test started by OWNER, brought back with this request's cookies. */
       const bring = async (claims: MockOidcClaims) => {
         const started = await login.startTest({
@@ -1547,6 +1571,31 @@ describe("provider sign-in routes", () => {
         expect(h.calls).toEqual([]);
       });
     }
+
+    test("the policy decides, as the session is now: an owner's session it refuses is 401", async () => {
+      const asked: unknown[] = [];
+      const allowed = createAuthorizationPolicy();
+      const h = testHarness(ownerSession, {
+        ...allowed,
+        authorize: async (request, options) => {
+          asked.push(request);
+          const decision = await allowed.authorize(request, options);
+          return { ...decision, outcome: "deny", reason_code: "role" };
+        },
+      });
+      const response = await h.bring(alice);
+      expect(response.status).toBe(401);
+      expect(h.recorded).toEqual([]);
+      expect(asked).toMatchObject([
+        {
+          action: "installation.settings.manage",
+          resource: { kind: "workspace", id: OWNER.workspaceId },
+          subject: {
+            principal: { kind: "user", id: OWNER.userId, role: "owner" },
+          },
+        },
+      ]);
+    });
 
     test("a test's cookie never signs anyone in, even where the provider is on", async () => {
       const h = testHarness(null);
