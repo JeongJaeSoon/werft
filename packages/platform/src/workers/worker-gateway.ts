@@ -220,6 +220,7 @@ import {
   type PublicUpstreamGate,
   proxyReads,
   publicDenied,
+  publicDenyAsked,
   registeredUpstream,
 } from "./private-upstream.ts";
 import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
@@ -1638,6 +1639,9 @@ export function createWorkerGateway(deps: {
     proxy: ProxyReads,
     session?: { sessionId: string; attemptId: string },
   ): Promise<EgressUpstream> {
+    const asked = judging(upstream.url, network)
+      ? publicDenyAsked(proxy.publicDeny, deps.privateUpstream)
+      : undefined;
     const judged = await judgedPublic(upstream.url, network, session);
     const out = await registeredUpstream(
       upstream,
@@ -1646,11 +1650,7 @@ export function createWorkerGateway(deps: {
       deps.privateUpstream,
     );
     if (judged && typeof out === "object") {
-      const fenced = await publicDenied(
-        out,
-        proxy.publicDeny,
-        deps.privateUpstream,
-      );
+      const fenced = await publicDenied(out, asked);
       if (typeof fenced === "object") return fenced;
       heldPublic(fenced, session);
     }
@@ -1670,18 +1670,28 @@ export function createWorkerGateway(deps: {
   }
   // A row from before the network column, or from the settings file, is
   // public unless the operator's private list alone names its host: that
-  // one keeps to the private rules it always had. True when it was judged.
+  // one keeps to the private rules it always had.
+  function judging(
+    url: string,
+    network: ConnectionNetwork | undefined,
+  ): boolean {
+    if (deps.publicUpstream === undefined || network === "private") {
+      return false;
+    }
+    return (
+      network !== undefined ||
+      (deps.privateUpstream !== undefined &&
+        !deps.privateUpstream.operatorListed(url))
+    );
+  }
+  // True when it was judged public.
   async function judgedPublic(
     url: string,
     network: ConnectionNetwork | undefined,
     session: { sessionId: string; attemptId: string } | undefined,
   ): Promise<boolean> {
     const gate = deps.publicUpstream;
-    if (gate === undefined || network === "private") return false;
-    if (network === undefined) {
-      if (deps.privateUpstream === undefined) return false;
-      if (deps.privateUpstream.operatorListed(url)) return false;
-    }
+    if (gate === undefined || !judging(url, network)) return false;
     const judged = await gate.judge(url);
     if (judged === "public") return true;
     if (judged === "address_not_allowed") {

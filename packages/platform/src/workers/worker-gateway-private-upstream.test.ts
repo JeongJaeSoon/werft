@@ -550,6 +550,20 @@ describe("a connection judged public, for a proxy that reads a deny list on it",
     }
   });
 
+  test("the hosts are asked beside the judgment, not after it", async () => {
+    const before: number[] = [];
+    const made = harness({
+      network: "public",
+      judgeNetwork: "public",
+      publicJudge: () => {
+        before.push(made.denyAsked.length);
+        return "public";
+      },
+    });
+    for (const ask of every) await ask(made.gateway, "public-deny");
+    expect(before).toEqual([1, 2, 3, 4, 5]);
+  });
+
   test("a proxy that does not read it is granted as before, and the hosts are not collected", async () => {
     const { gateway, denyAsked } = harness({
       network: "public",

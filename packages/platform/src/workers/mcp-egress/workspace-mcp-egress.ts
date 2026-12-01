@@ -11,6 +11,7 @@ import {
   PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
   publicDenied,
+  publicDenyAsked,
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
@@ -190,6 +191,25 @@ export function createWorkspaceMcpEgress(deps: {
       // operator reads in the receipt.
       return refuse("egress_proxy_outdated");
     }
+    // A server keeps the mark of the network it was registered on; one
+    // from before the column on the operator's private list stays under
+    // the proxy's lists.
+    const publicHttps =
+      mark === null &&
+      (state.network === "public" ||
+        (state.network === null &&
+          listed !== "private" &&
+          at.protocol === "https:"));
+    // Under the public rules the installation's own hosts go along, for a
+    // proxy that reads them: its lookup of the name may answer otherwise
+    // than the judgment's. Asked beside the judgment, told before the
+    // credential is read.
+    const asked = publicHttps
+      ? publicDenyAsked(
+          request.registeredPublicDeny === true,
+          deps.privateUpstream,
+        )
+      : undefined;
     if (state.network === "public" && deps.publicUpstream !== undefined) {
       // Registered public is no verdict for good: the name may since answer
       // with one of the installation's own addresses, which the proxy's
@@ -205,25 +225,9 @@ export function createWorkspaceMcpEgress(deps: {
         };
       }
     }
-    // A server keeps the mark of the network it was registered on; one
-    // from before the column on the operator's private list stays under
-    // the proxy's lists.
-    const publicHttps =
-      mark === null &&
-      (state.network === "public" ||
-        (state.network === null &&
-          listed !== "private" &&
-          at.protocol === "https:"));
-    // Under the public rules the installation's own hosts go along, for a
-    // proxy that reads them: its lookup of the name may answer otherwise
-    // than the judgment's. Told before the credential is read.
     let deny: readonly string[] | undefined;
     if (publicHttps) {
-      const fenced = await publicDenied(
-        { url: state.url, headers: [] },
-        request.registeredPublicDeny === true,
-        deps.privateUpstream,
-      );
+      const fenced = await publicDenied({ url: state.url, headers: [] }, asked);
       if (fenced === "installation_hosts_pending") {
         return {
           kind: "unavailable",

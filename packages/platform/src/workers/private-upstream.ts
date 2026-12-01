@@ -111,11 +111,28 @@ export async function registeredUpstream(
  */
 export async function publicDenied(
   upstream: EgressUpstream,
-  proxyReadsDeny: boolean,
-  gate: PrivateUpstreamGate | undefined,
+  asked: Promise<readonly string[] | null> | undefined,
 ): Promise<EgressUpstream | "installation_hosts_pending"> {
-  if (!proxyReadsDeny || gate === undefined) return upstream;
-  const deny = await gate.deny();
+  if (asked === undefined) return upstream;
+  const deny = await asked;
   if (deny === null || deny.length === 0) return "installation_hosts_pending";
   return { ...upstream, deny: [...deny] };
+}
+
+/**
+ * The installation's own hosts for `publicDenied`, asked now: beside the
+ * judgment, which asks them too, not after it, where the two in a row could
+ * outlast the authorizer's deadline. Undefined for a proxy that does not
+ * read them.
+ */
+export function publicDenyAsked(
+  proxyReadsDeny: boolean,
+  gate: PrivateUpstreamGate | undefined,
+): Promise<readonly string[] | null> | undefined {
+  if (!proxyReadsDeny || gate === undefined) return undefined;
+  const asked = gate.deny();
+  // Awaited only once the judgment passes; a throw before then is no
+  // unhandled one.
+  asked.catch(() => {});
+  return asked;
 }

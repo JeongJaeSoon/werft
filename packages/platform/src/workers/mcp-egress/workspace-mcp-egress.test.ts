@@ -675,6 +675,25 @@ describe("a server under the public rules, for a proxy that reads a deny list on
     }
   });
 
+  test("the hosts are asked beside the judgment, not after it", async () => {
+    const { asked, gate } = hosts(OWN);
+    const before: number[] = [];
+    const { decide } = egress(
+      { network: "public" },
+      {
+        gate,
+        publicGate: {
+          judge: async () => {
+            before.push(asked());
+            return "public" as const;
+          },
+        },
+      },
+    );
+    expect(await decide(fenced, reads)).toMatchObject({ kind: "granted" });
+    expect(before).toEqual([1]);
+  });
+
   test("a proxy that does not read it gets the grant as before, and the hosts are not collected", async () => {
     const { asked, gate } = hosts(OWN);
     const { decide } = egress({ network: "public" }, { gate, publicGate });
