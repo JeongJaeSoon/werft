@@ -282,9 +282,11 @@ integration(
       }
     }, 30_000);
 
-    // The naming read the team's member before a removal committed, and the
-    // member is back by the time it locks the team: the team administered the
-    // agent all along, so the naming adds nothing and must not claim it did.
+    // The team already administers the agent; its only member is removed, so
+    // the agent is ownerless. The naming starts from a read that still has
+    // that member, and while it waits on the team lock the member is added
+    // back: the admin row is already there, the naming adds nothing and must
+    // not claim it did.
     test("a team already admin of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
       const r = await round();
       await db.insert(agentAdminTeams).values({
@@ -326,8 +328,9 @@ integration(
         );
         const queued = await untilQueued(pid);
         await held.query("COMMIT");
+        const named = await naming;
         expect(queued).toBe(true);
-        expect(await naming).toEqual({ outcome: "not_ownerless" });
+        expect(named).toEqual({ outcome: "not_ownerless" });
         expect(await receiptCount(receiptId)).toBe(0);
       } finally {
         await letGo();

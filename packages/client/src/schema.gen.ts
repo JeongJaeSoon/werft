@@ -4906,7 +4906,7 @@ export interface paths {
         put?: never;
         /**
          * Name an admin of an agent no one can approve for
-         * @description Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (every member the naming locked went, three times over) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
+         * @description Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (none of the up to 20 members it read was still active once it locked them, three times over) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -16478,7 +16478,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Password sign-in is closed and the member is not the emergency admin (`details.reason_code: password_login_closed`). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Password sign-in is closed and the member is not the emergency admin (`details.reason_code: password_login_closed`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -19773,7 +19773,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -20448,7 +20448,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -20624,7 +20624,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -20927,7 +20927,7 @@ export interface operations {
             };
             /**
              * @description - `GITHUB_LINK_NOT_CONFIGURED`: GitHub account linking is not set up: `error.details.reason_code` is `no_author_app` (the workspace has no author GitHub App) or `github_oauth_unset` (the App's client id or client secret, or the console's origin, is missing). Ask an owner or admin to finish user linking in Integrations > GitHub.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {
                 headers: {
@@ -21663,7 +21663,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -22497,7 +22497,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The provider is on (`details.reason_code: provider_enabled`). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The provider is on (`details.reason_code: provider_enabled`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -22680,7 +22680,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The provider is on and the change names its client ID or client authentication (`details.reason_code: provider_enabled`). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The provider is on and the change names its client ID or client authentication (`details.reason_code: provider_enabled`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -22882,7 +22882,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The provider is on (`details.reason_code: provider_enabled`). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The provider is on (`details.reason_code: provider_enabled`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -23186,7 +23186,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The provider has no client ID or no client secret yet (`details.reason_code: not_tested`). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The provider has no client ID or no client secret yet (`details.reason_code: not_tested`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -23343,7 +23343,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. No test sign-in passed with the settings as they are now, or the client ID or secret is missing (`details.reason_code: not_tested`). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. No test sign-in passed with the settings as they are now, or the client ID or secret is missing (`details.reason_code: not_tested`). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -23501,7 +23501,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Password sign-in is closed and this is the last provider that is on (`details.reason_code: last_provider`): open password sign-in first. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Password sign-in is closed and this is the last provider that is on (`details.reason_code: last_provider`): open password sign-in first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -23731,7 +23731,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. `details.reason_code` says why. Closing passwords: `no_provider` (no provider is on), `no_emergency_admin` (none is named, or the one named can no longer sign in with a password), `locks_out_actor` (the caller is not the emergency admin and has no account of a provider that is on; GET answers this ahead as `caller_has_provider_account: false`). Naming the emergency admin: `not_eligible` (not an owner who is on and has a password), `locks_out_actor` (passwords are closed, and the caller is the one being replaced with no provider account to come back with). */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. `details.reason_code` says why. Closing passwords: `no_provider` (no provider is on), `no_emergency_admin` (none is named, or the one named can no longer sign in with a password), `locks_out_actor` (the caller is not the emergency admin and has no account of a provider that is on; GET answers this ahead as `caller_has_provider_account: false`). Naming the emergency admin: `not_eligible` (not an owner who is on and has a password), `locks_out_actor` (passwords are closed, and the caller is the one being replaced with no provider account to come back with). */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -24415,7 +24415,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. No address is saved (`details.reason_code: webhook_url_unset`): save one first. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. No address is saved (`details.reason_code: webhook_url_unset`): save one first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -25716,7 +25716,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. It is the only usable way to sign in the user has (`details.reason_code: last_login_method`): while password sign-in is closed a password counts as one only for the emergency admin. Or it is the emergency admin's password (`details.reason_code: emergency_admin`): name another owner first. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. It is the only usable way to sign in the user has (`details.reason_code: last_login_method`): while password sign-in is closed a password counts as one only for the emergency admin. Or it is the emergency admin's password (`details.reason_code: emergency_admin`): name another owner first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -26748,7 +26748,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -27111,7 +27111,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
              *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
@@ -27289,7 +27289,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `REQUEST_STALE`: The request was made against state that has since moved on.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
@@ -31237,7 +31237,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -31765,7 +31765,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Checked before the admission state, so a stale revision answers this even on a session that is already paused.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Checked before the admission state, so a stale revision answers this even on a session that is already paused.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
              *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first.
@@ -31957,7 +31957,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Checked before the admission state, but after `closed`: a closed session answers `SESSION_CLOSED` whatever the revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Checked before the admission state, but after `closed`: a closed session answers `SESSION_CLOSED` whatever the revision.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first. The session is pausing; close it once it is paused.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
              *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. The session is stopping; close it once the terminate receipt has settled.
@@ -32150,7 +32150,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here it is also the answer when the revision matches but `expected_admission_state` is not the session's admission (the message names the current one): rereading for a new revision is not enough, decide again on the admission the session is in now. When both differ, the message is about the revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here it is also the answer when the revision matches but `expected_admission_state` is not the session's admission (the message names the current one): rereading for a new revision is not enough, decide again on the admission the session is in now. When both differ, the message is about the revision.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt. Reserved: this operation does not currently return it, because it accepts a session in that state.
              *     - `SESSION_STOPPED`: The session is stopping or stopped; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state.
@@ -32339,7 +32339,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. The session is already active.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt.
              *     - `SESSION_CLOSING`: The session is closing; wait for the close receipt. A close that cannot finish returns the session to `active`.
@@ -32535,7 +32535,7 @@ export interface operations {
             };
             /**
              * @description - `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `REQUEST_STALE`: The request was made against state that has since moved on. The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session a failed restore did not stop.
              *     - `SESSION_PAUSED`: The session is pausing or paused; resume it first. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.
              *     - `SESSION_RESUMING`: The session is resuming; wait for the resume receipt. Reserved: this operation does not currently return it, because it accepts a session in that state. A decision that does not apply to the session answers `REQUEST_STALE`.
@@ -33019,7 +33019,7 @@ export interface operations {
             };
             /**
              * @description - `INVITE_USED`: The invite was already accepted and cannot be used again.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The account is the emergency admin and the invite would turn back on a membership older than the one they sign in through as an owner, in a role other than owner (`details.reason_code: emergency_admin`). The invite is not spent.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The account is the emergency admin and the invite would turn back on a membership older than the one they sign in through as an owner, in a role other than owner (`details.reason_code: emergency_admin`). The invite is not spent.
              */
             409: {
                 headers: {
@@ -33302,7 +33302,7 @@ export interface operations {
              * @description - `ACCOUNT_DISABLED`: The account is suspended. Lift the suspension before changing the role or enabling the membership.
              *     - `MEMBER_DISABLED`: The membership is disabled. Enable it before changing the role.
              *     - `LAST_OWNER`: The change would leave the workspace with no live owner.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first.
              */
             409: {
                 headers: {
@@ -33462,7 +33462,7 @@ export interface operations {
             };
             /**
              * @description - `LAST_OWNER`: The change would leave the workspace with no live owner.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first.
              */
             409: {
                 headers: {
@@ -33777,7 +33777,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. The person is the emergency admin (`details.reason_code: emergency_admin`): name another owner with PATCH /v1/login-settings first. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -34277,7 +34277,7 @@ export interface operations {
              * @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.
              *     - `SLACK_LINK_NOT_CONFIGURED`: Slack account linking cannot start: the workspace has no link app, nothing to make one with (no usable App Configuration Token) and no fallback OIDC app. `error.details.reason_code` is `config_token` or `no_console` (`store_off` does not occur: the API does not start without its master key, PLATFORM_SECRET_KEY). Ask an owner or admin to set up Slack in Integrations.
              *     - `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {
                 headers: {
@@ -35544,7 +35544,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -35869,7 +35869,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `RELEASE_SPEC_UNAVAILABLE`: The release's connection is disabled or gone, or its model left the connection's list; release the agent again. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the release row was stored by a newer build and this build cannot read it (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or activate another release.
              *     - `CREDENTIAL_UNBOUND`: The release names a credential its agent has no live binding for; an agent admin must bind it first.
              */
@@ -40293,7 +40293,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and only a call without `If-Match` gets this (with one, a moved repository answers 412 first): the repository was restored or pointed at another ref while this call checked its ref (`reason_code` `repository_changed`). Read it again and send the change again. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and only a call without `If-Match` gets this (with one, a moved repository answers 412 first): the repository was restored or pointed at another ref while this call checked its ref (`reason_code` `repository_changed`). Read it again and send the change again. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -40768,7 +40768,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -43179,7 +43179,7 @@ export interface operations {
             };
             /**
              * @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {
                 headers: {
@@ -43714,7 +43714,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -43869,7 +43869,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -44075,7 +44075,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -45872,7 +45872,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -46045,7 +46045,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -46600,7 +46600,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -47176,7 +47176,7 @@ export interface operations {
              * @description - `AGENT_NOT_ACTIVE`: The agent has no active release; activate one first.
              *     - `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an owner or admin pastes a new one).
              *     - `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.
              */
             409: {
                 headers: {
@@ -47489,7 +47489,7 @@ export interface operations {
             /**
              * @description - `SLACK_APP_CREATING`: The Slack app (the agent's, or the workspace's link app) is still being created. `error.details.uncertain: true` means Slack's answer was lost: check api.slack.com/apps for an app made at that time, delete it, then retry with `replace_uncertain: true`.
              *     - `SLACK_APP_GONE`: Slack no longer has the agent's app: asked with the App Configuration Token of the Slack user who made the app, `apps.manifest.export` answered that it does not exist (e.g. it was deleted in Slack). `error.details` names the `slack_app_id` and Slack's `app_id`. Delete the app with `DELETE /v1/workspaces/{id}/slack/apps/{app_id}` and create it again.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app is being deleted.
              *     - `CONFIG_TOKEN_INVALID`: The workspace's Slack App Configuration Token cannot be used. `error.details.reason_code` is `not_set` (none stored), `rejected` (Slack refused it; paste another) or `needs_reentry` (Slack no longer takes the stored token, or a rotation's answer was lost; an owner or admin pastes a new one).
              */
             409: {
@@ -47700,7 +47700,7 @@ export interface operations {
              *     - `SLACK_INSTALL_CONFLICT`: This Slack app is already installed in that Slack team for another workspace.
              *     - `AGENT_IDENTITY_TAKEN`: The Slack app and team are already pinned to another agent; revoke that identity first.
              *     - `CREDENTIAL_REF_IN_USE`: The credential name is already held by an agent identity, or bound to an agent an identity would take it from.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app changed, or the install was revoked, while it was being installed; start again.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here: the agent's app changed, or the install was revoked, while it was being installed; start again.
              */
             409: {
                 headers: {
@@ -51445,7 +51445,7 @@ export interface operations {
             /**
              * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, or the team is deleted or has no enabled member: naming them would still leave the agent with no one to approve for it. `details.reason_code` says which.
              *     - `AGENT_NOT_OWNERLESS`: The agent is archived, or someone administers it again. Read the list of agents no one administers again.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: every team member the naming locked went before it could name the team, three times over. Send the same request again.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: none of the up to 20 team members the naming read was still active once it locked them, three times over. Send the same request again.
              */
             409: {
                 headers: {
@@ -52177,7 +52177,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -52409,7 +52409,7 @@ export interface operations {
             };
             /**
              * @description - `ALREADY_EXISTS`: A resource with the same identity already exists; the operation names which field must be unique.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             *     - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -52736,7 +52736,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -52979,7 +52979,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -53165,7 +53165,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -53478,7 +53478,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
+             * @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision.
              *     - `DECISION_MODEL_REQUIRED`: The installation has no decision model (an enabled `openai_decisions` connection). Achievement rules, categories, types, judge settings and reviews stay read only until the installation owner sets one up.
              */
             409: {
@@ -54043,7 +54043,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -54293,7 +54293,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -54536,7 +54536,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -54689,7 +54689,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -54844,7 +54844,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -54969,7 +54969,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -55094,7 +55094,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -55242,7 +55242,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. */
+            /** @description - `REVISION_CONFLICT`: Another change got there first, or the resource's current state does not allow this; the operation's note says which. On a session command it means `expected_revision` is not the session's current `revision`: reread the session, check the intent still holds, and retry with the new revision. */
             409: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
