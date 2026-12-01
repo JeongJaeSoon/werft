@@ -111,7 +111,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 ### Codex 엔진을 지운 릴리스
 
-이 릴리스(`v0.6.4`)부터 Codex 엔진이 없다. worker 이미지는 Claude 하나다. API가 시작할 때와 그 뒤 10분마다 `openai_responses` 연결과 그 키, `codex_app_server` runtime의 release, 그 release를 가리키거나 Codex runtime·엔진이 저장된 세션과 거기 딸린 기록, 그 release를 가리키는 활성화 기록을 지우고, 지운 연결에 저장한 에이전트 초안은 비운다. 지운 기록은 되돌릴 수 없다. 설정에 Codex로 선언된 worker 이미지가 남아 있으면 scheduler와 API가 시작하지 않는다. Codex sandbox를 끈(`disabled`) 설치는 올린 뒤 격리 표시가 달라져 기존 worker가 교체 대상이 된다. 세션을 쥔 worker는 drain 기한까지 그 일을 기다린 뒤 교체되고, 기한이 지나면 일하는 중이어도 교체된다.
+이 릴리스(`v0.6.4`)부터 Codex 엔진이 없다. worker 이미지는 Claude 하나다. API가 시작할 때와 그 뒤 10분마다 `openai_responses` 연결과 그 키, `codex_app_server` runtime의 release, 그 release를 가리키거나 Codex runtime·엔진이 저장된 세션과 거기 딸린 기록, 그 release를 가리키는 활성화 기록을 지우고, 지운 연결에 저장한 에이전트 초안은 비운다. 지운 기록은 되돌릴 수 없다. 설정에 Codex로 선언된 worker 이미지가 남아 있으면 scheduler와 API가 시작하지 않는다. Codex sandbox를 끈 설치(Compose의 `CODEX_SANDBOX=disabled`, Helm의 `codexSandbox.enabled: false`)는 올린 뒤 격리 표시가 달라져 기존 worker가 교체 대상이 된다. 하던 일이 없는 worker는 바로, 일하는 worker는 그 일이 끝난 뒤 교체되고, drain 기한이 지나면 일하는 중이어도 교체된다.
 
 1. **올리기 전에 DB를 백업한다.** 지운 Codex 기록은 되돌릴 수 없으므로 [1. 대상 입력과 백업](#1-대상-입력과-백업)의 백업을 먼저 받는다.
 2. **Codex release가 활성인 에이전트에 다른 연결의 release를 둔다.** 백업 뒤, 올리기 전에 다른 연결로 release를 게시하고 활성화한다. Codex release가 활성인 채로 올린 에이전트는 정리 뒤 활성 release가 없어진다(활성 revision `-1`). 올리는 동안 옛 replica가 활성화했거나 정리가 지우지 못한 Codex release가 활성인 에이전트는 에이전트 목록에 남고 엔진 칸에 **지원 안 됨**으로 보인다. 그 release로는 아무것도 실행하지 않고, 다시 활성화할 수도 없다(`409` `RELEASE_SPEC_UNAVAILABLE`).
@@ -157,7 +157,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 1. **migration이 도는 동안에는 관리자 행을 바꾸는 SQL 스크립트를 돌리지 않는다.** migration `agent_admin_min_one`은 `agents`를 먼저 잠그고 관리자 표를 잠근다. 순서가 다른 스크립트와 만나면 PostgreSQL이 한쪽을 교착(`40P01`)으로 끊는다. 끊긴 쪽은 아무것도 남기지 않으니 다시 실행한다.
 2. **SQL이나 스크립트로 관리자를 바꿀 때는 새 관리자를 먼저 더한다.** 새 관리자를 더한 뒤 옛 관리자를 뺀다(한 트랜잭션 안의 교체는 된다). 에이전트를 직접 만들 때는 같은 트랜잭션에서 관리자 행(`agent_admins`나 `agent_admin_teams`)도 넣는다. 롤링 업그레이드 중 옛 API replica에서는 마지막 관리자 빼기가 409 대신 서버 오류(5xx)로 실패한다. 다시 시도하지 말고 새 관리자를 먼저 더한다.
-3. **올린 뒤 관리자 없는 에이전트를 확인하고 관리자를 정한다.** migration은 관리자 행이 없는 에이전트에 만든 사람(그 워크스페이스의 활성 구성원일 때)을 넣고, 채운 수와 남은 수를 NOTICE로 남긴다. 만든 사람이 없거나 떠난 에이전트는 관리자 행 없이 남는다(NOTICE의 남은 수). 화면은 지금 관리할 살아 있는 사람이 없는 에이전트를 보이므로, 담당 팀의 팀 관리자(`lead`)가 있는 에이전트는 나오지 않는다. owner·admin은 콘솔의 **관리자 없는 에이전트** 화면(`GET /v1/ownerless-agents`, `POST /v1/ownerless-agents/{id}/admins`)에서 남은 에이전트를 모아 보고 관리자를 정한다. 필요하면 에이전트를 멈추거나 그 key를 회수한다.
+3. **올린 뒤 관리자 없는 에이전트를 확인하고 관리자를 정한다.** migration은 관리자 행이 없는 에이전트에 만든 사람(그 워크스페이스의 활성 구성원일 때)을 넣고, 채운 수와 남은 수를 NOTICE로 남긴다. 만든 사람이 없거나 떠난 에이전트는 관리자 행 없이 남는다(NOTICE의 남은 수). 화면은 지금 관리할 살아 있는 사람이 없는 에이전트를 보이므로, 보관되지 않은 담당 팀에 활성 팀 관리자(`lead`)가 있는 에이전트는 나오지 않는다. owner·admin은 콘솔의 **관리자 없는 에이전트** 화면(`GET /v1/ownerless-agents`, `POST /v1/ownerless-agents/{id}/admins`)에서 남은 에이전트를 모아 보고 관리자를 정한다. 필요하면 에이전트를 멈추거나 그 key를 회수한다.
 4. **비공개 Slack 채널 연결을 승인할 사람을 에이전트 관리자로 넣는다.** 비공개 채널 연결의 승인·거절은 이제 그 에이전트의 관리자만 한다. owner·admin이 승인해 오던 설치는 승인할 사람을 그 에이전트의 관리자로 넣는다(에이전트 상세의 관리자 화면 또는 `POST /v1/agents/{id}/admins`).
 
 ### egress proxy가 공개 grant의 설치 주소를 다시 판정하는 릴리스
