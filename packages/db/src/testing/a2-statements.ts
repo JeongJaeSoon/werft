@@ -641,14 +641,35 @@ export async function a2Statements(
         'a reply', now() + interval '1 minute', now() + interval '10 minutes')`);
     return id;
   };
-  await path("contexts.read (the DM)", () =>
-    createPostgresContextFragmentSource(db).read({
+  // The agent's mention in that thread, of the session the DM parents.
+  await db
+    .update(sessions)
+    .set({ parentConversationId: dm })
+    .where(eq(sessions.id, working));
+  await db.execute(sql`
+    INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, session_id)
+    VALUES (${ws}::uuid, ${agentId}::uuid, ${TEAM}, ${DM_CHANNEL},
+      '600.970001', 'mention', ${working}::uuid)`);
+  let context: Awaited<
+    ReturnType<ReturnType<typeof createPostgresContextFragmentSource>["read"]>
+  > = { fragments: [], unreadable: 0 };
+  await path("contexts.read (the DM)", async () => {
+    context = await createPostgresContextFragmentSource(db).read({
       kind: "dm",
       workspaceId: ws,
       agentId,
       personUserId: person,
-    }),
+    });
+  });
+  const engaged = context.fragments.flatMap((f) =>
+    f.kind === "engagement" && f.target.kind === "session"
+      ? [f.target.sessionId]
+      : [],
   );
+  if (engaged.join() !== working) {
+    throw new Error("the DM's context did not take the session's mention");
+  }
   const rule: JudgmentRule = { decision: "reply", reason: "default_reply" };
   const reply = { workspaceId: ws, agentId, teamId: TEAM, topicId, rule };
   const inSession = await replyIn("600.970002");
