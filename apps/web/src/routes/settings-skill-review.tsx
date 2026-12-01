@@ -448,16 +448,25 @@ function ReviewActions({
     ...skillRepositoryQuery(client, (repositoryId ?? "") as SkillRepositoryId),
     enabled: repositoryId !== null && state === "pending",
   });
-  const checkedAt =
+  const pending =
     repository.data?.skills.find(
       (one) => one.pending_version?.version_id === versionId,
-    )?.pending_version?.checked_at ?? null;
+    )?.pending_version ?? null;
+  const checkedAt = pending?.checked_at ?? null;
+  // What this page shows is measured from the version before it; the check
+  // sent must have measured from the same one.
+  const shown = useQuery(skillFilesQuery(client, versionId));
+  const sameBaseline =
+    shown.isSuccess &&
+    (shown.data.previous_approved?.id ?? null) ===
+      (pending?.baseline?.version_id ?? null);
   // A repository's version is approved only while it waits: a rejected or
   // approved one is never the latest pending.
   const approvable =
     skills.isSuccess &&
     listed !== undefined &&
-    (repositoryId === null || (state === "pending" && repository.isSuccess));
+    (repositoryId === null ||
+      (state === "pending" && checkedAt !== null && sameBaseline));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus
