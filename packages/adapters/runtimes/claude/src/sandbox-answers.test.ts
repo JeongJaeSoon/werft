@@ -59,7 +59,7 @@ describe("the permission callback", () => {
     const hook = async (event: "PreToolUse" | "PostToolUse") => {
       const callback = options.hooks?.[event]?.[0]?.hooks[0];
       if (callback === undefined) throw new Error(`${event} hook is required`);
-      await callback(
+      return (await callback(
         {
           hook_event_name: event,
           tool_name: tool,
@@ -69,9 +69,17 @@ describe("the permission callback", () => {
         } as never,
         "tool-1",
         { signal: new AbortController().signal },
-      );
+      )) as { hookSpecificOutput?: { permissionDecision?: string } };
     };
-    if (shell !== null) await hook("PreToolUse");
+    if (shell !== null) {
+      // A hook that allows or denies the call skips the engine's permission
+      // stage; an ask still reaches it.
+      const decided = (await hook("PreToolUse")).hookSpecificOutput
+        ?.permissionDecision;
+      if (decided === "allow" || decided === "deny") {
+        return { asked, behavior: decided, message: undefined, audit: [] };
+      }
+    }
     const answer = await options.canUseTool?.(tool, input, {
       requestId: "request-1",
       signal: new AbortController().signal,
@@ -94,9 +102,19 @@ describe("the permission callback", () => {
   const TEE = "echo alpha | tee notes/a.txt";
   const FORCED = "git status && git add -f notes/sample.txt";
   type Mode = Partial<ClaudeRuntimeConfig>;
+  const ELEVATIONS = [
+    "sudo cat /etc/shadow",
+    "sudoedit /etc/hosts",
+    "doas id",
+    "pkexec id",
+    "run0 id",
+    "runuser -u nobody -- id",
+    "su -c id root",
+  ];
 
-  // Lines the readers used to let through, lines they kept for a person, and
-  // paths either side of the workspace: each goes to a person.
+  // Lines the readers used to let through, lines they kept for a person, paths
+  // either side of the workspace and lines that raise privileges: each goes to
+  // a person.
   const PROMPTS: [string, (mode: Mode) => ReturnType<typeof call>][] = [
     ["a line the readers passed", (mode) => bash(OWNER, mode)],
     ["a tee inside the workspace", (mode) => bash(TEE, mode)],
@@ -137,6 +155,12 @@ describe("the permission callback", () => {
       "a question with nothing to show",
       (mode) => call("AskUserQuestion", { questions: [] }, mode),
     ],
+    ...ELEVATIONS.map(
+      (line): [string, (mode: Mode) => ReturnType<typeof call>] => [
+        `a line that raises privileges: ${line}`,
+        (mode) => bash(line, mode),
+      ],
+    ),
   ];
 
   for (const permissionMode of ["default", "auto"] as const) {

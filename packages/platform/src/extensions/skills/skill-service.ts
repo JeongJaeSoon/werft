@@ -26,6 +26,7 @@ import {
 import {
   createExtensionBundleService,
   EXTENSION_MANAGER_ROLES,
+  type RepositoryAccess,
 } from "../bundles/bundle-service.ts";
 import type {
   BundleInputFile,
@@ -60,6 +61,12 @@ const refused = (reasonCode: string, message: string, details = {}) =>
 /** A per-skill control asked of a registered repository's skill. */
 const REPOSITORY_SKILL = (message: string) =>
   refused("repository_skill", message);
+
+/** An approval of a registered repository's version that does not hold now. */
+const APPROVAL_CONFLICT = (reasonCode: string, message: string) =>
+  new SessionServiceError("REVISION_CONFLICT", message, undefined, {
+    reason_code: reasonCode,
+  });
 
 const SELF_REVIEW = () =>
   new SessionServiceError(
@@ -152,6 +159,8 @@ export type SkillServiceDeps = {
   hosts?: HostExtractor;
   /** GitHub skills' sources as the list shows them, by name. */
   gitSources?: (workspaceId: string) => Promise<Map<string, SkillGitSource>>;
+  /** Asked before a registered repository's version is approved. */
+  repositoryAccess?: RepositoryAccess;
 };
 
 export function createSkillService(deps: SkillServiceDeps) {
@@ -363,14 +372,9 @@ export function createSkillService(deps: SkillServiceDeps) {
               name,
               source: git === null ? ("upload" as const) : ("github" as const),
               git,
-              // No one reviews a registered repository's version: one left
-              // waiting there is held back by the gate, not by a person.
-              pending_count: ofRepositories.has(name)
-                ? 0
-                : versions.filter(
-                    (row) =>
-                      row.review === "pending" && row.archivedAt === null,
-                  ).length,
+              pending_count: versions.filter(
+                (row) => row.review === "pending" && row.archivedAt === null,
+              ).length,
               versions: versions.sort(byVersion).map(skillVersionViewOf),
               workspace_attachment:
                 attached === undefined
@@ -545,6 +549,9 @@ export function createSkillService(deps: SkillServiceDeps) {
         principal: caller,
         bundleId: id,
         review: request.decision,
+        ...(request.checked_at === undefined
+          ? {}
+          : { checkedAt: request.checked_at }),
       });
       switch (result.outcome) {
         case "reviewed":
@@ -570,9 +577,25 @@ export function createSkillService(deps: SkillServiceDeps) {
             "version_archived",
             "An archived version is not reviewed",
           );
-        case "repository_skill":
-          throw REPOSITORY_SKILL(
-            "Only its repository's automatic check approves a version of this skill; it can be rejected",
+        case "baseline_changed":
+          throw APPROVAL_CONFLICT(
+            "baseline_changed",
+            "The version before it is no longer the one its automatic check compared it with; check the repository again, then approve the version that check leaves waiting",
+          );
+        case "not_latest":
+          throw APPROVAL_CONFLICT(
+            "not_latest",
+            "Only the one version of this skill waiting for approval can be approved",
+          );
+        case "repository_changed":
+          throw APPROVAL_CONFLICT(
+            "repository_changed",
+            "The repository or the skill's switch changed since its automatic check passed this version; check the repository again",
+          );
+        case "repository_unreadable":
+          throw APPROVAL_CONFLICT(
+            "repository_unreadable",
+            "GitHub no longer answers for the repository as it was registered, or the skill is switched off or gone from it; nothing of it is approved",
           );
       }
     },

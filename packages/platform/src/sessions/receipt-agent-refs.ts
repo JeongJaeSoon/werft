@@ -55,6 +55,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     set_agent_caller_limits: ON_AGENT,
     add_agent_admin: ON_AGENT,
     remove_agent_admin: ON_AGENT,
+    assign_ownerless_agent_admin: ON_AGENT,
     bind_credential: ON_AGENT,
     unbind_credential: ON_AGENT,
     link_agent_identity: ON_AGENT,

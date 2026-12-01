@@ -219,7 +219,7 @@ describe("registering", () => {
         currentVersionId: null,
         lastCheck: null,
         passedTreeSha: null,
-        notice: null,
+        pendingVersion: null,
         nameOwner: null,
         nameShared: false,
       },
@@ -233,7 +233,7 @@ describe("registering", () => {
         currentVersionId: null,
         lastCheck: null,
         passedTreeSha: null,
-        notice: null,
+        pendingVersion: null,
         nameOwner: null,
         nameShared: false,
       },
@@ -606,9 +606,6 @@ describe("a write sent with the generation it was read at", () => {
       await store.setRef({ ...stale, ref: "main", generation: 1 }),
     ).toEqual(told);
     expect(
-      await store.acknowledge({ ...stale, skillId, versionId: randomUUID() }),
-    ).toEqual(told);
-    expect(
       await store.begin(workspaceId, id, manual, 60_000, generation(1)),
     ).toEqual(told);
 
@@ -646,14 +643,6 @@ describe("a write sent with the generation it was read at", () => {
     ).toMatchObject({ outcome: "updated", repository: { generation: 4 } });
     // Past the generation, on to what the call itself is about.
     expect(
-      await store.acknowledge({
-        ...managed(),
-        ifMatch: generation(4),
-        skillId,
-        versionId: randomUUID(),
-      }),
-    ).toEqual({ outcome: "no_notice" });
-    expect(
       (await store.begin(workspaceId, id, manual, 60_000, generation(4)))
         .outcome,
     ).toBe("started");
@@ -684,9 +673,6 @@ describe("a write sent with the generation it was read at", () => {
     expect(await store.setSwitch({ ...stale, skillId, enabled: true })).toEqual(
       { outcome: "removed" },
     );
-    expect(
-      await store.acknowledge({ ...stale, skillId, versionId: randomUUID() }),
-    ).toEqual({ outcome: "removed" });
     expect(await store.setRef({ ...stale, ref: "v2", generation: 1 })).toEqual({
       outcome: "not_found",
     });

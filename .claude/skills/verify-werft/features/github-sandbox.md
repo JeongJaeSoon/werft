@@ -191,13 +191,14 @@ ap_compose logs egress-proxy 2>&1 | grep -c "lfs"
 . "$VERIFY_RUN/ids.sh"; ap_as owner
 W='for i in $(seq 1 60); do git rev-parse -q --verify refs/remotes/sandbox/main && break; sleep 2; done; git remote'
 N='mkdir -p deps-check && cd deps-check && printf "%s" "{\"name\":\"deps-check\",\"version\":\"1.0.0\",\"private\":true}" > package.json && node --version && npm --version && npm install --no-audit --no-fund is-number@7.0.0 2>&1 | tail -2; echo public_exit=${PIPESTATUS[0]}; npm install --no-audit --no-fund --loglevel=http "git+https://github.com/JeongJaeSoon/werft-sandbox.git#738b715569f0ab7ba0bc414132c1a44c71df4a53" 2>&1 | grep -vE "^npm http fetch GET 200" | tail -8; echo git_exit=${PIPESTATUS[0]}; ls node_modules'
-SPEC="GATE-SPEC $(jq -nc --arg w "$W" --arg n "$N" '{id:"n1",steps:[{tool:"mcp__github__attach_repository",input:{repository_id:"sandbox"}},{tool:"Bash",input:{command:$w,description:"wait for the attached ref"}},{tool:"Bash",input:{command:$n,description:"install npm dependencies"}}],final:"installed"}')"
+SPEC="GATE-SPEC $(jq -nc --arg w "$W" --arg n "$N" '{id:"n1",steps:[{tool:"mcp__github__attach_repository",input:{repository_id:"sandbox"}},{tool:"Write",input:{file_path:".claude/n1.txt",content:"n1\n"}},{tool:"Bash",input:{command:$w,description:"wait for the attached ref"}},{tool:"Bash",input:{command:$n,description:"install npm dependencies"}}],final:"installed"}')"
 N1=$(ap_post /v1/sessions "$(jq -nc --arg r "$REL" --arg m "$SPEC" '{agent_release_id:$r, message:$m}')" | head -1 | jq -r .session_id)
 for i in $(seq 1 90); do s=$(ap_get "/v1/sessions/$N1" | head -1 | jq -r .status); case $s in needs_input|failed|idle) break;; esac; sleep 2; done
 REQ=$(ap_get "/v1/sessions/$N1/pending-requests" | head -1 | jq -r '.items[0].request_id')
 ap_post "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')"    # 403 self_approval
 ap_web POST "/v1/sessions/$N1/answers" "$(jq -nc --arg r "$REQ" '{request_id:$r, kind:"permission", action:"allow"}')" # 202
-# 다음 Bash 권한 요청도 같은 방식(cookie)으로 답하고 idle까지 기다린다.
+# 승인 확인은 .claude/ 쓰기의 카드로 한다. 뒤의 Bash 줄은 auto에서 묻지 않는다. 설치가 끝나 idle이 될 때까지 기다린다.
+for i in $(seq 1 150); do [ "$(ap_get "/v1/sessions/$N1" | head -1 | jq -r .status)" = idle ] && break; sleep 2; done
 ap_compose exec -T postgres psql -U postgres -d sessions -At -c "select payload->>'content' from events where session_id='$N1' and type='tool_result' order by id" | tee "$EVIDENCE/n1.txt"
 ap_compose logs --no-color egress-proxy 2>&1 | grep "$N1" | grep -c '"purpose":"repository","repository_id":"sandbox"'
 ```

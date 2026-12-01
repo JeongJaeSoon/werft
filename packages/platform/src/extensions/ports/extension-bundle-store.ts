@@ -17,13 +17,13 @@ import type {
 } from "./skill-repository-store.ts";
 
 /**
- * What approves a version of a registered repository's skill: registering
- * the repository approved its content, the switch offers this skill, and the
- * gate passed these bytes. The write re-reads all of it under the skill's
- * name lock and writes nothing when any of it changed since the check read
- * it: the repository removed, restored or pointed at another ref (its
- * generation), its check taken over (the lease), the switch turned off or on
- * again (the grant).
+ * What a version of a registered repository's skill is written waiting on:
+ * the switch offers this skill and the gate passed these bytes. The write
+ * re-reads all of it under the skill's name lock and writes nothing when any
+ * of it changed since the check read it: the repository removed, restored or
+ * pointed at another ref (its generation), its check taken over (the lease),
+ * the switch turned off or on again (the grant). A manager's approval is
+ * what makes the version current.
  */
 export type RepositoryApprovalInput = {
   skillRepositoryId: string;
@@ -39,8 +39,8 @@ export type RepositoryApprovalInput = {
   /**
    * The gate's pass of this content against `baselineId`, the approved
    * version before it when the gate ran (null: none). Null when the gate did
-   * not run, because the content already was an approved version: a version
-   * still waiting is then left as it is.
+   * not run, because the content already is a version it need not judge
+   * again (`repositoryVersionUsable`, rejected or archived).
    */
   gate: {
     baselineId: string | null;
@@ -84,9 +84,28 @@ export type GitVersionInput = {
   };
   /**
    * Set for a skill of a registered repository, never with `newSource` or
-   * `auto`: the version is written approved and current, or not at all.
+   * `auto`: the version is written waiting for a manager, or not at all.
    */
   repository?: RepositoryApprovalInput;
+};
+
+/**
+ * The gate's pass a registered repository's version was written waiting on,
+ * kept with it: an approval checks it against the repository and the
+ * version before it now, and the approval screen shows what it found.
+ */
+export type RepositoryGateRecord = {
+  digest: string;
+  /** The approved version before it the gate measured from; null: none. */
+  baselineId: string | null;
+  generation: number;
+  grantId: string;
+  treeSha: string;
+  commit: string;
+  at: Date;
+  warnings: SkillGateFindingRecord[];
+  /** What changed from the baseline, and the gate's notices. */
+  notices: SkillGateFindingRecord[];
 };
 
 export const EXTENSION_BUNDLE_REVIEWS = [
@@ -133,6 +152,10 @@ export type ExtensionBundle = {
   archivedAt: Date | null;
   /** The skill's current version, which following attachments resolve to. */
   current: boolean;
+  /** A registered repository's version: the gate's pass it was written on. */
+  gate: RepositoryGateRecord | null;
+  /** Approved by a gate alone, before a manager's approval was asked. */
+  gateAutoApproved: boolean;
 };
 
 export type RegisterExtensionBundleResult =
@@ -173,23 +196,6 @@ export type RegisterExtensionBundleResult =
    */
   | { outcome: "baseline_changed" };
 
-/**
- * A rejected repository version, whose step its notice drops; the first
- * approved version above it not archived, measured against it there; and the
- * approved version before the rejected one to measure that from now, as the
- * gate picks it: the last one, archived or not (null: none). `first`: an
- * approved version archived between the rejected one and `next`, the one
- * measured against the rejected one instead; it is measured again, and
- * `next`, measured from an approved version, stays as it was.
- */
-export type NoticeRemeasure = {
-  name: string;
-  rejected: { id: string; version: number };
-  next: { id: string; version: number; digest: string };
-  baseline: { id: string; digest: string } | null;
-  first?: { id: string; version: number; digest: string };
-};
-
 export type ReviewExtensionBundleResult =
   | {
       outcome: "reviewed";
@@ -197,22 +203,26 @@ export type ReviewExtensionBundleResult =
       receiptId: string;
       /** The one manager of the workspace reviewed what they registered. */
       selfReview: boolean;
-      remeasure?: NoticeRemeasure;
     }
-  /** A rejection again still measures again: the last one may not have. */
-  | {
-      outcome: "unchanged";
-      bundle: ExtensionBundle;
-      remeasure?: NoticeRemeasure;
-    }
+  | { outcome: "unchanged"; bundle: ExtensionBundle }
   | { outcome: "not_found" | "actor_inactive" | "outranked" }
   /** The registrant, while another manager could review it. */
   | { outcome: "self_review" | "archived" }
   /**
-   * An approval of a registered repository's skill: only its gate approves a
-   * version. A rejection is taken, and stays.
+   * An approval of a registered repository's version that does not hold
+   * now: the approved version before it is not the one its gate measured
+   * from (`baseline_changed`; the next check judges it again), it is not
+   * the one version waiting (`not_latest`), the repository or the switch
+   * moved since the gate passed it (`repository_changed`), or GitHub no
+   * longer answers for the repository (`repository_unreadable`).
    */
-  | { outcome: "repository_skill" };
+  | {
+      outcome:
+        | "baseline_changed"
+        | "not_latest"
+        | "repository_changed"
+        | "repository_unreadable";
+    };
 
 export type RevertSkillResult =
   | {
@@ -299,40 +309,20 @@ export interface ExtensionBundleStore {
   /**
    * Sets the review state and writes the `approve_extension` receipt. The
    * registrant may review their own version only while no other member holds
-   * a manager role; the receipt says so.
+   * a manager role; the receipt says so. A registered repository's version is
+   * approved by any manager, once, and only while its gate's pass holds: it
+   * becomes the current version.
    */
   review(input: {
     receiptId: string;
     workspaceId: string;
     bundleId: string;
     review: "approved" | "rejected";
+    /** When the check the approver saw ran: a later one refuses the approval. */
+    checkedAt?: string;
     principal: Principal;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<ReviewExtensionBundleResult>;
-  /**
-   * Drops every rejected version's step from the skill's notice and replaces
-   * the findings of `rules` in the next version's step with `findings`,
-   * measured from the baseline, in one write; with no notice, one with
-   * findings opens one from the baseline. The notice ends at the current
-   * version when its end was rejected or is past it, and one acknowledged
-   * opens again only for a rule it did not tell. Answers false, the
-   * measure not written, when the rejected version is no longer rejected,
-   * the next is no longer approved or is archived, the baseline is no longer
-   * the approved version before it, or nothing is to be written; the
-   * rejected versions' steps and the end still move then. A rejection that
-   * still stands whose next version or baseline changed answers the plan to
-   * measure again instead. With no current version the measure still
-   * writes, the notice's end at its start. `keep`, for a last round, writes
-   * the measure whatever versions changed, adding to the step's findings
-   * rather than replacing any.
-   */
-  restepNotice(input: {
-    workspaceId: string;
-    remeasure: NoticeRemeasure;
-    rules: readonly string[];
-    findings: SkillGateFindingRecord[];
-    keep?: boolean;
-  }): Promise<boolean | { remeasure: NoticeRemeasure }>;
   /**
    * Moves the skill's current version one step down: to the highest
    * approved, not archived version below it. Writes `revert_extension`.
@@ -405,4 +395,8 @@ export type ExtensionAttachment = {
   follows: boolean;
   bundle: ExtensionBundle | null;
   availability: SkillAvailability;
+  /** The name is a registered repository's skill. */
+  ofRepository: boolean;
+  /** A pin made before managers approved repository versions (`repositoryVersionUsable`). */
+  pinnedBeforeApproval: boolean;
 };

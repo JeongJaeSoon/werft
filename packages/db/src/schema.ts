@@ -7628,6 +7628,12 @@ export const extensionBundles = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     // The skill's current version: what a following attachment resolves to.
     current: boolean().notNull().default(false),
+    // A registered repository's version: what its gate passed it against, kept
+    // with the version so an approval reads the pass of the bytes it approves.
+    gate: jsonb(),
+    // Approved by a gate with no person, before a manager's approval was
+    // asked of a repository's version: it stays in use while it is current.
+    gateAutoApproved: boolean("gate_auto_approved").notNull().default(false),
   },
   (table) => [
     uniqueIndex("extension_bundles_workspace_digest_idx").on(
@@ -7643,6 +7649,12 @@ export const extensionBundles = pgTable(
     check(
       "extension_bundles_current_check",
       sql`NOT ${table.current} OR (${table.review} = 'approved' AND ${table.archivedAt} IS NULL AND ${table.version} IS NOT NULL)`,
+    ),
+    // A GitHub version is current by a person's approval; a host that makes
+    // one current with no one behind it fails here instead.
+    check(
+      "extension_bundles_git_approval_check",
+      sql`NOT ${table.current} OR ${table.git} IS NULL OR ${table.reviewedBy} IS NOT NULL OR ${table.gateAutoApproved}`,
     ),
     check(
       "extension_bundles_version_check",
@@ -8048,6 +8060,11 @@ export const extensionAttachments = pgTable(
     // Null when the row follows the skill's current version.
     bundleId: uuid("bundle_id").references(() => extensionBundles.id),
     follows: boolean().notNull().default(false),
+    // Pinned, before a manager's approval was asked of a repository's
+    // version, to one its gate approved alone: that pin keeps it in use.
+    pinnedBeforeApproval: boolean("pinned_before_approval")
+      .notNull()
+      .default(false),
     name: text().notNull(),
     mode: text().notNull(),
     createdBy: uuid("created_by")

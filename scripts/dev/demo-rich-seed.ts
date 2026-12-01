@@ -1394,8 +1394,9 @@ const RUNNING = (): string =>
     })),
     "분석을 마쳤습니다.",
   )}`;
-const permissionTurn = (command: string, description: string) => () =>
-  `다시 확인해 주세요.\n\n${scripted("keep-permission", [{ tool: "Bash", input: { command, description } }], "확인했습니다.")}`;
+// A write under .claude/ waits for a person in every mode, auto included.
+const writePermissionTurn = (path: string, content: string) => () =>
+  `다시 확인해 주세요.\n\n${scripted("keep-permission", [{ tool: "Write", input: { file_path: path, content } }], "확인했습니다.")}`;
 const questionTurn = (question: string, options: string[]) => () =>
   `다시 여쭤봅니다.\n\n${scripted(
     "keep-question",
@@ -1673,21 +1674,21 @@ const SESSIONS: SessionSpec[] = [
     title: "프로덕션 로그 확인 (권한 요청 대기)",
     agent: "deploy-helper",
     repository: true,
-    // sed's `w` is on the built-in ask list, so the turn stops for a person
-    // in auto mode too; the fake's safety check allows everything else.
+    // The fake's safety check allows every shell line, so the turn writes
+    // under .claude/ to stop for a person.
     turns: [
-      permissionTurn(
-        'kubectl logs deploy/api --since=1h | sed -n "w api.log"',
-        "프로덕션 API 로그 읽어 저장하기",
+      writePermissionTurn(
+        ".claude/api-log.md",
+        "kubectl logs deploy/api --since=1h 결과 메모\n",
       )(),
     ],
     outcome: "permission",
     // Parked at once: a waiting session then holds no worker, so a slow
     // database pass cannot fail it through a missed heartbeat.
     parkNow: true,
-    keep: permissionTurn(
-      "kubectl logs deploy/api --since=1h",
-      "프로덕션 API 로그 읽기",
+    keep: writePermissionTurn(
+      ".claude/api-log.md",
+      "kubectl logs deploy/api --since=1h 결과 메모\n",
     ),
   },
   {
@@ -1696,9 +1697,9 @@ const SESSIONS: SessionSpec[] = [
     agent: "deploy-helper",
     repository: true,
     turns: [
-      permissionTurn(
-        'psql --file migrations/staging.sql | sed -n "w migrate.log"',
-        "Apply pending migrations to staging and keep the log",
+      writePermissionTurn(
+        ".claude/migrate-log.md",
+        "psql --file migrations/staging.sql log\n",
       )(),
     ],
     outcome: "permission",
@@ -1706,9 +1707,9 @@ const SESSIONS: SessionSpec[] = [
     // database pass cannot fail it through a missed heartbeat.
     parkNow: true,
     share: { scope: "workspace" },
-    keep: permissionTurn(
-      "psql --file migrations/staging.sql",
-      "Apply pending migrations to staging",
+    keep: writePermissionTurn(
+      ".claude/migrate-log.md",
+      "psql --file migrations/staging.sql log\n",
     ),
   },
   {
@@ -1747,16 +1748,16 @@ const SESSIONS: SessionSpec[] = [
     agent: "deploy-helper",
     repository: true,
     turns: [
-      permissionTurn(
-        "git tag v2.4.0 && git push origin v2.4.0",
-        "릴리스 태그 만들고 올리기",
+      writePermissionTurn(
+        ".claude/release-v2.4.0.md",
+        "git tag v2.4.0 && git push origin v2.4.0 준비 메모\n",
       )(),
     ],
     outcome: "permission",
     parkNow: true,
-    keep: permissionTurn(
-      "git tag v2.4.0 && git push origin v2.4.0",
-      "릴리스 태그 만들고 올리기",
+    keep: writePermissionTurn(
+      ".claude/release-v2.4.0.md",
+      "git tag v2.4.0 && git push origin v2.4.0 준비 메모\n",
     ),
   },
   {

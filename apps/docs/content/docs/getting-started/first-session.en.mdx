@@ -7,7 +7,7 @@ Run one session from start to finish. The agent asks for permission to write a f
 
 ## Create a session that writes a file
 
-This script writes `hello.txt` with the `w` (write file) command of `sed` in Bash. That command is on the workspace rules' ask list, so it asks a person for permission first in every permission mode. File writes and edits inside the session workspace and local git do not ask. In `auto`, which a new release on a Claude model runs, a classifier, not a person, allows or refuses commands that are not on the ask list, so `echo alpha | tee hello.txt` or `echo alpha > hello.txt` makes no permission request ([Permission mode](/agents/permissions#permission-mode)).
+This script writes `.claude/hello.txt` with the `Write` tool. The workspace rules send a write under `.claude/` to a person in every permission mode, so it asks for permission first. Writing or editing an ordinary repository file such as `hello.txt` does not ask. In `auto`, which a new release on a Claude model runs, a classifier, not a person, allows or refuses most shell commands, so `echo alpha > hello.txt` makes no permission request ([Permission mode](/agents/permissions#permission-mode)).
 
 ```ts title="approve-and-close.ts"
 import {
@@ -18,7 +18,7 @@ import {
 import { werft } from "./werft.ts";
 
 const signal = AbortSignal.timeout(5 * 60_000);
-const COMMAND = 'echo alpha | sed -n "w hello.txt"';
+const FILE = ".claude/hello.txt";
 
 const created = await werft.sessions.create({
   agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
@@ -27,11 +27,11 @@ const created = await werft.sessions.create({
     id: "first",
     steps: [
       {
-        tool: "Bash",
-        input: { command: COMMAND, description: "write hello.txt" },
+        tool: "Write",
+        input: { file_path: FILE, content: "alpha\n" },
       },
     ],
-    final: "wrote hello.txt",
+    final: "wrote .claude/hello.txt",
   })}`,
 });
 const sessionId = created.session_id;
@@ -57,7 +57,7 @@ console.log(`turn ${first.turn_id}: ${first.status}`);
 ```
 
 ```text
-asked: Bash { command: 'echo alpha | sed -n "w hello.txt"', description: 'write hello.txt' }
+asked: Write { content: 'alpha\n', file_path: '.claude/hello.txt' }
 turn 1: completed
 ```
 
@@ -71,7 +71,7 @@ A message to the same session becomes the next turn. The worker keeps the same w
 ```ts title="approve-and-close.ts (continued)"
 const sent = await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat hello.txt","description":"read hello.txt"}}],"final":"read it"}',
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
 });
 const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
 console.log(`turn ${second.turn_id}: ${second.status}`);
