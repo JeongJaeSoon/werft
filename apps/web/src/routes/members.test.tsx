@@ -43,7 +43,7 @@ function member(overrides: Partial<MemberView>): MemberView {
     user_id: USER_ID,
     email: "owner@example.com",
     display_name: "Owner",
-    role: "owner",
+    role: "admin",
     disabled_at: null,
     created_at: "2026-10-01T00:00:00.000Z",
     ...overrides,
@@ -69,7 +69,7 @@ const noInvites = { "GET /v1/invites": () => json(200, { items: [] }) };
 
 type User = Awaited<ReturnType<typeof setupUser>>;
 
-const ROLE_NAME = { owner: "오너", admin: "어드민", member: "멤버" };
+const ROLE_NAME = { admin: "어드민", member: "멤버" };
 
 /** Opens a row's ⋯ menu and returns it. */
 async function menuOf(user: User, name: string) {
@@ -236,7 +236,7 @@ describe("구성원 화면", () => {
       within(edit)
         .getAllByRole("radio")
         .map((radio) => (radio as HTMLButtonElement).disabled),
-    ).toEqual([false, false, false]);
+    ).toEqual([false, false]);
     await user.click(within(edit).getByRole("button", { name: "취소" }));
     expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
     expect(await itemRule(user, "Gone", "다시 활성화")).toEqual({
@@ -293,11 +293,11 @@ describe("구성원 화면", () => {
     // No initials mark beside the name.
     expect(mateRow.querySelector("[data-slot=avatar]") === null).toBe(true);
     expect(roleIn("Mate")).toBe("멤버");
-    expect(roleIn("Owner")).toBe("오너");
-    // Each role has its own tone: owner violet, admin blue, member grey.
+    expect(roleIn("Owner")).toBe("어드민");
+    // Each role has its own tone: admin blue, member grey.
     expect(
-      rowOf("Owner").querySelector("[data-role=owner]")?.className,
-    ).toContain("tone-violet");
+      rowOf("Owner").querySelector("[data-role=admin]")?.className,
+    ).toContain("tone-progress");
     expect(mateRow.querySelector("[data-role=member]")?.className).toContain(
       "tone-neutral",
     );
@@ -383,37 +383,37 @@ describe("구성원 화면", () => {
       "PATCH /v1/members/2c7e1d4a-5b6f-4a8e-9d0c-1e2f3a4b5c6d": () =>
         new Promise((resolve) => {
           release = () => {
-            current = { ...teammate, role: "owner" };
+            current = { ...teammate, role: "admin" };
             resolve(json(200, current));
           };
         }),
     });
     const user = await setupUser();
-    await changeRole(user, "Mate", "owner");
+    await changeRole(user, "Mate", "admin");
     await waitFor(() =>
       expect(api.calls.some((c) => c.method === "PATCH")).toBe(true),
     );
     expect(roleIn("Mate")).toBe("멤버");
-    expect(screen.queryByText(/지금 역할은 오너입니다/) === null).toBe(true);
+    expect(screen.queryByText(/지금 역할은 어드민입니다/) === null).toBe(true);
     release();
     expect(
       await screen.findByText(
-        "Mate의 역할을 바꿨습니다. 지금 역할은 오너입니다.",
+        "Mate의 역할을 바꿨습니다. 지금 역할은 어드민입니다.",
       ),
     ).toBeDefined();
-    await waitFor(() => expect(roleIn("Mate")).toBe("오너"));
+    await waitFor(() => expect(roleIn("Mate")).toBe("어드민"));
     const patch = api.calls.find((c) => c.method === "PATCH");
-    expect(patch?.body).toEqual({ role: "owner" });
+    expect(patch?.body).toEqual({ role: "admin" });
     expect(patch?.headers.get("x-requested-with")).toBe("werft-web");
   });
 
-  test("마지막 소유자(409 LAST_OWNER)는 행이 미리 막는 이유와 같은 말로 보인다", async () => {
-    // The list still showed two owners when the other one left.
+  test("마지막 어드민(409 LAST_ADMIN)은 행이 미리 막는 이유와 같은 말로 보인다", async () => {
+    // The list still showed two admins when the other one left.
     const boss = member({
       user_id: GONE_ID,
       email: "boss@example.com",
       display_name: "Boss",
-      role: "owner",
+      role: "admin",
     });
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -424,69 +424,16 @@ describe("구성원 화면", () => {
         ),
       ...noInvites,
       [`PATCH /v1/members/${GONE_ID}`]: () =>
-        apiError(409, "LAST_OWNER", "The last owner cannot be demoted"),
+        apiError(409, "LAST_ADMIN", "The last admin cannot be demoted"),
     });
     const user = await setupUser();
     await changeRole(user, "Boss", "member");
     expect(await toastAlert(true)).toBe(
-      "하나뿐인 오너의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 오너로 정하세요.",
+      "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     );
   });
 
-  test("소유자 부여가 서버에서 403 OWNER_PROTECTED로 거절되면 그 이유를 보인다", async () => {
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
-      ...noInvites,
-      [`PATCH /v1/members/${teammate.user_id}`]: () =>
-        apiError(403, "OWNER_PROTECTED", "Only an owner can grant owner"),
-    });
-    const user = await setupUser();
-    await changeRole(user, "Mate", "owner");
-    expect(await toastAlert(true)).toBe(
-      "오너 역할을 주거나 오너의 역할·접근(비활성화·정지·다시 활성화)을 바꾸는 일은 오너만 할 수 있습니다 — 오너에게 요청하세요.",
-    );
-  });
-
-  test("소유자를 고른 뒤 서버가 소유자 부여를 막으면 저장이 막힌다", async () => {
-    let mate: typeof teammate & {
-      actions?: ReturnType<typeof openActions>;
-    } = teammate;
-    const { api, services } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, mate], next_cursor: null })),
-      ...noInvites,
-    });
-    const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    await user.click(within(edit).getByRole("radio", { name: "오너" }));
-    const save = within(edit).getByRole("button", {
-      name: "역할 바꾸기",
-    }) as HTMLButtonElement;
-    expect(save.disabled).toBe(false);
-    // Stepped down to admin since: the row now withholds the owner role.
-    mate = {
-      ...teammate,
-      actions: {
-        ...openActions(teammate),
-        change_role: {
-          ...openActions(teammate).change_role,
-          owner: { allowed: false, reason: "owner_protected" },
-        },
-      },
-    };
-    await act(() => services.queryClient.refetchQueries());
-    await waitFor(() => expect(save.disabled).toBe(true));
-    expect(
-      (within(edit).getByRole("radio", { name: "오너" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
-    expect(api.calls.some((call) => call.method === "PATCH")).toBe(false);
-  });
-
-  test("소유자에게는 소유자 선택지가 열려 있고 역할 설명이 그대로다", async () => {
+  test("어드민에게는 어드민 선택지가 열려 있고 역할 설명이 그대로다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
@@ -495,59 +442,12 @@ describe("구성원 화면", () => {
     });
     const user = await setupUser();
     const edit = await openEdit(user, "Mate");
-    const ownerRadio = within(edit).getByRole("radio", {
-      name: "오너",
+    const adminRadio = within(edit).getByRole("radio", {
+      name: "어드민",
     }) as HTMLButtonElement;
-    expect(ownerRadio.disabled).toBe(false);
-    expect(descriptionOf(ownerRadio)).toBe(
-      "워크스페이스 설정과 오너까지 모두 바꿉니다.",
-    );
-  });
-
-  test("관리자는 비활성 소유자를 다시 활성화하지 못하고, 메뉴 항목에 이유를 둔다", async () => {
-    const boss = {
-      ...gone,
-      display_name: "Boss",
-      role: "owner" as const,
-      actions: refusedActions("owner_protected"),
-    };
-    const { api } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [{ ...owner, role: "admin" }, teammate, boss],
-            next_cursor: null,
-          }),
-        ),
-      ...noInvites,
-    });
-    await screen.findByText("Boss");
-    const user = await setupUser();
-    expect(await itemRule(user, "Boss", "다시 활성화")).toEqual({
-      refused: true,
-      reason: "오너는 어드민이 다시 활성화할 수 없습니다.",
-    });
-    // Choosing it sends nothing.
-    await choose(user, "Boss", "다시 활성화");
-    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
-  });
-
-  test("다시 활성화가 403 OWNER_PROTECTED로 거절되면 그 동작의 말로 보인다", async () => {
-    const boss = { ...gone, display_name: "Boss", role: "owner" as const };
-    renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me()),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, boss], next_cursor: null })),
-      ...noInvites,
-      [`POST /v1/members/${GONE_ID}/enable`]: () =>
-        apiError(403, "OWNER_PROTECTED", "Only an owner may enable an owner"),
-    });
-    const user = await setupUser();
-    await choose(user, "Boss", "다시 활성화");
-    expect(await toastAlert()).toBe(
-      "오너는 어드민이 다시 활성화할 수 없습니다.",
+    expect(adminRadio.disabled).toBe(false);
+    expect(descriptionOf(adminRadio)).toBe(
+      "워크스페이스 설정과 구성원·팀·초대를 모두 관리합니다.",
     );
   });
 
@@ -826,7 +726,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
     ...noInvites,
     [`PATCH /v1/members/${OTHER_ID}`]: () => {
       calls.push("PATCH");
-      return json(200, { ...teammate, role: "owner" });
+      return json(200, { ...teammate, role: "admin" });
     },
   });
 
@@ -841,12 +741,11 @@ describe("되돌리기 어려운 동작의 확인", () => {
     // The role it already has is nothing to save.
     expect(save.disabled).toBe(true);
     await user.click(within(edit).getByRole("radio", { name: "어드민" }));
-    await user.click(within(edit).getByRole("radio", { name: "오너" }));
     expect(calls).toEqual([]);
     // One dialog: it says the resulting role before its button sends it.
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(edit.textContent).toContain("바꾸면 Mate의 역할은 오너입니다.");
-    expect(edit.textContent).toContain("오너는 워크스페이스 설정과");
+    expect(edit.textContent).toContain("바꾸면 Mate의 역할은 어드민입니다.");
+    expect(edit.textContent).toContain("바꾸는 즉시 이 사람이 할 수 있는 일이");
     await Bun.sleep(20);
     expect(calls).toEqual([]);
     await user.click(save);
@@ -915,21 +814,21 @@ describe("되돌리기 어려운 동작의 확인", () => {
     renderAt("/members", routes(calls));
     const user = await setupUser();
     const name = await screen.findByRole("button", { name: "Mate 메뉴" });
-    await changeRole(user, "Mate", "owner");
+    await changeRole(user, "Mate", "admin");
     await waitFor(() => expect(calls).toEqual(["PATCH"]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement === name).toBe(true));
   });
 
-  test("자기 자신과 서버가 소유자라 막은 행은 비활성화를 막고 이유를 붙인다", async () => {
+  test("자기 자신과 서버가 마지막 어드민이라 막은 행은 비활성화를 막고 이유를 붙인다", async () => {
     const other = {
       ...member({
         user_id: GONE_ID,
         email: "boss@example.com",
         display_name: "Boss",
-        role: "owner",
+        role: "admin",
       }),
-      actions: refusedActions("owner_protected"),
+      actions: refusedActions("last_admin"),
     };
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
@@ -950,7 +849,8 @@ describe("되돌리기 어려운 동작의 확인", () => {
     });
     expect(await itemRule(user, "Boss", "비활성화")).toEqual({
       refused: true,
-      reason: "오너는 어드민이 비활성화할 수 없습니다.",
+      reason:
+        "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     });
     expect(await itemRule(user, "Mate", "비활성화")).toEqual({
       refused: false,
@@ -974,7 +874,7 @@ describe("되돌리기 어려운 동작의 확인", () => {
 
   test("본인 행은 이름 옆에 '나'를 달고, 관리 열에는 ⋯ 버튼 하나만 둔다", async () => {
     renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "owner")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
       "GET /v1/members": () =>
         json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
       ...noInvites,
@@ -1034,9 +934,9 @@ describe("되돌리기 어려운 동작의 확인", () => {
         user_id: GONE_ID,
         email: "boss@example.com",
         display_name: "Boss",
-        role: "owner",
+        role: "admin",
       }),
-      actions: refusedActions("owner_protected"),
+      actions: refusedActions("last_admin"),
     };
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
@@ -1057,7 +957,8 @@ describe("되돌리기 어려운 동작의 확인", () => {
     });
     expect(await roleRule(user, "Boss")).toEqual({
       disabled: true,
-      reason: "오너의 역할은 어드민이 바꿀 수 없습니다.",
+      reason:
+        "하나뿐인 어드민의 역할은 바꿀 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     });
     expect((await roleRule(user, "Mate")).disabled).toBe(false);
 
@@ -1066,9 +967,11 @@ describe("되돌리기 어려운 동작의 확인", () => {
     const item = within(menu).getByRole("menuitem", { name: "비활성화" });
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(item.textContent).toContain(
-      "오너는 어드민이 비활성화할 수 없습니다.",
+      "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
     );
-    expect(descriptionOf(item)).toBe("오너는 어드민이 비활성화할 수 없습니다.");
+    expect(descriptionOf(item)).toBe(
+      "하나뿐인 어드민은 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
+    );
     // Escape closes the menu and gives the keyboard back to the ⋯ button.
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -1404,15 +1307,15 @@ describe("구성원 페이지와 서버 검색", () => {
     user_id: GONE_ID,
     email: "boss@example.com",
     display_name: "Boss",
-    role: "owner",
+    role: "admin",
   });
   const disableOf = async (user: User, name: string) =>
     itemRule(user, name, "비활성화");
 
-  test("화면은 마지막 소유자를 스스로 세지 않는다: 다음 페이지 전에도 뒤에도 서버가 연 행은 열려 있다", async () => {
+  test("화면은 마지막 어드민을 스스로 세지 않는다: 다음 페이지 전에도 뒤에도 서버가 연 행은 열려 있다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
-      // The viewer, the other owner, is on the second page.
+      // The viewer, the other admin, is on the second page.
       "GET /v1/members": pagedMembers([boss, teammate, owner], 2),
       ...noInvites,
     });
@@ -1473,59 +1376,6 @@ describe("구성원 페이지와 서버 검색", () => {
     expect(api.calls.some((call) => call.method !== "GET")).toBe(false);
   });
 
-  test("관리자에게 서버가 막은 소유자 선택지만 비활성이고, 그 자리와 묶음에 이유를 둔다", async () => {
-    const mate = {
-      ...teammate,
-      actions: {
-        ...openActions(teammate),
-        change_role: {
-          owner: { allowed: false, reason: "owner_protected" },
-          admin: { allowed: true },
-          member: { allowed: false, reason: "unchanged" },
-        },
-      },
-    } as const;
-    const { api } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-      "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, mate], next_cursor: null })),
-      ...noInvites,
-    });
-    const user = await setupUser();
-    const edit = await openEdit(user, "Mate");
-    const radio = (name: string) =>
-      within(edit).getByRole("radio", { name }) as HTMLButtonElement;
-    expect(radio("오너").disabled).toBe(true);
-    expect(descriptionOf(radio("오너"))).toBe(
-      "오너 역할은 오너만 줄 수 있습니다.",
-    );
-    expect(descriptionOf(within(edit).getByRole("radiogroup"))).toBe(
-      "오너 역할은 오너만 줄 수 있습니다.",
-    );
-    expect(radio("어드민").disabled).toBe(false);
-    expect(radio("멤버").disabled).toBe(false);
-    // Arrow keys skip the withheld radio.
-    radio("멤버").focus();
-    await user.keyboard("{ArrowDown>}");
-    await waitFor(() =>
-      expect(document.activeElement === radio("어드민")).toBe(true),
-    );
-    await user.keyboard("{/ArrowDown}{ArrowDown>}");
-    await waitFor(() =>
-      expect(document.activeElement === radio("멤버")).toBe(true),
-    );
-    await user.keyboard("{/ArrowDown}");
-    await user.click(radio("멤버"));
-    const save = within(edit).getByRole("button", {
-      name: "역할 바꾸기",
-    }) as HTMLButtonElement;
-    // The role it already has saves nothing.
-    expect(save.disabled).toBe(true);
-    await user.click(radio("어드민"));
-    expect(save.disabled).toBe(false);
-    expect(api.calls.some((call) => call.method === "PATCH")).toBe(false);
-  });
-
   test("열린 편집은 다시 받은 행의 허용 동작을 따른다", async () => {
     let mate: typeof teammate & {
       actions?: ReturnType<typeof refusedActions>;
@@ -1543,12 +1393,12 @@ describe("구성원 페이지와 서버 검색", () => {
       name: "역할 바꾸기",
     }) as HTMLButtonElement;
     expect(save.disabled).toBe(false);
-    // Another owner's change since: the server now refuses this row.
-    mate = { ...teammate, actions: refusedActions("owner_protected") };
+    // Another admin's change since: the server now refuses this row.
+    mate = { ...teammate, actions: refusedActions("member_disabled") };
     await act(() => services.queryClient.refetchQueries());
     await waitFor(() => expect(save.disabled).toBe(true));
     expect(descriptionOf(within(edit).getByRole("radiogroup"))).toBe(
-      "오너의 역할은 어드민이 바꿀 수 없습니다.",
+      "비활성 구성원의 역할은 다시 활성화한 뒤 바꿀 수 있습니다.",
     );
   });
 
@@ -1951,7 +1801,7 @@ describe("구성원 · 팀 탭", () => {
     await screen.findByRole("button", { name: "Mate 메뉴" });
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
     expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
       true,
@@ -1999,9 +1849,9 @@ describe("권한", () => {
       [`PATCH /v1/members/${OTHER_ID}`]: forbidden,
     });
     const user = await setupUser();
-    await changeRole(user, "Mate", "owner");
+    await changeRole(user, "Mate", "admin");
     expect(await toastAlert(true)).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
   });
 
@@ -2095,7 +1945,7 @@ describe("역할로 보기", () => {
       .getAllByRole("button", { name: / 메뉴$/ })
       .map((button) => button.getAttribute("aria-label"));
 
-  test("전체·오너·어드민·멤버마다 개수를 보이고, 초대도 그 역할로 센다", async () => {
+  test("전체·어드민·멤버마다 개수를 보이고, 초대도 그 역할로 센다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
@@ -2108,7 +1958,7 @@ describe("역할로 보기", () => {
     });
     await screen.findByRole("button", { name: "boss@example.com 메뉴" });
     await waitFor(() =>
-      expect(segments()).toEqual(["전체 5", "오너 1", "어드민 2", "멤버 2"]),
+      expect(segments()).toEqual(["전체 5", "어드민 3", "멤버 2"]),
     );
   });
 
@@ -2129,7 +1979,11 @@ describe("역할로 보기", () => {
     await screen.findByRole("button", { name: "boss@example.com 메뉴" });
     await user.click(within(group()).getByRole("button", { name: /^어드민/ }));
     await waitFor(() =>
-      expect(shownRows()).toEqual(["Adm 메뉴", "boss@example.com 메뉴"]),
+      expect(shownRows()).toEqual([
+        "Owner 메뉴",
+        "Adm 메뉴",
+        "boss@example.com 메뉴",
+      ]),
     );
     expect(
       within(group())
@@ -2143,29 +1997,31 @@ describe("역할로 보기", () => {
     );
     await waitFor(() => expect(shownRows()).toEqual(["boss@example.com 메뉴"]));
     await waitFor(() =>
-      expect(segments()).toEqual(["전체 1", "오너 0", "어드민 1", "멤버 0"]),
+      expect(segments()).toEqual(["전체 1", "어드민 1", "멤버 0"]),
     );
     // With a search, an empty result offers to clear the search.
-    await user.click(within(group()).getByRole("button", { name: /^오너/ }));
+    await user.click(within(group()).getByRole("button", { name: /^멤버/ }));
     expect(
       await screen.findByText("검색어에 맞는 구성원이 없습니다"),
     ).toBeDefined();
     await user.click(screen.getByRole("button", { name: "검색어 지우기" }));
-    await waitFor(() => expect(shownRows()).toEqual(["Owner 메뉴"]));
+    await waitFor(() =>
+      expect(shownRows()).toEqual(["Mate 메뉴", "late@example.com 메뉴"]),
+    );
   });
 
   test("검색 없이 고른 역할에 아무도 없으면 그 역할로 말한다", async () => {
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/members": () =>
-        json(200, memberPage({ items: [owner, teammate], next_cursor: null })),
+        json(200, memberPage({ items: [owner, admin], next_cursor: null })),
       ...noInvites,
     });
     const user = await setupUser();
-    await screen.findByRole("button", { name: "Mate 메뉴" });
-    await user.click(within(group()).getByRole("button", { name: /^어드민/ }));
+    await screen.findByRole("button", { name: "Adm 메뉴" });
+    await user.click(within(group()).getByRole("button", { name: /^멤버/ }));
     expect(
-      await screen.findByText("어드민 역할인 구성원이 없습니다."),
+      await screen.findByText("멤버 역할인 구성원이 없습니다."),
     ).toBeDefined();
   });
 
@@ -2177,7 +2033,7 @@ describe("역할로 보기", () => {
       ...noInvites,
     });
     await screen.findByRole("button", { name: "Owner 메뉴" });
-    expect(segments()).toEqual(["전체", "오너", "어드민", "멤버"]);
+    expect(segments()).toEqual(["전체", "어드민", "멤버"]);
   });
 
   test("초대를 못 불러오면 개수를 세지 않는다", async () => {
@@ -2189,7 +2045,7 @@ describe("역할로 보기", () => {
     });
     await screen.findByRole("button", { name: "Mate 메뉴" });
     await screen.findByRole("button", { name: "다시 시도" });
-    expect(segments()).toEqual(["전체", "오너", "어드민", "멤버"]);
+    expect(segments()).toEqual(["전체", "어드민", "멤버"]);
   });
 
   test("초대 목록과 초대 버튼의 첫 페이지가 함께 실패하면 알림 하나의 다시 시도가 둘 다 되찾는다", async () => {
@@ -2216,7 +2072,7 @@ describe("역할로 보기", () => {
       await screen.findByRole("button", { name: "구성원 초대" }),
     ).toBeDefined();
     await waitFor(() =>
-      expect(segments()).toEqual(["전체 1", "오너 1", "어드민 0", "멤버 0"]),
+      expect(segments()).toEqual(["전체 1", "어드민 1", "멤버 0"]),
     );
     expect(screen.queryByRole("button", { name: "다시 시도" }) === null).toBe(
       true,
@@ -2301,9 +2157,9 @@ describe("역할로 보기", () => {
         user_id: GONE_ID,
         email: "owen@example.com",
         display_name: "Owen",
-        role: "owner",
+        role: "admin",
       }),
-      { ...teammate, role: "owner" as const },
+      { ...teammate, role: "admin" as const },
     ];
     renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),

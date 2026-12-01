@@ -124,7 +124,7 @@ describe("linking an agent to its Slack app", () => {
   test("owner, admin and the agent's admin link; another member and a key cannot", async () => {
     const stranger = "019a0000-0000-7000-8000-0000000000a2";
     for (const caller of [
-      asPerson("owner", stranger),
+      asPerson("admin", stranger),
       asPerson("admin", stranger),
       asPerson("member"),
     ]) {
@@ -149,7 +149,7 @@ describe("linking an agent to its Slack app", () => {
   test("hands the store the caller's workspace, the request and the roles it re-reads", async () => {
     const { service, calls } = serviceWith();
     expect(
-      await service.linkAgentIdentity(asPerson("owner"), AGENT, REQUEST),
+      await service.linkAgentIdentity(asPerson("admin"), AGENT, REQUEST),
     ).toEqual({
       agent_identity: {
         id: IDENTITY,
@@ -173,7 +173,7 @@ describe("linking an agent to its Slack app", () => {
         agentId: AGENT,
         key: { appId: "A0APP", teamId: "T0TEAM" },
         credentialRef: "slack-bot-token",
-        managerRoles: ["owner", "admin"],
+        managerRoles: ["admin"],
       },
     ]);
   });
@@ -199,7 +199,7 @@ describe("linking an agent to its Slack app", () => {
     for (const [result, code, message] of cases) {
       const { service } = serviceWith({ link: async () => result });
       const refusal = service.linkAgentIdentity(
-        asPerson("owner"),
+        asPerson("admin"),
         AGENT,
         REQUEST,
       );
@@ -238,7 +238,7 @@ describe("listing and revoking", () => {
       revoke: async () => ({ outcome: "already_revoked", identity: record }),
     });
     expect(
-      await again.revokeAgentIdentity(asPerson("owner"), AGENT, IDENTITY),
+      await again.revokeAgentIdentity(asPerson("admin"), AGENT, IDENTITY),
     ).toMatchObject({ receipt_id: null });
     const refusals: [RevokeAgentIdentityResult, string][] = [
       [{ outcome: "not_found" }, "NOT_FOUND"],
@@ -248,7 +248,7 @@ describe("listing and revoking", () => {
     for (const [result, code] of refusals) {
       const { service: refused } = serviceWith({ revoke: async () => result });
       await expect(
-        refused.revokeAgentIdentity(asPerson("owner"), AGENT, IDENTITY),
+        refused.revokeAgentIdentity(asPerson("admin"), AGENT, IDENTITY),
       ).rejects.toMatchObject({ code });
     }
   });

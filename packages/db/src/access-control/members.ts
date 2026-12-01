@@ -24,7 +24,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { actorStillMember } from "../control-shared.ts";
+import { actorStillMember, leftWithoutAdmin } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { disconnectWorkspaceMcpOf } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
@@ -40,7 +40,7 @@ import {
 import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
-import { keepsOwnerSignIn, lockLoginSettings } from "./login-settings.ts";
+import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
 
 const TAKEOVER = "takeover";
 
@@ -108,7 +108,7 @@ async function cutOff(
   };
 }
 
-// Sessions no owner has taken over yet go back to the person who asked for
+// Sessions no manager has taken over yet go back to the person who asked for
 // them, wherever they are live again; the cookies and keys stay revoked. Only
 // in the workspaces whose memberships this transaction holds: elsewhere a
 // disable could commit after the liveness read below.
@@ -161,8 +161,8 @@ async function setAccess(
       .orderBy(asc(users.id))
       .for(scope === "account" ? "update" : "share");
     // In user_id order, as a role change and an invite take them, so two
-    // owners turning each other off queue and the second sees the first.
-    // The membership scope takes every owner row of the workspace to count
+    // admins turning each other off queue and the second sees the first.
+    // The membership scope takes every admin row of the workspace to count
     // them; the account scope takes both people's rows in every workspace.
     const locked = await tx
       .select({
@@ -178,7 +178,7 @@ async function setAccess(
           ? and(
               eq(memberships.workspaceId, workspaceId),
               or(
-                eq(memberships.role, "owner"),
+                eq(memberships.role, "admin"),
                 inArray(memberships.userId, [userId, actor.userId]),
               ),
             )
@@ -225,49 +225,43 @@ async function setAccess(
         switch (verdict.reason) {
           case "unchanged":
             return { outcome: "unchanged", member: memberRecord(target) };
-          case "owner_protected":
-            return { outcome: "outranked" };
           case "self_protected":
           case "account_disabled":
-          case "last_owner":
+          case "last_admin":
             return { outcome: verdict.reason };
           default:
             throw new Error(`no ${verdict.reason} for a membership's access`);
         }
       }
       current = target.membershipDisabledAt;
-      const otherLiveOwners = locked.filter(
+      const otherLiveAdmins = locked.filter(
         (row) =>
           row.workspaceId === workspaceId &&
-          row.role === "owner" &&
+          row.role === "admin" &&
           live(row) &&
           row.userId !== userId,
       );
       if (
         disabled &&
         current === null &&
-        target.role === "owner" &&
-        otherLiveOwners.length === 0
+        target.role === "admin" &&
+        otherLiveAdmins.length === 0
       ) {
-        return { outcome: "last_owner" };
+        return { outcome: "last_admin" };
       }
     } else {
       // As memberVerdict says for a membership: it would end this session.
       if (disabled && userId === actor.userId) {
         return { outcome: "self_protected" };
       }
-      // Only a live owner of a workspace changes an owner's access there,
+      // Only a live admin of a workspace changes an admin's access there,
       // whichever workspace the change starts from. Disabled memberships
-      // count too: an owner whose membership is off is still an owner. Only
-      // the elsewhere check needs live ones.
+      // count too: an admin whose membership is off is still an admin.
+      // Otherwise the actor manages every workspace the account is live in
+      // and stays a live admin there, so none loses its last admin this way.
       const touched = locked.filter((row) => row.userId === userId);
-      const outranked = touched.some(
-        (row) =>
-          row.role === "owner" && managing.get(row.workspaceId) !== "owner",
-      );
-      if (outranked) return { outcome: "outranked" };
       const reached = touched.filter(
-        (row) => row.membershipDisabledAt === null,
+        (row) => row.membershipDisabledAt === null || managesMembers(row.role),
       );
       current = accounts.find((row) => row.id === userId)?.disabledAt ?? null;
       const elsewhere = reached.some((row) => !managing.has(row.workspaceId));
@@ -282,12 +276,12 @@ async function setAccess(
       return { outcome: "emergency_admin" };
     }
     // Nor does a membership come back on that their sign-in would land on
-    // in place of the owner's one.
+    // in place of the admin's one.
     if (
       !disabled &&
       scope === "membership" &&
       settings.emergencyAdminUserId === userId &&
-      !(await keepsOwnerSignIn(tx, userId, { workspaceId, role: target.role }))
+      !(await keepsAdminSignIn(tx, userId, { workspaceId, role: target.role }))
     ) {
       return { outcome: "emergency_admin" };
     }
@@ -351,7 +345,13 @@ async function setAccess(
 
 export function createPostgresMemberStore(db: Database): MemberStore {
   return {
-    setAccess: (input) => setAccess(db, input),
+    // The locked count above refuses the last admin first; the trigger at
+    // commit is the same rule for any write that got past it.
+    setAccess: (input) =>
+      setAccess(db, input).catch((error: unknown) => {
+        if (leftWithoutAdmin(error)) return { outcome: "last_admin" as const };
+        throw error;
+      }),
 
     async listAwaitingTakeover(
       workspaceId: string,

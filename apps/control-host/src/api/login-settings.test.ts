@@ -17,8 +17,7 @@ import { createLoginSettingsAdmin } from "./login-settings.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
-  admin: "019a0000-0000-7000-8000-0000000000c2",
+  admin: "019a0000-0000-7000-8000-0000000000c1",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const UUID =
@@ -38,7 +37,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -47,9 +46,9 @@ const apiKey = callerFor(
 const RECORD: LoginSettingsRecord = {
   passwordLogin: "on",
   emergencyAdmin: {
-    userId: USERS.owner,
-    email: "owner@example.com",
-    displayName: "Owner",
+    userId: USERS.admin,
+    email: "admin@example.com",
+    displayName: "Admin",
     eligible: true,
   },
   enabledProviders: 1,
@@ -57,9 +56,9 @@ const RECORD: LoginSettingsRecord = {
 const VIEW: LoginSettingsView = {
   password_login: "on",
   emergency_admin: {
-    user_id: USERS.owner,
-    email: "owner@example.com",
-    display_name: "Owner",
+    user_id: USERS.admin,
+    email: "admin@example.com",
+    display_name: "Admin",
     eligible: true,
   },
   enabled_providers: 1,
@@ -99,13 +98,13 @@ function service(answers: Partial<Record<StoreMethod, unknown>> = {}) {
 }
 
 describe("sign-in settings service", () => {
-  test("both methods are the signed-in owner's: an admin, a member and an owner's API key see and change nothing", async () => {
+  test("both methods are the signed-in admin's: a member and an admin's API key see and change nothing", async () => {
     const { admin, asked } = service();
-    for (const who of [caller("admin"), caller("member"), apiKey]) {
+    for (const who of [caller("member"), apiKey]) {
       for (const attempt of [
         admin.read(who),
         admin.change(who, { password_login: "emergency_only" }),
-        admin.change(who, { emergency_admin_user_id: USERS.owner }),
+        admin.change(who, { emergency_admin_user_id: USERS.admin }),
       ]) {
         expect((await refusal(attempt)).code).toBe("FORBIDDEN");
       }
@@ -113,16 +112,16 @@ describe("sign-in settings service", () => {
     expect(asked).toEqual([]);
   });
 
-  test("the owner reads the settings with who can be named, and one with no emergency admin", async () => {
+  test("an admin reads the settings with who can be named, and one with no emergency admin", async () => {
     const { admin, asked } = service({
       emergencyAdminCandidates: [
-        { userId: USERS.owner, email: "owner@example.com", displayName: "O" },
+        { userId: USERS.admin, email: "admin@example.com", displayName: "A" },
       ],
     });
-    expect(await admin.read(caller("owner"))).toEqual({
+    expect(await admin.read(caller("admin"))).toEqual({
       settings: VIEW,
       emergency_admin_candidates: [
-        { user_id: USERS.owner, email: "owner@example.com", display_name: "O" },
+        { user_id: USERS.admin, email: "admin@example.com", display_name: "A" },
       ],
       caller_has_provider_account: true,
     });
@@ -130,13 +129,13 @@ describe("sign-in settings service", () => {
     // provider account, nobody else's.
     expect(asked.slice(-2)).toEqual([
       { method: "emergencyAdminCandidates", input: WORKSPACE },
-      { method: "hasProviderAccount", input: USERS.owner },
+      { method: "hasProviderAccount", input: USERS.admin },
     ]);
     expect(
       await service({
         read: { ...RECORD, emergencyAdmin: null, enabledProviders: 0 },
         hasProviderAccount: false,
-      }).admin.read(caller("owner")),
+      }).admin.read(caller("admin")),
     ).toEqual({
       settings: { ...VIEW, emergency_admin: null, enabled_providers: 0 },
       emergency_admin_candidates: [],
@@ -144,7 +143,7 @@ describe("sign-in settings service", () => {
     });
   });
 
-  test("a change goes to the store as the owner's, with a receipt id of its own", async () => {
+  test("a change goes to the store as the admin's, with a receipt id of its own", async () => {
     const closed = { ...RECORD, passwordLogin: "emergency_only" as const };
     const { admin, asked } = service({
       setPasswordLogin: {
@@ -159,19 +158,19 @@ describe("sign-in settings service", () => {
       },
     });
     expect(
-      await admin.change(caller("owner"), { password_login: "emergency_only" }),
+      await admin.change(caller("admin"), { password_login: "emergency_only" }),
     ).toEqual({
       settings: { ...VIEW, password_login: "emergency_only" },
       sessions_revoked: 4,
     });
     expect(
-      await admin.change(caller("owner"), {
+      await admin.change(caller("admin"), {
         emergency_admin_user_id: USERS.admin,
       }),
     ).toEqual({ settings: VIEW, sessions_revoked: 1 });
 
     const audit = {
-      userId: USERS.owner,
+      userId: USERS.admin,
       workspaceId: WORKSPACE,
       receiptId: expect.stringMatching(UUID),
     };
@@ -195,11 +194,11 @@ describe("sign-in settings service", () => {
   test("a value that was already set answers the settings and no sessions ended", async () => {
     const { admin } = service();
     expect(
-      await admin.change(caller("owner"), { password_login: "on" }),
+      await admin.change(caller("admin"), { password_login: "on" }),
     ).toEqual({ settings: VIEW, sessions_revoked: 0 });
     expect(
-      await admin.change(caller("owner"), {
-        emergency_admin_user_id: USERS.owner,
+      await admin.change(caller("admin"), {
+        emergency_admin_user_id: USERS.admin,
       }),
     ).toEqual({ settings: VIEW, sessions_revoked: 0 });
   });
@@ -219,7 +218,7 @@ describe("sign-in settings service", () => {
     ] as const) {
       for (const reason of reasons) {
         const { admin } = service({ [method]: { outcome: reason } });
-        expect(await refusal(admin.change(caller("owner"), change))).toEqual({
+        expect(await refusal(admin.change(caller("admin"), change))).toEqual({
           code: "REVISION_CONFLICT",
           details: { reason_code: reason },
         });
@@ -231,9 +230,9 @@ describe("sign-in settings service", () => {
     const { admin, asked } = service();
     for (const change of [
       {},
-      { password_login: "on" as const, emergency_admin_user_id: USERS.owner },
+      { password_login: "on" as const, emergency_admin_user_id: USERS.admin },
     ]) {
-      expect((await refusal(admin.change(caller("owner"), change))).code).toBe(
+      expect((await refusal(admin.change(caller("admin"), change))).code).toBe(
         "BAD_REQUEST",
       );
     }

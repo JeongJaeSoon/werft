@@ -561,13 +561,72 @@ describe("stack-cleanup stays out of product installs", () => {
     for (const script of [
       "tests/e2e/restore-resume.sh",
       "tests/e2e/db-restart.sh",
-      "tests/compat/run.sh",
     ])
       expect(read(script)).not.toContain("compose.cleanup.yml");
     expect(read("scripts/verify/up.sh")).toContain(
       "scripts/verify/compose.cleanup.yml",
     );
   });
+
+  // This checkout's run.sh is a later compat run's old release. A compose file
+  // it names that compat does not read keeps that file's services on images
+  // nothing builds, and the old stack fails to pull them.
+  test("compat reads every compose file run.sh names, the cleanup one for the old release only", () => {
+    const compat = read("tests/compat/run.sh");
+    const [dc = ""] =
+      /^dc\(\) \{\n[\s\S]*?^\}/m.exec(read("tests/e2e/run.sh")) ?? [];
+    const named = [...dc.matchAll(/-f ([\w./-]+\.yml)/g)].map(
+      (m) => m[1] ?? "",
+    );
+    expect(named).toContain("tests/e2e/compose.cleanup.yml");
+    for (const path of named) expect(compat).toContain(path);
+    expect(compat).not.toMatch(/files\+?=\([^)]*compose\.cleanup/);
+  });
+
+  // compat's own functions and stage 1 lines, with a `docker` that lists the
+  // cleanup service only when its compose file is passed.
+  test.each([true, false])(
+    "the old overlay follows the old release's cleanup file (there: %p)",
+    (there) => {
+      const compat = read("tests/compat/run.sh");
+      const part = (pattern: RegExp) => {
+        const found = pattern.exec(compat)?.[0];
+        if (!found) throw new Error(`compat/run.sh lost ${pattern}`);
+        return found;
+      };
+      const old = mkdtempSync(join(tmpdir(), "compat-old-"));
+      try {
+        mkdirSync(join(old, "tests/e2e"), { recursive: true });
+        if (there)
+          writeFileSync(join(old, "tests/e2e/compose.cleanup.yml"), "");
+        const run = Bun.spawnSync([
+          "bash",
+          "-c",
+          [
+            "set -euo pipefail",
+            `docker() { case " $* " in *" tests/e2e/compose.cleanup.yml "*) echo '{"services":{"stack-cleanup":{"image":"compat-control-host"}}}' ;; *) echo '{"services":{}}' ;; esac; }`,
+            'old="$1" out="$1" root="$1" files=(-f infra/compose.yml)',
+            "COMPAT_OLD_CONTROL_HOST=old-control-host",
+            "COMPAT_OLD_EGRESS_PROXY=old-proxy COMPAT_OLD_WORKER=old-worker",
+            part(/^roles\(\) \{\n[\s\S]*?^\}/m),
+            part(/^overlay\(\) \{\n[\s\S]*?^\}/m),
+            part(/^old_only=\(\)\n[\s\S]*?\$\{old_only\[@\]\+.*$/m),
+          ].join("\n"),
+          "bash",
+          old,
+        ]);
+        expect(run.stderr.toString()).toBe("");
+        expect(run.exitCode).toBe(0);
+        expect(readFileSync(join(old, "overlay-old.yml"), "utf8")).toBe(
+          there
+            ? "services:\n  stack-cleanup:\n    image: old-control-host\n    build: !reset null\n"
+            : "services:\n",
+        );
+      } finally {
+        rmSync(old, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe("installation id = project name", () => {

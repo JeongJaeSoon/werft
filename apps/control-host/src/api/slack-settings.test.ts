@@ -22,8 +22,7 @@ import {
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USERS = {
-  owner: "019a0000-0000-7000-8000-0000000000c1",
-  admin: "019a0000-0000-7000-8000-0000000000c2",
+  admin: "019a0000-0000-7000-8000-0000000000c1",
   member: "019a0000-0000-7000-8000-0000000000c3",
 } as const;
 const CONSOLE = "https://werft.example.test";
@@ -43,7 +42,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -110,9 +109,9 @@ function admin(
 }
 
 describe("the Slack settings service", () => {
-  test("is the signed-in owner's: an admin, a member and an owner's API key read and save nothing", async () => {
+  test("is the signed-in admin's: a member and an admin's API key read and save nothing", async () => {
     const { admin: service, saves } = admin(null);
-    for (const who of [caller("admin"), caller("member"), apiKey]) {
+    for (const who of [caller("member"), apiKey]) {
       for (const attempt of [
         service.read(who),
         service.change(who, { events_public_url: EVENTS }),
@@ -125,12 +124,12 @@ describe("the Slack settings service", () => {
 
   test("reads the computed address while nothing is saved, and the saved one after", async () => {
     const { admin: service } = admin(null);
-    expect(await service.read(caller("owner"))).toEqual({
+    expect(await service.read(caller("admin"))).toEqual({
       events_public_url: null,
       computed_events_base: CONSOLE,
       events_url_template: `${CONSOLE}/v1/slack/events/{agent_id}`,
     });
-    const saved = await service.change(caller("owner"), {
+    const saved = await service.change(caller("admin"), {
       events_public_url: `${EVENTS}/`,
     });
     expect(saved).toEqual({
@@ -140,7 +139,7 @@ describe("the Slack settings service", () => {
       receipt_id: expect.any(String),
       updates: [UPDATED],
     });
-    expect(await service.read(caller("owner"))).toEqual({
+    expect(await service.read(caller("admin"))).toEqual({
       events_public_url: EVENTS,
       computed_events_base: CONSOLE,
       events_url_template: `${EVENTS}/v1/slack/events/{agent_id}`,
@@ -149,11 +148,11 @@ describe("the Slack settings service", () => {
 
   test("the address already saved answers without a receipt", async () => {
     const { admin: service, saves } = admin({ eventsPublicUrl: EVENTS });
-    const again = await service.change(caller("owner"), {
+    const again = await service.change(caller("admin"), {
       events_public_url: EVENTS,
     });
     expect(again).not.toHaveProperty("receipt_id");
-    expect(saves).toEqual([{ value: EVENTS, userId: USERS.owner }]);
+    expect(saves).toEqual([{ value: EVENTS, userId: USERS.admin }]);
   });
 
   test("null or blank clears it; without https CONSOLE_ORIGIN nothing is sent", async () => {
@@ -163,7 +162,7 @@ describe("the Slack settings service", () => {
         "http://werft.example.test",
       );
       expect(
-        await service.change(caller("owner"), {
+        await service.change(caller("admin"), {
           events_public_url: cleared,
         }),
       ).toEqual({
@@ -188,7 +187,7 @@ describe("the Slack settings service", () => {
     const { admin: service, saves } = admin(null);
     expect(
       await refusal(
-        service.change(caller("owner"), { events_public_url: value }),
+        service.change(caller("admin"), { events_public_url: value }),
       ),
     ).toEqual({
       code: "BAD_REQUEST",
@@ -201,7 +200,7 @@ describe("the Slack settings service", () => {
 describe("sending the apps the changed address", () => {
   test("a changed address is sent after it commits, and the answer lists each app", async () => {
     const { admin: service, resends } = admin(null);
-    const saved = await service.change(caller("owner"), {
+    const saved = await service.change(caller("admin"), {
       events_public_url: EVENTS,
     });
     expect(resends).toEqual([{ ids: undefined, at: EVENTS }]);
@@ -210,7 +209,7 @@ describe("sending the apps the changed address", () => {
 
   test("the wait for Slack is what the request deadline leaves, less a margin", async () => {
     const outside = admin(null);
-    await outside.admin.change(caller("owner"), { events_public_url: EVENTS });
+    await outside.admin.change(caller("admin"), { events_public_url: EVENTS });
     expect(outside.waits).toEqual([20_000]);
     for (const [left, wait] of [
       [60_000, 20_000],
@@ -219,7 +218,7 @@ describe("sending the apps the changed address", () => {
     ] as const) {
       const inside = admin(null);
       await runWithDeadline(new RequestDeadline(performance.now() + left), () =>
-        inside.admin.change(caller("owner"), { events_public_url: EVENTS }),
+        inside.admin.change(caller("admin"), { events_public_url: EVENTS }),
       );
       expect(inside.waits).toHaveLength(1);
       expect(inside.waits[0]).toBeLessThanOrEqual(wait);
@@ -229,7 +228,7 @@ describe("sending the apps the changed address", () => {
 
   test("the address already saved sends nothing", async () => {
     const { admin: service, resends } = admin({ eventsPublicUrl: EVENTS });
-    const again = await service.change(caller("owner"), {
+    const again = await service.change(caller("admin"), {
       events_public_url: EVENTS,
     });
     expect(again.updates).toEqual([]);
@@ -240,7 +239,7 @@ describe("sending the apps the changed address", () => {
     const withConsole = admin({ eventsPublicUrl: EVENTS });
     expect(
       (
-        await withConsole.admin.change(caller("owner"), {
+        await withConsole.admin.change(caller("admin"), {
           events_public_url: null,
         })
       ).updates,
@@ -249,7 +248,7 @@ describe("sending the apps the changed address", () => {
     const without = admin({ eventsPublicUrl: EVENTS }, null);
     expect(
       (
-        await without.admin.change(caller("owner"), {
+        await without.admin.change(caller("admin"), {
           events_public_url: null,
         })
       ).updates,
@@ -257,14 +256,14 @@ describe("sending the apps the changed address", () => {
     expect(without.resends).toEqual([]);
   });
 
-  test("a retry sends the named apps once each, and is the signed-in owner's", async () => {
+  test("a retry sends the named apps once each, and is the signed-in admin's", async () => {
     const { admin: service, resends } = admin({ eventsPublicUrl: EVENTS });
     const id = UPDATED.slack_app_id;
     expect(
-      await service.retry(caller("owner"), { slack_app_ids: [id, id] }),
+      await service.retry(caller("admin"), { slack_app_ids: [id, id] }),
     ).toEqual({ updates: [UPDATED] });
     expect(resends).toEqual([{ ids: [id], at: EVENTS }]);
-    for (const who of [caller("admin"), caller("member"), apiKey]) {
+    for (const who of [caller("member"), apiKey]) {
       expect(
         (await refusal(service.retry(who, { slack_app_ids: [id] }))).code,
       ).toBe("FORBIDDEN");
@@ -280,12 +279,12 @@ describe("the events base Slack is sent", () => {
     expect(await base()).toBe(CONSOLE);
     await store.setEventsPublicUrl({
       value: EVENTS,
-      audit: { userId: USERS.owner, workspaceId: WORKSPACE, receiptId: "r" },
+      audit: { userId: USERS.admin, workspaceId: WORKSPACE, receiptId: "r" },
     });
     expect(await base()).toBe(EVENTS);
     await store.setEventsPublicUrl({
       value: null,
-      audit: { userId: USERS.owner, workspaceId: WORKSPACE, receiptId: "r" },
+      audit: { userId: USERS.admin, workspaceId: WORKSPACE, receiptId: "r" },
     });
     expect(await base()).toBe(CONSOLE);
   });

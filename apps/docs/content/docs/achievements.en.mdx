@@ -20,7 +20,7 @@ Evidence is a fact the platform saw itself; an achievement is evidence that matc
 
 ## Categories, achievement types and rules
 
-Set them in the console under Settings > Workspace > Achievement rules. Only workspace owners and admins can change them; other members can read them.
+Set them in the console under Settings > Workspace > Achievement rules. Only workspace admins can change them; other members can read them.
 
 - A **category** groups rules. Its name is 1 to 32 characters; renaming it shows past achievements under the new name. A category that still has rules in use cannot be archived.
 - An **achievement type** is the kind of achievement. There are three built-in types (`pull_request`, `code_review`, `document`), and people can create more. A type people create has a name, a key and one evidence kind, and its achievements carry only a title, link, evidence kind and evidence id. The key and evidence kind cannot change after creation. A workspace can have up to 50 types that are not archived.
@@ -40,7 +40,7 @@ Each rule picks how it is judged.
 Luna writes no text; it answers only `yes` or `no` with its probability. The probability stays on the achievement as "probability it fits the definition". When evidence changes (a PR is merged), every Luna pair of that session is asked again. Nothing is sent when the whole question (rule versions, evidence, threshold) is the same as the last judgment's. A confirmed or rejected achievement does not change when judged again.
 
 <Callout type="info">
-Achievement rules need a decision model: an `openai_decisions` connection, whose model is fixed to `gpt-6-luna`. The installation owner creates it under **Set up decision model** in the header of the **Achievement rules** screen (default address `https://api.openai.com`, an OpenAI API key). The key is stored encrypted and the screen shows only its last four characters. Changing the key, disabling and enabling again happen in the same place. If the Luna connection in the judging settings is empty, the first connection made fills it.
+Achievement rules need a decision model: an `openai_decisions` connection, whose model is fixed to `gpt-6-luna`. An admin creates it under **Set up decision model** in the header of the **Achievement rules** screen (default address `https://api.openai.com`, an OpenAI API key). The key is stored encrypted and the screen shows only its last four characters. Changing the key, disabling and enabling again happen in the same place. If the Luna connection in the judging settings is empty, the first connection made fills it.
 
 While no decision model is enabled, the Achievement rules screen is locked and read-only: changing categories, types, rules or judging settings, confirming or rejecting an achievement, and judging again are all refused. Count-at-once rules do not count in that time either, and setting up a model does not go back and judge past sessions. A judgment reads only evidence from after a decision model was enabled: a PR whose state (merged, closed) changed after it, a review after it, the conversation of turns that ended after it, and `out/` files a checkpoint after it first uploaded. If every decision model is disabled and one is enabled again, counting starts over from then. Existing rules and achievements are kept, and disabling the decision model later locks the screen again.
 
@@ -60,7 +60,7 @@ Set these in the judging card under Settings > Workspace > Achievement rules. A 
 | Daily budget | $1 | The workspace's daily Luna judging cost cap. Past it, that day's Luna judging waits until the next day (00:00 UTC). Count-at-once rules still count |
 | Per session | 20 | The cap on judgments that called Luna for one session. Count-at-once rules are not counted |
 
-A failed judgment (error, 10-second timeout, malformed answer) is retried up to three times, after 1, 5 and 30 minutes. If it still fails, the reason shows on the session detail. Owners and admins can judge a session again from its detail. Editing a rule does not judge past sessions again on its own.
+A failed judgment (error, 10-second timeout, malformed answer) is retried up to three times, after 1, 5 and 30 minutes. If it still fails, the reason shows on the session detail. Admins can judge a session again from its detail. Editing a rule does not judge past sessions again on its own.
 
 ## Data sent to OpenAI
 
@@ -96,10 +96,10 @@ Judging cost is counted apart from session cost. "Cost per achievement" on the A
 | Action | Who |
 | --- | --- |
 | Read categories, types, rules and judging settings | Workspace members |
-| Set up the decision model | Owners |
-| Change categories, types, rules and judging settings; judge a session again | Owners, admins |
-| Confirm or reject an achievement | Owners, admins, that agent's admins |
-| See judging cost and 30-day counts (settings screen) | Whoever can read the whole workspace's usage (owners, admins) |
+| Set up the decision model | Admins |
+| Change categories, types, rules and judging settings; judge a session again | Admins |
+| Confirm or reject an achievement | Admins, that agent's admins |
+| See judging cost and 30-day counts (settings screen) | Whoever can read the whole workspace's usage (admins) |
 
 Changing rules and judging settings, confirming or rejecting an achievement, and judging a session again cannot be called with an API key, only with a person's web login cookie. Confirming, rejecting and judging again also need read access to that session. Each change leaves a receipt, and the receipt does not carry the definition text.
 

@@ -3,7 +3,7 @@ title: "承認待ちと再開"
 description: 権限リクエストと質問に応答し、セッションを pause して resume する
 ---
 
-ターンがツールを実行する前に人の許可を待つ、または人に質問すると、セッションは `needs_input` になる。応答するとターンが続行する。セッションをしばらく休ませたいときは pause し、後で resume する。[開始](/sessions/start)で作ったセッション(SDK は `sessionId`、HTTP API は `SID`)を引き続き使う。pause・resume にはキーに `sessions:control` が必要である。応答するのは、ターンを依頼した人、エージェントの管理者、owner・admin だけで([権限](/agents/permissions))、ログインした人だけが応答する。workspace のキー(個人・エージェント)で応答すると 403 `FORBIDDEN`(`reason_code: role`)になるので、Web コンソールか Slack で応答するか、Web ログインの cookie で HTTP API を呼ぶ。下の HTTP の例は、`POST /v1/auth/login` で受け取ったセッションの cookie を `Cookie` ヘッダーに載せ、`X-Requested-With: werft-web` ヘッダーと一緒に応答する。`EMAIL` と `PASSWORD` には応答する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
+ターンがツールを実行する前に人の許可を待つ、または人に質問すると、セッションは `needs_input` になる。応答するとターンが続行する。セッションをしばらく休ませたいときは pause し、後で resume する。[開始](/sessions/start)で作ったセッション(SDK は `sessionId`、HTTP API は `SID`)を引き続き使う。pause・resume にはキーに `sessions:control` が必要である。応答するのは、ターンを依頼した人、エージェントの管理者、admin だけで([権限](/agents/permissions))、ログインした人だけが応答する。workspace のキー(個人・エージェント)で応答すると 403 `FORBIDDEN`(`reason_code: role`)になるので、Web コンソールか Slack で応答するか、Web ログインの cookie で HTTP API を呼ぶ。下の HTTP の例は、`POST /v1/auth/login` で受け取ったセッションの cookie を `Cookie` ヘッダーに載せ、`X-Requested-With: werft-web` ヘッダーと一緒に応答する。`EMAIL` と `PASSWORD` には応答する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
 
 ## 待機中のリクエスト
 

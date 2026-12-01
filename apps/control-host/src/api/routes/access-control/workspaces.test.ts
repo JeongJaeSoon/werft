@@ -112,7 +112,7 @@ async function errorCode(response: Response): Promise<string> {
 
 test("an owner sets the retention and the change is recorded", async () => {
   recorded.length = 0;
-  const response = await setRetention(cookieFor("owner"), 30);
+  const response = await setRetention(cookieFor("admin"), 30);
   expect(response.status).toBe(200);
   expect(auditRetentionResponseSchema.parse(await response.json())).toEqual({
     audit_retention_days: 30,
@@ -158,7 +158,7 @@ test("a member is refused before the body is read, malformed or not", async () =
 test("fewer than 30 days is refused, even for an owner", async () => {
   stored.set(WORKSPACE, 90);
   for (const days of [29, 0, -1, 30.5, "45"]) {
-    const response = await setRetention(cookieFor("owner"), days);
+    const response = await setRetention(cookieFor("admin"), days);
     expect(response.status, String(days)).toBe(400);
   }
   expect(stored.get(WORKSPACE)).toBe(90);
@@ -166,7 +166,7 @@ test("fewer than 30 days is refused, even for an owner", async () => {
 
 test("an uppercase id names the same workspace", async () => {
   const response = await setRetention(
-    cookieFor("owner"),
+    cookieFor("admin"),
     60,
     WORKSPACE.toUpperCase(),
   );
@@ -175,18 +175,18 @@ test("an uppercase id names the same workspace", async () => {
 });
 
 test("another workspace, an unknown one or a malformed id does not exist", async () => {
-  const owner = cookieFor("owner");
+  const owner = cookieFor("admin");
   for (const id of [OTHER_WORKSPACE, "not-a-uuid"]) {
     const response = await setRetention(owner, 45, id);
     expect(response.status, id).toBe(404);
   }
-  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
+  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
   expect((await setRetention(orphan, 45, OTHER_WORKSPACE)).status).toBe(404);
 });
 
 test("an oversized body is refused", async () => {
   const response = await setRetention(
-    cookieFor("owner"),
+    cookieFor("admin"),
     "9".repeat(REQUEST_BODY_MAX_BYTES),
   );
   expect(response.status).toBe(413);
@@ -195,7 +195,7 @@ test("an oversized body is refused", async () => {
 test("a storage outage answers 503", async () => {
   storageDown = true;
   try {
-    const response = await setRetention(cookieFor("owner"), 45);
+    const response = await setRetention(cookieFor("admin"), 45);
     expect(response.status).toBe(503);
   } finally {
     storageDown = false;
@@ -218,9 +218,9 @@ function setSlackGuest(
   });
 }
 
-test("an owner or admin turns Slack guests on and off, and each change is recorded", async () => {
+test("an admin turns Slack guests on and off, and each change is recorded", async () => {
   for (const [role, enabled] of [
-    ["owner", true],
+    ["admin", true],
     ["admin", false],
   ] as const) {
     recorded.length = 0;
@@ -259,13 +259,13 @@ test("the Slack guest setting takes a boolean and nothing else", async () => {
     {},
     { slack_guest_enabled: true, extra: 1 },
   ]) {
-    const response = await setSlackGuest(cookieFor("owner"), body);
+    const response = await setSlackGuest(cookieFor("admin"), body);
     expect(response.status, JSON.stringify(body)).toBe(400);
   }
   expect(
     (
       await setSlackGuest(
-        cookieFor("owner"),
+        cookieFor("admin"),
         `{"slack_guest_enabled":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
       )
     ).status,
@@ -276,13 +276,13 @@ test("the Slack guest setting needs a session and a workspace that is the caller
   const body = { slack_guest_enabled: true };
   expect((await setSlackGuest(null, body)).status).toBe(401);
   expect(
-    (await setSlackGuest(cookieFor("owner"), body, OTHER_WORKSPACE)).status,
+    (await setSlackGuest(cookieFor("admin"), body, OTHER_WORKSPACE)).status,
   ).toBe(404);
-  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
+  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
   expect((await setSlackGuest(orphan, body, OTHER_WORKSPACE)).status).toBe(404);
   storageDown = true;
   try {
-    expect((await setSlackGuest(cookieFor("owner"), body)).status).toBe(503);
+    expect((await setSlackGuest(cookieFor("admin"), body)).status).toBe(503);
   } finally {
     storageDown = false;
   }
@@ -304,9 +304,9 @@ function setWebFetchPreflight(
   });
 }
 
-test("an owner or admin turns the WebFetch host check off and on, with the receipt of each change", async () => {
+test("an admin turns the WebFetch host check off and on, with the receipt of each change", async () => {
   for (const [role, enabled] of [
-    ["owner", false],
+    ["admin", false],
     ["admin", true],
   ] as const) {
     recorded.length = 0;
@@ -357,13 +357,13 @@ test("the WebFetch host check takes a boolean and nothing else", async () => {
     {},
     { web_fetch_preflight: false, extra: 1 },
   ]) {
-    const response = await setWebFetchPreflight(cookieFor("owner"), body);
+    const response = await setWebFetchPreflight(cookieFor("admin"), body);
     expect(response.status, JSON.stringify(body)).toBe(400);
   }
   expect(
     (
       await setWebFetchPreflight(
-        cookieFor("owner"),
+        cookieFor("admin"),
         `{"web_fetch_preflight":${" ".repeat(REQUEST_BODY_MAX_BYTES)}false}`,
       )
     ).status,
@@ -375,16 +375,16 @@ test("the WebFetch host check needs a session and a workspace that is the caller
   const body = { web_fetch_preflight: false };
   expect((await setWebFetchPreflight(null, body)).status).toBe(401);
   expect(
-    (await setWebFetchPreflight(cookieFor("owner"), body, OTHER_WORKSPACE))
+    (await setWebFetchPreflight(cookieFor("admin"), body, OTHER_WORKSPACE))
       .status,
   ).toBe(404);
-  const orphan = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
+  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
   expect(
     (await setWebFetchPreflight(orphan, body, OTHER_WORKSPACE)).status,
   ).toBe(404);
   storageDown = true;
   try {
-    expect((await setWebFetchPreflight(cookieFor("owner"), body)).status).toBe(
+    expect((await setWebFetchPreflight(cookieFor("admin"), body)).status).toBe(
       503,
     );
   } finally {
@@ -410,7 +410,7 @@ function setAgentAccess(
 
 test("agent access is no longer a setting: an owner's change finds no route", async () => {
   recorded.length = 0;
-  const response = await setAgentAccess(cookieFor("owner"), {
+  const response = await setAgentAccess(cookieFor("admin"), {
     agent_outsider_access: "use",
   });
   expect(response.status).toBe(404);

@@ -82,7 +82,7 @@ type Finished =
       readonly test: LoginProviderTestResult;
     };
 
-/** What the provider answered to an owner's test, and what it would mean. */
+/** What the provider answered to an admin's test, and what it would mean. */
 function TestResult({ test }: { readonly test: LoginProviderTestResult }) {
   const { t } = useI18n();
   if (!test.passed)
@@ -225,7 +225,7 @@ export function ProviderCallbackScreen() {
         }),
       ),
     onSuccess: async (answer) => {
-      // An owner's test signed nobody in: their session and what it has
+      // An admin's test signed nobody in: their session and what it has
       // read stand, and the answer is shown here.
       if (answer.outcome === "tested") return;
       if (answer.outcome === "linked") {

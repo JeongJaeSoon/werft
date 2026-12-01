@@ -29,21 +29,31 @@ kubernetes backend refuses a bare tag, and so does this chart for every image.
 {{- end -}}
 
 {{/*
-The Codex sandbox's seccomp profile under the kubelet's seccomp directory.
-Fixed, as the scheduler's CODEX_SECCOMP_PROFILE is: a value that would move
-it is refused rather than ignored.
+Fails on codexSandbox values that still ask for the Codex seccomp profile: the
+chart installs it no more, and a silent render would drop the installer
+without a word. provider: disabled, the earlier default, and the rest of that
+block are taken, so values copied from an earlier chart still render. The keys
+an earlier chart already refused are checked first: beside them only deleting
+the whole block helps, so each message's advice is enough on its own.
 */}}
-{{- define "ap.codexSeccompProfile" -}}
-{{- if hasKey .Values.codexSandbox "localhostProfile" -}}
-{{- fail "codexSandbox.localhostProfile is not a setting: the profile is always werft/codex-sandbox.json under the kubelet's seccomp directory (codexSandbox.installer.kubeletDir moves that directory)" -}}
+{{- define "ap.removedCodexSandboxValues" -}}
+{{- $sandbox := .Values.codexSandbox -}}
+{{- $gone := "is removed with the Codex engine: delete codexSandbox from the values, then upgrade" -}}
+{{- $fix := "is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox.provider: disabled, then upgrade" -}}
+{{- if $sandbox -}}
+{{- if not (kindIs "map" $sandbox) -}}
+{{- fail (printf "codexSandbox %s" $gone) -}}
 {{- end -}}
-{{- if hasKey .Values.codexSandbox.installer "enabled" -}}
-{{- fail "codexSandbox.installer.enabled is removed: the Codex sandbox has codexSandbox.provider instead. installer.enabled=true is provider=installer, installer.enabled=false is provider=external (a cluster administrator puts the profile on the nodes and labels them); the default is disabled, which renders no cluster-scoped object" -}}
+{{- if hasKey $sandbox "localhostProfile" -}}
+{{- fail (printf "codexSandbox.localhostProfile %s" $gone) -}}
 {{- end -}}
-{{- if not (has .Values.codexSandbox.provider (list "disabled" "installer" "external")) -}}
-{{- fail (printf "codexSandbox.provider must be disabled, installer or external (got %v)" .Values.codexSandbox.provider) -}}
+{{- if and (kindIs "map" $sandbox.installer) (hasKey $sandbox.installer "enabled") -}}
+{{- fail (printf "codexSandbox.installer.enabled %s" $gone) -}}
 {{- end -}}
-werft/codex-sandbox.json
+{{- if and (hasKey $sandbox "provider") (ne (toString $sandbox.provider) "disabled") -}}
+{{- fail (printf "codexSandbox.provider %s %s" (toString $sandbox.provider) $fix) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "ap.imageRef" -}}
@@ -317,6 +327,7 @@ image by them, so all three render this one definition and cannot disagree.
 {{- else -}}
 {{- $current := .Values.images.worker.runtime -}}
 {{- $previous := .Values.images.workerPrevious -}}
+{{- include "ap.noCodexSingleImages" . -}}
 {{- if and $previous.digest (not $previous.runtime) -}}
 {{- fail "images.workerPrevious.runtime is required with images.workerPrevious.digest: set the runtime images.yml recorded for it" -}}
 {{- end -}}
@@ -343,6 +354,25 @@ image by them, so all three render this one definition and cannot disagree.
 {{- end -}}
 
 {{/*
+Fails on every Codex runtime of images.worker and images.workerPrevious at
+once, each with its own fix: the checks after it stop at the first.
+*/}}
+{{- define "ap.noCodexSingleImages" -}}
+{{- $current := .Values.images.worker.runtime -}}
+{{- $previous := .Values.images.workerPrevious -}}
+{{- $codex := list -}}
+{{- if and (kindIs "map" $current) (eq (toString $current.engine) "codex") -}}
+{{- $codex = append $codex "images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
+{{- end -}}
+{{- if and (kindIs "map" $previous.runtime) (eq (toString $previous.runtime.engine) "codex") -}}
+{{- $codex = append $codex "images.workerPrevious.runtime.engine is codex, which no control host installs any more: set images.workerPrevious to a Claude image, repository, digest and runtime together, or empty it (digest: \"\", runtime: null); where an earlier values file set images.workerPrevious.runtime, pass images.workerPrevious.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
+{{- end -}}
+{{- if $codex -}}
+{{- fail (join ". " $codex) -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 images.workers as the WORKER_IMAGES JSON, newest first. Order, release times
 and how many images of one engine are checked where the list is read: every
 reader fails to start, and the upgrade check before it, on a list the
@@ -353,6 +383,7 @@ scheduler would refuse.
 {{- if not (kindIs "slice" $workers) -}}
 {{- fail "images.workers must be a list of {repository, digest, runtime, releasedAt, retracted?}" -}}
 {{- end -}}
+{{- include "ap.noCodexWorkers" $workers -}}
 {{- with .Values.images -}}
 {{- if or .worker.digest .worker.runtime .workerPrevious.digest .workerPrevious.runtime -}}
 {{- fail "images.workers replaces images.worker and images.workerPrevious: leave their digest and runtime empty, or set images.workers: [] to deploy images.worker alone (a packaged chart lists its images in images.workers)" -}}
@@ -419,6 +450,22 @@ scheduler would refuse.
 {{- toJson $entries -}}
 {{- end -}}
 
+{{/*
+Fails on every Codex entry of images.workers at once, retracted or not: one
+fix for all of them, where the entry checks would stop at the first.
+*/}}
+{{- define "ap.noCodexWorkers" -}}
+{{- $codex := list -}}
+{{- range $index, $entry := . -}}
+{{- if and (kindIs "map" $entry) (kindIs "map" $entry.runtime) (eq (toString $entry.runtime.engine) "codex") -}}
+{{- $codex = append $codex (printf "images.workers[%d]" $index) -}}
+{{- end -}}
+{{- end -}}
+{{- if $codex -}}
+{{- fail (printf "images.workers lists Codex images, which no control host installs any more (%s): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files/release-images.json" (join ", " $codex)) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The same rules as parseImageRuntime, which every reader starts with. */}}
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}
@@ -432,8 +479,11 @@ scheduler would refuse.
 {{- fail (printf "%s.%s must be a non-empty string: set the runtime images.yml recorded" $name $key) -}}
 {{- end -}}
 {{- end -}}
+{{- if eq (toString (index $runtime "engine")) "codex" -}}
+{{- fail (printf "%s.engine is codex, which no control host installs any more" $name) -}}
+{{- end -}}
 {{- /* The engines with a checkpoint codec (the codecs package registers each). */ -}}
-{{- $engines := list "claude" "codex" -}}
+{{- $engines := list "claude" -}}
 {{- if not (has (index $runtime "engine") $engines) -}}
 {{- fail (printf "%s.engine must be one of: %s" $name (join ", " $engines)) -}}
 {{- end -}}
@@ -481,11 +531,11 @@ rides in ap.workerRuntimeEnv, so only single-image settings render here.
 
 {{/*
 The image the conversation runtime runs: the newest Claude worker image that
-is not retracted. Its turns need an engine that can be started with every
-built-in tool denied, which the Codex runtime does not offer.
+is not retracted.
 */}}
 {{- define "ap.conversationRuntimeImage" -}}
 {{- if .Values.images.workers -}}
+{{- include "ap.noCodexWorkers" .Values.images.workers -}}
 {{- $image := "" -}}
 {{- range $index, $entry := .Values.images.workers -}}
 {{- if and (not $image) (kindIs "map" $entry) (kindIs "map" $entry.runtime) (eq $entry.runtime.engine "claude") (not (eq $entry.retracted true)) -}}
@@ -497,6 +547,7 @@ built-in tool denied, which the Codex runtime does not offer.
 {{- end -}}
 {{- $image -}}
 {{- else -}}
+{{- include "ap.noCodexSingleImages" . -}}
 {{- $runtime := .Values.images.worker.runtime -}}
 {{- if and $runtime (ne (toString $runtime.engine) "claude") -}}
 {{- fail "conversationRuntime.enabled needs a Claude worker image: images.worker.runtime.engine is not claude" -}}

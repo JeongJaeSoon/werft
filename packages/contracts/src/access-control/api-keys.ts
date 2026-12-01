@@ -114,7 +114,7 @@ export const createApiKeyResponseSchema = z
 export const listApiKeysQuerySchema = paginationQuerySchema;
 /**
  * The caller's own personal keys, plus the agent keys they may revoke:
- * every one for an owner or admin, their agents' for an agent's admin.
+ * every one for an admin, their agents' for an agent's admin.
  * Newest first.
  */
 export const listApiKeysResponseSchema = pageSchema(apiKeyViewSchema);

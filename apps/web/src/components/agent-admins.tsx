@@ -123,7 +123,7 @@ function AdminList({
     name: string;
   } | null>(null);
   const me = useMe();
-  // Owners and admins manage every agent whatever this list says.
+  // Admins manage every agent whatever this list says.
   const everywhere = useHasPermission("agent.admin.manage");
   const losesAccess =
     !everywhere && removing?.kind === "users" && removing.id === me?.user?.id;
@@ -229,7 +229,7 @@ function AdminList({
       description: t("agentAdmins.team"),
     })),
   ];
-  // Picking needs the member and team lists, which only owners and admins
+  // Picking needs the member and team lists, which only admins
   // read; an agent's own admin sees why the picker stays closed.
   const personReason = !listsMembers
     ? permissionReason(t, "member.manage", role)
@@ -431,7 +431,7 @@ function AdminList({
 }
 
 /**
- * The agents the viewer was named admin of. Owners and admins hold the right
+ * The agents the viewer was named admin of. Admins hold the right
  * on every agent, so a list of some would mislead them and they get nothing.
  */
 export function AdministeredAgents({

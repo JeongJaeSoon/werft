@@ -2,7 +2,7 @@ import type { Database } from "@werft-ai/db";
 import type { IdentityStore } from "@werft-ai/platform";
 import { DatabaseIdentityStore, issueSetupToken } from "../api/auth.ts";
 
-/** The token alone, or null when an owner exists, for the tests' owner. */
+/** The token alone, or null when an admin exists, for the tests' admin. */
 export async function issueTestSetupToken(
   store: Pick<IdentityStore, "issueSetupLink">,
   email = "owner@example.com",
@@ -16,6 +16,6 @@ export async function liveSetupToken(
   email = "owner@example.com",
 ): Promise<string> {
   const issued = await issueSetupToken(new DatabaseIdentityStore(db), email);
-  if (issued === null) throw new Error("a live owner exists; no setup link");
+  if (issued === null) throw new Error("a live admin exists; no setup link");
   return issued.token;
 }

@@ -1420,23 +1420,11 @@ describe("모델 연결", () => {
       "이미 쓴 id입니다",
     );
   });
-
-  test("an admin neither reads the connections nor gets a way to change them", async () => {
-    const { api } = renderAt(CONNECTIONS_PAGE, routes(me(undefined, "admin")));
-    await screen.findByText("이 화면을 볼 권한이 없습니다");
-    expect(screen.queryByRole("button", { name: "연결 추가" }) === null).toBe(
-      true,
-    );
-    expect(screen.queryByRole("table", { name: "모델 연결" }) === null).toBe(
-      true,
-    );
-    expect(api.calls.some((call) => call.path === CONNECTIONS)).toBe(false);
-  });
 });
 
 describe("MCP 서버", () => {
   // The installation catalog is retired: only the workspace list is left.
-  for (const role of ["owner", "admin"] as const) {
+  for (const role of ["admin"] as const) {
     test(`the ${role} gets the workspace servers and no catalog`, async () => {
       const { api } = renderAt("/settings/workspace/mcp-servers", {
         "GET /v1/auth/me": () => json(200, me(undefined, role)),
@@ -1498,7 +1486,7 @@ describe("설정의 모델 연결", () => {
     ]);
   });
 
-  for (const role of ["admin", "member"] as const) {
+  for (const role of ["member"] as const) {
     test(`a ${role} gets no menu item, and a direct visit is refused without a request`, async () => {
       const { api } = renderAt(CONNECTIONS_PAGE, routes(me(undefined, role)));
       await screen.findByText("이 화면을 볼 권한이 없습니다");

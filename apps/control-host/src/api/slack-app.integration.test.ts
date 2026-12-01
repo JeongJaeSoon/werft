@@ -100,7 +100,7 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
       passwordHash: "x",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
     const stored = await createSlackConfigTokens({
       store: createPostgresSlackConfigTokenStore(db, key),
       api: createSlackConfigApi({ apiUrl: slack.url }),
@@ -110,8 +110,8 @@ integration("slack-app create on PostgreSQL against a fake Slack", () => {
           kind: "user",
           id: userId,
           workspace_id: workspaceId,
-          role: "owner",
-          scopes: [...scopesForRole("owner")],
+          role: "admin",
+          scopes: [...scopesForRole("admin")],
         },
         { kind: "web" },
         randomUUID(),

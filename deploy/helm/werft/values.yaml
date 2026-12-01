@@ -37,8 +37,7 @@ images:
     digest: ""
     # The `runtime` images.yml recorded with this digest, as given, e.g.
     # {engine: claude, sdkVersion: 0.3.280, cliVersion: 2.1.280,
-    # profileDigestScheme: 1}. api and scheduler refuse to start on an image
-    # whose runtime says engine codex: no control host installs it. An image that also resumes older checkpoints
+    # profileDigestScheme: 1}. An image that also resumes older checkpoints
     # adds restorableSchemes: [1, 2] (it must include profileDigestScheme). Empty launches every session on this image, and
     # an upgrade can then keep this image but not replace it
     # (the Kubernetes install page of the docs site (operate/kubernetes-deployment)).
@@ -246,8 +245,6 @@ scheduler:
   # fewer than two workers of worker.memoryMb. true also creates a ClusterRole
   # that reads Nodes, bound to the scheduler, which a namespace-only installer
   # cannot create; false creates none. A failed read is logged and skipped.
-  # true also lets a Codex sandbox Pod waiting for room stop any idle worker
-  # on a node labelled for its profile, not only a sandbox worker.
   nodeCapacityCheck:
     enabled: false
 
@@ -451,73 +448,6 @@ worker:
       requests: {cpu: 10m, memory: 16Mi}
       limits: {memory: 64Mi}
     # Empty: worker.nodeSelector and worker.tolerations.
-    nodeSelector: {}
-    tolerations: []
-
-# Codex auto mode runs each command in Codex's bubblewrap sandbox: the
-# workspace writable, the rest read-only, the network still behind the egress
-# proxy. bubblewrap needs a few namespace calls RuntimeDefault blocks, so a
-# worker Pod of an image whose runtime says engine codex (images.worker.runtime
-# or images.workers) gets the Localhost seccomp profile
-# <kubeletDir>/seccomp/werft/codex-sandbox.json instead; no other Pod does.
-# The path is fixed, not a setting. A Codex image with no runtime keeps
-# RuntimeDefault and its auto sessions are refused. Such a Pod also requires
-# the node label werft.codex-seccomp-profile=installed (required node
-# affinity), so it waits Pending until a node holding the profile has room.
-# The installer below writes the profile and sets that label; with it off,
-# the operator does both. A labelled node that has lost the file still fails
-# the Pod with CreateContainerError, which the scheduler counts as a failed
-# launch naming the profile and the installer. Nodes must allow unprivileged
-# user namespaces (Ubuntu's kernel.apparmor_restrict_unprivileged_userns=1
-# does not): where the sandbox cannot start, auto sessions are refused.
-# Auto mode never runs outside the sandbox.
-codexSandbox:
-  # false: auto mode off. No profile and no installer, and every auto
-  # session is refused, naming this value;
-  # the other permission modes run under RuntimeDefault.
-  enabled: true
-  # Who puts the profile on the nodes (with enabled: true):
-  #   disabled  Nobody. The default, because the installer creates
-  #             cluster-scoped objects (a ClusterRole that patches Nodes, its
-  #             binding and an admission policy), which an installer holding
-  #             namespace permissions alone cannot create. The chart creates
-  #             none. This build runs no Codex session at all: api and
-  #             scheduler refuse to start beside a worker image of the Codex
-  #             engine.
-  #   installer The DaemonSet below. Needs cluster-scoped permissions.
-  #   external  A cluster administrator put the profile on the nodes and
-  #             labelled them (the Security Profiles Operator, a node image).
-  #             The chart creates no cluster-scoped object either; Pods wait
-  #             for a labelled node.
-  # Installs that ran the installer before it was off by default set
-  # installer here before upgrading; the old installer.enabled is refused.
-  provider: disabled
-  # A DaemonSet that writes the profile (files/codex-sandbox-seccomp.json) to
-  # <kubeletDir>/seccomp/werft on each worker node, labels that node
-  # werft.codex-seccomp-profile=installed, then sleeps. The writing init
-  # container runs as root, because the directory is root's, with no
-  # capabilities, no token and a read-only root; a namespace held to the
-  # restricted Pod Security level refuses it. The labelling container runs
-  # as uid 1000 (images.controlHost, for bun) with the directory read-only
-  # and a token whose ClusterRole can patch Nodes; a ValidatingAdmissionPolicy
-  # (Kubernetes 1.30+) holds it to its own node and that one label. The label
-  # stays when the installer goes, as the file does. Where the profile is put
-  # on the nodes another way, set provider: external and label those nodes
-  # yourself. Rendered only when provider is installer.
-  installer:
-    kubeletDir: /var/lib/kubelet
-    # The image the writing init container runs: empty repository and digest
-    # is images.controlHost, which has the shell, cp and mv it needs. Any
-    # image with those works, pinned by digest.
-    image:
-      repository: ""
-      digest: ""
-    # Each of the two containers'.
-    resources:
-      requests: {cpu: 10m, memory: 32Mi}
-      limits: {memory: 96Mi}
-    # Empty: worker.nodeSelector and worker.tolerations, the nodes worker
-    # Pods land on.
     nodeSelector: {}
     tolerations: []
 

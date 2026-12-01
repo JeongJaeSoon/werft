@@ -22,7 +22,7 @@ export type SlackNoticeText = {
 };
 
 /**
- * One version of the notice a workspace owner or admin approves for an
+ * One version of the notice a workspace admin approves for an
  * agent's Slack app before the agent listens there.
  */
 export type SlackNoticeVersionEntry = {

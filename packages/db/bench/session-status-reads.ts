@@ -66,10 +66,10 @@ for (const statement of [
   `INSERT INTO workspaces (id, slug, name)
    SELECT ${ws("w")}, 'ws-' || w, 'ws ' || w FROM generate_series(1, ${all}) w`,
   `INSERT INTO users (id, email, display_name)
-   SELECT ${user("w")}, 'owner' || w || '@example.invalid', 'Owner ' || w
+   SELECT ${user("w")}, 'admin' || w || '@example.invalid', 'Admin ' || w
    FROM generate_series(1, ${all}) w`,
   `INSERT INTO memberships (workspace_id, user_id, role)
-   SELECT ${ws("w")}, ${user("w")}, 'owner' FROM generate_series(1, ${all}) w`,
+   SELECT ${ws("w")}, ${user("w")}, 'admin' FROM generate_series(1, ${all}) w`,
   `INSERT INTO member_teams (id, workspace_id, name)
    SELECT gen_random_uuid(), ${ws("w")}, 'team ' || w FROM generate_series(1, ${all}) w`,
   withAdminTeam(`INSERT INTO agents (id, workspace_id, slug, name, created_by, managing_team_id)

@@ -83,7 +83,7 @@ import { slackCatalog, slackSessionHandler } from "./main.ts";
 const APP_ID = "A0WELCOME";
 const TEAM = "T0ACME";
 const BOT_USER = "U0BOT";
-const MANAGERS = ["owner", "admin"] as const;
+const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
   QUEUED_INPUT_LIMIT_PER_SESSION: "20",
@@ -183,13 +183,13 @@ async function installedAgent() {
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "owner" });
+    .values({ workspaceId, userId: ownerId, role: "admin" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },

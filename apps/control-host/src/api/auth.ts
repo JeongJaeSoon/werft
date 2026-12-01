@@ -12,9 +12,9 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ApiKeyRecord,
-  bootstrapOwner,
+  bootstrapAdmin,
   consumePasswordReset,
-  countLiveOwners,
+  countLiveAdmins,
   createWebSession,
   type Database,
   findLiveMembership,
@@ -57,11 +57,11 @@ export const WEB_SESSIONS_PER_USER = 10;
 
 export class DatabaseIdentityStore implements IdentityStore {
   constructor(private readonly db: Database) {}
-  countLiveOwners() {
-    return countLiveOwners(this.db);
+  countLiveAdmins() {
+    return countLiveAdmins(this.db);
   }
   bootstrap(input: BootstrapInput) {
-    return bootstrapOwner(this.db, input);
+    return bootstrapAdmin(this.db, input);
   }
   issueSetupLink(input: IssueSetupLinkInput) {
     return issueSetupLinkRow(this.db, input);
@@ -176,7 +176,7 @@ export function setupLinkPath(token: string): string {
 
 /**
  * Mint a setup link's token for `email` (normalized here) on an install with
- * no live owner, replacing any earlier link. Null when an owner exists:
+ * no live admin, replacing any earlier link. Null when an admin exists:
  * nothing is issued then.
  */
 export async function issueSetupToken(

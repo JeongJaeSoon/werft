@@ -71,7 +71,7 @@ function envUnset(key: InstallationConfigKey, raw: string): boolean {
  * Migrate's carry-over, before any role starts: the old env variables are
  * read here once and nowhere else, so every role sees the same rows. A key
  * with no saved value takes a valid one in. A wrong one is kept as a row no
- * rule accepts, which every role reads as blocked until the owner saves a
+ * rule accepts, which every role reads as blocked until an admin saves a
  * value, rather than running under a default nobody chose. A blank variable
  * is one nobody set: Compose passes `${X:-}` through. The warnings never
  * carry a value.

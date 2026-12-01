@@ -44,7 +44,7 @@ const pendingRequestBase = {
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
-      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's owners and admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+      "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
 };
 // presentPendingRequest's result: message keys, not text; each surface words them.
@@ -78,7 +78,7 @@ export const listPendingRequestsResponseSchema = z.object({
   items: z.array(pendingRequestSchema),
   answerable: z.boolean().meta({
     description:
-      "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's owners and admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+      "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
   }),
 });
 

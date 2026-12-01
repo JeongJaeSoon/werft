@@ -98,7 +98,7 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 <a id="확인" />
 ## 確認
 
-[Kubernetes 設置の 4. 設置と rollout](/run-server/self-hosting/kubernetes#4-설치와-rollout) の rollout 確認と[確認](/run-server/self-hosting/kubernetes#확인)の ready・docs 確認をそのまま実行します。ready 本文の database・schema・config が ok で、`/readyz` と `/docs` が 200 なら完了です。最初の owner とキーは[最初の owner と利用者 key の発行](/run-server/self-hosting/users-and-keys)に従います。
+[Kubernetes 設置の 4. 設置と rollout](/run-server/self-hosting/kubernetes#4-설치와-rollout) の rollout 確認と[確認](/run-server/self-hosting/kubernetes#확인)の ready・docs 確認をそのまま実行します。ready 本文の database・schema・config が ok で、`/readyz` と `/docs` が 200 なら完了です。最初の admin とキーは[最初の admin と利用者 key の発行](/run-server/self-hosting/users-and-keys)に従います。
 
 この確認は空の試験設置の準備状態です。運用 DB のバックアップ・復元や運用 bucket の保護契約は証明しません。
 
@@ -112,7 +112,7 @@ bucket だけが空になった場合、api は次の起動時に DB に残っ�
 - 失った checkpoint を復元地点としていたセッションは、閉じたものを除いて `recovery_required` になります。
 - `kubectl -n werft logs deploy/werft-api` に `The object store came back empty` で始まる警告が 1 行残り、セッション数と id を記録します。
 - `/readyz` は 200 のままで、本文の `detail.checkpoints_forgotten_on_boot` にそのセッション数が入ります。
-- コンソールは owner・admin に、すべての画面の最上部で「試験インストール: 再起動でセッションN件のコンテキストを失いました」と表示します。そのうちの一人が**閉じる**を押すと全員の画面から消え、`/readyz` の数からも除かれます。セッションは `recovery_required` のままです。
+- コンソールは admin に、すべての画面の最上部で「試験インストール: 再起動でセッションN件のコンテキストを失いました」と表示します。そのうちの一人が**閉じる**を押すと全員の画面から消え、`/readyz` の数からも除かれます。セッションは `recovery_required` のままです。
 
 ノードを再起動すると api も一緒に再起動するので、することはありません。LocalStack の Pod だけが再起動した場合、api は動いたままで整理しません。そのときはすぐに api を再起動します。
 

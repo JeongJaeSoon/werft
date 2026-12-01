@@ -93,7 +93,7 @@ integration("usage series on PostgreSQL", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "owner" ? "owner" : who === "admin" ? "admin" : "member",
+        role: who === "owner" || who === "admin" ? "admin" : "member",
       });
       // Inside the test agents, so a member's start is taken.
       await joinFixtureTeam(db, workspaceId, id);
@@ -131,12 +131,12 @@ integration("usage series on PostgreSQL", () => {
     const created = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
       {
         limits: roomy,
-        principal: user(who, who === "owner" ? "owner" : "member"),
+        principal: user(who, who === "owner" ? "admin" : "member"),
         idempotencyKey: crypto.randomUUID(),
         payloadHash: crypto.randomUUID(),
         agentReleaseId: await releaseIn(
           db,
-          user(who, who === "owner" ? "owner" : "member").ownerId,
+          user(who, who === "owner" ? "admin" : "member").ownerId,
         ),
         model: TEST_MODEL,
         repository: "none",
@@ -206,7 +206,7 @@ integration("usage series on PostgreSQL", () => {
   }
 
   test("one bucket per UTC day, empty days included, adding up to the summary read at the same moment", async () => {
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     await session("alice", "2001-03-01T23:59:59Z", 0.25, 100);
     await session("alice", "2001-03-02T00:00:00Z", 0.5, 200);
     await session("bob", "2001-03-04T10:00:00Z", 4, 4_000);
@@ -287,7 +287,7 @@ integration("usage series on PostgreSQL", () => {
       });
     }
     const period = { since: "2002-01-01", until: "2002-01-03" };
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     const days = await series(owner, { scope: "installation", ...period });
     expect(days.buckets.map((b) => b.run_seconds)).toEqual([0, 1]);
     expect(
@@ -327,7 +327,7 @@ integration("usage series on PostgreSQL", () => {
     for (const [day, turn] of cases) {
       await session("alice", `${day}T08:00:00Z`, 0, 0, turn);
     }
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     const days = await series(owner, {
       scope: "installation",
       since: "2003-01-01",
@@ -355,7 +355,7 @@ integration("usage series on PostgreSQL", () => {
   test("a since inside a day starts that day's bucket at since", async () => {
     await session("alice", "2004-06-01T05:00:00Z", 1, 1);
     await session("alice", "2004-06-01T15:00:00Z", 2, 2);
-    const days = await series(user("owner", "owner"), {
+    const days = await series(user("owner", "admin"), {
       scope: "installation",
       since: "2004-06-01T12:00:00+09:00",
       until: "2004-06-02",
@@ -377,7 +377,7 @@ integration("usage series on PostgreSQL", () => {
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL TIME ZONE 'America/Santiago'`);
       const days = await series(
-        user("owner", "owner"),
+        user("owner", "admin"),
         { scope: "installation", since: "2026-09-05", until: "2026-09-08" },
         tx as unknown as NodePgDatabase<typeof schema>,
       );
@@ -399,7 +399,7 @@ integration("usage series on PostgreSQL", () => {
     for (const [label, caller] of [
       ["member", user("alice", "member")],
       // The role is read again: a token minted as owner does not outlive it.
-      ["member claiming owner", user("alice", "owner")],
+      ["member claiming owner", user("alice", "admin")],
     ] as const) {
       const error = await service()
         .getUsageSeries(caller, query)

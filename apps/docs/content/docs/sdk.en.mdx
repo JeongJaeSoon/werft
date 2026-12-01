@@ -12,7 +12,7 @@ This page describes how `@werft-ai/sdk` wraps the rules of the HTTP API. How to 
 - The SDK does not check response bodies against the API contract, so a new field the server adds to a response does not make it fail. Response checks belong to `validate` in `@werft-ai/client` ([Add session blocks](/ui/session-blocks)).
 - `sessions.list` and `turns.list` give the first page when you `await` them and every item when you `for await` them. `page.nextPage()` is `null` on the last page.
 - The caller passes `expected_revision` for pause, resume, terminate and close. The SDK does not read and fill it in, and it does not resend automatically on `REVISION_CONFLICT`.
-- `limits.get` (`GET /v1/limits`) can be read only by the signed-in workspace owner. Calling it with an API key returns 403.
+- `limits.get` (`GET /v1/limits`) can be read only by a signed-in workspace admin. Calling it with an API key returns 403.
 
 ## Retries and Idempotency-Key
 

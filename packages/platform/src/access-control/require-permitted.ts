@@ -4,7 +4,7 @@ import type {
   AuthorizationRequest,
   AuthorizationResource,
 } from "@werft-ai/contracts";
-import type { ActingOwner } from "../ports/identity-store.ts";
+import type { ActingManager } from "../ports/identity-store.ts";
 import { type AuthorizationPolicy, type Caller, scopeOf } from "./policy.ts";
 import type { UnrecordedAllow } from "./ports/decision-log.ts";
 import {
@@ -109,7 +109,7 @@ export async function requireAllowedUnrecorded(
 export async function managingWrite(
   authorization: AuthorizationPolicy,
   caller: Caller,
-): Promise<{ actor: ActingOwner; decision: UnrecordedAllow }> {
+): Promise<{ actor: ActingManager; decision: UnrecordedAllow }> {
   const workspace = { kind: "workspace", id: caller.ownerId } as const;
   const userId = caller.actor?.userId;
   const workspaceId = caller.actor?.workspaceId;

@@ -34,7 +34,7 @@ const caller = callerFor(
     kind: "user",
     id: "019a0000-0000-7000-8000-0000000000d1",
     workspace_id: WORKSPACE,
-    role: "owner",
+    role: "admin",
     scopes: ["sessions:read", "sessions:write"],
   },
   { kind: "web" },

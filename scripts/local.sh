@@ -482,15 +482,15 @@ demo_read() {
 }
 
 # Sessions run an agent release in a workspace, so the guides' key is the
-# demo owner's own key in workspace `demo`, not an operator key.
+# demo admin's own key in workspace `demo`, not an operator key.
 demo_key() {
   local ids workspace user
   ids=$(demo_read "SELECT w.id, u.id FROM workspaces w
-    JOIN memberships m ON m.workspace_id = w.id AND m.role = 'owner'
+    JOIN memberships m ON m.workspace_id = w.id AND m.role = 'admin'
     JOIN users u ON u.id = m.user_id
     WHERE w.slug = 'demo' AND u.email = 'demo-owner@example.test'")
   read -r workspace user <<<"$ids"
-  [ -n "${user:-}" ] || die "no demo owner in workspace demo; start the stack with scripts/local.sh up --fake-model"
+  [ -n "${user:-}" ] || die "no demo admin in workspace demo; start the stack with scripts/local.sh up --fake-model"
   key --workspace "$workspace" --personal "$user" "$@"
 }
 

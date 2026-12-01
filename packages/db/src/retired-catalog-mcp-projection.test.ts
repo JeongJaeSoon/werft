@@ -139,7 +139,7 @@ describe("a release that named a retired catalog server", () => {
     });
     await db
       .insert(schema.memberships)
-      .values({ workspaceId, userId: ownerId, role: "owner" });
+      .values({ workspaceId, userId: ownerId, role: "admin" });
     // Workspace rules: the retired server's name, the unrecorded server's
     // name, and a name the card still needs.
     await db

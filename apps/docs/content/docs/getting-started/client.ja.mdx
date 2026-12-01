@@ -96,7 +96,7 @@ try {
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push と PR | [リクエスト](/approvals/request) |
 | `receipts.get`、`auth.me`、`limits.get`、`root.get` | receipt、自分の情報、上限、状態 | [receipt](/approvals/receipt) |
 
-`sessions.list` と `turns.list` は、`await` すると最初のページを、`for await` するとすべての項目を返す。フィールド名は HTTP API と同じ snake_case である。エージェント・メンバー・キーの管理のように Web ログインでしか呼べない API はラップしない。`limits.get` はログインした workspace owner だけが読めるので、API キーで呼ぶと 403 になる。
+`sessions.list` と `turns.list` は、`await` すると最初のページを、`for await` するとすべての項目を返す。フィールド名は HTTP API と同じ snake_case である。エージェント・メンバー・キーの管理のように Web ログインでしか呼べない API はラップしない。`limits.get` はログインした workspace admin だけが読めるので、API キーで呼ぶと 403 になる。
 
 ## リポジトリのサンプル
 

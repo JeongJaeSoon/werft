@@ -46,7 +46,7 @@ const USERS = {
 } as const;
 type Who = keyof typeof USERS;
 const ROLES: Record<Who, WorkspaceRole> = {
-  owner: "owner",
+  owner: "admin",
   admin: "admin",
   member: "member",
   outsider: "member",
@@ -141,8 +141,7 @@ const agents: AgentAuthority = {
     return agentId === AGENT && userId !== USERS.user_only;
   },
   async usageOf(_workspaceId, agentId, who) {
-    const allowed =
-      agentId !== PRIVATE_AGENT || who.role === "owner" || who.role === "admin";
+    const allowed = agentId !== PRIVATE_AGENT || who.role === "admin";
     return allowed
       ? { allowed, basis: "public", teamId: null }
       : { allowed: false };

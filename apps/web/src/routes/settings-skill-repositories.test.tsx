@@ -426,7 +426,7 @@ describe("스킬 저장소 권한", () => {
     await user.click(await toggle("pdf"));
     expect(
       await screen.findByText(
-        "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+        "워크스페이스 설정 변경 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
       ),
     ).toBeDefined();
   });

@@ -277,7 +277,7 @@ describe("the agent GitHub API", () => {
 
   test("an unknown agent is not found; a malformed body is refused", async () => {
     const { call, writes } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect((await call("GET", github(MISSING), { cookie: owner })).status).toBe(
       404,
     );
@@ -363,7 +363,7 @@ describe("the agent GitHub API", () => {
 
     test("an unknown agent is not found; a malformed or huge body is refused", async () => {
       const { call } = appWith();
-      const owner = cookieFor("owner");
+      const owner = cookieFor("admin");
       expect(
         (
           await call("PUT", `${github(MISSING)}/settings`, {
@@ -394,7 +394,7 @@ describe("the agent GitHub API", () => {
       const { call } = appWith({
         ceiling: { ...GITHUB_CEILING_NONE, actions: true },
       });
-      const owner = cookieFor("owner");
+      const owner = cookieFor("admin");
       const withAllow = (actions_allow: unknown[]) => ({
         ...body(),
         settings: {
@@ -480,7 +480,7 @@ describe("the agent GitHub API", () => {
 
       test("an unknown agent is not found; a bad or huge body is refused", async () => {
         const { call } = appWith();
-        const owner = cookieFor("owner");
+        const owner = cookieFor("admin");
         expect(
           (
             await call("PUT", `${github(MISSING)}/repository-access`, {
@@ -515,7 +515,7 @@ describe("the agent GitHub API", () => {
       test("GitHub not answering for a pick is a 502 and nothing is written", async () => {
         const { call } = appWith();
         const down = await call("PUT", toggle, {
-          cookie: cookieFor("owner"),
+          cookie: cookieFor("admin"),
           body: {
             repository: { installation_id: 1, github_repository_id: 2 },
             enabled: true,
@@ -529,7 +529,7 @@ describe("the agent GitHub API", () => {
     test("a start repository outside the list is a 400 before the store", async () => {
       const { call } = appWith();
       const refused = await call("PUT", put, {
-        cookie: cookieFor("owner"),
+        cookie: cookieFor("admin"),
         body: { ...body(), start_repository_id: "elsewhere" },
       });
       expect(refused.status).toBe(400);

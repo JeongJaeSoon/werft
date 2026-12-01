@@ -367,37 +367,37 @@ export function scopeOf(action: AuthorizationAction): SessionScope | undefined {
 export const MANAGEMENT_ROLES: Partial<
   Record<AuthorizationAction, readonly WorkspaceRole[]>
 > = {
-  "workspace.manage": ["owner", "admin"],
-  "audit_retention.manage": ["owner"],
-  "audit_log.read": ["owner"],
-  "member.manage": ["owner", "admin"],
-  "team.manage": ["owner", "admin"],
-  "api_key.manage": ["owner", "admin"],
-  "api_key.manage_own": ["owner", "admin", "member"],
-  "account.link": ["owner", "admin", "member"],
-  "agent.create": ["owner", "admin", "member"],
-  "agent.manage": ["owner", "admin"],
-  "agent.restore": ["owner"],
-  "agent.admin.manage": ["owner", "admin"],
-  "agent.ownerless.manage": ["owner", "admin"],
-  "agent.usage.manage": ["owner", "admin"],
-  "credential.bind": ["owner", "admin"],
-  "variable.workspace.manage": ["owner", "admin"],
-  "variable.agent.manage": ["owner", "admin"],
-  "binding.manage": ["owner", "admin"],
+  "workspace.manage": ["admin"],
+  "audit_retention.manage": ["admin"],
+  "audit_log.read": ["admin"],
+  "member.manage": ["admin"],
+  "team.manage": ["admin"],
+  "api_key.manage": ["admin"],
+  "api_key.manage_own": ["admin", "member"],
+  "account.link": ["admin", "member"],
+  "agent.create": ["admin", "member"],
+  "agent.manage": ["admin"],
+  "agent.restore": ["admin"],
+  "agent.admin.manage": ["admin"],
+  "agent.ownerless.manage": ["admin"],
+  "agent.usage.manage": ["admin"],
+  "credential.bind": ["admin"],
+  "variable.workspace.manage": ["admin"],
+  "variable.agent.manage": ["admin"],
+  "binding.manage": ["admin"],
   // No role approves: only the agent's own admins (AGENT_ADMIN_ACTIONS) do,
-  // owners and admins included only when they administer the agent.
+  // workspace admins included only when they administer the agent.
   "binding.approve": [],
-  "session.audit_read": ["owner", "admin"],
-  "session.admin_list": ["owner", "admin"],
-  "usage.installation_read": ["owner", "admin"],
-  "usage.agent_read": ["owner", "admin"],
-  "usage.people_read": ["owner", "admin"],
-  "judgment.read": ["owner", "admin"],
-  "conversation_turn.read": ["owner", "admin"],
-  "installation.settings.manage": ["owner"],
-  "achievement_rule.manage": ["owner", "admin"],
-  "achievement.review": ["owner", "admin"],
+  "session.audit_read": ["admin"],
+  "session.admin_list": ["admin"],
+  "usage.installation_read": ["admin"],
+  "usage.agent_read": ["admin"],
+  "usage.people_read": ["admin"],
+  "judgment.read": ["admin"],
+  "conversation_turn.read": ["admin"],
+  "installation.settings.manage": ["admin"],
+  "achievement_rule.manage": ["admin"],
+  "achievement.review": ["admin"],
 };
 
 const WORKSPACE_MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
@@ -1067,8 +1067,8 @@ export function createAuthorizationPolicy(
       ) {
         // Audit reads and takeovers are management screens only, so asking
         // for the reason there reveals nothing; a control without one is as
-        // blind as anyone's (owner and admin see not_found on the ordinary
-        // screens too).
+        // blind as anyone's (an admin sees not_found on the ordinary screens
+        // too).
         if (!justified && (action === "session.audit_read" || !visible)) {
           if (action === "session.audit_read" || action === "member.manage") {
             return ["justification_required", []];

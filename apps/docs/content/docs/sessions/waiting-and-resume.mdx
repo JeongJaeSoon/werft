@@ -3,7 +3,7 @@ title: "승인 대기와 재개"
 description: 권한 요청과 질문에 답하고, 세션을 pause했다가 resume한다
 ---
 
-turn이 도구를 실행하기 전에 사람의 허락을 기다리거나 사람에게 질문하면 세션이 `needs_input`이 된다. 답하면 turn이 이어진다. 세션을 한동안 쉬게 하려면 pause하고, 나중에 resume한다. [시작](/sessions/start)에서 만든 세션(SDK는 `sessionId`, HTTP API는 `SID`)을 이어 쓴다. pause·resume에는 key에 `sessions:control`이 필요하다. 답하는 사람은 turn을 요청한 사람, 에이전트 관리자, owner·admin뿐이고([권한](/agents/permissions)), 로그인한 사람만 답한다. workspace의 key(개인·에이전트)로 답하면 403 `FORBIDDEN`(`reason_code: role`)이므로, 웹 콘솔이나 Slack에서 답하거나 웹 로그인 cookie로 HTTP API를 부른다. 아래 HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 cookie를 `Cookie` 헤더에 싣고 `X-Requested-With: werft-web` 헤더와 함께 답한다. `EMAIL`과 `PASSWORD`에는 답할 사람의 웹 로그인 정보를 넣는다([API 유즈케이스 가이드](/reference/api-guide)).
+turn이 도구를 실행하기 전에 사람의 허락을 기다리거나 사람에게 질문하면 세션이 `needs_input`이 된다. 답하면 turn이 이어진다. 세션을 한동안 쉬게 하려면 pause하고, 나중에 resume한다. [시작](/sessions/start)에서 만든 세션(SDK는 `sessionId`, HTTP API는 `SID`)을 이어 쓴다. pause·resume에는 key에 `sessions:control`이 필요하다. 답하는 사람은 turn을 요청한 사람, 에이전트 관리자, admin뿐이고([권한](/agents/permissions)), 로그인한 사람만 답한다. workspace의 key(개인·에이전트)로 답하면 403 `FORBIDDEN`(`reason_code: role`)이므로, 웹 콘솔이나 Slack에서 답하거나 웹 로그인 cookie로 HTTP API를 부른다. 아래 HTTP 예제는 `POST /v1/auth/login`으로 받은 세션 cookie를 `Cookie` 헤더에 싣고 `X-Requested-With: werft-web` 헤더와 함께 답한다. `EMAIL`과 `PASSWORD`에는 답할 사람의 웹 로그인 정보를 넣는다([API 유즈케이스 가이드](/reference/api-guide)).
 
 ## 대기 중인 요청
 

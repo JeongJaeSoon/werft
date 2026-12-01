@@ -115,7 +115,7 @@ integration("achievement judgments on PostgreSQL", () => {
 
   const rules = () => createPostgresAchievementRuleStore(db);
 
-  /** A workspace with its built-in types and an owner who manages rules. */
+  /** A workspace with its built-in types and an admin who manages rules. */
   async function workspace() {
     const workspaceId = randomUUID();
     const slug = `acme-${workspaceId.slice(0, 8)}`;
@@ -128,14 +128,14 @@ integration("achievement judgments on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
     const caller = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),
@@ -3047,6 +3047,19 @@ integration("achievement judgments on PostgreSQL", () => {
     expect((await reviewing(member, file.id, "confirm")).outcome).toBe(
       "reviewed",
     );
+    // A second admin, so the workspace keeps a live one.
+    const keeperId = randomUUID();
+    await db.insert(users).values({
+      id: keeperId,
+      email: `${keeperId}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "keeper",
+    });
+    await db.insert(memberships).values({
+      workspaceId: ws.workspaceId,
+      userId: keeperId,
+      role: "admin",
+    });
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })

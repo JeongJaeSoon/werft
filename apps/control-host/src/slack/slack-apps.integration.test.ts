@@ -174,7 +174,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
     slack: ReturnType<typeof createFakeSlackConfigApi>,
   ) {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const tokens = createSlackConfigTokens({ store, api: slack.api });
     expect(
       await tokens.register(workspaceId, slack.issueRefresh(), owner.audit),
@@ -418,7 +418,9 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       const workspaceId = await workspace();
       const otherWorkspaceId = await workspace();
       const agentId = await agent(workspaceId, false);
-      const owner = await person(workspaceId, "owner");
+      const owner = await person(workspaceId, "admin");
+      // Keeps the workspace with a live admin once `owner` is demoted.
+      await person(workspaceId, "admin");
       const actor = { principal: owner.principal, managerRoles: BINDERS };
       expect(await store().getSettings(workspaceId, agentId)).toEqual({
         mention_only: true,
@@ -488,7 +490,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       test("adding and removing a bot leaves one receipt each, naming the user", async () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
-        const owner = await person(workspaceId, "owner");
+        const owner = await person(workspaceId, "admin");
         const actor = { principal: owner.principal, managerRoles: BINDERS };
 
         expect(await put(workspaceId, agentId, actor, ["U0A", "U0B"])).toBe(
@@ -526,7 +528,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       test("saving the same list, or one reordered, leaves no receipt", async () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
-        const owner = await person(workspaceId, "owner");
+        const owner = await person(workspaceId, "admin");
         const actor = { principal: owner.principal, managerRoles: BINDERS };
         await put(workspaceId, agentId, actor, ["U0A", "U0B"]);
         await put(workspaceId, agentId, actor, ["U0A", "U0B"]);
@@ -540,7 +542,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
         const member = await person(workspaceId, "member");
-        const owner = await person(workspaceId, "owner");
+        const owner = await person(workspaceId, "admin");
         const actor = { principal: member.principal, managerRoles: BINDERS };
         const ownerActor = {
           principal: owner.principal,
@@ -562,7 +564,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       test("a save waits for the row lock, then builds on the list the other save left", async () => {
         const workspaceId = await workspace();
         const agentId = await agent(workspaceId, false);
-        const owner = await person(workspaceId, "owner");
+        const owner = await person(workspaceId, "admin");
         const actor = { principal: owner.principal, managerRoles: BINDERS };
         let release: () => void = () => {};
         const gate = new Promise<void>((resolve) => {
@@ -830,7 +832,7 @@ integration("Slack apps and the config token on PostgreSQL", () => {
       slack: ReturnType<typeof createFakeSlackConfigApi>,
     ) {
       const workspaceId = await workspace();
-      const owner = await person(workspaceId, "owner");
+      const owner = await person(workspaceId, "admin");
       await createSlackConfigTokens({
         store: createPostgresSlackConfigTokenStore(db, key),
         api: slack.api,

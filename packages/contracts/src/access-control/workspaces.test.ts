@@ -227,7 +227,7 @@ describe("workspace", () => {
 
   test("a member patch says what it changes", () => {
     expect(updateMemberRequestSchema.safeParse({}).success).toBe(false);
-    expect(updateMemberRequestSchema.safeParse({ role: "owner" }).success).toBe(
+    expect(updateMemberRequestSchema.safeParse({ role: "admin" }).success).toBe(
       true,
     );
     expect(updateMemberRequestSchema.safeParse({ role: "admin" }).success).toBe(
@@ -379,7 +379,7 @@ describe("auth requests", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: WORKSPACE_ID,
-        role: "owner",
+        role: "admin",
         scopes: ["sessions:read"],
       },
       user: {
@@ -424,7 +424,7 @@ describe("auth requests", () => {
     expect(
       loginResponseSchema.safeParse({
         ...login,
-        role: "owner",
+        role: "admin",
         scopes: ["sessions:recover"],
       }).success,
     ).toBe(true);
@@ -434,7 +434,7 @@ describe("auth requests", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: WORKSPACE_ID,
-        role: "owner",
+        role: "admin",
         scopes: ["sessions:read"],
       },
       user: {
@@ -474,7 +474,7 @@ describe("auth requests", () => {
         kind: "user",
         id: USER_ID,
         workspace_id: WORKSPACE_ID,
-        role: "owner",
+        role: "admin",
         scopes: ["sessions:read"],
       },
       user: {
@@ -545,7 +545,7 @@ describe("auth requests", () => {
         settings: {},
         created_at: AT,
       },
-      role: "owner",
+      role: "admin",
     };
     expect(bootstrapResponseSchema.safeParse(body).success).toBe(true);
     expect(

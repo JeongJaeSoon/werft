@@ -61,7 +61,7 @@ integration("achievement rule routes on PostgreSQL", () => {
       .insert(workspaces)
       .values({ id: workspaceId, slug: "acme", name: "Acme" });
     await insertBuiltinAchievementTypes(db, workspaceId);
-    for (const role of ["owner", "admin", "member"] as const) {
+    for (const role of ["admin", "member"] as const) {
       const id = crypto.randomUUID();
       people[role] = id;
       await db.insert(users).values({
@@ -122,7 +122,7 @@ integration("achievement rule routes on PostgreSQL", () => {
     method: string,
     path: string,
     body?: unknown,
-    role: WorkspaceRole = "owner",
+    role: WorkspaceRole = "admin",
   ) {
     return app.request(path, {
       method,

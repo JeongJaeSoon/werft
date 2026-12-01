@@ -745,7 +745,7 @@ describe("opening a pull request", () => {
           reread: async ({ principal }) => ({
             status: "ok",
             principal,
-            keyCreator: { userId: issuer, role: "owner" },
+            keyCreator: { userId: issuer, role: "admin" },
           }),
         },
         sessions: UNTRACED_SESSIONS,

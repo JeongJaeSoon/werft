@@ -1,5 +1,8 @@
 import type { SessionStatus } from "@werft-ai/contracts";
-import type { ActingOwner, MemberRecord } from "../../ports/identity-store.ts";
+import type {
+  ActingManager,
+  MemberRecord,
+} from "../../ports/identity-store.ts";
 import type { Principal } from "../index.ts";
 import { refusals, type UnrecordedAllow } from "./decision-log.ts";
 
@@ -25,23 +28,20 @@ export type SetAccessResult =
     }
   | { outcome: "unchanged"; member: MemberRecord }
   | { outcome: "not_found" }
-  | { outcome: "last_owner" }
+  | { outcome: "last_admin" }
   /** The emergency admin is not turned off; name another one first. */
   | { outcome: "emergency_admin" }
   /** The account also belongs to a workspace the actor does not manage. */
   | { outcome: "elsewhere" }
-  /** The target is an owner where the actor is not. */
-  | { outcome: "outranked" }
-  // What `memberVerdict` refuses besides an outranked actor.
+  // What `memberVerdict` refuses.
   | { outcome: "self_protected" | "account_disabled" }
   | { outcome: "actor_inactive" };
 
 export const accessRefusal = refusals<SetAccessResult["outcome"]>({
   actor_inactive: "role",
   elsewhere: "role",
-  outranked: "owner_protected",
   self_protected: "self_protected",
-  last_owner: "last_owner",
+  last_admin: "last_admin",
   emergency_admin: "emergency_admin",
 });
 
@@ -72,7 +72,7 @@ export interface MemberStore {
    */
   setAccess(input: {
     decision: UnrecordedAllow;
-    actor: ActingOwner;
+    actor: ActingManager;
     userId: string;
     scope: AccessScope;
     disabled: boolean;

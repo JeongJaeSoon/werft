@@ -7,7 +7,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import {
-  bootstrapOwner,
+  bootstrapAdmin,
   countUsers,
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
@@ -44,7 +44,7 @@ export const DEMO_ACCOUNTS = [
   {
     email: "demo-owner@example.test",
     displayName: "Demo Owner",
-    role: "owner",
+    role: "admin",
   },
   {
     email: "demo-member@example.test",
@@ -211,8 +211,8 @@ async function findUserId(db: Database, email: string) {
   return row?.id ?? null;
 }
 
-// The demo owner when it is live, else the longest-standing live owner.
-async function liveOwner(db: Database, preferEmail: string) {
+// The demo admin when it is live, else the longest-standing live admin.
+async function liveAdmin(db: Database, preferEmail: string) {
   const rows = await db
     .select({
       userId: memberships.userId,
@@ -223,7 +223,7 @@ async function liveOwner(db: Database, preferEmail: string) {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
-        eq(memberships.role, "owner"),
+        eq(memberships.role, "admin"),
         isNull(memberships.disabledAt),
         isNull(users.disabledAt),
       ),
@@ -235,8 +235,8 @@ async function liveOwner(db: Database, preferEmail: string) {
 /**
  * Adds whichever demo account is missing and leaves every existing row
  * alone, so running it again changes nothing. An empty installation gets
- * the owner the way a bootstrap would; anything else is invited and
- * accepted, as an owner inviting from the web console would.
+ * the admin the way a bootstrap would; anything else is invited and
+ * accepted, as an admin inviting from the web console would.
  */
 export async function seedDemoAccounts(
   db: Database,
@@ -249,9 +249,9 @@ export async function seedDemoAccounts(
       outcomes.push({ email: account.email, outcome: "exists" });
       continue;
     }
-    if (account.role === "owner") {
+    if (account === DEMO_ACCOUNTS[0]) {
       // Emptiness is re-read under bootstrap's own lock: a user arriving in
-      // between would turn bootstrapOwner into recovery.
+      // between would turn bootstrapAdmin into recovery.
       const bootstrapped = await db.transaction(async (tx) => {
         await tx.execute(
           sql`SELECT pg_advisory_xact_lock(hashtext('auth.bootstrap'))`,
@@ -267,7 +267,7 @@ export async function seedDemoAccounts(
           email: account.email,
           ttlMs: 60_000,
         });
-        await bootstrapOwner(tx, {
+        await bootstrapAdmin(tx, {
           userId: randomUUID(),
           email: account.email,
           passwordHash,
@@ -286,11 +286,11 @@ export async function seedDemoAccounts(
         continue;
       }
     }
-    const owner = await liveOwner(db, DEMO_ACCOUNTS[0].email);
-    if (!owner) {
+    const admin = await liveAdmin(db, DEMO_ACCOUNTS[0].email);
+    if (!admin) {
       // Bootstrapping here would be recovery, which ends every session.
       throw new Error(
-        "the installation has users but no live owner to invite the demo accounts",
+        "the installation has users but no live admin to invite the demo accounts",
       );
     }
     const store = createPostgresInviteStore(db);
@@ -299,15 +299,15 @@ export async function seedDemoAccounts(
     const caller = callerFor(
       {
         kind: "user",
-        id: owner.userId,
-        workspace_id: owner.workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        id: admin.userId,
+        workspace_id: admin.workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),
     );
-    // The owner's invite as the console's: the policy decides, the store keeps it.
+    // The admin's invite as the console's: the policy decides, the store keeps it.
     const { actor, decision } = await managingWrite(
       createAuthorizationPolicy({
         identity: createDatabaseIdentityReader(db),

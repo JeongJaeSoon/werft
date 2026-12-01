@@ -38,7 +38,7 @@ const settings = (
 
 const routes = (
   extra: Record<string, () => Response> = {},
-  role: "owner" | "admin" = "owner",
+  role: "admin" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),
@@ -225,17 +225,5 @@ describe("연동 › GitHub의 웹훅 입구 주소", () => {
       webhook_public_url: null,
     });
     await waitFor(() => expect(field(area).value).toBe(""));
-  });
-
-  test("owner가 아닌 admin에게는 칸이 없고 설정을 읽지도 않는다", async () => {
-    const { api } = renderAt(PATH, routes({}, "admin"));
-    await screen.findByRole("heading", { name: "GitHub" });
-    await waitFor(() =>
-      expect(api.calls.some((call) => call.path === GITHUB_SETTINGS)).toBe(
-        true,
-      ),
-    );
-    expect(screen.queryByRole("heading", { name: TITLE }) === null).toBe(true);
-    expect(api.calls.some((call) => call.path === API)).toBe(false);
   });
 });

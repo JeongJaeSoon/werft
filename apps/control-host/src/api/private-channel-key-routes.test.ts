@@ -116,7 +116,7 @@ const identity: IdentityReader = {
       : {
           status: "ok",
           principal,
-          keyCreator: { userId: MEMBER, role: "owner" },
+          keyCreator: { userId: MEMBER, role: "admin" },
         };
   },
 };
@@ -146,6 +146,7 @@ function app(reached: Record<string, unknown> = {}) {
       isMember: async () => true,
       membership: async () => "member",
       cachedMembership: async () => "member",
+      answerMembership: async () => "member",
     },
     decisions: log,
   });
@@ -186,7 +187,7 @@ function app(reached: Record<string, unknown> = {}) {
           kind,
           agentId: kind === "agent" ? AGENT : null,
           createdByUserId: kind === "personal" ? MEMBER : null,
-          creatorRole: kind === "personal" ? ("owner" as const) : null,
+          creatorRole: kind === "personal" ? ("admin" as const) : null,
           scopes: [...SESSION_SCOPE_VALUES],
         };
       },

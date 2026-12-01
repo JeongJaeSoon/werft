@@ -139,7 +139,7 @@ const THREAD = "100.000100";
 const CONSOLE = "https://console.example";
 // Made here, at runtime: the fake only checks it is the one it handed out.
 const BOT_CREDENTIAL = `bot-${randomBytes(12).toString("hex")}`;
-const MANAGERS = ["owner", "admin"] as const;
+const MANAGERS = ["admin"] as const;
 const ENVIRONMENT = {
   EXECUTION_SLOT_LIMIT: "10",
   QUEUED_INPUT_LIMIT_PER_SESSION: "20",
@@ -232,13 +232,13 @@ async function agentInSlack({
   });
   await db
     .insert(memberships)
-    .values({ workspaceId, userId: ownerId, role: "owner" });
+    .values({ workspaceId, userId: ownerId, role: "admin" });
   const owner: Caller = callerFor(
     {
       kind: "user",
       id: ownerId,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
       scopes: [...SESSION_SCOPE_VALUES],
     },
     { kind: "web" },
@@ -2446,7 +2446,20 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
             inputId: receipt.inputId,
           });
         expect(await resend(randomUUID())).toBe("not_found");
-        // A suspended account sends nothing again.
+        // A suspended account sends nothing again. Another admin keeps the
+        // workspace a live one while it is suspended.
+        const keeper = randomUUID();
+        await db.insert(users).values({
+          id: keeper,
+          email: `${keeper}@example.invalid`,
+          passwordHash: "argon2id$placeholder",
+          displayName: "keeper",
+        });
+        await db.insert(memberships).values({
+          workspaceId: fixture.workspaceId,
+          userId: keeper,
+          role: "admin",
+        });
         await db.execute(
           sql`UPDATE users SET disabled_at = now() WHERE id = ${owner}::uuid`,
         );
@@ -5285,6 +5298,35 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
       settleState: "settled",
     });
   });
+
+  // A release before this one drew a card whose private channel requester
+  // left with a label (and could narrow it to reject only). The values stay
+  // readable so such a row is still picked up by a member change in its
+  // channel and drawn again as posted.
+  test.each(["open_requester_left", "reject_only_requester_left"] as const)(
+    "a card a release before left as %s is drawn again as posted after a member change",
+    async (left) => {
+      const { card } = await cardThread();
+      const row = await cardRow();
+      await db
+        .update(slackOutbox)
+        .set({ settleRendered: left })
+        .where(eq(slackOutbox.id, row.id));
+      expect(
+        await cards().markChoiceCardsDueIn({
+          installationId: row.installationId,
+          channelId: row.channelId,
+          windowMs: W,
+        }),
+      ).toBe(1);
+      await settler();
+      expect(updated().at(-1)?.ts).toBe(card.ts);
+      expect(updated().at(-1)?.blocks).toEqual(
+        JSON.parse(card.options.blocks ?? "[]"),
+      );
+      expect(await cardRow()).toMatchObject({ settleRendered: "open" });
+    },
+  );
 
   test("a request parked in recovery keeps its card's buttons", async () => {
     await cardThread();

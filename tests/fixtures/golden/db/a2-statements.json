@@ -337,7 +337,7 @@
   ],
   "deleteConversationRecords (dry run)": [
     "SELECT id, workspace_id, agent_id, kind, team_id, channel_id FROM conversations WHERE id = $1::uuid",
-    "SELECT u.id FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.email = $1 AND m.workspace_id = $2::uuid AND m.role IN ($3::text, $4::text) AND m.disabled_at IS NULL AND u.disabled_at IS NULL FOR SHARE OF m",
+    "SELECT u.id FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.email = $1 AND m.workspace_id = $2::uuid AND m.role IN ($3::text) AND m.disabled_at IS NULL AND u.disabled_at IS NULL FOR SHARE OF m",
     "SELECT ts FROM conversation_engagements WHERE (workspace_id, team_id, channel_id) = ($1::uuid, $2::text, $3::text) AND agent_id = $4::uuid ORDER BY ts",
     "SELECT i.id, i.slack_ts FROM conversation_inputs i JOIN conversation_topics t ON t.id = i.topic_id WHERE t.conversation_id = $1::uuid AND i.agent_id = $2::uuid AND i.buffer_expires_at IS NOT NULL ORDER BY i.id",
     "SELECT s.ts, (SELECT count(*) FROM channel_summary_lines l WHERE (l.workspace_id, l.team_id, l.channel_id) = ($1::uuid, $2::text, $3::text))::text AS lines FROM (SELECT 1) one LEFT JOIN (SELECT DISTINCT ts FROM channel_summary_line_sources WHERE (workspace_id, team_id, channel_id) = ($4::uuid, $5::text, $6::text)) s ON true",

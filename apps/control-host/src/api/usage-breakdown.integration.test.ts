@@ -126,7 +126,7 @@ integration("usage breakdown on PostgreSQL", () => {
       await db.insert(memberships).values({
         workspaceId,
         userId: id,
-        role: who === "owner" ? "owner" : who === "admin" ? "admin" : "member",
+        role: who === "owner" || who === "admin" ? "admin" : "member",
       });
       // Inside the test agents, so a member's start is taken.
       await joinFixtureTeam(db, workspaceId, id);
@@ -200,14 +200,14 @@ integration("usage breakdown on PostgreSQL", () => {
     const created = await createPostgresSessionUnitOfWork(db).acceptInputAtomic(
       {
         limits: roomy,
-        principal: user(who, who === "owner" ? "owner" : "member"),
+        principal: user(who, who === "owner" ? "admin" : "member"),
         idempotencyKey: crypto.randomUUID(),
         payloadHash: crypto.randomUUID(),
         agentReleaseId: agent
           ? (releaseOf[agent] as string)
           : await releaseIn(
               db,
-              user(who, who === "owner" ? "owner" : "member").ownerId,
+              user(who, who === "owner" ? "admin" : "member").ownerId,
             ),
         model: TEST_MODEL,
         repository: "none",
@@ -343,7 +343,7 @@ integration("usage breakdown on PostgreSQL", () => {
     await session("alice", "2010-05-03T00:00:00Z", agentX, 9, [
       { model: opus, input: 9, output: 9, costUsd: 9 },
     ]);
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     const period = {
       scope: "installation",
       since: "2010-05-01",
@@ -471,7 +471,7 @@ integration("usage breakdown on PostgreSQL", () => {
 
   test("a period without sessions answers no rows and zero totals", async () => {
     for (const by of ["model", "agent"]) {
-      const empty = await breakdown(user("owner", "owner"), {
+      const empty = await breakdown(user("owner", "admin"), {
         scope: "installation",
         since: "1999-01-01",
         until: "1999-01-02",
@@ -599,7 +599,7 @@ integration("usage breakdown on PostgreSQL", () => {
       0.002,
     );
     const period = { since: "2011-06-01", until: "2011-06-03" };
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     const whole = await breakdown(owner, {
       scope: "installation",
       ...period,
@@ -676,7 +676,7 @@ integration("usage breakdown on PostgreSQL", () => {
     });
     for (const [label, caller] of [
       ["member", user("alice", "member")],
-      ["member claiming owner", user("alice", "owner")],
+      ["member claiming owner", user("alice", "admin")],
     ] as const) {
       const error = await service()
         .getUsageBreakdown(caller, query)
@@ -727,7 +727,7 @@ integration("usage breakdown on PostgreSQL", () => {
       .insert(agentAdmins)
       .values({ workspaceId, agentId: agentY, userId: ids.alice });
 
-    const owner = user("owner", "owner");
+    const owner = user("owner", "admin");
     const whole = await breakdown(owner, {
       scope: "installation",
       ...period,
