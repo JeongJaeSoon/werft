@@ -29,6 +29,7 @@ import {
   type ListUsableAgentsResponse,
   RETIRED_CATALOG_MCP_MESSAGE,
   type RepositoryCeiling,
+  RUNTIME_KIND_VALUES,
   releaseModel,
   type SaveAgentResponse,
   type SaveRelease,
@@ -64,6 +65,7 @@ import {
   repositoryInCeiling,
   type SessionCatalog,
   type SessionCatalogView,
+  storedRuntimeRuns,
 } from "../catalog/index.ts";
 import {
   checkAgentExtensions,
@@ -111,12 +113,12 @@ export async function resolveAgentRelease(
 ): Promise<AgentRelease> {
   const found = await deps.store.findRelease(workspaceId, releaseId);
   if (!found) throw NOT_FOUND();
-  if ("unreadable" in found) {
-    if (agentId !== undefined && found.agent_id !== agentId.toLowerCase()) {
-      throw NOT_FOUND();
-    }
-    throw releaseUnreadable(found.unreadable);
+  // Before any check that names what the release runs, its connection above
+  // all: another agent's release says nothing of itself.
+  if (agentId !== undefined && found.agent_id !== agentId.toLowerCase()) {
+    throw NOT_FOUND();
   }
+  if ("unreadable" in found) throw releaseUnreadable(found.unreadable);
   const release = found;
   assertReleaseIdentity(release);
   const connectionId = release.connection_id;
@@ -128,6 +130,11 @@ export async function resolveAgentRelease(
       undefined,
       { reason_code: "connection_missing", connection_id: connectionId },
     );
+  }
+  if (
+    !storedRuntimeRuns(release.runtime_config_snapshot, RUNTIME_KIND_VALUES)
+  ) {
+    throw removedRuntime(connectionId);
   }
   const model = releaseModel(release);
   if (
@@ -144,6 +151,19 @@ export async function resolveAgentRelease(
     );
   }
   return release;
+}
+
+/**
+ * A release a runtime this build does not run made: its connection is gone as
+ * it was, even when another of a current kind took the id since.
+ */
+function removedRuntime(connectionId: string): SessionServiceError {
+  return new SessionServiceError(
+    "RELEASE_SPEC_UNAVAILABLE",
+    `Connection ${connectionId} of this release ran a runtime this build does not run; release the version again on an enabled connection`,
+    undefined,
+    { reason_code: "connection_missing", connection_id: connectionId },
+  );
 }
 
 /**
@@ -314,6 +334,7 @@ export function createAgentService(deps: {
   extensions?: SessionExtensionsDeps;
 }) {
   const { authorization, store, catalog, credentials } = deps;
+  const installedKinds = Object.keys(deps.runtimes);
   async function extensionRefusal(
     workspaceId: string,
     agentId: string,
@@ -736,10 +757,13 @@ export function createAgentService(deps: {
         : { requireRoles: input.requireRoles }),
       intent: input.intent,
       reason: input.reason,
+      runtimeKinds: installedKinds,
     });
     switch (activated.outcome) {
       case "not_found":
         throw NOT_FOUND();
+      case "runtime_unsupported":
+        return failed("runtime_unsupported");
       case "actor_inactive":
         throw ACTOR_INACTIVE();
       case "outranked":
@@ -1066,6 +1090,12 @@ export function createAgentService(deps: {
         reason,
         ...found,
       });
+      // The release it moves from must be one this build runs: an older
+      // replica's Codex release on a connection that took its id since is
+      // not carried over as a Claude release.
+      if (!storedRuntimeRuns(active.runtime_config_snapshot, installedKinds)) {
+        return failed("runtime_unsupported");
+      }
       const actorUserId =
         (await store.activationActor(workspaceId, agentId, active.id)) ??
         active.approved_by;
@@ -1524,10 +1554,13 @@ export function createAgentService(deps: {
         // behavior revision.
         intent: { kind: "direct" },
         reason: "direct",
+        runtimeKinds: installedKinds,
       });
       switch (result.outcome) {
         case "superseded":
           throw new Error("a direct activation was superseded");
+        case "runtime_unsupported":
+          throw removedRuntime(release.connection_id);
         case "not_found":
           throw NOT_FOUND();
         case "actor_inactive":

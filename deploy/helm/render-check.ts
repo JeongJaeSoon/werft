@@ -3031,12 +3031,6 @@ const packaged = (() => {
         runtime: CURRENT_RUNTIME,
         releasedAt: PACKAGED_AT,
       },
-      workerCodex: {
-        repository: CODEX_REPOSITORY,
-        digest: CODEX_DIGEST,
-        runtime: CODEX_RUNTIME,
-        releasedAt: PACKAGED_AT,
-      },
     },
   });
   return tgz;
@@ -3112,20 +3106,13 @@ const released = JSON.parse(
   packagedFile("files/release-images.json"),
 ) as Entry[];
 const [claude] = released as [Entry];
-const packagedManifests = render([], packaged);
-errors.push(
-  ...check("package", packagedManifests, true),
-  // The Claude image alone, and nothing for images.worker to clear: api and
-  // scheduler refuse to start beside an image of the Codex engine, which no
-  // control host installs (tests/images.test.ts feeds this list to that check).
-  ...checkWorkerImages("package", packagedManifests, asList(released)),
-  ...(JSON.stringify(released.map((e) => e.runtime.engine)) === '["claude"]'
-    ? []
-    : [`package: release-images.json is not the Claude image alone`]),
-  ...checkUpgradeHook("package", packagedManifests, true, []),
-  // What api and scheduler check at start, on every workload of the default
-  // render (the upgrade check's Job too): no image of the Codex engine.
-  ...packagedManifests.flatMap((m) => {
+/**
+ * The workloads of `manifests` that hand a worker image of the codex engine
+ * over, in WORKER_IMAGES, WORKER_IMAGE_RUNTIME or
+ * WORKER_IMAGE_PREVIOUS_RUNTIME: what api and scheduler refuse at start.
+ */
+function codexEngineWorkloads(label: string, manifests: Manifest[]): string[] {
+  return manifests.flatMap((m) => {
     const containers = [
       ...((m.spec?.template?.spec?.containers ?? []) as Array<{
         env?: Array<{ name: string; value?: string }>;
@@ -3147,10 +3134,57 @@ errors.push(
     );
     return engines.includes("codex")
       ? [
-          `package: ${m.kind}/${m.metadata.name} hands a worker image of the codex engine over`,
+          `${label}: ${m.kind}/${m.metadata.name} hands a worker image of the codex engine over`,
         ]
       : [];
-  }),
+  });
+}
+const packagedManifests = render([], packaged);
+errors.push(
+  ...check("package", packagedManifests, true),
+  // The Claude image alone, and nothing for images.worker to clear: api and
+  // scheduler refuse to start beside an image of the Codex engine, which no
+  // control host installs (tests/images.test.ts feeds this list to that check).
+  ...checkWorkerImages("package", packagedManifests, asList(released)),
+  ...(JSON.stringify(released.map((e) => e.runtime.engine)) === '["claude"]'
+    ? []
+    : [`package: release-images.json is not the Claude image alone`]),
+  ...checkUpgradeHook("package", packagedManifests, true, []),
+  // What api and scheduler check at start, on every workload of the default
+  // render (the upgrade check's Job too): no image of the Codex engine.
+  ...codexEngineWorkloads("package", packagedManifests),
+  // That check on a render it must refuse: an installation's list naming a
+  // Codex image beside Claude's renders as given, so the list check holds and
+  // only the codex engine check stops it.
+  ...(() => {
+    const label = "package, a Codex image listed";
+    const listed: Entry[] = [
+      claude,
+      {
+        repository: claude.repository,
+        digest: `sha256:${"9".repeat(64)}`,
+        runtime: {
+          engine: "codex",
+          sdkVersion: "0.167.0",
+          cliVersion: "0.167.0",
+          profileDigestScheme: 1,
+        },
+        releasedAt: "2026-09-01T00:00:00Z",
+      },
+    ];
+    const manifests = render(
+      ["--set-json", `images.workers=${JSON.stringify(listed)}`],
+      packaged,
+    );
+    return [
+      ...checkWorkerImages(label, manifests, asList(listed)),
+      ...(codexEngineWorkloads(label, manifests).length > 0
+        ? []
+        : [
+            `${label}: the codex engine check let a Codex worker image through`,
+          ]),
+    ];
+  })(),
   // An installation's own list replaces the package's as a whole.
   ...checkWorkerImages(
     "package, an installation's list",

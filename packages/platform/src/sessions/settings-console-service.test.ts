@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { type Principal, scopesForRole } from "@werft-ai/contracts";
+import {
+  listSettingsConnectionsResponseSchema,
+  type Principal,
+  scopesForRole,
+} from "@werft-ai/contracts";
 import { userPrincipal } from "@werft-ai/testkit/callers";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -299,7 +303,6 @@ describe("settings console service", () => {
       (await settings.listConnections(caller("owner"))).endpoint_defaults,
     ).toEqual({
       anthropic: "https://api.anthropic.com",
-      openai_responses: "https://api.openai.com",
       openai_decisions: "https://api.openai.com",
     });
   });
@@ -441,6 +444,35 @@ describe("settings console service", () => {
     ]);
   });
 
+  test("a stored connection of a kind this build no longer runs is left out of the list", async () => {
+    const stored = (id: string, kind: string, endpoint: string) => ({
+      id,
+      entry: {
+        kind,
+        endpoint,
+        billing: "per_token",
+        auth: { kind: "api_key", stored: true },
+      },
+      origin: "console" as const,
+      last4: "abcd",
+      createdAt: new Date("2026-10-01T00:00:00.000Z"),
+      disabledAt: null,
+    });
+    const { settings } = service({
+      rows: {
+        connection: [
+          stored("a", "anthropic", "https://api.anthropic.com"),
+          stored("legacy", "openai_responses", "https://api.openai.com/v1"),
+        ],
+      },
+    });
+    const listed = await settings.listConnections(caller("owner"));
+    expect(listed.items.map((item) => item.id)).toEqual(["a"]);
+    expect(
+      listSettingsConnectionsResponseSchema.safeParse(listed).success,
+    ).toBe(true);
+  });
+
   test("a listed connection carries no auto mode judgement", async () => {
     const { settings } = service({
       rows: {
@@ -551,6 +583,34 @@ describe("settings console service", () => {
     }
   });
 
+  test("a stored connection of a removed kind the store refuses takes no key, models or enabling", async () => {
+    const owner = caller("owner");
+    for (const write of [
+      (settings: ReturnType<typeof service>["settings"]) =>
+        settings.setCredential(
+          owner,
+          "connection",
+          "codex",
+          "example-key-5678",
+        ),
+      (settings: ReturnType<typeof service>["settings"]) =>
+        settings.setConnectionModels(owner, "codex", { models: ["gpt-5"] }),
+      (settings: ReturnType<typeof service>["settings"]) =>
+        settings.enableConnection(owner, "codex"),
+    ]) {
+      const { settings, rereads } = service({
+        result: { outcome: "conflict", reason: "kind_unsupported" },
+      });
+      expect(await refusal(write(settings))).toEqual({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "kind_unsupported" },
+        message:
+          "codex: a connection of this kind is no longer accepted; it may only be disabled",
+      });
+      expect(rereads()).toBe(0);
+    }
+  });
+
   test("the list tells each row's state; never a value", async () => {
     const { settings } = service({
       rows: {
@@ -583,36 +643,10 @@ describe("settings console service", () => {
   });
 });
 
-describe("an openai_responses connection", () => {
-  const REFUSED = "codex: an openai_responses connection is no longer accepted";
-  const codexRow = connectionRow("codex", {
-    entry: {
-      kind: "openai_responses",
-      endpoint: "https://api.openai.com",
-      auth: { kind: "api_key", stored: "connection:codex" },
-    },
-    disabledAt: AT,
-  });
+describe("the connection kinds", () => {
   const { endpoint: _named, ...open } = NEW_CONNECTION;
 
-  test("is not made, nothing is resolved and nothing reaches the store; the role is asked first", async () => {
-    const { settings, writes, registered } = service();
-    const codex = { ...open, id: "codex", kind: "openai_responses" as const };
-    expect(
-      (await refusal(settings.createConnection(caller("member"), codex))).code,
-    ).toBe("FORBIDDEN");
-    expect(
-      await refusal(settings.createConnection(caller("owner"), codex)),
-    ).toEqual({
-      code: "BAD_REQUEST",
-      details: { reason_code: "kind_unsupported" },
-      message: REFUSED,
-    });
-    expect(writes).toEqual([]);
-    expect(registered).toEqual([]);
-  });
-
-  test("anthropic, litellm and openai_decisions connections are still made", async () => {
+  test("anthropic, litellm and openai_decisions connections are made", async () => {
     const { settings, writes } = service();
     await settings.createConnection(caller("owner"), { ...open, id: "a" });
     await settings.createConnection(caller("owner"), {
@@ -632,49 +666,6 @@ describe("an openai_responses connection", () => {
         (write) => (write[1] as { entry: { kind: string } }).entry.kind,
       ),
     ).toEqual(["anthropic", "litellm", "openai_decisions"]);
-  });
-
-  test("a stored one takes no new key, models or enabling, but is still disabled", async () => {
-    const { settings, writes, rereads } = service({
-      rows: { connection: [codexRow, connectionRow("console")] },
-    });
-    const owner = caller("owner");
-    for (const write of [
-      () =>
-        settings.setCredential(
-          owner,
-          "connection",
-          "codex",
-          "example-key-5678",
-        ),
-      () => settings.setConnectionModels(owner, "codex", { models: ["gpt-5"] }),
-      () => settings.enableConnection(owner, "codex"),
-    ]) {
-      expect(await refusal(write())).toEqual({
-        code: "REVISION_CONFLICT",
-        details: { reason_code: "kind_unsupported" },
-        message: REFUSED,
-      });
-    }
-    expect(writes).toEqual([]);
-    expect(rereads()).toBe(0);
-    expect(
-      (await refusal(settings.enableConnection(caller("member"), "codex")))
-        .code,
-    ).toBe("FORBIDDEN");
-    await settings.disable(owner, "connection", "codex");
-    await settings.enableConnection(owner, "console");
-    await settings.setCredential(
-      owner,
-      "connection",
-      "console",
-      "example-key-5678",
-    );
-    expect(writes).toEqual([
-      ["disable", { kind: "connection", id: "codex" }],
-      ["enableConnection", "console"],
-      ["setValue", { kind: "connection", id: "console" }, "example-key-5678"],
-    ]);
   });
 });
 
@@ -959,6 +950,22 @@ describe("reading a connection's models from its provider", () => {
             },
           }),
         ],
+        code: "REVISION_CONFLICT",
+        reason: "kind_unsupported",
+      },
+      // An older replica's Codex connection, though this server resolves a
+      // connection under its id.
+      {
+        rows: [
+          connectionRow("console", {
+            entry: {
+              kind: "openai_responses",
+              endpoint: "https://api.openai.invalid/v1",
+              auth: { kind: "api_key", stored: "connection:console" },
+            },
+          }),
+        ],
+        resolved: { console: resolved() },
         code: "REVISION_CONFLICT",
         reason: "kind_unsupported",
       },

@@ -25,6 +25,11 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  requestPlace,
+  sessionAllowCovers,
+  turnPlace,
+} from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { OPEN_TURN_STATUSES, parseTurnSequence } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
@@ -212,6 +217,7 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
+        if (input.noApprover === true) return { outcome: "no_approver" };
         const ttlMs = input.ttlMs();
         const expiresAt = new Date(at.getTime() + ttlMs);
         // Read before the insert: whether the stream already says this
@@ -425,7 +431,23 @@ export function createPostgresWorkerPendingStore(
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
-          answer.data.remember === "session";
+          answer.data.remember === "session" &&
+          sessionAllowCovers(
+            await requestPlace(
+              tx,
+              async () => [],
+              fenced.session.ownerId,
+              fence.sessionId,
+              input.grantRequestId,
+            ),
+            await turnPlace(
+              tx,
+              async () => [],
+              fence.sessionId,
+              fence.attemptId,
+              input.turnId,
+            ),
+          );
         return {
           outcome: "ok",
           grant: allows

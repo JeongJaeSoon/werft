@@ -43,6 +43,7 @@ export * from "./access-control/invite-service.ts";
 export * from "./access-control/linked-account-service.ts";
 export * from "./access-control/member-rules.ts";
 export * from "./access-control/member-service.ts";
+export * from "./access-control/approvers.ts";
 export * from "./access-control/policy.ts";
 export * from "./memory/visibility.ts";
 export * from "./access-control/require-permitted.ts";

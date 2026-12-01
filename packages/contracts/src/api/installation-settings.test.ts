@@ -13,11 +13,10 @@ const valid = {
 };
 
 describe("creating a connection takes only the installation's API key", () => {
-  test("the kinds are the four provider APIs, and no other", () => {
+  test("the kinds are the three provider APIs, and no other", () => {
     expect([...CONNECTION_KIND_VALUES]).toEqual([
       "anthropic",
       "litellm",
-      "openai_responses",
       "openai_decisions",
     ]);
   });

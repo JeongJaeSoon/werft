@@ -3,7 +3,7 @@ title: "권한 요청과 닫기"
 description: 권한 요청에 답하고, 메시지를 이어 보내고, 세션을 닫는다
 ---
 
-세션 하나를 처음부터 끝까지 돈다. 에이전트가 파일을 쓰려다 권한을 묻고, 스크립트가 허락하고, 다음 메시지가 같은 작업 트리에서 이어지고, 마지막에 세션을 닫는다. [SDK 설치](/getting-started/install)의 `werft` 클라이언트를 쓴다. key에 `sessions:approve`와 `sessions:control`도 있어야 한다.
+세션 하나를 처음부터 끝까지 돈다. 에이전트가 파일을 쓰려다 권한을 묻고, 사람이 허락하고, 다음 메시지가 같은 작업 트리에서 이어지고, 마지막에 세션을 닫는다. [SDK 설치](/getting-started/install)의 `werft` 클라이언트를 쓴다. key에 `sessions:control`도 있어야 한다.
 
 ## 파일을 쓰는 세션 만들기
 
@@ -12,7 +12,6 @@ description: 권한 요청에 답하고, 메시지를 이어 보내고, 세션�
 ```ts title="approve-and-close.ts"
 import {
   closeResult,
-  type PendingRequestHandlers,
   waitForReceipt,
   waitForTurn,
 } from "@werft-ai/sdk";
@@ -40,37 +39,30 @@ const sessionId = created.session_id;
 
 ## 권한 요청에 답하기
 
-세션이 권한을 묻고 멈추면 `status`가 `needs_input`이 된다. `waitForTurn`에 handler를 넘기면 turn을 기다리는 동안 생긴 권한 요청과 질문이 handler로 온다.
+세션이 권한을 묻고 멈추면 `status`가 `needs_input`이 된다. workspace의 key(개인·에이전트)는 권한 요청에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 스크립트는 열린 요청을 읽어 보여 주고 turn을 기다린다. 그동안 웹 콘솔이나 Slack에서 로그인한 사람이 허락하면 turn이 끝난다.
 
 ```ts title="approve-and-close.ts (이어서)"
-// Allow the exact command this script expects, deny everything else.
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    console.log("asked:", request.tool, request.input);
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === COMMAND)
-      return { action: "allow" };
-    return { action: "deny", reason: `This script only allows: ${COMMAND}` };
-  },
-};
+let pending = await werft.sessions.requests.list(sessionId, { signal });
+while (pending.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  pending = await werft.sessions.requests.list(sessionId, { signal });
+}
+const [request] = pending;
+if (request?.kind === "permission")
+  console.log("asked:", request.tool, request.input);
 
-const first = await waitForTurn(werft, sessionId, created.turn_id, {
-  signal,
-  onRequest: approvals,
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
+// A workspace key cannot answer: a person allows it in the web console or Slack.
+const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
 console.log(`turn ${first.turn_id}: ${first.status}`);
 ```
 
 ```text
 asked: Bash { command: 'echo alpha | sed -n "w hello.txt"', description: 'write hello.txt' }
-answered: accepted
 turn 1: completed
 ```
 
-- handler가 `undefined`를 돌려주거나 그 종류의 handler가 없으면 요청을 열어 두고 사람에게 맡긴다.
-- 거절은 `{ action: "deny", reason }`이다. 답하지 않은 요청은 30분 뒤 거절로 끝난다. 자세한 내용은 [승인 대기와 재개](/sessions/waiting-and-resume)에 있다.
-- workspace의 key(개인·에이전트)는 자기가 시작한 세션의 요청을 승인하지 못한다. 승인용 key를 따로 쓰는 방법은 [클라이언트 설정과 오류](/getting-started/client#승인용-key-따로-쓰기)에 있다.
+- 스크립트의 시한은 `signal`(5분)이다. 그 안에 아무도 답하지 않으면 대기가 실패한다. 답하지 않은 요청은 30분 뒤 거절로 끝난다.
+- HTTP API로 답하려면 웹 로그인 cookie로 보낸다. 자세한 내용은 [승인 대기와 재개](/sessions/waiting-and-resume)에 있다.
 
 ## 이어서 보내기
 
@@ -118,7 +110,7 @@ stopped closed
 닫힌 세션에는 메시지를 더 보낼 수 없다(409 `SESSION_CLOSED`).
 
 <Callout type="info" title="HTTP API로 할 때">
-권한 요청은 [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests)로 읽고 [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)로 답한다. 메시지는 [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage), 닫기는 [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)다. POST에는 모두 `Idempotency-Key` 헤더가 필요하다.
+권한 요청은 [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests)로 읽는다. 답은 웹 로그인 cookie와 `X-Requested-With: werft-web` 헤더로 [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)에 보낸다. 메시지는 [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage), 닫기는 [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession)다. POST에는 모두 `Idempotency-Key` 헤더가 필요하다.
 </Callout>
 
 ## 다음 단계

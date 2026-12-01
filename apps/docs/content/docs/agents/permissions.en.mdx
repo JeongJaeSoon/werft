@@ -24,13 +24,15 @@ A session request cannot change the mode. A Claude model runs `auto` and any oth
 
 ## Approval: only a person does it
 
-Answering permission requests and questions needs the `sessions:approve` scope. The credential held by the agent inside the worker gets 401 on `/v1`, so it cannot approve for itself. An agent key can have `sessions:approve`, but it never approves requests of a session it started. How to answer is described in [Waiting for approval and resuming](/sessions/waiting-and-resume).
+Only a signed-in person answers permission requests and questions: someone signed in to the web console (the session cookie with the `X-Requested-With: werft-web` header) or a Slack user linked to a Werft account. The credential held by the agent inside the worker gets 401 on `/v1`, so it cannot approve for itself. An answer sent with a workspace key (personal or agent) gets `403 FORBIDDEN` (`reason_code: role`) even with `sessions:approve`, and `self_approval` from the key that started the session. Only callers outside a workspace are exceptions: the development server's operator key (`scripts/local.sh key`) and `AUTH_MODE=none`. How to answer is described in [Waiting for approval and resuming](/sessions/waiting-and-resume).
 
 Seeing a session does not mean answering for it. Only these people answer its permission requests and questions and approve its pull requests:
 
-- the person who created the session (for a session an API key created, that key)
+- the person who asked for the turn (for pull requests, the person who created the session)
 - the admins of the session's agent
 - the workspace's owners and admins
+
+For a session in a private channel, only those of them who are in the channel now answer its permission requests and questions; for a DM session, only the requester does.
 
 Someone who only sees the session through its share gets `403 FORBIDDEN` (`reason_code: role`) when they answer; the request stays open and the session stays `needs_input`. A session they cannot see is still `404`. `answerable` in `GET /v1/sessions/{id}/pending-requests` says whether the caller may answer, and when it is `false` the console shows allow and deny disabled, with the reason.
 

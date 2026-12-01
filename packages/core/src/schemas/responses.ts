@@ -88,6 +88,7 @@ import {
   listAgentGitHubRepositoriesResponseSchema,
   listAgentIdentitiesResponseSchema,
   listAgentsResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listApiKeysResponseSchema,
   listAuditEventsResponseSchema,
   listConnectionOptionsResponseSchema,
@@ -382,6 +383,7 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/turns/{turn_id}": getTurnResponseSchema,
   "POST /v1/sessions/{id}/turns/{turn_id}/continue":
     postSessionMessageResponseSchema,
+  "GET /v1/pending-requests": listAnswerablePendingRequestsResponseSchema,
   "GET /v1/sessions/{id}/pending-requests": listPendingRequestsResponseSchema,
   "POST /v1/sessions/{id}/answers": postSessionAnswerResponseSchema,
   "POST /v1/sessions/{id}/interrupt": receiptAcceptedResponseSchema,

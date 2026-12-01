@@ -3,19 +3,9 @@ import {
   TEST_CONNECTION_ID,
   TEST_RUNTIMES,
   testCatalog,
-  testConnection,
   testToolCatalogs,
 } from "../testing/catalog-fakes.ts";
 import { releaseRunOf } from "./release-run.ts";
-
-const responses = testConnection({
-  provider: {
-    kind: "openai_responses",
-    endpoint: "https://api.openai.invalid",
-    auth: { kind: "api_key", value: "k", ref: { stored: "connection:conn-1" } },
-  },
-  models: ["gpt-5"],
-});
 
 describe("releaseRunOf", () => {
   test("runs the connection kind's runtime at the image's version, with its whole tool catalog and its subagent tool", () => {
@@ -30,26 +20,6 @@ describe("releaseRunOf", () => {
       runtime: { kind: "claude_agent_sdk", version: "0.3.270" },
       tools: ["Read", "Edit", "Bash", "Agent"],
       project_settings: { claude_md: true },
-    });
-  });
-
-  test("a Responses connection is refused, though the image ships codex", () => {
-    const catalog = testCatalog({
-      connections: { codex: responses },
-      // As installed: no catalog for Codex.
-      tool_catalogs: { ...testToolCatalogs(), for: () => undefined },
-    });
-    expect(
-      releaseRunOf(
-        catalog,
-        { ...TEST_RUNTIMES, codex_app_server: "0.40.0" },
-        "codex",
-      ),
-    ).toEqual({
-      ok: false,
-      reason_code: "runtime_unsupported",
-      message:
-        "Connection codex is an openai_responses connection: a release on codex_app_server is no longer accepted",
     });
   });
 

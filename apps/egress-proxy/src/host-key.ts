@@ -37,3 +37,23 @@ export function addressKey(address: string): string | null {
   const zone = address.indexOf("%");
   return hostKey(zone < 0 ? address : address.slice(0, zone));
 }
+
+const NAT64 = "64:ff9b::";
+
+/**
+ * The IPv4 address a NAT64 address (64:ff9b::/96) is translated to, where
+ * a connection to it arrives; null for any other address. A key writes the
+ * four zero groups as its `::`, so only the last two can follow it.
+ */
+export function nat64Ipv4(address: string): string | null {
+  const key = addressKey(address);
+  if (key === null || !key.startsWith(NAT64)) return null;
+  const tail = key.slice(NAT64.length);
+  const groups = tail === "" ? [] : tail.split(":");
+  if (groups.length > 2) return null;
+  const [high = 0, low = 0] = [
+    ...Array.from({ length: 2 - groups.length }, () => "0"),
+    ...groups,
+  ].map((group) => Number.parseInt(group, 16));
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+}

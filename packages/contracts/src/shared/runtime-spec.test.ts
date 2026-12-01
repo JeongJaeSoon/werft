@@ -88,16 +88,6 @@ describe("runtime spec contract", () => {
       "auto",
     ],
     [
-      "a Codex release",
-      {
-        kind: "codex_app_server",
-        connection: "openai_responses",
-        model: "gpt-5",
-        recorded: "default",
-      },
-      "default",
-    ],
-    [
       "a non-Claude model on litellm",
       {
         kind: "claude_agent_sdk",
@@ -226,8 +216,21 @@ describe("runtime spec contract", () => {
     ).toBe(false);
   });
 
-  test("a connection kind is one of the three the catalog knows", () => {
-    for (const kind of ["anthropic", "litellm", "openai_responses"]) {
+  test("a runtime kind is Claude's or Pi's, and a Codex release's is refused", () => {
+    expect([...RUNTIME_KIND_VALUES]).toEqual([
+      "claude_agent_sdk",
+      "pi_coding_agent",
+    ]);
+    expect(
+      specSourceSchema.safeParse({
+        ...source,
+        runtime: { ...source.runtime, kind: "codex_app_server" },
+      }).success,
+    ).toBe(false);
+  });
+
+  test("a connection kind is one of the two the catalog knows", () => {
+    for (const kind of ["anthropic", "litellm"]) {
       expect(
         specSourceSchema.safeParse({
           ...source,
@@ -239,6 +242,12 @@ describe("runtime spec contract", () => {
       specSourceSchema.safeParse({
         ...source,
         connection: { ...source.connection, kind: "openai" },
+      }).success,
+    ).toBe(false);
+    expect(
+      specSourceSchema.safeParse({
+        ...source,
+        connection: { ...source.connection, kind: "openai_responses" },
       }).success,
     ).toBe(false);
   });

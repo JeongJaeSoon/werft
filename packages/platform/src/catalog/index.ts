@@ -12,8 +12,6 @@ export {
   type CatalogRepositoryConfig,
   type CatalogRepositoryView,
   type ClaimedMcpServer,
-  CODEX_PROVIDER_KIND,
-  CODEX_RUNTIME_KIND,
   CONNECTION_ENDPOINT_DEFAULTS,
   type ConnectionNetwork,
   type CredentialRef,
@@ -34,7 +32,6 @@ export {
   modelFamiliesSchema,
   modelMoves,
   modelSuccessor,
-  providerPathAllowed,
   providerUpstreamOf,
   REMOVED_CREDENTIAL_FIELDS,
   REMOVED_CREDENTIAL_MESSAGE,
@@ -69,7 +66,9 @@ export {
 export {
   type ClaimCatalog,
   claimCatalogOf,
+  type InstalledEngine,
   type ModelMove,
   placementRefusal,
+  storedRuntimeRuns,
 } from "./placement.ts";
 export type { ToolCatalogs } from "./tool-names.ts";

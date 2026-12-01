@@ -22,10 +22,6 @@ const catalog = {
   connections: {
     "conn-anthropic": { provider: provider("anthropic"), models: [MODEL] },
     "conn-litellm": { provider: provider("litellm"), models: [MODEL] },
-    "conn-responses": {
-      provider: provider("openai_responses"),
-      models: ["gpt-5.5"],
-    },
   },
 } as unknown as Pick<SessionCatalog, "connections">;
 
@@ -85,14 +81,6 @@ describe("a conversation call runs only on a connection the installation holds",
         reached: [],
       });
     }
-  });
-
-  test("a listed connection that serves no Messages is unavailable", async () => {
-    expect(await issueWith("conn-responses")).toEqual({
-      outcome: "unavailable",
-      reason: "connection_missing",
-      reached: [],
-    });
   });
 
   test("a model off the connection's list is unavailable before anything is reserved", async () => {

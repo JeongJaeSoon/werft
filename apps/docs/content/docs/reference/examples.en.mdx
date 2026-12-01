@@ -11,11 +11,9 @@ A set of small CLIs that call `@werft-ai/sdk` ([TypeScript SDK](/sdk)) for real,
 | [sdk-inventory](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-inventory) | Search, filters and pages of the session list; detail, usage and sharing scope | Personal key (`read`, `write`, `control`) |
 | [sdk-events](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-events) | The event stream, resuming from a saved cursor, turn list pages | Agent key (`read`, `write`, `control`) |
 | [sdk-reliability](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-reliability) | Idempotency-Key replay, retrying a lost response, error classes | Personal key (`read`, `write`, `control`) |
-| [sdk-questions](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-questions) | Answering questions, denying and allowing permissions, handling an open request once, a different answer to the same request | Personal key (`read`, `write`, `approve`, `control`) |
 | [sdk-control](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-control) | interrupt, pause and resume, a recovery decision after terminate | Personal key (`read`, `write`, `control`, `recover`) |
-| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | A close blocked by an open question and `CLOSE_BLOCKED`, cancelling queued input | Personal key (`read`, `write`, `approve`, `control`) |
-| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | Requesting a push and its result, opening a PR and commenting | Agent key + approver's personal key (`approve`) |
-| [sdk-approver](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-approver) | Run a session with an agent key, have a separate approver answer a permission request, then close | Agent key + approver's personal key (`approve`) |
+| [sdk-close](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-close) | A close blocked by an open question and `CLOSE_BLOCKED`, interrupting the turn that waits on the question, cancelling queued input | Personal key (`read`, `write`, `control`) |
+| [sdk-push](https://github.com/JeongJaeSoon/werft/tree/main/examples/sdk-push) | Requesting a push and its result, opening a PR and commenting | Agent key + a personal key that opens the PR (`approve`) |
 
 ## Setup
 
@@ -24,7 +22,7 @@ Run `bun install --frozen-lockfile` at the repository root. The samples use the 
 1. Start your own stack with `scripts/local.sh up --fake-model` ([Run a development server](/run-server/dev-server)). No real model key is needed. The `GATE-SPEC` in a message is a script the FAKE model replays, so do not use it with a real model.
 2. Sign in to the web console as an owner.
 3. Issue a personal key in the console under Personal settings > API keys, with the scopes of that sample. An owner can grant all five scopes.
-4. For the samples that need an agent key (`sdk-events`, `sdk-push`, `sdk-approver`), create an agent in the console, create and enable a release on the `fake-messages` connection with the `sample-app` repository, then issue that agent's key with `sessions:read`, `sessions:write` and `sessions:control`. The key that started a session cannot answer that session's permission requests (403 `self_approval`), so a separate personal key answers them and opens the PR.
+4. For the samples that need an agent key (`sdk-events`, `sdk-push`), create an agent in the console, create and enable a release on the `fake-messages` connection with the `sample-app` repository, then issue that agent's key with `sessions:read`, `sessions:write` and `sessions:control`. In `sdk-push`, a separate personal key (`sessions:approve`) opens the PR.
 
 Each sample's README lists its environment variables. Only two are used by all of them. Never paste a key into source, a README or output.
 
@@ -48,25 +46,27 @@ The unit tests run with `bun test examples`. They start the sample CLIs as they 
 | SDK public API | Samples |
 | --- | --- |
 | `new Werft(options)`: `baseUrl`, `apiKey`, `maxRetries`, `timeoutMs`, `defaultHeaders`, `fetch`, rejection at creation | discovery, reliability |
-| `withOptions` | discovery, reliability, push, approver |
+| `withOptions` | discovery, reliability, push |
 | `root.get`, `auth.me`, `limits.get` | discovery |
 | `SDK_VERSION`, `API_SPEC_VERSION`, `SUPPORTED_SSE_SCHEMA_VERSIONS` | discovery |
-| `sessions.create` | Every session sample (`agent_release_id`: events, push, approver / `title`: inventory / a session with no repository: questions) |
+| `sessions.create` | Every session sample (`agent_release_id`: events, push / `title`: inventory) |
 | `sessions.get`, `sessions.list` (`q`, `relation`, `status`, `limit`, `nextPage`, `for await`) | inventory (list), every session sample (detail) |
 | `sessions.usage`, `sessions.share` | inventory |
-| `sessions.messages.send` | events, reliability, questions, control, close, approver |
+| `sessions.messages.send` | events, reliability, control, close |
 | `sessions.turns.get`, `sessions.turns.list` | events, reliability, control, close |
-| `sessions.events.stream` (`lastEventId`, `close()`, `signal`) | events, approver (`events` of `waitForTurn`) |
-| `sessions.requests.list`, `sessions.requests.answer` | questions, close |
-| `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control |
+| `sessions.events.stream` (`lastEventId`, `close()`, `signal`) | events |
+| `sessions.requests.list` | close |
+| `sessions.interrupt`, `pause`, `resume`, `terminate`, `recoveryDecisions.create` | control (`interrupt`: close too) |
 | `sessions.close` | Every session sample |
 | `sessions.pushRequests.create`, `list`, `get`, `openPullRequest`, `commentPullRequest` | push |
-| `receipts.get` | questions, control, close, push (through `waitForReceipt`) |
-| `waitForTurn` (`onRequest`, `onAnswer`, `events`), `answerPending` | questions, close, push, approver |
+| `receipts.get` | control, close, push (through `waitForReceipt`) |
+| `onRequest` of `waitForTurn` | push |
 | `waitForReceipt`, `waitForPushRequest` | `waitForReceipt`: every session sample / `waitForPushRequest`: push |
-| `closeResult`, `closeBlocked`, `isClosing`, `CLOSE_BLOCKED`, `SESSION_ADMISSION_CLOSING`, `SESSION_CLOSING` | close (`closeResult`: approver too) |
+| `closeResult`, `closeBlocked`, `isClosing`, `CLOSE_BLOCKED`, `SESSION_ADMISSION_CLOSING`, `SESSION_CLOSING` | close |
 | `isApiError`, `APIError` fields (`status`, `code`, `retryable`, `requestId`, `details`) | Every sample |
 | `WerftError`, `ConnectionError`, `TimeoutError`, `AbortedError`, `idempotencyKey`, `attempts` | reliability |
 | `TurnBlockedError` | control |
 
-The types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `WaitForTurnOptions`, `AnswerOutcome`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used by the samples above alongside the values.
+The types (`ClientOptions`, `Page`, `EventStream`, `StreamOptions`, `RequestOptions`, `MutationOptions`, `PendingRequestHandlers`, `CloseParams`, `CloseReceiptResult`, `CloseBlockedAttention`, `ClientErrorCode`) are used by the samples above alongside the values.
+
+No sample uses `sessions.requests.answer`, `answerPending` or `onAnswer` of `waitForTurn`: an answer to a permission request or question sent with a workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`). A person signed in to the web console or Slack answers.

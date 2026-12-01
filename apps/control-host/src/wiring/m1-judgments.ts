@@ -15,7 +15,9 @@ import {
   type M1Release,
   type M1Speaker,
   type SessionCatalog,
+  storedRuntimeRuns,
 } from "@werft-ai/platform";
+import { installedRuntimeKinds } from "../api/catalog-config.ts";
 import { wireConversationCallExecutor } from "./conversation-calls.ts";
 
 type ExecutorDeps = Parameters<typeof wireConversationCallExecutor>[0];
@@ -31,7 +33,9 @@ type Deps = Omit<ExecutorDeps, "logger"> & {
 /**
  * The release as M1 calls it, with the instructions its snapshot holds. A
  * release without one (no repository, a failed read, made before snapshots)
- * is judged on the fixed rules alone.
+ * is judged on the fixed rules alone. A release whose stored runtime no
+ * installed engine runs (an older replica's Codex release) is unavailable,
+ * whatever connection took its connection's id since.
  */
 export function m1ReleaseOf(
   catalog: Pick<SessionCatalog, "connections">,
@@ -39,7 +43,11 @@ export function m1ReleaseOf(
     AgentRelease,
     "id" | "connection_id" | "runtime_config_snapshot" | "instructions_snapshot"
   >,
+  runtimeKinds: readonly string[],
 ): M1Release {
+  if (!storedRuntimeRuns(release.runtime_config_snapshot, runtimeKinds)) {
+    return { outcome: "unavailable", releaseId: release.id };
+  }
   const call = judgmentCallOf(catalog, release);
   return call.outcome === "ready"
     ? {
@@ -69,7 +77,7 @@ export function wireM1JudgmentRunner(deps: Deps) {
     const agent = await deps.agents.get(subject.workspaceId, subject.agentId);
     const active = agent?.active_release ?? null;
     if (active === null) return { outcome: "no_active_release" };
-    return m1ReleaseOf(deps.catalog, active);
+    return m1ReleaseOf(deps.catalog, active, installedRuntimeKinds);
   }
   const judge = createM1Judge({
     gate,

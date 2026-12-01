@@ -1,7 +1,6 @@
 export type * from "./agent-run.ts";
 export type * from "./agent-runtime.ts";
 export * from "./approval.ts";
-export * from "./asked-line.ts";
 export type * from "./checkpoint.ts";
 export * from "./checkpoint-bundle.ts";
 export * from "./checkpoint-limits.ts";

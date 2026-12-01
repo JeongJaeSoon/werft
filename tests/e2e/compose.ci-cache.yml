@@ -31,8 +31,5 @@ services:
   worker:
     build:
       args: *apt-key
-      # The codex engine's image (conformance) shares every layer below its
-      # runtime argument with the claude one.
       cache_from:
         - type=gha,scope=images-worker-amd64
-        - type=gha,scope=images-worker-codex-amd64

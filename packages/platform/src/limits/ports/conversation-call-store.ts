@@ -84,13 +84,15 @@ export interface ConversationCallStore {
     callId: ConversationCallId;
     /**
      * What one call on the permit holds; null when its connection is not
-     * one this API serves.
+     * one this API serves, or its release a runtime this build does not run.
      */
     reserveFor(permit: {
       connectionId: string;
       model: string;
       maxTokens: number;
       maxRequestBytes: number;
+      /** The stored runtime snapshot of the turn's release, as read. */
+      releaseSnapshot?: unknown;
     }): {
       reserve: BudgetAmount;
       unmetered: boolean;

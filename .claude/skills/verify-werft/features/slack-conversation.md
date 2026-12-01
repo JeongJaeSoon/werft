@@ -13,7 +13,7 @@
 - P-Z1-7 듣지 않는 채널(`listen:"off"`)의 멘션 → 하루 한 번 안내
 - P-Z1-8 닫힌 작업의 스레드 멘션 → 같은 주제의 새 턴, 새 작업이면 새 link
 - P-Z1-9 청하지 않은 답(M1 `speak`)
-- P-Z1-10 rollout을 내리면: 기다리던 턴 취소
+- P-Z1-10 rollout을 내리면: 기다리던 턴 취소 + 취소된 턴의 스레드마다 안내 한 줄
 - P-Z1-AGG 설계상 맨 위 글(welcome, channel_notice) 밖의 thread_ts 없는 글 0, 상태 되돌리기 집계
 
 ## How to get to it (user POV)
@@ -283,15 +283,15 @@ a0_sql "select p.slack_thread_ts, t.state, q.state as queue_state from conversat
 ap_as owner
 ap_web POST "/v1/agents/$AID/slack/notice/rollout" '{"rollout":"shadow"}' | head -1
 sleep 15
-a0_sql "select result->>'before' b, result->>'after' a, result->>'reason' reason, result->>'cancelled_turns' cancelled, result->>'buffered_dropped' dropped from receipts where operation='set_conversation_rollout' order by created_at desc limit 1"
+a0_sql "select result->>'before' b, result->>'after' a, result->>'reason' reason, result->>'cancelled_turns' cancelled, result->>'buffered_dropped' dropped, result->>'untold_threads' untold from receipts where operation='set_conversation_rollout' order by created_at desc limit 1"
 a0_sql "select q.state, q.outcome from conversation_turn_queue q join conversation_turns t on t.id=q.turn_id join conversation_topics p on p.id=t.topic_id where p.slack_thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"
 z1_turns $((S + 27)) "$MAIN"; z1_turns $((S + 28)) "$MAIN"
-a0_sql "select count(*) as outbox_rows from slack_outbox where thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))')"
+a0_sql "select kind, status, thread_ts, split_part(dedupe_key, ':', 1) key_prefix, split_part(dedupe_key, ':', 2) = conversation_turn_id::text key_is_turn, body::text from slack_outbox where thread_ts in ('$(z1_ts $((S + 27)))','$(z1_ts $((S + 28)))') order by thread_ts"
 z1_thread "$MAIN" $((S + 27)); z1_thread "$MAIN" $((S + 28))
 ap_compose start conversation-runtime
 ```
 
-기대: 내리기 전 두 턴은 `running`·queue `queued`, 상태 `processing`. 내리면 `{"rollout":"shadow",…}`, receipt `on→shadow`·`reason` `rollout_lowered`·`cancelled_turns` 2·`buffered_dropped` 0. 두 턴은 `no_decision`·`status_reset` t이고, 턴마다의 끝은 queue의 `outcome`에 `rollout_lowered`로 남는다(이 run에서는 이 질의를 돌리지 않았다: 문서를 고칠 때 더한 줄). 두 스레드에 outbox 줄 0, mock 글 0, 👀 0이고, 상태는 `["processing","active"]`로 되돌아간다. 지금 main에서 취소는 사람에게 침묵이고, 코드가 `rollout_lowered`로 끝난 턴의 다시 하기·실패 문구를 일부러 내지 않는다. 그래서 지금은 두 스레드에 글이 하나라도 있으면 실패다. 취소된 턴의 스레드에 안내 한 줄을 더하는 변경이 병합된 뒤에만 이 기대(글 0)를 그 한 줄로 바꾼다.
+기대: 내리기 전 두 턴은 `running`·queue `queued`, 상태 `processing`. 내리면 `{"rollout":"shadow",…}`, receipt `on→shadow`·`reason` `rollout_lowered`·`cancelled_turns` 2·`buffered_dropped` 0·`untold_threads` 0. queue는 둘 다 `ended`·`outcome` `{"reason":"rollout_lowered","outcome":"failed"}`. 두 턴은 `no_decision`·`status_reset` t. 두 스레드에 outbox 줄이 하나씩 있다: `conversation_reply`·`sent`, `dedupe_key`는 `rollout_lowered_notice:<그 턴 id>`, 본문은 `{"text": "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.", "locale": "ko"}`. mock에는 스레드마다 같은 `threadTs`의 `chat.postMessage` 한 줄(그 문구 + 서명 줄 `AI 에이전트 · Werft`)이 있고, 👀는 0이다. 상태는 `["processing","active"]`로 되돌아간다. 문구는 요청자의 언어가 아니라 턴 release의 카드 `language`(이 fixture는 `ko`, 없으면 제품 기본값 영어)를 따른다. 같은 스레드에 취소된 턴이 둘이면 줄은 하나다(그 스레드에서 취소된 턴 중 가장 이른 턴이 지닌다). 이미 lease된 턴은 취소되지 않아 줄도 없다. 말할 Slack 앱이 없는 스레드는 줄 없이 `untold_threads`로 센다.
 
 ### P-Z1-AGG — 스레드 밖 글과 상태 되돌리기 집계
 
@@ -318,7 +318,7 @@ a0_sql "select requester_kind, state, count(*) as turns, count(*) filter (where 
 - M2 턴의 결정은 턴이 끝난 뒤 효과가 난다. `finalDelayMs`는 대화 턴과 작업 둘 다에 걸리므로, P-Z1-5의 작업은 멘션 40–50초 뒤에야 running이 된다. 대화 턴의 상한은 2분이다.
 - 작업 닫기(`/close`)는 202다. 닫히는 동안 그 스레드에 멘션하면 `I'm wrapping up the task. Once it's done, I'll reply to this message.` 한 줄이 먼저 오고, 닫힌 뒤 답한다. 닫힌 뒤의 길만 보려면 link의 `closed_at`을 기다린다.
 - 진행 메시지는 고침을 합친다. 짧은 작업에서는 중간 고침 하나가 `failed`·`superseded`로 남는다. 실패가 아니다(같은 ts의 다음 고침이 대신 나간다).
-- 문구의 언어: 넘김 안내는 요청자의 저장된 언어(`users.locale`), 멈춤 안내는 그 Slack 사람과 이어진 사용자의 언어로 온다. 저장된 언어가 없으면 기본값(영어)이다. 하루 한 번 안내는 사람의 언어를 읽지 않는다. 이 run은 owner를 `web-user.mjs`로 만들고 언어를 저장하지 않아서, 넘김(`Continuing in the original thread ↗`), 멈춤(`Stopped the task as you asked. Write in this thread again to carry on.`), 하루 한 번(`This agent is turned off in this channel`), 서명 줄이 영어였고, 다시 하기·실패 문구와 진행 메시지는 한국어였다. 화면에서 언어를 저장한 run이면 넘김·멈춤 안내는 그 언어로 기대한다.
+- 문구의 언어: 넘김 안내는 요청자의 저장된 언어(`users.locale`), 멈춤 안내는 그 Slack 사람과 이어진 사용자의 언어로 온다. 저장된 언어가 없으면 기본값(영어)이다. 하루 한 번 안내는 사람의 언어를 읽지 않는다. rollout을 내려 취소한 턴의 안내(P-Z1-10)는 카드 `language`를 따른다. 이 run은 owner를 `web-user.mjs`로 만들고 언어를 저장하지 않아서, 넘김(`Continuing in the original thread ↗`), 멈춤(`Stopped the task as you asked. Write in this thread again to carry on.`), 하루 한 번(`This agent is turned off in this channel`), 서명 줄이 영어였고, 다시 하기·실패 문구와 진행 메시지는 한국어였다. 화면에서 언어를 저장한 run이면 넘김·멈춤 안내는 그 언어로 기대한다.
 - 런타임은 최대 20초짜리 long poll로 턴을 묻고, 서버는 그 기다림 중에 턴을 lease한다. 멈추기 직전에 열린 poll이 멈춘 뒤의 멘션을 lease하면 그 턴은 약 2.5분 뒤 `lease_expired`로 끝나고 취소되지 않는다. P-Z1-10은 멈춘 뒤 50초를 기다린다.
 - mock 기록은 앱 표시 없이 쌓인다. 한 run에 Slack 에이전트를 하나만 둔다.
 - 스택을 내리기 전에 scheduler가 띄운 worker 컨테이너를 먼저 내린다. 작업 세션마다 실행을 멈추는 `terminate`를 보내고(보통 세션은 `stopped`로 남는다. `recovery_required` 세션은 닫힌다. 다시 쓸 세션이 아니므로 admission 조건은 주지 않는다) 컨테이너가 사라질 때까지 기다린다. 이미 닫힌 세션은 409다. 세션을 끝내는 것은 `close`이고 여기서는 쓰지 않는다. 세션의 작업 공간 volume(`werft-ws-<project>-…`)은 compose 밖이라 `down --volumes` 뒤에도 남는다.

@@ -95,6 +95,7 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
   ],
   "routes/sessions/receipts.test.ts": ["GET /v1/receipts/{id}"],
   "routes/sessions/pending.test.ts": [
+    "GET /v1/pending-requests",
     "GET /v1/sessions/{id}/pending-requests",
     "POST /v1/sessions/{id}/answers",
   ],
