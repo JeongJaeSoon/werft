@@ -27,12 +27,13 @@ const integration = testDatabaseUrl() ? describe : describe.skip;
 const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
 const ROUNDS = 20;
 
-// A team's archive and naming that team to an ownerless agent, at once: the
-// naming lands with the team still live (an archive after it goes through
-// the archive's own exception), or reads the archive and is refused. Never a
-// naming committed with no one left to approve.
+// A team's archive, or the disable of its only live member, and naming that
+// team to an ownerless agent, at once: the naming lands with someone in the
+// team still live (an archive after it goes through the archive's own
+// exception), or reads the other write and is refused. Never a naming
+// committed with no one left to approve.
 integration(
-  "naming a team to an ownerless agent while the team is archived",
+  "naming a team to an ownerless agent while the team is archived or its member disabled",
   () => {
     let database: TempDatabase;
     let pool: Pool;
@@ -50,12 +51,16 @@ integration(
           AND NEW.result->'subject'->>'kind' = 'team'
           AND NOT EXISTS (
             SELECT 1 FROM agent_admin_teams a
-            JOIN member_teams t ON t.id = a.team_id
+            JOIN member_teams t ON t.id = a.team_id AND t.archived_at IS NULL
+            JOIN member_team_members m
+              ON m.team_id = t.id AND m.removed_at IS NULL
+            JOIN memberships s ON s.user_id = m.user_id
+              AND s.workspace_id = t.workspace_id AND s.disabled_at IS NULL
+            JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL
             WHERE a.agent_id = (NEW.target_ref->'resource'->>'id')::uuid
               AND t.id = (NEW.result->'subject'->>'id')::uuid
-              AND t.archived_at IS NULL
           ) THEN
-          RAISE EXCEPTION 'named team % is no longer live at commit', NEW.result->'subject'->>'id';
+          RAISE EXCEPTION 'named team % has no one live at commit', NEW.result->'subject'->>'id';
         END IF;
         RETURN NULL;
       END;
@@ -96,8 +101,21 @@ integration(
         .set({ disabledAt: new Date() })
         .where(eq(memberships.userId, idOf(gone)));
       const teamId = await newTeam(db, owner);
-      await joinTeam(db, owner, teamId, await person(db, ws, "member"));
-      return { ws, owner, agentId, teamId };
+      const member = await person(db, ws, "member");
+      await joinTeam(db, owner, teamId, member);
+      return { ws, owner, agentId, teamId, memberId: idOf(member) };
+    }
+
+    // Until some lock request is waiting: the naming is queued behind the
+    // held write.
+    async function untilQueued() {
+      for (let i = 0; i < 200; i++) {
+        const { rows } = await pool.query(
+          "SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')",
+        );
+        if ((rows[0]?.n ?? 0) > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
     }
 
     const assign = (
@@ -158,14 +176,7 @@ integration(
         );
         const receiptId = randomUUID();
         const naming = assign(r.owner, r.agentId, r.teamId, receiptId);
-        // Wait until the naming is queued on the team row.
-        for (let i = 0; i < 200; i++) {
-          const { rows } = await pool.query(
-            "SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')",
-          );
-          if ((rows[0]?.n ?? 0) > 0) break;
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
+        await untilQueued();
         await held.query("COMMIT");
         expect(await naming).toEqual({
           outcome: "subject_inactive",
@@ -177,6 +188,41 @@ integration(
         held.release();
       }
     });
+
+    // The team row and the member row stay as they were: only the person's
+    // own rows change, which the naming must hold too.
+    for (const scope of ["membership", "account"] as const) {
+      test(`a ${scope} disable of the team's only live member holding its row first: the naming waits, reads it and is refused with no receipt`, async () => {
+        const r = await round();
+        const held = await pool.connect();
+        try {
+          await held.query("BEGIN");
+          if (scope === "membership") {
+            await held.query(
+              "UPDATE memberships SET disabled_at = now() WHERE user_id = $1 AND workspace_id = $2",
+              [r.memberId, r.ws],
+            );
+          } else {
+            await held.query(
+              "UPDATE users SET disabled_at = now() WHERE id = $1",
+              [r.memberId],
+            );
+          }
+          const receiptId = randomUUID();
+          const naming = assign(r.owner, r.agentId, r.teamId, receiptId);
+          await untilQueued();
+          await held.query("COMMIT");
+          expect(await naming).toEqual({
+            outcome: "subject_inactive",
+            reason: "team_no_active_member",
+          });
+          expect(await receiptCount(receiptId)).toBe(0);
+          expect(await liveTeamRows(r.agentId)).toBe(0);
+        } finally {
+          held.release();
+        }
+      });
+    }
 
     test("a naming that commits first: the team is the admin at its commit, and a later archive goes through its own exception", async () => {
       const r = await round();
