@@ -8771,6 +8771,25 @@ export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
  * The sessions whose event stream says their retired catalog server was left
  * out: one row, so a claim again records the line no second time.
  */
+/**
+ * One row per request refused at once because no one may answer it where it
+ * was asked. Its notice to the people went out with the row, so the same
+ * request registered again tells no one twice.
+ */
+export const noApproverNotices = pgTable(
+  "no_approver_notices",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    requestId: text("request_id").notNull(),
+    notedAt: timestamp("noted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.requestId] })],
+);
+
 export const retiredCatalogMcpNotices = pgTable("retired_catalog_mcp_notices", {
   sessionId: uuid("session_id")
     .primaryKey()

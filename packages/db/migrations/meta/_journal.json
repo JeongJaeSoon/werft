@@ -2283,6 +2283,13 @@
       "when": 1796105786302,
       "tag": "0416_extension_bundle_gate",
       "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796148718538,
+      "tag": "0418_no_approver_notices",
+      "breakpoints": true
     }
   ]
 }

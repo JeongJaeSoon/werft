@@ -508,6 +508,10 @@ async function ranOnce(sessionId: string, model: string): Promise<void> {
     costUsd: 0.01,
     pricedBy: "table",
   });
+  // A request no one could answer, already told.
+  await db
+    .insert(schema.noApproverNotices)
+    .values({ sessionId, requestId: "req_no_approver" });
   await db.insert(schema.events).values({
     sessionId,
     type: "status",
@@ -667,6 +671,7 @@ describe("purgeStoredCodex", () => {
       "checkpoints.session_id",
       "events.session_id",
       "executions.session_id",
+      "no_approver_notices.session_id",
       "provider_usage.session_id",
       "queue_messages.session_id",
       "turns.session_id",

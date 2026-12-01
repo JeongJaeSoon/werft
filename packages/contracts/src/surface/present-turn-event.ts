@@ -54,6 +54,8 @@ export type TurnEventMessageKey =
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
   | "session.event.catalogMcpSkipped"
+  | "session.event.noApprover"
+  | "session.event.noApproverChannel"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"
@@ -370,6 +372,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             server: clip(data.server),
           }),
         ],
+      };
+    }
+    if (data.subtype === "no_approver") {
+      return {
+        label,
+        summary: [
+          message(
+            data.place === "private_channel"
+              ? "session.event.noApproverChannel"
+              : "session.event.noApprover",
+          ),
+        ],
+        error: true,
       };
     }
     return { label, summary: text(String(data.subtype ?? "")) };

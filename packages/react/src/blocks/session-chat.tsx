@@ -66,11 +66,15 @@ export type ChatItem =
       readonly withheld?: true;
     }
   | {
-      /** A line the worker wrote into the session: background work it stopped. */
+      /**
+       * A line written into the session: background work the worker stopped,
+       * or a request refused because no one may answer it.
+       */
       readonly kind: "notice";
       readonly id: string;
       readonly at: string;
       readonly text: string;
+      readonly noApprover?: true;
     };
 
 /**
@@ -188,6 +192,17 @@ export function chatItems(
           id: frame.id,
           at: frame.occurredAt,
           text,
+        });
+      } else if (payload.data.subtype === "no_approver") {
+        items.push({
+          kind: "notice",
+          id: frame.id,
+          at: frame.occurredAt,
+          text: turnSummaryText(
+            presentTurnEvent(payload).summary,
+            formatMessage,
+          ),
+          noApprover: true,
         });
       }
       continue;
@@ -313,6 +328,8 @@ export interface SessionChatProps {
   readonly onReconnect?: () => void;
   /** Drawn under the notice of a lost turn: the way to go on from it. */
   readonly lostTurnAction?: (turnId: string) => ReactNode;
+  /** Drawn after the notice of a request no one may answer: where to fix it. */
+  readonly noApproverAction?: () => ReactNode;
 }
 
 // A drop or two passes unannounced: the stream is back before the reader
@@ -330,6 +347,7 @@ export function SessionChat({
   failedAttempts = 0,
   onReconnect,
   lostTurnAction,
+  noApproverAction,
 }: SessionChatProps): JSX.Element {
   const { t, formatMessage, locale } = useBlockText();
   const items = useMemo(
@@ -457,6 +475,7 @@ export function SessionChat({
               {item.kind === "notice" ? (
                 <Text variant="meta" className="text-center">
                   {time(item.at)} · {item.text}
+                  {item.noApprover ? noApproverAction?.() : null}
                 </Text>
               ) : item.kind === "user" ? (
                 <ChatMessage

@@ -183,6 +183,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.",
+  // Once per request no one may answer where it was asked: in a private
+  // channel no one in it may, elsewhere the agent has no one to.
+  noApprover:
+    "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
+  noApproverChannel:
+    "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -328,6 +334,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
+    noApprover:
+      "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
+    noApproverChannel:
+      "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -462,6 +472,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
+    noApprover:
+      "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+    noApproverChannel:
+      "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   },
 };
 

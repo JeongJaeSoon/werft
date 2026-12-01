@@ -148,6 +148,7 @@ export const CODEX_PURGE_STEPS: readonly CodexPurgeStep[] = [
   { table: "session_links", via: [RELEASE, SESSION] },
   { table: "github_workflow_dispatches", via: [SESSION] },
   { table: "retired_catalog_mcp_notices", via: [SESSION] },
+  { table: "no_approver_notices", via: [SESSION] },
   { table: "session_event_archives", via: [SESSION] },
   { table: "session_outcomes", via: [SESSION] },
   { table: "session_repository_attachments", via: [SESSION] },

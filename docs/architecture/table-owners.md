@@ -128,6 +128,7 @@
 | `installation_component_addresses` | `sessions` | Kiel |
 | `installation_config` | `sessions` | Kiel |
 | `neutral_field_progress` | `sessions` | Kiel |
+| `no_approver_notices` | `sessions` | Kiel |
 | `outcome_refresh_quotas` | `sessions` | Kiel |
 | `pending_requests` | `sessions` | Kiel |
 | `permission_grants` | `sessions` | Kiel |

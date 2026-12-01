@@ -357,3 +357,32 @@ describe("chatItems for background work stopped while idle", () => {
     ).toEqual([]);
   });
 });
+
+describe("chatItems for a request no one may answer", () => {
+  const refused = (id: string, place: string) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "no_approver",
+        request_id: `toolu_${id}`,
+        place,
+      },
+    });
+
+  test("is one notice line, marked for the way to name an admin", () => {
+    const items = chatItems(
+      [refused("5", "private_channel"), refused("6", "scheduled")],
+      [],
+      (part) => part.key,
+    );
+    expect(items).toMatchObject([
+      {
+        kind: "notice",
+        text: "session.event.noApproverChannel",
+        noApprover: true,
+      },
+      { kind: "notice", text: "session.event.noApprover", noApprover: true },
+    ]);
+  });
+});
