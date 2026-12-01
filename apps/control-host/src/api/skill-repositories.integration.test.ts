@@ -1098,10 +1098,10 @@ integration("skill repositories against fake GitHub", () => {
     );
     if (!left) throw new Error("no unlisted directory");
     const on = await service.setSwitch(caller, id, left.id, true);
-    const versionId = on.skills.find(
-      (skill) => skill.id === left.id,
-    )?.current_version_id;
-    expect(typeof versionId).toBe("string");
+    const versionId = on.skills.find((skill) => skill.id === left.id)
+      ?.pending_version?.version_id;
+    if (versionId === undefined) throw new Error("no version waiting");
+    await skillService.review(caller, versionId, { decision: "approved" });
     const rows = (detail: { skills: typeof registered.skills }) =>
       detail.skills
         .map((skill) => [skill.path, skill.id, skill.present] as const)
