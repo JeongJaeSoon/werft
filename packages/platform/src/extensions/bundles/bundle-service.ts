@@ -19,12 +19,12 @@ import type {
   ReviewExtensionBundleResult,
 } from "../ports/extension-bundle-store.ts";
 import type { SkillGateFindingRecord } from "../ports/skill-repository-store.ts";
+import { repositoryVersionUsable } from "../skills/repository-version-usable.ts";
 import {
   checkBaseline,
   checkSkillVersion,
   type HostExtractor,
 } from "../skills/skill-checks.ts";
-import { repositoryVersionUsable } from "../skills/repository-version-usable.ts";
 import {
   judgeRepositoryVersion,
   type RepositorySkillGate,
