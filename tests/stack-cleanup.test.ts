@@ -190,14 +190,17 @@ describe("stack-cleanup start guard", () => {
     expect(refusal(environment)).not.toBeNull();
   });
 
-  test("a restarted container keeps its first arming time; a new one takes now", async () => {
+  test("the arming time is written once and kept across a restart", async () => {
     const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-"));
     try {
-      const path = join(dir, "armed");
-      const now = Date.now();
-      expect(await armedAt(path)).toBeGreaterThanOrEqual(now);
+      const path = join(dir, "since");
+      const before = Date.now();
+      const first = await armedAt(path);
+      expect(first).toBeGreaterThanOrEqual(before);
+      expect(readFileSync(path, "utf8")).toBe(String(first));
+      expect(await armedAt(path)).toBe(first);
       writeFileSync(path, "");
-      expect(await armedAt(path)).toBeGreaterThanOrEqual(now);
+      expect(await armedAt(path)).toBeGreaterThanOrEqual(first);
       writeFileSync(path, String(ARMED));
       expect(await armedAt(path)).toBe(ARMED);
     } finally {
@@ -346,7 +349,7 @@ describe("stack-cleanup on stop", () => {
         },
       ],
     });
-    await cleanUp(docker, target, () => {});
+    expect(await cleanUp(docker, target, () => {})).toEqual(["network shared"]);
     expect(changesOf(calls)).toEqual([]);
   });
 
@@ -369,28 +372,45 @@ describe("stack-cleanup on stop", () => {
     expect(changesOf(calls)).toEqual([]);
   });
 
-  test("Docker's whole-second times: the second before arming goes, two before stay", async () => {
+  test("Docker's times: whole seconds compare to the arming second, network times to the arming instant", async () => {
     const second = ARMED / 1000;
+    const iso = (ms: number) => new Date(ms).toISOString();
     const { docker, calls } = fakeDocker({
       proxies: [ownProxy],
       containers: [
-        { Id: "same", Names: ["/same"], Labels: own, Created: second - 1 },
-        { Id: "older", Names: ["/older"], Labels: own, Created: second - 2 },
+        { Id: "same", Names: ["/same"], Labels: own, Created: second },
+        { Id: "older", Names: ["/older"], Labels: own, Created: second - 1 },
+        { Id: "untimed", Names: ["/untimed"], Labels: own, Created: undefined },
+      ],
+      networks: [
         {
-          Id: "untimed",
-          Names: ["/untimed"],
-          Labels: own,
-          Created: undefined,
+          Id: "n-before",
+          Name: "before",
+          Created: iso(ARMED + 400),
+          attached: [],
+        },
+        {
+          Id: "n-after",
+          Name: "after",
+          Created: iso(ARMED + 600),
+          attached: [],
         },
       ],
       volumes: [
+        { Name: "same-second", CreatedAt: iso(ARMED).replace(".000Z", "Z") },
+        {
+          Name: "second-before",
+          CreatedAt: iso(ARMED - 1000).replace(".000Z", "Z"),
+        },
         { Name: "no-time", CreatedAt: "" },
         { Name: "garbled", CreatedAt: "yesterday" },
       ],
     });
-    await cleanUp(docker, target, () => {});
+    await cleanUp(docker, { ...target, notBefore: ARMED + 500 }, () => {});
     expect(changesOf(calls)).toEqual([
       "DELETE /containers/same?force=true&v=true",
+      "DELETE /networks/n-after",
+      "DELETE /volumes/same-second",
     ]);
   });
 
@@ -491,17 +511,17 @@ describe("stack-cleanup stays out of product installs", () => {
 });
 
 describe("installation id = project name", () => {
-  // The longest each runner makes: e2e's date tail (6) and RANDOM % 1000 (3);
-  // d2gate's 5 random bytes in hex; verify's date and a pid of up to 7 digits
-  // (Linux pid_max 4194304).
+  // The longest each runner makes: e2e and d2gate take 5 random bytes in hex
+  // (two runs on one daemon must not meet: the cleanup trusts the name);
+  // verify's date and a pid of up to 7 digits (Linux pid_max 4194304).
   const runners = [
     {
       script: "tests/e2e/run.sh",
       lines: [
-        'run_id="$(date +%s | tail -c 7)$((RANDOM % 1000))"',
+        "run_id=\"$(od -An -N5 -tx1 /dev/urandom | tr -d ' \\n')\"",
         `project="e2e-$${"{run_id}"}"`,
       ],
-      longest: "e2e-999999999",
+      longest: "e2e-ffffffffff",
     },
     {
       script: "scripts/d2-gate/run.sh",

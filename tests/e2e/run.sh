@@ -163,7 +163,7 @@ if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then
   export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"
 fi
 
-run_id="$(date +%s | tail -c 7)$((RANDOM % 1000))"
+run_id="$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')"
 project="e2e-${run_id}"
 out="${E2E_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/e2e.XXXXXX")}"
 mkdir -p "$out/workers"

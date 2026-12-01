@@ -4,7 +4,10 @@
 // containers, worker networks and workspace volumes. A product install never
 // runs it: no compose file, chart or quickstart path names this service.
 //
-// The image's bun runs this one file, mounted read-only; it imports nothing.
+// The image's bun runs this one file, mounted read-only; it imports only
+// node builtins.
+
+import { rename } from "node:fs/promises";
 
 export type DockerResponse = { status: number; body: unknown };
 export type DockerCall = (
@@ -33,8 +36,7 @@ const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 // scripts/verify/protected.sh.
 const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
 export const ARMED_FILE = "/tmp/stack-cleanup-armed";
-// Docker reports container and volume times to the second, rounded down.
-const CLOCK_SLACK_MS = 1_000;
+const SINCE_FILE = "/tmp/stack-cleanup-since";
 
 /**
  * Why this stack may not run the cleanup, or null. Networks and volumes carry
@@ -106,9 +108,17 @@ export async function cleanUp(
       log(`kept ${name}: Docker answered ${status}`);
     } else log(`removed ${name}`);
   };
-  const young = (created: number | undefined, name: string) => {
-    if (created !== undefined && created >= target.notBefore - CLOCK_SLACK_MS)
-      return true;
+  // Docker reports container and volume times to the second, rounded down;
+  // network times to the nanosecond.
+  const young = (
+    created: number | undefined,
+    name: string,
+    wholeSeconds: boolean,
+  ) => {
+    const since = wholeSeconds
+      ? Math.floor(target.notBefore / 1000) * 1000
+      : target.notBefore;
+    if (created !== undefined && created >= since) return true;
     log(`left ${name}: older than this stack's cleanup service`);
     return false;
   };
@@ -157,7 +167,11 @@ export async function cleanUp(
     // Only the scheduler's own workers; the rest still blocked the run above.
     if (container.Labels?.["werft.managed"] !== "true") continue;
     if (
-      !young(container.Created && container.Created * 1000, `container ${name}`)
+      !young(
+        container.Created && container.Created * 1000,
+        `container ${name}`,
+        true,
+      )
     )
       continue;
     // v: the worker's anonymous volumes go with it.
@@ -172,7 +186,13 @@ export async function cleanUp(
     `/networks?filters=${filters({ label: [`werft.installation=${installationId}`, "werft.worker-network=true"] })}`,
   );
   for (const network of networks) {
-    if (!young(Date.parse(network.Created ?? ""), `network ${network.Name}`))
+    if (
+      !young(
+        Date.parse(network.Created ?? ""),
+        `network ${network.Name}`,
+        false,
+      )
+    )
       continue;
     // The egress proxy joins every worker network, and Docker refuses to
     // remove a network with an endpoint on it. Only this stack's own
@@ -185,6 +205,7 @@ export async function cleanUp(
       (c) => c.Labels?.[COMPOSE_PROJECT] !== project,
     );
     if (strangers.length > 0) {
+      failed.push(`network ${network.Name}`);
       log(`left network ${network.Name}: another project's container is on it`);
       continue;
     }
@@ -212,7 +233,9 @@ export async function cleanUp(
   if (volumes.status !== 200)
     throw new Error(`GET /volumes answered ${volumes.status}`);
   for (const volume of (volumes.body as { Volumes?: Volume[] }).Volumes ?? []) {
-    if (!young(Date.parse(volume.CreatedAt ?? ""), `volume ${volume.Name}`))
+    if (
+      !young(Date.parse(volume.CreatedAt ?? ""), `volume ${volume.Name}`, true)
+    )
       continue;
     await done(
       `volume ${volume.Name}`,
@@ -222,14 +245,19 @@ export async function cleanUp(
   return failed;
 }
 
-// The container's own file system outlives a stop and start, not a recreate.
-export async function armedAt(path = ARMED_FILE): Promise<number> {
+// Kept in the container's own file system, which outlives a stop and start
+// but not a recreate; written once, whole.
+export async function armedAt(path = SINCE_FILE): Promise<number> {
   const before = Number(
     await Bun.file(path)
       .text()
       .catch(() => ""),
   );
-  return before > 0 ? before : Date.now();
+  if (before > 0) return before;
+  const now = Date.now();
+  await Bun.write(`${path}.new`, String(now));
+  await rename(`${path}.new`, path);
+  return now;
 }
 
 export function socketDocker(socket: string): DockerCall {
@@ -281,7 +309,7 @@ if (import.meta.main) {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
-  await Bun.write(ARMED_FILE, String(target.notBefore));
+  await Bun.write(ARMED_FILE, "");
   log(`armed for project ${target.project}`);
   setInterval(() => {}, 1 << 30);
 }
