@@ -2161,9 +2161,12 @@ export function startCredentialProxy(
     // holds nothing up.
     let lookedUp: readonly string[] = [];
     if (publicDenied !== null) {
-      void authorizerLookedUp().then((found) => {
-        lookedUp = found ?? [];
-      });
+      void authorizerLookedUp().then(
+        (found) => {
+          lookedUp = found ?? [];
+        },
+        () => {},
+      );
     }
     const decision = await untilEnded(
       policy === null
