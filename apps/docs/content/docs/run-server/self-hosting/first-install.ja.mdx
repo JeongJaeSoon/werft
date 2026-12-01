@@ -21,7 +21,7 @@ outcome: "新しく設置したサーバーのエージェントが Slack のメ
 | コンソールのアドレス `CONSOLE_ORIGIN`。Slack のイベントアドレスはこの値から計算するため、https のアドレスである必要があります。イベントを別の公開アドレスで受ける場合は、手順 2 でそのアドレスを別に保存します | 1, 2 | 設置担当者 |
 | Slack が届く公開 https 入口: 公開 DNS 名、TLS 証明書 | 2 | ネットワーク運用者 |
 | owner になる人のメールアドレス | 3 | 設置担当者 |
-| モデル提供元の key。Claude エージェントは Anthropic API key、Codex エージェントは OpenAI API key | 4 | owner |
+| モデル提供元の key（Anthropic API key、LiteLLM プロキシを通すならそのプロキシの key） | 4 | owner |
 | Slack ワークスペースでアプリを作成できる Slack アカウントと、そのアカウントで api.slack.com/apps から取得した App Configuration Token の Refresh Token | 5 | owner または admin |
 | エージェントのアプリをワークスペースにインストールできる Slack の権限。ワークスペースがアプリのインストールに管理者の承認を求める場合は、承認する Slack 管理者 | 7 | owner またはエージェント管理者 |
 | エージェントが応答する Slack の公開チャンネル | 7, 9 | エージェント管理者 |
