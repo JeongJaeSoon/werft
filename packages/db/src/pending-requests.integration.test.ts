@@ -1000,8 +1000,14 @@ integration("pending requests and answers on PostgreSQL", () => {
         code: "FORBIDDEN",
         details: { refusal: "repository_not_allowed" },
       });
-      // Nothing was made, so the pusher has nothing to claim.
-      expect(await pushes.claimNextApproved(60_000)).toBeNull();
+      // Nothing was made: no push request and no intent for the session.
+      for (const table of ["push_requests", "push_intents"]) {
+        const { rows } = await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM ${table} WHERE session_id = $1`,
+          [sessionId],
+        );
+        expect(rows[0]?.n).toBe(0);
+      }
     });
   });
 
