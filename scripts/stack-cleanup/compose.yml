@@ -30,11 +30,16 @@ services:
     volumes:
       - ./main.ts:/stack-cleanup/main.ts:ro
       - /var/run/docker.sock:/var/run/docker.sock
+    # Empty at every start: a restarted container is not healthy before
+    # main.ts has its signal handlers again. The arming time lives in /tmp,
+    # which a restart keeps.
+    tmpfs:
+      - /run/stack-cleanup
     # Healthy once the guard in main.ts let it start: the scheduler waits on
     # that, so a refused cleanup holds the stack down instead of leaving it
     # without one.
     healthcheck:
-      test: ["CMD", "test", "-f", "/tmp/stack-cleanup-armed"]
+      test: ["CMD", "test", "-f", "/run/stack-cleanup/armed"]
       interval: 2s
       timeout: 2s
       retries: 30

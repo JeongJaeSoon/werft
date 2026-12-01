@@ -35,7 +35,7 @@ const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 // The long-lived demo stack and the werft-fresh machine; as
 // scripts/verify/protected.sh.
 const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
-export const ARMED_FILE = "/tmp/stack-cleanup-armed";
+export const ARMED_FILE = "/run/stack-cleanup/armed";
 const SINCE_FILE = "/tmp/stack-cleanup-since";
 
 /**

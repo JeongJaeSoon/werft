@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,6 +15,7 @@ import {
   workspaceVolumePrefixFor,
 } from "@werft-ai/execution-local-docker";
 import {
+  ARMED_FILE,
   armedAt,
   cleanUp,
   type DockerCall,
@@ -206,6 +214,25 @@ describe("stack-cleanup start guard", () => {
     } finally {
       rmSync(dir, { recursive: true });
     }
+  });
+
+  test("the arming time reaches its path whole, through a rename", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "stack-cleanup-"));
+    try {
+      const path = join(dir, "since");
+      mkdirSync(`${path}.new`);
+      await expect(armedAt(path)).rejects.toThrow();
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("the health file is on a tmpfs, so a restart is not healthy before the handlers", () => {
+    const compose = read("scripts/stack-cleanup/compose.yml");
+    const dir = ARMED_FILE.slice(0, ARMED_FILE.lastIndexOf("/"));
+    expect(compose).toMatch(new RegExp(`\\n    tmpfs:\\n      - ${dir}\\n`));
+    expect(compose).toContain(`["CMD", "test", "-f", "${ARMED_FILE}"]`);
   });
 
   test("reads the volume label namespace as the scheduler does", () => {
@@ -407,6 +434,39 @@ describe("stack-cleanup on stop", () => {
       ],
     });
     await cleanUp(docker, target, () => {});
+    expect(changesOf(calls)).toEqual([
+      "DELETE /containers/same?force=true&v=true",
+      "DELETE /networks/n-after",
+      "DELETE /volumes/same-second",
+    ]);
+  });
+
+  test("armed mid-second: the same whole second still goes, a network made before the instant stays", async () => {
+    const iso = (ms: number) => new Date(ms).toISOString();
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      containers: [
+        { Id: "same", Names: ["/same"], Labels: own, Created: ARMED / 1000 },
+      ],
+      networks: [
+        {
+          Id: "n-before",
+          Name: "before",
+          Created: iso(ARMED + 400),
+          attached: [],
+        },
+        {
+          Id: "n-after",
+          Name: "after",
+          Created: iso(ARMED + 600),
+          attached: [],
+        },
+      ],
+      volumes: [
+        { Name: "same-second", CreatedAt: iso(ARMED).replace(".000Z", "Z") },
+      ],
+    });
+    await cleanUp(docker, { ...target, notBefore: ARMED + 500 }, () => {});
     expect(changesOf(calls)).toEqual([
       "DELETE /containers/same?force=true&v=true",
       "DELETE /networks/n-after",
