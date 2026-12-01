@@ -22,13 +22,6 @@ import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime
 
 const dir = import.meta.dir;
 const chart = join(dir, "werft");
-// Where the chart's Codex sandbox installer writes its profile, and the node
-// label it sets: fixed in the chart, read by no backend any more.
-const CODEX_SECCOMP_PROFILE = "werft/codex-sandbox.json";
-const CODEX_SECCOMP_NODE_LABEL = {
-  key: "werft.codex-seccomp-profile",
-  value: "installed",
-} as const;
 const ciDigests = join(dir, "ci-digests.yaml");
 const awsExample = join(chart, "values-aws.example.yaml");
 
@@ -217,9 +210,6 @@ function check(
       fail(m, "worker ephemeral-storage is not a positive MB count");
     }
   }
-  errors.push(
-    ...checkNodeLabelAccess(manifests).map((error) => `${label}: ${error}`),
-  );
 
   const workerPolicy = manifests.find(
     (m) =>
@@ -341,133 +331,6 @@ function check(
         }
       }
     }
-  }
-  return errors;
-}
-
-const CLUSTER_KINDS = [
-  "ClusterRole",
-  "ClusterRoleBinding",
-  "ValidatingAdmissionPolicy",
-  "ValidatingAdmissionPolicyBinding",
-];
-
-/**
- * The only cluster-scoped objects the chart renders: the Codex profile
- * installer's right to patch Nodes, and the admission policy holding that
- * right to its own node and its one label. Present exactly when the installer is.
- */
-function checkNodeLabelAccess(manifests: Manifest[]): string[] {
-  const errors: string[] = [];
-  const daemonSet = manifests.find((m) => m.kind === "DaemonSet");
-  const cluster = manifests.filter(
-    (m) =>
-      CLUSTER_KINDS.includes(m.kind) ||
-      m.kind.startsWith("Cluster") ||
-      m.kind.includes("Admission"),
-  );
-  if (daemonSet === undefined) {
-    if (cluster.length > 0) {
-      errors.push(
-        `cluster-scoped objects with no installer: ${cluster.map((m) => m.kind).join(", ")}`,
-      );
-    }
-    return errors;
-  }
-  const kinds = cluster.map((m) => m.kind).sort();
-  if (JSON.stringify(kinds) !== JSON.stringify([...CLUSTER_KINDS].sort())) {
-    errors.push(`cluster-scoped objects ${kinds.join(", ")}`);
-    return errors;
-  }
-  const of = (kind: string) => cluster.find((m) => m.kind === kind) as Manifest;
-  const role = of("ClusterRole");
-  const binding = of("ClusterRoleBinding");
-  const policy = of("ValidatingAdmissionPolicy");
-  const policyBinding = of("ValidatingAdmissionPolicyBinding");
-  const serviceAccount = daemonSet.spec.template.spec.serviceAccountName;
-  const namespace = binding.subjects?.[0]?.namespace;
-  if (
-    JSON.stringify(role.rules) !==
-    JSON.stringify([
-      { apiGroups: [""], resources: ["nodes"], verbs: ["patch"] },
-    ])
-  ) {
-    errors.push(
-      `the installer's ClusterRole is not Node patch alone: ${JSON.stringify(role.rules)}`,
-    );
-  }
-  if (
-    binding.roleRef?.name !== role.metadata.name ||
-    JSON.stringify(binding.subjects) !==
-      JSON.stringify([
-        { kind: "ServiceAccount", name: serviceAccount, namespace },
-      ]) ||
-    !namespace
-  ) {
-    errors.push(
-      "the ClusterRoleBinding grants it to another than the installer",
-    );
-  }
-  const spec = policy.spec ?? {};
-  const { key, value } = CODEX_SECCOMP_NODE_LABEL;
-  const same = (field: string, fallback: string) =>
-    `object.metadata.?${field}${fallback} == oldObject.metadata.?${field}${fallback}`;
-  // Exact: any rewording of a rule is a change to what the installer may do.
-  const policyRules = {
-    variables: [
-      { name: "labels", expression: "object.metadata.?labels.orValue({})" },
-      {
-        name: "oldLabels",
-        expression: "oldObject.metadata.?labels.orValue({})",
-      },
-    ],
-    validations: [
-      "request.userInfo.extra[?'authentication.kubernetes.io/node-name'].orValue([]) == [object.metadata.name]",
-      `variables.labels[?'${key}'] == optional.of('${value}') && variables.labels.all(k, k == '${key}' || (k in variables.oldLabels && variables.oldLabels[k] == variables.labels[k])) && variables.oldLabels.all(k, k in variables.labels)`,
-      [
-        "object.spec == oldObject.spec",
-        same("annotations", ".orValue({})"),
-        same("finalizers", ".orValue([])"),
-        same("ownerReferences", ".orValue([])"),
-        same("generateName", ""),
-        same("generation", ""),
-      ].join(" && "),
-    ],
-  };
-  if (
-    JSON.stringify({
-      variables: spec.variables,
-      validations: spec.validations?.map(
-        (v: { expression: string }) => v.expression,
-      ),
-    }) !== JSON.stringify(policyRules) ||
-    spec.failurePolicy !== "Fail" ||
-    JSON.stringify(spec.matchConstraints?.resourceRules) !==
-      JSON.stringify([
-        {
-          apiGroups: [""],
-          apiVersions: ["*"],
-          operations: ["UPDATE"],
-          resources: ["nodes"],
-        },
-      ]) ||
-    JSON.stringify(
-      spec.matchConditions?.map((c: { expression: string }) => c.expression),
-    ) !==
-      JSON.stringify([
-        `request.userInfo.username == 'system:serviceaccount:${namespace}:${serviceAccount}'`,
-      ])
-  ) {
-    errors.push(
-      "the admission policy does not hold the installer to its own node and label",
-    );
-  }
-  if (
-    policyBinding.spec?.policyName !== policy.metadata.name ||
-    JSON.stringify(policyBinding.spec?.validationActions) !== '["Deny"]' ||
-    policyBinding.spec?.matchResources !== undefined
-  ) {
-    errors.push("the admission policy is not bound to deny");
   }
   return errors;
 }
@@ -1379,17 +1242,38 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /worker.maxTurnToolCalls must be an integer from 1 to 100000/,
   ]),
   [
-    "the conversation runtime on a Codex image",
+    "a Codex worker image",
     [
       "-f",
       ciDigests,
-      "--set",
-      "conversationRuntime.enabled=true",
       "--set-json",
       'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
     ],
-    /conversationRuntime.enabled needs a Claude worker image/,
+    /images\.worker\.runtime\.engine is codex, which no control host installs any more/,
   ],
+  [
+    "a Codex image as images.workerPrevious",
+    [
+      "-f",
+      ciDigests,
+      "--set-json",
+      `images.worker.runtime=${JSON.stringify(LISTED_RUNTIME)}`,
+      "--set-json",
+      'images.workerPrevious.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
+      "--set",
+      `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
+    ],
+    /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more/,
+  ],
+  ...[false, true].map((retracted): [string, string[], RegExp] => [
+    `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
+    [
+      "-f",
+      ciDigests,
+      ...listInstead([listedWorker(), { ...CODEX_LISTED, retracted }]),
+    ],
+    /images\.workers\[1\]\.runtime\.engine is codex, which no control host installs any more/,
+  ]),
   [
     "the conversation runtime with no Claude image listed",
     [
@@ -1397,9 +1281,38 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       ciDigests,
       "--set",
       "conversationRuntime.enabled=true",
-      ...listInstead([CODEX_LISTED]),
+      ...listInstead([listedWorker({ retracted: true })]),
     ],
     /conversationRuntime.enabled needs a Claude worker image/,
+  ],
+  // codexSandbox went with the Codex engine: a value that still asks for its
+  // profile is refused with the fix, not dropped without a word.
+  ...["installer", "external"].map((provider): [string, string[], RegExp] => [
+    `codexSandbox.provider=${provider}`,
+    ["-f", ciDigests, "--set", `codexSandbox.provider=${provider}`],
+    new RegExp(
+      `codexSandbox\\.provider ${provider} is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox\\.provider: disabled, then upgrade`,
+    ),
+  ]),
+  ...["true", "false"].map((on): [string, string[], RegExp] => [
+    `codexSandbox.installer.enabled=${on}`,
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      `codexSandbox.provider=disabled,codexSandbox.installer.enabled=${on}`,
+    ],
+    /codexSandbox\.installer\.enabled is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
+  ]),
+  [
+    "codexSandbox.localhostProfile",
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      "codexSandbox.localhostProfile=werft/codex-sandbox.json",
+    ],
+    /codexSandbox\.localhostProfile is removed with the Codex engine: delete codexSandbox from the values, then upgrade/,
   ],
   [
     "the console on a controller other than the ALB",
@@ -1714,36 +1627,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
         "one digest twice",
         [listedWorker(), listedWorker({ releasedAt: "2026-10-01T00:00:00Z" })],
         /images\.workers\[1\]\.digest .* is listed twice/,
-      ],
-      [
-        "an engine's older image first, past another engine's",
-        [
-          listedWorker({
-            releasedAt: "2026-10-01T00:00:00Z",
-            runtime: { ...LISTED_RUNTIME, engine: "codex" },
-          }),
-          listedWorker({ digest: `sha256:${"6".repeat(64)}` }),
-          listedWorker({
-            digest: `sha256:${"7".repeat(64)}`,
-            releasedAt: "2026-11-12T00:00:00Z",
-            runtime: { ...LISTED_RUNTIME, engine: "codex" },
-          }),
-        ],
-        /images\.workers\[2\]\.releasedAt .* is not before the codex image above it/,
-      ],
-      [
-        "three images of one engine beside another's",
-        [
-          listedWorker(),
-          ...["6", "7", "8"].map((digit, index) =>
-            listedWorker({
-              digest: `sha256:${digit.repeat(64)}`,
-              releasedAt: `2026-11-0${3 - index}T00:00:00Z`,
-              runtime: { ...LISTED_RUNTIME, engine: "codex" },
-            }),
-          ),
-        ],
-        /images\.workers lists 3 unretracted codex images: at most 2 per engine/,
       ],
       [
         "three images",
@@ -2953,41 +2836,6 @@ errors.push(
       ),
     },
   ),
-  // Two engines, two images each, ordered within each engine only: the
-  // codex image may share the claude one's release time.
-  ...(() => {
-    const codexEntries = [
-      {
-        repository: WORKER_REPOSITORY,
-        digest: `sha256:${"8".repeat(64)}`,
-        runtime: { ...CURRENT_RUNTIME, engine: "codex" },
-        releasedAt: "2026-11-10T00:00:00Z",
-      },
-      {
-        repository: WORKER_REPOSITORY,
-        digest: `sha256:${"9".repeat(64)}`,
-        runtime: { ...PREVIOUS_RUNTIME, engine: "codex" },
-        releasedAt: "2026-11-01T00:00:00Z",
-      },
-    ];
-    const [claudeNew, claudeOld] = workerList;
-    const mixed = [codexEntries[0], claudeNew, codexEntries[1], claudeOld];
-    const manifests = render(["-f", ciDigests, ...listInstead(mixed)]);
-    return [
-      ...checkWorkerImages("image list of two engines", manifests, {
-        list: JSON.stringify(
-          sortedDeep(
-            mixed.map((w) => ({
-              image: `${w?.repository}@${w?.digest}`,
-              runtime: w?.runtime,
-              released_at: w?.releasedAt,
-            })),
-          ),
-        ),
-      }),
-      ...checkUpgradeHook("image list of two engines", manifests, true, []),
-    ];
-  })(),
   ...checkWorkerImages(
     "image list with retracted: false",
     render([
@@ -3106,39 +2954,6 @@ const released = JSON.parse(
   packagedFile("files/release-images.json"),
 ) as Entry[];
 const [claude] = released as [Entry];
-/**
- * The workloads of `manifests` that hand a worker image of the codex engine
- * over, in WORKER_IMAGES, WORKER_IMAGE_RUNTIME or
- * WORKER_IMAGE_PREVIOUS_RUNTIME: what api and scheduler refuse at start.
- */
-function codexEngineWorkloads(label: string, manifests: Manifest[]): string[] {
-  return manifests.flatMap((m) => {
-    const containers = [
-      ...((m.spec?.template?.spec?.containers ?? []) as Array<{
-        env?: Array<{ name: string; value?: string }>;
-      }>),
-    ];
-    const engines = containers.flatMap((c) =>
-      (c.env ?? []).flatMap(({ name, value }) => {
-        if (value === undefined || value === "") return [];
-        if (name === "WORKER_IMAGES") {
-          return (
-            JSON.parse(value) as Array<{ runtime?: { engine?: string } }>
-          ).map((e) => e.runtime?.engine);
-        }
-        return name === "WORKER_IMAGE_RUNTIME" ||
-          name === "WORKER_IMAGE_PREVIOUS_RUNTIME"
-          ? [(JSON.parse(value) as { engine?: string }).engine]
-          : [];
-      }),
-    );
-    return engines.includes("codex")
-      ? [
-          `${label}: ${m.kind}/${m.metadata.name} hands a worker image of the codex engine over`,
-        ]
-      : [];
-  });
-}
 const packagedManifests = render([], packaged);
 errors.push(
   ...check("package", packagedManifests, true),
@@ -3150,40 +2965,19 @@ errors.push(
     ? []
     : [`package: release-images.json is not the Claude image alone`]),
   ...checkUpgradeHook("package", packagedManifests, true, []),
-  // What api and scheduler check at start, on every workload of the default
-  // render (the upgrade check's Job too): no image of the Codex engine.
-  ...codexEngineWorkloads("package", packagedManifests),
-  // That check on a render it must refuse: an installation's list naming a
-  // Codex image beside Claude's renders as given, so the list check holds and
-  // only the codex engine check stops it.
+  // An installation's list naming a Codex image beside Claude's: refused at
+  // render, as api and scheduler refuse it at start.
   ...(() => {
-    const label = "package, a Codex image listed";
-    const listed: Entry[] = [
-      claude,
-      {
-        repository: claude.repository,
-        digest: `sha256:${"9".repeat(64)}`,
-        runtime: {
-          engine: "codex",
-          sdkVersion: "0.167.0",
-          cliVersion: "0.167.0",
-          profileDigestScheme: 1,
-        },
-        releasedAt: "2026-09-01T00:00:00Z",
-      },
-    ];
-    const manifests = render(
-      ["--set-json", `images.workers=${JSON.stringify(listed)}`],
+    const { ok, out } = helmTemplate(
+      [
+        "--set-json",
+        `images.workers=${JSON.stringify([claude, { ...claude, digest: `sha256:${"9".repeat(64)}`, runtime: { ...claude.runtime, engine: "codex" }, releasedAt: "2026-09-01T00:00:00Z" }])}`,
+      ],
       packaged,
     );
-    return [
-      ...checkWorkerImages(label, manifests, asList(listed)),
-      ...(codexEngineWorkloads(label, manifests).length > 0
-        ? []
-        : [
-            `${label}: the codex engine check let a Codex worker image through`,
-          ]),
-    ];
+    return !ok && /images\.workers\[1\]\.runtime\.engine is codex/.test(out)
+      ? []
+      : ["package, a Codex image listed: the render did not refuse it"];
   })(),
   // An installation's own list replaces the package's as a whole.
   ...checkWorkerImages(
@@ -3484,22 +3278,6 @@ for (const [args, want] of [
   }
 }
 
-// A deployment that runs the Codex worker image names its engine and the
-// chart carries it to api, slack and the scheduler like Claude's.
-{
-  const codex = helmTemplate([
-    "-f",
-    ciDigests,
-    "--set-json",
-    'images.worker.runtime={"engine":"codex","sdkVersion":"0.167.0","cliVersion":"0.167.0","profileDigestScheme":1}',
-  ]);
-  if (!codex.ok || !codex.out.includes(String.raw`\"engine\":\"codex\"`)) {
-    errors.push(
-      `a Codex worker runtime: expected a render carrying engine codex, got ${codex.ok ? "no such value" : codex.out.slice(0, 200)}`,
-    );
-  }
-}
-
 // The chart takes a runtime value exactly when the readers do: one it lets
 // through and they refuse stops api, slack and the scheduler at startup. The
 // engine name is the one rule the chart keeps beyond them (see MUST_FAIL), so
@@ -3544,332 +3322,45 @@ for (const runtime of RUNTIME_EDGES) {
   }
 }
 
-// The Codex sandbox: the scheduler told only that it is off; the installer
-// writing the chart's profile to its one fixed path, with nothing else of
-// the node's in reach.
-const CODEX_PROFILE = readFileSync(
-  join(chart, "files/codex-sandbox-seccomp.json"),
-  "utf8",
-);
-const schedulerEnvOf = (manifests: Manifest[]): EnvVar[] =>
-  podSpecOf(
-    manifests.find(
-      (m) => m.kind === "Deployment" && m.metadata.name.endsWith("-scheduler"),
-    ) as Manifest,
-  ).containers[0].env;
-const apiEnvOf = (manifests: Manifest[]): EnvVar[] =>
-  podSpecOf(
-    manifests.find(
-      (m) => m.kind === "Deployment" && m.metadata.name.endsWith("-api"),
-    ) as Manifest,
-  ).containers[0].env;
-const INSTALLER_ON = ["--set", "codexSandbox.provider=installer"];
-const installerOf = (manifests: Manifest[]) => ({
-  configMap: manifests.find(
-    (m) => m.kind === "ConfigMap" && m.metadata.name.endsWith("-codex-seccomp"),
-  ),
-  daemonSet: manifests.find(
-    (m) => m.kind === "DaemonSet" && m.metadata.name.endsWith("-codex-seccomp"),
-  ),
-});
-
-function checkCodexSandbox(): string[] {
+// What an earlier chart's default codexSandbox block leaves in an
+// installation's values (provider: disabled) still renders, and absent too,
+// with nothing of the Codex sandbox in them.
+function checkCodexSandboxLeftovers(): string[] {
   const found: string[] = [];
-  const fail = (message: string) => found.push(`codex sandbox: ${message}`);
-  // Off by default: a namespace-only installer must be able to install.
-  const byDefault = render(["-f", ciDigests]);
-  if (
-    installerOf(byDefault).daemonSet !== undefined ||
-    installerOf(byDefault).configMap !== undefined
-  ) {
-    fail("the installer renders by default");
-  }
-  const on = render(["-f", ciDigests, ...INSTALLER_ON]);
-  // Told by a cluster administrator: nothing of ours in the cluster scope.
-  const external = render([
-    "-f",
-    ciDigests,
-    "--set",
-    "codexSandbox.provider=external",
-  ]);
-  if (
-    installerOf(external).daemonSet !== undefined ||
-    external.some((m) => m.kind.startsWith("Cluster"))
-  ) {
-    fail("provider external renders an installer or cluster objects");
-  }
-  // Neither process reads a sandbox setting any more, whatever the values say.
-  const off = render(["-f", ciDigests, "--set", "codexSandbox.enabled=false"]);
-  for (const [label, manifests] of [
-    ["by default", byDefault],
-    ["provider installer", on],
-    ["provider external", external],
-    ["turned off", off],
-  ] as const) {
-    const told = [...schedulerEnvOf(manifests), ...apiEnvOf(manifests)]
-      .map((v) => v.name)
-      .filter(
-        (name) => name === "CODEX_SANDBOX" || name === "CODEX_SANDBOX_PROVIDER",
-      );
-    if (told.length > 0) {
-      fail(`${label}, the scheduler or the API still gets ${told.join(", ")}`);
-    }
-  }
-  for (const args of [
-    ["--set", "codexSandbox.installer.enabled=true"],
-    ["--set", "codexSandbox.installer.enabled=false"],
-  ]) {
-    const { ok, out } = helmTemplate(["-f", ciDigests, ...args]);
-    if (ok || !out.includes("codexSandbox.installer.enabled is removed")) {
-      fail(`${args.join(" ")} is not refused`);
-    }
-  }
-  const unknown = helmTemplate([
-    "-f",
-    ciDigests,
-    "--set",
-    "codexSandbox.provider=helm",
-  ]);
-  if (unknown.ok || !unknown.out.includes("codexSandbox.provider must be")) {
-    fail("an unknown provider is not refused");
-  }
-  const { configMap, daemonSet } = installerOf(on);
-  if (configMap?.data?.["codex-sandbox.json"] !== CODEX_PROFILE) {
-    fail("the ConfigMap does not carry the profile as it is");
-  }
-  if (daemonSet === undefined) {
-    fail("no installer DaemonSet by default");
-  } else {
-    const template = daemonSet.spec.template;
-    const pod = template.spec;
-    const [install, ...otherInits] = pod.initContainers ?? [];
-    const [label, ...others] = pod.containers;
-    if (
-      template.metadata.annotations?.["checksum/profile"] !==
-      new Bun.CryptoHasher("sha256").update(CODEX_PROFILE).digest("hex")
-    ) {
-      fail(
-        "the checksum annotation is not the profile's, so a new one would not roll out",
-      );
-    }
-    // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
-    const hardened = (c: any) => {
-      const sc = c?.securityContext ?? {};
-      return (
-        sc.allowPrivilegeEscalation === false &&
-        sc.privileged === false &&
-        sc.readOnlyRootFilesystem === true &&
-        JSON.stringify(sc.capabilities) === '{"drop":["ALL"]}' &&
-        sc.seccompProfile?.type === "RuntimeDefault" &&
-        DIGEST_REF.test(c?.image ?? "") &&
-        Boolean(c?.resources?.limits?.memory)
-      );
-    };
-    if (
-      others.length > 0 ||
-      otherInits.length > 0 ||
-      pod.automountServiceAccountToken !== false ||
-      pod.hostNetwork === true ||
-      pod.hostPID === true ||
-      pod.securityContext?.seccompProfile?.type !== "RuntimeDefault" ||
-      pod.securityContext?.runAsNonRoot !== true ||
-      !hardened(install) ||
-      !hardened(label) ||
-      !label?.readinessProbe
-    ) {
-      fail(`the installer is not held down: ${JSON.stringify(pod)}`);
-    }
-    const volumes = JSON.stringify(pod.volumes);
-    const [profileDir, profileFile] = CODEX_SECCOMP_PROFILE.split("/");
-    if (
-      volumes !==
-      JSON.stringify([
-        { name: "profile", configMap: { name: configMap?.metadata.name } },
-        {
-          name: "kube-api",
-          projected: {
-            sources: [
-              {
-                serviceAccountToken: { path: "token", expirationSeconds: 600 },
-              },
-              {
-                configMap: {
-                  name: "kube-root-ca.crt",
-                  items: [{ key: "ca.crt", path: "ca.crt" }],
-                },
-              },
-            ],
-          },
-        },
-        {
-          name: "host",
-          hostPath: {
-            path: `/var/lib/kubelet/seccomp/${profileDir}`,
-            type: "DirectoryOrCreate",
-          },
-        },
-      ])
-    ) {
-      fail(
-        `the installer reaches more of the node than its directory, or another one than the backend names: ${volumes}`,
-      );
-    }
-    if (!install?.command.join(" ").includes(`/host/${profileFile}`)) {
-      fail(
-        "the installer writes another file than the profile the backend names",
-      );
-    }
-    // The root container that writes the node's directory holds no token;
-    // the one with the token is not root and only reads that directory.
-    const mounts = (c: {
-      volumeMounts?: { name: string; readOnly?: boolean }[];
-    }) =>
-      JSON.stringify(
-        (c?.volumeMounts ?? []).map((v) => `${v.name}:${v.readOnly === true}`),
-      );
-    if (
-      mounts(install) !== '["profile:true","host:false"]' ||
-      mounts(label) !== '["profile:true","host:true","kube-api:true"]' ||
-      label?.securityContext?.runAsNonRoot !== true ||
-      label?.securityContext?.runAsUser !== undefined
-    ) {
-      fail(
-        `the token and the writable node directory are not kept apart: install ${mounts(install)}, label ${mounts(label)}`,
-      );
-    }
-    const labelEnv = Object.fromEntries(
-      (label?.env ?? []).map((v: EnvVar) => [
-        v.name,
-        v.value ?? v.valueFrom?.fieldRef?.fieldPath,
-      ]),
-    );
-    if (
-      labelEnv.NODE_NAME !== "spec.nodeName" ||
-      labelEnv.NODE_LABEL_KEY !== CODEX_SECCOMP_NODE_LABEL.key ||
-      labelEnv.NODE_LABEL_VALUE !== CODEX_SECCOMP_NODE_LABEL.value ||
-      !label?.command.join(" ").includes('method: "PATCH"')
-    ) {
-      fail(
-        `the installer does not label its own node with the label the backend requires: ${JSON.stringify(labelEnv)}`,
-      );
-    }
-    if (!label?.command.join(" ").includes('"?dryRun=All"')) {
-      fail("the installer labels before it sees the admission policy refuse");
-    }
-  }
-
-  // Placed where the workers are, unless told otherwise.
-  const placed = (...args: string[]) =>
-    installerOf(
-      render([
-        "-f",
-        ciDigests,
-        ...INSTALLER_ON,
-        "--set",
-        "worker.nodeSelector.pool=agents",
-        "--set",
-        "worker.tolerations[0].key=agents",
-        "--set",
-        "worker.tolerations[0].operator=Exists",
-        ...args,
-      ]),
-    ).daemonSet?.spec.template.spec;
-  const followed = placed();
-  if (
-    followed?.nodeSelector?.pool !== "agents" ||
-    followed?.tolerations?.[0]?.key !== "agents"
-  ) {
-    fail("the installer does not follow worker.nodeSelector and tolerations");
-  }
-  if (
-    placed("--set", "codexSandbox.installer.nodeSelector.pool=codex")
-      ?.nodeSelector?.pool !== "codex"
-  ) {
-    fail("codexSandbox.installer.nodeSelector does not win");
-  }
-
-  const moved = installerOf(
-    render([
-      "-f",
-      ciDigests,
-      ...INSTALLER_ON,
-      "--set",
-      "codexSandbox.installer.kubeletDir=/var/lib/k0s/kubelet/",
-      "--set",
-      "codexSandbox.installer.image.repository=registry.local/busybox",
-      "--set",
-      `codexSandbox.installer.image.digest=sha256:${"9".repeat(64)}`,
-    ]),
-  ).daemonSet?.spec.template.spec;
-  if (
-    moved?.volumes?.[2]?.hostPath?.path !==
-      "/var/lib/k0s/kubelet/seccomp/werft" ||
-    !moved.initContainers[0].command
-      .join(" ")
-      .includes("/host/codex-sandbox.json") ||
-    moved.initContainers[0].image !==
-      `registry.local/busybox@sha256:${"9".repeat(64)}`
-  ) {
-    fail("a moved kubelet directory or installer image is not followed");
-  }
-  // The labelling needs bun, so it stays on the control-host image.
-  if (
-    moved?.containers[0].image !==
-    installerOf(on).daemonSet?.spec.template.spec.containers[0].image
-  ) {
-    fail("the installer image replaces the labelling container's");
-  }
-
-  const noInstaller = byDefault;
-  if (
-    installerOf(noInstaller).daemonSet !== undefined ||
-    installerOf(noInstaller).configMap !== undefined ||
-    noInstaller.some((m) => m.kind.startsWith("Cluster"))
-  ) {
-    fail("the installer left off still renders");
-  }
-
-  if (
-    installerOf(off).daemonSet !== undefined ||
-    installerOf(off).configMap !== undefined ||
-    off.some((m) => m.kind.startsWith("Cluster"))
-  ) {
-    fail("turned off, the installer stays");
-  }
-
-  // The path is fixed: a value that would move it is refused, not ignored,
-  // whatever it says and whether or not the sandbox is on.
-  for (const args of [
-    ["--set", "codexSandbox.localhostProfile=operator/codex.json"],
-    ["--set", `codexSandbox.localhostProfile=${CODEX_SECCOMP_PROFILE}`],
+  const earlierDefault = {
+    enabled: true,
+    provider: "disabled",
+    installer: {
+      kubeletDir: "/var/lib/kubelet",
+      image: { repository: "", digest: "" },
+      resources: {
+        requests: { cpu: "10m", memory: "32Mi" },
+        limits: { memory: "96Mi" },
+      },
+      nodeSelector: {},
+      tolerations: [],
+    },
+  };
+  for (const [label, args] of [
+    ["absent", []],
+    ["provider disabled", ["--set", "codexSandbox.provider=disabled"]],
     [
-      "--set",
-      "codexSandbox.localhostProfile=operator/codex.json",
-      "--set",
-      "codexSandbox.enabled=false",
+      "the earlier default block",
+      ["--set-json", `codexSandbox=${JSON.stringify(earlierDefault)}`],
     ],
-  ]) {
+  ] as const) {
     const { ok, out } = helmTemplate(["-f", ciDigests, ...args]);
-    if (ok || !out.includes("codexSandbox.localhostProfile is not a setting")) {
-      fail(`${args.join(" ")} is not refused`);
+    if (!ok) {
+      found.push(
+        `codexSandbox ${label}: the render failed: ${out.slice(0, 300)}`,
+      );
+    } else if (/codex/i.test(out)) {
+      found.push(`codexSandbox ${label}: the render mentions Codex`);
     }
-  }
-  const unpinned = helmTemplate([
-    "-f",
-    ciDigests,
-    ...INSTALLER_ON,
-    "--set",
-    "codexSandbox.installer.image.repository=busybox",
-  ]);
-  if (
-    unpinned.ok ||
-    !unpinned.out.includes("codexSandbox.installer.image.digest must be")
-  ) {
-    fail("an installer image with no digest is not refused");
   }
   return found;
 }
-errors.push(...checkCodexSandbox());
+errors.push(...checkCodexSandboxLeftovers());
 
 // The worker pre-pull: off unless asked; on, every image a session can
 // launch on, each in a container that runs `true` held down like the rest,
@@ -3956,14 +3447,18 @@ function checkWorkerPrePull(): string[] {
           releasedAt: "2026-11-11T00:00:00Z",
           retracted: true,
         }),
-        CODEX_LISTED,
         listedWorker(),
+        listedWorker({
+          repository: "reg/older",
+          digest: `sha256:${"e".repeat(64)}`,
+          releasedAt: "2026-11-01T00:00:00Z",
+        }),
       ]),
     ]),
   );
   const expected = [
-    `registry.local/reg/codex@sha256:${"e".repeat(64)}`,
     `registry.local/reg/worker@sha256:${"5".repeat(64)}`,
+    `registry.local/reg/older@sha256:${"e".repeat(64)}`,
   ];
   if (JSON.stringify(listed) !== JSON.stringify(expected)) {
     fail(
@@ -4167,21 +3662,12 @@ function checkNoClusterScopedByDefault(): string[] {
       `a default render has cluster-scoped objects: ${plain.join(", ")}`,
     );
   }
-  // Each opt-in brings its own cluster-scoped objects, and only those.
-  const installer = kinds(["--set", "codexSandbox.provider=installer"]);
+  // The node reader brings its own cluster-scoped objects, and only those.
   const reader = kinds(["--set", "scheduler.nodeCapacityCheck.enabled=true"]);
-  if (installer.length !== 4 || reader.length !== 2) {
+  if (reader.length !== 2) {
     found.push(
-      `the opt-ins do not render their cluster-scoped objects alone: installer ${installer.join(", ")}; node reader ${reader.join(", ")}`,
+      `the node reader does not render its cluster-scoped objects alone: ${reader.join(", ")}`,
     );
-  }
-  // No control host installs the Codex engine, so NOTES offer no way to use it.
-  for (const provider of ["disabled", "installer", "external"]) {
-    if (
-      /codex/i.test(notesOf(["--set", `codexSandbox.provider=${provider}`]))
-    ) {
-      found.push(`NOTES with codexSandbox.provider=${provider} mention Codex`);
-    }
   }
   return found;
 }
@@ -4211,8 +3697,12 @@ errors.push(
         releasedAt: "2026-11-11T00:00:00Z",
         retracted: true,
       }),
-      CODEX_LISTED,
       listedWorker(),
+      listedWorker({
+        repository: "reg/older",
+        digest: `sha256:${"e".repeat(64)}`,
+        releasedAt: "2026-11-01T00:00:00Z",
+      }),
     ]),
   ]);
   const image = listed

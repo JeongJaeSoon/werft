@@ -29,21 +29,29 @@ kubernetes backend refuses a bare tag, and so does this chart for every image.
 {{- end -}}
 
 {{/*
-The Codex sandbox's seccomp profile under the kubelet's seccomp directory.
-Fixed, as the scheduler's CODEX_SECCOMP_PROFILE is: a value that would move
-it is refused rather than ignored.
+Fails on codexSandbox values that still ask for the Codex seccomp profile: the
+chart installs it no more, and a silent render would drop the installer
+without a word. provider: disabled, the earlier default, and the rest of that
+block are taken, so values copied from an earlier chart still render.
 */}}
-{{- define "ap.codexSeccompProfile" -}}
-{{- if hasKey .Values.codexSandbox "localhostProfile" -}}
-{{- fail "codexSandbox.localhostProfile is not a setting: the profile is always werft/codex-sandbox.json under the kubelet's seccomp directory (codexSandbox.installer.kubeletDir moves that directory)" -}}
+{{- define "ap.removedCodexSandboxValues" -}}
+{{- $sandbox := .Values.codexSandbox -}}
+{{- $gone := "is removed with the Codex engine: delete codexSandbox from the values, then upgrade" -}}
+{{- $fix := "is removed with the Codex engine: delete codexSandbox from the values, or set codexSandbox.provider: disabled, then upgrade" -}}
+{{- if $sandbox -}}
+{{- if not (kindIs "map" $sandbox) -}}
+{{- fail (printf "codexSandbox %s" $gone) -}}
 {{- end -}}
-{{- if hasKey .Values.codexSandbox.installer "enabled" -}}
-{{- fail "codexSandbox.installer.enabled is removed: the Codex sandbox has codexSandbox.provider instead. installer.enabled=true is provider=installer, installer.enabled=false is provider=external (a cluster administrator puts the profile on the nodes and labels them); the default is disabled, which renders no cluster-scoped object" -}}
+{{- if and (hasKey $sandbox "provider") (ne (toString $sandbox.provider) "disabled") -}}
+{{- fail (printf "codexSandbox.provider %s %s" (toString $sandbox.provider) $fix) -}}
 {{- end -}}
-{{- if not (has .Values.codexSandbox.provider (list "disabled" "installer" "external")) -}}
-{{- fail (printf "codexSandbox.provider must be disabled, installer or external (got %v)" .Values.codexSandbox.provider) -}}
+{{- if hasKey $sandbox "localhostProfile" -}}
+{{- fail (printf "codexSandbox.localhostProfile %s" $gone) -}}
 {{- end -}}
-werft/codex-sandbox.json
+{{- if and (kindIs "map" $sandbox.installer) (hasKey $sandbox.installer "enabled") -}}
+{{- fail (printf "codexSandbox.installer.enabled %s" $gone) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "ap.imageRef" -}}
@@ -432,8 +440,11 @@ scheduler would refuse.
 {{- fail (printf "%s.%s must be a non-empty string: set the runtime images.yml recorded" $name $key) -}}
 {{- end -}}
 {{- end -}}
+{{- if eq (toString (index $runtime "engine")) "codex" -}}
+{{- fail (printf "%s.engine is codex, which no control host installs any more: delete that image from the values, or put the target release's Claude image in its place" $name) -}}
+{{- end -}}
 {{- /* The engines with a checkpoint codec (the codecs package registers each). */ -}}
-{{- $engines := list "claude" "codex" -}}
+{{- $engines := list "claude" -}}
 {{- if not (has (index $runtime "engine") $engines) -}}
 {{- fail (printf "%s.engine must be one of: %s" $name (join ", " $engines)) -}}
 {{- end -}}
@@ -481,8 +492,7 @@ rides in ap.workerRuntimeEnv, so only single-image settings render here.
 
 {{/*
 The image the conversation runtime runs: the newest Claude worker image that
-is not retracted. Its turns need an engine that can be started with every
-built-in tool denied, which the Codex runtime does not offer.
+is not retracted.
 */}}
 {{- define "ap.conversationRuntimeImage" -}}
 {{- if .Values.images.workers -}}
