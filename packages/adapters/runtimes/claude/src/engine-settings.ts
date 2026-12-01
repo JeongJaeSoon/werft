@@ -12,11 +12,12 @@ const plan = z.object({}).strict().parse(planSettings);
  * auto's classifier rules of `settings/auto.json` beside them in auto, and
  * `settings/plan.json` (nothing) for plan.
  *
- * In auto the same routine commands run unasked as in default, what an
- * `ask` rule carves out goes to a person, never to the classifier, and what a
- * `deny` rule names is refused before either. The engine
- * drops an allow rule for an interpreter or script runner (`bun run`,
- * `npm run`, ...) when it enters auto, and the classifier judges those.
+ * In auto the shell allow narrows to the programs with no judged shape, so
+ * the classifier judges the policy's judged lines and the routine commands of
+ * their programs alike; an `ask` rule still goes to a person, never to the
+ * classifier, and what a `deny` rule names is refused before either. The
+ * engine skips the classifier for what it would allow in acceptEdits (a file
+ * edit inside the workspace, `sed -i` on one, `mkdir` there).
  */
 export function modeSettings(input: {
   cwd: string;
@@ -24,7 +25,9 @@ export function modeSettings(input: {
   trusted: boolean;
 }) {
   if (input.permissionMode === "plan") return plan;
-  const rules = workspaceRules(input.cwd);
+  const rules = workspaceRules(input.cwd, {
+    auto: input.permissionMode === "auto",
+  });
   const permissions = rules.allow.length === 0 ? {} : { permissions: rules };
   if (input.permissionMode === "auto") {
     return { ...permissions, autoMode: platformAutoMode(input.trusted) };

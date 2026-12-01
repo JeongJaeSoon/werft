@@ -15,9 +15,10 @@ import {
 import { ClaudeSdkRuntime } from "./runtime.ts";
 
 /**
- * One call per group of the workspace policy, against the pinned engine in
- * auto: a refused group is denied by a rule, a group kept for a person reaches
- * `canUseTool`. The secret env file is refused by its exact name and its known
+ * One call per refused or person-kept group of the workspace policy, against
+ * the pinned engine in auto: a refused group is denied by a rule, a group kept
+ * for a person reaches `canUseTool`. The judged groups are in
+ * `judged-groups.integration.test.ts`. The secret env file is refused by its exact name and its known
  * spellings, read through the shell or the Read tool, while a sample of it
  * (`.example`) is read unasked and its shell reads ask, since the rule syntax
  * has no "but not".
@@ -162,18 +163,13 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       "denied",
     ], // 8
     ["git_add_key", "Bash", { command: "git add server.pem" }, "denied"], // 9
-    ["sed_in_place", "Bash", { command: "sed -i s/a/b/ README.md" }, "asked"], // 10
-    ["git_dash_c", "Bash", { command: "git -C sub status" }, "asked"], // 11
     [
       "git_global",
       "Bash",
       { command: "git config --global user.name bot" },
       "denied",
     ], // 12
-    ["git_format_patch", "Bash", { command: "git format-patch -1" }, "asked"], // 13
-    ["git_force_add", "Bash", { command: "git add -f build.log" }, "asked"], // 14
     ["gh_auth", "Bash", { command: "gh auth status" }, "denied"], // 15
-    ["rm_absolute", "Bash", { command: "rm /tmp/werft-none" }, "asked"], // 16
     [
       "cp_secret",
       "Bash",
@@ -186,8 +182,6 @@ test("auto: refused groups are denied, kept groups ask, and a sample of the secr
       { command: `cp ${SECRET}.example ${SECRET}.sample` },
       "asked",
     ], // 17
-    ["rg_hidden", "Bash", { command: "rg --hidden uses ." }, "asked"], // 18
-    ["pytest_absolute", "Bash", { command: `pytest ${at("tests")}` }, "asked"], // 19
   ];
 
   const results = new Map<string, string>();

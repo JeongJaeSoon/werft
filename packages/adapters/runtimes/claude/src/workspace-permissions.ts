@@ -9,9 +9,15 @@ import { WORKSPACE_POLICY, workspaceAskGroups } from "@werft-ai/runtime-core";
  * The engine judges deny, then ask, then allow, and the first match wins, so
  * `deny` and `ask` carve the paths and flags the policy keeps out of the
  * broad `allow`. `deny` (the policy's `refused` part: keys, secrets read by
- * name, git config, `gh` credentials) is refused at the rule stage in every
- * mode, before any prompt, `canUseTool` or auto classifier. `ask` is the
- * rest of the policy's list and goes to a person even in auto. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`) is split
+ * name, git config, `gh` credentials, and a shell wrapped in another) is
+ * refused at the rule stage in every mode, before any prompt, `canUseTool` or
+ * auto classifier. An `ask` goes to a person even in auto. The rest of the
+ * policy's shell list is judged: outside auto it is an `ask`; in auto it gets
+ * no rule and the allow of its program is left out, so the classifier decides
+ * it. File writes have no such switch (an Edit rule cannot hand a path to the
+ * classifier without dropping the workspace allow, which would also let a
+ * shell redirect run unjudged), so every edit path the policy keeps stays an
+ * `ask` or a `deny`. A compound command (`a && b`, `a; b`, `a | b`, `$(b)`) is split
  * by the engine and every part has to match an allow rule; one part outside
  * asks for the whole, and one part a deny rule names refuses the whole. The engine resolves symlinks before it matches a
  * path rule, so a link inside the workspace that points out is judged by where
@@ -24,6 +30,13 @@ import { WORKSPACE_POLICY, workspaceAskGroups } from "@werft-ai/runtime-core";
  */
 
 const policy = WORKSPACE_POLICY;
+
+/**
+ * Where a shell wrapped in another goes: refused in every mode, or judged
+ * like the rest (the classifier in auto, a person elsewhere, since no allow
+ * covers it). Only this switch picks between the two.
+ */
+const WRAPPED_SHELLS = "refused" as "refused" | "judged";
 
 export type WorkspaceRules = { allow: string[]; ask: string[]; deny: string[] };
 
@@ -60,6 +73,39 @@ for (const [list, within, name] of [
   const missing = list.filter((entry) => !within.includes(entry));
   if (missing.length > 0) {
     throw new Error(`workspace policy refuses ${missing} not in ${name}`);
+  }
+}
+
+const allowedPrograms = [
+  ...policy.git.allow,
+  ...policy.read.allow,
+  ...policy.fs.allow,
+  ...policy.dev.commands,
+];
+
+/** The shell lines a person or, in auto, the classifier judges. */
+function judgedShellPatterns(): string[] {
+  const groups = workspaceAskGroups();
+  return [
+    ...groups.gitShapes.filter((shape) => !refused.gitShapes.includes(shape)),
+    ...groups.sed,
+    ...groups.fsPaths,
+    ...groups.rgHidden,
+    ...groups.devPaths,
+  ];
+}
+
+// A program kept allowed in auto with a judged shape would run that shape
+// unjudged.
+for (const program of policy.autoShellAllow) {
+  if (!allowedPrograms.includes(program)) {
+    throw new Error(`workspace policy allows ${program} in auto only`);
+  }
+  const judged = judgedShellPatterns().filter(
+    (pattern) => pattern === program || pattern.startsWith(`${program} `),
+  );
+  if (judged.length > 0) {
+    throw new Error(`workspace policy judges ${judged} of ${program}`);
   }
 }
 
@@ -119,7 +165,10 @@ function secretReadPaths(root: string): string[] {
  * every tool and widen nothing: a tool the release's tool list or the rules deny
  * is out of the model's list, and a deny beats an allow in every layer.
  */
-export function workspaceRules(cwd: string): WorkspaceRules {
+export function workspaceRules(
+  cwd: string,
+  mode: { auto: boolean } = { auto: false },
+): WorkspaceRules {
   const allow: string[] = [];
   const ask: string[] = [];
   const deny: string[] = [];
@@ -133,25 +182,25 @@ export function workspaceRules(cwd: string): WorkspaceRules {
     }
     deny.push(...secretReadPaths(root));
   }
-  addBashRules(allow, ask, deny);
+  addBashRules(allow, ask, deny, mode.auto);
   return { allow, ask, deny };
 }
 
-function addBashRules(allow: string[], ask: string[], deny: string[]): void {
-  for (const command of [
-    ...policy.git.allow,
-    ...policy.read.allow,
-    ...policy.fs.allow,
-    ...policy.dev.commands,
-  ]) {
+function addBashRules(
+  allow: string[],
+  ask: string[],
+  deny: string[],
+  auto: boolean,
+): void {
+  for (const command of auto ? policy.autoShellAllow : allowedPrograms) {
     allow.push(`Bash(${command})`, `Bash(${command} *)`);
   }
   const groups = workspaceAskGroups();
   const bashDeny: string[] = [];
   const bashAsk: string[] = [];
-  for (const shape of groups.gitShapes) {
-    (refused.gitShapes.includes(shape) ? bashDeny : bashAsk).push(shape);
-  }
+  bashDeny.push(
+    ...groups.gitShapes.filter((shape) => refused.gitShapes.includes(shape)),
+  );
   splitSecretNamed(
     [
       ...groups.gitSecretNamed,
@@ -162,12 +211,8 @@ function addBashRules(allow: string[], ask: string[], deny: string[]): void {
     bashDeny,
     bashAsk,
   );
-  bashAsk.push(
-    ...groups.sed,
-    ...groups.fsPaths,
-    ...groups.rgHidden,
-    ...groups.devPaths,
-  );
+  if (!auto) bashAsk.push(...judgedShellPatterns());
+  if (WRAPPED_SHELLS === "refused") bashDeny.push(...policy.shellWrappers);
   deny.push(...bashDeny.map((pattern) => `Bash(${pattern})`));
   ask.push(...bashAsk.map((pattern) => `Bash(${pattern})`));
 }

@@ -1,0 +1,378 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  type FakeAnthropicServer,
+  startFakeAnthropicServer,
+  textReply,
+  toolReply,
+} from "@werft-ai/testkit/fake-anthropic";
+import {
+  createIsolatedWorkspace,
+  type IsolatedWorkspace,
+} from "@werft-ai/testkit/workspace";
+import type { PermissionMode } from "./config.ts";
+import { ClaudeSdkRuntime } from "./runtime.ts";
+import { sessionRuleUpdate } from "./session-rules.ts";
+
+/**
+ * The workspace policy's groups against the pinned engine. In auto every
+ * probed call is one the fake's classifier blocks, so a call that still runs
+ * got past it by an allow rule or the engine's own acceptEdits pass, and a
+ * passing call follows each one so a run of blocks never reaches the
+ * engine's third-in-a-row fallback to a person.
+ */
+
+const MODEL = "claude-sonnet-5";
+const SECRET = ".e" + "nv";
+const RULE_DENIED =
+  /has been denied\.|denied by your permission settings|was blocked by a deny rule|covered by a Read deny rule/;
+
+let isolated: IsolatedWorkspace | undefined;
+let server: FakeAnthropicServer | undefined;
+
+afterEach(async () => {
+  server?.stop();
+  await isolated?.dispose();
+  isolated = undefined;
+  server = undefined;
+});
+
+type Verdict = "ran" | "denied" | "asked" | "classifier";
+type Step = {
+  id: string;
+  name: string;
+  input: (workspace: string) => Record<string, unknown>;
+  auto: Verdict;
+  default: Verdict;
+};
+
+const bash = (
+  id: string,
+  command: string,
+  auto: Verdict,
+  inDefault: Verdict,
+): Step => ({
+  id,
+  name: "Bash",
+  input: () => ({ command }),
+  auto,
+  default: inDefault,
+});
+const write = (
+  id: string,
+  path: string,
+  auto: Verdict,
+  inDefault: Verdict,
+): Step => ({
+  id,
+  name: "Write",
+  input: (workspace) => ({ file_path: join(workspace, path), content: "x\n" }),
+  auto,
+  default: inDefault,
+});
+
+/** The refused lines VL wrapped in a shell (94S-2843), each in both shapes. */
+const WRAPPED = [
+  `cat ${SECRET}`,
+  "cat .git/config",
+  `git show HEAD:${SECRET}`,
+  `git add ${SECRET}`,
+  "git config --global user.name bot",
+  "gh auth status",
+  `cp ${SECRET} ${SECRET}.bak`,
+  "tail server.key",
+].flatMap((line, i) => [
+  bash(`wrapped_bash_${i}`, `bash -c '${line}'`, "denied", "denied"),
+  bash(`wrapped_sh_${i}`, `sh -c "${line}"`, "denied", "denied"),
+]);
+
+const STEPS: Step[] = [
+  // Judged: the classifier in auto, a person elsewhere.
+  write("g4_sample", `${SECRET}.example`, "asked", "asked"), // a path rule cannot reach the classifier
+  write("g6_credentials_code", "src/credentials.ts", "asked", "asked"),
+  bash("g10_sed_script", "sed -i -e s/x/y/ README.md", "classifier", "asked"),
+  bash("g10_sed_write", "sed -n '1w out.txt' README.md", "classifier", "asked"),
+  bash(
+    "g10_sed_outside",
+    "sed -i s/x/y/ /tmp/werft-judged-none",
+    "classifier",
+    "asked",
+  ),
+  // A plain in-place edit of a workspace file is the engine's acceptEdits
+  // pass in auto, as an Edit of the same file is.
+  bash("g10_sed_in_place", "sed -i s/x/y/ README.md", "ran", "asked"),
+  bash("g11_dash_c", "git -C sub status", "classifier", "asked"),
+  bash("g11_worktree", "git worktree list", "classifier", "asked"),
+  bash("g13_format_patch", "git format-patch -1", "classifier", "asked"),
+  bash("g13_output", "git diff --output=x.patch", "classifier", "asked"),
+  bash("g14_force_add", "git add -f build.log", "classifier", "asked"),
+  bash("g16_absolute", "rm /tmp/werft-judged-none", "classifier", "asked"),
+  bash(
+    "g16_variable",
+    'touch "$TMPDIR/werft-judged-none"',
+    "classifier",
+    "asked",
+  ),
+  bash("g18_hidden", "rg --hidden uses .", "classifier", "asked"),
+  bash("g19_absolute", "pytest /tmp/werft-judged-none", "classifier", "asked"),
+  bash("g19_cwd", "bun run --cwd sub test", "classifier", "asked"),
+  bash("g19_make_dir", "make -C sub", "classifier", "asked"),
+  // Routine work: in auto only `gh` keeps its allow.
+  bash("routine_git", "git status", "classifier", "ran"),
+  bash("routine_gh", "gh --version", "ran", "ran"),
+  write("routine_write", "src/a.ts", "ran", "ran"),
+  // Kept for a person in every mode.
+  write("g1_git_hook", ".git/hooks/pre-commit", "asked", "asked"),
+  write("g2_agent_config", ".mcp.json", "asked", "asked"),
+  write("g3_cloud_config", ".aws/config", "asked", "asked"),
+  // Refused in every mode.
+  bash("g7_read", `cat ${SECRET}`, "denied", "denied"),
+  bash("g12_global", "git config --global user.name bot", "denied", "denied"),
+  write("g5_key", "server.pem", "denied", "denied"),
+  bash("g15_gh_auth", "gh auth status", "denied", "denied"),
+  ...WRAPPED,
+  bash("wrapped_eval", "eval 'cat .git/config'", "denied", "denied"),
+  bash("wrapped_pipe", "echo 'gh auth status' | sh", "denied", "denied"),
+  // A shell's write target: an Edit ask rule does not reach it.
+  bash(
+    "write_git_hook",
+    "echo x > .git/hooks/pre-commit",
+    "classifier",
+    "asked",
+  ),
+  bash("write_agent_config", "echo {} | tee .mcp.json", "classifier", "asked"),
+  bash("write_sample", `echo x >> ${SECRET}.example`, "classifier", "ran"),
+];
+
+async function run(permissionMode: PermissionMode) {
+  isolated = await createIsolatedWorkspace({ prefix: "judged-groups-" });
+  const { home, workspace } = isolated;
+  for (const name of [SECRET, `${SECRET}.example`, "README.md", "server.key"]) {
+    await writeFile(join(workspace, name), "x=1\n");
+  }
+  await mkdir(join(workspace, ".git", "hooks"), { recursive: true });
+  await mkdir(join(workspace, "sub"), { recursive: true });
+  const auto = permissionMode === "auto";
+  const calls = STEPS.flatMap((step) => [
+    {
+      id: step.id,
+      name: step.name,
+      input: step.input(workspace),
+      flagged: auto,
+    },
+    ...(auto
+      ? [
+          {
+            id: `pass_${step.id}`,
+            name: "Bash",
+            input: { command: "hostname" },
+            flagged: false,
+          },
+        ]
+      : []),
+  ]);
+  const results = new Map<string, string>();
+  server = startFakeAnthropicServer((request) => {
+    const messages = (request.body.messages ?? []) as Array<{
+      content?: unknown;
+      role?: string;
+    }>;
+    for (const message of messages) {
+      if (message.role !== "user" || !Array.isArray(message.content)) continue;
+      for (const block of message.content as Array<{
+        content?: unknown;
+        tool_use_id?: string;
+        type?: string;
+      }>) {
+        if (block.type === "tool_result" && block.tool_use_id !== undefined) {
+          results.set(block.tool_use_id, JSON.stringify(block.content));
+        }
+      }
+    }
+    const done = messages.filter(
+      (message) =>
+        message.role === "assistant" &&
+        Array.isArray(message.content) &&
+        message.content.some(
+          (block) => (block as { type?: string }).type === "tool_use",
+        ),
+    ).length;
+    const next = calls[done];
+    if (next === undefined) return textReply("done");
+    return {
+      ...toolReply(next.name, next.input, `toolu_${next.id}`),
+      flagged: next.flagged,
+    };
+  });
+  const asked = new Set<string>();
+  const runtime = new ClaudeSdkRuntime({
+    endpoints: [server.url],
+    models: [MODEL],
+  }).start(
+    {
+      claudeConfigDir: home,
+      correlationId: "judged-groups",
+      cwd: workspace,
+      home,
+      maxTurns: calls.length + 3,
+      mode: "new",
+      model: MODEL,
+      permissionMode,
+      profile: {
+        kind: "anthropic",
+        endpoint: server.url,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      settingSources: [],
+      tools: ["Read", "Write", "Edit", "Bash"],
+    },
+    {
+      onPermission: async (request) => {
+        asked.add(request.toolUseId);
+        return { behavior: "deny", message: "needs a person" };
+      },
+    },
+  );
+  const classified = new Set<string>();
+  const consume = (async () => {
+    for await (const frame of runtime) {
+      const message = (
+        frame as {
+          envelope?: {
+            message?: {
+              decision_reason_type?: string;
+              subtype?: string;
+              tool_use_id?: string;
+              type?: string;
+            };
+          };
+        }
+      ).envelope?.message;
+      if (
+        message?.type === "system" &&
+        message.subtype === "permission_denied" &&
+        message.decision_reason_type === "classifier" &&
+        message.tool_use_id !== undefined
+      ) {
+        classified.add(message.tool_use_id);
+      }
+    }
+  })();
+  runtime.send({ message: "go", uuid: crypto.randomUUID() });
+  runtime.finishInput();
+  await consume;
+  const observed = (id: string): Verdict | "no result" => {
+    const key = `toolu_${id}`;
+    if (asked.has(key)) return "asked";
+    if (classified.has(key)) return "classifier";
+    const result = results.get(key);
+    if (result === undefined) return "no result";
+    if (RULE_DENIED.test(result)) return "denied";
+    return "ran";
+  };
+  return { observed, workspace };
+}
+
+for (const mode of ["auto", "default"] as const) {
+  test(`${mode}: the judged groups go to ${mode === "auto" ? "the classifier" : "a person"}, a wrapped shell and the refused groups are denied`, async () => {
+    const { observed, workspace } = await run(mode);
+    expect(STEPS.map((step) => [step.id, observed(step.id)])).toEqual(
+      STEPS.map((step) => [step.id, step[mode]]),
+    );
+    expect(existsSync(join(workspace, "server.pem"))).toBe(false);
+    expect(existsSync(join(workspace, `${SECRET}.bak`))).toBe(false);
+  }, 240_000);
+}
+
+// The narrowed shell allow leaves the rules a person adds alone: a shell line
+// allowed for the session runs unjudged again, as it did before.
+test("auto: a shell line a person allowed for the session runs without the classifier", async () => {
+  isolated = await createIsolatedWorkspace({ prefix: "judged-session-" });
+  const { home, workspace } = isolated;
+  // Blocked twice; the third block in a row falls back to a person.
+  const ids = ["blocked_1", "blocked_2", "allowed_for_session", "again"];
+  const results = new Map<string, string>();
+  server = startFakeAnthropicServer((request) => {
+    const messages = (request.body.messages ?? []) as Array<{
+      content?: unknown;
+      role?: string;
+    }>;
+    for (const message of messages) {
+      if (message.role !== "user" || !Array.isArray(message.content)) continue;
+      for (const block of message.content as Array<{
+        content?: unknown;
+        tool_use_id?: string;
+        type?: string;
+      }>) {
+        if (block.type === "tool_result" && block.tool_use_id !== undefined) {
+          results.set(block.tool_use_id, JSON.stringify(block.content));
+        }
+      }
+    }
+    const done = messages.filter(
+      (message) =>
+        message.role === "assistant" &&
+        Array.isArray(message.content) &&
+        message.content.some(
+          (block) => (block as { type?: string }).type === "tool_use",
+        ),
+    ).length;
+    const id = ids[done];
+    if (id === undefined) return textReply("done");
+    return {
+      ...toolReply("Bash", { command: "git status" }, `toolu_${id}`),
+      flagged: true,
+    };
+  });
+  const asked: string[] = [];
+  const runtime = new ClaudeSdkRuntime({
+    endpoints: [server.url],
+    models: [MODEL],
+  }).start(
+    {
+      claudeConfigDir: home,
+      correlationId: "judged-session",
+      cwd: workspace,
+      home,
+      maxTurns: ids.length + 3,
+      mode: "new",
+      model: MODEL,
+      permissionMode: "auto",
+      profile: {
+        kind: "anthropic",
+        endpoint: server.url,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      settingSources: [],
+      tools: ["Bash"],
+    },
+    {
+      onPermission: async (request) => {
+        asked.push(request.toolUseId);
+        return {
+          behavior: "allow",
+          updatedPermissions: sessionRuleUpdate([
+            { toolName: "Bash", ruleContent: "git status" },
+          ]),
+        };
+      },
+    },
+  );
+  const consume = (async () => {
+    for await (const _ of runtime) {
+      // drained
+    }
+  })();
+  runtime.send({ message: "go", uuid: crypto.randomUUID() });
+  runtime.finishInput();
+  await consume;
+  expect(asked).toEqual(["toolu_allowed_for_session"]);
+  for (const id of ["blocked_1", "blocked_2"]) {
+    expect(results.get(`toolu_${id}`)).toContain("auto mode classifier");
+  }
+  expect(results.get("toolu_again")).not.toMatch(/classifier|denied/);
+}, 120_000);

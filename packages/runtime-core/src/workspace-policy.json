@@ -239,6 +239,35 @@
       "* */../*"
     ]
   },
+  "shellWrappers": [
+    "bash -c *",
+    "bash -*c *",
+    "bash",
+    "bash -s*",
+    "sh -c *",
+    "sh -*c *",
+    "sh",
+    "sh -s*",
+    "zsh -c *",
+    "zsh -*c *",
+    "zsh",
+    "zsh -s*",
+    "dash -c *",
+    "dash -*c *",
+    "dash",
+    "dash -s*",
+    "ksh -c *",
+    "ksh -*c *",
+    "ksh",
+    "ksh -s*",
+    "fish -c *",
+    "fish -*c *",
+    "fish",
+    "fish -s*",
+    "busybox sh *",
+    "eval *"
+  ],
+  "autoShellAllow": ["gh"],
   "refused": {
     "gitShapes": [
       "git -c*",

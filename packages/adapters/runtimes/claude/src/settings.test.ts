@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { WORKSPACE_POLICY, workspaceAskPatterns } from "@werft-ai/runtime-core";
+import {
+  WORKSPACE_POLICY,
+  workspaceAskGroups,
+  workspaceAskPatterns,
+} from "@werft-ai/runtime-core";
 import { PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE } from "./auto-mode.ts";
 import { modeSettings } from "./engine-settings.ts";
+import { workspaceRules } from "./workspace-permissions.ts";
 
 const tools = new Set(["Bash", "Write"]);
 const base = { cwd: "/tenant/workspace", tools, trusted: false };
@@ -47,10 +52,12 @@ describe("settings files", () => {
   });
 
   // An ask goes to canUseTool and a person even in auto; a deny is refused at
-  // the rule stage in every mode. Dropping a line or moving a representative
-  // to the other list fails here.
-  test("every line the policy keeps is a deny or an ask rule; Q13-2 picks which", () => {
+  // the rule stage in every mode; a judged line is an ask outside auto and
+  // has no rule in auto, where the classifier decides it. Dropping a line or
+  // moving a representative to another list fails here.
+  test("every line the policy keeps is a deny, an ask or judged; Q13-2 picks which", () => {
     for (const permissionMode of ["default", "auto"]) {
+      const auto = permissionMode === "auto";
       const settings = modeSettings({ ...base, permissionMode }) as {
         permissions: Record<string, string[]>;
       };
@@ -70,17 +77,38 @@ describe("settings files", () => {
       }
       // A secret-named line that ends in the sample-sharing name stays an
       // ask; its exact and known spellings are added as denies.
+      const groups = workspaceAskGroups();
+      const judged = new Set(
+        [
+          ...groups.gitShapes.filter(
+            (shape) => !WORKSPACE_POLICY.refused.gitShapes.includes(shape),
+          ),
+          ...groups.sed,
+          ...groups.fsPaths,
+          ...groups.rgHidden,
+          ...groups.devPaths,
+        ].map((pattern) => `Bash(${pattern})`),
+      );
       for (const pattern of workspaceAskPatterns()) {
-        expect(kept).toContain(`Bash(${pattern})`);
+        const rule = `Bash(${pattern})`;
+        expect(kept.has(rule)).toBe(!(auto && judged.has(rule)));
       }
+      for (const wrapper of WORKSPACE_POLICY.shellWrappers) {
+        expect(deny).toContain(`Bash(${wrapper})`);
+      }
+      // In auto no shell allow covers a judged line: only a program whose
+      // carved-out shapes are all refused keeps its allow.
+      const shellAllow = allow.filter((rule) => rule.startsWith("Bash("));
+      expect(shellAllow.length > 2).toBe(!auto);
+      if (auto) expect(shellAllow).toEqual(["Bash(gh)", "Bash(gh *)"]);
       const ws = "Edit(//tenant/workspace";
-      const representatives: [string, "ask" | "deny"][] = [
+      const representatives: [string, "ask" | "deny" | "judged"][] = [
         [`${ws}/.git/**)`, "ask"], // 1
         [`${ws}/.claude/**)`, "ask"], // 2
         [`${ws}/.kube/**)`, "ask"], // 3
-        [`${ws}/**/.env.*)`, "ask"], // 4
+        [`${ws}/**/.env.*)`, "ask"], // 4, a path the classifier cannot get
         [`${ws}/**/*.pem)`, "deny"], // 5
-        [`${ws}/**/credentials*)`, "ask"], // 6
+        [`${ws}/**/credentials*)`, "ask"], // 6, likewise
         ["Bash(cat .env)", "deny"], // 7
         ["Bash(cat .env.local)", "deny"], // 7
         ["Bash(cat .env.local *)", "deny"], // 7
@@ -90,20 +118,23 @@ describe("settings files", () => {
         ["Read(//tenant/workspace/**/*.key)", "deny"], // 7
         ["Bash(git *show*:.npmrc*)", "deny"], // 8
         ["Bash(git add *credentials*)", "deny"], // 9
-        ["Bash(sed -i*)", "ask"], // 10
-        ["Bash(git -C*)", "ask"], // 11
+        ["Bash(sed -i*)", "judged"], // 10
+        ["Bash(git -C*)", "judged"], // 11
         ["Bash(git * --global*)", "deny"], // 12
-        ["Bash(git format-patch*)", "ask"], // 13
-        ["Bash(git add --force*)", "ask"], // 14
+        ["Bash(git format-patch*)", "judged"], // 13
+        ["Bash(git add --force*)", "judged"], // 14
         ["Bash(gh auth *)", "deny"], // 15
-        ["Bash(rm /*)", "ask"], // 16
+        ["Bash(rm /*)", "judged"], // 16
         ["Bash(cp *.key*)", "deny"], // 17
-        ["Bash(rg *--hidden*)", "ask"], // 18
-        ["Bash(pytest /*)", "ask"], // 19
+        ["Bash(rg *--hidden*)", "judged"], // 18
+        ["Bash(pytest /*)", "judged"], // 19
+        ["Bash(bash -c *)", "deny"], // a wrapped shell
+        ["Bash(sh)", "deny"], // a shell fed from a pipe
       ];
       for (const [rule, where] of representatives) {
-        expect(where === "deny" ? deny : ask).toContain(rule);
-        expect(where === "deny" ? ask : deny).not.toContain(rule);
+        const wanted = where === "judged" ? (auto ? undefined : "ask") : where;
+        expect(deny.includes(rule)).toBe(wanted === "deny");
+        expect(ask.includes(rule)).toBe(wanted === "ask");
       }
       // A sample file is read with the Read tool unasked: no Read rule names it.
       expect(
@@ -131,16 +162,18 @@ describe("settings files", () => {
     }
   });
 
-  test("every mode but plan gets the same workspace rules; auto adds its classifier's", () => {
+  test("every mode but plan and auto gets the same workspace rules; auto narrows the shell and adds its classifier's", () => {
     expect(modeSettings({ ...base, permissionMode: "plan" })).toEqual({});
     const workspace = modeSettings({ ...base, permissionMode: "default" });
+    const auto = { permissions: workspaceRules(base.cwd, { auto: true }) };
+    expect(auto).not.toEqual(workspace);
     expect(modeSettings({ ...base, permissionMode: "auto" })).toEqual({
-      ...workspace,
+      ...auto,
       autoMode: PLATFORM_AUTO_MODE,
     });
     expect(
       modeSettings({ ...base, permissionMode: "auto", trusted: true }),
-    ).toEqual({ ...workspace, autoMode: TRUSTED_PLATFORM_AUTO_MODE });
+    ).toEqual({ ...auto, autoMode: TRUSTED_PLATFORM_AUTO_MODE });
     for (const permissionMode of [
       undefined,
       "default",
@@ -149,7 +182,7 @@ describe("settings files", () => {
       "bypassPermissions",
     ]) {
       const settings = modeSettings({ ...base, permissionMode });
-      expect(settings).toHaveProperty("permissions");
+      expect(settings).toEqual(workspace);
       expect(settings).not.toHaveProperty("autoMode");
     }
   });
