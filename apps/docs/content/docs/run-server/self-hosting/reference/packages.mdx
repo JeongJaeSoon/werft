@@ -45,7 +45,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 |---|---|
 | `schema` | manifest 형식 버전. 지금은 `1` |
 | `tag`, `commit` | 릴리스 태그와 그 commit(40자 hex) |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`. `<app>`은 `control-host`, `worker`, `egress-proxy`. 옛 릴리스의 manifest에는 Codex 엔진 worker 이미지 `worker-codex`와 그 `workerCodexRuntime`·`workerCodexReleasedAt`이 더 있을 수 있다. api와 scheduler는 그 이미지를 두고는 시작하지 않는다 |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`. `<app>`은 `control-host`, `worker`, `egress-proxy`. 옛 릴리스의 manifest에는 Codex 엔진 worker 이미지 `worker-codex`와 그 `workerCodexRuntime`·`workerCodexReleasedAt`이 더 있을 수 있다. api와 scheduler는 그 이미지의 runtime(`engine`이 `codex`)이 설정에 적혀 있으면 시작하지 않는다. runtime 없이 준 이미지는 엔진을 알 수 없어 막지 못한다([Kubernetes 업그레이드](/run-server/self-hosting/upgrade-kubernetes)) |
 | `images.<app>.digest` | 두 아키텍처를 담는 index의 digest. 배포는 이 값으로 고정한다 |
 | `images.<app>.platforms.amd64`, `.arm64` | 그 아키텍처의 manifest digest |
 | `workerRuntime` | worker 이미지가 담은 Claude 실행 환경(`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`) |

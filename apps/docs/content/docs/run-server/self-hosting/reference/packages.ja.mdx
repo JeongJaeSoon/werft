@@ -47,7 +47,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 |---|---|
 | `schema` | manifest 形式のバージョン。現在は `1` |
 | `tag`、`commit` | リリースタグとその commit（40 文字の hex） |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`。`<app>` は `control-host`、`worker`、`egress-proxy`。古いリリースの manifest には、Codex エンジンの worker イメージ `worker-codex` とその `workerCodexRuntime`・`workerCodexReleasedAt` もあることがあります。api と scheduler はそのイメージがあると起動しません |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`。`<app>` は `control-host`、`worker`、`egress-proxy`。古いリリースの manifest には、Codex エンジンの worker イメージ `worker-codex` とその `workerCodexRuntime`・`workerCodexReleasedAt` もあることがあります。api と scheduler は、そのイメージの runtime（`engine` が `codex`）が設定に書かれていると起動しません。runtime なしで渡したイメージはエンジンが分からないため止められません（[Kubernetes のアップグレード](/run-server/self-hosting/upgrade-kubernetes)） |
 | `images.<app>.digest` | 両アーキテクチャを含む index の digest。デプロイはこの値で固定します |
 | `images.<app>.platforms.amd64`、`.arm64` | そのアーキテクチャの manifest digest |
 | `workerRuntime` | worker イメージに含まれる Claude 実行環境（`engine`、`sdkVersion`、`cliVersion`、`profileDigestScheme`） |

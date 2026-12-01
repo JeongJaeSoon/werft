@@ -47,7 +47,7 @@ Because the repository is public, you can also download without `gh`: `mkdir -p 
 |---|---|
 | `schema` | Manifest format version, currently `1` |
 | `tag`, `commit` | Release tag and its commit (40-character hex) |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, or `egress-proxy`. The manifest of an older release may also hold the Codex-engine worker image `worker-codex` with its `workerCodexRuntime` and `workerCodexReleasedAt`; api and scheduler do not start beside that image |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`; `<app>` is `control-host`, `worker`, or `egress-proxy`. The manifest of an older release may also hold the Codex-engine worker image `worker-codex` with its `workerCodexRuntime` and `workerCodexReleasedAt`; api and scheduler do not start when that image's runtime (`engine` `codex`) is set beside it; an image given without a runtime names no engine, so they cannot refuse it ([Kubernetes upgrade](/run-server/self-hosting/upgrade-kubernetes)) |
 | `images.<app>.digest` | Digest of the index containing both architectures. Pin deployment to it |
 | `images.<app>.platforms.amd64`, `.arm64` | Manifest digest for that architecture |
 | `workerRuntime` | Claude runtime in the worker image (`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`) |

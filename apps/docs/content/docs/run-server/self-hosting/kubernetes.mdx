@@ -126,7 +126,7 @@ chart에 맡기려면 설치별 values에 `worker.prePull.enabled: true`를 둔�
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-이 값이 없는 chart(0.4.0까지)는 이 값을 values에 적어도 아무것도 하지 않는다. 그런 chart에서는 노드에서 직접 받는다. 아래 첫 명령은 이 chart의 worker 이미지 주소를 한 줄에 하나씩 적는다. 0.4.0 chart는 Claude worker를 첫 줄에, Codex worker를 둘째 줄에 적는다. worker를 띄울 노드마다 Claude worker의 주소(첫 줄)를 `<worker-image>` 자리에 넣어 받는다.
+이 값이 없는 chart(0.4.0까지)는 이 값을 values에 적어도 아무것도 하지 않는다. 그런 chart에서는 노드에서 직접 받는다. 아래 첫 명령은 이 chart의 worker 이미지 주소를 한 줄에 하나씩 적는다. 0.4.0 chart는 Claude worker를 첫 줄에, Codex worker를 둘째 줄에 적는다. worker를 띄울 노드마다 그 설치가 쓰는 엔진의 주소(Claude는 첫 줄, Codex는 둘째 줄, 두 엔진을 함께 쓰면 둘 다)를 `<worker-image>` 자리에 넣어 받는다.
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
