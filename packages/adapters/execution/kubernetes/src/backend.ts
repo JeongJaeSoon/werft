@@ -22,10 +22,6 @@ import {
   type Pod,
 } from "./client.ts";
 import {
-  CODEX_SECCOMP_NODE_LABEL,
-  CODEX_SECCOMP_PROFILE,
-} from "./codex-seccomp.ts";
-import {
   type KubernetesBackendConfig,
   validateKubernetesConfig,
 } from "./config.ts";
@@ -34,7 +30,6 @@ import {
   bootstrapFingerprintOf,
   COMPONENTS,
   CONTAINER_NAME,
-  codexSandboxed,
   ISOLATION_CONTRACT,
   isolationStampFor,
   LABELS,
@@ -317,21 +312,11 @@ export class KubernetesBackend implements ExecutionBackend {
         pod.metadata.annotations?.[ANNOTATIONS.isolation] ?? "<none>",
       );
     }
-    // A container that cannot be created for want of its seccomp profile is
-    // retried by the kubelet forever; read as dead, it is a launch failure.
-    const missingProfile = missingSeccompProfileOf(
-      pod,
-      this.config.codexSandbox,
-    );
-    const state =
-      missingProfile !== undefined && stateOf(pod) === "pending"
-        ? "terminated"
-        : stateOf(pod);
+    const state = stateOf(pod);
     const terminated = pod.status?.containerStatuses?.[0]?.state?.terminated;
     // The Pod's own reason first: an evicted Pod's container reads as
     // plainly killed, or carries no status at all.
-    const terminationReason =
-      missingProfile ?? pod.status?.reason ?? terminated?.reason;
+    const terminationReason = pod.status?.reason ?? terminated?.reason;
     const unschedulable =
       state === "pending" ? unschedulableOf(pod) : undefined;
     const logTail =
@@ -358,67 +343,6 @@ export class KubernetesBackend implements ExecutionBackend {
       workerLimits: workerLimitsOfPod(pod),
       ...(verdict === "current" ? {} : { stale: true }),
     };
-  }
-
-  /**
-   * A Codex sandbox Pod goes only to a node labelled for the profile, so
-   * only a worker there frees room it can take; any other Pod can go to any
-   * worker node, labelled or not. Without Node reads, a sandbox worker is
-   * the one known to be there. With them, it is any worker whose Pod runs
-   * on a labelled node matching `nodeSelector`; one not placed on a node
-   * holds no room there.
-   */
-  async workersFreeingRoomFor<
-    W extends ExecutionRef & { image: string | null },
-  >(waitingImage: string, workers: readonly W[]): Promise<W[]> {
-    const { config, client } = this;
-    if (!codexSandboxed(config, waitingImage)) return [...workers];
-    if (config.readsNodes !== true) {
-      return workers.filter(
-        (worker) =>
-          worker.image === null || codexSandboxed(config, worker.image),
-      );
-    }
-    const { key, value } = CODEX_SECCOMP_NODE_LABEL;
-    // A selector that asks for another value leaves the Pod no node at all.
-    const selected = config.nodeSelector[key];
-    if (selected !== undefined && selected !== value) return [];
-    const [nodes, pods] = await Promise.all([
-      client.listNodes({ ...config.nodeSelector, [key]: value }),
-      client.list(
-        config.namespace,
-        "pods",
-        selectorFor("worker", config.installationId),
-      ),
-    ]);
-    const labelled = new Set(nodes.map((node) => node.metadata.name));
-    const nodeOf = new Map(
-      pods.map((pod) => [pod.metadata.name, pod.spec.nodeName]),
-    );
-    return workers.filter((worker) => {
-      const node = nodeOf.get(podNameFor(worker, config.installationId));
-      return node !== undefined && labelled.has(node);
-    });
-  }
-
-  /** A Codex worker cannot start where the installation has no sandbox. */
-  missingCodexSandbox(image: string): string | undefined {
-    const sandbox = this.config.codexSandbox;
-    if (
-      sandbox?.mode !== "enabled" ||
-      sandbox.provider !== "disabled" ||
-      !codexSandboxed(this.config, image)
-    ) {
-      return undefined;
-    }
-    return "this installation has no Codex sandbox (the chart's codexSandbox.provider is disabled): set codexSandbox.provider=installer, or have a cluster administrator install the sandbox on the nodes first and set it to external. See the Kubernetes upgrade guide of the self-hosting documentation";
-  }
-
-  /** A Codex sandbox Pod waits for labelled nodes in particular. */
-  capacityHint(image: string): string | undefined {
-    return codexSandboxed(this.config, image)
-      ? `Also check that a node carries the Codex sandbox label ${CODEX_SECCOMP_NODE_LABEL.key}=${CODEX_SECCOMP_NODE_LABEL.value}`
-      : undefined;
   }
 
   /**
@@ -951,33 +875,6 @@ export function workspaceClaimProblem(
     );
   }
   return null;
-}
-
-/**
- * Why a Pending worker can never start: the container runtime could not load
- * its Localhost seccomp profile (containerd: `cannot load seccomp profile`,
- * CRI-O: `unable to load local profile`, both under CreateContainerError),
- * which on this chart means the node has no Codex sandbox profile.
- */
-export function missingSeccompProfileOf(
-  pod: Pod,
-  sandbox?: KubernetesBackendConfig["codexSandbox"],
-): string | undefined {
-  const waiting = pod.status?.containerStatuses?.find(
-    (status) => status.name === CONTAINER_NAME,
-  )?.state?.waiting;
-  const message = waiting?.message ?? "";
-  if (waiting?.reason !== "CreateContainerError" || !/seccomp/i.test(message)) {
-    return undefined;
-  }
-  const node = pod.spec.nodeName ?? "<unknown>";
-  const profile = `<kubelet>/seccomp/${CODEX_SECCOMP_PROFILE}`;
-  // `external` installs have no installer DaemonSet to point at.
-  const remedy =
-    sandbox?.mode === "enabled" && sandbox.provider === "external"
-      ? `codexSandbox.provider is external, so a cluster administrator places it: check that the file exists on that node and that the node label ${CODEX_SECCOMP_NODE_LABEL.key}=${CODEX_SECCOMP_NODE_LABEL.value} is only on nodes that have it. See "Prepare nodes for the Codex sandbox" in the self-hosting documentation`
-      : "which the chart's codex-seccomp installer DaemonSet writes to each worker node; check that DaemonSet runs there";
-  return `CreateContainerError: node ${node} has no Codex sandbox seccomp profile (${profile}), ${remedy}. Runtime: ${message.slice(0, 300)}`;
 }
 
 /** Bounds what one log line carries of the scheduler's message. */
