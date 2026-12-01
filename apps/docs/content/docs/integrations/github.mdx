@@ -284,7 +284,7 @@ GitHub 공개 저장소에 있는 스킬을 워크스페이스에 들여 에이�
 
 ## 로컬 스택에서
 
-로컬 `sample-app`은 스택 안의 Git 서버에 GitHub App으로 등록돼 있어, 정책이 허용한 push는 `pushed`가 되고 PR도 열린다. push되지 않은 요청(예: 아직 push 중이거나 push가 실패한 요청)에 PR을 요청하면 409 `PUSH_NOT_PUSHED`다.
+로컬 `sample-app`은 스택 안의 Git 서버에 GitHub App으로 등록돼 있어, 정책이 허용한 push는 `pushed`가 되고 PR도 열린다. push되지 않은 요청(예: 아직 push 중이거나 push가 실패한 요청)에 PR을 요청하면 409 `PUSH_NOT_PUSHED`다. 아래 예시는 그런 요청이 세션에 남아 있을 때만 409를 보인다. 요청이 모두 `pushed`이면 SDK 예시는 아무것도 하지 않고, HTTP 예시는 요청 id 자리에 `null`이 들어가므로 보내지 않는다. 목록에서 고른 요청이 PR 호출 전에 `pushed`가 될 수도 있다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

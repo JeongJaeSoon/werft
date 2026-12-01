@@ -39,7 +39,7 @@ export const PUSH_REFUSAL_ERRORS: Record<
   unverified_principal: {
     code: "FORBIDDEN",
     message:
-      "A push decision needs a verified human credential: an API key or a signed-in user on an authenticating deployment",
+      "A push request needs a verified credential: an API key or a signed-in user on an authenticating deployment",
   },
   not_found: { code: "NOT_FOUND", message: "Resource not found" },
   no_repository: {

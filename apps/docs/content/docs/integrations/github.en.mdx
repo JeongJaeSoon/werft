@@ -291,7 +291,7 @@ Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspa
 
 ## On the local stack
 
-The local `sample-app` is registered with a GitHub App on the stack's own Git server, so a push the policy allows becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as one still being pushed or whose push failed, returns 409 `PUSH_NOT_PUSHED`.
+The local `sample-app` is registered with a GitHub App on the stack's own Git server, so a push the policy allows becomes `pushed` and a PR can be opened. A PR request on a request that was never pushed, such as one still being pushed or whose push failed, returns 409 `PUSH_NOT_PUSHED`. The example below shows the 409 only while such a request is left on the session. When every request is `pushed`, the SDK example does nothing and the HTTP example would put `null` in place of the request id, so do not send it. A request picked from the list can also become `pushed` before the PR call.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

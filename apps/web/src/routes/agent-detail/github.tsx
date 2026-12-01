@@ -639,7 +639,12 @@ function GitHubSettings({
             expected_revision: toSave.from.revision,
             settings: withoutRetiredApproval(toSave.settings),
             start_repository_id: toSave.start,
-            push_attached: toSave.pushAttached,
+            // Left out of an untouched first save, the server reads the
+            // release active under its lock, not the one this tab loaded.
+            ...(toSave.from.revision === null &&
+            toSave.pushAttached === toSave.from.pushAttached
+              ? {}
+              : { push_attached: toSave.pushAttached }),
           },
         }),
       );

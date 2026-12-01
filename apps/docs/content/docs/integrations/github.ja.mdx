@@ -291,7 +291,7 @@ GitHub の公開リポジトリにあるスキルをワークスペースに取�
 
 ## ローカルスタックでは
 
-ローカルの `sample-app` はスタック内の Git サーバーに GitHub App として登録されているため、ポリシーが許可した push は `pushed` になり、PR も開ける。push されていないリクエスト(push 中か push が失敗したものなど)に PR を要求すると 409 `PUSH_NOT_PUSHED` になる。
+ローカルの `sample-app` はスタック内の Git サーバーに GitHub App として登録されているため、ポリシーが許可した push は `pushed` になり、PR も開ける。push されていないリクエスト(push 中か push が失敗したものなど)に PR を要求すると 409 `PUSH_NOT_PUSHED` になる。下の例が 409 を示すのは、そのようなリクエストがセッションに残っているときだけである。リクエストがすべて `pushed` なら SDK の例は何もせず、HTTP の例はリクエスト id の位置に `null` が入るので送らない。一覧で選んだリクエストが PR の呼び出し前に `pushed` になることもある。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>

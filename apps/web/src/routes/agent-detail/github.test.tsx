@@ -1068,8 +1068,8 @@ describe("에이전트 GitHub 탭", () => {
         expected_revision: null,
         settings: defaults,
         start_repository_id: null,
-        // What a first save starts from.
-        push_attached: "allow",
+        // An untouched push rule is left to the server, which reads the
+        // release active when it saves, not the one this tab loaded.
       },
     ]);
     expect(api.calls.filter((c) => c.path.endsWith("/releases"))).toEqual([]);
@@ -1079,6 +1079,45 @@ describe("에이전트 GitHub 탭", () => {
       ).toBeNull(),
     );
     expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
+  });
+
+  test("설정이 없을 때 첫 저장에서 push 규칙을 바꿨으면 그 값을 보낸다", async () => {
+    const { server } = await activeAgent({ github: null });
+    const sent: unknown[] = [];
+    renderAt(
+      DETAIL,
+      routesFor(
+        server,
+        {
+          ...TAB,
+          github: null,
+          settings_revision: null,
+          push_attached: "allow" as const,
+          legacy_defaults: SETTINGS,
+        },
+        {
+          [`PUT ${PATH}/github/settings`]: async (request) => {
+            sent.push(await request.json());
+            return json(200, { settings_revision: 0, receipt_id: RECEIPT_ID });
+          },
+        },
+      ),
+    );
+    const user = await setupUser();
+    await screen.findByRole("heading", { name: "에이전트가 쓸 수 있는 기능" });
+    await user.selectOptions(screen.getByLabelText("첨부 저장소 push"), "deny");
+    await user.click(await screen.findByRole("button", { name: "저장" }));
+    await screen.findByText(
+      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+    );
+    expect(sent).toEqual([
+      {
+        expected_revision: null,
+        settings: SETTINGS,
+        start_repository_id: null,
+        push_attached: "deny",
+      },
+    ]);
   });
 
   test("설정이 없으면 되돌려도 첫 저장을 남기고, 되돌리기를 누르면 포커스를 저장 상자로 옮긴다", async () => {
@@ -1988,7 +2027,6 @@ describe("에이전트 GitHub 탭", () => {
         expected_revision: null,
         settings: empty,
         start_repository_id: null,
-        push_attached: "allow",
       },
     ]);
   });
