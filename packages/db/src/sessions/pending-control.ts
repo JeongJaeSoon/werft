@@ -421,8 +421,15 @@ export function createPostgresWorkerPendingStore(
               : pendingRequests.sessionAllowSubject,
             settled: pendingRequests.settledOutcome,
             settledAt: pendingRequests.settledAt,
+            inputHash: pendingRequests.inputHash,
+            parkedGrant: permissionGrants.requestId,
+            grantConsumedAt: permissionGrants.consumedAt,
           })
           .from(pendingRequests)
+          .leftJoin(
+            permissionGrants,
+            eq(permissionGrants.requestId, pendingRequests.requestId),
+          )
           .where(
             and(
               eq(pendingRequests.requestId, input.grantRequestId),
@@ -446,8 +453,10 @@ export function createPostgresWorkerPendingStore(
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
           (grant
-            ? // Left for this very turn, handed to this attempt and not spent.
+            ? // Left for this very turn, handed to this attempt and not spent,
+              // for the very call it was asked for.
               row.settledAt === null &&
+              row.inputHash === input.inputHash &&
               (await grantUnspent(
                 tx,
                 fence,
@@ -456,6 +465,12 @@ export function createPostgresWorkerPendingStore(
               ))
             : // The worker said the run never took it: it allowed nothing.
               (row.settled === null || row.settled === "answered") &&
+              // Nor did a parked allow its turn reported unused.
+              !(
+                row.parkedGrant !== null &&
+                row.grantConsumedAt === null &&
+                row.settledAt !== null
+              ) &&
               answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
@@ -859,6 +874,7 @@ async function grantUnspent(
         eq(permissionGrants.attemptId, fence.attemptId),
         isNull(permissionGrants.consumedAt),
         eq(turns.sequence, sequence),
+        inArray(turns.status, OPEN_TURN_STATUSES),
       ),
     )
     .limit(1);

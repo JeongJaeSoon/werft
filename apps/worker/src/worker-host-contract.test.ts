@@ -1498,6 +1498,53 @@ describe("WorkerHost over a run that implements the contract itself", () => {
       ]);
     });
 
+    test("a first /allow-check answer that comes past the hold spends no grant: the call goes to a person", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 400);
+      };
+      const { gateway, worker } = host(run, undefined, {
+        allowCheckHoldMs: 60,
+      });
+      gateway.allowCheckDelay = () => 150;
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.allowChecks).toHaveLength(1);
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected" }),
+      );
+      expect(gateway.registrations).toHaveLength(1);
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+    });
+
+    test("a grant still in its check when the turn ends is reported unused by the turn's end", async () => {
+      const run = new ScriptedRun();
+      run.onSend = (sent) => {
+        call(run, sent, "c1");
+        setTimeout(() => finish(run, sent), 20);
+      };
+      const { gateway, worker } = host(run);
+      gateway.allowCheckDelay = () => 300;
+      gateway.grants = [grant("req_parked_c1", "run c1")];
+      gateway.enqueue("hello");
+
+      await worker.runLoop();
+
+      expect(gateway.delivered).toEqual([
+        { request_id: "req_parked_c1", outcome: "grant_unused" },
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      expect(run.answers).not.toContainEqual(
+        expect.objectContaining({ kind: "selected" }),
+      );
+    });
+
     test("a session allow whose requester a caller limit now refuses is dropped and its call refused, not asked", async () => {
       const run = new ScriptedRun();
       run.onSend = (sent) => {

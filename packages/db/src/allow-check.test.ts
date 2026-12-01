@@ -99,8 +99,11 @@ afterEach(async () => {
   await client.close();
 });
 
-/** A session a workspace admin started with the workspace's agent, claimed. */
-async function workspaceSession() {
+/**
+ * A session a workspace admin started with the workspace's agent, claimed;
+ * `channelId` is the channel its first input came from.
+ */
+async function workspaceSession(channelId?: string) {
   const workspaceId = crypto.randomUUID();
   const releaseId = await makeFixtureRelease(db, { workspaceId });
   const [release] = await db
@@ -117,7 +120,13 @@ async function workspaceSession() {
   const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
     limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
     principal: by,
-    callerSubject: by.subject,
+    callerSubject:
+      channelId === undefined
+        ? by.subject
+        : {
+            ...by.subject,
+            surface: { ...by.subject.surface, channel_id: channelId },
+          },
     idempotencyKey: crypto.randomUUID(),
     payloadHash: crypto.randomUUID(),
     agentReleaseId: releaseId,
@@ -157,10 +166,17 @@ async function allowedRequest(
   {
     inWorkspace = false,
     anotherAdminAnswers = false,
-  }: { inWorkspace?: boolean; anotherAdminAnswers?: boolean } = {},
+    channelId,
+  }: {
+    inWorkspace?: boolean;
+    anotherAdminAnswers?: boolean;
+    channelId?: string;
+  } = {},
 ) {
   const workspace =
-    inWorkspace || anotherAdminAnswers ? await workspaceSession() : null;
+    inWorkspace || anotherAdminAnswers || channelId !== undefined
+      ? await workspaceSession(channelId)
+      : null;
   const by: Caller =
     workspace === null
       ? OWNER
@@ -208,14 +224,14 @@ async function allowedRequest(
       ...(remember ? { remember } : {}),
     },
   });
-  const check = (allow: AllowCheckRequest["allow"]) =>
+  const check = (allow: AllowCheckRequest["allow"], inputHash = HASH) =>
     judging.allowCheck(principal, {
       ...scope,
       turn_id: turnId,
       allow,
       request_id: requestId,
       tool_call_id: "toolu_later",
-      input_hash: HASH,
+      input_hash: inputHash,
     });
   // What parked-group writes for the turn that carries a parked allow on,
   // here for the asking turn and attempt themselves.
@@ -232,9 +248,9 @@ async function allowedRequest(
       attemptId: scope.attempt_id,
     });
   };
-  // An agent admin's caller limit for everyone in the workspace, set after
-  // the session started.
-  const limit = async (toolsDeny: string[]) => {
+  // An agent admin's caller limit for everyone in the workspace, or in one
+  // channel, set after the session started.
+  const limit = async (toolsDeny: string[], channel?: string) => {
     if (workspace === null) throw new Error("no workspace to limit");
     await db
       .delete(agentCallerLimits)
@@ -242,8 +258,10 @@ async function allowedRequest(
     await db.insert(agentCallerLimits).values({
       agentId: workspace.agentId,
       workspaceId: workspace.workspaceId,
-      targetKind: "workspace",
       toolsDeny,
+      ...(channel === undefined
+        ? { targetKind: "workspace" as const }
+        : { targetKind: "channel" as const, channelId: channel }),
     });
   };
   const giverIs = (subject: unknown) =>
@@ -321,6 +339,39 @@ describe("a grant judged again on /allow-check", () => {
     expect(await check("grant")).toEqual({ allowed: false });
   });
 
+  test("a grant allows only the call it was asked for", async () => {
+    const { check, grantIt } = await allowedRequest();
+    await grantIt();
+    expect(await check("grant", "b".repeat(64))).toEqual({ allowed: false });
+    expect(await check("grant")).toEqual({ allowed: true });
+  });
+
+  test("a grant whose turn is over allows nothing, though its report has not come", async () => {
+    const { sessionId, check, grantIt } = await allowedRequest();
+    await grantIt();
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, sessionId));
+    expect(await check("grant")).toEqual({ allowed: false });
+  });
+
+  test("a parked allow kept for the session covers later calls only once its grant was spent", async () => {
+    const { requestId, check, grantIt } = await allowedRequest("session");
+    await grantIt();
+    // What a grant_unused report writes: settled, the grant left unspent.
+    await db
+      .update(pendingRequests)
+      .set({ settledAt: new Date(), settledOutcome: "answered" })
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(await check("session")).toEqual({ allowed: false });
+    await db
+      .update(permissionGrants)
+      .set({ consumedAt: new Date() })
+      .where(eq(permissionGrants.requestId, requestId));
+    expect(await check("session")).toEqual({ allowed: true });
+  });
+
   test("a grant already spent, or never written, allows nothing", async () => {
     const { requestId, check, grantIt } = await allowedRequest();
     expect(await check("grant")).toEqual({ allowed: false });
@@ -370,6 +421,21 @@ describe("a caller limit narrowed while the session runs", () => {
     await giverIs(STRANGER.subject);
     await limit(["Bash"]);
     expect(await check("grant")).toEqual(refused);
+  });
+
+  test("a limit set later on the channel the input came from reaches the turn", async () => {
+    const { sessionId, check, limit } = await allowedRequest("session", {
+      channelId: "C0OPS",
+    });
+    const [turn] = await db
+      .select({ callerChannel: turns.callerChannel })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    expect(turn?.callerChannel).toBe("C0OPS");
+    await limit(["Bash"], "C0OTHER");
+    expect(await check("session")).toEqual({ allowed: true });
+    await limit(["Bash"], "C0OPS");
+    expect(await check("session")).toEqual(refused);
   });
 
   test("a limit widened again leaves the session's pinned limit as it was", async () => {

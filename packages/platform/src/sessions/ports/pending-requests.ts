@@ -295,6 +295,8 @@ export type SessionAllowInput = {
    * request left for this turn, not yet spent.
    */
   allow: "session" | "grant";
+  /** The call's input hash: a grant allows only the call it was asked for. */
+  inputHash: string;
 };
 
 // `grant` is null when the request is not such an allow of this session

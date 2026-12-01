@@ -2083,6 +2083,7 @@ export function createWorkerGateway(deps: {
         grantRequestId: request.request_id,
         turnId: request.turn_id,
         allow: request.allow,
+        inputHash: request.input_hash,
       });
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,

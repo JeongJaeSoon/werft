@@ -599,6 +599,10 @@ export class WorkerHost {
   private turn: Turn | undefined;
   /** The claim's: allows the turn this attempt resumes may spend once each. */
   private grants: PermissionGrant[] = [];
+  // Grants taken for a call whose /allow-check has not answered yet; the
+  // turn's end reports them unused if the answer never comes back to spend
+  // them.
+  private grantsInCheck = new Set<PermissionGrant>();
   /**
    * Allows for the session, newest last. The engine never holds them: each
    * call one covers is put to the gateway first, which judges the person who
@@ -3449,9 +3453,12 @@ export class WorkerHost {
     }
     const checked = { withdrawn: false };
     this.checking.set(request.localId, checked);
+    if (grant !== undefined) this.grantsInCheck.add(grant);
     void this.allowStands(request, held, turnId, () => checked.withdrawn).then(
       (verdict) => {
         this.checking.delete(request.localId);
+        // The turn's end already reported it unused: nothing is left to spend.
+        if (grant !== undefined && !this.grantsInCheck.delete(grant)) return;
         // A grant its call never spent stays for the next such call, or is
         // reported unused once its turn is over.
         const unspent = () => {
@@ -3606,7 +3613,8 @@ export class WorkerHost {
     // Counted too, so a sleep that returns early cannot stretch the hold.
     let slept = 0;
     const left = () =>
-      SESSION_ALLOW_UNDECIDED_HOLD_MS -
+      (this.options.timeouts.allowCheckHoldMs ??
+        SESSION_ALLOW_UNDECIDED_HOLD_MS) -
       Math.max(performance.now() - startedAt, slept);
     const unconfirmed = (error: unknown) => {
       this.logger.warn("worker.allow_check.unconfirmed", {
@@ -3628,9 +3636,8 @@ export class WorkerHost {
           tool_call_id: request.toolCallId,
           input_hash: request.inputHash,
         });
-        const answer =
-          asked === 0 ? await asking : await within(asking, left());
-        if (answer === undefined || (asked > 0 && left() < 0)) {
+        const answer = await within(asking, left());
+        if (answer === undefined || left() < 0) {
           return unconfirmed("no answer within the hold");
         }
         this.logger.info("worker.allow_check.checked", {
@@ -3847,6 +3854,11 @@ export class WorkerHost {
   /** What the turn did not spend is reported unused, once it is finalized. */
   private dropGrants(turnId: string): void {
     for (const grant of this.grants.filter((g) => g.turn_id === turnId)) {
+      this.pending?.deliver(grant.request_id, "grant_unused");
+    }
+    for (const grant of this.grantsInCheck) {
+      if (grant.turn_id !== turnId) continue;
+      this.grantsInCheck.delete(grant);
       this.pending?.deliver(grant.request_id, "grant_unused");
     }
     this.grants = this.grants.filter((grant) => grant.turn_id !== turnId);
