@@ -17,27 +17,18 @@
 #                                  without one it lists the runs and deletes nothing
 set -uo pipefail
 
-# The long-lived demo stack is never a target. Checked on the argument first,
-# because run.sh asks Docker when that run has no state file.
-demo_id=20261031-094644-90075
-refuse_demo() {
-  echo "down.sh: verify-ap-$demo_id is the demo stack; no docker command ran" >&2
-  exit 1
-}
-case "${1:-}" in *"$demo_id"*) refuse_demo ;; esac
-
 keep=--keep-volumes
 case "$#" in
   [01]) ;;
   *) echo "usage: down.sh <run id | run dir>   (named volumes stay; rm-volumes.sh removes them)" >&2; exit 2 ;;
 esac
 
+# run.sh also refuses the 4620 demo and werft-fresh.
 # shellcheck disable=SC1091
-. "$(dirname "$0")/run.sh" "${1:-}" || exit 2
+. "$(dirname "$0")/run.sh" "${1:-}" || exit
 run=$VERIFY_RUN_DIR
 # shellcheck disable=SC1091
 . "$run/state.env" || exit 1
-[ "${COMPOSE_PROJECT_NAME:-}" != "verify-ap-$demo_id" ] || refuse_demo
 case "${COMPOSE_PROJECT_NAME:-}" in
   verify-ap-*) ;;
   *) echo "down.sh: $run/state.env names no verify-ap-* project; nothing was deleted" >&2; exit 1 ;;

@@ -9,19 +9,28 @@
 \set ON_ERROR_STOP 1
 BEGIN;
 
+-- The template agent has an admin row, which every copy takes.
+CREATE TEMP TABLE scale_agent ON COMMIT DROP AS
+SELECT id, workspace_id FROM agents a
+WHERE slug NOT LIKE 'scale-%' AND deleted_at IS NULL
+  AND (EXISTS (SELECT 1 FROM agent_admins x WHERE x.agent_id = a.id)
+    OR EXISTS (SELECT 1 FROM agent_admin_teams x WHERE x.agent_id = a.id))
+ORDER BY created_at LIMIT 1;
+
 CREATE TEMP TABLE scale_ctx ON COMMIT DROP AS
 SELECT
   (SELECT id FROM sessions WHERE title NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS session_id,
-  (SELECT id FROM agents WHERE slug NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS agent_id,
-  (SELECT id FROM member_teams WHERE name NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS team_id,
+  (SELECT id FROM scale_agent) AS agent_id,
+  (SELECT id FROM member_teams WHERE name NOT LIKE 'scale-%'
+     AND workspace_id = (SELECT workspace_id FROM scale_agent) ORDER BY created_at LIMIT 1) AS team_id,
   (SELECT id FROM api_keys WHERE kind = 'personal' AND coalesce(name, '') NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS key_id,
-  (SELECT workspace_id FROM agents WHERE slug NOT LIKE 'scale-%' ORDER BY created_at LIMIT 1) AS workspace_id,
+  (SELECT workspace_id FROM scale_agent) AS workspace_id,
   NOT EXISTS (SELECT 1 FROM users WHERE email LIKE 'scale-%') AS fresh;
 
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM scale_ctx WHERE session_id IS NULL OR agent_id IS NULL OR team_id IS NULL OR key_id IS NULL) THEN
-    RAISE EXCEPTION 'seed-scale: create one session, agent, team and personal key through the API first';
+    RAISE EXCEPTION 'seed-scale: create one session, agent (with an admin), team and personal key through the API first';
   END IF;
 END $$;
 
@@ -50,15 +59,29 @@ FROM scale_ctx c,
      LATERAL (SELECT id FROM users WHERE email LIKE 'scale-%' ORDER BY email LIMIT :team_members) u
 WHERE c.fresh;
 
--- Agents with no release, as a draft is.
-INSERT INTO agents
-SELECT (jsonb_populate_record(NULL::agents, to_jsonb(a) || jsonb_build_object(
-  'id', gen_random_uuid(), 'slug', format('scale-agent-%s', g),
-  'name', format('scale-%s %s', g, (ARRAY['reviewer','triage','deploy','writer','analyst'])[1 + g % 5]),
-  'active_release_id', NULL, 'activation_revision', -1,
-  'created_at', now() - g * interval '1 minute', 'updated_at', now()))).*
-FROM agents a, scale_ctx c, generate_series(1, :agents) g
-WHERE c.fresh AND a.id = c.agent_id;
+-- Agents with no release, as a draft is. An agent is made with an admin,
+-- checked at commit: each new one takes the template agent's.
+WITH made AS (
+  INSERT INTO agents
+  SELECT (jsonb_populate_record(NULL::agents, to_jsonb(a) || jsonb_build_object(
+    'id', gen_random_uuid(), 'slug', format('scale-agent-%s', g),
+    'name', format('scale-%s %s', g, (ARRAY['reviewer','triage','deploy','writer','analyst'])[1 + g % 5]),
+    'active_release_id', NULL, 'activation_revision', -1,
+    'draft_version_id', NULL, 'draft_connection_id', NULL, 'draft_failure', NULL,
+    'created_at', now() - g * interval '1 minute', 'updated_at', now()))).*
+  FROM agents a, scale_ctx c, generate_series(1, :agents) g
+  WHERE c.fresh AND a.id = c.agent_id
+  RETURNING id, workspace_id
+), people AS (
+  INSERT INTO agent_admins (workspace_id, agent_id, user_id)
+  SELECT m.workspace_id, m.id, t.user_id
+  FROM made m, agent_admins t, scale_ctx c
+  WHERE t.agent_id = c.agent_id
+)
+INSERT INTO agent_admin_teams (workspace_id, agent_id, team_id)
+SELECT m.workspace_id, m.id, t.team_id
+FROM made m, agent_admin_teams t, scale_ctx c
+WHERE t.agent_id = c.agent_id;
 
 -- Sessions of the template's agent release and owner; every tenth started
 -- by a seeded member, so a member's list is a slice of the whole.

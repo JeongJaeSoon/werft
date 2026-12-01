@@ -2,7 +2,6 @@
   "every-notice-copy": {
     "en": {
       "agentInactive": "This agent is stopped right now. Contact the agent's admin",
-      "agentOwnerless": "No one administers this agent, so it can't start a new session. Ask a workspace admin to assign an agent admin",
       "botTurnLimit": "Bots went back and forth 5 times with no person in between, so this stops here. A person needs to take it from here",
       "budgetAccountTeam": "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
       "budgetAccountTeamAndUnknownPrice": "The agent team's monthly budget limit and this month's limit on usage of models with no known price were both reached, so the model could not be called. Both lift on the 1st of next month (UTC). To use it sooner, a workspace admin must raise the budget limit and a workspace owner must raise “Limit on tokens of unknown price” under Execution limits",
@@ -87,7 +86,6 @@
     },
     "ja": {
       "agentInactive": "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
-      "agentOwnerless": "このエージェントを管理する人がいないため、新しいセッションを開始できません。ワークスペースの管理者にエージェントの管理者を決めてもらってください",
       "botTurnLimit": "人を挟まずにボット同士で5回やり取りしたため、ここで止まります。続きは人が進めてください",
       "budgetAccountTeam": "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
       "budgetAccountTeamAndUnknownPrice": "エージェントのチームの今月の予算上限と、単価が分からないモデルの使用量の今月の上限の両方に達したため、モデルを呼び出せませんでした。どちらも来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に予算上限を、ワークスペースのオーナーに「実行の上限」の「単価不明トークンの上限」を上げてもらってください",
@@ -172,7 +170,6 @@
     },
     "ko": {
       "agentInactive": "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
-      "agentOwnerless": "이 에이전트를 관리할 사람이 없어 새 세션을 시작할 수 없어요. 워크스페이스 관리자에게 에이전트 관리자를 정해 달라고 요청하세요",
       "botTurnLimit": "사람 없이 봇끼리 5번 주고받아 여기서 멈춰요. 사람이 이어 가야 해요",
       "budgetAccountTeam": "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
       "budgetAccountTeamAndUnknownPrice": "에이전트 팀의 이번 달 예산 한도와 단가를 모르는 모델 사용량의 이번 달 상한에 함께 닿아 모델을 부르지 못했어요. 둘 다 다음 달 1일(UTC)에 풀려요. 그 전에 쓰려면 워크스페이스 관리자가 예산 한도를, 워크스페이스 오너가 실행 한도의 '단가 미상 토큰 한도'를 함께 올려야 해요",

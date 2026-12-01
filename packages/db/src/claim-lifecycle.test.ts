@@ -18,7 +18,6 @@ import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
-  agents,
   agentVersions,
   sessions,
   turns,
@@ -28,6 +27,7 @@ import {
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
 import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";
 import {
@@ -165,7 +165,7 @@ async function releaseWith(
   const versionId = crypto.randomUUID();
   const id = `rel-${crypto.randomUUID()}`;
   await db.insert(workspaces).values({ id: workspaceId, slug: id, name: id });
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     managingTeamId: await fixtureTeam(db, workspaceId),

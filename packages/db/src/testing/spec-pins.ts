@@ -12,6 +12,7 @@ import {
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { agentReleases, agents, agentVersions, workspaces } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 
 /** The connection the tests' sessions and releases run on. */
@@ -149,7 +150,7 @@ export async function makeFixtureRelease(
     })
     .onConflictDoNothing();
   const agentId = randomUUID();
-  await db.insert(agents).values({
+  await fixtureAgent(db, {
     id: agentId,
     workspaceId,
     slug: `fixture-${agentId.slice(0, 8)}`,

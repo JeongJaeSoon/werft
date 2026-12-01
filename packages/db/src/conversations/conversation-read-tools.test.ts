@@ -31,7 +31,6 @@ import { createPostgresConversationCalls } from "../limits/conversation-calls.ts
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
-  agents,
   channelContexts,
   conversations,
   conversationTopics,
@@ -46,6 +45,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresConversationReadToolStore } from "./conversation-read-tools.ts";
 import { beginConversationTurn } from "./conversation-turns.ts";
@@ -75,7 +75,7 @@ describe("the read tools' store on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "person",
     });
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId: ws,
       managingTeamId: await fixtureTeam(db, ws),

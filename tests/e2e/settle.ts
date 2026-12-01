@@ -1,8 +1,9 @@
 import { type Api, poll, type Turn } from "./client.ts";
 
 /**
- * Settles a turn, `approver` allowing each permission request as it comes;
- * `before` runs ahead of the answer to the n-th one (0-based).
+ * Settles a turn, `approver` answering each request as it comes (a question
+ * with its first option); `before` runs ahead of the answer to the n-th one
+ * (0-based).
  */
 export async function settle(
   api: Api,
@@ -23,7 +24,9 @@ export async function settle(
       if (answered.has(request.request_id)) continue;
       await before[answered.size]?.();
       answered.add(request.request_id);
-      await approver.allow(sessionId, request.request_id);
+      await (request.kind === "question"
+        ? approver.answerQuestion(sessionId, request.request_id)
+        : approver.allow(sessionId, request.request_id));
     }
     return null;
   });

@@ -15,6 +15,7 @@ import { createPostgresConversationTurnQueue } from "../conversations/conversati
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
   conversationGate,
@@ -63,7 +64,9 @@ beforeEach(async () => {
   };
   agentId = randomUUID();
   await client.query(
-    "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'listener', 'listener', 'active')",
+    withAdminTeam(
+      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, 'listener', 'listener', 'active')",
+    ),
     [agentId, id, await fixtureTeamSql(client, id)],
   );
   installationId = randomUUID();

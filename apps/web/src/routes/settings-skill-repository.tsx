@@ -155,6 +155,12 @@ type Moved = {
 type Told = {
   readonly outcome: Outcome;
   readonly upTo?: number | undefined;
+  /**
+   * What it still says once the page reads past `upTo`, while the skill it
+   * is about is still read switched on and in the repository: one registered
+   * again has every switch off, and a ref without its directory leaves it.
+   */
+  readonly beyond?: { outcome: Outcome; skillId: string } | undefined;
 };
 
 /**
@@ -1375,28 +1381,30 @@ function RepositorySkills({
         // Said with the removal: brought back, the repository is not
         // still called removed here.
         const said = flipOutcome(t, answer, skill, enabled, name);
+        // The agents it was taken from lost it whatever the repository came
+        // to since: that is said without the generation's words.
+        const detached: Outcome | undefined =
+          enabled && answer.detached_agents?.length
+            ? {
+                kind: "notice",
+                text: t("skills.repos.switch.detached", {
+                  count: answer.detached_agents.length,
+                }),
+              }
+            : undefined;
         if (answer.repository.state === "removed")
           onRemoved(
             said,
             answer.repository.generation ?? removedUpTo(generation),
           );
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
-          setOutcome({ outcome: said, upTo });
-        // The agents it was taken from lost it whatever the repository came
-        // to since: that is said without the generation's words.
-        else if (
-          !removedNow.current &&
-          enabled &&
-          answer.detached_agents?.length
-        )
           setOutcome({
-            outcome: {
-              kind: "notice",
-              text: t("skills.repos.switch.detached", {
-                count: answer.detached_agents.length,
-              }),
-            },
+            outcome: said,
+            upTo,
+            beyond: detached && { outcome: detached, skillId: skill.id },
           });
+        else if (!removedNow.current && detached)
+          setOutcome({ outcome: detached });
       },
       onRefused: (text, error, { enabled, seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation);
@@ -1594,9 +1602,19 @@ function RepositorySkills({
       {/* Removed, the notice above says what became of every skill. */}
       <OutcomeLine
         outcome={
-          removed || outcome === null || outgrown(read, outcome.upTo)
+          removed || outcome === null
             ? null
-            : outcome.outcome
+            : outgrown(read, outcome.upTo)
+              ? outcome.beyond &&
+                skills.some(
+                  (item) =>
+                    item.id === outcome.beyond?.skillId &&
+                    item.enabled &&
+                    item.present,
+                )
+                ? outcome.beyond.outcome
+                : null
+              : outcome.outcome
         }
         live
       />

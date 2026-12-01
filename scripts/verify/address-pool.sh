@@ -10,6 +10,12 @@
 #   address-pool.sh <needed>
 set -uo pipefail
 
+# shellcheck disable=SC1091
+. "$(dirname "$0")/protected.sh"
+if verify_protected_docker; then
+  echo "address-pool.sh: DOCKER_CONTEXT or DOCKER_HOST is the 4620 demo stack or werft-fresh; the pool was not checked" >&2
+  exit 2
+fi
 needed=${1:?usage: address-pool.sh <needed>}
 unreadable() {
   echo "address-pool.sh: cannot read $1; the pool was not checked" >&2

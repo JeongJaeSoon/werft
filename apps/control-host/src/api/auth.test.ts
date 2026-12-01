@@ -17,6 +17,7 @@ import {
   BootstrapDoneError,
   type BootstrapInput,
   type ConsumePasswordResetInput,
+  type ConsumePasswordResetResult,
   type ExternalSignInResult,
   type IdentityStore,
   type IdentityUser,
@@ -253,7 +254,9 @@ class MemoryIdentityStore implements IdentityStore {
     });
     return { outcome: "issued", expiresAt };
   }
-  async consumePasswordReset(input: ConsumePasswordResetInput) {
+  async consumePasswordReset(
+    input: ConsumePasswordResetInput,
+  ): Promise<ConsumePasswordResetResult> {
     const hex = Buffer.from(input.tokenHash).toString("hex");
     const reset = this.resets.find(
       (r) =>
@@ -279,7 +282,11 @@ class MemoryIdentityStore implements IdentityStore {
       operation: "reset_password",
       targetRef: { user_id: user.id, workspace_id: reset.workspaceId },
     });
-    return { userId: user.id, workspaceId: reset.workspaceId };
+    return {
+      outcome: "reset",
+      userId: user.id,
+      workspaceId: reset.workspaceId,
+    };
   }
   async findUserForLogin(email: string) {
     return (
@@ -909,6 +916,16 @@ describe("account recovery", () => {
       throw Object.assign(new Error("connection lost"), { code: "08006" });
     };
     expect((await redeem(h, "apr_x")).status).toBe(503);
+  });
+
+  test("a withdrawn link is told apart from a spent one", async () => {
+    const h = harness();
+    h.identity.consumePasswordReset = async () => ({ outcome: "withdrawn" });
+    const response = await redeem(h, "apr_x");
+    expect(response.status).toBe(403);
+    const { error } = await response.json();
+    expect(error.code).toBe("FORBIDDEN");
+    expect(error.details).toEqual({ reason_code: "reset_link_withdrawn" });
   });
 
   test("failed redemptions never lock out a valid link", async () => {

@@ -25,6 +25,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { createPostgresPendingRequests } from "./pending-requests.ts";
 import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
@@ -506,7 +507,9 @@ integration("turns withheld for a deleted Slack source on PostgreSQL", () => {
     );
     const team = await fixtureTeamSql(pool, workspaceId);
     await pool.query(
-      "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      withAdminTeam(
+        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+      ),
       [agentId, workspaceId, team, `agent-${agentId.slice(0, 8)}`],
     );
     const conversation = await createPostgresConversationStore(

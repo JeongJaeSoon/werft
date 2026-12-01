@@ -25,6 +25,7 @@ import {
   users,
   workspaces,
 } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   createAuthorizationPolicy,
@@ -453,16 +454,17 @@ integration("invites and roles over HTTP on PostgreSQL", () => {
 
   test("an agent admin still may not list members; owners see what each administers", async () => {
     const agentId = crypto.randomUUID();
-    await db.insert(schema.agents).values({
-      id: agentId,
-      workspaceId,
-      managingTeamId: await fixtureTeam(db, workspaceId),
-      slug: `listed-${agentId.slice(0, 8)}`,
-      name: "Listed agent",
-    });
-    await db
-      .insert(schema.agentAdmins)
-      .values({ workspaceId, agentId, userId: memberId });
+    await fixtureAgent(
+      db,
+      {
+        id: agentId,
+        workspaceId,
+        managingTeamId: await fixtureTeam(db, workspaceId),
+        slug: `listed-${agentId.slice(0, 8)}`,
+        name: "Listed agent",
+      },
+      { userId: memberId },
+    );
     const refused = await send(
       "GET",
       "/v1/members",

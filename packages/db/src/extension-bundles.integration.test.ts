@@ -23,7 +23,6 @@ import { createPostgresAgentStore } from "./agents/agents.ts";
 import { createPostgresExtensionBundleStore } from "./extensions/bundles/extension-bundles.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   extensionBundles,
   memberships,
   receipts,
@@ -32,6 +31,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { fixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
@@ -359,7 +359,7 @@ integration("extension bundles on PostgreSQL", () => {
     const bundle = await register(service, owner);
     await approve(bundle);
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
@@ -418,7 +418,7 @@ integration("extension bundles on PostgreSQL", () => {
 
   async function agentIn(workspaceId: string) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),
