@@ -5288,7 +5288,7 @@ export interface paths {
         put?: never;
         /**
          * Replace a connection's stored key
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Seals a new value for a row that stores its own: rotating it or giving a `needs_value` row its first. Running sessions are not stopped. A repository with no credential of its own is 409 `not_stored`, a disabled row 409 `disabled`, except a disabled connection with no value yet, which takes its first so it can be enabled again. Writes a `set_settings_credential` receipt naming the last four characters.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Seals a new value for a row that stores its own: rotating it or giving a `needs_value` row its first. Running sessions are not stopped. A repository with no credential of its own is 409 `not_stored`, a disabled row 409 `disabled`, except a disabled connection with no value yet, which takes its first so it can be enabled again. Writes a `set_settings_credential` receipt naming the last four characters. A stored connection of a kind this release no longer runs is 409 `kind_unsupported`.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5310,7 +5310,7 @@ export interface paths {
         put?: never;
         /**
          * Set the models agents may name on a connection
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated) and, when sent, its `model_families` (which models are versions of one series, newest highest; `null` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 `disabled`. Writes a `set_connection_models` receipt.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Replaces the connection's `models` (at most 64, none repeated) and, when sent, its `model_families` (which models are versions of one series, newest highest; `null` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 `disabled`, a stored one of a kind this release no longer runs 409 `kind_unsupported`. Writes a `set_connection_models` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5354,7 +5354,7 @@ export interface paths {
         put?: never;
         /**
          * Disable a provider connection
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Nothing is deleted: the id stays taken and the stored value stays sealed. Releases on it stop running anything until it is enabled again. Disabling one already disabled is 409 `disabled`. Writes a `disable_connection` receipt.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Nothing is deleted: the id stays taken and the stored value stays sealed. Releases on it stop running anything until it is enabled again. Disabling one already disabled is 409 `disabled`. A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a `disable_connection` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5376,7 +5376,7 @@ export interface paths {
         put?: never;
         /**
          * Enable a disabled provider connection again
-         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Brings a disabled connection back: releases on it run again once the settings are read again. It is refused with 409 `not_disabled` when the row is in use, 409 `definition_active` when another connection in use is exactly what this one is (disable that one first), and 409 `needs_value` when its stored value is gone (disabling keeps it, so this is rare). The destination never changes. Writes an `enable_connection` receipt.
+         * @description The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Brings a disabled connection back: releases on it run again once the settings are read again. It is refused with 409 `not_disabled` when the row is in use, 409 `definition_active` when another connection in use is exactly what this one is (disable that one first), and 409 `needs_value` when its stored value is gone (disabling keeps it, so this is rare). The destination never changes. Writes an `enable_connection` receipt. A stored connection of a kind this release no longer runs is 409 `kind_unsupported`: it may only be disabled.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */

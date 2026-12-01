@@ -313,7 +313,9 @@ export function createSettingsConsoleService(deps: {
                   ? `${id} cannot be enabled: another connection in use is, or was, exactly what it is`
                   : result.reason === "needs_value"
                     ? `${id} cannot be enabled: its stored value is gone, make a new connection instead`
-                    : `${id} is disabled`,
+                    : result.reason === "kind_unsupported"
+                      ? `${id}: a connection of this kind is no longer accepted; it may only be disabled`
+                      : `${id} is disabled`,
           undefined,
           { reason_code: result.reason },
         );

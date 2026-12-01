@@ -583,6 +583,34 @@ describe("settings console service", () => {
     }
   });
 
+  test("a stored connection of a removed kind the store refuses takes no key, models or enabling", async () => {
+    const owner = caller("owner");
+    for (const write of [
+      (settings: ReturnType<typeof service>["settings"]) =>
+        settings.setCredential(
+          owner,
+          "connection",
+          "codex",
+          "example-key-5678",
+        ),
+      (settings: ReturnType<typeof service>["settings"]) =>
+        settings.setConnectionModels(owner, "codex", { models: ["gpt-5"] }),
+      (settings: ReturnType<typeof service>["settings"]) =>
+        settings.enableConnection(owner, "codex"),
+    ]) {
+      const { settings, rereads } = service({
+        result: { outcome: "conflict", reason: "kind_unsupported" },
+      });
+      expect(await refusal(write(settings))).toEqual({
+        code: "REVISION_CONFLICT",
+        details: { reason_code: "kind_unsupported" },
+        message:
+          "codex: a connection of this kind is no longer accepted; it may only be disabled",
+      });
+      expect(rereads()).toBe(0);
+    }
+  });
+
   test("the list tells each row's state; never a value", async () => {
     const { settings } = service({
       rows: {
