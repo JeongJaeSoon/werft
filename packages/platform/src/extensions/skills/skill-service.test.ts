@@ -72,7 +72,6 @@ function setup(options: { ownIds?: boolean } = {}) {
   const newId = () =>
     `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const store: ExtensionBundleStore = {
-    restepNotice: async () => false,
     find: async (_ws, id) => rows.find((r) => r.id === id) ?? null,
     findByDigest: async (_ws, digest) =>
       rows.find((r) => r.digest === digest) ?? null,
@@ -100,6 +99,8 @@ function setup(options: { ownIds?: boolean } = {}) {
         version: rows.filter((r) => r.name === input.name).length + 1,
         archivedAt: null,
         current: false,
+        gate: null,
+        gateAutoApproved: false,
       };
       rows.push(bundle);
       return { outcome: "registered", bundle, receiptId: input.receiptId };
@@ -485,6 +486,8 @@ describe("the skill service", () => {
       follows: true,
       bundle: null,
       availability: "ok",
+      ofRepository: false,
+      pinnedBeforeApproval: false,
     });
     await service.deleteWorkspaceAttachment(web, "research");
     expect(calls.at(-1)).toMatchObject({
@@ -550,6 +553,8 @@ describe("the skill service", () => {
       follows: false,
       bundle: rows[0] as ExtensionBundle,
       availability: "ok",
+      ofRepository: false,
+      pinnedBeforeApproval: false,
     });
     const taken = await service.deleteAgentAttachment(web, AGENT, "research");
     expect(taken.receipt_id).not.toBeNull();
@@ -582,6 +587,8 @@ describe("the skill service", () => {
       follows: false,
       bundle: rows[0] as ExtensionBundle,
       availability: "ok",
+      ofRepository: false,
+      pinnedBeforeApproval: false,
     });
     expect(
       await service.deleteWorkspaceAttachment(web, "research"),
@@ -620,6 +627,8 @@ describe("skills of a registered repository that are off or withdrawn", () => {
         follows: false,
         bundle: rows[0] as ExtensionBundle,
         availability,
+        ofRepository: false,
+        pinnedBeforeApproval: false,
       });
       const listed = await service.listAgent(web, AGENT);
       expect(listed.items).toMatchObject([{ name: "research", availability }]);
@@ -659,7 +668,7 @@ describe("skills of a registered repository that are off or withdrawn", () => {
 });
 
 describe("a skill of a registered repository on the skill screens", () => {
-  test("counts no version as waiting for review: the gate holds one back, not a person", async () => {
+  test("counts its version waiting for approval as waiting for review, as an upload's", async () => {
     const { service, unavailable } = setup();
     const web = caller("web");
     await service.register(web, upload("research"));
@@ -669,19 +678,28 @@ describe("a skill of a registered repository on the skill screens", () => {
     expect(listed.items.map((item) => [item.name, item.pending_count])).toEqual(
       [
         ["mine", 1],
-        ["research", 0],
+        ["research", 1],
       ],
     );
   });
 
-  test("is not approved by a person and not stepped back: both say whose skill it is", async () => {
+  test("an approval that no longer holds answers 409 with its reason, and a revert says whose skill it is", async () => {
     const { service, outcomes } = setup();
     const web = caller("web");
     const { version } = await service.register(web, upload("research"));
-    outcomes.review = { outcome: "repository_skill" };
-    expect(
-      await refusal(service.review(web, version.id, { decision: "approved" })),
-    ).toBe("BAD_REQUEST:repository_skill");
+    for (const reason of [
+      "baseline_changed",
+      "not_latest",
+      "repository_changed",
+      "repository_unreadable",
+    ] as const) {
+      outcomes.review = { outcome: reason };
+      expect(
+        await refusal(
+          service.review(web, version.id, { decision: "approved" }),
+        ),
+      ).toBe(`REVISION_CONFLICT:${reason}`);
+    }
     outcomes.revert = { outcome: "repository_skill" };
     expect(await refusal(service.revert(web, "research"))).toBe(
       "BAD_REQUEST:repository_skill",

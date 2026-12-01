@@ -64,6 +64,8 @@ function bundle(
     version: null,
     archivedAt: null,
     current: false,
+    gate: null,
+    gateAutoApproved: false,
   };
 }
 
@@ -106,6 +108,8 @@ const attach = (
   follows: false,
   bundle,
   availability: "ok",
+  ofRepository: false,
+  pinnedBeforeApproval: false,
 });
 
 const unreached = async () => {
@@ -433,6 +437,8 @@ describe("what is offered", () => {
       follows: true,
       bundle: v1,
       availability: "ok",
+      ofRepository: false,
+      pinnedBeforeApproval: false,
     };
     const attachments = [following];
     const { service, caller, accepted } = setup({
@@ -544,6 +550,8 @@ describe("a skill of a registered repository that is switched off or withdrawn",
         follows: true,
         bundle: null,
         availability,
+        ofRepository: false,
+        pinnedBeforeApproval: false,
       };
       const { service, caller, accepted } = setup({
         extensions: extensionDeps([
@@ -660,5 +668,86 @@ describe("the session view shows what the engine runs", () => {
   test("a session without a spec shows none", async () => {
     const { service, caller } = setup({ session: detailOn(null) });
     expect((await service.getSession(caller, SESSION)).runtime).toBeNull();
+  });
+});
+
+describe("a registered repository's version at a new session's start", () => {
+  const start = (attachment: ExtensionAttachment) =>
+    resolveSessionExtensions(extensionDeps([attachment]), {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      runtimeKind: "claude_agent_sdk",
+      tools: ["Read", "Skill"],
+    });
+  const ofRepository = (
+    one: ExtensionBundle,
+    pinnedBeforeApproval = false,
+  ): ExtensionAttachment => ({
+    ...attach(one, "required"),
+    ofRepository: true,
+    pinnedBeforeApproval,
+  });
+  const gate = {
+    digest: "aa".repeat(32),
+    baselineId: null,
+    generation: 1,
+    grantId: "grant",
+    treeSha: "c".repeat(40),
+    commit: "a".repeat(40),
+    at: new Date(0),
+    warnings: [],
+    notices: [],
+  };
+  // Approved by an earlier host's gate alone, and since replaced as current.
+  const earlier = {
+    ...bundle(5, "pdf"),
+    reviewedBy: null,
+    gateAutoApproved: true,
+  };
+
+  test("a pin made before managers approved keeps its version after another is approved", async () => {
+    expect(await start(ofRepository(earlier, true))).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: earlier.id, name: "pdf" }],
+    });
+  });
+
+  test("without that mark, the same version refuses a required start", async () => {
+    const refused = await start(ofRepository(earlier));
+    expect(refused.ok === false && refused.refusal.code).toBe(
+      "bundle_not_approved",
+    );
+  });
+
+  test("a version a manager approved after the gate passed it runs; one still waiting does not", async () => {
+    const approved = { ...bundle(6, "pdf"), gate };
+    expect(await start(ofRepository(approved))).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: approved.id }],
+    });
+    const waiting = { ...bundle(7, "pdf", { review: "pending" }), gate };
+    const refused = await start(ofRepository(waiting));
+    expect(refused.ok === false && refused.refusal.code).toBe(
+      "bundle_not_approved",
+    );
+  });
+
+  test("upstream going back to the pinned content puts it up for approval again; the pin made before managers approved keeps it until a manager rejects it", async () => {
+    const again = {
+      ...earlier,
+      review: "pending" as const,
+      gateAutoApproved: false,
+      gate,
+    };
+    expect(await start(ofRepository(again, true))).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: again.id }],
+    });
+    const rejected = await start(
+      ofRepository({ ...again, review: "rejected" }, true),
+    );
+    expect(rejected.ok === false && rejected.refusal.code).toBe(
+      "bundle_not_approved",
+    );
   });
 });

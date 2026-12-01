@@ -1395,8 +1395,12 @@ describe("activation and the agent's extension bundles", () => {
       version: null,
       archivedAt: null,
       current: false,
+      gate: null,
+      gateAutoApproved: false,
     },
     availability: "ok",
+    ofRepository: false,
+    pinnedBeforeApproval: false,
   };
   const extensions = {
     store: {

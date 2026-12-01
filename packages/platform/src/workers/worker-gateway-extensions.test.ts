@@ -337,6 +337,7 @@ describe("a pinned skill whose upload had a block scalar description", () => {
           workspaceId: input.workspaceId,
           name: input.name,
           digest: input.digest,
+          manifest: input.manifest,
         } as ExtensionBundle;
         rows.push(bundle);
         return {
