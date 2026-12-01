@@ -669,6 +669,17 @@ describe("홈 요약", () => {
     [`GET /v1/sessions/${id}/pending-requests`]: () =>
       json(200, { answerable: true, items: [request(created_at)] }),
   });
+  const answerableList = (
+    ...asked: { session: typeof waitingSession; created_at: string }[]
+  ) => ({
+    items: asked.map(({ session, created_at }) => ({
+      session_id: session.id,
+      session_title: session.title,
+      agent_name: null,
+      request: { ...request(created_at), answerable: true },
+    })),
+    more: false,
+  });
   const homeRoutes = () => {
     const server = agentServer();
     const released = {
@@ -704,6 +715,14 @@ describe("홈 요약", () => {
       "GET /v1/api-keys": () =>
         json(200, { items: [expiringKey], next_cursor: null }),
       ...pending(waitingSession.id, "2026-10-23T09:00:00.000Z"),
+      "GET /v1/pending-requests": () =>
+        json(
+          200,
+          answerableList({
+            session: waitingSession,
+            created_at: "2026-10-23T09:00:00.000Z",
+          }),
+        ),
     };
   };
 
@@ -875,6 +894,15 @@ describe("홈 요약", () => {
         answerable: true,
         items: [request("2026-10-23T09:00:00.000Z")],
       }),
+    ],
+    [
+      "답할 수 있는 요청",
+      "GET /v1/pending-requests",
+      () =>
+        answerableList({
+          session: waitingSession,
+          created_at: "2026-10-23T09:00:00.000Z",
+        }),
     ],
     ["내 사용량", summaryRoute("me"), () => summary("me", 3)],
     ["설치 한도 값", "GET /v1/limits", () => limits],
@@ -1299,6 +1327,7 @@ describe("홈 요약", () => {
       ...homeRoutes(),
       "GET /v1/sessions?status=needs_input": () =>
         json(200, { items: [], next_cursor: null }),
+      "GET /v1/pending-requests": () => json(200, answerableList()),
     });
     const inbox = await screen.findByRole("region", {
       name: /^답이 필요한 요청/,

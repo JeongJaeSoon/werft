@@ -43,6 +43,7 @@ const meOk = {
   // Home lists the waiting and recent sessions; an unrouted read would put
   // its error alert beside the one a test looks for.
   "GET /v1/sessions": () => json(200, { items: [], next_cursor: null }),
+  "GET /v1/pending-requests": () => json(200, { items: [], more: false }),
 };
 const signedOut = () =>
   apiError(401, "UNAUTHORIZED", "Authentication is required");

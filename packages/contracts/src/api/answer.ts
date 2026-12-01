@@ -40,8 +40,7 @@ export const permissionAnswerSchema = z
     decision: permissionActionSchema,
     /**
      * On a denial, why; optional, the worker tells the model it was denied
-     * either way. On an allow, the approver's instruction, which the model
-     * is given once the call has run.
+     * either way. An allow takes none now; one stored before still reads.
      */
     reason: z.string().min(1).optional(),
     /**
@@ -81,7 +80,7 @@ const permissionAnswerFields = {
   request_id: requestIdSchema,
   kind: z.literal("permission"),
   reason: answerTextInputSchema.optional().meta({
-    description: `On \`deny\`, why the call was refused. On \`allow\`, an instruction the model is given once the approved call has run, marked as the approver's. A waiting request whose session cannot hand it to the model refuses an allow with a reason (400) instead of dropping it. At most ${ANSWER_TEXT_MAX_BYTES} bytes of UTF-8, not whitespace alone.`,
+    description: `On \`deny\`, why the call was refused; the model is given it. An \`allow\` with a reason is refused (400, \`error.details.reason_code\` \`note_not_accepted\`) and the request stays open: the model would read the words as an instruction from whoever answered. At most ${ANSWER_TEXT_MAX_BYTES} bytes of UTF-8, not whitespace alone.`,
   }),
   remember: rememberSchema.optional(),
 };

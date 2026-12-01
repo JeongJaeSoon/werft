@@ -391,12 +391,12 @@ beforeAll(async () => {
   });
   expect(key.status).toBe(201);
   api = new RecordingApi({ ...env, apiKey: key.body.secret });
-  const approverKey = await web<{ secret: string }>("POST", "/v1/api-keys", {
-    kind: "personal",
-    scopes: ["sessions:read", "sessions:approve"],
+  // The owner, signed in, answers: no key does.
+  approver = new RecordingApi({
+    ...env,
+    apiKey: key.body.secret,
+    approveCookie: cookie,
   });
-  expect(approverKey.status).toBe(201);
-  approver = new RecordingApi({ ...env, apiKey: approverKey.body.secret });
 
   const team = await web<{ team: { id: string } }>("POST", "/v1/teams", {
     name: PROBE,

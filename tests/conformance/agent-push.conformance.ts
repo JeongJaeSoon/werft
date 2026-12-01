@@ -7,10 +7,9 @@ import { forgeBranch, forgeFile } from "./forge.ts";
 
 /**
  * The agent asks to push through its own `request_push` tool, the path that
- * crosses the engine: Claude reaches the platform's MCP server directly, Codex
- * through the worker's relay. What the scenario checks is the same for both:
- * the call ends as a push request the agent's policy approves, and the
- * platform puts the commit on the forge with no person deciding it.
+ * crosses the engine. The call ends as a push request the agent's policy
+ * approves, and the platform puts the commit on the forge with no person
+ * deciding it.
  */
 const engine = engineFromEnv();
 const env = e2eEnv({ needsMessages: false });

@@ -242,6 +242,38 @@ describe("priceProviderUsage", () => {
     ).toEqual({ costUsd: 12.1, pricedBy: "table" });
   });
 
+  test.each(["claude-opus-4-1", "claude-opus-4-1-20250805"])(
+    "%s pays $15/$75, $18.75 and $30 cache writes and a $1.50 cache read, up to its 200K window",
+    (model) => {
+      const one = (usage: Partial<typeof nothing>) =>
+        priceProviderUsage({ ...nothing, ...usage, model });
+      // Each rate on its own; the prompt parts at 100K so they stay in it.
+      for (const [usage, costUsd] of [
+        [{ inputTokens: 100_000 }, 1.5],
+        [{ outputTokens: 100_000 }, 7.5],
+        [{ cacheCreationInputTokens: 100_000 }, 1.875],
+        [
+          {
+            cacheCreationInputTokens: 100_000,
+            cacheCreation1hInputTokens: 100_000,
+          },
+          3,
+        ],
+        [{ cacheReadInputTokens: 100_000 }, 0.15],
+      ] as const) {
+        expect([usage, one(usage)]).toEqual([
+          usage,
+          { costUsd, pricedBy: "table" },
+        ]);
+      }
+      // Before Claude 4.6: no geo multiple, and nothing past the window.
+      expect(one({ inputTokens: 100_000, inferenceGeo: "us" }).costUsd).toBe(
+        1.5,
+      );
+      expect(one({ inputTokens: 200_001 }).pricedBy).toBe("unknown");
+    },
+  );
+
   test("claude-fable-5-2 and claude-mythos-5-2 pay $8/$40 with a $0.20 cache read, and twice that fast", () => {
     for (const model of ["claude-fable-5-2", "claude-mythos-5-2"]) {
       const call = {
@@ -280,6 +312,129 @@ describe("priceProviderUsage", () => {
     expect(long.pricedBy).toBe("table");
     // 40,001 × 0.5 + 40,000 × 0.5 × 1.25 + 20,000 × 0.05 + 1M × 2.5
     expect(long.costUsd).toBeCloseTo(2.5460005, 9);
+  });
+});
+
+describe("a model name with a provider prefix", () => {
+  const call = {
+    ...nothing,
+    inputTokens: 100_000,
+    outputTokens: 100_000,
+    cacheCreationInputTokens: 20_000,
+    cacheCreation1hInputTokens: 10_000,
+    cacheReadInputTokens: 10_000,
+  };
+
+  test("is priced as the name without it, from either table", () => {
+    for (const [prefixed, bare] of [
+      ["anthropic/claude-sonnet-5-5", "claude-sonnet-5-5"],
+      ["openai/gpt-5.5-2026-04-23", "gpt-5.5-2026-04-23"],
+    ] as const) {
+      const expected = priceProviderUsage({ ...call, model: bare });
+      expect(expected.pricedBy).toBe("table");
+      expect([
+        prefixed,
+        priceProviderUsage({ ...call, model: prefixed }),
+      ]).toEqual([prefixed, expected]);
+    }
+    // A tier is the bare model's multiple too.
+    expect(
+      priceProviderUsage({
+        ...call,
+        model: "anthropic/claude-opus-5-5",
+        speed: "fast",
+      }),
+    ).toEqual(
+      priceProviderUsage({ ...call, model: "claude-opus-5-5", speed: "fast" }),
+    );
+  });
+
+  test("is priced from the snapshot when only the name without it is there", () => {
+    const names = new Set(LITELLM_TOKEN_RATES.map(([name]) => name));
+    const bare = LITELLM_TOKEN_RATES.map(([name]) => name).find(
+      (name) =>
+        !name.includes("/") &&
+        !names.has(`gateway/${name}`) &&
+        priceProviderUsage({ ...call, model: name }).pricedBy === "litellm",
+    );
+    if (bare === undefined) throw new Error("the snapshot has no bare name");
+    expect(priceProviderUsage({ ...call, model: `gateway/${bare}` })).toEqual(
+      priceProviderUsage({ ...call, model: bare }),
+    );
+  });
+
+  test("keeps the price the snapshot gives the name as it came", () => {
+    // A snapshot row under its own prefix, whose bare name costs otherwise.
+    // One prefix only, so that stripping first would land on the other price.
+    const own = LITELLM_TOKEN_RATES.find(([name, input = 0]) => {
+      const slash = name.indexOf("/");
+      if (slash < 0 || name.includes("/", slash + 1)) return false;
+      const bare = priceProviderUsage({
+        ...nothing,
+        model: name.slice(slash + 1),
+        inputTokens: 1_000,
+      });
+      // Apart by more than float noise.
+      return (
+        bare.pricedBy !== "unknown" &&
+        Math.abs(bare.costUsd - input / 1_000) > 1e-9
+      );
+    });
+    if (own === undefined) throw new Error("no prefixed name differs");
+    const [model, input = 0] = own;
+    const priced = priceProviderUsage({
+      ...nothing,
+      model,
+      inputTokens: 1_000,
+    });
+    expect(priced.pricedBy).toBe("litellm");
+    expect(priced.costUsd).toBeCloseTo(input / 1_000, 12);
+  });
+
+  test("stays unknown when the name without it gets no price either, and only the first prefix comes off", () => {
+    for (const model of [
+      "openai/werft-test-model-nothing-prices",
+      "gateway/anthropic-eu/claude-sonnet-5-5",
+      "/claude-sonnet-5-5",
+      "claude-sonnet-5-5/",
+      "openai/constructor",
+      "anthropic/Claude-Sonnet-5-5",
+    ]) {
+      expect([model, priceProviderUsage({ ...call, model })]).toEqual([
+        model,
+        { costUsd: 0, pricedBy: "unknown" },
+      ]);
+    }
+    // Past its card, a prefixed name is as unknown as the bare one.
+    expect(
+      priceProviderUsage({
+        ...nothing,
+        model: "anthropic/claude-sonnet-4-5",
+        inputTokens: 300_000,
+      }),
+    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
+  });
+
+  test("a settlement is priced when the answer alone carries it", () => {
+    const usage = {
+      ...nothing,
+      model: "anthropic/claude-sonnet-5-5",
+      outputTokens: 1_000_000,
+    };
+    expect(priceSettledUsage(usage, "claude-sonnet-5-5")).toEqual({
+      costUsd: 10,
+      pricedBy: "table",
+    });
+  });
+
+  test("a judgment model's is priced as the name without it", () => {
+    expect(
+      priceJudgmentUsage({
+        ...nothing,
+        model: "openai/gpt-6-luna",
+        inputTokens: 600,
+      }),
+    ).toEqual({ costUsd: 0.00006, pricedBy: "table" });
   });
 });
 

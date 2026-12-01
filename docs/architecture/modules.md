@@ -55,8 +55,6 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `packages/adapters/runtimes/claude-codec` | Kiel |
 | `packages/adapters/runtimes/codec-kit` | Kiel |
 | `packages/adapters/runtimes/codecs` | Kiel |
-| `packages/adapters/runtimes/codex` | Kiel |
-| `packages/adapters/runtimes/codex-codec` | Kiel |
 | `packages/adapters/runtimes/registry` | Kiel |
 | `packages/runtime-core` | Kiel |
 | `packages/storage` | Kiel |

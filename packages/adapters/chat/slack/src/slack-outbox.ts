@@ -9,7 +9,6 @@ import { messageOf, type SurfaceBindingStore } from "@werft-ai/platform";
 import type { RowDelivery, RowDeliveryInput } from "./outbox-delivery.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
-  type SlackRequesterLeft,
   settleSlackCards,
 } from "./slack-card-settle.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
@@ -117,7 +116,6 @@ export async function drainSlackOutbox(deps: {
   deadline: number;
   /** Statuses in the first third, then posts; otherwise posts in the first two thirds, then statuses. */
   statusesFirst?: boolean;
-  requesterLeft?: SlackRequesterLeft;
   /** Defaults to `SLACK_INPUT_HOLD_MS`. */
   inputHoldMs?: number;
   /**
@@ -316,9 +314,6 @@ export async function drainSlackOutbox(deps: {
         batchSize: SLACK_CARD_SETTLE_TIMING.batchSize,
         deadline: until,
         now,
-        ...(deps.requesterLeft === undefined
-          ? {}
-          : { requesterLeft: deps.requesterLeft }),
       });
       drain.cards = settled.sent;
     } catch (error) {

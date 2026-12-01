@@ -24,10 +24,4 @@ export const MESSAGES: ApprovalRowMessages = {
   denyReason: "Reason",
   denySubmit: "Send denial",
   cancel: "Cancel",
-  allowNote: "Allow with instruction",
-  allowNoteName: (tool) => `Allow with instruction: ${tool} · 0192f0c4`,
-  note: "Instruction",
-  noteSubmit: "Send approval",
-  noteRequired: "Type an instruction",
-  noteTooLong: "Too long",
 };

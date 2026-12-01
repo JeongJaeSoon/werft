@@ -18,18 +18,24 @@ OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
 **Goal.** Get a Bearer API key and confirm in one call the minimum scopes the later use cases need. Reading, session input, approval, control and recovery are split into `sessions:read`, `sessions:write`, `sessions:approve`, `sessions:control` and `sessions:recover`.
 
-**Steps.** Start the local stack with the fake model that needs no key (`--fake-model`, [Run a development server](/run-server/dev-server)), issue a key, and check with `GET /v1` that the key is valid. `demo-key` issues the demo owner's personal key and `demo-release` prints the active release id of the demo agent `release-notes`. Answers to pending requests go with a second key (`APPROVER_KEY`): a workspace key cannot answer a request of a session it started (403 `self_approval`). Issuing a second key under the same owner is a demo and test shortcut: in production the person who approves answers in the web console, or uses a key of their own. In production, skip the `scripts/local.sh` lines, put your key into `KEY` and the active release id of the agent you use (the agent's Release tab) into `WERFT_AGENT_RELEASE_ID`.
+**Steps.** Start the local stack with the fake model that needs no key (`--fake-model`, [Run a development server](/run-server/dev-server)), issue a key, and check with `GET /v1` that the key is valid. `demo-key` issues the demo owner's personal key and `demo-release` prints the active release id of the demo agent `release-notes`. Only a person signed in on the web answers permission requests and questions: an answer sent with a personal key or an agent key is 403 `FORBIDDEN` (`reason_code: role`). So the demo owner, who holds the key that opened the session, answers with the session cookie `POST /v1/auth/login` returns (`ANSWER`). A request other than GET sent with the cookie needs the `X-Requested-With: werft-web` header. Those who may answer are the person who asked for the turn (for a session opened with a personal key, that key's holder), the agent's admins, and the workspace owners and admins. The push section reads its receipts with a second key (`APPROVER_KEY`). Issuing a second key under the same owner is a demo and test shortcut. In production, skip the `scripts/local.sh` lines, put your key into `KEY` and the active release id of the agent you use (the agent's Release tab) into `WERFT_AGENT_RELEASE_ID`.
 
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# 답은 세션을 연 key가 아닌 다른 key로 한다(자기 승인 금지).
+# push 요청의 receipt는 세션을 연 key가 아닌 두 번째 key로 읽는다.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
+# 권한 요청과 질문에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
+  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+test -n "$OWNER_COOKIE"
+ANSWER=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
 SCALAR_STATUS=$(curl -sS -o /tmp/werft-scalar.js -w '%{http_code}' "$API/docs/scalar.js")
@@ -41,7 +47,7 @@ test -s /tmp/werft-scalar.js
 
 wait_for() {
   local -a as=("${AUTH[@]}")
-  [ "${4:-}" = approver ] && as=("${APPROVE[@]}")
+  [ "${4:-}" = answerer ] && as=("${ANSWER[@]}")
   for _ in $(seq 1 180); do
     [ "$(curl -sS "$API$1" "${as[@]}" | jq -r "$2")" = "$3" ] && return 0
     sleep 1
@@ -103,7 +109,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 The optional field `title` gives the session a name. If you pass one, runs of whitespace and line breaks are collapsed to one space, the ends are trimmed, and the result is stored as is. After that, an empty title or one longer than 80 characters (grapheme clusters: an emoji or a combining sequence counts as 1) is a 400. If you omit it, the title is derived from the first `message` by the same rule, without calling a model. If the collapsed text is 80 characters or fewer it is used as is; otherwise the first 79 characters are kept, trailing whitespace is removed and `…` is appended. The same message always gives the same title. A whitespace-only message gives `title: null`. Sessions that existed before this field are not backfilled and read as `null`; screens then show the session id.
 
-`title` appears in the items of `GET /v1/sessions` and in the detail of `GET /v1/sessions/{id}`. To rename, send `{"title": "..."}` to `PATCH /v1/sessions/{id}` (`updateSession`). No Idempotency-Key is needed, the value is normalized and stored by the same rule, and the response is 200 with the detail body. The session `revision` does not rise and no receipt is left. When the title really changes, one `status` event goes out on SSE and the new title is in `data.data.title` (`phase` is the session status at that moment). The same title produces no event. Whoever may rename is the same as whoever answers permission requests: the creator (the key, for a session a key created), the manager of that agent, and owners and admins. Because the response is the detail body, the key needs both `sessions:write` and `sessions:read`. Someone who can only view through sharing gets 403 (`reason_code: role`), and someone who cannot see the session gets 404.
+`title` appears in the items of `GET /v1/sessions` and in the detail of `GET /v1/sessions/{id}`. To rename, send `{"title": "..."}` to `PATCH /v1/sessions/{id}` (`updateSession`). No Idempotency-Key is needed, the value is normalized and stored by the same rule, and the response is 200 with the detail body. The session `revision` does not rise and no receipt is left. When the title really changes, one `status` event goes out on SSE and the new title is in `data.data.title` (`phase` is the session status at that moment). The same title produces no event. Those who may rename are the creator (the key, for a session a key created), the manager of that agent, and owners and admins. Because the response is the detail body, the key needs both `sessions:write` and `sessions:read`. Someone who can only view through sharing gets 403 (`reason_code: role`), and someone who cannot see the session gets 404.
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
@@ -125,16 +131,16 @@ wait_for_pending permission
 echo "$pending" | jq -e '.items[0].kind == "permission"'
 PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
+permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
     '{request_id:$request_id, kind:"permission", action:"allow"}')")
 echo "$permission_answer" | jq -e '.receipt_status == "accepted"'
-echo "$permission_answer" | jq -e '.approval.surface == "api" and (.approval.decision_id | length) == 36'
+echo "$permission_answer" | jq -e '.approval.surface == "web" and (.approval.decision_id | length) == 36'
 wait_for "/v1/sessions/$SID/turns/1" .status completed
-wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded approver
+wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded answerer
 curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${APPROVE[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
+  "${ANSWER[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
@@ -146,16 +152,16 @@ QUESTION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 QUESTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].question_id')
 OPTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
 
-question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${APPROVE[@]}" \
+question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
 echo "$question_answer" | jq -e '.receipt_status == "accepted"'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
-wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded approver
+wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded answerer
 ```
 
-**Expected response.** The `items` of the list carry `kind: "permission"` or `kind: "question"` and an expiry time. The `approval` of an answer response has who answered (`answered_by`: the principal and the person behind it), the surface (`surface`: `web`, `api` or `slack`), and the `decision_id` of the `session.approve` decision that allowed the answer. The same values stay on the approval row (`pending_requests`), and sending again with the same Idempotency-Key returns the same `approval`. The `reason` of a denial (`action: "deny"`) is optional; if empty, the worker tells the model about a denial without a reason. The answer is accepted with `receipt_status: "accepted"`, and when the worker consumes it the receipt becomes `succeeded` and the turn `completed`. The worker reports consuming the answer on its next poll, so the turn can become `completed` first. Do not read the receipt once; wait for `succeeded`.
+**Expected response.** The `items` of the list carry `kind: "permission"` or `kind: "question"` and an expiry time. The `approval` of an answer response has who answered (`answered_by`: the principal and the person behind it), the surface (`surface`: `web`, `api` or `slack`), and the `decision_id` of the `session.approve` decision that allowed the answer. The same values stay on the approval row (`pending_requests`), and sending again with the same Idempotency-Key returns the same `approval`. The `reason` of a denial (`action: "deny"`) is optional; if empty, the worker tells the model about a denial without a reason. An allow (`action: "allow"`) takes no `reason` (400 `note_not_accepted`). The answer is accepted with `receipt_status: "accepted"`, and when the worker consumes it the receipt becomes `succeeded` and the turn `completed`. The worker reports consuming the answer on its next poll, so the turn can become `completed` first. Do not read the receipt once; wait for `succeeded`.
 
 While a request waits, the worker takes a checkpoint at that point, so the request can be resumed if the worker stops before the answer. When it tries to take this checkpoint and cannot keep one, a `system` event (`subtype: "approval_checkpoint_failed"`, `request_id`, `reason`) arrives on SSE once for that request. `reason` is one of `capture_failed` (it could not be taken), `capture_timed_out` (it was not taken in time), or `verification_failed` (the control plane could not verify the checkpoint taken). Unless a later approval-wait checkpoint of the same turn covers that request, the turn becomes `outcome_unknown` if the worker stops before the request is answered (see the recovery decisions in section 7). The event records the registration, so it stays after the next checkpoint clears `durability.checkpoint_pending_reason`.
 

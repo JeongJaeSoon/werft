@@ -58,8 +58,6 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# 답은 세션을 연 key가 아닌 다른 key로 한다(자기 승인 금지).
-APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 echo "${KEY:0:12}…"
 scripts/local.sh status
 ```
@@ -110,14 +108,19 @@ fake-git(`http://127.0.0.1:3001`)은 로컬 GitHub App 모의 서버다. 샘플 
 ```bash
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
-APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
+# 권한 요청에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
+  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+test -n "$OWNER_COOKIE"
+APPROVE=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 
 # 세션 생성·메시지 본문. message는 스크립트된 프롬프트다(아래 절).
 body() { jq -nc --arg m "$1" '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$m}'; }
 say() { jq -nc --arg m "$1" '{message:$m}'; }
 post() { curl -sS "$API$1" "${AUTH[@]}" -H "Idempotency-Key: $(uuidgen)" -d "$2"; }
 get() { curl -sS "$API$1" "${AUTH[@]}"; }
-# 승인 요청의 답과 그 receipt는 APPROVER_KEY로 보내고 읽는다.
+# 권한 요청의 답과 그 receipt는 데모 owner의 cookie로 보내고 읽는다.
 answer_as() { curl -sS "$API$1" "${APPROVE[@]}" -H "Idempotency-Key: $(uuidgen)" -d "$2"; }
 get_as() { curl -sS "$API$1" "${APPROVE[@]}"; }
 # 응답 JSON에서 jq 식 $2의 값이 $3이 될 때까지 GET $1을 되풀이한다.
@@ -196,7 +199,7 @@ get "/v1/sessions/$SID/turns/1" | jq -e '.status == "completed"'
 get_as "/v1/receipts/$(echo "$answer" | jq -r .receipt_id)" | jq '{operation, status}'
 ```
 
-답은 세션을 연 key(`KEY`)가 아닌 다른 key(`APPROVER_KEY`)로 보낸다. workspace key는 자기가 연 세션의 요청에 답하지 못한다(403 `self_approval`). 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에도 `reason`을 실을 수 있다. 그 글은 승인한 사람의 지시로 표시되어, 승인한 도구가 실행된 뒤 모델에 전해진다. 세션의 워커가 그 글을 전하지 못하면 API는 글을 버리지 않고 `400`으로 거절한다. `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
+답은 웹에 로그인한 사람으로 보낸다. 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 그래서 세션을 연 key(1장의 `KEY`)의 주인인 데모 owner로 `POST /v1/auth/login`에 로그인해 받은 세션 cookie(`OWNER_COOKIE`)로 답한다. cookie로 보내는 GET 외의 요청에는 `X-Requested-With: werft-web` 헤더가 필요하다. 답할 수 있는 사람은 turn을 요청한 사람(개인 key로 연 세션이면 그 key의 주인), 그 에이전트의 관리자, workspace owner·admin이다. 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에는 `reason`을 실을 수 없다(400 `note_not_accepted`). `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
 
 ### ⑤ 후속 메시지
 

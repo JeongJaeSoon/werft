@@ -109,7 +109,12 @@ export interface Sessions {
   };
   requests: {
     list(id: SessionId, options?: RequestOptions): Promise<PendingRequest[]>;
-    /** The key defaults to `answer:<request_id>`: one request has one answer. */
+    /**
+     * The key defaults to `answer:<request_id>`: one request has one answer.
+     * A workspace key (personal or agent) gets 403 (`reason_code: role`):
+     * only callers outside a workspace (the operator key, `AUTH_MODE=none`)
+     * answer here. A person answers in the web console or Slack.
+     */
     answer(
       id: SessionId,
       body: AnswerBody,

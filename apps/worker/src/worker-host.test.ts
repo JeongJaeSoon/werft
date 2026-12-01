@@ -197,8 +197,8 @@ function toolUseMessage(
 }
 
 /**
- * A run that speaks the Codex adapter's event contract
- * (packages/adapters/runtimes/codex/src/mapper.ts): each tool item is a public
+ * A run that speaks a second engine's event contract, as the Codex adapter
+ * did: each tool item is a public
  * `tool_use` event then its `tool.called`, a turn ends with a public
  * `result` and `turn.ended`, and an interrupt ends it `interrupted`.
  * `calls[n]` is how many tool items the n-th turn starts.

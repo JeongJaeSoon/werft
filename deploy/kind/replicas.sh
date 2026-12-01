@@ -161,8 +161,7 @@ forward "${api_pods[1]}" "$PORT_B"
 kind_release_key "http://127.0.0.1:${PORT_A}" "$auth" || fail "the checks' agent was not released"
 get() { curl -sS --fail-with-body "http://127.0.0.1:$1$2" -H @"$auth"; }
 # post <port> <path> <body> [idempotency key]
-# An answer goes under the owner's second key: the one that started the
-# session is refused (`self_approval`).
+# An answer goes as the first owner signed in: no key answers it.
 post() {
   local header="$auth"
   case "$2" in */answers) header="${auth}.approve" ;; esac

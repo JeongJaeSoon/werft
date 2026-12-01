@@ -2,7 +2,7 @@
  * Installs the packed @werft-ai/sdk into an empty npm project, the way an
  * outside consumer would, and fails unless the tarball carries exactly the
  * files it should, the README example and every sample under examples/
- * type-check with skipLibCheck off, and examples/sdk-approver runs under
+ * type-check with skipLibCheck off, and examples/sdk-discovery runs under
  * Node against a fake API.
  *
  *   bun run --cwd packages/sdk build:package
@@ -95,109 +95,50 @@ async function readmeExample(): Promise<string> {
   return block[1];
 }
 
-/** Just enough of /v1 for the sample's success path: create, two turns, an approval, close. */
+/** Just enough of /v1 for the discovery sample: the root, the key, the catalog, and the limits a key may not read. */
 function fakeApi() {
-  let answered = false;
-  let closed = false;
+  const seen = new Set<string>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    async fetch(request) {
+    fetch(request) {
       const path = new URL(request.url).pathname;
+      seen.add(path);
       const json = (body: unknown, status = 200) =>
         Response.json(body, { status });
-      if (path === "/v1/sessions" && request.method === "POST") {
-        const body = (await request.json()) as Record<string, unknown>;
-        if (body.agent_release_id !== "sha256:smoke-release") {
-          return json({ error: { code: "BAD_REQUEST", message: "" } }, 400);
-        }
-        return json(
-          { session_id: "smoke-session", turn_id: "1", status: "queued" },
-          201,
-        );
-      }
-      if (path.endsWith("/events")) {
-        return new Response("", {
-          headers: { "content-type": "text/event-stream" },
-        });
-      }
-      if (path.includes("/turns/")) {
-        const turn_id = path.split("/").at(-1);
-        const ended = turn_id === "1" || answered;
+      const error = (status: number, code: string) =>
+        json({ error: { code, message: code, retryable: false } }, status);
+      if (path === "/v1") return json({ status: "ok", owner_id: "smoke" });
+      if (path === "/v1/auth/me") {
         return json({
-          turn_id,
-          status: ended ? "completed" : "running",
-          ended_at: ended ? "2026-10-28T00:00:00Z" : null,
-        });
-      }
-      if (path.endsWith("/pending-requests")) {
-        return json({
-          items: answered
-            ? []
-            : [
-                {
-                  request_id: "smoke-request",
-                  kind: "permission",
-                  tool: "Write",
-                  input: { content: "alpha\n", file_path: ".claude/hello.txt" },
-                  created_at: "2026-10-28T00:00:00Z",
-                },
-              ],
-        });
-      }
-      if (path.endsWith("/answers")) {
-        // A deny would also end the turn, so the smoke has to see the action.
-        const answer = (await request.json()) as { action?: string };
-        if (answer.action !== "allow") {
-          return json({ error: { code: "BAD_REQUEST", message: "" } }, 400);
-        }
-        answered = true;
-        return json(
-          { receipt_id: "answer-receipt", receipt_status: "accepted" },
-          202,
-        );
-      }
-      if (path.endsWith("/messages")) {
-        if (closed) {
-          return json(
-            {
-              error: {
-                code: "SESSION_CLOSED",
-                message: "closed",
-                retryable: false,
-              },
-            },
-            409,
-          );
-        }
-        return json({ turn_id: "2", status: "queued" }, 202);
-      }
-      if (path.endsWith("/close")) {
-        closed = true;
-        return json(
-          { receipt_id: "close-receipt", receipt_status: "accepted" },
-          202,
-        );
-      }
-      if (path === "/v1/receipts/close-receipt") {
-        return json({
-          status: "succeeded",
-          operation: "close",
-          result: {
-            checkpoint_revision: 1,
-            cancelled_turn_count: 0,
-            resulting_admission_state: "closed",
+          principal: {
+            kind: "api_key",
+            id: "smoke-key",
+            owner_id: "smoke",
+            workspace_id: "smoke",
+            scopes: ["sessions:read"],
           },
+          user: null,
         });
       }
-      return json({
-        revision: 1,
-        admission_state: closed ? "closed" : "active",
-        status: closed ? "stopped" : "running",
-      });
+      if (path === "/v1/connections") {
+        return json({
+          items: [
+            {
+              id: "fake-messages",
+              kind: "anthropic",
+              billing: "metered",
+              models: ["claude-sonnet-5"],
+              model_successors: {},
+            },
+          ],
+        });
+      }
+      if (path === "/v1/limits") return error(403, "FORBIDDEN");
+      return error(404, "NOT_FOUND");
     },
   });
-  return { server, answered: () => answered };
+  return { server, seen };
 }
 
 const work = mkdtempSync(join(tmpdir(), "sdk-pack-smoke-"));
@@ -295,22 +236,24 @@ try {
   const fake = fakeApi();
   try {
     const { code, stdout, stderr } = await run(
-      ["node", "sdk-approver/session-close.ts"],
+      ["node", "sdk-discovery/discover.ts"],
       app,
       {
         PATH: process.env.PATH ?? "",
         WERFT_BASE_URL: fake.server.url.href,
         WERFT_API_KEY: "smoke-agent-key",
-        WERFT_APPROVER_API_KEY: "smoke-approver-key",
-        WERFT_AGENT_RELEASE_ID: "sha256:smoke-release",
       },
     );
     console.log(stdout);
     if (code !== 0) fail(`sample exited ${code}\n${stderr}`);
-    for (const line of ["turn 2: completed", "409 SESSION_CLOSED"]) {
+    for (const line of [
+      "principal: api_key, scopes sessions:read",
+      "connection fake-messages: anthropic, metered, models claude-sonnet-5",
+      "limits: 403 FORBIDDEN (owner sign-in only)",
+    ]) {
       if (!stdout.includes(line)) fail(`sample output lacks "${line}"`);
     }
-    if (!fake.answered()) fail("sample never answered the permission request");
+    if (!fake.seen.has("/v1/limits")) fail("sample never read the limits");
   } finally {
     await fake.server.stop(true);
   }

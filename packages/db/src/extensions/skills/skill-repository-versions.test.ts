@@ -145,7 +145,13 @@ async function registered(
     ref: "main",
     connectionId,
     installationId: 40,
-    read: { commit: COMMIT_A, license: "Apache-2.0", entries },
+    read: {
+      discovery: "folders" as const,
+      plugins: [],
+      commit: COMMIT_A,
+      license: "Apache-2.0",
+      entries,
+    },
     at: AT,
   });
   if (first.outcome !== "registered") throw new Error(first.outcome);
@@ -1318,6 +1324,8 @@ describe("a listing that reads another name for a directory switched on", () => 
         issues: [],
       },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_B,
         license: "Apache-2.0",
         entries: [entry("skills/pdf", { name })],
@@ -1378,6 +1386,8 @@ describe("a skill moved to another directory of its repository", () => {
         issues: [],
       },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_B,
         license: "Apache-2.0",
         entries: paths.map((path) =>

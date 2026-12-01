@@ -4,7 +4,7 @@ import policyFile from "./workspace-policy.json" with { type: "json" };
  * What a session needs to make a pull request, decided without asking a
  * person, for every engine: file edits under its own workspace and the local
  * git, read and test commands. Each engine turns it into its own rule form
- * (the Claude adapter's permission rules, the Codex adapter's exec policy).
+ * (the Claude adapter's permission rules).
  *
  * The lists live in `workspace-policy.json`: adding a command to allow or a
  * pattern to ask is an edit of that file. Patterns are the Claude rule

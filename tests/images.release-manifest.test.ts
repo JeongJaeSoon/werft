@@ -29,31 +29,15 @@ const runtime = {
   cliVersion: "2.1.280",
   profileDigestScheme: 1,
 };
-const codexRuntime = {
-  engine: "codex",
-  sdkVersion: "0.167.0",
-  cliVersion: "0.167.0",
-  profileDigestScheme: 1,
-};
-const APPS = [
-  "control-host",
-  "worker",
-  "worker-codex",
-  "egress-proxy",
-] as const;
+const APPS = ["control-host", "worker", "egress-proxy"] as const;
 const DIGEST_CHAR = {
   "control-host": "a",
   worker: "b",
-  "worker-codex": "e",
   "egress-proxy": "c",
 };
-const RUNTIME = { worker: runtime, "worker-codex": codexRuntime } as Record<
-  string,
-  object
->;
-// One commit gives both worker images the same time.
+const RUNTIME = { worker: runtime } as Record<string, object>;
 const RELEASED_AT = "2026-11-10T01:02:03Z";
-const isWorker = (app: string) => app === "worker" || app === "worker-codex";
+const isWorker = (app: string) => app === "worker";
 
 const records = (): Record<string, unknown>[] =>
   APPS.map((app) => ({
@@ -71,15 +55,14 @@ const records = (): Record<string, unknown>[] =>
     },
   }));
 
-const SAME_TIME = { worker: RELEASED_AT, "worker-codex": RELEASED_AT };
-const entryOf = (app: "worker" | "worker-codex", at = SAME_TIME) => ({
-  repository: `ghcr.io/octo/werft-${app}`,
-  digest: hex(DIGEST_CHAR[app]),
-  runtime: RUNTIME[app],
-  releasedAt: at[app],
-});
-// The package lists the Claude image alone; the Codex one is in the manifest only.
-const workerEntries = (at = SAME_TIME) => [entryOf("worker", at)];
+const SAME_TIME = { worker: RELEASED_AT };
+const workerEntries = (at = SAME_TIME) =>
+  (["worker"] as const).map((app) => ({
+    repository: `ghcr.io/octo/werft-${app}`,
+    digest: hex(DIGEST_CHAR[app]),
+    runtime: RUNTIME[app],
+    releasedAt: at[app],
+  }));
 const releaseImages = (at = SAME_TIME) =>
   `${JSON.stringify(workerEntries(at), null, 2)}\n`;
 
@@ -109,7 +92,7 @@ const build = (
   });
 
 describe("buildManifest", () => {
-  test("holds the four digests, both worker runtimes and the chart version", () => {
+  test("holds the three digests, the worker runtime and the chart version", () => {
     expect(build()).toEqual({
       schema: 1,
       tag,
@@ -125,11 +108,6 @@ describe("buildManifest", () => {
           digest: hex("b"),
           platforms: { amd64: hex("1"), arm64: hex("3") },
         },
-        "worker-codex": {
-          image: "ghcr.io/octo/werft-worker-codex",
-          digest: hex("e"),
-          platforms: { amd64: hex("1"), arm64: hex("3") },
-        },
         "egress-proxy": {
           image: "ghcr.io/octo/werft-egress-proxy",
           digest: hex("c"),
@@ -137,9 +115,7 @@ describe("buildManifest", () => {
         },
       },
       workerRuntime: runtime,
-      workerCodexRuntime: codexRuntime,
       workerReleasedAt: RELEASED_AT,
-      workerCodexReleasedAt: RELEASED_AT,
       chart: {
         name: "werft",
         version: "0.1.0",
@@ -240,20 +216,18 @@ describe("buildManifest", () => {
       /has releasedAt undefined/,
     ],
     [
-      "a values.yaml whose Claude worker holds another time",
+      "a values.yaml whose worker holds another time",
       {
         chart: chart(
           "0.1.0",
-          workerEntries({ ...SAME_TIME, worker: "2026-11-10T01:02:04Z" }),
+          workerEntries({ worker: "2026-11-10T01:02:04Z" }),
         ),
       },
       /images\.workers is not the published worker images/,
     ],
     [
-      "a values.yaml that still lists the Codex image",
-      {
-        chart: chart("0.1.0", [...workerEntries(), entryOf("worker-codex")]),
-      },
+      "a values.yaml listing the worker image twice",
+      { chart: chart("0.1.0", [...workerEntries(), ...workerEntries()]) },
       /images\.workers is not the published worker images/,
     ],
     [
@@ -261,10 +235,7 @@ describe("buildManifest", () => {
       {
         chart: {
           ...chart(),
-          releaseImages: releaseImages({
-            ...SAME_TIME,
-            worker: "2026-11-10T01:02:04Z",
-          }),
+          releaseImages: releaseImages({ worker: "2026-11-10T01:02:04Z" }),
         },
       },
       /files\/release-images\.json is not the published worker images/,
@@ -274,7 +245,24 @@ describe("buildManifest", () => {
       {
         chart: {
           ...chart(),
-          releaseImages: `${JSON.stringify([...workerEntries(), entryOf("worker-codex")], null, 2)}\n`,
+          releaseImages: `${JSON.stringify(
+            [
+              ...workerEntries(),
+              {
+                repository: "ghcr.io/octo/werft-worker-codex",
+                digest: hex("e"),
+                runtime: {
+                  engine: "codex",
+                  sdkVersion: "0.167.0",
+                  cliVersion: "0.167.0",
+                  profileDigestScheme: 1,
+                },
+                releasedAt: RELEASED_AT,
+              },
+            ],
+            null,
+            2,
+          )}\n`,
         },
       },
       /files\/release-images\.json is not the published worker images/,

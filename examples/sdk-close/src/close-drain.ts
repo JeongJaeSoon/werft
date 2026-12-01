@@ -1,5 +1,4 @@
 import {
-  answerPending,
   CLOSE_BLOCKED,
   type CloseBlockedAttention,
   type CloseParams,
@@ -108,32 +107,24 @@ async function run(): Promise<void> {
     attention,
   );
 
-  // Nothing is killed for it: answering the question lets the turn end.
-  const outcomes = await answerPending(
-    client,
+  // Nothing is killed for it. A key cannot answer the question, so it
+  // interrupts the turn that waits on it: the interrupt ends that turn and
+  // closes its open question, and the drain goes on.
+  const interrupt = await client.sessions.interrupt(
     sessionId,
-    {
-      question(request) {
-        const [question] = request.questions;
-        const no = question?.options.find((o) => o.label === "no");
-        if (question?.prompt !== QUESTION || !no) return undefined;
-        console.log(
-          `question ${request.request_id}: "${question.prompt}" -> no`,
-        );
-        return {
-          answers: [
-            {
-              question_id: question.question_id,
-              selected_option_ids: [no.option_id],
-            },
-          ],
-        };
-      },
-    },
+    { target_turn_id: created.turn_id },
     { signal },
   );
-  for (const outcome of outcomes)
-    console.log(`answer ${outcome.request_id}: ${outcome.outcome}`);
+  const interrupted = await waitForReceipt(client, interrupt.receipt_id, {
+    signal,
+  });
+  const waited = await client.sessions.turns.get(sessionId, created.turn_id, {
+    signal,
+  });
+  const open = await client.sessions.requests.list(sessionId, { signal });
+  console.log(
+    `interrupt: receipt ${interrupted.status}, turn ${created.turn_id} ${waited.status}, open requests ${open.length}`,
+  );
 
   const receipt = await waitForReceipt(client, accepted.receipt_id, { signal });
   const result: CloseReceiptResult | null = closeResult(receipt);

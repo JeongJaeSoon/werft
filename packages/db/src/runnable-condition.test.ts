@@ -45,7 +45,7 @@ function rows(): Row[] {
   const pins: Row[] = [{ model: null }, { model: "model-a" }];
   for (const conn of ["conn-a", "conn-b", "conn-z"]) {
     for (const model of ["model-a", "model-b", "model-z"]) {
-      for (const kind of ["claude_agent_sdk", "codex_app_server"] as const) {
+      for (const kind of ["claude_agent_sdk", "pi_coding_agent"] as const) {
         for (const version of ["1.0.0", "9.9.9"]) {
           pins.push(
             sessionPinColumns(model, {
@@ -151,11 +151,26 @@ describe("runnable judgement", () => {
       "the version under another kind",
       {
         ...RUNNABLE,
-        runtimeVersions: [{ kind: "codex_app_server", version: "1.0.0" }],
+        runtimeVersions: [{ kind: "pi_coding_agent", version: "1.0.0" }],
       },
       6,
     ],
     ["no runtime", { ...RUNNABLE, runtimeVersions: [] }, 0],
+    [
+      "an installed kind at any version",
+      { ...RUNNABLE, runtimeVersions: null, runtimeKinds: ["pi_coding_agent"] },
+      12,
+    ],
+    [
+      "a listed pair of a kind not installed",
+      { ...RUNNABLE, runtimeKinds: ["pi_coding_agent"] },
+      0,
+    ],
+    [
+      "no installed kind",
+      { ...RUNNABLE, runtimeVersions: null, runtimeKinds: [] },
+      0,
+    ],
     ["no repository", { ...RUNNABLE, repositories: [] }, 3],
     ["no connection", { ...RUNNABLE, connections: [] }, 0],
   ] as const) {

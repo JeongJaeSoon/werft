@@ -1352,6 +1352,31 @@ describe("a model nothing prices", () => {
     ).toEqual({ outcome: "created" });
   });
 
+  test("an answer that names a priced model under a provider prefix is charged, and the session's next call opens", async () => {
+    const who = await owner();
+    const ledger = metered();
+    const exchangeId = crypto.randomUUID();
+    await ledger.open({ exchangeId, ...who, reserve: RESERVE });
+    const answer = `anthropic/${RESERVE.model}`;
+    await settle(who, exchangeId, used(answer));
+    expect(await settled(exchangeId)).toEqual([
+      {
+        model: answer,
+        requestModel: RESERVE.model,
+        pricedBy: "table",
+        priceVersion: PRICE_VERSION,
+        priceUnknown: false,
+      },
+    ]);
+    expect(
+      await ledger.open({
+        exchangeId: crypto.randomUUID(),
+        ...who,
+        reserve: RESERVE,
+      }),
+    ).toEqual({ outcome: "created" });
+  });
+
   test("an answer that names an unpriced model and reports no tokens still refuses the session's next call", async () => {
     const who = await owner();
     const ledger = metered();
