@@ -248,6 +248,7 @@ describe("the requester of a request's place", () => {
   const sessionId = randomUUID();
   const starter = randomUUID();
   const people = { turn: randomUUID(), root: randomUUID() };
+  const actor = randomUUID();
   let sequence = 0;
 
   beforeAll(async () => {
@@ -256,12 +257,14 @@ describe("the requester of a request's place", () => {
     await db
       .insert(workspaces)
       .values({ id: ws, slug: "ws-pending", name: "ws" });
-    await db.insert(users).values({
-      id: starter,
-      email: `${starter}@example.invalid`,
-      passwordHash: "argon2id$placeholder",
-      displayName: "starter",
-    });
+    await db.insert(users).values(
+      [starter, actor].map((id) => ({
+        id,
+        email: `${id}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: id === starter ? "starter" : "actor",
+      })),
+    );
     await db.insert(sessions).values({
       id: sessionId,
       ownerId: ws,
@@ -278,6 +281,8 @@ describe("the requester of a request's place", () => {
     requesterKind: string | null;
     requesterId: string | null;
     requesterAuth?: unknown;
+    actorId?: string;
+    channel?: "web" | "api" | "slack";
   }): Promise<string> {
     sequence += 1;
     const [row] = await db
@@ -290,6 +295,8 @@ describe("the requester of a request's place", () => {
         requesterKind: turn.requesterKind,
         requesterId: turn.requesterId,
         requesterAuth: turn.requesterAuth ?? null,
+        actorId: turn.actorId ?? null,
+        channel: turn.channel ?? null,
       })
       .returning({ id: turns.id });
     const requestId = `toolu_${randomUUID()}`;
@@ -340,15 +347,51 @@ describe("the requester of a request's place", () => {
     ).toBe(people.root);
   });
 
-  test("no person behind the turn: whoever started the session", async () => {
+  test("a turn a bot asked for, or a key that is gone, has no requester", async () => {
+    expect(
+      await of(
+        await pending({ requesterKind: "slack_bot", requesterId: "UBOT" }),
+      ),
+    ).toBeNull();
     expect(
       await of(
         await pending({ requesterKind: "api_key", requesterId: randomUUID() }),
       ),
-    ).toBe(starter);
+    ).toBeNull();
+  });
+
+  test("a turn from before requesters were kept: its actor, else whoever started the session", async () => {
+    expect(
+      await of(
+        await pending({
+          requesterKind: null,
+          requesterId: null,
+          actorId: actor,
+        }),
+      ),
+    ).toBe(actor);
     expect(
       await of(await pending({ requesterKind: null, requesterId: null })),
     ).toBe(starter);
+  });
+
+  test("a turn is placed where it was asked, not where the session began", async () => {
+    const placeOf = async (channel: "web" | "api") =>
+      (
+        await requestPlace(
+          db,
+          async () => [],
+          ws,
+          sessionId,
+          await pending({
+            requesterKind: "user",
+            requesterId: people.turn,
+            channel,
+          }),
+        )
+      )?.place;
+    expect(await placeOf("api")).toBe("api");
+    expect(await placeOf("web")).toBe("console");
   });
 
   test("another session's request, or none, is no one's", async () => {

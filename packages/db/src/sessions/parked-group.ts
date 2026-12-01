@@ -287,6 +287,7 @@ async function continueParkedTurn(
       requesterKind: turns.requesterKind,
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
+      channel: turns.channel,
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
@@ -328,6 +329,7 @@ async function continueParkedTurn(
       actorId: parkedTurn?.actorId ?? null,
       requesterKind: parkedTurn?.requesterKind ?? null,
       requesterId: parkedTurn?.requesterId ?? null,
+      channel: parkedTurn?.channel ?? null,
       requesterAuth:
         parkedTurn === undefined
           ? null

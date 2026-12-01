@@ -49,6 +49,7 @@ type PlaceRow = {
   turnRequester: string | null;
   turnKeyCreator: string | null;
   rootKeyCreator: string | null;
+  turnActor: string | null;
   turnAuth: unknown;
 };
 
@@ -80,8 +81,9 @@ export function approvalPlaceOf(row: {
 
 /**
  * The person of the turn that asked: its requester (that turn's root for a
- * push follow-up), the creator of the key that asked, else whoever started
- * the session or made the key that did.
+ * push follow-up), or the creator of the key that asked. A turn a bot or the
+ * platform asked for has no requester. Only a turn from before requesters
+ * were kept falls back to its actor, then to whoever started the session.
  */
 export function requesterOfPlace(row: {
   turnKind: string | null;
@@ -90,6 +92,7 @@ export function requesterOfPlace(row: {
   /** The creator of the key a push follow-up's root turn was asked with. */
   rootKeyCreator?: string | null;
   turnAuth: unknown;
+  turnActor?: string | null;
   creatorUserId: string | null;
   creatorKeyCreator: string | null;
 }): string | null {
@@ -99,13 +102,12 @@ export function requesterOfPlace(row: {
     root !== null
       ? [root.requester_kind, root.requester_id]
       : [row.turnKind, row.turnRequester];
-  if (kind === "user" && typeof id === "string") return id;
+  if (kind === "user") return typeof id === "string" ? id : null;
   if (kind === "api_key") {
-    const keyCreator =
-      root === null ? row.turnKeyCreator : (row.rootKeyCreator ?? null);
-    if (keyCreator !== null) return keyCreator;
+    return (root === null ? row.turnKeyCreator : row.rootKeyCreator) ?? null;
   }
-  return row.creatorUserId ?? row.creatorKeyCreator;
+  if (kind !== null && kind !== undefined) return null;
+  return row.turnActor ?? row.creatorUserId ?? row.creatorKeyCreator;
 }
 
 /**
@@ -154,6 +156,7 @@ function placeRows(db: Database, where: SQL) {
       turnKeyCreator: turnKey.createdByUserId,
       rootKeyCreator: rootKey.createdByUserId,
       turnAuth: turns.requesterAuth,
+      turnActor: turns.actorId,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
@@ -287,6 +290,12 @@ export async function approverCandidates(
           agent === null ? undefined : admin,
         ),
       ),
+    )
+    // The requester first: under the cap, a DM's only approver is never cut.
+    .orderBy(
+      requester === null
+        ? sql`1`
+        : sql`(${memberships.userId} = ${requester}) DESC`,
     )
     .limit(APPROVER_CANDIDATES_MAX);
   return rows.map((row) => ({

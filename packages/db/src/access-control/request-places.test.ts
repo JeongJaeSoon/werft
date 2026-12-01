@@ -25,8 +25,37 @@ describe("requesterOfPlace", () => {
     expect(followUp(KEY_MAKER)).toBe(KEY_MAKER);
   });
 
-  test("a push follow-up whose key is gone falls back to the session starter", () => {
-    expect(followUp(null)).toBe(STARTER);
+  test("a push follow-up whose key is gone has no requester", () => {
+    expect(followUp(null)).toBeNull();
+  });
+
+  const turnOf = (
+    turnKind: string | null,
+    turnRequester: string | null,
+    extra: { turnKeyCreator?: string | null; turnActor?: string | null } = {},
+  ) =>
+    requesterOfPlace({
+      turnKind,
+      turnRequester,
+      turnKeyCreator: extra.turnKeyCreator ?? null,
+      turnAuth: null,
+      turnActor: extra.turnActor ?? null,
+      creatorUserId: STARTER,
+      creatorKeyCreator: null,
+    });
+
+  test("a turn a bot or the platform asked for has no requester, not the session starter", () => {
+    expect(turnOf("slack_bot", "UBOT")).toBeNull();
+    expect(turnOf("agent", null)).toBeNull();
+  });
+
+  test("a key's turn whose key is gone has no requester", () => {
+    expect(turnOf("api_key", "key-1")).toBeNull();
+  });
+
+  test("a turn from before requesters were kept is its actor's, else the starter's", () => {
+    expect(turnOf(null, null, { turnActor: OTHER })).toBe(OTHER);
+    expect(turnOf(null, null)).toBe(STARTER);
   });
 
   test("a key's own turn is its maker's", () => {
