@@ -585,6 +585,9 @@ function GitHubSettings({
     queue.sort((a, b) => a.revision - b.revision);
     while (queue[0]) {
       const saved = queue[0];
+      // A switch that made the first row waits for a read of that row: the
+      // draft takes its push policy from there.
+      if (read.settings_revision === null) return;
       const id = idsByRef.current.get(saved.ref);
       if (id === undefined) {
         // A read that already includes this revision and still has no id for
