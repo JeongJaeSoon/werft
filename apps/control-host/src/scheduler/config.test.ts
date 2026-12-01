@@ -181,6 +181,99 @@ describe("schedulerConfigFromEnv", () => {
     );
   });
 
+  describe("refuses to start on a worker image whose engine this build does not install", () => {
+    const claude = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const codex = { ...claude, engine: "codex", sdkVersion: "0.167.0" };
+    const CLAUDE = `registry.local/worker@sha256:${"a".repeat(64)}`;
+    const CODEX = `registry.local/worker-codex@sha256:${"c".repeat(64)}`;
+    const { WORKER_IMAGE: _single, ...withoutImage } = base;
+    const listing = (...entries: Array<[string, typeof claude]>) => ({
+      ...withoutImage,
+      WORKER_IMAGES: JSON.stringify(
+        entries.map(([image, runtime]) => ({
+          image,
+          runtime,
+          released_at: "2026-11-10T00:00:00Z",
+        })),
+      ),
+    });
+
+    test("a list of a Codex image alone", () => {
+      expect(() => schedulerConfigFromEnv(listing([CODEX, codex]))).toThrow(
+        `WORKER_IMAGES[0] ${CODEX} runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGES`,
+      );
+    });
+
+    test("a Codex image listed beside a Claude one, retracted or not", () => {
+      expect(() =>
+        schedulerConfigFromEnv(listing([CLAUDE, claude], [CODEX, codex])),
+      ).toThrow(`WORKER_IMAGES[1] ${CODEX} runs the codex engine`);
+      const retracted = {
+        ...withoutImage,
+        WORKER_IMAGES: JSON.stringify([
+          {
+            image: CLAUDE,
+            runtime: claude,
+            released_at: "2026-11-10T00:00:00Z",
+          },
+          {
+            image: CODEX,
+            runtime: codex,
+            released_at: "2026-11-10T00:00:00Z",
+            retracted: true,
+          },
+        ]),
+      };
+      expect(() => schedulerConfigFromEnv(retracted)).toThrow(
+        "remove that image from WORKER_IMAGES",
+      );
+    });
+
+    test("an engine no runtime of this build names", () => {
+      expect(() =>
+        schedulerConfigFromEnv(
+          listing([CODEX, { ...claude, engine: "gemini" }]),
+        ),
+      ).toThrow("runs the gemini engine, which this build does not install");
+    });
+
+    test("a Codex image in the single-image settings, current or previous", () => {
+      expect(() =>
+        schedulerConfigFromEnv({
+          ...base,
+          WORKER_IMAGE_RUNTIME: JSON.stringify(codex),
+        }),
+      ).toThrow(
+        "WORKER_IMAGE_RUNTIME says WORKER_IMAGE werft-worker:dev runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGE and WORKER_IMAGE_RUNTIME",
+      );
+      expect(() =>
+        schedulerConfigFromEnv({
+          ...base,
+          WORKER_IMAGE_RUNTIME: JSON.stringify(claude),
+          WORKER_IMAGE_PREVIOUS: "werft-worker-codex:previous",
+          WORKER_IMAGE_PREVIOUS_RUNTIME: JSON.stringify(codex),
+        }),
+      ).toThrow(
+        "WORKER_IMAGE_PREVIOUS_RUNTIME says WORKER_IMAGE_PREVIOUS werft-worker-codex:previous runs the codex engine",
+      );
+    });
+
+    test("starts on Claude images, and on an image that declares no runtime", () => {
+      expect(
+        schedulerConfigFromEnv(listing([CLAUDE, claude])).imageRuntime,
+      ).toEqual(claude);
+      // Nothing is declared to judge: every launch takes it, as before.
+      const undeclared = schedulerConfigFromEnv(base);
+      expect(undeclared.image).toBe("werft-worker:dev");
+      expect(undeclared.imageRuntime).toBeUndefined();
+    });
+  });
+
   test("falls back to QUEUE_DATABASE_URL and honours explicit limits", () => {
     const config = schedulerConfigFromEnv({
       ...base,

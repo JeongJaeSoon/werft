@@ -1,15 +1,7 @@
 import { CAPACITY_WAIT_LIMIT_MS } from "./options.ts";
-import {
-  fieldsOf,
-  messageOf,
-  type PassContext,
-  refOf,
-} from "./pass-context.ts";
+import { fieldsOf, type PassContext, refOf } from "./pass-context.ts";
 import type { ExecutionObservation } from "./ports/execution-backend.ts";
-import type {
-  ActiveExecution,
-  ClaimedWorker,
-} from "./ports/scheduler-store.ts";
+import type { ActiveExecution } from "./ports/scheduler-store.ts";
 
 /**
  * The provider's reason an unclaimed launch's resource has no room, or
@@ -55,11 +47,7 @@ export async function waitForCapacity(
   }
   if (wait.waitedMs >= CAPACITY_WAIT_LIMIT_MS) {
     lock.throwIfAborted();
-    const hint =
-      execution.image === null
-        ? undefined
-        : ctx.backend.capacityHint?.(execution.image);
-    if (await store.giveUpForCapacity(ref, CAPACITY_WAIT_LIMIT_MS, hint)) {
+    if (await store.giveUpForCapacity(ref, CAPACITY_WAIT_LIMIT_MS)) {
       summary.launchesNoCapacity.push(ref);
       logger.error(
         "Execution found no capacity in time; queued input failed with NO_CAPACITY",
@@ -93,8 +81,7 @@ export async function capacityFound(
 
 /**
  * Makes room for a launch that waits for it, called on every pass while it
- * waits: the worker idle longest among those whose room it could take is
- * asked to go. One at a time — while one is on its way out nothing more is
+ * waits: the worker idle longest is asked to go. One at a time — while one is on its way out nothing more is
  * asked, and a launch still without room once it has gone asks for the
  * next. A worker with a turn open, a person's answer awaited included, is
  * never one: only a worker no turn will be cut on is idle.
@@ -103,32 +90,11 @@ async function makeRoom(
   ctx: PassContext,
   execution: ActiveExecution,
 ): Promise<void> {
-  const { backend, lock, logger, store, summary } = ctx;
-  const waitingImage = execution.image;
+  const { lock, logger, store, summary } = ctx;
   lock.throwIfAborted();
   const workers = await store.idleWorkers(execution.backend);
-  let freeing: Set<ClaimedWorker>;
-  try {
-    const all = [...workers.stopping, ...workers.idle];
-    freeing = new Set(
-      waitingImage === null || backend.workersFreeingRoomFor === undefined
-        ? all
-        : await backend.workersFreeingRoomFor(waitingImage, all),
-    );
-  } catch (error) {
-    logger.warn(
-      "Could not tell which idle workers free room for a waiting launch; none is asked to stop this pass",
-      {
-        error: messageOf(error),
-        for_execution_id: execution.executionId,
-        for_session_id: execution.sessionId,
-      },
-    );
-    return;
-  }
-  if (workers.stopping.some((worker) => freeing.has(worker))) return;
+  if (workers.stopping.length > 0) return;
   for (const worker of workers.idle) {
-    if (!freeing.has(worker)) continue;
     const ref = refOf(worker);
     lock.throwIfAborted();
     if (!(await store.requestIdleStop(ref))) continue;

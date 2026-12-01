@@ -30,19 +30,68 @@ describe("apiSettingsFromEnv", () => {
     });
   });
 
-  test("CODEX_SANDBOX_PROVIDER is read as the scheduler reads it", () => {
-    for (const provider of ["disabled", "installer", "external"] as const) {
+  test("the removed CODEX_SANDBOX_PROVIDER setting is ignored, not parsed", () => {
+    expect(apiSettingsFromEnv({ CODEX_SANDBOX_PROVIDER: "helm" })).toEqual(
+      apiSettingsFromEnv({}),
+    );
+  });
+
+  describe("refuses to start on a worker image whose engine this build does not install", () => {
+    const claude = {
+      engine: "claude",
+      sdkVersion: "0.3.280",
+      cliVersion: "2.1.280",
+      profileDigestScheme: 1,
+    };
+    const codex = { ...claude, engine: "codex", sdkVersion: "0.167.0" };
+    const CLAUDE = `registry.local/worker@sha256:${"a".repeat(64)}`;
+    const CODEX = `registry.local/worker-codex@sha256:${"c".repeat(64)}`;
+    const listing = (...entries: Array<[string, typeof claude]>) => ({
+      WORKER_IMAGES: JSON.stringify(
+        entries.map(([image, runtime]) => ({
+          image,
+          runtime,
+          released_at: "2026-11-10T00:00:00Z",
+        })),
+      ),
+    });
+
+    test("a list of a Codex image alone, or one beside a Claude image", () => {
+      expect(apiSettingsProblems(listing([CODEX, codex]))).toEqual([
+        `WORKER_IMAGES[0] ${CODEX} runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGES`,
+      ]);
+      expect(() =>
+        apiSettingsFromEnv(listing([CLAUDE, claude], [CODEX, codex])),
+      ).toThrow(
+        new ApiSettingsError([
+          `WORKER_IMAGES[1] ${CODEX} runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGES`,
+        ]),
+      );
+    });
+
+    test("an engine no runtime of this build names, and a Codex image in the single-image settings", () => {
       expect(
-        apiSettingsFromEnv({ CODEX_SANDBOX_PROVIDER: provider })
-          .codexSandboxProvider,
-      ).toBe(provider);
-    }
-    expect(
-      apiSettingsFromEnv({ CODEX_SANDBOX_PROVIDER: "" }).codexSandboxProvider,
-    ).toBeUndefined();
-    expect(apiSettingsProblems({ CODEX_SANDBOX_PROVIDER: "helm" })).toEqual([
-      "CODEX_SANDBOX_PROVIDER must be installer, external or disabled (got helm)",
-    ]);
+        apiSettingsProblems(listing([CLAUDE, { ...claude, engine: "gemini" }])),
+      ).toEqual([
+        `WORKER_IMAGES[0] ${CLAUDE} runs the gemini engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGES`,
+      ]);
+      expect(
+        apiSettingsProblems({
+          WORKER_IMAGE: "werft-worker-codex:dev",
+          WORKER_IMAGE_RUNTIME: JSON.stringify(codex),
+        }),
+      ).toEqual([
+        "WORKER_IMAGE_RUNTIME says WORKER_IMAGE werft-worker-codex:dev runs the codex engine, which this build does not install (it runs claude): remove that image from WORKER_IMAGE and WORKER_IMAGE_RUNTIME",
+      ]);
+    });
+
+    test("starts on Claude images, on an image that declares no runtime, and on none", () => {
+      expect(apiSettingsProblems(listing([CLAUDE, claude]))).toEqual([]);
+      expect(apiSettingsProblems({ WORKER_IMAGE: "werft-worker:dev" })).toEqual(
+        [],
+      );
+      expect(apiSettingsProblems({})).toEqual([]);
+    });
   });
 
   test("the removed AGENT_ACTION_FLOWS setting is ignored, not parsed", () => {
