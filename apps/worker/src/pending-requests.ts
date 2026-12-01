@@ -688,13 +688,9 @@ export class PendingRequestRegistry {
         // holds the engine for answers that can no longer be given, and
         // giving up before it denies one the owner may still send. The
         // margin lets an answer taken just before it still be picked up.
-        // A request the server parks if nobody answers is waited on only
-        // for its live wait; the parked expiry is the server's to keep.
         entry.registered = true;
         entry.deadline =
-          performance.now() +
-          (response.live_expires_in_ms ?? response.expires_in_ms) +
-          2 * interval;
+          performance.now() + response.expires_in_ms + 2 * interval;
         this.arm(requestId);
         this.poll();
         return;

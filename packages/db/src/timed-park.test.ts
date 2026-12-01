@@ -22,7 +22,10 @@ import {
   turns,
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
+import {
+  createPostgresPendingRequests,
+  parkTurnRequests,
+} from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -162,39 +165,41 @@ const ms = (from: Date, to: Date | null) =>
   to === null ? null : to.getTime() - from.getTime();
 
 describe("registering a request", () => {
-  test("off: no park time, the live expiry, no live wait in the answer, as before", async () => {
+  test("off: no park time and no parked lifetime, the live expiry, as before", async () => {
     const turn = await askingTurn(null);
     const { requestId, response } = await turn.register();
     const stored = await row(requestId);
     expect(stored.parkAt).toBeNull();
+    expect(stored.parkedExpiresAt).toBeNull();
     expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
     expect(response.expires_in_ms).toBe(LIVE_MS);
-    expect(response.live_expires_in_ms).toBeUndefined();
   });
 
-  test("on: a person's request parks in five minutes, is answerable for seven days, and the worker waits live", async () => {
+  test("on: a person's request parks in five minutes, takes answers for the live wait until then, and for seven days once parked", async () => {
     const turn = await askingTurn();
     const { requestId, response } = await turn.register();
     const stored = await row(requestId);
     expect(ms(stored.createdAt, stored.parkAt)).toBe(ON.parkAfterMs);
-    expect(ms(stored.createdAt, stored.expiresAt)).toBe(ON.parkedTtlMs);
-    expect(response.expires_in_ms).toBe(ON.parkedTtlMs);
-    expect(response.live_expires_in_ms).toBe(LIVE_MS);
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
+    expect(ms(stored.createdAt, stored.parkedExpiresAt)).toBe(ON.parkedTtlMs);
+    expect(response.expires_in_ms).toBe(LIVE_MS);
   });
 
   test("on, from a worker that does not park on a timer: as before", async () => {
     const turn = await askingTurn();
     const { requestId, response } = await turn.register({ timedPark: false });
-    expect((await row(requestId)).parkAt).toBeNull();
-    expect(response.live_expires_in_ms).toBeUndefined();
+    const stored = await row(requestId);
+    expect(stored.parkAt).toBeNull();
+    expect(stored.parkedExpiresAt).toBeNull();
     expect(response.expires_in_ms).toBe(LIVE_MS);
   });
 
   test("on, without an approval-wait checkpoint: as before", async () => {
     const turn = await askingTurn();
-    const { requestId, response } = await turn.register({ checkpoint: false });
-    expect((await row(requestId)).parkAt).toBeNull();
-    expect(response.live_expires_in_ms).toBeUndefined();
+    const { requestId } = await turn.register({ checkpoint: false });
+    const stored = await row(requestId);
+    expect(stored.parkAt).toBeNull();
+    expect(stored.parkedExpiresAt).toBeNull();
   });
 
   test("on, a turn an API key asked parks at once", async () => {
@@ -222,10 +227,10 @@ describe("registering a request", () => {
     const { requestId } = await turn.register();
     const stored = await row(requestId);
     expect(ms(stored.createdAt, stored.parkAt)).toBe(60_000);
-    expect(ms(stored.createdAt, stored.expiresAt)).toBe(86_400_000);
+    expect(ms(stored.createdAt, stored.parkedExpiresAt)).toBe(86_400_000);
   });
 
-  test("a replay keeps the row's terms and says the live wait again", async () => {
+  test("a replay keeps the row's live expiry", async () => {
     const turn = await askingTurn();
     const { requestId } = await turn.register();
     const stored = await row(requestId);
@@ -238,8 +243,7 @@ describe("registering a request", () => {
       timed_park: true,
     });
     expect(replay.expires_at).toBe(stored.expiresAt.toISOString());
-    expect(replay.live_expires_in_ms).toBeGreaterThan(LIVE_MS - 60_000);
-    expect(replay.live_expires_in_ms).toBeLessThanOrEqual(LIVE_MS);
+    expect(replay.expires_in_ms).toBeLessThanOrEqual(LIVE_MS);
   });
 });
 
@@ -261,6 +265,18 @@ describe("the pass over due requests", () => {
   test("before its park time nothing parks", async () => {
     const turn = await askingTurn();
     await turn.register();
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+  });
+
+  test("past its live wait nothing parks: the worker has given it up", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(pendingRequests.requestId, requestId));
     expect(await parkDueRequests(db, PASS)).toEqual([]);
     expect((await admission(turn.sessionId))?.admission).toBe("active");
   });
@@ -319,7 +335,7 @@ describe("the pass over due requests", () => {
     });
   });
 
-  test("a voided checkpoint takes the park time away and parks nothing", async () => {
+  test("a voided checkpoint takes the park time and the parked lifetime away and parks nothing", async () => {
     const turn = await askingTurn();
     const { requestId } = await turn.register();
     await due(requestId);
@@ -329,7 +345,10 @@ describe("the pass over due requests", () => {
       .set({ invalidatedAt: new Date() })
       .where(eq(approvalCheckpoints.manifestRef, stored.checkpointRef ?? ""));
     expect(await parkDueRequests(db, PASS)).toEqual([]);
-    expect((await row(requestId)).parkAt).toBeNull();
+    const after = await row(requestId);
+    expect(after.parkAt).toBeNull();
+    expect(after.parkedExpiresAt).toBeNull();
+    expect(after.expiresAt).toEqual(stored.expiresAt);
     expect((await admission(turn.sessionId))?.admission).toBe("active");
   });
 
@@ -342,6 +361,37 @@ describe("the pass over due requests", () => {
       parkDueRequests(db, PASS),
     ]);
     expect([...a, ...b]).toEqual([parseSessionId(turn.sessionId)]);
+  });
+});
+
+describe("a parked turn's requests", () => {
+  test("take their parked lifetime when the park is finalized", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    const stored = await row(requestId);
+    const now = new Date();
+    await parkTurnRequests(db, {
+      sessionId: turn.sessionId,
+      turnRowId: stored.turnId,
+      now,
+    });
+    const after = await row(requestId);
+    expect(after.parkedAt).toEqual(now);
+    expect(after.expiresAt).toEqual(stored.parkedExpiresAt ?? new Date(0));
+  });
+
+  test("park together at the earliest: a sibling with no parked lifetime keeps the group at its live expiry", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    const sibling = await turn.register({ timedPark: false });
+    const stored = await row(sibling.requestId);
+    await parkTurnRequests(db, {
+      sessionId: turn.sessionId,
+      turnRowId: stored.turnId,
+      now: new Date(),
+    });
+    expect((await row(requestId)).expiresAt).toEqual(stored.expiresAt);
+    expect((await row(sibling.requestId)).expiresAt).toEqual(stored.expiresAt);
   });
 });
 
@@ -364,13 +414,14 @@ describe("a park the worker declines", () => {
     return { ...turn, requestId, decline };
   }
 
-  test("for its checkpoint: active again, no park time, the expiry back to the live wait, and the pass does not open it again", async () => {
+  test("for its checkpoint: active again, no park time or parked lifetime, the live expiry kept, and the pass does not open it again", async () => {
     const turn = await parked();
     expect(await turn.decline("checkpoint_unavailable")).toEqual({
       reverted: true,
     });
     const stored = await row(turn.requestId);
     expect(stored.parkAt).toBeNull();
+    expect(stored.parkedExpiresAt).toBeNull();
     expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
     expect((await admission(turn.sessionId))?.admission).toBe("active");
     expect(await parkDueRequests(db, PASS)).toEqual([]);
@@ -381,17 +432,18 @@ describe("a park the worker declines", () => {
     await turn.decline("answer_applied");
     const stored = await row(turn.requestId);
     expect(stored.parkAt).toBeNull();
+    expect(stored.parkedExpiresAt).toBeNull();
     expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
   });
 
-  test("not now: asked again a minute later, not at the next pass", async () => {
+  test("not now: asked again a minute later, not at the next pass, with its parked lifetime", async () => {
     const turn = await parked();
     await turn.decline("not_now");
     const stored = await row(turn.requestId);
     const wait = (stored.parkAt?.getTime() ?? 0) - Date.now();
     expect(wait).toBeGreaterThan(NOT_NOW_RETRY_MS - 10_000);
     expect(wait).toBeLessThanOrEqual(NOT_NOW_RETRY_MS);
-    expect(ms(stored.createdAt, stored.expiresAt)).toBe(ON.parkedTtlMs);
+    expect(ms(stored.createdAt, stored.parkedExpiresAt)).toBe(ON.parkedTtlMs);
     expect(await parkDueRequests(db, PASS)).toEqual([]);
     await due(turn.requestId);
     expect(await parkDueRequests(db, PASS)).toEqual([
@@ -399,13 +451,11 @@ describe("a park the worker declines", () => {
     ]);
   });
 
-  test("sent again after its answer was lost, it gets the same answer", async () => {
+  test("sent again, it changes nothing more, as before", async () => {
     const turn = await parked();
-    expect(await turn.decline("checkpoint_unavailable")).toEqual({
-      reverted: true,
-    });
-    expect(await turn.decline("checkpoint_unavailable")).toEqual({
-      reverted: true,
-    });
+    await turn.decline("not_now");
+    const first = await row(turn.requestId);
+    expect(await turn.decline("not_now")).toEqual({ reverted: false });
+    expect((await row(turn.requestId)).parkAt).toEqual(first.parkAt);
   });
 });

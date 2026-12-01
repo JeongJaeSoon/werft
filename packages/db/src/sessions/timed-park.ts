@@ -6,7 +6,7 @@ import {
   type SessionId,
 } from "@werft-ai/contracts";
 import type { TimedParkSettings } from "@werft-ai/platform";
-import { and, asc, eq, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { OPEN_TURN_STATUSES } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -20,15 +20,19 @@ import {
 import { openSystemPark } from "./pause-control.ts";
 import { turnInterruptPending } from "./turn-interrupts.ts";
 
-/** How long a request waits on its worker and then as a parked request. */
-export type TimedParkTerms = { parkAfterMs: number; expiresInMs: number };
+/**
+ * How long a request waits on its worker before it parks, and how long
+ * after its registration it takes answers once parked.
+ */
+export type TimedParkTerms = { parkAfterMs: number; parkedTtlMs: number };
 
 /**
- * The park time and expiry a new request gets, or null for the live wait it
- * had before timed parks: off, a worker that cannot park on a timer, or no
- * approval-wait checkpoint to park on. A session's own waits only shorten
- * the installation's; a turn no person asked parks at once. Terms where the
- * live wait would end first, or the parked expiry before it, are none.
+ * The park time and parked lifetime a new request gets, or null for the
+ * live wait alone it had before timed parks: off, a worker that cannot park
+ * on a timer, or no approval-wait checkpoint to park on. A session's own
+ * waits only shorten the installation's; a turn no person asked parks at
+ * once. Terms where the live wait would end first, or the parked lifetime
+ * before it, are none.
  */
 export function timedParkTerms(input: {
   settings: TimedParkSettings | undefined;
@@ -46,14 +50,14 @@ export function timedParkTerms(input: {
         (own.park_after_seconds ?? Number.POSITIVE_INFINITY) * 1000,
       )
     : 0;
-  const expiresInMs = Math.min(
+  const parkedTtlMs = Math.min(
     settings.parkedTtlMs,
     (own.expire_after_seconds ?? Number.POSITIVE_INFINITY) * 1000,
   );
-  if (!(parkAfterMs < input.liveTtlMs && input.liveTtlMs <= expiresInMs)) {
+  if (!(parkAfterMs < input.liveTtlMs && input.liveTtlMs <= parkedTtlMs)) {
     return null;
   }
-  return { parkAfterMs, expiresInMs };
+  return { parkAfterMs, parkedTtlMs };
 }
 
 /** A turn's requester kind that is a person; an unknown one counts as one. */
@@ -107,10 +111,10 @@ const openRow = and(
 );
 
 /**
- * The reconciler's pass over requests whose park time passed: for each
- * session, judged again under its row lock, the system park opens and the
- * worker's next poll hands it over. Returns the sessions it parked (a dry
- * run: the candidates).
+ * The reconciler's pass over requests whose park time passed and whose live
+ * wait has not: for each session, judged again under its row lock, the
+ * system park opens and the worker's next poll hands it over. Returns the
+ * sessions it parked (a dry run: the candidates).
  */
 export async function parkDueRequests(
   db: Database,
@@ -125,6 +129,7 @@ export async function parkDueRequests(
       and(
         isNotNull(pendingRequests.parkAt),
         lte(pendingRequests.parkAt, sql`statement_timestamp()`),
+        gt(pendingRequests.expiresAt, sql`statement_timestamp()`),
         openRow,
         eq(sessions.admissionState, "active"),
         isNull(sessions.pauseReason),
@@ -157,6 +162,7 @@ export async function parkDueRequests(
             eq(pendingRequests.sessionId, sessionId),
             isNotNull(pendingRequests.parkAt),
             lte(pendingRequests.parkAt, at),
+            gt(pendingRequests.expiresAt, at),
             openRow,
           ),
         )
@@ -174,7 +180,7 @@ export async function parkDueRequests(
       if (decision === "drop") {
         await tx
           .update(pendingRequests)
-          .set({ parkAt: null })
+          .set({ parkAt: null, parkedExpiresAt: null })
           .where(
             and(
               eq(pendingRequests.sessionId, sessionId),
@@ -258,8 +264,7 @@ async function turnFacts(
 /**
  * A park the worker declined, for the requests of its attempt that had a
  * park time: `not_now` asks again a minute later; anything else takes the
- * park time away and brings the expiry back to the live wait the worker
- * still keeps, never later than it was.
+ * park time and the parked lifetime away, leaving the live wait.
  */
 export async function settleDeclinedPark(
   tx: Database,
@@ -267,7 +272,6 @@ export async function settleDeclinedPark(
     sessionId: string;
     attemptId: string;
     reason: "answer_applied" | "checkpoint_unavailable" | "not_now";
-    liveTtlMs: number | undefined;
     now: Date;
   },
 ): Promise<void> {
@@ -286,14 +290,7 @@ export async function settleDeclinedPark(
   }
   await tx
     .update(pendingRequests)
-    .set({
-      parkAt: null,
-      ...(input.liveTtlMs === undefined
-        ? {}
-        : {
-            expiresAt: sql`least(${pendingRequests.expiresAt}, ${pendingRequests.createdAt} + ${input.liveTtlMs} * interval '1 millisecond')`,
-          }),
-    })
+    .set({ parkAt: null, parkedExpiresAt: null })
     .where(mine);
 }
 

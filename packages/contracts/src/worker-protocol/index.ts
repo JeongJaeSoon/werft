@@ -957,10 +957,10 @@ export const registerPendingRequestSchema = workerScopeSchema
     // `approval_checkpoint_failed` event; a replay records nothing. Absent
     // when none was tried. Servers deploy first, as for `checkpoint`.
     checkpoint_failure: approvalCheckpointFailureSchema.optional(),
-    // This worker waits on `live_expires_in_ms` when the response has it,
-    // and may decline a park `not_now`. A server older than the field
-    // refuses the body (400); the worker sends it again without and parks
-    // only when asked, as before.
+    // This worker may decline a park `not_now`, so the server may give the
+    // request a park time. A server older than the field refuses the body
+    // (400); the worker sends it again without and parks only when asked,
+    // as before.
     timed_park: z.literal(true).optional(),
   })
   .strict()
@@ -975,16 +975,10 @@ export const registerPendingRequestSchema = workerScopeSchema
 // `expires_in_ms` is what is left, measured on the server's clock: a replay
 // never restarts the lifetime, and the worker needs no clock agreement to
 // know how long answers are still accepted.
-//
-// `live_expires_in_ms` comes only to a `timed_park` worker, for a request
-// the server will park if nobody answers: the worker waits that long, and
-// `expires_at` is how long the parked request then takes answers. A park
-// the worker declines brings the row back to the live deadline.
 export const registerPendingResponseSchema = z.object({
   request_id: requestIdSchema,
   expires_at: timestampSchema,
   expires_in_ms: z.number().int().nonnegative(),
-  live_expires_in_ms: z.number().int().nonnegative().optional(),
 });
 
 // How a registered request ended on the worker: `answered` once the callback

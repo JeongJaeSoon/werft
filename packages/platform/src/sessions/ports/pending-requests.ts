@@ -194,7 +194,7 @@ export type RegisterPendingInput = {
   noApprover?: true;
   // Present only when timed parks are on and the worker said it parks on a
   // timer: a new row with a checkpoint may get a park time and the longer
-  // parked expiry, and the result then says how long the live wait lasts.
+  // expiry it takes once parked. Its live expiry stays as without.
   timedPark?: TimedParkSettings;
 };
 
@@ -217,8 +217,6 @@ export type RegisterPendingResult =
       outcome: "registered" | "replayed";
       expiresAt: Date;
       expiresInMs: number;
-      // A row with a park time: how long the worker still waits on it live.
-      liveExpiresInMs?: number;
     }
   | { outcome: "turn_not_found" }
   // The turn has an interrupt waiting on it: nothing new may hold it open.
@@ -258,9 +256,6 @@ export type ParkDeclinedInput = {
   fence: WorkerFence;
   pauseControlId: string;
   reason: ParkDeclinedRequest["reason"];
-  // The live wait, to bring a declined timed park's expiry back to; unset
-  // when it could not be read, and the expiry stays.
-  liveTtlMs?: number;
 };
 
 // `reverted`: the park was the open pause and the session is active again.

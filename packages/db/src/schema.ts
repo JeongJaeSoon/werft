@@ -2893,6 +2893,9 @@ export const pendingRequests = pgTable(
     // When the worker should park the turn on this request. Null on rows
     // from before it and for a wait that never parks.
     parkAt: timestamp("park_at", { withTimezone: true }),
+    // The expiry the row takes when its turn parks, in place of the live one
+    // in expires_at. Null for a wait without a park time.
+    parkedExpiresAt: timestamp("parked_expires_at", { withTimezone: true }),
     // Written by the transaction that finalizes the parked turn with its
     // checkpoint. From then the row stays answerable whatever happens to
     // the attempt that asked, until it is answered, expires or is closed.

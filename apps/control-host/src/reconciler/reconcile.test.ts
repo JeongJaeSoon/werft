@@ -567,6 +567,68 @@ describe("reconciler run", () => {
     ]);
   });
 
+  test("a failed timed-park stage parks nothing and the stages after it still run", async () => {
+    const sink = new MemoryLogSink();
+    const later: string[] = [];
+    const result = await runReconciler({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      reconcile: async () => [],
+      reconcileLeases: async () => [],
+      reconcileInterrupts: async () => [],
+      expireInterrupts: async () => 0,
+      expireTerminations: async () => 0,
+      parkDue: async () => {
+        throw new Error("installation settings unreadable");
+      },
+      expireParked: async () => {
+        later.push("expireParked");
+        return [];
+      },
+      announceInputReturns: async () => {
+        later.push("announceInputReturns");
+        return [];
+      },
+      expireDecisions: async () => 0,
+      expireToolAudits: async () => 0,
+      deleteExpiredWebSessions: async () => 0,
+      purgeExpiredEnvStart: async () => 0,
+      purgeFailedSlackInboundPayloads: async () => 0,
+      purgeJudgmentBuffer: async () => ({
+        expired: 0,
+        unjudged: 0,
+        unlistened: 0,
+        batches: 0,
+      }),
+      purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+      pruneChannelSummaryHistory: async () => ({
+        channels: 0,
+        versions: 0,
+        lines: 0,
+      }),
+      purgeSlackChannelMembers: async () => 0,
+      purgeAuthAttemptWindows: async () => 0,
+      syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
+      closeIdleTasks: async () => 0,
+      reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
+      projectToolCalls: async () => ({
+        eventsRead: 0,
+        batches: 0,
+        appliedThrough: 0,
+        caughtUp: true,
+        timedOut: 0,
+        heldByFillSeconds: null,
+      }),
+    });
+    expect(result.parkedDue).toEqual([]);
+    expect(later).toEqual(["expireParked", "announceInputReturns"]);
+    expect(sink.records.filter((record) => record.level === "warn")).toEqual([
+      expect.objectContaining({
+        message: "Unanswered requests not parked",
+        fields: { dry_run: false, error: "installation settings unreadable" },
+      }),
+    ]);
+  });
+
   test("refuses HEARTBEAT_TTL_SEC outright, and invalid batch or dry-run settings", async () => {
     const logger = new StructuredLogger({ sinks: [] });
     const reconcile = async () => [];

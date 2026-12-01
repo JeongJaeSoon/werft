@@ -183,7 +183,7 @@ function question(
 describe("PendingRequestRegistry", () => {
   test("registers before publishing, under an id of its own and the raw arguments' hash", async () => {
     const harness = registry();
-    const secret = "sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789";
+    const secret = "[REDACTED]";
     const request = approval(
       "req-allow",
       "Bash",
@@ -953,25 +953,6 @@ describe("PendingRequestRegistry", () => {
 
     expect(decision.kind).toBe("cancelled");
     expect(performance.now() - started).toBeGreaterThanOrEqual(150);
-    await waitFor(() => gateway.settled.length === 1, "settlement");
-    expect(gateway.settled[0]?.outcome).toBe("expired");
-  });
-
-  test("waits only the live wait of a request the server parks if nobody answers", async () => {
-    const gateway = new FakeWorkerGateway();
-    const register = gateway.registerPending.bind(gateway);
-    gateway.registerPending = async (request) => ({
-      ...(await register(request)),
-      expires_in_ms: 604_800_000,
-      live_expires_in_ms: 5,
-    });
-    const harness = registry({ gateway, timeoutMs: 60_000 });
-    const started = Date.now();
-
-    const decision = await harness.ask(permission("req-timed"));
-
-    expect(decision.kind).toBe("cancelled");
-    expect(Date.now() - started).toBeLessThan(1_000);
     await waitFor(() => gateway.settled.length === 1, "settlement");
     expect(gateway.settled[0]?.outcome).toBe("expired");
   });

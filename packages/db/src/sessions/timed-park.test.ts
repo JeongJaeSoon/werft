@@ -80,7 +80,7 @@ describe("timedParkTerms", () => {
   test("a person's request with a checkpoint parks after five minutes and expires after seven days", () => {
     expect(timedParkTerms(base)).toEqual({
       parkAfterMs: 300_000,
-      expiresInMs: 604_800_000,
+      parkedTtlMs: 604_800_000,
     });
   });
 
@@ -104,14 +104,14 @@ describe("timedParkTerms", () => {
         ...base,
         override: { park_after_seconds: 60, expire_after_seconds: 86_400 },
       }),
-    ).toEqual({ parkAfterMs: 60_000, expiresInMs: 86_400_000 });
+    ).toEqual({ parkAfterMs: 60_000, parkedTtlMs: 86_400_000 });
     expect(
       timedParkTerms({
         ...base,
         settings: { parkAfterMs: 120_000, parkedTtlMs: 3_600_000 },
         override: { park_after_seconds: 600, expire_after_seconds: 604_800 },
       }),
-    ).toEqual({ parkAfterMs: 120_000, expiresInMs: 3_600_000 });
+    ).toEqual({ parkAfterMs: 120_000, parkedTtlMs: 3_600_000 });
     expect(
       timedParkTerms({ ...base, override: { park_after_seconds: 0 } })
         ?.parkAfterMs,
@@ -134,6 +134,6 @@ describe("timedParkTerms", () => {
         ...base,
         override: { expire_after_seconds: 1_800 },
       }),
-    ).toEqual({ parkAfterMs: 300_000, expiresInMs: 1_800_000 });
+    ).toEqual({ parkAfterMs: 300_000, parkedTtlMs: 1_800_000 });
   });
 });

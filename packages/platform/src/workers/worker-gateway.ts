@@ -3267,9 +3267,6 @@ export function createWorkerGateway(deps: {
         request_id: request.request_id,
         expires_at: result.expiresAt.toISOString(),
         expires_in_ms: result.expiresInMs,
-        ...(result.liveExpiresInMs === undefined
-          ? {}
-          : { live_expires_in_ms: result.liveExpiresInMs }),
       };
     },
 
@@ -3403,12 +3400,10 @@ export function createWorkerGateway(deps: {
       request: ParkDeclinedRequest,
     ): Promise<ParkDeclinedResponse> {
       const fence = requireScope(principal, request);
-      const liveTtlMs = await pendingTtlMs().catch(() => undefined);
       const result = await requirePending().parkDeclinedAtomic({
         fence,
         pauseControlId: request.pause_control_id,
         reason: request.reason,
-        ...(liveTtlMs === undefined ? {} : { liveTtlMs }),
       });
       if (result.outcome !== "ok") return rejected(result);
       return { reverted: result.reverted };

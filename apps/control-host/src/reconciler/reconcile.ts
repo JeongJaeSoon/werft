@@ -262,7 +262,17 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     overdue_count: terminationsOverdue,
   });
-  const parkedDue = await input.parkDue({ dryRun, limit });
+  // Nothing after it depends on this stage: a failure parks nothing this
+  // pass and leaves the rest of the pass to run.
+  const parkedDue = await input
+    .parkDue({ dryRun, limit })
+    .catch((error: unknown) => {
+      input.logger.warn("Unanswered requests not parked", {
+        dry_run: dryRun,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    });
   input.logger.info("Unanswered requests parked", {
     dry_run: dryRun,
     session_ids: parkedDue,
