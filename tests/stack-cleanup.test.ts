@@ -10,24 +10,38 @@ import {
   type DockerCall,
   refusal,
   type Target,
+  volumeNamespaceOf,
 } from "../scripts/stack-cleanup/main.ts";
 
 const PROJECT = "e2e-123456789";
+const ARMED = Date.parse("2026-12-01T10:00:00Z");
 const target: Target = {
   project: PROJECT,
   installationId: PROJECT,
   volumeNamespace: "werft",
+  notBefore: ARMED,
 };
+const LATER = "2026-12-01T10:05:00Z";
+const EARLIER = "2026-11-30T10:00:00Z";
+const later = Date.parse(LATER) / 1000;
 
+type Labels = Record<string, string>;
 type Fake = {
-  proxies?: { Id: string; Labels: Record<string, string> }[];
+  schedulerRunning?: boolean;
+  proxies?: { Id: string; Labels: Labels }[];
   containers?: {
     Id: string;
     Names: string[];
-    Labels: Record<string, string>;
+    Labels: Labels;
+    Created: number;
   }[];
-  networks?: { Id: string; Name: string; attached: string[] }[];
-  volumes?: string[];
+  networks?: {
+    Id: string;
+    Name: string;
+    Created: string;
+    attached: { Id: string; Labels: Labels }[];
+  }[];
+  volumes?: { Name: string; CreatedAt: string }[];
 };
 
 function fakeDocker(fake: Fake) {
@@ -37,20 +51,23 @@ function fakeDocker(fake: Fake) {
     const query = new URL(`http://docker${path}`).searchParams.get("filters");
     const filters =
       query === null ? {} : (JSON.parse(query) as Record<string, string[]>);
+    const label = filters.label ?? [];
     if (method !== "GET") return { status: 204, body: null };
     if (path.startsWith("/containers/json")) {
       if (filters.network) {
         const network = fake.networks?.find(
           (n) => n.Id === filters.network?.[0],
         );
+        return { status: 200, body: network?.attached ?? [] };
+      }
+      if (label.includes("com.docker.compose.service=scheduler"))
         return {
           status: 200,
-          body: (network?.attached ?? []).map((Id) => ({ Id })),
+          body: fake.schedulerRunning ? [{ Id: "scheduler" }] : [],
         };
-      }
-      if (filters.label?.[0] === `werft.egress-proxy=${PROJECT}`)
+      if (label[0] === `werft.egress-proxy=${PROJECT}`)
         return { status: 200, body: fake.proxies ?? [] };
-      if (filters.label?.[0] === `werft.installation=${PROJECT}`)
+      if (label[0] === `werft.installation=${PROJECT}`)
         return { status: 200, body: fake.containers ?? [] };
       return { status: 200, body: [] };
     }
@@ -58,7 +75,7 @@ function fakeDocker(fake: Fake) {
       return {
         status: 200,
         body:
-          filters.label?.[0] === `werft.installation=${PROJECT}`
+          label[0] === `werft.installation=${PROJECT}`
             ? (fake.networks ?? [])
             : [],
       };
@@ -67,9 +84,8 @@ function fakeDocker(fake: Fake) {
         status: 200,
         body: {
           Volumes:
-            filters.label?.[0] ===
-            `${target.volumeNamespace}.installation=${PROJECT}`
-              ? (fake.volumes ?? []).map((Name) => ({ Name }))
+            label[0] === `${target.volumeNamespace}.installation=${PROJECT}`
+              ? (fake.volumes ?? [])
               : [],
         },
       };
@@ -77,6 +93,9 @@ function fakeDocker(fake: Fake) {
   };
   return { docker, calls };
 }
+
+const changesOf = (calls: { method: string; path: string }[]) =>
+  calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
 
 // The only Docker routes the cleanup may take: list, delete, and network
 // disconnect.
@@ -90,13 +109,31 @@ const ALLOWED = [
   /^DELETE \/volumes\/[^/?]+$/,
 ];
 
-const own = {
+const own: Labels = {
   "com.docker.compose.project": PROJECT,
   "werft.installation": PROJECT,
 };
 const ownProxy = {
   Id: "proxy",
   Labels: { "com.docker.compose.project": PROJECT },
+};
+const stack: Fake = {
+  proxies: [ownProxy],
+  containers: [
+    { Id: "w1", Names: ["/ap-worker-1"], Labels: own, Created: later },
+    // No compose label (an image built elsewhere): the id alone, which the
+    // guard keeps unique, names it.
+    {
+      Id: "w2",
+      Names: ["/ap-worker-2"],
+      Labels: { "werft.installation": PROJECT },
+      Created: later,
+    },
+  ],
+  networks: [
+    { Id: "n1", Name: "werft-net-1", Created: LATER, attached: [ownProxy] },
+  ],
+  volumes: [{ Name: "werft-ws-1", CreatedAt: LATER }],
 };
 
 describe("stack-cleanup start guard", () => {
@@ -148,31 +185,19 @@ describe("stack-cleanup start guard", () => {
   ])("refuses %s", (_, environment) => {
     expect(refusal(environment)).not.toBeNull();
   });
+
+  test("reads the volume label namespace as the scheduler does", () => {
+    expect(volumeNamespaceOf(undefined)).toBe("werft");
+    expect(volumeNamespaceOf("")).toBe("werft");
+    expect(volumeNamespaceOf(" acme ")).toBe("acme");
+  });
 });
 
 describe("stack-cleanup on stop", () => {
   test("removes this stack's containers, then networks (proxy taken off first), then volumes", async () => {
-    const { docker, calls } = fakeDocker({
-      proxies: [ownProxy],
-      containers: [
-        { Id: "w1", Names: ["/ap-worker-1"], Labels: own },
-        // No compose label (an image built elsewhere): the id alone, which the
-        // guard keeps unique, names it.
-        {
-          Id: "w2",
-          Names: ["/ap-worker-2"],
-          Labels: { "werft.installation": PROJECT },
-        },
-      ],
-      networks: [{ Id: "n1", Name: "werft-net-1", attached: ["proxy"] }],
-      volumes: ["werft-ws-1"],
-    });
-    const failed = await cleanUp(docker, target, () => {});
-    expect(failed).toEqual([]);
-    const changes = calls
-      .filter((c) => c.method !== "GET")
-      .map((c) => `${c.method} ${c.path}`);
-    expect(changes).toEqual([
+    const { docker, calls } = fakeDocker(stack);
+    expect(await cleanUp(docker, target, () => {})).toEqual([]);
+    expect(changesOf(calls)).toEqual([
       "DELETE /containers/w1?force=true&v=true",
       "DELETE /containers/w2?force=true&v=true",
       "POST /networks/n1/disconnect",
@@ -186,12 +211,7 @@ describe("stack-cleanup on stop", () => {
   });
 
   test("calls no Docker route but list, delete and network disconnect", async () => {
-    const { docker, calls } = fakeDocker({
-      proxies: [ownProxy],
-      containers: [{ Id: "w1", Names: ["/w"], Labels: own }],
-      networks: [{ Id: "n1", Name: "n", attached: ["proxy", "w1"] }],
-      volumes: ["v1", "v2"],
-    });
+    const { docker, calls } = fakeDocker(stack);
     await cleanUp(docker, target, () => {});
     expect(calls.length).toBeGreaterThan(0);
     for (const call of calls)
@@ -203,10 +223,17 @@ describe("stack-cleanup on stop", () => {
   test("selects by this stack's exact labels", async () => {
     const { docker, calls } = fakeDocker({ proxies: [ownProxy] });
     await cleanUp(docker, { ...target, volumeNamespace: "acme" }, () => {});
-    const labels = calls.map((c) =>
+    const selected = calls.map((c) =>
       new URL(`http://docker${c.path}`).searchParams.get("filters"),
     );
-    expect(labels).toEqual([
+    expect(selected).toEqual([
+      JSON.stringify({
+        label: [
+          `com.docker.compose.project=${PROJECT}`,
+          "com.docker.compose.service=scheduler",
+        ],
+        status: ["running", "restarting"],
+      }),
       JSON.stringify({ label: [`werft.egress-proxy=${PROJECT}`] }),
       JSON.stringify({ label: [`werft.installation=${PROJECT}`] }),
       JSON.stringify({ label: [`werft.installation=${PROJECT}`] }),
@@ -214,26 +241,33 @@ describe("stack-cleanup on stop", () => {
     ]);
   });
 
-  test("another project under the same id: no delete at all", async () => {
+  test("a scheduler still running (out-of-order stop): no delete at all", async () => {
+    const { docker, calls } = fakeDocker({ ...stack, schedulerRunning: true });
+    const lines: string[] = [];
+    await cleanUp(docker, target, (line) => lines.push(line));
+    expect(changesOf(calls)).toEqual([]);
+    expect(lines.join("\n")).toContain("scheduler is still running");
+  });
+
+  test("another project's proxy under the same id: no delete at all", async () => {
     const { docker, calls } = fakeDocker({
+      ...stack,
       proxies: [
         ownProxy,
         { Id: "p2", Labels: { "com.docker.compose.project": `${PROJECT}r` } },
       ],
-      containers: [{ Id: "w1", Names: ["/w"], Labels: own }],
-      networks: [{ Id: "n1", Name: "n", attached: [] }],
-      volumes: ["v1"],
     });
     const lines: string[] = [];
     await cleanUp(docker, target, (line) => lines.push(line));
-    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+    expect(changesOf(calls)).toEqual([]);
     expect(lines.join("\n")).toContain(`${PROJECT}r`);
   });
 
-  test("a container of another compose project under the same id is left", async () => {
+  test("another project's container under the same id: no delete at all", async () => {
     const { docker, calls } = fakeDocker({
-      proxies: [ownProxy],
+      ...stack,
       containers: [
+        ...(stack.containers ?? []),
         {
           Id: "theirs",
           Names: ["/theirs"],
@@ -241,17 +275,61 @@ describe("stack-cleanup on stop", () => {
             "com.docker.compose.project": "verify-ap-20261031-094644-90075",
             "werft.installation": PROJECT,
           },
+          Created: later,
         },
       ],
     });
     await cleanUp(docker, target, () => {});
-    expect(calls.filter((c) => c.method !== "GET")).toEqual([]);
+    expect(changesOf(calls)).toEqual([]);
+  });
+
+  test("what predates this stack's cleanup service is left", async () => {
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      containers: [
+        {
+          Id: "old",
+          Names: ["/old"],
+          Labels: own,
+          Created: Date.parse(EARLIER) / 1000,
+        },
+      ],
+      networks: [{ Id: "n-old", Name: "old", Created: EARLIER, attached: [] }],
+      volumes: [
+        { Name: "kept-workspace", CreatedAt: EARLIER },
+        { Name: "new-workspace", CreatedAt: LATER },
+      ],
+    });
+    await cleanUp(docker, target, () => {});
+    expect(changesOf(calls)).toEqual(["DELETE /volumes/new-workspace"]);
+  });
+
+  test("a network another project's container is on is left, with that container on it", async () => {
+    const { docker, calls } = fakeDocker({
+      proxies: [ownProxy],
+      networks: [
+        {
+          Id: "n1",
+          Name: "shared",
+          Created: LATER,
+          attached: [
+            ownProxy,
+            { Id: "x", Labels: { "com.docker.compose.project": "other" } },
+          ],
+        },
+      ],
+    });
+    await cleanUp(docker, target, () => {});
+    expect(changesOf(calls)).toEqual([]);
   });
 
   test("a refused removal is reported, the rest still goes", async () => {
     const { docker: inner, calls } = fakeDocker({
       proxies: [ownProxy],
-      volumes: ["busy", "free"],
+      volumes: [
+        { Name: "busy", CreatedAt: LATER },
+        { Name: "free", CreatedAt: LATER },
+      ],
     });
     const refuse = (method: string, path: string) => {
       calls.push({ method, path });
@@ -262,9 +340,7 @@ describe("stack-cleanup on stop", () => {
         ? refuse(method, path)
         : inner(method, path, body);
     expect(await cleanUp(docker, target, () => {})).toEqual(["volume busy"]);
-    expect(calls.map((c) => `${c.method} ${c.path}`)).toContain(
-      "DELETE /volumes/free",
-    );
+    expect(changesOf(calls)).toContain("DELETE /volumes/free");
   });
 });
 
@@ -291,10 +367,12 @@ describe("stack-cleanup stays out of product installs", () => {
       path.startsWith("scripts/lib/"),
   );
 
-  test("no product file names the service", () => {
+  test("no product file names the service or its overlays", () => {
     expect(product.length).toBeGreaterThan(50);
     expect(
-      product.filter((path) => read(path).includes("stack-cleanup")),
+      product.filter((path) =>
+        /stack-cleanup|compose\.cleanup/.test(read(path)),
+      ),
     ).toEqual([]);
   });
 

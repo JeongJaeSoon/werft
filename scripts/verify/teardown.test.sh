@@ -18,7 +18,9 @@ echo "$*" >>"$FAKE_DOCKER_LOG"
 # FAKE_DOCKER_IN_USE names a volume that `ps --filter volume=` reports a container for.
 [ -z "${FAKE_DOCKER_IN_USE:-}" ] || [ "$*" != "ps -aq --filter volume=$FAKE_DOCKER_IN_USE" ] || echo c-in-use
 # FAKE_DOCKER_SERVICES: what `compose config --services` prints.
-case "$*" in *"compose "*" config --services") printf '%s\n' ${FAKE_DOCKER_SERVICES:-} ;; esac
+case "$*" in *"compose "*" config --services") [ -z "${FAKE_DOCKER_CONFIG_FAIL:-}" ] || exit 1; printf '%s\n' ${FAKE_DOCKER_SERVICES:-} ;; esac
+# FAKE_DOCKER_KILL_FAIL fails `compose kill`.
+[ -z "${FAKE_DOCKER_KILL_FAIL:-}" ] || case "$*" in *"compose "*" kill "*) exit 1 ;; esac
 # FAKE_DOCKER_PS_VOLUME_FAIL fails only the in-use check, after every listing succeeded.
 [ -z "${FAKE_DOCKER_PS_VOLUME_FAIL:-}" ] || case "$*" in "ps -aq --filter volume="*) exit 1 ;; esac
 # A file per existing volume in FAKE_DOCKER_VOLS holds its labels as JSON.
@@ -122,6 +124,14 @@ rm_at=$(grep -n -m1 ' rm -s -f -v$' "$log" | cut -d: -f1)
 [ -n "$kill_at" ] && [ -n "$rm_at" ] && [ "$kill_at" -lt "$rm_at" ]; check "down.sh: SIGKILL for stack-cleanup comes before rm -s" 0 $?
 grep -Eq ' (stop|kill)( -s SIGTERM)? stack-cleanup$' "$log"; check "down.sh: never stops stack-cleanup gently" 1 $?
 FAKE_DOCKER_FAIL=compose bash "$here/down.sh" "$id" >/dev/null 2>&1; check "down.sh: a failing compose call exits 1" 1 $?
+# A failed kill (or service list) leaves stack-cleanup armed: a later stop
+# would take the volumes, so nothing may be stopped or removed after it.
+: >"$log"
+FAKE_DOCKER_KILL_FAIL=1 FAKE_DOCKER_SERVICES="scheduler stack-cleanup" bash "$here/down.sh" "$id" >/dev/null 2>&1; check "down.sh: a failed SIGKILL exits 1" 1 $?
+grep -Eq ' rm -s | down |^local\.sh ' "$log"; check "down.sh: a failed SIGKILL stops and removes nothing" 1 $?
+: >"$log"
+FAKE_DOCKER_CONFIG_FAIL=1 FAKE_DOCKER_SERVICES="scheduler stack-cleanup" bash "$here/down.sh" "$id" >/dev/null 2>&1; check "down.sh: a failed service list exits 1" 1 $?
+grep -Eq ' rm -s | down |^local\.sh ' "$log"; check "down.sh: a failed service list stops and removes nothing" 1 $?
 bash "$here/down.sh" "$id" --keep-volumes >/dev/null 2>&1; check "down.sh: old --keep-volumes argument is a usage error" 2 $?
 
 # rm-volumes.sh: exact names with the run's prefix only.

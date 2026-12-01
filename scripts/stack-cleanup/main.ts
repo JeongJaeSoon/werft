@@ -1,5 +1,5 @@
 // A test stack's cleanup service (scripts/stack-cleanup/compose.yml). It
-// waits, and when compose stops it — `down`, or any stop of the whole stack —
+// waits, and when compose stops it — `down`, or a stop of the whole stack —
 // removes what the scheduler made for this stack outside compose: worker
 // containers, worker networks and workspace volumes. A product install never
 // runs it: no compose file, chart or quickstart path names this service.
@@ -17,14 +17,23 @@ export type Target = {
   project: string;
   installationId: string;
   volumeNamespace: string;
+  /**
+   * Epoch ms. This stack's scheduler starts only after this service is
+   * healthy, so anything carrying the installation label that is older was
+   * made by someone else and is left alone.
+   */
+  notBefore: number;
 };
 
 const COMPOSE_PROJECT = "com.docker.compose.project";
+const COMPOSE_SERVICE = "com.docker.compose.service";
 const INSTALLATION_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 // The long-lived demo stack and the werft-fresh machine; as
 // scripts/verify/protected.sh.
 const PROTECTED = ["20261031-094644-90075", "werft-fresh"];
 export const ARMED_FILE = "/tmp/stack-cleanup-armed";
+// Docker reports volume and network times to the second.
+const CLOCK_SLACK_MS = 2_000;
 
 /**
  * Why this stack may not run the cleanup, or null. Networks and volumes carry
@@ -48,17 +57,24 @@ export function refusal(
   return null;
 }
 
-function filter(key: "label" | "network", value: string): string {
-  return encodeURIComponent(JSON.stringify({ [key]: [value] }));
+/** The scheduler's own rule (local-docker config.ts): trimmed, else werft. */
+export function volumeNamespaceOf(value: string | undefined): string {
+  return value?.trim() || "werft";
+}
+
+function filters(value: Record<string, string[]>): string {
+  return encodeURIComponent(JSON.stringify(value));
 }
 
 type Container = {
   Id: string;
   Names?: string[];
   Labels?: Record<string, string>;
+  /** Unix seconds. */
+  Created?: number;
 };
-type Network = { Id: string; Name: string };
-type Volume = { Name: string };
+type Network = { Id: string; Name: string; Created?: string };
+type Volume = { Name: string; CreatedAt?: string };
 
 async function list<T>(docker: DockerCall, path: string): Promise<T[]> {
   const response = await docker("GET", path);
@@ -67,9 +83,12 @@ async function list<T>(docker: DockerCall, path: string): Promise<T[]> {
   return response.body as T[];
 }
 
+const containersWith = (value: Record<string, string[]>) =>
+  `/containers/json?all=true&filters=${filters(value)}`;
+
 /**
  * Removes this stack's scheduler-made resources. Returns the names it could
- * not remove; anything it skipped on purpose is logged, not returned.
+ * not remove; what it leaves on purpose is logged, not returned.
  */
 export async function cleanUp(
   docker: DockerCall,
@@ -86,36 +105,56 @@ export async function cleanUp(
       log(`kept ${name}: Docker answered ${status}`);
     } else log(`removed ${name}`);
   };
+  const young = (created: number | undefined, name: string) => {
+    if (created !== undefined && created >= target.notBefore - CLOCK_SLACK_MS)
+      return true;
+    log(`left ${name}: older than this stack's cleanup service`);
+    return false;
+  };
+  const foreign = (c: Container) =>
+    c.Labels?.[COMPOSE_PROJECT] !== undefined &&
+    c.Labels[COMPOSE_PROJECT] !== project;
 
-  // A second stack under the same id would have its own proxy; then the
-  // installation label no longer names this stack alone.
+  // Stopped out of order (`up --force-recreate`, a daemon shutting down):
+  // the scheduler may still launch. Leave everything.
+  const schedulers = await list<Container>(
+    docker,
+    containersWith({
+      label: [`${COMPOSE_PROJECT}=${project}`, `${COMPOSE_SERVICE}=scheduler`],
+      status: ["running", "restarting"],
+    }),
+  );
+  if (schedulers.length > 0) {
+    log("removed nothing: this stack's scheduler is still running");
+    return failed;
+  }
+
+  // Another project under the same id (its proxy, or any container of it)
+  // means the installation label no longer names this stack alone.
   const proxies = await list<Container>(
     docker,
-    `/containers/json?all=true&filters=${filter("label", `werft.egress-proxy=${installationId}`)}`,
+    containersWith({ label: [`werft.egress-proxy=${installationId}`] }),
   );
-  const foreign = proxies.filter(
-    (c) => c.Labels?.[COMPOSE_PROJECT] !== project,
+  const containers = await list<Container>(
+    docker,
+    containersWith({ label: [`werft.installation=${installationId}`] }),
   );
-  if (foreign.length > 0) {
+  const others = [...proxies, ...containers].filter(foreign);
+  if (others.length > 0) {
     log(
-      `removed nothing: installation ${installationId} also serves project(s) ${foreign
-        .map((c) => c.Labels?.[COMPOSE_PROJECT] ?? "<none>")
-        .join(", ")}`,
+      `removed nothing: installation ${installationId} is also used by project(s) ${[
+        ...new Set(others.map((c) => c.Labels?.[COMPOSE_PROJECT])),
+      ].join(", ")}`,
     );
     return failed;
   }
 
-  const containers = await list<Container>(
-    docker,
-    `/containers/json?all=true&filters=${filter("label", `werft.installation=${installationId}`)}`,
-  );
   for (const container of containers) {
     const name = container.Names?.[0]?.replace(/^\//, "") ?? container.Id;
-    const owner = container.Labels?.[COMPOSE_PROJECT];
-    if (owner !== undefined && owner !== project) {
-      log(`skipped container ${name}: compose project ${owner}`);
+    if (
+      !young(container.Created && container.Created * 1000, `container ${name}`)
+    )
       continue;
-    }
     // v: the worker's anonymous volumes go with it.
     await done(
       `container ${name}`,
@@ -125,15 +164,25 @@ export async function cleanUp(
 
   const networks = await list<Network>(
     docker,
-    `/networks?filters=${filter("label", `werft.installation=${installationId}`)}`,
+    `/networks?filters=${filters({ label: [`werft.installation=${installationId}`] })}`,
   );
   for (const network of networks) {
-    // The egress proxy joins every worker network; Docker refuses to remove
-    // a network with an endpoint on it.
+    if (!young(Date.parse(network.Created ?? ""), `network ${network.Name}`))
+      continue;
+    // The egress proxy joins every worker network, and Docker refuses to
+    // remove a network with an endpoint on it. Only this stack's own
+    // containers are taken off; anyone else's keeps the network.
     const attached = await list<Container>(
       docker,
-      `/containers/json?all=true&filters=${filter("network", network.Id)}`,
+      containersWith({ network: [network.Id] }),
     );
+    const strangers = attached.filter(
+      (c) => c.Labels?.[COMPOSE_PROJECT] !== project,
+    );
+    if (strangers.length > 0) {
+      log(`left network ${network.Name}: another project's container is on it`);
+      continue;
+    }
     for (const container of attached)
       await docker("POST", `/networks/${network.Id}/disconnect`, {
         Container: container.Id,
@@ -147,15 +196,18 @@ export async function cleanUp(
 
   const volumes = await docker(
     "GET",
-    `/volumes?filters=${filter("label", `${target.volumeNamespace}.installation=${installationId}`)}`,
+    `/volumes?filters=${filters({ label: [`${target.volumeNamespace}.installation=${installationId}`] })}`,
   );
   if (volumes.status !== 200)
     throw new Error(`GET /volumes answered ${volumes.status}`);
-  for (const volume of (volumes.body as { Volumes?: Volume[] }).Volumes ?? [])
+  for (const volume of (volumes.body as { Volumes?: Volume[] }).Volumes ?? []) {
+    if (!young(Date.parse(volume.CreatedAt ?? ""), `volume ${volume.Name}`))
+      continue;
     await done(
       `volume ${volume.Name}`,
       docker("DELETE", `/volumes/${encodeURIComponent(volume.Name)}`),
     );
+  }
   return failed;
 }
 
@@ -184,7 +236,10 @@ if (import.meta.main) {
   const target: Target = {
     project: process.env.STACK_PROJECT as string,
     installationId: process.env.EXECUTION_INSTALLATION_ID as string,
-    volumeNamespace: process.env.EXECUTION_VOLUME_LABEL_NAMESPACE || "werft",
+    volumeNamespace: volumeNamespaceOf(
+      process.env.EXECUTION_VOLUME_LABEL_NAMESPACE,
+    ),
+    notBefore: Date.now(),
   };
   const docker = socketDocker("/var/run/docker.sock");
   const log = (line: string) => console.log(`stack-cleanup: ${line}`);
