@@ -67,9 +67,16 @@ import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { createPostgresTaskCloses } from "../sessions/task-close.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
+import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
+import {
+  emergencyStopHolds,
+  lockChannelBindingsBeforeSession,
+} from "../surface/emergency-stop-hold.ts";
+import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
+import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./spec-pins.ts";
 
 const SECRET = { current: new Uint8Array(32) } as never;
@@ -820,5 +827,156 @@ export async function a2Statements(
       } as never),
     ),
   );
+
+  // What the Slack side reads of a session: a bound reply's work, the
+  // reply judge's post and held work, a thread's status, an emergency stop's
+  // hold, and the messages a records delete would mark.
+  const closing = await standalone();
+  await db
+    .update(sessions)
+    .set({ admissionState: "closing" })
+    .where(eq(sessions.id, closing));
+  const replies = createPostgresBoundReplyStore(db);
+  let work = "";
+  await path("boundReplies.work", async () => {
+    work = await replies.work(working);
+  });
+  if (work !== "open" || (await replies.work(closing)) !== "closed") {
+    throw new Error("a bound reply read another session's work");
+  }
+  let closedWork: unknown = null;
+  await path("boundReplies.closedWork", async () => {
+    closedWork = await replies.closedWork(closing);
+  });
+  if (
+    JSON.stringify(closedWork) !==
+      JSON.stringify({ admission: "closing", closeReceiptId: null }) ||
+    (await replies.closedWork(working)) !== null
+  ) {
+    throw new Error("the closed work read another session");
+  }
+  const judgments = createPostgresM1JudgmentStore(db);
+  let claimed: Awaited<ReturnType<typeof judgments.claimReply>> = null;
+  await path("m1.claimReply", async () => {
+    claimed = await judgments.claimReply();
+  });
+  const [inSessionJudgment] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT id FROM conversation_judgments WHERE input_id = ${inSession}::uuid`),
+  );
+  const claimedReply = claimed as Awaited<
+    ReturnType<typeof judgments.claimReply>
+  >;
+  if (
+    claimedReply?.id !== inSessionJudgment?.id ||
+    claimedReply?.subject.posts.map((p) => p.body).join() !== "a reply"
+  ) {
+    throw new Error("the reply judge took another post");
+  }
+  // Held for work that is closing now: its work is closed.
+  await db.execute(sql`
+    UPDATE conversation_judgments SET work_session_id = ${closing}::uuid
+    WHERE id = ${inSessionJudgment?.id}::uuid`);
+  let heldClosed = false;
+  await path("m1.heldWorkClosed", async () => {
+    heldClosed = await judgments.heldWorkClosed(inSessionJudgment?.id as never);
+  });
+  if (!heldClosed) {
+    throw new Error("the held reply's closing work read as open");
+  }
+  // A session with a channel thread and a turn waiting to run.
+  const queued = await standalone();
+  await linkOf(queued, channelBinding, "C0A2STMT", "600.980000");
+  await db.insert(turns).values({
+    sessionId: queued,
+    sequence: 1,
+    message: "waiting",
+    status: "queued",
+    sources: {
+      direct: [{ team_id: TEAM, channel_id: "C0A2STMT", ts: "600.980001" }],
+      inherited: [],
+    },
+  });
+  const statuses = createPostgresSlackThreadStatusStore(db);
+  let facts: Awaited<ReturnType<typeof statuses.facts>> = null;
+  await path("threadStatus.facts", async () => {
+    facts = await statuses.facts(queued);
+  });
+  const queuedFacts = facts as Awaited<ReturnType<typeof statuses.facts>>;
+  if (
+    queuedFacts?.admissionState !== "active" ||
+    !queuedFacts.queuedTurn ||
+    queuedFacts.runningTurn ||
+    (await statuses.facts(working))?.queuedTurn !== false
+  ) {
+    throw new Error("the thread's status read another session's turns");
+  }
+  // The channel stopped: the thread's session is held, the DM's is not.
+  await db
+    .update(surfaceBindings)
+    .set({
+      mode: "off",
+      emergencyStoppedAt: new Date(),
+      emergencyStopReason: "a leak suspected",
+    })
+    .where(eq(surfaceBindings.id, channelBinding));
+  let holds = false;
+  await path("emergencyStopHolds (a stopped channel's thread)", async () => {
+    holds = await emergencyStopHolds(db, queued);
+  });
+  if (!holds || (await emergencyStopHolds(db, working))) {
+    throw new Error("the stop's hold read another session");
+  }
+  await path("lockChannelBindingsBeforeSession", () =>
+    db.transaction((tx) =>
+      lockChannelBindingsBeforeSession(tx, {
+        sessionId: queued,
+        channelId: "C0A2STMT",
+      }),
+    ),
+  );
+  // A records delete of the channel, asked by an admin: of two mentions,
+  // the one a turn names as its source stays unmarked.
+  const channelConversation = conversationIdSchema.parse(
+    (
+      await createPostgresConversationStore(db).findOrCreateConversation({
+        kind: "channel",
+        workspaceId: ws,
+        agentId,
+        teamId: TEAM,
+        channelId: "C0A2STMT",
+      })
+    ).id,
+  );
+  for (const ts of ["600.980001", "600.980002"]) {
+    await db.execute(sql`
+      INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+        channel_id, ts, kind, session_id)
+      VALUES (${ws}::uuid, ${agentId}::uuid, ${TEAM}, 'C0A2STMT', ${ts},
+        'mention', ${queued}::uuid)`);
+  }
+  await db
+    .update(memberships)
+    .set({ role: "admin" })
+    .where(eq(memberships.userId, person));
+  let deletion: Awaited<ReturnType<typeof deleteConversationRecords>> | null =
+    null;
+  await path("deleteConversationRecords (dry run)", async () => {
+    deletion = await deleteConversationRecords(db, {
+      conversationId: channelConversation,
+      by: `${person}@example.invalid`,
+      dryRun: true,
+    });
+  });
+  const counted = deletion as Awaited<
+    ReturnType<typeof deleteConversationRecords>
+  > | null;
+  if (
+    counted?.outcome !== "dry_run" ||
+    counted.counts.engagements !== 2 ||
+    counted.counts.marked !== 1
+  ) {
+    throw new Error("the records delete marked a message a turn holds");
+  }
   return out;
 }
