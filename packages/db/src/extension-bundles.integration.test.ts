@@ -830,7 +830,7 @@ integration("extension bundles on PostgreSQL", () => {
         }),
       ),
     ).toBe("accepted");
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     expect(
       await refusal(
         approveRow(waiting, { reviewedBy: owner.actor?.userId, current: true }),

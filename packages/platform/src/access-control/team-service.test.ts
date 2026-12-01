@@ -607,7 +607,7 @@ describe("one's own teams", () => {
   });
 });
 
-describe("agent.ownerless.manage: the workspace's owners and admins only", () => {
+describe("agent.ownerless.manage: the workspace's admins only", () => {
   function ownerlessService(
     assigned: Awaited<ReturnType<AgentAdminStore["assignOwnerless"]>> = {
       outcome: "assigned",
@@ -667,7 +667,7 @@ describe("agent.ownerless.manage: the workspace's owners and admins only", () =>
       );
       expect(assigned.receipt_id).toBe("019a0000-0000-7000-8000-00000000e0a1");
       expect(calls).toEqual([
-        { roles: ["owner", "admin"], subject: { kind: "team", id: TEAM } },
+        { roles: ["admin"], subject: { kind: "team", id: TEAM } },
       ]);
     });
   }

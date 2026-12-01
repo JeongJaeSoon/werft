@@ -465,7 +465,7 @@ describe("settings console service", () => {
         ],
       },
     });
-    const listed = await settings.listConnections(caller("owner"));
+    const listed = await settings.listConnections(caller("admin"));
     expect(listed.items.map((item) => item.id)).toEqual(["a"]);
     expect(
       listSettingsConnectionsResponseSchema.safeParse(listed).success,
@@ -583,7 +583,7 @@ describe("settings console service", () => {
   });
 
   test("a stored connection of a removed kind the store refuses takes no key, models or enabling", async () => {
-    const owner = caller("owner");
+    const owner = caller("admin");
     for (const write of [
       (settings: ReturnType<typeof service>["settings"]) =>
         settings.setCredential(
