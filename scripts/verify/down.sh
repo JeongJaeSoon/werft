@@ -60,6 +60,16 @@ if ! teardown_snapshot "$COMPOSE_PROJECT_NAME"; then
 fi
 TEARDOWN_VOLUMES=$(printf '%s\n%s\n' "$TEARDOWN_VOLUMES" "$prior" | sed '/^$/d' | sort -u)
 teardown_print "$COMPOSE_PROJECT_NAME" | tee "$targets" >&2
+# First, SIGKILL for stack-cleanup (scripts/stack-cleanup/): a stop would run
+# it and take the workspace volumes this script keeps for rm-volumes.sh. A run
+# started before it existed has no such service, and nothing to kill.
+if services=$(docker compose --profile apps --profile fake-model config --services); then
+  if printf '%s\n' "$services" | grep -qx stack-cleanup; then
+    docker compose --profile apps --profile fake-model kill -s SIGKILL stack-cleanup >&2 || failed=1
+  fi
+else
+  failed=1
+fi
 # Before any down: only removing a container with -v takes its anonymous
 # volumes (the one-shot worker's /workspace, local-s3-init's image volume) with
 # it. Named volumes stay. The files are state.env's COMPOSE_FILE, overlays included.
