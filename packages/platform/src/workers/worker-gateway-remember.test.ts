@@ -443,6 +443,18 @@ describe("an allow the worker holds, judged again on /allow-check", () => {
     expect(asked).toHaveLength(1);
   });
 
+  test("a caller limit found once the policy has said no refuses rather than asks", async () => {
+    const { allowCheck, reads } = wired({
+      outcome: "deny",
+      callerLimited: { dimension: "tool", after: true },
+    });
+    expect(await allowCheck("grant")).toMatchObject({
+      allowed: false,
+      caller_limited: { dimension: "tool" },
+    });
+    expect(reads).toHaveLength(2);
+  });
+
   test("an older worker's /session-allow hears a caller limit as a plain no, so the call goes to a person", async () => {
     const { check, reads } = wired({ callerLimited: { dimension: "tool" } });
     expect(await check()).toEqual({ allowed: false });

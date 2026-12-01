@@ -2132,11 +2132,13 @@ export function createWorkerGateway(deps: {
         }
         throw error;
       });
-    if (decision.outcome !== "allow") return { allowed: false };
-    // The lease or the session may have moved while the policy was asked.
+    // The lease or the session may have moved while the policy was asked,
+    // and a limit set meanwhile refuses the call even when the policy says
+    // no: refused, it is not put to a person.
     const after = await read();
     if (after.outcome !== "ok") return rejected(after);
     if (after.callerLimited !== undefined) return limited(after.callerLimited);
+    if (decision.outcome !== "allow") return { allowed: false };
     return { allowed: after.grant !== null };
   }
 
