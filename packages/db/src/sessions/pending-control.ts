@@ -53,6 +53,11 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
+import {
+  personAsked,
+  settleDeclinedPark,
+  timedParkTerms,
+} from "./timed-park.ts";
 import { insertAskedToolCallAudit } from "./tool-call-audit.ts";
 import { openInterruptFor, turnInterruptPending } from "./turn-interrupts.ts";
 
@@ -160,6 +165,7 @@ export function createPostgresWorkerPendingStore(
                 id: turns.id,
                 status: turns.status,
                 sequence: turns.sequence,
+                requesterKind: turns.requesterKind,
               })
               .from(turns)
               .where(
@@ -203,6 +209,18 @@ export function createPostgresWorkerPendingStore(
               0,
               existing.expiresAt.getTime() - at.getTime(),
             ),
+            // The live wait is the lifetime as it is read now, from the
+            // registration: the row keeps only the parked expiry.
+            ...(existing.parkAt === null
+              ? {}
+              : {
+                  liveExpiresInMs: Math.max(
+                    0,
+                    existing.createdAt.getTime() +
+                      input.ttlMs() -
+                      at.getTime(),
+                  ),
+                }),
           };
         }
         // A new registration only in the turn this attempt is running: a
@@ -219,7 +237,15 @@ export function createPostgresWorkerPendingStore(
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
         if (input.noApprover === true) return { outcome: "no_approver" };
         const ttlMs = input.ttlMs();
-        const expiresAt = new Date(at.getTime() + ttlMs);
+        const terms = timedParkTerms({
+          settings: input.timedPark,
+          checkpoint: input.checkpoint !== undefined,
+          personAsked: personAsked(turn.requesterKind),
+          override: fenced.session.permissionWaitOverride,
+          liveTtlMs: ttlMs,
+        });
+        const expiresInMs = terms?.expiresInMs ?? ttlMs;
+        const expiresAt = new Date(at.getTime() + expiresInMs);
         // Read before the insert: whether the stream already says this
         // session is waiting, and whether that is still true. An earlier
         // wait that lapsed with no write is reported first, so the stream
@@ -276,6 +302,8 @@ export function createPostgresWorkerPendingStore(
           payload: input.request,
           inputHash: input.inputHash,
           expiresAt,
+          parkAt:
+            terms === null ? null : new Date(at.getTime() + terms.parkAfterMs),
           createdAt: at,
           toolUseId: input.announce?.tool_use_id ?? null,
           tool: input.announce?.tool ?? null,
@@ -360,7 +388,8 @@ export function createPostgresWorkerPendingStore(
         return {
           outcome: "registered",
           expiresAt,
-          expiresInMs: ttlMs,
+          expiresInMs,
+          ...(terms === null ? {} : { liveExpiresInMs: ttlMs }),
         };
       });
     },
@@ -659,7 +688,21 @@ export function createPostgresWorkerPendingStore(
           .limit(1)
           .for("update");
         if (pause?.id !== input.pauseControlId) {
-          return { outcome: "ok", reverted: false };
+          // A decline sent again after its answer was lost gets the same
+          // answer: the park it cancelled is the receipt it failed.
+          const [cancelled] = await tx
+            .select({ id: receipts.id })
+            .from(receipts)
+            .where(
+              and(
+                eq(receipts.id, input.pauseControlId),
+                eq(receipts.status, "failed"),
+                sql`${receipts.targetRef}->>'session_id' = ${fence.sessionId}`,
+                sql`${receipts.error}->>'code' = 'PAUSE_CANCELLED'`,
+              ),
+            )
+            .limit(1);
+          return { outcome: "ok", reverted: cancelled !== undefined };
         }
         // After the receipt lock's wait, before the first write.
         const now = await dbNow(tx);
@@ -687,6 +730,13 @@ export function createPostgresWorkerPendingStore(
             updatedAt: now,
           })
           .where(eq(receipts.id, pause.id));
+        await settleDeclinedPark(tx, {
+          sessionId: fence.sessionId,
+          attemptId: fence.attemptId,
+          reason: input.reason,
+          liveTtlMs: input.liveTtlMs,
+          now,
+        });
         await recordStatus(tx, {
           sessionId: fence.sessionId,
           phase: publicStatus(

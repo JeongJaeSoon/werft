@@ -182,6 +182,7 @@ import {
 } from "../sessions/index.ts";
 import type {
   ApprovalCheckpointCommit,
+  TimedParkSettings,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
 import type {
@@ -328,6 +329,12 @@ export type WorkerGatewayOptions = {
    * the next one; when it fails, the registration is a retryable 503.
    */
   pendingTtlMs?: number | (() => Promise<number>);
+  /**
+   * The installation's timed-park waits, or null while timed parks are off.
+   * Asked only for a registration from a worker that parks on a timer; a
+   * failed read registers it with the live wait alone, as when off.
+   */
+  timedPark?: () => Promise<TimedParkSettings | null>;
   /** Upper bound on nextInput long-polling. */
   maxWaitMs?: number;
   /** Once aborted, nextInput answers with what it has instead of waiting. */
@@ -3192,6 +3199,10 @@ export function createWorkerGateway(deps: {
         (ms) => ({ ms }),
         (error: unknown) => ({ error }),
       );
+      const timedPark =
+        request.timed_park === true && deps.options.timedPark !== undefined
+          ? await deps.options.timedPark().catch(() => null)
+          : null;
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
       const answerable =
@@ -3219,6 +3230,7 @@ export function createWorkerGateway(deps: {
           ? {}
           : { checkpointFailure: request.checkpoint_failure }),
         ...(answerable ? {} : { noApprover: true }),
+        ...(timedPark === null ? {} : { timedPark }),
       });
       if (result.outcome === "no_approver") {
         // Not retryable: the worker denies the call at once rather than
@@ -3255,6 +3267,9 @@ export function createWorkerGateway(deps: {
         request_id: request.request_id,
         expires_at: result.expiresAt.toISOString(),
         expires_in_ms: result.expiresInMs,
+        ...(result.liveExpiresInMs === undefined
+          ? {}
+          : { live_expires_in_ms: result.liveExpiresInMs }),
       };
     },
 
@@ -3388,10 +3403,12 @@ export function createWorkerGateway(deps: {
       request: ParkDeclinedRequest,
     ): Promise<ParkDeclinedResponse> {
       const fence = requireScope(principal, request);
+      const liveTtlMs = await pendingTtlMs().catch(() => undefined);
       const result = await requirePending().parkDeclinedAtomic({
         fence,
         pauseControlId: request.pause_control_id,
         reason: request.reason,
+        ...(liveTtlMs === undefined ? {} : { liveTtlMs }),
       });
       if (result.outcome !== "ok") return rejected(result);
       return { reverted: result.reverted };

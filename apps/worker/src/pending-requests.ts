@@ -195,6 +195,10 @@ export class PendingRequestRegistry {
   private roundWaiters: Array<{ round: number; resolve: () => void }> = [];
   private again = false;
   private wakeSleep: (() => void) | undefined;
+  // Registrations carry `timed_park` until a server older than it refuses
+  // the field; one it took says the server also takes a `not_now` decline.
+  private offersTimedPark = true;
+  private timedParkTaken = false;
 
   constructor(options: PendingRequestsOptions) {
     this.options = options;
@@ -288,6 +292,11 @@ export class PendingRequestRegistry {
    * has gone out, so the rows a park leaves open are exactly the ones held
    * here.
    */
+  /** A server took this worker's `timed_park`, so it knows `not_now`. */
+  get takesTimedPark(): boolean {
+    return this.timedParkTaken;
+  }
+
   get parkReady(): boolean {
     return (
       this.pending.size > 0 &&
@@ -648,6 +657,7 @@ export class PendingRequestRegistry {
       if (sent && !this.pending.has(requestId)) on.closed();
       sent = true;
       const carried = checkpoint();
+      const timedPark = this.offersTimedPark;
       try {
         const response = await this.options.gateway.registerPending({
           ...this.options.scope(),
@@ -660,7 +670,9 @@ export class PendingRequestRegistry {
           // sends it (the request schema is strict).
           announce: { tool_use_id: toolUseId, tool },
           ...carried,
+          ...(timedPark ? { timed_park: true } : {}),
         });
+        if (timedPark) this.timedParkTaken = true;
         on.mayHaveLanded();
         const entry = this.pending.get(requestId);
         if (entry === undefined) {
@@ -676,9 +688,13 @@ export class PendingRequestRegistry {
         // holds the engine for answers that can no longer be given, and
         // giving up before it denies one the owner may still send. The
         // margin lets an answer taken just before it still be picked up.
+        // A request the server parks if nobody answers is waited on only
+        // for its live wait; the parked expiry is the server's to keep.
         entry.registered = true;
         entry.deadline =
-          performance.now() + response.expires_in_ms + 2 * interval;
+          performance.now() +
+          (response.live_expires_in_ms ?? response.expires_in_ms) +
+          2 * interval;
         this.arm(requestId);
         this.poll();
         return;
@@ -698,6 +714,16 @@ export class PendingRequestRegistry {
           error.code === "CHECKPOINT_UNAVAILABLE"
         ) {
           on.refused();
+          continue;
+        }
+        // A server older than `timed_park` refuses the strict body and
+        // wrote nothing: this worker asks without it from now on.
+        if (
+          timedPark &&
+          error instanceof WorkerGatewayRequestError &&
+          error.status === 400
+        ) {
+          this.offersTimedPark = false;
           continue;
         }
         // Only a request the gateway answered as refused wrote nothing.

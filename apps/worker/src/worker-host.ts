@@ -7,6 +7,7 @@ import type {
   ClaimPrincipal,
   ControlIntent,
   NextInputResponse,
+  ParkDeclinedRequest,
   PermissionGrant,
   ReleaseRequest,
   RepositoryAttachOrder,
@@ -290,6 +291,8 @@ type Settlement = {
 type Turn = {
   /** Past its terminal: what the engine emits now belongs to no turn. */
   closed: boolean;
+  /** Timed parks this turn declined `not_now`; past the cap it declines for good. */
+  parkNotNow?: number;
   /** Its settlement is decided and its stream cut; later ones are ignored. */
   cut: boolean;
   /**
@@ -483,6 +486,9 @@ const TOOL_USE_FRAME_WAIT_MS = 10_000;
  */
 const PARKED_STATE_MAX_BYTES = 1024 * 1024;
 const NOTHING_WAITING = "The turn is no longer waiting on a person alone";
+// A park blocked by something that passes (a tool still running) is asked
+// again a minute later, this many times; then the turn waits live.
+const PARK_NOT_NOW_MAX = 5;
 /**
  * The most an approval-wait checkpoint may take, lease to upload. Past it
  * the request is registered without one, and a crash leaves the turn unknown
@@ -2808,18 +2814,33 @@ export class WorkerHost {
       });
       await this.declinePark(
         control.control_id,
-        blocked.reason === NOTHING_WAITING
-          ? "answer_applied"
-          : "checkpoint_unavailable",
+        this.parkDeclineReason(blocked, turn),
       );
       return;
     }
     this.cutForPark(run, turn, control.control_id);
   }
 
+  private parkDeclineReason(
+    blocked: { lasting: boolean; reason: string },
+    turn: Turn,
+  ): ParkDeclinedRequest["reason"] {
+    if (blocked.reason === NOTHING_WAITING) return "answer_applied";
+    const asked = turn.parkNotNow ?? 0;
+    if (
+      !blocked.lasting &&
+      this.pending?.takesTimedPark === true &&
+      asked < PARK_NOT_NOW_MAX
+    ) {
+      turn.parkNotNow = asked + 1;
+      return "not_now";
+    }
+    return "checkpoint_unavailable";
+  }
+
   private async declinePark(
     controlId: string,
-    reason: "answer_applied" | "checkpoint_unavailable",
+    reason: ParkDeclinedRequest["reason"],
   ): Promise<void> {
     try {
       const { reverted } = await this.withRetry(() =>

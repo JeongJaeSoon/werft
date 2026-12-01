@@ -2184,6 +2184,16 @@ const workers = createWorkerGateway({
     // exactly this long once the request is registered.
     pendingTtlMs: async () =>
       (await installationConfig.get("pending_request_ttl_sec")) * 1000,
+    timedPark: async () =>
+      (await installationConfig.get("timed_park_enabled"))
+        ? {
+            parkAfterMs:
+              (await installationConfig.get("pending_request_park_after_sec")) *
+              1000,
+            parkedTtlMs:
+              (await installationConfig.get("parked_request_ttl_sec")) * 1000,
+          }
+        : null,
     stopWaiting: shutdown.stopWaiting,
   },
 });

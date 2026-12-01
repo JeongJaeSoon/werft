@@ -82,6 +82,10 @@ describe("reconciler run", () => {
         });
         return 2;
       },
+      parkDue: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 12 });
+        return ["session-p"];
+      },
       expireParked: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return ["session-f"];
@@ -159,6 +163,7 @@ describe("reconciler run", () => {
     expect(result.interrupts).toHaveLength(1);
     expect(result.interruptsOverdue).toBe(3);
     expect(result.terminationsOverdue).toBe(2);
+    expect(result.parkedDue).toEqual(["session-p"]);
     expect(result.parkedExpired).toEqual(["session-f"]);
     expect(result.decisionsExpired).toBe(5);
     expect(result.toolAuditsExpired).toBe(7);
@@ -370,6 +375,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 0;
       },
+      parkDue: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return [];
+      },
       expireParked: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -454,6 +463,7 @@ describe("reconciler run", () => {
       true,
       true,
       true,
+      true,
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.tasksClosedIdle).toBeNull();
@@ -505,6 +515,7 @@ describe("reconciler run", () => {
         reconcileInterrupts: async () => [],
         expireInterrupts: async () => 0,
         expireTerminations: async () => 0,
+        parkDue: async () => [],
         expireParked: async () => [],
         announceInputReturns: async () => [],
         expireDecisions: async () => 0,
@@ -558,6 +569,7 @@ describe("reconciler run", () => {
     const reconcileInterrupts = async () => [];
     const expireInterrupts = async () => 0;
     const expireTerminations = async () => 0;
+    const parkDue = async () => [];
     const expireParked = async () => [];
     const announceInputReturns = async () => [];
     const expireDecisions = async () => 0;
@@ -607,6 +619,7 @@ describe("reconciler run", () => {
           reconcileInterrupts,
           expireInterrupts,
           expireTerminations,
+          parkDue,
           expireParked,
           announceInputReturns,
           expireDecisions,
@@ -636,6 +649,7 @@ describe("reconciler run", () => {
         reconcileInterrupts,
         expireInterrupts,
         expireTerminations,
+        parkDue,
         expireParked,
         announceInputReturns,
         expireDecisions,
@@ -663,6 +677,7 @@ describe("reconciler run", () => {
         reconcileInterrupts,
         expireInterrupts,
         expireTerminations,
+        parkDue,
         expireParked,
         announceInputReturns,
         expireDecisions,
