@@ -1228,7 +1228,7 @@ describe("purgeStoredCodex, by stored markers and in batches", () => {
         eventId: 1,
       });
     }
-    const operator = await person(db, w.workspaceId, "owner");
+    const operator = await person(db, w.workspaceId, "admin");
     const [attempt] = await db
       .select({ id: schema.attempts.id })
       .from(schema.attempts)
