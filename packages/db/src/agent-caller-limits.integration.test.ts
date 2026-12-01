@@ -32,7 +32,7 @@ import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 const CATALOG = testSessionCatalog();
 

@@ -134,7 +134,7 @@ describe("conversation turns (0345)", () => {
       [adminId],
     );
     await client.query(
-      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'owner')",
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
       [workspaceId, adminId],
     );
     const team = await fixtureTeam(db, workspaceId);

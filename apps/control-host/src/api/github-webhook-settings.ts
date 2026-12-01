@@ -16,7 +16,7 @@ import {
   type Caller,
   SessionServiceError,
 } from "@werft-ai/platform";
-import { requireSignInOwner } from "./provider-admin.ts";
+import { requireSignInAdmin } from "./provider-admin.ts";
 import { GITHUB_WEBHOOK_PATH } from "./routes/github/github-webhook.ts";
 import { parseEventsPublicUrl } from "./slack-config.ts";
 
@@ -122,7 +122,7 @@ export function createGitHubWebhookSettingsAdmin(deps: {
 
   return {
     async read(caller: Caller): Promise<GitHubWebhookSettings> {
-      await requireSignInOwner(deps.authorization, caller);
+      await requireSignInAdmin(deps.authorization, caller);
       return view(
         caller,
         (await deps.store.read())?.publicUrl ?? null,
@@ -134,7 +134,7 @@ export function createGitHubWebhookSettingsAdmin(deps: {
       caller: Caller,
       body: UpdateGitHubWebhookSettingsRequest,
     ): Promise<UpdateGitHubWebhookSettingsResponse> {
-      const audit = await requireSignInOwner(deps.authorization, caller);
+      const audit = await requireSignInAdmin(deps.authorization, caller);
       const raw = body.webhook_public_url?.trim() || null;
       const value = raw === null ? null : parseEventsPublicUrl(raw);
       if (raw !== null && value === null) {
@@ -179,7 +179,7 @@ export function createGitHubWebhookSettingsAdmin(deps: {
       caller: Caller,
       body: RetryGitHubWebhookUpdatesRequest,
     ): Promise<RetryGitHubWebhookUpdatesResponse> {
-      await requireSignInOwner(deps.authorization, caller);
+      await requireSignInAdmin(deps.authorization, caller);
       const saved = (await deps.store.read())?.publicUrl ?? null;
       if (saved === null) {
         throw new SessionServiceError(

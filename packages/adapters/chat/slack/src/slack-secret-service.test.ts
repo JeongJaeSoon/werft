@@ -110,7 +110,7 @@ describe("slackPublicUrlsOf", () => {
 });
 
 describe("Slack secret service", () => {
-  test.each(["owner", "admin"] as const)(
+  test.each(["admin"] as const)(
     "an %s in a console session sets, reads back the summary and deletes",
     async (role) => {
       const { service, secrets, slack, tokenStore } = serviceWith();
@@ -176,12 +176,12 @@ describe("Slack secret service", () => {
 
   test("a token pasted by another Slack user is stored with a warning", async () => {
     const { service, slack } = serviceWith();
-    await service.setConfigToken(user("owner"), WORKSPACE, async () =>
+    await service.setConfigToken(user("admin"), WORKSPACE, async () =>
       slack.issueRefresh(),
     );
     slack.state.userId = "U0SECOND";
     const set = await service.setConfigToken(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       async () => slack.issueRefresh(),
     );
@@ -207,14 +207,14 @@ describe("Slack secret service", () => {
     expect(slack.state.calls).toEqual([]);
   });
 
-  test("an API key, or an owner calling on a key's surface, is refused", async () => {
+  test("an API key, or an admin calling on a key's surface, is refused", async () => {
     const { service, secrets } = serviceWith();
     expect(
       (await refusal(service.setConfigToken(key, WORKSPACE, UNREAD))).code,
     ).toBe("FORBIDDEN");
     expect(
       await refusal(
-        service.setConfigToken(user("owner", "api"), WORKSPACE, UNREAD),
+        service.setConfigToken(user("admin", "api"), WORKSPACE, UNREAD),
       ),
     ).toEqual({
       code: "FORBIDDEN",
@@ -223,9 +223,9 @@ describe("Slack secret service", () => {
     expect(secrets.values.size).toBe(0);
   });
 
-  test("an owner of another workspace finds nothing", async () => {
+  test("an admin of another workspace finds nothing", async () => {
     const { service } = serviceWith();
-    const caller = user("owner", "web", OTHER_WORKSPACE);
+    const caller = user("admin", "web", OTHER_WORKSPACE);
     expect(
       (await refusal(service.setConfigToken(caller, WORKSPACE, UNREAD))).code,
     ).toBe("NOT_FOUND");
@@ -234,7 +234,7 @@ describe("Slack secret service", () => {
   test("without a master key the API answers unavailable", async () => {
     const { service } = serviceWith({ off: true });
     expect(
-      (await refusal(service.describeConfigToken(user("owner"), WORKSPACE)))
+      (await refusal(service.describeConfigToken(user("admin"), WORKSPACE)))
         .code,
     ).toBe("BACKEND_UNAVAILABLE");
   });
@@ -242,7 +242,7 @@ describe("Slack secret service", () => {
   test("deleting what was never set is not found", async () => {
     const { service } = serviceWith();
     expect(
-      (await refusal(service.deleteConfigToken(user("owner"), WORKSPACE))).code,
+      (await refusal(service.deleteConfigToken(user("admin"), WORKSPACE))).code,
     ).toBe("NOT_FOUND");
   });
 
@@ -253,7 +253,7 @@ describe("Slack secret service", () => {
       expect(
         await refusal(
           service.setAppSecret(
-            user("owner"),
+            user("admin"),
             WORKSPACE,
             APP,
             "slack_signing_secret",
@@ -271,7 +271,7 @@ describe("Slack secret service", () => {
   test("a manual app's secret is set on that app alone", async () => {
     const { service, secrets, slack } = serviceWith({ appKind: "manual" });
     await service.setAppSecret(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       APP,
       "slack_signing_secret",
@@ -285,7 +285,7 @@ describe("Slack secret service", () => {
   test("an unknown app is not found", async () => {
     const { service } = serviceWith({ appKind: null });
     const attempt = service.setAppSecret(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       APP,
       "slack_bot_token",

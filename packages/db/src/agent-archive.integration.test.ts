@@ -114,14 +114,14 @@ integration("deleting an agent on PostgreSQL", () => {
       passwordHash: "argon2id$placeholder",
       displayName: "owner",
     });
-    await db.insert(memberships).values({ workspaceId, userId, role: "owner" });
+    await db.insert(memberships).values({ workspaceId, userId, role: "admin" });
     const owner = callerFor(
       {
         kind: "user",
         id: userId,
         workspace_id: workspaceId,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),
@@ -298,7 +298,7 @@ integration("deleting an agent on PostgreSQL", () => {
       scopes: ["sessions:read"],
       expiresAt: null,
       receiptId: randomUUID(),
-      issuerRoles: ["owner", "admin"],
+      issuerRoles: ["admin", "admin"],
     });
     expect(issued.outcome).toBe("agent_not_found");
     const adminChange = await admins.add({
@@ -306,7 +306,7 @@ integration("deleting an agent on PostgreSQL", () => {
       receiptId: randomUUID(),
       agentId,
       subject: { kind: "user", id: userId },
-      managerRoles: ["owner", "admin"],
+      managerRoles: ["admin", "admin"],
     });
     expect(adminChange.outcome).toBe("not_found");
 
@@ -559,7 +559,7 @@ integration("deleting an agent on PostgreSQL", () => {
         scopes: ["sessions:read"],
         expiresAt: null,
         receiptId: randomUUID(),
-        issuerRoles: ["owner", "admin"],
+        issuerRoles: ["admin", "admin"],
       });
       issued.catch(() => {});
       await waitUntil(

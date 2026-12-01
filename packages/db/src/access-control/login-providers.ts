@@ -6,6 +6,7 @@ import {
   type LoginProviderSecretSlot,
   type LoginProviderSecretSummary,
   type LoginProviderStore,
+  MANAGEMENT_ROLES,
   type SecretKey,
   type SecretSlot,
   secretOwnerRef,
@@ -608,7 +609,7 @@ export function createPostgresLoginProviderAdminStore(
         // Asked again under the locks a demotion, an offboarding or a
         // membership turned back on takes: the account, then every membership
         // of it. A pass is written only while the session still lands on an
-        // owner of the workspace the policy approved, as resolveWebSession
+        // admin of the workspace the policy approved, as resolveWebSession
         // would read it. After the provider row, as a sign-in through it
         // takes them.
         const [account] = await tx
@@ -629,7 +630,9 @@ export function createPostgresLoginProviderAdminStore(
           : null;
         if (
           lands?.workspaceId !== input.audit.workspaceId ||
-          lands.role !== "owner"
+          !(MANAGEMENT_ROLES["installation.settings.manage"] ?? []).includes(
+            lands.role,
+          )
         ) {
           return { outcome: "refused" as const };
         }

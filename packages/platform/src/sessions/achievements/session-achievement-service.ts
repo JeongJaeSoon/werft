@@ -111,7 +111,7 @@ export function createSessionAchievementService(deps: {
       }
     },
 
-    /** Owners and admins who can read the session; a person, never a key. */
+    /** Admins who can read the session; a person, never a key. */
     async rejudge(
       caller: Caller,
       rawSessionId: string,

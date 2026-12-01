@@ -17,8 +17,7 @@ const links = (nav: HTMLElement) =>
     .map((link) => [link.textContent, link.getAttribute("href")]);
 
 const ROLES = [
-  ["owner", me()],
-  ["admin", me(undefined, "admin")],
+  ["admin", me()],
   ["member", memberMe()],
 ] as const;
 
@@ -41,7 +40,7 @@ describe("settings areas", () => {
 
   for (const [role, signedInAs, expected] of [
     [
-      "owner",
+      "admin",
       me(),
       [
         ["일반", "/settings/workspace"],
@@ -53,19 +52,6 @@ describe("settings areas", () => {
         ["감사 기록", "/settings/workspace/audit-log"],
         ["연동", "/settings/workspace/integrations/slack"],
         ["모델 연결", "/settings/workspace/model-connections"],
-        ["MCP 서버", "/settings/workspace/mcp-servers"],
-        ["스킬 라이브러리", "/settings/workspace/skills"],
-      ],
-    ],
-    [
-      "admin",
-      me(undefined, "admin"),
-      [
-        ["일반", "/settings/workspace"],
-        ["성과 규칙", "/settings/workspace/achievement-rules"],
-        ["조직 관리 키", "/settings/workspace/api-keys"],
-        ["관리자 없는 에이전트", "/settings/workspace/ownerless-agents"],
-        ["연동", "/settings/workspace/integrations/slack"],
         ["MCP 서버", "/settings/workspace/mcp-servers"],
         ["스킬 라이브러리", "/settings/workspace/skills"],
       ],

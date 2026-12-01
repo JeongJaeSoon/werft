@@ -124,7 +124,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
   }
 
   /**
-   * The provider's settings as an owner would leave them, before a sign-in
+   * The provider's settings as an admin would leave them, before a sign-in
    * starts. What a setting is not given goes back to its default.
    */
   async function configure(providerId: string, settings: Settings = {}) {
@@ -201,7 +201,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
       clientSecret: CLIENT_SECRET,
     });
 
-    // A client secret is stored under a workspace, so the owner comes first.
+    // A client secret is stored under a workspace, so an admin comes first.
     const created = await appFor(randomUUID(), otherIdp).post(
       "/v1/auth/bootstrap",
       {
@@ -258,7 +258,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     await database?.drop();
   });
 
-  test("bootstrap gives the owner a kind=password login method", async () => {
+  test("bootstrap gives the first admin a kind=password login method", async () => {
     const methods = await methodsOf(ownerId);
     expect(methods).toHaveLength(1);
     expect(methods[0]).toMatchObject({
@@ -284,7 +284,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
   });
 
   test("rule 2: a live invite creates a passwordless account, accepts the invite and signs in", async () => {
-    const inviteId = await invite("bob@example.com", "owner");
+    const inviteId = await invite("bob@example.com", "admin");
     const { app, signIn } = await google();
     const response = await signIn({
       sub: "sub-bob",
@@ -294,7 +294,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     });
     expect(response.status).toBe(200);
     const body = await signedInBody(response);
-    expect(body).toMatchObject({ workspace_id: workspaceId, role: "owner" });
+    expect(body).toMatchObject({ workspace_id: workspaceId, role: "admin" });
     const bob = await userByEmail("bob@example.com");
     expect(bob).toMatchObject({
       id: body.user_id,
@@ -444,7 +444,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     expect(await signedInBody(response)).toMatchObject({
       user_id: ownerId,
       workspace_id: workspaceId,
-      role: "owner",
+      role: "admin",
     });
     expect(sessionCookie(response)).not.toBe("");
     expect(await db.$count(webSessions)).toBe(sessionsBefore + 1);
@@ -530,7 +530,7 @@ integration("provider sign-in first-entry rules on PostgreSQL", () => {
     expect(sessionCookie(passwordless)).toBe("");
   });
 
-  test("an owner cannot issue a reset link for a passwordless account", async () => {
+  test("an admin cannot issue a reset link for a passwordless account", async () => {
     const { app, post } = await google();
     const login = await post("/v1/auth/login", {
       email: "owner@example.com",

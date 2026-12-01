@@ -103,7 +103,7 @@ export const setSessionShareResponseSchema = z
 export const justificationSchema = z.string().trim().min(1).max(1000);
 
 /**
- * An owner or admin reading a session outside its share. The
+ * An admin reading a session outside its share. The
  * reason is kept with the decision; the read changes nothing.
  */
 export const auditReadRequestSchema = z

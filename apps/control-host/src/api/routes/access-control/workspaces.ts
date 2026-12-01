@@ -54,24 +54,20 @@ export function registerWorkspaceRoutes(
     if (decision.reason_code === "not_found") {
       throw new ApiHttpError(404, "NOT_FOUND", "Resource not found");
     }
-    // The policy already holds this to owners; the principal check keeps
-    // the store's ownerUserId a person's.
-    if (
-      decision.outcome !== "allow" ||
-      principal.kind !== "user" ||
-      principal.role !== "owner"
-    ) {
+    // The policy holds this to the roles that manage it; the principal
+    // check keeps the store's adminUserId a person's.
+    if (decision.outcome !== "allow" || principal.kind !== "user") {
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "Only an owner can change audit retention",
+        "Only an admin can change audit retention",
       );
     }
     const body = await parseJsonBody(context, auditRetentionRequestSchema);
     if (
       !(await deps.retention.setAuditRetentionDays({
         workspaceId,
-        ownerUserId: principal.id,
+        adminUserId: principal.id,
         principal: caller,
         days: body.audit_retention_days,
       }))
@@ -103,7 +99,7 @@ export function registerWorkspaceRoutes(
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "Only an owner or admin can change the Slack guest setting",
+        "Only an admin can change the Slack guest setting",
         false,
         undefined,
         { reason_code: decision.reason_code },
@@ -144,7 +140,7 @@ export function registerWorkspaceRoutes(
       throw new ApiHttpError(
         403,
         "FORBIDDEN",
-        "Only an owner or admin can change the WebFetch host check",
+        "Only an admin can change the WebFetch host check",
         false,
         undefined,
         { reason_code: decision.reason_code },

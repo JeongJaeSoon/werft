@@ -29,7 +29,7 @@ import {
 import { createPostgresTeamStore } from "./member-teams.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin"];
 const ROUNDS = 20;
 
 // A team's archive, or the disable of its only live member, and naming that
@@ -87,7 +87,7 @@ integration(
       await db
         .insert(workspaces)
         .values({ id: ws, slug: `ws-${ws.slice(0, 8)}`, name: "ws" });
-      const owner = await person(db, ws, "owner");
+      const owner = await person(db, ws, "admin");
       const gone = await person(db, ws, "member");
       const agentId = randomUUID();
       await fixtureAgent(

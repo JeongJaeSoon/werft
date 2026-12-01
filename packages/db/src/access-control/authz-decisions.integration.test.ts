@@ -393,19 +393,19 @@ integration("authz_decisions on PostgreSQL", () => {
     return userId;
   }
 
-  test("only an active owner writes the retention into the workspace settings", async () => {
+  test("only an active admin writes the retention into the workspace settings", async () => {
     const workspaceId = await workspace({ kill_switch: true });
     const store = createPostgresAuditRetention(db);
-    const set = (ownerUserId: string, days: number, id = workspaceId) =>
+    const set = (adminUserId: string, days: number, id = workspaceId) =>
       store.setAuditRetentionDays({
         workspaceId: id,
-        ownerUserId,
+        adminUserId,
         principal: callerFor(
           {
             kind: "user",
-            id: ownerUserId,
+            id: adminUserId,
             workspace_id: id,
-            role: "owner",
+            role: "admin",
             scopes: [],
           },
           { kind: "web" },
@@ -424,9 +424,9 @@ integration("authz_decisions on PostgreSQL", () => {
           ),
         )
         .orderBy(receipts.createdAt);
-    const owner = await joined(workspaceId, "owner");
+    const owner = await joined(workspaceId, "admin");
     expect(await set(await joined(workspaceId, "member"), 60)).toBe(false);
-    expect(await set(await joined(workspaceId, "owner", true), 60)).toBe(false);
+    expect(await set(await joined(workspaceId, "admin", true), 60)).toBe(false);
     for (const days of [29, 3651, 30.5]) {
       await expect(set(owner, days)).rejects.toThrow();
     }

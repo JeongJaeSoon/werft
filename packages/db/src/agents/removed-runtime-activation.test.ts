@@ -63,7 +63,7 @@ async function activate(
   release: { releaseId: string; agentId: string },
   runtimeKinds?: readonly string[],
 ) {
-  const owner = await person(db, workspaceId, "owner");
+  const owner = await person(db, workspaceId, "admin");
   return createPostgresAgentStore(db).activate({
     principal: owner,
     workspaceId,
@@ -71,7 +71,7 @@ async function activate(
     releaseId: release.releaseId,
     expectedRevision: -1,
     approvedBy: idOf(owner),
-    managerRoles: ["owner"],
+    managerRoles: ["admin"],
     intent: { kind: "direct" },
     ...(runtimeKinds === undefined ? {} : { runtimeKinds }),
   });

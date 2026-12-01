@@ -23,8 +23,8 @@ const owner = callerFor(
     kind: "user",
     id: OWNER,
     workspace_id: WORKSPACE,
-    role: "owner",
-    scopes: [...scopesForRole("owner")],
+    role: "admin",
+    scopes: [...scopesForRole("admin")],
   },
   { kind: "web" },
   crypto.randomUUID(),
@@ -32,7 +32,7 @@ const owner = callerFor(
 const audit = () => ({
   principal: owner,
   receiptId: crypto.randomUUID(),
-  roles: ["owner", "admin"] as const,
+  roles: ["admin"] as const,
 });
 
 function setup() {

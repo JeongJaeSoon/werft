@@ -171,7 +171,7 @@ export function rsaPrivateKey(raw: string): string {
 }
 
 /**
- * The workspace's GitHub App connections, any number per role, set in the console by an owner or admin (`workspace.manage`)
+ * The workspace's GitHub App connections, any number per role, set in the console by an admin (`workspace.manage`)
  * signed in to it. A key is checked against GitHub before it is kept, and
  * never leaves the server again.
  */

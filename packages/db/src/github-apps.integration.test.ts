@@ -140,7 +140,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("registers, replaces and removes the App with its key sealed, one receipt each", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const first = pemOf();
     expect(await findRole(store, ws, "author")).toBeNull();
 
@@ -152,7 +152,7 @@ integration("the GitHub App on PostgreSQL", () => {
         workspaceId: ws,
         appId: 11,
         slug: "app-11",
-        privateKey: { updatedBy: { displayName: "owner person" } },
+        privateKey: { updatedBy: { displayName: "admin person" } },
       },
       pinsCleared: 0,
       pinsRestored: 0,
@@ -265,6 +265,8 @@ integration("the GitHub App on PostgreSQL", () => {
       { outcome: "outranked" },
     );
     const admin = await person(ws, "admin");
+    // Keeps the workspace with a live admin once `admin` leaves it.
+    await person(ws, "admin");
     const audit = admin();
     await db
       .delete(memberships)
@@ -280,7 +282,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("two registrations by role at once leave one App", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const results = await Promise.all([
       store.put(ws, AUTHOR, profile(31), pemOf(), owner()),
       store.put(ws, AUTHOR, profile(32), pemOf(), owner()),
@@ -296,7 +298,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("two Apps of one role are two connections; a role address then refuses, a connection id does not", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const a = await stored(
       await store.put(ws, AUTHOR, profile(101), pemOf(), owner()),
     );
@@ -372,7 +374,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("a reviewer App needs an author App first; the author's calls never reach the reviewer's row or key", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const reviewerKey = pemOf();
     expect(
       await store.put(ws, REVIEWER, profile(51), reviewerKey, owner()),
@@ -417,7 +419,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("one App put into both roles at once lands in one role only", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     await store.put(ws, AUTHOR, profile(61), pemOf(), owner());
     const outcomes = await Promise.all([
       store.put(ws, add("author"), profile(62), pemOf(), owner()),
@@ -438,7 +440,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("a row whose key is already gone reads as no App", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const app = await stored(
       await store.put(ws, AUTHOR, profile(41), pemOf(), owner()),
     );
@@ -453,7 +455,7 @@ integration("the GitHub App on PostgreSQL", () => {
   test("a deleted App keeps its row without its key, reads as gone, and can be added again", async () => {
     const store = createPostgresGitHubAppStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const set = owner();
     const app = await stored(
       await store.put(ws, AUTHOR, profile(43), pemOf(), set),
@@ -494,7 +496,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     expect(await oauth.status(ws)).toEqual({
       authorApp: false,
       connectionId: null,
@@ -522,7 +524,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const first = await stored(
       await store.put(ws, AUTHOR, profile(71), pemOf(), owner()),
     );
@@ -547,7 +549,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const app = await stored(
       await store.put(ws, AUTHOR, profile(91), pemOf(), owner()),
     );
@@ -601,7 +603,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     // Written while the server ran with another key: neither opens now.
     const author = await stored(
       await createPostgresGitHubAppStore(db, otherKey).put(
@@ -652,8 +654,8 @@ integration("the GitHub App on PostgreSQL", () => {
         kind: "user",
         id: randomUUID(),
         workspace_id: ws,
-        role: "owner",
-        scopes: [...scopesForRole("owner")],
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "web" },
       randomUUID(),
@@ -706,7 +708,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     await store.put(ws, AUTHOR, profile(81), pemOf(), owner());
     await store.put(ws, AUTHOR, profile(82), pemOf(), owner());
     const audit = owner();
@@ -724,7 +726,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const a = await stored(
       await store.put(ws, AUTHOR, profile(111), pemOf(), owner()),
     );
@@ -814,7 +816,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const pins = createPostgresGitHubPinStore(db);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const a = await stored(
       await store.put(ws, AUTHOR, profile(121), pemOf(), owner()),
     );
@@ -1033,7 +1035,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const oauth = createPostgresGitHubOAuthStore(db, key);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const secret = fakeGitHubClientSecret();
     const audit = owner();
     const made = await stored(
@@ -1120,7 +1122,7 @@ integration("the GitHub App on PostgreSQL", () => {
     const store = createPostgresGitHubAppStore(db, key);
     const pins = createPostgresGitHubPinStore(db);
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const a = await stored(
       await store.put(ws, AUTHOR, profile(131), pemOf(), owner()),
     );

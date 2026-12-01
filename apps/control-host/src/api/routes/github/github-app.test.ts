@@ -399,7 +399,7 @@ const code = (json: unknown) => apiErrorResponseSchema.parse(json).error;
 
 describe("the GitHub App API", () => {
   test("an owner registers the App, sees where it is installed, replaces and removes it", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const empty = await call("GET", { cookie: owner });
     expect(getGitHubAppResponseSchema.parse(empty.json)).toEqual({
       github_app: null,
@@ -481,7 +481,7 @@ describe("the GitHub App API", () => {
   });
 
   test("the routes are the author App's: a reviewer row is never read, replaced or deleted", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     await memory.seed(
       WORKSPACE,
       { kind: "add", role: "reviewer" },
@@ -520,7 +520,7 @@ describe("the GitHub App API", () => {
   });
 
   test("a read keeps the App's permissions as GitHub reports them now, and warns of any wider than the guidance", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     await call("PUT", {
       cookie: owner,
       body: body({ app_id: APP_ID, private_key: privateKey }),
@@ -562,7 +562,7 @@ describe("the GitHub App API", () => {
   });
 
   test("a key that is not RSA, or that GitHub does not take for the id, is refused and nothing is stored", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const ec = generateKeyPairSync("ec", { namedCurve: "P-256" })
       .privateKey.export({ type: "pkcs8", format: "pem" })
       .toString();
@@ -586,7 +586,7 @@ describe("the GitHub App API", () => {
   });
 
   test("GitHub not answering is 503 on register and a failed check on read", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const closed = Bun.serve({ port: 0, fetch: () => new Response("") });
     const down = appWith({ apiBase: `http://127.0.0.1:${closed.port}` });
     closed.stop(true);
@@ -651,7 +651,7 @@ describe("the GitHub App API", () => {
   });
 
   test("another workspace's path is not found", async () => {
-    const stranger = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
+    const stranger = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
     for (const method of ["GET", "PUT", "DELETE"] as const) {
       const response = await call(method, {
         cookie: stranger,
@@ -664,7 +664,7 @@ describe("the GitHub App API", () => {
   });
 
   test("a malformed or oversized body is refused", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const text of [
       body({ app_id: "4242", private_key: privateKey }),
       body({ app_id: APP_ID }),
@@ -687,7 +687,7 @@ describe("the GitHub App API", () => {
 
   test("a cookie write without the CSRF header is refused", async () => {
     const response = await call("DELETE", {
-      cookie: cookieFor("owner"),
+      cookie: cookieFor("admin"),
       csrf: false,
     });
     expect(response.status).toBe(403);
@@ -697,7 +697,7 @@ describe("the GitHub App API", () => {
     const off = appWith({ enabled: false });
     for (const method of ["GET", "PUT", "DELETE"] as const) {
       const response = await off(method, {
-        cookie: cookieFor("owner"),
+        cookie: cookieFor("admin"),
         ...(method === "PUT"
           ? { body: body({ app_id: APP_ID, private_key: privateKey }) }
           : {}),
@@ -727,7 +727,7 @@ describe("the GitHub App API by role", () => {
   });
 
   test("a reviewer App needs an author App first and may not be it; then each role is read, replaced and removed alone", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const early = await call("PUT", {
       cookie: owner,
       path: "github-apps/reviewer",
@@ -834,7 +834,7 @@ describe("the GitHub App API by role", () => {
       expect(
         (
           await call(method, {
-            cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
+            cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
             path,
             ...withBody,
           })
@@ -843,18 +843,18 @@ describe("the GitHub App API by role", () => {
       expect(
         (
           await call(method, {
-            cookie: cookieFor("owner"),
+            cookie: cookieFor("admin"),
             path: "github-apps/owner",
             ...withBody,
           })
         ).status,
       ).toBe(404);
       expect(
-        (await off(method, { cookie: cookieFor("owner"), path, ...withBody }))
+        (await off(method, { cookie: cookieFor("admin"), path, ...withBody }))
           .status,
       ).toBe(503);
     }
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect(
       (
         await call("PUT", {
@@ -878,7 +878,7 @@ describe("the GitHub App API by role", () => {
 
   test("a manager stores an App's webhook secret by role or id; it is never answered back", async () => {
     memory.clear();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const secret = "w".repeat(40);
     expect(
       (
@@ -935,7 +935,7 @@ describe("the GitHub App API by role", () => {
 
   test("several Apps a role: added, listed and addressed by id; the role address refuses while ambiguous", async () => {
     memory.clear();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const second = body({
       role: "author",
       app_id: REVIEWER_APP_ID,
@@ -1027,18 +1027,18 @@ describe("the GitHub App API by role", () => {
       expect(
         (
           await call(method, {
-            cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
+            cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
             path,
             ...withBody,
           })
         ).status,
       ).toBe(404);
       expect(
-        (await off(method, { cookie: cookieFor("owner"), path, ...withBody }))
+        (await off(method, { cookie: cookieFor("admin"), path, ...withBody }))
           .status,
       ).toBe(503);
     }
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     for (const text of [
       body({ app_id: REVIEWER_APP_ID, private_key: reviewerKeys.privateKey }),
       body({ role: "owner", app_id: REVIEWER_APP_ID, private_key: "k" }),
@@ -1088,7 +1088,7 @@ async function registered(owner: string): Promise<string> {
 
 describe("a new key for a connection's own App", () => {
   test("a key GitHub takes for the App replaces the old one with a receipt; any other is refused and the old key stays", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const connectionId = await registered(owner);
     const path = `github-apps/${connectionId}`;
     const next = rsaPair();
@@ -1171,7 +1171,7 @@ describe("who connected an installation started in the console", () => {
     });
 
   test("the state's own caller, back from GitHub with an installation made after it, is recorded once", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const connectionId = await registered(owner);
     github.setInstallationCreatedAt(new Date("2026-11-02T10:00:00Z"));
     try {
@@ -1212,7 +1212,7 @@ describe("who connected an installation started in the console", () => {
   });
 
   test("a forged, expired, other workspace's or other person's state, an installation that was there before, another App's installation and GitHub not answering record nothing", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const connectionId = await registered(owner);
     const stateInvalid = { reason_code: "state_invalid" };
 
@@ -1235,7 +1235,7 @@ describe("who connected an installation started in the console", () => {
       installClock -= 3_600_000;
     }
 
-    const otherOwner = cookieFor("owner", { workspaceId: OTHER_WORKSPACE });
+    const otherOwner = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
     const elsewhere = await complete(
       otherOwner,
       { state: await start(owner, connectionId), installation_id: 77 },
@@ -1291,7 +1291,7 @@ describe("who connected an installation started in the console", () => {
   });
 
   test("starting is a manager's, in a signed-in console, for the workspace's own connection", async () => {
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const connectionId = await registered(owner);
     const startPath = `github-apps/${connectionId}/installations/start`;
     expect(
@@ -1342,7 +1342,7 @@ describe("who connected an installation started in the console", () => {
 
   test("without a master key both answer 503", async () => {
     const off = appWith({ enabled: false });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect(
       (
         await off("POST", {

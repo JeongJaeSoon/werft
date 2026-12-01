@@ -19,7 +19,7 @@ export const INSTALLATION_HOSTS_PENDING_CAUSES = [
 export type InstallationHostsPendingCause =
   (typeof INSTALLATION_HOSTS_PENDING_CAUSES)[number];
 
-/** What the console tells owners and admins about the installation itself. */
+/** What the console tells admins about the installation itself. */
 export const installationStatusSchema = z.object({
   /** INSTALLATION_PROFILE: `test` trades production guarantees for a trial. */
   profile: z.enum(["production", "test"]),

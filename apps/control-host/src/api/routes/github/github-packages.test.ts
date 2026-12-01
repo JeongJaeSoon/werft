@@ -67,7 +67,7 @@ const keyStore = {
       kind: "personal" as const,
       agentId: null,
       createdByUserId: crypto.randomUUID(),
-      creatorRole: "owner" as const,
+      creatorRole: "admin" as const,
       scopes: ["sessions:read" as const, "sessions:write" as const],
     };
   },
@@ -211,7 +211,7 @@ const ENTRY: GitHubPackagesAllowEntry = {
 describe("the GitHub Packages API", () => {
   test("an owner registers a token, sees only its summary, and removes it", async () => {
     const { call, memory } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const empty = await call("GET", "", { cookie: owner });
     expect(empty.status).toBe(200);
     expect(githubPackagesSettingsResponseSchema.parse(empty.json)).toEqual({
@@ -293,7 +293,7 @@ describe("the GitHub Packages API", () => {
 
   test("without a secret key no token is taken or removed", async () => {
     const { call } = appWith({ secretsOn: false });
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     expect(
       (await call("PUT", "/token", { cookie: owner, body: { token: GOOD } }))
         .status,
@@ -305,7 +305,7 @@ describe("the GitHub Packages API", () => {
 
   test("the allowlist is replaced at the revision read; a stale one is 409", async () => {
     const { call } = appWith();
-    const owner = cookieFor("owner");
+    const owner = cookieFor("admin");
     const put = await call("PUT", "/allowlist", {
       cookie: owner,
       body: { allowlist: [ENTRY], revision: 0 },
@@ -366,7 +366,7 @@ describe("the GitHub Packages API", () => {
 
   test("another workspace's path is not found; no cookie is 401", async () => {
     const { call } = appWith();
-    const stranger = cookieFor("owner", OTHER_WORKSPACE);
+    const stranger = cookieFor("admin", OTHER_WORKSPACE);
     for (const [method, path, body] of [
       ["GET", "", undefined],
       ["PUT", "/token", { token: GOOD }],

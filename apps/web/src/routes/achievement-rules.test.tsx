@@ -180,7 +180,7 @@ const OWNER = {
     user_id: USER_ID,
     email: "owner@example.com",
     display_name: "김지민",
-    role: "owner" as const,
+    role: "admin" as const,
     disabled_at: null,
     created_at: AT,
   },
@@ -1352,7 +1352,6 @@ describe("성과 규칙", () => {
   });
 
   for (const [who, principal, reason] of [
-    ["admin", () => me(undefined, "admin"), "어드민"],
     ["member", () => memberMe(), "멤버"],
   ] as const) {
     test(`${who}에게 '판정 모델 설정'은 설치 설정 권한이 없다는 이유와 함께 막힌다`, async () => {

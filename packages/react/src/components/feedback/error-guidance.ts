@@ -62,8 +62,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   INVITE_EXPIRED:
     "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 오너나 어드민에게 새 초대를 요청하세요.",
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
-  LAST_OWNER:
-    "워크스페이스에는 오너가 한 명 이상 있어야 합니다 — 다른 사람을 먼저 오너로 바꾸세요.",
+  LAST_ADMIN:
+    "워크스페이스에는 어드민이 한 명 이상 있어야 합니다 — 다른 사람을 먼저 어드민으로 바꾸세요.",
   LAST_AGENT_ADMIN:
     "에이전트에는 관리자가 한 명 이상 있어야 합니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
   ADMIN_SUBJECT_INACTIVE:
@@ -84,8 +84,6 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "비활성화된 구성원의 역할은 바꿀 수 없습니다 — 먼저 다시 활성화하세요.",
   ACCOUNT_DISABLED:
     "계정이 정지된 사람입니다 — 계정 정지를 먼저 풀어야 역할을 바꾸거나 다시 활성화할 수 있습니다.",
-  OWNER_PROTECTED:
-    "오너 역할을 주거나 오너의 역할을 바꾸는 일은 오너만 할 수 있습니다 — 오너에게 요청하세요.",
   RELEASE_SPEC_UNAVAILABLE:
     "릴리스의 연결이 꺼졌거나 그 모델이 연결 목록에서 빠졌습니다 — 쓸 수 있는 연결과 모델로 다시 release한 뒤 활성화하세요.",
   ALREADY_EXISTS: "같은 이름이 이미 있습니다 — 다른 slug를 고르세요.",
@@ -237,8 +235,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The invitation was revoked, replaced or has expired — ask an owner or admin for a new one.",
   INVITE_USED:
     "This invitation has already been used — go to the sign-in page.",
-  LAST_OWNER:
-    "A workspace needs at least one owner — make someone else an owner first.",
+  LAST_ADMIN:
+    "A workspace needs at least one admin — make someone else an admin first.",
   LAST_AGENT_ADMIN:
     "An agent needs at least one admin — add another person or team as an admin first.",
   ADMIN_SUBJECT_INACTIVE:
@@ -259,8 +257,6 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "A deactivated member's role can't be changed — reactivate them first.",
   ACCOUNT_DISABLED:
     "This person's account is suspended — lift the suspension before changing their role or reactivating them.",
-  OWNER_PROTECTED:
-    "Only an owner can make someone an owner or change an owner's role — ask an owner.",
   RELEASE_SPEC_UNAVAILABLE:
     "This release's connection was disabled or its model left the connection's list — release again on an available connection and model, then activate it.",
   ALREADY_EXISTS: "That name is already taken — pick another slug.",
@@ -430,8 +426,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   INVITE_EXPIRED:
     "招待は取り消された、新しい招待に置き換わった、または期限切れです — オーナーかアドミンに新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
-  LAST_OWNER:
-    "ワークスペースにはオーナーが 1 人以上必要です — 先に他の人をオーナーにしてください。",
+  LAST_ADMIN:
+    "ワークスペースにはアドミンが 1 人以上必要です — 先に他の人をアドミンにしてください。",
   LAST_AGENT_ADMIN:
     "エージェントには管理者が 1 人以上必要です — 先に別の人かチームを管理者に追加してください。",
   ADMIN_SUBJECT_INACTIVE:
@@ -452,8 +448,6 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "無効化されたメンバーのロールは変更できません — 先に有効化し直してください。",
   ACCOUNT_DISABLED:
     "アカウントが停止されている人です — 先にアカウント停止を解除しないと、ロールの変更や再有効化はできません。",
-  OWNER_PROTECTED:
-    "オーナーロールの付与やオーナーのロール変更はオーナーにしかできません — オーナーに依頼してください。",
   RELEASE_SPEC_UNAVAILABLE:
     "この release の接続が無効になったか、そのモデルが接続の一覧から外れました — 使える接続とモデルで release し直してから有効化してください。",
   ALREADY_EXISTS: "同じ名前がすでにあります — 別の slug を選んでください。",

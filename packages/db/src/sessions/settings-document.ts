@@ -420,7 +420,7 @@ async function importIn(
   },
 ): Promise<SettingsImportResult> {
   const { actor } = options;
-  if (actor !== null && !(await liveOwner(tx, actor))) {
+  if (actor !== null && !(await liveSettingsManager(tx, actor))) {
     return { outcome: "actor_inactive" as const };
   }
   const workspaceId = await firstWorkspace(tx);
@@ -458,9 +458,15 @@ async function importIn(
   return { ...plan, outcome: "applied" as const, receipt_ids };
 }
 
-async function liveOwner(tx: Database, actor: TeamActor): Promise<boolean> {
-  return liveIn(tx, actor, ["owner"]);
+async function liveSettingsManager(
+  tx: Database,
+  actor: TeamActor,
+): Promise<boolean> {
+  return liveIn(tx, actor, SETTINGS_MANAGERS);
 }
+
+const SETTINGS_MANAGERS =
+  MANAGEMENT_ROLES["installation.settings.manage"] ?? [];
 
 async function liveIn(
   tx: Database,
@@ -473,7 +479,7 @@ async function liveIn(
 
 /** Who may write each kind. */
 const WRITERS: Record<SettingsKind, readonly string[]> = {
-  connection: ["owner"],
+  connection: SETTINGS_MANAGERS,
   repository: MANAGEMENT_ROLES["workspace.manage"] ?? [],
 };
 

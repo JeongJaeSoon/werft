@@ -106,7 +106,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
     database = await createTempDatabase({ prefix: "judgment_model_it" });
     pool = new Pool({ connectionString: database.url, max: 8 });
     db = drizzle(pool, { schema });
-    owner = await personOf("owner");
+    owner = await personOf("admin");
     teamId = randomUUID();
     await db.insert(memberTeams).values({
       id: teamId,
@@ -121,7 +121,7 @@ integration("an agent's judgment model on PostgreSQL", () => {
   }, 60_000);
 
   let workspaceId: string | undefined;
-  async function personOf(role: "owner" | "member"): Promise<Caller> {
+  async function personOf(role: "admin" | "member"): Promise<Caller> {
     if (workspaceId === undefined) {
       workspaceId = randomUUID();
       const slug = `ws-${workspaceId.slice(0, 8)}`;

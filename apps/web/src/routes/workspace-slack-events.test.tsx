@@ -35,7 +35,7 @@ const settings = (saved: string | null): SlackSettings => ({
   events_url_template: `${saved ?? CONSOLE}${TEMPLATE}`,
 });
 
-const routes = (saved: string | null, role: "owner" | "admin" = "owner") => ({
+const routes = (saved: string | null, role: "admin" = "admin") => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   [`GET ${CONFIG}`]: () => json(200, TOKEN),
   [`GET ${APPS}`]: () => json(200, { items: [] }),
@@ -237,13 +237,6 @@ describe("연동 › Slack의 이벤트 입구 주소", () => {
     await user.click(within(area).getByRole("button", { name: "저장" }));
     await waitFor(() => expect(area.textContent).toContain(INVALID));
     expect(document.activeElement === field(area)).toBe(true);
-  });
-
-  test("owner가 아닌 admin에게는 칸이 없고 설정을 읽지도 않는다", async () => {
-    const { api } = renderAt(SLACK, routes(null, "admin"));
-    await screen.findByRole("heading", { name: "Slack 앱 생성" });
-    expect(screen.queryByRole("heading", { name: TITLE }) === null).toBe(true);
-    expect(api.calls.some((call) => call.path === API)).toBe(false);
   });
 });
 

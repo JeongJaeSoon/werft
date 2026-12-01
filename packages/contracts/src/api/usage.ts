@@ -258,7 +258,7 @@ export const USAGE_SUMMARY_TOTALS_SCOPE_VALUES = [
  * GET /v1/usage/summary. `installation` sums every owner's sessions and is
  * the installation owner's alone; `me` sums the sessions the caller started;
  * `agent` sums the workspace's sessions started from any release of
- * `agent_id`, for the workspace's owners and admins and that agent's admins.
+ * `agent_id`, for the workspace's admins and that agent's admins.
  */
 export const usageSummaryQuerySchema = usagePeriodQuerySchema
   .extend({

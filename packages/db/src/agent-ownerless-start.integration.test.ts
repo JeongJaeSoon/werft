@@ -42,7 +42,7 @@ import {
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
 const ACCEPTED = { outcome: "accepted" } as const;
 const INACTIVE = { outcome: "not_runnable", reason: "agent_inactive" } as const;
@@ -110,7 +110,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
     const ws = randomUUID();
     const slug = `ws-${ws.slice(0, 8)}`;
     await db.insert(workspaces).values({ id: ws, slug, name: slug });
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const keeper = await person(ws);
     return { ws, owner, keeper, ...(await agentIn(ws, owner, keeper)) };
   }
@@ -270,7 +270,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
       ownerId: w.ws,
       workspaceId: w.ws,
       kind,
-      scopes: [...scopesForRole("owner")],
+      scopes: [...scopesForRole("admin")],
       createdByUserId: creatorId,
       agentId: kind === "agent" ? w.agentId : null,
     });
@@ -280,7 +280,7 @@ integration("starting an ownerless agent on PostgreSQL", () => {
         id,
         owner_id: w.ws,
         workspace_id: w.ws,
-        scopes: [...scopesForRole("owner")],
+        scopes: [...scopesForRole("admin")],
       },
       { kind: "api" },
       randomUUID(),

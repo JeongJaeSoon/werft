@@ -161,7 +161,7 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
 
   test("pages walk created_at, id newest first through ties and microseconds, and only the last page has no next_cursor", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const bot = await agent(workspaceId);
     const tie = "2026-01-01 00:00:00.000001+00";
     const ids = await seedKeys(workspaceId, [
@@ -189,7 +189,7 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
 
     // Exactly limit keys: one full page, nothing after it.
     const exact = await workspace();
-    const exactOwner = await person(exact, "owner");
+    const exactOwner = await person(exact, "admin");
     const exactIds = await seedKeys(exact, [
       { kind: "personal", by: exactOwner.id, at: tie },
       { kind: "personal", by: exactOwner.id, at: tie },
@@ -202,7 +202,7 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
 
   test("more than the old 200 cap are all listed, and no cursor reads the newest 50", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const ids = await seedKeys(
       workspaceId,
       Array.from({ length: 201 }, (_, i) => ({
@@ -222,7 +222,7 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
 
   test("personal and agent keys mix on one page under the same rule on every page, and nobody sees another's personal key", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const admin = await person(workspaceId, "admin");
     const member = await person(workspaceId, "member");
     const outsider = await person(workspaceId, "member");
@@ -281,7 +281,7 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
 
   test("a page read after a role change follows the new role, and the walk never repeats a key", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const admin = await person(workspaceId, "admin");
     const bot = await agent(workspaceId, owner.id);
     const at = (second: number) =>
@@ -337,8 +337,8 @@ integration("GET /v1/api-keys pages on PostgreSQL", () => {
   test("a cursor only positions: another workspace's cursor shows nothing of that workspace, and a forged one is refused", async () => {
     const mine = await workspace();
     const theirs = await workspace();
-    const me = await person(mine, "owner");
-    const them = await person(theirs, "owner");
+    const me = await person(mine, "admin");
+    const them = await person(theirs, "admin");
     const [myKey] = await seedKeys(mine, [
       { kind: "personal", by: me.id, at: "2026-01-01 00:00:00+00" },
     ]);

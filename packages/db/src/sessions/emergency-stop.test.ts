@@ -94,7 +94,7 @@ const CATALOG: SessionCatalog = testSessionCatalog({
   },
 });
 const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const CHANNEL = "C0STOP";
 
 let client: PGlite;
@@ -168,7 +168,7 @@ async function stage(options: { checkpoint?: boolean } = {}) {
   await db
     .insert(workspaces)
     .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
-  const owner = await person(workspaceId, "owner");
+  const owner = await person(workspaceId, "admin");
   const admin = await person(workspaceId, "admin");
   const member = await person(workspaceId, "member");
   const agentId = randomUUID();
