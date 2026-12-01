@@ -25,7 +25,12 @@ import {
   type FakeStep,
   type NativeSdkMessage,
 } from "@werft-ai/runtime-claude/testing";
-import type { WorkerCheckpointState } from "@werft-ai/runtime-core";
+import type {
+  AgentRun,
+  CheckpointPoint,
+  ReadyCheckpoint,
+  WorkerCheckpointState,
+} from "@werft-ai/runtime-core";
 import { and, eq } from "drizzle-orm";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import type { WorkerCheckpointPort } from "../apps/worker/src/checkpoint.ts";
@@ -76,6 +81,47 @@ function result(uuid: string): NativeSdkMessage {
     is_error: false,
     user_message_uuid: uuid,
   };
+}
+
+/**
+ * A run that takes approval-wait checkpoints, as the real engine does once
+ * its transcript mirror holds the turn; the fake engine keeps no mirror.
+ */
+function approvalCheckpointing(run: AgentRun): AgentRun {
+  const ready: ReadyCheckpoint = {
+    status: "ready",
+    checkpoint: { engine: "claude", resume: "fake-session", sdkVersion: "0" },
+  };
+  return new Proxy(run, {
+    get(target, key) {
+      if (key === "ready") {
+        return async () => {
+          const negotiated = await target.ready();
+          return {
+            ...negotiated,
+            effective: { ...negotiated.effective, approvalCheckpoint: true },
+          };
+        };
+      }
+      if (key === "leaseCheckpoint") {
+        return (point: CheckpointPoint) =>
+          point === "approval_wait"
+            ? Promise.resolve({
+                lease: { release: () => {} },
+                preparation: ready,
+              })
+            : target.leaseCheckpoint(point);
+      }
+      if (key === "prepareCheckpoint") {
+        return (point: CheckpointPoint) =>
+          point === "approval_wait"
+            ? Promise.resolve(ready)
+            : target.prepareCheckpoint(point);
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
 }
 
 /**
@@ -145,8 +191,8 @@ integration(
         logger,
         runtimes: {
           launcherFor: () => ({
-            start: ({ runtimeConfig, principal, ...rest }) =>
-              runtime.run({
+            start: ({ runtimeConfig, principal, ...rest }) => {
+              const run = runtime.run({
                 claudeConfigDir: "/tmp/fake/config",
                 cwd: "/tmp/fake/workspace",
                 home: "/tmp/fake/home",
@@ -157,7 +203,10 @@ integration(
                 },
                 tools: runtimeConfig.tools,
                 ...rest,
-              }),
+              });
+              // A timed park parks only on an approval-wait checkpoint.
+              return timedPark === null ? run : approvalCheckpointing(run);
+            },
           }),
         },
         // Production cadences: the heartbeat alone would take 10s to say anything.
