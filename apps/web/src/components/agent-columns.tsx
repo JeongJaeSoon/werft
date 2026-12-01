@@ -53,11 +53,22 @@ const ENGINE = {
 >;
 
 export function AgentEngine({ agent }: { readonly agent: AgentListItem }) {
+  const { t } = useI18n();
   const engine = agent.summary?.engine;
   if (!engine) return <Dash />;
+  const known = RUNTIME_KIND_VALUES.find((kind) => kind === engine);
+  // The active release names a runtime this build no longer runs: the agent
+  // stays listed so its admins can find it and release it again.
+  if (known === undefined) {
+    return (
+      <Badge variant="gray" data-engine={engine} title={engine}>
+        {t("agentSkills.unsupported")}
+      </Badge>
+    );
+  }
   return (
-    <Badge variant={ENGINE[engine].variant} data-engine={engine}>
-      {ENGINE[engine].label}
+    <Badge variant={ENGINE[known].variant} data-engine={known}>
+      {ENGINE[known].label}
     </Badge>
   );
 }

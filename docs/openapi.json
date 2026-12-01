@@ -26430,15 +26430,13 @@
                       "anyOf": [
                         {
                           "type": "string",
-                          "enum": [
-                            "claude_agent_sdk",
-                            "pi_coding_agent"
-                          ]
+                          "minLength": 1
                         },
                         {
                           "type": "null"
                         }
-                      ]
+                      ],
+                      "description": "The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release."
                     },
                     "channels": {
                       "type": "array",

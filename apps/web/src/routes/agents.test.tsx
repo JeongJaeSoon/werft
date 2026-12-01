@@ -367,6 +367,44 @@ describe("에이전트 목록", () => {
     ).toEqual(["엔진—없음", "연결 채널—없음", "실행 중인 세션—없음"]);
   });
 
+  test("이 판이 돌리지 않는 엔진의 에이전트는 목록에 남고, 엔진 칸은 지원 안 됨을 보인다", async () => {
+    const base = agentServer().detail().agent;
+    const summary = {
+      version: {
+        version_no: 1,
+        role: null,
+        instructions: null,
+        mcp_servers: [],
+        credential_refs: [],
+      },
+      connection_id: "codex-main",
+      release_label: null,
+      release_model: "gpt-5",
+      bound_credential_refs: [],
+      admins: [],
+      needs_input_count: 0,
+      running_count: 0,
+      slack_action: null,
+      engine: "codex_app_server",
+      channels: [],
+    };
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, { items: [{ ...base, summary }], next_cursor: null }),
+    });
+    const table = await screen.findByRole("table", { name: "에이전트" });
+    const row = (
+      await within(table).findByRole("link", { name: base.name })
+    ).closest("[role=row]");
+    const engine = row?.querySelector("[data-engine]");
+    expect([
+      engine?.textContent,
+      engine?.getAttribute("data-engine"),
+      engine?.getAttribute("title"),
+    ]).toEqual(["지원 안 됨", "codex_app_server", "codex_app_server"]);
+  });
+
   test("긴 이름과 식별자는 한 줄에서 말줄임으로 자르고, 전체는 title에 둔다", async () => {
     const long = "결제와 환불과 정산 문의를 모두 맡는 아주 긴 이름의 에이전트";
     const slug = "billing-refunds-settlements-and-everything-else-agent";
