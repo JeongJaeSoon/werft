@@ -20,6 +20,7 @@ import { createPostgresPushRequests } from "./action/push-requests.ts";
 import * as schema from "./schema.ts";
 import { pullRequests, pushRequests, sessions, slackOutbox } from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
+import { testPolicyApproval } from "./testing/push-approval.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -78,22 +79,11 @@ integration("postgres pull request drain", () => {
       checkpointRevision: 1,
       gitCommit: COMMIT,
       flow: "actions",
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (created.outcome !== "written") throw new Error("not written");
     const id = created.request.id;
-    await pushes.decide({
-      ownerId: OWNER,
-      sessionId,
-      pushRequestId: id,
-      actor: HUMAN,
-      decision: "approve",
-      gitCommit: COMMIT,
-      reason: null,
-      idempotencyKey: `d-${id}`,
-      payloadHash: "h",
-    });
     const job = await pushes.claimNextApproved(60_000);
     if (job?.id !== id) throw new Error("claimed another request");
     await pushes.finish(job, {

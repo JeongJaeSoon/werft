@@ -163,7 +163,7 @@ function replyToOf(row: {
 
 /**
  * The person of the attempt's running turn (its root's for a push
- * follow-up, as pushRequesterOf has it), else the session's starter.
+ * follow-up, as pendingRequesterOf has it), else the session's starter.
  */
 async function requesterOf(
   db: Database,

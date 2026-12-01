@@ -245,36 +245,3 @@ export function presentPendingRequest(
   }
   return { verb: verb("useTool", { tool }), target: null, excerpt: null };
 }
-
-/** Why a push waiting for approval cannot be approved now. */
-export const PUSH_UNAPPROVABLE_REASON_VALUES = [
-  "not_requested",
-  "checkpoint_moved",
-  "pinned_source_invalid",
-] as const;
-export type PushUnapprovableReason =
-  (typeof PUSH_UNAPPROVABLE_REASON_VALUES)[number];
-
-export type PushApprovabilityVerdict =
-  | { readonly approvable: true }
-  | { readonly approvable: false; readonly reason: PushUnapprovableReason };
-
-export type PushUnapprovableMessageKey =
-  `action.push.unapprovable.${PushUnapprovableReason}`;
-
-/** `reason` is null exactly when the push can be approved. */
-export interface PushRequestPresentation {
-  readonly approvable: boolean;
-  readonly reason: { readonly key: PushUnapprovableMessageKey } | null;
-}
-
-export function presentPushRequest(
-  verdict: PushApprovabilityVerdict,
-): PushRequestPresentation {
-  return verdict.approvable
-    ? { approvable: true, reason: null }
-    : {
-        approvable: false,
-        reason: { key: `action.push.unapprovable.${verdict.reason}` },
-      };
-}

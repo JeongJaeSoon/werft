@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { listPendingRequestsResponseSchema } from "../api/pending.ts";
-import { pushRequestPresentationSchema } from "../api/push-request.ts";
-import {
-  presentPendingRequest,
-  presentPushRequest,
-  TOOL_VERB_VALUES,
-} from "./present-action.ts";
+import { presentPendingRequest, TOOL_VERB_VALUES } from "./present-action.ts";
 
 describe("presentPendingRequest", () => {
   test("names what a command does and to what", () => {
@@ -220,31 +215,5 @@ describe("presentPendingRequest", () => {
       answerable: true,
     });
     expect(parsed.error).toBeUndefined();
-  });
-});
-
-describe("presentPushRequest", () => {
-  test("an approvable push has no reason", () => {
-    expect(presentPushRequest({ approvable: true })).toEqual({
-      approvable: true,
-      reason: null,
-    });
-  });
-
-  test("a push that cannot be approved carries the reason's message key", () => {
-    for (const reason of [
-      "not_requested",
-      "checkpoint_moved",
-      "pinned_source_invalid",
-    ] as const) {
-      const presented = presentPushRequest({ approvable: false, reason });
-      expect(presented).toEqual({
-        approvable: false,
-        reason: { key: `action.push.unapprovable.${reason}` },
-      });
-      expect(pushRequestPresentationSchema.safeParse(presented).success).toBe(
-        true,
-      );
-    }
   });
 });

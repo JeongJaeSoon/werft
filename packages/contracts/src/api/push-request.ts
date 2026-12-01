@@ -11,7 +11,6 @@ import {
   sessionIdSchema,
   timestampSchema,
 } from "../shared/index.ts";
-import { PUSH_UNAPPROVABLE_REASON_VALUES } from "../surface/present-action.ts";
 import { githubPolicyReceiptFieldsSchema } from "./receipt.ts";
 
 // requested → approved | rejected is a human decision; approved → pushing →
@@ -225,20 +224,6 @@ export const pushDeciderSchema = z.union([
     .strict(),
 ]);
 
-// presentPushRequest's result: a message key, not text; each surface words it.
-export const pushRequestPresentationSchema = z.object({
-  approvable: z.boolean(),
-  reason: z
-    .object({
-      key: z.enum(
-        PUSH_UNAPPROVABLE_REASON_VALUES.map(
-          (reason) => `action.push.unapprovable.${reason}` as const,
-        ),
-      ),
-    })
-    .nullable(),
-});
-
 export const pushRequestSchema = z.object({
   id: pushRequestIdSchema,
   session_id: sessionIdSchema,
@@ -271,17 +256,6 @@ export const pushRequestSchema = z.object({
   pr_url: z.string().nullable().default(null),
 });
 
-// What the REST list and get return. Kept off `pushRequestSchema`, which the
-// agent's GitHub tools also carry as their output.
-export const pushRequestViewSchema = pushRequestSchema.extend({
-  // Absent from a server older than it.
-  approvability: pushRequestPresentationSchema.optional().meta({
-    description:
-      "Whether an approval would pass the server's decision check now, and if not why (`presentPushRequest`). A hint for what to offer; the approval is judged again.",
-  }),
-});
-export type PushRequestView = z.infer<typeof pushRequestViewSchema>;
-
 export const createPushRequestRequestSchema = z
   .object({
     // Omitted: the session's own repository.
@@ -295,19 +269,13 @@ export const createPushRequestRequestSchema = z
   })
   .strict();
 
+// A `resolve_push` receipt's action: a policy's approval, or a person's
+// decision recorded before push approval was retired.
 export const PUSH_DECISION_VALUES = ["approve", "reject"] as const;
 export const pushDecisionSchema = z.enum(PUSH_DECISION_VALUES);
-// The body of `/approve` and `/reject`; the path names the action.
-export const resolvePushRequestRequestSchema = z
-  .object({
-    // The commit the decider reviewed; an approval of any other is refused.
-    git_commit: gitCommitShaSchema,
-    reason: z.string().min(1).max(1000).optional(),
-  })
-  .strict();
 
 export const listPushRequestsResponseSchema = z.object({
-  items: z.array(pushRequestViewSchema),
+  items: z.array(pushRequestSchema),
   // Pushes a turn asked for that have no request yet, or ended without one.
   intents: z.array(pushIntentSchema).default([]),
 });
@@ -349,9 +317,13 @@ export const PUSH_REFUSAL_VALUES = [
   "uncommitted_changes",
   // The deciding key is the key that started the session.
   "self_approval",
-  // A policy's approval the agent's settings no longer give: it went back to
-  // a person before anything was pushed.
+  // A policy's approval the agent's settings no longer gave, which sent the
+  // request back to a person. In receipts written before push approval was
+  // retired.
   "approval_required",
+  // A request that waited for a person's approval, closed unpushed once no
+  // person decides a push.
+  "push_approval_removed",
   // A request made from a pinned revision whose checkpoint no longer verifies
   // for this session, or whose commit is not the request's.
   "pinned_source_invalid",
@@ -440,13 +412,6 @@ export type PushDecision = z.infer<typeof pushDecisionSchema>;
 export type PushDecider = z.infer<typeof pushDeciderSchema>;
 export type CreatePushRequestRequest = z.infer<
   typeof createPushRequestRequestSchema
->;
-/** What the service resolves: the path's action joined to the body. */
-export type PushResolution = ResolvePushRequestRequest & {
-  decision: PushDecision;
-};
-export type ResolvePushRequestRequest = z.infer<
-  typeof resolvePushRequestRequestSchema
 >;
 export type ListPushRequestsResponse = z.infer<
   typeof listPushRequestsResponseSchema

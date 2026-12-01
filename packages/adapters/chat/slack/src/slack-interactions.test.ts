@@ -25,9 +25,8 @@ import { slackAiLabelBlock } from "./slack-ai-label.ts";
 import {
   createSlackInteractionService,
   type SlackInteractionDeps,
-  slackPushFollowUp,
 } from "./slack-interactions.ts";
-import { slackPromptMessage } from "./slack-prompts.ts";
+import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a2";
@@ -91,17 +90,9 @@ let postedCards: {
 let recorded: DecisionEntry[];
 let outcome: Awaited<ReturnType<SlackInteractionDeps["pending"]["outcome"]>>;
 let listed: unknown[];
-let pushState: "requested" | "approved" | "rejected" | null;
-// undefined: a stored request that carries no flow, so flowOf is asked.
-let pushFlow: "legacy" | "actions" | undefined;
-let decideError: SessionServiceError | null;
-let getError: Error | null;
 let deferred: Promise<void>[];
 let results: string[];
 let userDelayMs: number;
-let hold: "now" | "held" | "pull_request" | Error;
-// The flow the stored push request was made under; an Error: it cannot be read.
-let flow: "legacy" | "actions" | Error | null;
 let viewUpdateError: Error | null;
 let channelLeft: boolean;
 // null: derived from the request id; undefined: no card row found.
@@ -118,15 +109,9 @@ beforeEach(() => {
   channelLeft = false;
   outcome = { state: "open", kind: "permission" };
   listed = [];
-  pushState = "requested";
-  pushFlow = "legacy";
-  decideError = null;
-  getError = null;
   deferred = [];
   results = [];
   userDelayMs = 0;
-  hold = "now";
-  flow = "legacy";
   posted = null;
   postedScope = undefined;
   realTaskClose = false;
@@ -181,7 +166,7 @@ const toolDisplay = () =>
 
 /**
  * The request as the database holds it once the press landed: what the
- * presser decided, by them; a push as `pushState` says, else approved.
+ * presser decided, by them; a push closed unpushed.
  */
 function displayFor(requestId: string): SurfacePromptCard["display"] {
   const base = {
@@ -197,8 +182,8 @@ function displayFor(requestId: string): SurfacePromptCard["display"] {
       repositoryName: "JeongJaeSoon/werft-sandbox",
       targetBranch: "agent/x",
       gitCommit: "a".repeat(40),
-      state: pushState === "rejected" ? "rejected" : "approved",
-      decidedByUserId: pushState === "rejected" ? OTHER_USER : USER,
+      state: "rejected",
+      decidedByUserId: null,
       createdAt: NOW.toISOString(),
     };
   }
@@ -386,27 +371,6 @@ function deps(): SlackInteractionDeps {
         return outcome;
       },
     },
-    pushes: {
-      async get(...args) {
-        calls.push({ method: "pushGet", args });
-        if (getError !== null) throw getError;
-        if (pushState === null)
-          throw new SessionServiceError("NOT_FOUND", "gone");
-        return {
-          id: PUSH,
-          state: pushState,
-          git_commit: "a".repeat(40),
-          repository_id: "repo-1",
-          target_branch: "agent/x",
-          flow: pushFlow,
-        } as never;
-      },
-      async decide(...args) {
-        calls.push({ method: "decide", args });
-        if (decideError !== null) throw decideError;
-        return undefined as never;
-      },
-    },
     sessions: {
       continueTurn: (async (...args: unknown[]) => {
         calls.push({ method: "continue", args });
@@ -418,7 +382,6 @@ function deps(): SlackInteractionDeps {
         if (startFreshError !== null) throw startFreshError;
         return undefined;
       }) as never,
-      queuePushFollowUp: record("append") as never,
     },
     tasks: realTaskClose
       ? createTaskClose({
@@ -436,17 +399,6 @@ function deps(): SlackInteractionDeps {
             return taskClose;
           }) as never,
         },
-    followUps: {
-      async hold(input) {
-        calls.push({ method: "hold", args: [input] });
-        if (hold instanceof Error) throw hold;
-        return hold;
-      },
-      async flowOf() {
-        if (flow instanceof Error) throw flow;
-        return flow;
-      },
-    },
     slack: {
       userInfo: async (_token, id) => {
         if (userDelayMs > 0)
@@ -506,7 +458,6 @@ function deps(): SlackInteractionDeps {
       },
     },
     now: () => NOW,
-    wait: async () => {},
     defer: (work) => {
       deferred.push(work());
     },
@@ -862,44 +813,6 @@ describe("Slack interactions", () => {
     expect(called("answer")).toEqual([]);
     await drain();
     expect(called("answer")).toHaveLength(1);
-  });
-
-  test("a follow-up turn that fails is tried again before the card is settled", async () => {
-    let fails = 2;
-    const base = deps();
-    const service = createSlackInteractionService({
-      ...base,
-      sessions: {
-        continueTurn: record("continue") as never,
-        startFreshTurn: record("start_fresh") as never,
-        queuePushFollowUp: (async (...args: unknown[]) => {
-          calls.push({ method: "append", args });
-          if (fails-- > 0) throw new Error("queue unavailable");
-        }) as never,
-      },
-    });
-    const body = press(SLACK_INTERACTION_ACTIONS.pushApprove, {
-      s: SESSION,
-      r: PUSH,
-    });
-    await service.receive({
-      agentId: AGENT,
-      rawBody: new TextEncoder().encode(body),
-      ...signed(body),
-    });
-    await drain();
-    const appends = called("append");
-    expect(appends).toHaveLength(3);
-    expect(
-      new Set(
-        appends.map(
-          (c) => (c.args[2] as { idempotencyKey: string }).idempotencyKey,
-        ),
-      ),
-    ).toEqual(new Set([`slack-push:${PUSH}`]));
-    expect(calls.findIndex((c) => c.method === "update")).toBeGreaterThan(
-      calls.lastIndexOf(appends[2] as Call),
-    );
   });
 
   test("a press on a request someone already answered shows its result and answers nothing new", async () => {
@@ -1482,167 +1395,21 @@ describe("Slack interactions", () => {
     });
   });
 
-  test("approving a push decides it with the stored commit and queues a turn telling the session", async () => {
-    const result = await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, { s: SESSION, r: PUSH }),
-    );
-    expect(result).toMatchObject({ result: "approved" });
-    const [decide] = called("decide");
-    expect(decide?.args.slice(1, 3)).toEqual([SESSION, PUSH]);
-    const input = decide?.args[3] as {
-      idempotencyKey: string;
-      readBody(): Promise<unknown>;
-    };
-    expect(input.idempotencyKey).toBe(`slack:${PUSH}:${LINKED}`);
-    expect(await input.readBody()).toEqual({
-      decision: "approve",
-      git_commit: "a".repeat(40),
-    });
-    const [append] = called("append");
-    expect(append?.args[1]).toBe(SESSION);
-    expect(append?.args[2]).toMatchObject({
-      idempotencyKey: `slack-push:${PUSH}`,
-      pushRequestId: PUSH,
-      decision: "approve",
-    });
-    expect(settledText()).toContain(`<@${LINKED}>`);
-  });
-
-  test("a push of the actions flow is decided and its card settled, with no follow-up turn", async () => {
-    pushFlow = "actions";
-    for (const [action, result] of [
-      [SLACK_INTERACTION_ACTIONS.pushApprove, "approved"],
-      [SLACK_INTERACTION_ACTIONS.pushReject, "rejected"],
-    ] as const) {
-      calls = [];
-      expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
-        result,
-      });
-      expect(called("decide")).toHaveLength(1);
-      expect(called("append")).toEqual([]);
-      expect(called("hold")).toEqual([]);
-      expect(called("update")).toHaveLength(1);
-    }
-  });
-
-  test("an approval while a turn runs, or with the branch's pull request recorded, queues no turn now", async () => {
-    for (const answer of ["held", "pull_request"] as const) {
-      calls = [];
-      hold = answer;
-      const result = await send(
-        press(SLACK_INTERACTION_ACTIONS.pushApprove, {
-          s: SESSION,
-          r: PUSH,
-        }),
-      );
-      expect(result).toMatchObject({ result: "approved" });
-      expect(called("hold")[0]?.args[0]).toMatchObject({
-        sessionId: SESSION,
-        pushRequestId: PUSH,
-        message: expect.stringContaining(`approved push request ${PUSH}`),
-      });
-      expect(called("append")).toEqual([]);
-      expect(settledText()).toContain(`<@${LINKED}>`);
-    }
-  });
-
-  test("a request that carries its flow never asks flowOf", async () => {
-    flow = new Error("flowOf must not be called");
-    await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, {
-        s: SESSION,
-        r: PUSH,
-      }),
-    );
-    expect(called("decide")).toHaveLength(1);
-    expect(called("append")).toHaveLength(1);
-  });
-
-  test("an actions request queues and holds no turn, on approval or rejection, and still settles the card", async () => {
-    pushFlow = undefined;
-    flow = "actions";
+  test("a push card's buttons decide nothing, settle the card and tell the presser push approval is gone", async () => {
     for (const action of [
       SLACK_INTERACTION_ACTIONS.pushApprove,
       SLACK_INTERACTION_ACTIONS.pushReject,
     ]) {
       calls = [];
-      const result = await send(press(action, { s: SESSION, r: PUSH }));
-      expect(result).toMatchObject({
-        result:
-          action === SLACK_INTERACTION_ACTIONS.pushApprove
-            ? "approved"
-            : "rejected",
+      expect(await send(press(action, { s: SESSION, r: PUSH }))).toMatchObject({
+        result: "push_approval_removed",
       });
-      expect(called("decide")).toHaveLength(1);
-      expect(called("hold")).toEqual([]);
-      expect(called("append")).toEqual([]);
-      expect(settledText()).toContain(`<@${LINKED}>`);
+      expect(called("update")).toHaveLength(1);
+      const [told] = called("ephemeral");
+      expect((told?.args[1] as { text: string }).text).toBe(
+        SLACK_PROMPT_MESSAGES.en.pushApprovalRemoved,
+      );
     }
-  });
-
-  test("a request with no stored flow row is treated as legacy", async () => {
-    pushFlow = undefined;
-    flow = null;
-    await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, {
-        s: SESSION,
-        r: PUSH,
-      }),
-    );
-    expect(called("append")).toHaveLength(1);
-  });
-
-  test("a flow read that errors fails the press: no decision, no follow-up turn", async () => {
-    pushFlow = undefined;
-    flow = new Error("db down");
-    await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, {
-        s: SESSION,
-        r: PUSH,
-      }),
-    );
-    expect(called("decide")).toEqual([]);
-    expect(called("append")).toEqual([]);
-    expect(called("hold")).toEqual([]);
-  });
-
-  test("a hold that fails queues the turn now, and a rejection is never held", async () => {
-    hold = new Error("db down");
-    await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, { s: SESSION, r: PUSH }),
-    );
-    expect(called("append")).toHaveLength(1);
-    calls = [];
-    hold = "held";
-    await send(
-      press(SLACK_INTERACTION_ACTIONS.pushReject, { s: SESSION, r: PUSH }),
-    );
-    expect(called("hold")).toEqual([]);
-    expect(called("append")).toHaveLength(1);
-    expect(called("append")[0]?.args[2]).toMatchObject({ decision: "reject" });
-  });
-
-  test("a push already decided is not decided again and queues no turn", async () => {
-    pushState = "rejected";
-    const result = await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, { s: SESSION, r: PUSH }),
-    );
-    expect(result).toMatchObject({ result: "already" });
-    expect(called("decide")).toEqual([]);
-    expect(called("append")).toEqual([]);
-    expect(called("update")).toHaveLength(1);
-  });
-
-  test("a failed push lookup leaves the card's buttons, decides nothing and tells the presser", async () => {
-    getError = new Error("canceling statement due to statement timeout");
-    const result = await send(
-      press(SLACK_INTERACTION_ACTIONS.pushApprove, { s: SESSION, r: PUSH }),
-    );
-    expect(result).toMatchObject({ result: "failed" });
-    expect(called("update")).toEqual([]);
-    expect(called("decide")).toEqual([]);
-    const [told] = called("ephemeral");
-    expect((told?.args[1] as { userId: string }).userId).toBe(LINKED);
   });
 
   test("an answer that throws after Slack was answered tells the presser", async () => {
@@ -1671,46 +1438,6 @@ describe("Slack interactions", () => {
     expect(called("ephemeral")).toEqual([]);
   });
 
-  test("a follow-up turn that never lands is told to the presser", async () => {
-    const base = deps();
-    const service = createSlackInteractionService({
-      ...base,
-      sessions: {
-        continueTurn: record("continue") as never,
-        startFreshTurn: record("start_fresh") as never,
-        queuePushFollowUp: (async () => {
-          throw new Error("queue unavailable");
-        }) as never,
-      },
-    });
-    const body = press(SLACK_INTERACTION_ACTIONS.pushApprove, {
-      s: SESSION,
-      r: PUSH,
-    });
-    await service.receive({
-      agentId: AGENT,
-      rawBody: new TextEncoder().encode(body),
-      ...signed(body),
-    });
-    await drain();
-    const [told] = called("ephemeral");
-    expect((told?.args[1] as { text: string }).text).toContain(
-      "Reply in this thread",
-    );
-    expect(called("update")).toHaveLength(1);
-  });
-
-  test("a member the policy refuses a push for decides nothing", async () => {
-    decideError = new SessionServiceError("FORBIDDEN", "no");
-    const result = await send(
-      press(SLACK_INTERACTION_ACTIONS.pushReject, { s: SESSION, r: PUSH }),
-    );
-    expect(result).toMatchObject({ result: "failed" });
-    expect(called("append")).toEqual([]);
-    expect(called("update")).toEqual([]);
-    expect(called("ephemeral")).toHaveLength(1);
-  });
-
   test("another app's payload and an unknown button are acknowledged and ignored", async () => {
     const other = form({
       type: "block_actions",
@@ -1727,24 +1454,6 @@ describe("Slack interactions", () => {
       await send(press("something.else", { s: SESSION, r: "toolu_1" })),
     ).toMatchObject({ result: "ignored" });
     expect(called("answer")).toEqual([]);
-  });
-});
-
-describe("slackPushFollowUp", () => {
-  const push = { id: "push-1", repositoryId: "app", targetBranch: "agent/s" };
-
-  test("the texts state what happened and name no channel, tool or next step", () => {
-    expect(slackPushFollowUp("approve", push)).toBe(
-      "A person approved push request push-1 (repository app, branch agent/s). The push runs in the background.",
-    );
-    expect(slackPushFollowUp("reject", push)).toBe(
-      "A person rejected push request push-1 (repository app, branch agent/s). Nothing was pushed.",
-    );
-    for (const decision of ["approve", "reject"] as const) {
-      expect(slackPushFollowUp(decision, push)).not.toMatch(
-        /slack|open_pull_request|call it again|do not/i,
-      );
-    }
   });
 });
 
@@ -2202,18 +1911,10 @@ describe("a card's value against the message pressed", () => {
       outcome: entry.decision.outcome,
       reason: entry.decision.reason_code,
     }));
-  // Whatever a press would change: an answer, a push decision, a turn, a card.
+  // Whatever a press would change: an answer, a turn, a card.
   const changed = () =>
     calls.filter((call) =>
-      [
-        "answer",
-        "decide",
-        "hold",
-        "append",
-        "continue",
-        "start_fresh",
-        "update",
-      ].includes(call.method),
+      ["answer", "continue", "start_fresh", "update"].includes(call.method),
     );
   const toldEarlier = () => {
     const told = JSON.stringify(called("ephemeral")[0]?.args);
@@ -2269,14 +1970,14 @@ describe("a card's value against the message pressed", () => {
       SLACK_INTERACTION_ACTIONS.pushApprove,
       PUSH,
       "session.approve",
-      "approved",
+      "push_approval_removed",
     ],
     [
       "push.reject",
       SLACK_INTERACTION_ACTIONS.pushReject,
       PUSH,
       "session.approve",
-      "rejected",
+      "push_approval_removed",
     ],
     [
       "turn.continue",

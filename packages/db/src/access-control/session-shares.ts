@@ -26,8 +26,6 @@ import {
   conversations,
   memberTeams,
   pendingRequests,
-  pushIntents,
-  pushRequests,
   receipts,
   sessionShares,
   sessionShareTargets,
@@ -407,51 +405,9 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
     : null;
 
 /**
- * SessionShareStore.pushRequesterOf: the person of the turn that asked for
- * the push (its root for a push follow-up, as pushFollowUpRequester has it),
- * else the person who asked over the API, else the session's starter.
+ * SessionShareStore.pendingRequesterOf: the person of the turn that asked
+ * (its root for a push follow-up), else the session's starter.
  */
-export async function pushRequesterOf(
-  db: Database,
-  ownerId: string,
-  sessionId: string,
-  pushRequestId: string,
-): Promise<string | null> {
-  if (!UUID.test(sessionId) || !UUID.test(pushRequestId)) return null;
-  const [row] = await db
-    .select({
-      requestedBy: pushRequests.requestedBy,
-      starter: sessions.createdByUserId,
-      turnKind: turns.requesterKind,
-      turnRequester: turns.requesterId,
-      turnAuth: turns.requesterAuth,
-    })
-    .from(pushRequests)
-    .innerJoin(sessions, eq(sessions.id, pushRequests.sessionId))
-    .leftJoin(pushIntents, eq(pushIntents.pushRequestId, pushRequests.id))
-    .leftJoin(turns, eq(turns.id, pushIntents.turnId))
-    .where(
-      and(
-        eq(pushRequests.id, pushRequestId.toLowerCase()),
-        eq(pushRequests.sessionId, sessionId.toLowerCase()),
-        eq(sessions.ownerId, ownerId),
-      ),
-    )
-    .limit(1);
-  if (row === undefined) return null;
-  const auth = objectOf(row.turnAuth);
-  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
-  const [kind, id] =
-    root !== null
-      ? [root.requester_kind, root.requester_id]
-      : [row.turnKind, row.turnRequester];
-  if (kind === "user" && typeof id === "string") return id;
-  const asked = objectOf(row.requestedBy)?.actor_user_id;
-  if (row.turnKind === null && typeof asked === "string") return asked;
-  return row.starter;
-}
-
-/** SessionShareStore.pendingRequesterOf, by the rule pushRequesterOf has. */
 export async function pendingRequesterOf(
   db: Database,
   ownerId: string,
@@ -589,9 +545,6 @@ export function createPostgresSessionShareStore(
         kindKnown ? place : { ...place, kindUnknown: true },
       );
     },
-
-    pushRequesterOf: (ownerId, sessionId, pushRequestId) =>
-      pushRequesterOf(db, ownerId, sessionId, pushRequestId),
 
     pendingRequesterOf: (ownerId, sessionId, requestId) =>
       pendingRequesterOf(db, ownerId, sessionId, requestId),
