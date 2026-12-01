@@ -436,6 +436,15 @@ export function createSkillGitSync(
     if (result.outcome === "rejected") {
       return record("rejected", commit, issuesOf(name, result.issues));
     }
+    if (result.outcome === "source_mismatch") {
+      return record("rejected", commit, [
+        {
+          path: "SKILL.md",
+          code: "name_taken",
+          message: `Another skill of the workspace holds "${name}" or the name the engine calls this content by`,
+        },
+      ]);
+    }
     // registered, already_registered and paused are recorded with the
     // version's own write; a source that went away, or a lease another
     // check took over, has nothing to record.

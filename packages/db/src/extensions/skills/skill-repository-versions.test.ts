@@ -636,6 +636,38 @@ describe("the switch", () => {
     ).toEqual({ outcome: "source_mismatch" });
   });
 
+  test("an update whose bytes another name's version carries is a name conflict for that check alone: the switch and the current version stay", async () => {
+    const ws = await switchedOn();
+    const first = await written(ws, "First.");
+    await approve(ws, first.id);
+    const uploads = createExtensionBundleService({
+      store: createPostgresExtensionBundleStore(db),
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+    });
+    const kept = await uploads.register({
+      principal: ws.owner.caller,
+      name: "older:pdf",
+      slug: "skills",
+      files: files("pdf", "Second."),
+      label: "older:pdf",
+      source: "upload",
+      skill: true,
+    });
+    expect(kept.outcome).toBe("registered");
+    expect(await ws.check("Second.", { commit: COMMIT_B })).toEqual({
+      outcome: "name_conflict",
+    });
+    expect((await ws.skill()).enabled).toBe(true);
+    expect(await ws.lastCheck()).toMatchObject({
+      result: "name_conflict",
+      versionId: null,
+    });
+    expect(
+      (await ws.versions()).find((one) => one.id === first.id),
+    ).toMatchObject({ current: true });
+  });
+
   test("an upload of skills is refused while the repository's skills:skills holds the engine's name", async () => {
     const ws = await registered([entry("skills/skills")]);
     await client.query(

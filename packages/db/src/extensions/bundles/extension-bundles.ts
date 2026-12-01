@@ -504,13 +504,21 @@ async function registerRepositoryVersion(
       ),
     )
     .limit(1);
+  const elsewhere =
+    existing !== undefined &&
+    (existing.name !== name || existing.version === null);
+  const owned =
+    source !== undefined &&
+    source.repositorySourceId === repository.id &&
+    source.path === skill.path;
+  // An update of a skill this directory holds keeps its switch and current
+  // version: only this content, which another name's version carries, waits.
+  if (owned && elsewhere) {
+    await checked("name_conflict", null);
+    return { outcome: "name_conflict" };
+  }
   const taken =
-    (existing !== undefined &&
-      (existing.name !== name || existing.version === null)) ||
-    (source === undefined
-      ? named.length > 0 || twinHeld
-      : source.repositorySourceId !== repository.id ||
-        source.path !== skill.path);
+    elsewhere || (source === undefined ? named.length > 0 || twinHeld : !owned);
   if (taken) {
     await tx
       .update(skillRepositorySkills)

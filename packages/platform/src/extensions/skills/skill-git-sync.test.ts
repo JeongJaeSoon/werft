@@ -535,6 +535,22 @@ describe("a check's outcome without a version", () => {
     expect(registered).toEqual([]);
   });
 
+  test("content another skill holds, or the engine's name of it, is rejected with the reason, not left as the last check", async () => {
+    const { sync, sources } = setup({
+      answer: () => ({ outcome: "source_mismatch" }),
+    });
+    await sync.check(WORKSPACE, "research", {
+      kind: "manual",
+      deliveryId: null,
+      userId: USER,
+    });
+    expect(sources.rows.get(`${WORKSPACE}/research`)?.lastCheck).toMatchObject({
+      result: "rejected",
+      versionId: null,
+      issues: [{ path: "SKILL.md", code: "name_taken" }],
+    });
+  });
+
   test("an App connection that is gone is github_unavailable", async () => {
     const { sync, sources } = setup({ apps: [] });
     await sync.check(WORKSPACE, "research", {
