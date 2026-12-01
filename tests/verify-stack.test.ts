@@ -942,22 +942,35 @@ esac
     ]);
   });
 
-  test("ap_compose does not follow a project name exported after sourcing", async () => {
+  // Every lib.sh helper that reaches Docker, against what the shell exports
+  // after sourcing.
+  test.each([
+    "ap_compose stop api",
+    "ap_key verify --scopes sessions:read",
+    "ap_revoke key-1",
+    "ap_store_keys",
+  ])("%s does not follow a name exported after sourcing", async (helper) => {
     const own = `verify-ap-${otherId}`;
     const run = await runNaming(otherId, own, own);
-    const { exitCode, stderr, calls } = await exec([
-      "bash",
-      "-c",
-      '. "$1/lib.sh" "$2" && export COMPOSE_PROJECT_NAME="$3" && ap_compose stop api',
-      "bash",
-      scripts,
-      run,
-      demo,
-    ]);
+    await writeFile(join(run, "cookie.owner"), "cookie");
+    for (const exported of [
+      `COMPOSE_PROJECT_NAME=${demo}`,
+      "DOCKER_CONTEXT=werft-fresh",
+    ]) {
+      const { exitCode, stderr, calls } = await exec([
+        "bash",
+        "-c",
+        `. "$1/lib.sh" "$2" && export "$3" && ${helper}`,
+        "bash",
+        scripts,
+        run,
+        exported,
+      ]);
 
-    expect(exitCode).toBe(1);
-    expect(stderr).toContain(refusal);
-    expect(calls).toEqual([]);
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain(refusal);
+      expect(calls).toEqual([]);
+    }
   });
 
   test.each(["DOCKER_CONTEXT", "DOCKER_HOST"])(
