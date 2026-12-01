@@ -21,6 +21,8 @@ describe("the removed owner role in member actions", () => {
       memberActionsSchema.safeParse(actions(owner)).success;
     expect(parses()).toBe(true);
     expect(parses({ allowed: false, reason: "owner_protected" })).toBe(true);
+    // A v0.6.4 replica's answer on the caller's own row.
+    expect(parses({ allowed: false, reason: "self_protected" })).toBe(true);
     expect(parses(open)).toBe(false);
   });
 

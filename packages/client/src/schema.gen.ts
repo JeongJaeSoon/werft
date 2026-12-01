@@ -8093,8 +8093,8 @@ export interface components {
                         owner?: {
                             /** @constant */
                             allowed: false;
-                            /** @constant */
-                            reason: "owner_protected";
+                            /** @enum {string} */
+                            reason: "owner_protected" | "self_protected";
                         };
                     };
                     disable: {

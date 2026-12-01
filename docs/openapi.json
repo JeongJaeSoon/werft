@@ -10192,7 +10192,10 @@
                             },
                             "reason": {
                               "type": "string",
-                              "const": "owner_protected"
+                              "enum": [
+                                "owner_protected",
+                                "self_protected"
+                              ]
                             }
                           },
                           "required": [

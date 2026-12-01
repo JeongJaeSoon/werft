@@ -217,7 +217,9 @@ export const memberVerdictSchema = z.discriminatedUnion("allowed", [
 const removedRoleVerdictSchema = z
   .object({
     allowed: z.literal(false),
-    reason: z.literal("owner_protected"),
+    // `self_protected` is what a replica of the previous release, still up
+    // during an upgrade, answers on the caller's own row.
+    reason: z.enum(["owner_protected", "self_protected"]),
   })
   .strict();
 
