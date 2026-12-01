@@ -45,6 +45,8 @@ on:
       - scripts/verify/lib.sh
       - scripts/verify/up.sh
       - scripts/verify/down.sh
+      - scripts/verify/compose.cleanup.yml
+      - scripts/stack-cleanup/**
       - tests/e2e/compose.ci-keycloak.yml
       - .github/workflows/keycloak-login.yml
       - '!**/*.test.ts'
