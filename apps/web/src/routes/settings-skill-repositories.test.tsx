@@ -3726,6 +3726,37 @@ describe("승인 대기", () => {
     ).toBeDefined();
   });
 
+  test("라이선스만 바뀐 판은 카드와 승인 다이얼로그에 라이선스 변경을 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            waiting(1, "pdf", {
+              notices: [
+                {
+                  rule: "license_changed",
+                  paths: ["skills/pdf/LICENSE"],
+                  samples: [],
+                },
+              ],
+            }),
+          ]),
+        ),
+    });
+    const list = await screen.findByRole("list", { name: "승인 대기" });
+    expect(within(list).getByText("라이선스 변경")).toBeDefined();
+    const user = await setupUser();
+    await user.click(
+      within(list).getByRole("button", { name: "pdf v4 검토하고 승인" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "pdf v4을(를) 승인할까요?",
+    });
+    expect(within(dialog).getByText("라이선스 변경")).toBeDefined();
+  });
+
   test("거절 뒤 기준이 바뀐 판은 승인 버튼 대신 지금 확인을 권한다", async () => {
     renderAt(PAGE, {
       ...asOwner,

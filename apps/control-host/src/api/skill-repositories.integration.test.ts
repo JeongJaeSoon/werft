@@ -950,6 +950,65 @@ integration("skill repositories against fake GitHub", () => {
     ]);
   });
 
+  test("a version that changes only a skill's license waits with license_changed; rejecting the version that brought it leaves the next one measured from the approved version, still noticing it", async () => {
+    const { caller, repo, id, versions, approve, onApproved } =
+      await following();
+    const first = await onApproved();
+    const rules = (view: Awaited<ReturnType<typeof service.checkNow>>) =>
+      (view.skills[0]?.pending_version?.notices ?? []).map((one) => one.rule);
+
+    await repo.write({ "skills/pdf/LICENSE": "MIT\n" });
+    const licensed = await service.checkNow(caller, id);
+    expect(licensed.skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: first,
+      pending_version: { version: 2, baseline: { version_id: first } },
+    });
+    expect(rules(licensed)).toContain("license_changed");
+    const second = licensed.skills[0]?.pending_version?.version_id ?? "";
+
+    // A file more on top: its license still differs from the approved one.
+    await repo.write({ "skills/pdf/notes.md": "g\n" });
+    const next = await service.checkNow(caller, id);
+    expect(next.skills[0]?.pending_version).toMatchObject({
+      version: 3,
+      baseline: { version_id: first },
+    });
+    expect(rules(next)).toContain("license_changed");
+
+    await skillService.review(caller, second, { decision: "rejected" });
+    const again = await service.checkNow(caller, id);
+    expect(again.skills[0]?.pending_version).toMatchObject({
+      version: 3,
+      baseline: { version_id: first },
+    });
+    expect(rules(again)).toContain("license_changed");
+    const third = again.skills[0]?.pending_version?.version_id ?? "";
+    expect(await versions()).toMatchObject([
+      { id: first, review: "approved", current: true },
+      { id: second, review: "rejected", current: false },
+      { id: third, review: "pending", current: false },
+    ]);
+
+    // Two in a row that change only the license, the first rejected.
+    await approve(third);
+    await repo.write({ "skills/pdf/LICENSE": "BSD\n" });
+    const fourth =
+      (await service.checkNow(caller, id)).skills[0]?.pending_version
+        ?.version_id ?? "";
+    await repo.write({ "skills/pdf/LICENSE": "ISC\n" });
+    const fifth = await service.checkNow(caller, id);
+    expect(rules(fifth)).toContain("license_changed");
+    await skillService.review(caller, fourth, { decision: "rejected" });
+    const last = await service.checkNow(caller, id);
+    expect(last.skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: third,
+      pending_version: { version: 5, baseline: { version_id: third } },
+    });
+    expect(rules(last)).toContain("license_changed");
+  });
+
   test("the switch turned off, or the repository removed, while the gate judges: no version is written", async () => {
     for (const change of ["off", "remove"] as const) {
       const { caller, id, turn, versions } = await following();
