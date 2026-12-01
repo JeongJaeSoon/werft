@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
+  type ConversationTurnId,
+  DEFAULT_USER_LOCALE,
   defaultReportMode,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
+  SLACK_NOTICE_MESSAGES,
+  type UserLocale,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
+import type { StoredSourceSet } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
@@ -13,6 +18,10 @@ import { agents, memberships, receipts, users } from "../schema.ts";
 import { endUnstartedAgentTurns } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  createPostgresSlackOutboxStore,
+  noticeLocale,
+} from "./slack-outbox.ts";
 
 // The Slack notice approval is retired: nothing here reads or writes
 // `slack_notice_approvals`. Its rows stay until the table is dropped.
@@ -80,6 +89,8 @@ export type ConversationRolloutChange =
       cancelledTurns: number;
       /** Open links given the report mode they had, as the default moved. */
       reportModesKept: number;
+      /** Threads of cancelled turns whose line could not be queued. */
+      untoldThreads: number;
     }
   /** `on_requires_shadow`: `on` asked of a switch at `off`. */
   | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
@@ -93,8 +104,8 @@ export const ROLLOUT_LOWERED = "rollout_lowered";
  * agent's row lock. `on` is taken from `shadow` alone. A change writes one
  * `set_conversation_rollout` receipt in its transaction; `off` also empties
  * the agent's judgment buffer, a change from `on` cancels its Slack turns
- * not started yet, and a change across `on` keeps each open thread's report
- * mode.
+ * not started yet and tells each of their threads once, and a change across
+ * `on` keeps each open thread's report mode.
  */
 export async function setConversationRollout(
   db: Database,
@@ -123,6 +134,7 @@ export async function setConversationRollout(
         bufferedDropped: 0,
         cancelledTurns: 0,
         reportModesKept: 0,
+        untoldThreads: 0,
       };
     }
     if (!settable(before, input.rollout)) {
@@ -138,9 +150,11 @@ export async function setConversationRollout(
       before,
       input.rollout,
     );
-    const cancelledTurns = lowersFromOn(before, input.rollout)
+    const cancelled = lowersFromOn(before, input.rollout)
       ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
-      : 0;
+      : [];
+    const cancelledTurns = cancelled.length;
+    const untoldThreads = await tellCancelledThreads(tx, cancelled);
     // After the queue, as a channel's emergency stop takes the queue before
     // the same buffer rows.
     const bufferedDropped =
@@ -166,6 +180,7 @@ export async function setConversationRollout(
         buffered_dropped: bufferedDropped,
         cancelled_turns: cancelledTurns,
         report_modes_kept: reportModesKept,
+        untold_threads: untoldThreads,
       },
       ...(person === null ? {} : { actor: actorOf(person) }),
       requestId: input.requestId ?? null,
@@ -177,9 +192,95 @@ export async function setConversationRollout(
       bufferedDropped,
       cancelledTurns,
       reportModesKept,
+      untoldThreads,
     };
   });
 }
+
+/**
+ * Says once in each thread of the cancelled turns that the agent is off: the
+ * thread's first turn carries the line, as a mention's failure line does. In
+ * the agent's card language, else the product's; the requester's own locale
+ * is not read. A thread with no Slack app or thread ts to say it in is
+ * skipped. Each line is queued in a savepoint of its own: one that cannot be
+ * queued is counted and leaves the cancellation, and the other lines, as
+ * they are.
+ */
+async function tellCancelledThreads(
+  tx: Database,
+  turnIds: readonly string[],
+): Promise<number> {
+  if (turnIds.length === 0) return 0;
+  const threads = rowsOf<{
+    turn_id: ConversationTurnId;
+    workspace_id: string;
+    agent_id: string;
+    sources: StoredSourceSet | null;
+    installation_id: string;
+    channel_id: string;
+    thread_ts: string;
+    slack_app_id: string | null;
+    locale: UserLocale | null;
+  }>(
+    await tx.execute(sql`
+      SELECT DISTINCT ON (t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts)
+        t.id::text AS turn_id, t.workspace_id, t.agent_id, t.sources,
+        t.slack_installation_id AS installation_id,
+        tp.slack_channel_id AS channel_id, tp.slack_thread_ts AS thread_ts,
+        (SELECT sa.id FROM slack_installations i
+          JOIN slack_apps sa ON sa.app_id = i.app_id
+          WHERE i.id = t.slack_installation_id
+            AND sa.agent_id = t.agent_id) AS slack_app_id,
+        ${noticeLocale(
+          sql`coalesce(t.release_id, (SELECT a.active_release_id FROM agents a WHERE a.id = t.agent_id))`,
+          sql`NULL`,
+        )} AS locale
+      FROM conversation_turns t
+      JOIN conversation_topics tp ON tp.id = t.topic_id
+      WHERE t.id IN (${sql.join(
+        turnIds.map((id) => sql`${id}::uuid`),
+        sql`, `,
+      )})
+        AND t.slack_installation_id IS NOT NULL
+        AND tp.slack_channel_id IS NOT NULL
+        AND coalesce(tp.slack_thread_ts, '') <> ''
+      ORDER BY t.slack_installation_id, tp.slack_channel_id, tp.slack_thread_ts,
+        t.created_at, t.id`),
+  );
+  const outbox = createPostgresSlackOutboxStore(tx);
+  let untold = 0;
+  for (const thread of threads) {
+    if (thread.slack_app_id === null) {
+      untold += 1;
+      continue;
+    }
+    const locale = thread.locale ?? DEFAULT_USER_LOCALE;
+    try {
+      await outbox.enqueue({
+        workspaceId: thread.workspace_id,
+        agentId: thread.agent_id,
+        slackAppId: thread.slack_app_id,
+        installationId: thread.installation_id,
+        kind: "conversation_reply",
+        channelId: thread.channel_id,
+        threadTs: thread.thread_ts,
+        slackUserId: null,
+        sessionLinkId: null,
+        sessionId: null,
+        body: { text: SLACK_NOTICE_MESSAGES[locale].rolloutLowered, locale },
+        dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turn_id}`,
+        sources: thread.sources,
+        conversationTurnId: thread.turn_id,
+      });
+    } catch {
+      untold += 1;
+    }
+  }
+  return untold;
+}
+
+/** The line a thread of turns cancelled as the switch left `on` is told. */
+export const ROLLOUT_LOWERED_NOTICE_KEY_PREFIX = "rollout_lowered_notice:";
 
 /** The switch's order: `on` only from `shadow`; any other change is taken. */
 function settable(

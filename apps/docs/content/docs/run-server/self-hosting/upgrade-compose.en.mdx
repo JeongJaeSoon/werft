@@ -121,6 +121,14 @@ An SDK upgrade release changes the runtime version the image ships. A release pi
 
 Steps for particular releases that the changelog points to. Follow only the sections for releases between the deployed version and the target.
 
+<a id="대화-스위치를-on으로-올리는-릴리스" />
+### Release that lets the conversation switch go to `on`
+
+From this release the conversation switch can go to `on`. Lowering it from `on` cancels the Slack conversation turns not started yet as `rollout_lowered`, and each thread of those turns gets `This agent is turned off right now, so your request could not be handled.` once (in the agent's card language, else the product's default).
+
+- **Bring up the slack role before the api, or together with it.** A slack role older than this release can't read `rollout_lowered`. For every turn the new api cancelled, its ending pass logs `Mention turn ending failed; tried again` every 2 seconds without end and never clears the thread's processing status. `up -d` in Compose replaces the control-host roles together, so just don't leave the slack role on the old image.
+- Don't lower the switch from `on` until every slack role runs the new image, and don't lower it while rolling back either.
+
 <a id="공개-모델-연결을-쓸-때마다-다시-판정하는-릴리스" />
 ### Release that re-judges public model connections on every use
 

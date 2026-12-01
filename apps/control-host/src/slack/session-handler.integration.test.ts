@@ -3297,6 +3297,7 @@ describe.each(ENGINES)("Slack judgment buffer on %s", (engine) => {
       bufferedDropped: 1,
       cancelledTurns: 0,
       reportModesKept: 0,
+      untoldThreads: 0,
     });
     expect(await heldTs(fixture)).toEqual([]);
     await deliver(fixture, message("100.000200"));
