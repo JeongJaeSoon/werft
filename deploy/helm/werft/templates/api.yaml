@@ -115,6 +115,7 @@ spec:
             - name: CHECKPOINT_GIT_MEMORY_MB
               value: {{ .Values.config.checkpoints.gitMemoryMb | quote }}
             {{- include "ap.removedCredentialValues" . }}
+            {{- include "ap.removedCodexSandboxValues" . }}
             {{- include "ap.previewEnvReserved" . }}
             {{- include "ap.componentHostsReserved" . }}
             {{- include "ap.checkpointEnvReserved" . }}
