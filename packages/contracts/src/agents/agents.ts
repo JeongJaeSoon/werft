@@ -30,7 +30,6 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
-import { runtimeKindSchema } from "../shared/runtime-kind.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
 export {
@@ -457,8 +456,8 @@ export const agentSchema = z
     ownerless: z.boolean(),
     /**
      * When the agent was first seen with no one to administer it, cleared
-     * once someone is. Can lag `ownerless` by one reconciler pass. An
-     * ownerless agent keeps starting new sessions.
+     * once someone is. Lags `ownerless` until a reconciler pass reaches it,
+     * usually the next one. An ownerless agent keeps starting new sessions.
      */
     ownerless_since: timestampSchema.nullable(),
     created_by: userIdSchema.nullable(),
@@ -1464,10 +1463,12 @@ export const agentSummarySchema = z
      * Request URL sent, the bot has no home channel, Slack refused the URL.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
-    /**
-     * The runtime the active release runs, or null before any activation.
-     */
-    engine: runtimeKindSchema.nullable(),
+    // As stored, not narrowed to the runtimes this build runs: one stored
+    // value it no longer knows would fail the whole list.
+    engine: z.string().min(1).nullable().meta({
+      description:
+        "The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release.",
+    }),
     /**
      * Where people reach the agent, in this order: `slack` once its Slack app
      * is installed (setup steps may remain; `slack_action` names them),

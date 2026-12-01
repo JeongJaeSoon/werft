@@ -232,6 +232,7 @@ export * from "./extensions/bundles/secret-scan.ts";
 export * from "./extensions/bundles/session-extensions.ts";
 export * from "./extensions/skills/skill-service.ts";
 export {
+  checkBaseline,
   checkSkillVersion,
   type HostExtractor,
   plainTextHostExtractor,
@@ -247,6 +248,7 @@ export {
 } from "./extensions/skills/skill-gate.ts";
 export * from "./extensions/skills/skill-gate-runner.ts";
 export * from "./extensions/skills/skill-git-sync.ts";
+export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-repositories.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {

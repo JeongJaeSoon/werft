@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { addressKey, hostKey } from "./host-key.ts";
+import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -661,8 +661,9 @@ export type EgressGrant = {
    */
   allow?: "public_https" | "private";
   /**
-   * With `private`: the installation's own hosts as the authorizer names
-   * them, each in the spelling `hostKey` gives. Never dialled.
+   * The installation's own hosts as the authorizer names them, each in the
+   * spelling `hostKey` gives. Never dialled. Always with `private`; on a
+   * grant dialled under the public rules, when the authorizer sends one.
    */
   deny?: readonly string[];
   /**
@@ -760,9 +761,11 @@ function outsideLimits(
 
 /**
  * The grant marks this proxy keeps to, one token each, comma separated:
- * `upstream.allow: "public_https"` and `upstream.allow: "private"`.
+ * `upstream.allow: "public_https"`, `upstream.allow: "private"`, and
+ * `upstream.deny` on a grant dialled under the public rules.
  */
-const EGRESS_FEATURES = "registered-upstream,registered-private-upstream";
+const EGRESS_FEATURES =
+  "registered-upstream,registered-private-upstream,registered-public-deny";
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -819,8 +822,10 @@ export function parseGrant(
   >;
   if (typeof url !== "string" || !Array.isArray(headers)) return null;
   // A private mark without a deny list it can read is a grant it cannot
-  // keep to. Without the mark the list is not read: nothing is opened.
-  const denied = allow === "private" ? denyOf(deny) : undefined;
+  // keep to, and so is any other grant with a list it cannot read. A list
+  // only ever holds off more: it opens nothing.
+  const denied =
+    allow === "private" || deny !== undefined ? denyOf(deny) : undefined;
   if (denied === null) return null;
   if (
     target !== undefined &&
@@ -869,10 +874,8 @@ export function parseGrant(
     headers: pairs,
     target: target ?? null,
     builtin,
-    ...(allow === "public_https" ? { allow } : {}),
-    ...(allow === "private" && denied !== undefined
-      ? { allow, deny: denied }
-      : {}),
+    ...(allow === "public_https" || allow === "private" ? { allow } : {}),
+    ...(denied === undefined ? {} : { deny: denied }),
     ...(requestLimits === undefined ? {} : { requestLimits }),
   };
 }
@@ -916,6 +919,46 @@ export function registeredPrivate(
     !grant.builtin &&
     PRIVATE_MARK_ROUTES.has(purpose)
   );
+}
+
+/**
+ * Whether the grant's upstream, if it is dialled under the public rules,
+ * is held off the installation's own hosts its grant names: an API judged
+ * the name before it granted, and the name may answer this proxy with
+ * another address.
+ */
+export function registeredPublicDeny(
+  purpose: EgressPurpose,
+  grant: EgressGrant,
+): boolean {
+  return (
+    grant.allow !== "private" &&
+    grant.deny !== undefined &&
+    !grant.builtin &&
+    PRIVATE_MARK_ROUTES.has(purpose)
+  );
+}
+
+/**
+ * Why an upstream under the public rules is not dialled at `addresses`:
+ * its name or one of them is in `installation`, in any spelling. Null
+ * when none is.
+ */
+export function installationRefusal(
+  host: string,
+  addresses: readonly string[],
+  installation: ReadonlySet<string>,
+): string | null {
+  if (installation.has(hostKey(host) ?? host)) {
+    return `${host} is the installation's own`;
+  }
+  for (const address of addresses) {
+    const keys = [addressKey(address), nat64Ipv4(address)];
+    if (keys.some((key) => key !== null && installation.has(key))) {
+      return `${address} is the installation's own`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -1885,6 +1928,39 @@ export function startCredentialProxy(
     return reply(403, PRIVATE_UPSTREAM_REFUSED, purpose);
   }
 
+  /**
+   * Why an upstream under the public rules is not dialled at `addresses`,
+   * by its grant's deny list and the authorizer's addresses as known this
+   * instant. Not knowing them refuses nothing: the list names the API's own
+   * addresses already, and only a list the grant could not carry is no
+   * grant at all. `known` is what an earlier judgment went by.
+   */
+  function publicVerdict(
+    denied: readonly string[],
+    host: string,
+    addresses: readonly string[],
+    known: readonly string[] = [],
+  ): PrivateVerdict | null {
+    const installation = installationHosts(denied, authorizerHost, [
+      ...(authorizerNow() ?? []),
+      ...known,
+    ]);
+    const reason = installationRefusal(host, addresses, installation);
+    return reason === null ? null : { status: 403, reason };
+  }
+
+  function refusedInstallation(
+    verdict: PrivateVerdict,
+    fields: Readonly<Record<string, unknown>>,
+    purpose: EgressPurpose,
+  ): Response {
+    logger.warn("Credential route denied", {
+      ...fields,
+      reason: verdict.reason,
+    });
+    return reply(403, INSTALLATION_REFUSED, purpose);
+  }
+
   /** Why one of `addresses` may not be dialled as this proxy's own, or null. */
   function ownVerdict(
     addresses: readonly string[],
@@ -1931,6 +2007,8 @@ export function startCredentialProxy(
     // A registered private upstream's deny list as its newest grant gives
     // it, read at each judgment; null for anything else.
     denied: (() => readonly string[]) | null = null,
+    // The same for a grant dialled under the public rules that carries one.
+    publicDenied: (() => readonly string[]) | null = null,
   ): Promise<Dialable | Response> {
     const host = normalizeHost(upstream.hostname);
     const port = portOf(upstream);
@@ -1947,6 +2025,19 @@ export function startCredentialProxy(
           : privateVerdict(denied(), host, [], looked);
       if (early !== null) return refusedPrivate(early, fields, purpose);
       own = looked ?? [];
+    }
+    // Under the public rules the authorizer's addresses count once its
+    // name has answered, by the judgment or by the time the connection
+    // starts; not knowing them refuses nothing, so a lookup that hangs
+    // holds nothing up.
+    let lookedUp: readonly string[] = [];
+    if (publicDenied !== null) {
+      void authorizerLookedUp().then(
+        (found) => {
+          lookedUp = found ?? [];
+        },
+        () => {},
+      );
     }
     const decision = await untilEnded(
       policy === null
@@ -1995,6 +2086,20 @@ export function startCredentialProxy(
       const self = ownVerdict(decision.addresses);
       if (self !== null) return refusedOwn(self, fields, purpose);
     }
+    // Its name and every address it answered with, not only the one
+    // dialled: the API judged its own lookup, and this one may differ. The
+    // authorizer's addresses by this exchange's own lookup when it has
+    // answered. A host on a private list is held by that list, not by this.
+    const fenced = publicRules ? publicDenied : null;
+    if (fenced !== null) {
+      const judged = publicVerdict(
+        fenced(),
+        host,
+        decision.addresses,
+        lookedUp,
+      );
+      if (judged !== null) return refusedInstallation(judged, fields, purpose);
+    }
     // Read afresh now that the lookup has been waited for: another exchange
     // may have learnt a new address of the authorizer meanwhile.
     const late =
@@ -2018,9 +2123,25 @@ export function startCredentialProxy(
     const address = decision.addresses[0] ?? "";
     if (denied === null) {
       // Read again where the connection starts: an interface may have taken
-      // one of the addresses while the body was waited for.
+      // one of the addresses while the body was waited for, and a regrant
+      // may have named one meanwhile.
+      const known = authorizerNow() ?? [];
       return publicRules
-        ? { address, host, port, own: () => ownVerdict(decision.addresses) }
+        ? {
+            address,
+            host,
+            port,
+            own: () => ownVerdict(decision.addresses),
+            ...(fenced === null
+              ? {}
+              : {
+                  installation: () =>
+                    publicVerdict(fenced(), host, decision.addresses, [
+                      ...lookedUp,
+                      ...known,
+                    ]),
+                }),
+          }
         : { address, host, port };
     }
     // And read once more where the connection starts, on top of this.
@@ -2315,6 +2436,9 @@ export function startCredentialProxy(
         registeredPrivate(route.purpose, grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
+        registeredPublicDeny(route.purpose, grant)
+          ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
+          : null,
       );
     let first = await dialUpstream();
     // The built-in server's name stops resolving while its container is
@@ -2398,6 +2522,11 @@ export function startCredentialProxy(
         if (self != null) {
           ledger?.release();
           return refusedOwn(self, fields, route.purpose);
+        }
+        const theirs = at.installation?.();
+        if (theirs != null) {
+          ledger?.release();
+          return refusedInstallation(theirs, fields, route.purpose);
         }
         if (
           (at.refusal !== undefined || at.own !== undefined) &&
@@ -3167,11 +3296,15 @@ type Dialable = {
   refusal?: () => PrivateVerdict | null;
   /** Under the public rules: why it is this proxy's own after all. */
   own?: () => { status: 403 | 503; reason: string } | null;
+  /** Under the public rules with a deny list: why it is the installation's. */
+  installation?: () => PrivateVerdict | null;
 };
 
 /** To the worker; which rule and which address stay in the proxy's log. */
 const PRIVATE_UPSTREAM_REFUSED =
   "egress denied: a registered private upstream may not be this address";
+const INSTALLATION_REFUSED =
+  "egress denied: the destination is one of the installation's own";
 
 /** `work`, or the signal's reason if it fires first: a hung lookup too. */
 function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
