@@ -1214,7 +1214,9 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
    * `features` can play a proxy from before the mark (`none`);
    * `grants` keeps what the authorizer granted.
    */
-  async function workspaceTopology() {
+  // `deny`: the API tells the installation's own hosts, and grants a public
+  // server with them to a proxy that reads them.
+  async function workspaceTopology(gates: { deny?: readonly string[] } = {}) {
     if (client === undefined) throw new Error("no database");
     const db = drizzle(client, { schema });
     mcp = await startFakeMcp({ bearer: "catalog-bearer", marker: "unused" });
@@ -1305,6 +1307,15 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         credentialFor: async () => ({ kind: "bearer", token: SERVER_TOKEN }),
         operatorListed: (url) => workspaceMcpListed(hosts, url),
       },
+      ...(gates.deny === undefined
+        ? {}
+        : {
+            privateUpstream: {
+              deny: async () => gates.deny ?? null,
+              operatorListed: (url: string) =>
+                workspaceMcpListed(hosts, url) === "private",
+            },
+          }),
     });
     const answer = createEgressAuthorizer({
       gateway,
@@ -1312,7 +1323,11 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
       token: AUTHORIZER_BEARER,
     });
     const relay = {
-      features: "as sent" as "as sent" | "none",
+      // `before public deny`: a proxy that reads the marks but no deny
+      // list on a public grant.
+      features: "as sent" as "as sent" | "none" | "before public deny",
+      // What the registered name answers the proxy with.
+      outside: ["10.0.0.5"],
       grants: [] as Array<{ upstream: Record<string, unknown> }>,
       // The header as the proxy itself sent it, before the relay changed it.
       sent: [] as Array<string | null>,
@@ -1325,6 +1340,15 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         relay.sent.push(request.headers.get(EGRESS_FEATURES_HEADER));
         const headers = new Headers(request.headers);
         if (relay.features === "none") headers.delete(EGRESS_FEATURES_HEADER);
+        if (relay.features === "before public deny") {
+          headers.set(
+            EGRESS_FEATURES_HEADER,
+            (headers.get(EGRESS_FEATURES_HEADER) ?? "")
+              .split(",")
+              .filter((feature) => feature.trim() !== "registered-public-deny")
+              .join(","),
+          );
+        }
         const sent = await request.text();
         const response = await answer(
           new Request(request.url, {
@@ -1355,7 +1379,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         return isIP(host) !== 0
           ? [host]
           : host === OUTSIDE_HOST
-            ? ["10.0.0.5"]
+            ? relay.outside
             : [];
       },
     });
@@ -1473,6 +1497,37 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
     expect(refusal).toContain("is private, not public");
     expect(await refusals()).toEqual([]);
     expect(mcp?.workspaceCalls().static.authorization_sha256).toEqual([]);
+  }, 30_000);
+
+  test("a public server the API granted, whose name answers the proxy with an installation address, is refused at the proxy and never reached", async () => {
+    // A component's NIC on a public network: the public rules let it by.
+    const NIC = "93.184.215.30";
+    const { relay, call, refusals } = await workspaceTopology({
+      deny: ["api", "postgres", NIC],
+    });
+    relay.outside = [NIC];
+    const response = await call("outside");
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain(
+      "the destination is one of the installation's own",
+    );
+    expect(
+      relay.sent[0]?.split(",").map((feature) => feature.trim()),
+    ).toContain("registered-public-deny");
+    expect(relay.grants.map((grant) => grant.upstream)).toMatchObject([
+      { allow: "public_https", deny: ["api", "postgres", NIC] },
+    ]);
+    expect(await refusals()).toEqual([]);
+    expect(mcp?.workspaceCalls().static.authorization_sha256).toEqual([]);
+    // A proxy that does not read the list is granted as before, without it,
+    // and holds the upstream to the public rules alone.
+    relay.features = "before public deny";
+    relay.outside = ["10.0.0.5"];
+    const before = await call("outside");
+    expect(before.status).toBe(403);
+    expect(await before.text()).toContain("is private, not public");
+    expect(relay.grants[1]?.upstream).toMatchObject({ allow: "public_https" });
+    expect(relay.grants[1]?.upstream).not.toHaveProperty("deny");
   }, 30_000);
 
   test("a server deleted is refused on the next request after the commit", async () => {

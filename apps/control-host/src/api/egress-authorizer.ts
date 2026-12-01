@@ -56,8 +56,9 @@ export const EGRESS_EXCHANGE_CALL_HEADER = "x-werft-exchange-call";
 // conversation call's token is bound to. A header for the reason above.
 export const EGRESS_EXCHANGE_ID_HEADER = "x-werft-exchange-id";
 // On an authorize, what the proxy keeps to, comma separated:
-// `registered-upstream`, a grant's `upstream.allow` mark, and
-// `registered-private-upstream`, its `private` value with `upstream.deny`.
+// `registered-upstream`, a grant's `upstream.allow` mark,
+// `registered-private-upstream`, its `private` value with `upstream.deny`,
+// and `registered-public-deny`, `upstream.deny` on a public grant.
 // A header for the reason above; a proxy from before sends none.
 export const EGRESS_FEATURES_HEADER = "x-werft-egress-features";
 // A token, a purpose and, for the object store, one S3 request line and its
@@ -551,6 +552,10 @@ export function createEgressAuthorizer(deps: {
                 request,
                 "registered-private-upstream",
               ),
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
+              ),
             });
           case "packages":
             return deps.gateway.authorizePackagesEgress(body);
@@ -560,6 +565,10 @@ export function createEgressAuthorizer(deps: {
               registeredPrivateUpstream: proxyKeepsTo(
                 request,
                 "registered-private-upstream",
+              ),
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
               ),
             });
           default:
@@ -608,6 +617,7 @@ export function createEgressAuthorizer(deps: {
         request,
         "registered-private-upstream",
       ),
+      registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
     });
     if (called !== null && "outcome" in called) {
       // A turn's call refused with nothing held: the turn ends on it, and
@@ -671,6 +681,7 @@ export function createEgressAuthorizer(deps: {
           request,
           "registered-private-upstream",
         ),
+        registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
       })
     );
   }

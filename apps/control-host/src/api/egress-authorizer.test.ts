@@ -1239,12 +1239,14 @@ describe("egress authorizer: remote MCP", () => {
         regrant: false,
         registeredUpstream: false,
         registeredPrivateUpstream: false,
+        registeredPublicDeny: false,
       },
       {
         ...body,
         regrant: true,
         registeredUpstream: false,
         registeredPrivateUpstream: false,
+        registeredPublicDeny: false,
       },
     ]);
   });
@@ -1308,6 +1310,35 @@ describe("egress authorizer: remote MCP", () => {
       ).toBe(200);
     }
     expect(asked).toEqual([true, false, false]);
+  });
+
+  test("says whether the proxy reads a deny list on a public grant", async () => {
+    const asked: unknown[] = [];
+    authorize = withMcp(async (request) => {
+      asked.push(
+        (request as { registeredPublicDeny: boolean }).registeredPublicDeny,
+      );
+      return {
+        session_id: "s",
+        attempt_id: "a",
+        upstream: { url: "u", headers: [] },
+      };
+    });
+    for (const features of [
+      "registered-upstream,registered-private-upstream,registered-public-deny",
+      " registered-public-deny ",
+      "registered-upstream,registered-private-upstream",
+      "registered-public-deny-v2",
+    ]) {
+      expect(
+        (
+          await ask(body, {
+            headers: { [EGRESS_FEATURES_HEADER]: features },
+          })
+        ).status,
+      ).toBe(200);
+    }
+    expect(asked).toEqual([true, true, false, false]);
   });
 
   test("a refusal carries its receipt id, and only one with a receipt does", async () => {
@@ -1862,10 +1893,12 @@ describe("egress authorizer: the private mark's feature", () => {
       gateway: {
         authorizeEgress: (async (request: {
           registeredPrivateUpstream?: boolean;
+          registeredPublicDeny?: boolean;
         }) => {
           asked.push({
             route: "provider",
             reads: request.registeredPrivateUpstream,
+            ...(request.registeredPublicDeny ? { deny: true } : {}),
           });
           return {
             session_id: "s",
@@ -1877,10 +1910,12 @@ describe("egress authorizer: the private mark's feature", () => {
         // A conversation call's token is asked first, and is not one here.
         authorizeConversationCallEgress: (async (request: {
           registeredPrivateUpstream?: boolean;
+          registeredPublicDeny?: boolean;
         }) => {
           asked.push({
             route: "conversation_call",
             reads: request.registeredPrivateUpstream,
+            ...(request.registeredPublicDeny ? { deny: true } : {}),
           });
           return null;
         }) as never,
@@ -1889,10 +1924,12 @@ describe("egress authorizer: the private mark's feature", () => {
         recordProviderUsage: refuse,
         authorizeJudgmentEgress: (async (request: {
           registeredPrivateUpstream?: boolean;
+          registeredPublicDeny?: boolean;
         }) => {
           asked.push({
             route: "judgment",
             reads: request.registeredPrivateUpstream,
+            ...(request.registeredPublicDeny ? { deny: true } : {}),
           });
           return { judgment_id: "j", upstream: { url: "u", headers: [] } };
         }) as never,
@@ -1943,6 +1980,24 @@ describe("egress authorizer: the private mark's feature", () => {
             : [{ route: purpose, reads }],
         );
       }
+    }
+  });
+
+  test("a provider, conversation call or judgment authorize says whether the proxy reads a deny list on a public grant", async () => {
+    const { asked, send } = recording();
+    const features =
+      "registered-upstream,registered-private-upstream,registered-public-deny";
+    for (const purpose of ["provider", "judgment"] as const) {
+      asked.length = 0;
+      expect((await send(purpose, features)).status).toBe(200);
+      expect(asked).toEqual(
+        purpose === "provider"
+          ? [
+              { route: "conversation_call", reads: true, deny: true },
+              { route: purpose, reads: true, deny: true },
+            ]
+          : [{ route: purpose, reads: true, deny: true }],
+      );
     }
   });
 });

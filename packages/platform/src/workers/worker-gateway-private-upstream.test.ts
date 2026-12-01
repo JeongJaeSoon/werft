@@ -188,32 +188,41 @@ function harness(
 }
 
 type Gateway = ReturnType<typeof harness>["gateway"];
-const session = (gateway: Gateway, reads?: boolean) =>
+// What the proxy says it reads: the private mark, or that and a deny list
+// on a public grant too.
+type Reads = boolean | "public-deny";
+const readsOf = (reads: Reads | undefined) =>
+  reads === undefined
+    ? {}
+    : reads === "public-deny"
+      ? { registeredPrivateUpstream: true, registeredPublicDeny: true }
+      : { registeredPrivateUpstream: reads };
+const session = (gateway: Gateway, reads?: Reads) =>
   gateway.authorizeEgress({
     token: "session-token",
     purpose: "provider",
-    ...(reads === undefined ? {} : { registeredPrivateUpstream: reads }),
+    ...readsOf(reads),
   });
-const title = (gateway: Gateway, reads?: boolean) =>
+const title = (gateway: Gateway, reads?: Reads) =>
   gateway.authorizeEgress({
     token: `${TITLE_TOKEN_PREFIX}x`,
     purpose: "provider",
-    ...(reads === undefined ? {} : { registeredPrivateUpstream: reads }),
+    ...readsOf(reads),
   });
-const conversationCall = (prefix: string, gateway: Gateway, reads?: boolean) =>
+const conversationCall = (prefix: string, gateway: Gateway, reads?: Reads) =>
   gateway.authorizeConversationCallEgress({
     token: `${prefix}${"c".repeat(40)}`,
     exchange_id: EXCHANGE,
-    ...(reads === undefined ? {} : { registeredPrivateUpstream: reads }),
+    ...readsOf(reads),
   }) as Promise<{ conversation_call_id: string; upstream: EgressUpstream }>;
-const call = (gateway: Gateway, reads?: boolean) =>
+const call = (gateway: Gateway, reads?: Reads) =>
   conversationCall(CONVERSATION_CALL_TOKEN_PREFIX, gateway, reads);
-const turnCall = (gateway: Gateway, reads?: boolean) =>
+const turnCall = (gateway: Gateway, reads?: Reads) =>
   conversationCall(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX, gateway, reads);
-const judgment = (gateway: Gateway, reads?: boolean) =>
+const judgment = (gateway: Gateway, reads?: Reads) =>
   gateway.authorizeJudgmentEgress({
     token: `${JUDGMENT_TOKEN_PREFIX}x`,
-    ...(reads === undefined ? {} : { registeredPrivateUpstream: reads }),
+    ...readsOf(reads),
   });
 
 const UNMARKED: EgressUpstream = {
@@ -507,5 +516,106 @@ describe("a connection that is not private, judged again at every grant", () => 
     });
     expect((await session(gateway, true)).upstream).toEqual(UNMARKED);
     expect(judged).toEqual([]);
+  });
+});
+
+describe("a connection judged public, for a proxy that reads a deny list on it", () => {
+  const every = [session, title, judgment, call, turnCall];
+
+  test("every grant carries the installation's hosts, unmarked, collected for each", async () => {
+    for (const network of ["public", undefined] as const) {
+      const { gateway, denyAsked } = harness({
+        ...(network === undefined ? {} : { network, judgeNetwork: network }),
+        publicJudge: () => "public",
+      });
+      expect((await session(gateway, "public-deny")).upstream).toEqual({
+        ...UNMARKED,
+        deny: OWN,
+      });
+      expect((await title(gateway, "public-deny")).upstream).toEqual({
+        ...UNMARKED,
+        deny: OWN,
+      });
+      expect((await judgment(gateway, "public-deny")).upstream).toEqual({
+        ...JUDGE,
+        deny: OWN,
+      });
+      for (const ask of [call, turnCall]) {
+        expect((await ask(gateway, "public-deny")).upstream).toEqual({
+          ...UNMARKED,
+          deny: OWN,
+        });
+      }
+      expect(denyAsked).toHaveLength(5);
+    }
+  });
+
+  test("a proxy that does not read it is granted as before, and the hosts are not collected", async () => {
+    const { gateway, denyAsked } = harness({
+      network: "public",
+      judgeNetwork: "public",
+      publicJudge: () => "public",
+    });
+    for (const reads of [true, false, undefined]) {
+      expect((await session(gateway, reads)).upstream).toEqual(UNMARKED);
+      expect((await judgment(gateway, reads)).upstream).toEqual(JUDGE);
+    }
+    expect(denyAsked).toEqual([]);
+  });
+
+  test("hosts untold after the judgment passed leave no grant: the public wait, told on the session past the window", async () => {
+    for (const deny of [null, []]) {
+      const { gateway, held } = harness({
+        network: "public",
+        judgeNetwork: "public",
+        deny,
+        publicJudge: () => "public",
+        stuck: { cause: "egress_proxy_silent" },
+      });
+      for (const ask of every) {
+        await expect(ask(gateway, "public-deny")).rejects.toMatchObject({
+          status: 503,
+          code: "BACKEND_UNAVAILABLE",
+          reasonCode: "installation_hosts_pending",
+          retryable: true,
+        });
+      }
+      await Bun.sleep(0);
+      expect(held).toEqual([
+        {
+          sessionId: SESSION,
+          attemptId: "att_1",
+          cause: "egress_proxy_silent",
+          reason: "installation_hosts_pending",
+        },
+      ]);
+    }
+  });
+
+  test("an unjudged row stays as it was, and a private one keeps its private mark", async () => {
+    const listed = harness({
+      operatorListed: true,
+      publicJudge: () => "public",
+    });
+    for (const ask of every) {
+      const { upstream } = await ask(listed.gateway, "public-deny");
+      expect(upstream).not.toHaveProperty("deny");
+      expect(upstream).not.toHaveProperty("allow");
+    }
+    expect(listed.denyAsked).toEqual([]);
+    const lan = harness({
+      network: "private",
+      judgeNetwork: "private",
+      publicJudge: () => "public",
+    });
+    expect((await session(lan.gateway, "public-deny")).upstream).toEqual({
+      ...UNMARKED,
+      ...MARK,
+    });
+    expect((await judgment(lan.gateway, "public-deny")).upstream).toEqual({
+      ...JUDGE,
+      ...MARK,
+    });
+    expect(lan.judged).toEqual([]);
   });
 });

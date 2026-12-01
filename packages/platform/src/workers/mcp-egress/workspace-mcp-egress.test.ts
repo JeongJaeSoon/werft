@@ -638,3 +638,91 @@ describe("a server registered as private", () => {
     expect(credentialCalls).toEqual([]);
   });
 });
+
+describe("a server under the public rules, for a proxy that reads a deny list on it", () => {
+  const OWN = ["api", "postgres", "93.184.215.30"];
+  const reads = { ...call("search"), registeredPublicDeny: true };
+  const hosts = (deny: readonly string[] | null) => {
+    let asked = 0;
+    return {
+      asked: () => asked,
+      gate: {
+        deny: async () => {
+          asked += 1;
+          return deny;
+        },
+        operatorListed: () => false,
+      } satisfies PrivateUpstreamGate,
+    };
+  };
+  const publicGate = {
+    judge: async () => "public" as const,
+  } satisfies PublicUpstreamGate;
+
+  test("a public server, judged, and one from before the network column go with the installation's own hosts, collected for each", async () => {
+    for (const current of [{ network: "public" as const }, {}]) {
+      const { asked, gate } = hosts(OWN);
+      const { decide } = egress(current, { gate, publicGate });
+      expect(await decide(fenced, reads)).toMatchObject({
+        kind: "granted",
+        upstream: {
+          url: "https://docs.example.test/mcp",
+          allow: "public_https",
+          deny: OWN,
+        },
+      });
+      expect(asked()).toBe(1);
+    }
+  });
+
+  test("a proxy that does not read it gets the grant as before, and the hosts are not collected", async () => {
+    const { asked, gate } = hosts(OWN);
+    const { decide } = egress({ network: "public" }, { gate, publicGate });
+    const decision = await decide(fenced, call("search"));
+    expect(decision).toMatchObject({
+      kind: "granted",
+      upstream: { allow: "public_https" },
+    });
+    expect(
+      decision.kind === "granted" ? "deny" in decision.upstream : null,
+    ).toBe(false);
+    expect(asked()).toBe(0);
+  });
+
+  test("hosts that cannot be told leave no grant: the public wait, asked again; nothing is read or recorded", async () => {
+    for (const deny of [null, []]) {
+      const { gate } = hosts(deny);
+      const { decide, recorded, calls, credentialCalls } = egress(
+        { network: "public" },
+        { gate, publicGate },
+      );
+      expect(await decide(fenced, reads)).toMatchObject({
+        kind: "unavailable",
+        reasonCode: "installation_hosts_pending",
+      });
+      expect(recorded).toEqual([]);
+      expect(credentialCalls).toEqual([]);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("a private server keeps its private mark, and the operator's private host stays unmarked", async () => {
+    const { gate } = hosts(OWN);
+    const lan = egress(
+      { url: "http://mcp.lan:8080/mcp", network: "private" },
+      { gate, publicGate },
+    );
+    expect(
+      await lan.decide(fenced, { ...reads, registeredPrivateUpstream: true }),
+    ).toMatchObject({
+      kind: "granted",
+      upstream: { allow: "private", deny: OWN },
+    });
+    const listed = egress({}, { listed: "private", gate, publicGate });
+    const decision = await listed.decide(fenced, reads);
+    expect(decision.kind).toBe("granted");
+    expect(
+      decision.kind === "granted" ? decision.upstream : null,
+    ).not.toHaveProperty("deny");
+  });
+});

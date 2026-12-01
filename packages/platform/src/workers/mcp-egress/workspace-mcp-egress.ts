@@ -10,6 +10,7 @@ import {
   type PrivateUpstreamGate,
   PUBLIC_UPSTREAM_UNDECIDED,
   type PublicUpstreamGate,
+  publicDenied,
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
@@ -204,6 +205,34 @@ export function createWorkspaceMcpEgress(deps: {
         };
       }
     }
+    // A server keeps the mark of the network it was registered on; one
+    // from before the column on the operator's private list stays under
+    // the proxy's lists.
+    const publicHttps =
+      mark === null &&
+      (state.network === "public" ||
+        (state.network === null &&
+          listed !== "private" &&
+          at.protocol === "https:"));
+    // Under the public rules the installation's own hosts go along, for a
+    // proxy that reads them: its lookup of the name may answer otherwise
+    // than the judgment's. Told before the credential is read.
+    let deny: readonly string[] | undefined;
+    if (publicHttps) {
+      const fenced = await publicDenied(
+        { url: state.url, headers: [] },
+        request.registeredPublicDeny === true,
+        deps.privateUpstream,
+      );
+      if (fenced === "installation_hosts_pending") {
+        return {
+          kind: "unavailable",
+          reasonCode: fenced,
+          message: PUBLIC_UPSTREAM_UNDECIDED[fenced],
+        };
+      }
+      deny = fenced.deny;
+    }
     let credential: WorkspaceMcpCallCredential | null;
     try {
       credential = await deps.credentialFor(state.workspaceId, state.serverId);
@@ -259,16 +288,13 @@ export function createWorkspaceMcpEgress(deps: {
         // A server that takes no credential gets no Authorization at all; the
         // proxy drops the one the worker sent it.
         headers: token === null ? [] : [["authorization", `Bearer ${token}`]],
-        // A server keeps the mark of the network it was registered on; one
-        // from before the column on the operator's private list stays under
-        // the proxy's lists.
         ...(mark !== null
           ? mark
-          : state.network === "public" ||
-              (state.network === null &&
-                listed !== "private" &&
-                at.protocol === "https:")
-            ? { allow: "public_https" as const }
+          : publicHttps
+            ? {
+                allow: "public_https" as const,
+                ...(deny === undefined ? {} : { deny }),
+              }
             : {}),
       },
     };
