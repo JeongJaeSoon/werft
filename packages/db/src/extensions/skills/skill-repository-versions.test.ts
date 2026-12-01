@@ -2801,6 +2801,146 @@ describe("an update's notice", () => {
     });
   });
 
+  test("a URL the current version brought back is still told after a rejection below an approved version archived between them, as from that archived version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.\nSee https://a.example/x.");
+    const two = await ws.check("First.\nSee https://a.example/x.\nTwo.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("First.\nTwo.\nThree.", { commit: COMMIT_C });
+    const four = await ws.check(
+      "First.\nSee https://a.example/x.\nTwo.\nThree.",
+      { commit: COMMIT_D },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice?.findings).toMatchObject([
+      { rule: "new_url", samples: ["a.example"] },
+    ]);
+    for (const bundle of [one.bundle, three.bundle]) {
+      expect(
+        (
+          await ws.store.archive({
+            receiptId: randomUUID(),
+            workspaceId: ws.workspaceId,
+            bundleId: bundle.id,
+            principal: ws.owner.caller,
+            managerRoles: EXTENSION_MANAGER_ROLES,
+          })
+        ).outcome,
+      ).toBe("archived");
+    }
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    // Version 4 against version 3, the nearest approved one not rejected.
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
+  test("after every registration, archive and rejection, the current version's warning is what each approved version not rejected brought over the nearest approved one not rejected before it, and an archive takes none away", async () => {
+    const ws = await switchedOn();
+    type Kept = { id: string; hosts: string[]; rejected: boolean };
+    const versions: Kept[] = [];
+    const body = (hosts: string[], n: number) =>
+      [
+        `Revision ${n}.`,
+        ...hosts.map((h) => `See https://${h}.example/x.`),
+      ].join("\n");
+    const told = async () =>
+      ((await ws.skill()).notice?.findings ?? [])
+        .filter((finding) => finding.rule === "new_url")
+        .flatMap((finding) => finding.samples)
+        .sort();
+    // What the definition says: each version not rejected, up to the
+    // current one, against the nearest one not rejected below it.
+    const expected = () => {
+      const standing = versions.filter((v) => !v.rejected);
+      const hosts = new Set<string>();
+      for (const [i, v] of standing.entries()) {
+        const before = standing[i - 1];
+        if (!before) continue;
+        for (const h of v.hosts)
+          if (!before.hosts.includes(h)) hosts.add(`${h}.example`);
+      }
+      return [...hosts].sort();
+    };
+    const steps: (
+      | { register: string[] }
+      | { archive: number }
+      | { reject: number }
+    )[] = [
+      { register: [] },
+      { register: ["a"] },
+      { register: ["a", "b"] },
+      { register: ["b"] },
+      { register: ["a", "b"] },
+      { archive: 1 },
+      { archive: 3 },
+      { reject: 2 },
+      { register: ["a", "b", "c"] },
+      { archive: 4 },
+      { reject: 5 },
+      { register: ["c"] },
+      { reject: 6 },
+    ];
+    for (const [n, step] of steps.entries()) {
+      const shownBefore = await told();
+      if ("register" in step) {
+        const result = await ws.check(body(step.register, n), {
+          commit: `${(n % 9) + 1}`.repeat(39) + `${n % 10}`,
+        });
+        if (result.outcome !== "registered") throw new Error(result.outcome);
+        versions.push({
+          id: result.bundle.id,
+          hosts: step.register,
+          rejected: false,
+        });
+      } else if ("archive" in step) {
+        const target = versions[step.archive - 1];
+        if (!target) throw new Error("no version");
+        expect(
+          (
+            await ws.store.archive({
+              receiptId: randomUUID(),
+              workspaceId: ws.workspaceId,
+              bundleId: target.id,
+              principal: ws.owner.caller,
+              managerRoles: EXTENSION_MANAGER_ROLES,
+            })
+          ).outcome,
+        ).toBe("archived");
+      } else {
+        const target = versions[step.reject - 1];
+        if (!target) throw new Error("no version");
+        await ws.service.review({
+          principal: ws.owner.caller,
+          bundleId: target.id,
+          review: "rejected",
+        });
+        target.rejected = true;
+      }
+      const shown = await told();
+      expect({ step: n, shown }).toEqual({ step: n, shown: expected() });
+      if ("archive" in step) {
+        expect({
+          step: n,
+          kept: shownBefore.every((h) => shown.includes(h)),
+        }).toEqual({ step: n, kept: true });
+      }
+    }
+  });
+
   test("a measure whose next version was archived meanwhile measures nothing, and the rejected version's warning goes", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

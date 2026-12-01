@@ -24,6 +24,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   lt,
@@ -1492,16 +1493,32 @@ export function createPostgresExtensionBundleStore(
           );
           return true;
         }
+        // An approved version archived between the rejected one and this one
+        // is the one this version was measured from, and it stands: what that
+        // measure told stays, and this one adds to it. Archiving takes no
+        // warning away.
+        const [between] = await tx
+          .select({ id: extensionBundles.id })
+          .from(extensionBundles)
+          .where(
+            and(
+              ofSkill(input.workspaceId, remeasure.name),
+              eq(extensionBundles.review, "approved"),
+              gt(extensionBundles.version, remeasure.rejected.version),
+              lt(extensionBundles.version, version),
+            ),
+          )
+          .limit(1);
+        const adds = input.keep === true || between !== undefined;
         const prior =
           kept.find((step) => step.version === version)?.findings ?? [];
         const findings = [
           ...prior.filter(
-            (finding) =>
-              input.keep === true || !input.rules.includes(finding.rule),
+            (finding) => adds || !input.rules.includes(finding.rule),
           ),
           ...input.findings.filter(
             (finding) =>
-              input.keep !== true ||
+              !adds ||
               !prior.some(
                 (held) => JSON.stringify(held) === JSON.stringify(finding),
               ),
