@@ -19,7 +19,11 @@ import {
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
-import type { PendingConversationRoute } from "@werft-ai/platform";
+import type {
+  ChannelScopeChange,
+  ChannelScopePlan,
+  PendingConversationRoute,
+} from "@werft-ai/platform";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { endUnstartedAgentTurns } from "../conversations/channel-turn-stops.ts";
@@ -57,7 +61,9 @@ import {
   channelSessionPlaces,
   channelSessions,
   lockChannelSessions,
+  moveChannelSessionScope,
   narrowLinkedSession,
+  readChannelScopePlan,
 } from "../sessions/private-channel-scope.ts";
 import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { createPostgresTaskCloses } from "../sessions/task-close.ts";
@@ -1324,6 +1330,95 @@ export async function a2Statements(
     notice.installation !== installationId
   ) {
     throw new Error("the stop's line was not queued for the channel");
+  }
+  // A channel's sessions follow its kind: a workspace session of the private
+  // channel narrows to it with its receipt, and widens back once the channel
+  // is public.
+  const scoped = await standalone();
+  await db
+    .update(sessionShares)
+    .set({ scope: "workspace" })
+    .where(eq(sessionShares.sessionId, scoped));
+  await linkOf(scoped, channelBinding, "C0A2STMT", "600.990101");
+  const scopeChange: ChannelScopeChange = {
+    ref: { run_id: "a2-scope" },
+    reason: "operator_private_channel_migration",
+    by: "operator_cli",
+    noInstall: () => false,
+    peopleLosing: null,
+  };
+  let readPlan: ChannelScopePlan | undefined;
+  await path("readChannelScopePlan", async () => {
+    readPlan = (await readChannelScopePlan(db, place, "private_channel")).plan;
+  });
+  let narrowedPlan: ChannelScopePlan | undefined;
+  await path("moveChannelSessionScope (to private_channel)", async () => {
+    narrowedPlan = await db.transaction((tx) =>
+      moveChannelSessionScope(
+        tx,
+        place,
+        "private_channel",
+        undefined,
+        scopeChange,
+      ),
+    );
+  });
+  const scopeRows = async () =>
+    rowsOf<{ what: string }>(
+      await db.execute(sql`
+        SELECT 'share:' || coalesce(sh.scope, 'workspace') || ':'
+            || (s.parent_conversation_id IS NOT NULL) AS what
+          FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id
+          WHERE s.id = ${scoped}::uuid
+        UNION ALL
+        SELECT 'receipt:' || (result ->> 'previous_scope') || '>'
+            || (result ->> 'scope') || ':' || (result ->> 'run_id')
+          FROM receipts
+          WHERE operation = 'share_session'
+            AND target_ref ->> 'session_id' = ${scoped}
+        ORDER BY 1`),
+    ).map((row) => row.what);
+  const scopedMove = (plan: ChannelScopePlan | undefined) =>
+    JSON.stringify(plan?.moves.filter((move) => move.sessionId === scoped));
+  if (
+    scopedMove(readPlan) !==
+      JSON.stringify([
+        { sessionId: scoped, from: "workspace", to: "private_channel" },
+      ]) ||
+    scopedMove(narrowedPlan) !== scopedMove(readPlan) ||
+    (await scopeRows()).join() !==
+      [
+        "receipt:workspace>private_channel:a2-scope",
+        "share:private_channel:true",
+      ].join()
+  ) {
+    throw new Error("the private channel's session was not narrowed to it");
+  }
+  let widenedPlan: ChannelScopePlan | undefined;
+  await path("moveChannelSessionScope (to public_channel)", async () => {
+    widenedPlan = await db.transaction((tx) =>
+      moveChannelSessionScope(
+        tx,
+        place,
+        "public_channel",
+        undefined,
+        scopeChange,
+      ),
+    );
+  });
+  if (
+    scopedMove(widenedPlan) !==
+      JSON.stringify([
+        { sessionId: scoped, from: "private_channel", to: "workspace" },
+      ]) ||
+    (await scopeRows()).join() !==
+      [
+        "receipt:private_channel>workspace:a2-scope",
+        "receipt:workspace>private_channel:a2-scope",
+        "share:workspace:true",
+      ].join()
+  ) {
+    throw new Error("the public channel's session was not widened back");
   }
   return out;
 }

@@ -392,5 +392,26 @@
   ],
   "enqueueEmergencyStopNotice": [
     "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at) SELECT $1::uuid, $2::uuid, $3::uuid, a.id, i.id, 'emergency_stop_notice', $4, '', $5::jsonb, $6, clock_timestamp() FROM slack_installations i JOIN slack_apps a ON a.app_id = i.app_id WHERE i.id = $7::uuid ON CONFLICT (dedupe_key) DO NOTHING"
+  ],
+  "readChannelScopePlan": [
+    "SELECT s.id AS session_id, s.owner_id, s.workspace_id, coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id, (SELECT count(*) FROM turns t WHERE t.session_id = s.id AND t.requester_kind = 'api_key') AS key_turns FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY s.id",
+    "SELECT id FROM conversations WHERE agent_id = $1::uuid AND kind = 'channel' AND team_id = $2 AND channel_id = $3"
+  ],
+  "moveChannelSessionScope (to private_channel)": [
+    "SELECT id FROM sessions WHERE id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY id FOR UPDATE",
+    "SELECT s.id AS session_id, s.owner_id, s.workspace_id, coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id, (SELECT count(*) FROM turns t WHERE t.session_id = s.id AND t.requester_kind = 'api_key') AS key_turns FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY s.id",
+    "SELECT id FROM conversations WHERE agent_id = $1::uuid AND kind = 'channel' AND team_id = $2 AND channel_id = $3",
+    "UPDATE sessions SET parent_conversation_id = $1::uuid WHERE id = $2::uuid AND parent_conversation_id IS NULL",
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) VALUES ($1::uuid, $2, $3::uuid, $4, NULL, clock_timestamp(), 1) ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope = $5 RETURNING session_id",
+    "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, default, default, default, default)",
+    "SELECT pg_notify('session_events', $1)"
+  ],
+  "moveChannelSessionScope (to public_channel)": [
+    "SELECT id FROM sessions WHERE id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY id FOR UPDATE",
+    "SELECT s.id AS session_id, s.owner_id, s.workspace_id, coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id, (SELECT count(*) FROM turns t WHERE t.session_id = s.id AND t.requester_kind = 'api_key') AS key_turns FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY s.id",
+    "SELECT id FROM conversations WHERE agent_id = $1::uuid AND kind = 'channel' AND team_id = $2 AND channel_id = $3",
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) VALUES ($1::uuid, $2, $3::uuid, $4, NULL, clock_timestamp(), 1) ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope = $5 RETURNING session_id",
+    "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, default, default, default, default)",
+    "SELECT pg_notify('session_events', $1)"
   ]
 }
