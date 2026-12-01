@@ -238,5 +238,49 @@
       "* ..*",
       "* */../*"
     ]
+  },
+  "refused": {
+    "gitShapes": [
+      "git -c*",
+      "git --* -c*",
+      "git config -f*",
+      "git config * -f*",
+      "git * config -f*",
+      "git * config * -f*",
+      "git * --file*",
+      "git * --global*",
+      "git * --system*",
+      "git config alias.*",
+      "git config * alias.*",
+      "gh *clone*",
+      "gh *download*",
+      "gh auth *",
+      "gh alias *",
+      "gh extension *",
+      "gh api *@*",
+      "gh api *--input*"
+    ],
+    "editPaths": [
+      "**/*.pem",
+      "**/*.key",
+      "**/*.p12",
+      "**/*.pfx",
+      "**/*.keystore",
+      "**/id_rsa*",
+      "**/id_ecdsa*",
+      "**/id_ed25519*"
+    ],
+    "envFile": ".env",
+    "envSecretNames": [
+      ".env.local",
+      ".env.production",
+      ".env.development",
+      ".env.test",
+      ".env.staging",
+      ".env.development.local",
+      ".env.test.local",
+      ".env.production.local",
+      ".env.staging.local"
+    ]
   }
 }
