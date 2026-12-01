@@ -14,6 +14,7 @@ import * as schema from "../schema.ts";
 import {
   agentAdminTeams,
   memberships,
+  memberTeamMembers,
   memberTeams,
   receipts,
   workspaces,
@@ -21,6 +22,7 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import {
+  assignOwnerless,
   createPostgresAgentAdminStore,
   TEAM_MEMBERS_LOCKED,
 } from "./agent-admins.ts";
@@ -279,6 +281,58 @@ integration(
         await letGo();
       }
     }, 30_000);
+
+    // The naming read the team's member before a removal committed, and the
+    // member is back by the time it locks the team: the team administered the
+    // agent all along, so the naming adds nothing and must not claim it did.
+    test("a team already admin of the agent gets its member back while the naming waits: refused as no longer ownerless, with no receipt", async () => {
+      const r = await round();
+      await db.insert(agentAdminTeams).values({
+        workspaceId: r.ws,
+        agentId: r.agentId,
+        teamId: r.teamId,
+        createdBy: idOf(r.owner),
+      });
+      await db
+        .update(memberTeamMembers)
+        .set({ removedAt: new Date() })
+        .where(
+          and(
+            eq(memberTeamMembers.teamId, r.teamId),
+            eq(memberTeamMembers.userId, r.memberId),
+          ),
+        );
+      const { held, pid, letGo } = await hold();
+      try {
+        await held.query(
+          "SELECT 1 FROM member_teams WHERE id = $1 FOR UPDATE",
+          [r.teamId],
+        );
+        await held.query(
+          "INSERT INTO member_team_members (id, workspace_id, team_id, user_id) VALUES ($1, $2, $3, $4)",
+          [randomUUID(), r.ws, r.teamId, r.memberId],
+        );
+        const receiptId = randomUUID();
+        const naming = assignOwnerless(
+          db,
+          {
+            actor: acting(r.owner),
+            receiptId,
+            agentId: r.agentId,
+            subject: { kind: "team", id: r.teamId },
+            managerRoles: MANAGERS,
+          },
+          async () => [r.memberId],
+        );
+        const queued = await untilQueued(pid);
+        await held.query("COMMIT");
+        expect(queued).toBe(true);
+        expect(await naming).toEqual({ outcome: "not_ownerless" });
+        expect(await receiptCount(receiptId)).toBe(0);
+      } finally {
+        await letGo();
+      }
+    });
 
     test("a naming that commits first: the team is the admin at its commit, and a later archive goes through its own exception", async () => {
       const r = await round();
