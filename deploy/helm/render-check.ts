@@ -18,14 +18,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
-import {
-  CODEX_SECCOMP_NODE_LABEL,
-  CODEX_SECCOMP_PROFILE,
-} from "../../packages/adapters/execution/kubernetes/src/codex-seccomp.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 
 const dir = import.meta.dir;
 const chart = join(dir, "werft");
+// Where the chart's Codex sandbox installer writes its profile, and the node
+// label it sets: fixed in the chart, read by no backend any more.
+const CODEX_SECCOMP_PROFILE = "werft/codex-sandbox.json";
+const CODEX_SECCOMP_NODE_LABEL = {
+  key: "werft.codex-seccomp-profile",
+  value: "installed",
+} as const;
 const ciDigests = join(dir, "ci-digests.yaml");
 const awsExample = join(chart, "values-aws.example.yaml");
 
@@ -3451,13 +3454,10 @@ for (const runtime of RUNTIME_EDGES) {
 }
 
 // The Codex sandbox: the scheduler told only that it is off; the installer
-// writing the Docker backend's very profile to the one path the Kubernetes
-// backend names, with nothing else of the node's in reach.
+// writing the chart's profile to its one fixed path, with nothing else of
+// the node's in reach.
 const CODEX_PROFILE = readFileSync(
-  join(
-    dir,
-    "../../packages/adapters/execution/local-docker/src/codex-sandbox-seccomp.json",
-  ),
+  join(chart, "files/codex-sandbox-seccomp.json"),
   "utf8",
 );
 const schedulerEnvOf = (manifests: Manifest[]): EnvVar[] =>
@@ -3486,14 +3486,6 @@ const installerOf = (manifests: Manifest[]) => ({
 function checkCodexSandbox(): string[] {
   const found: string[] = [];
   const fail = (message: string) => found.push(`codex sandbox: ${message}`);
-  if (
-    readFileSync(join(chart, "files/codex-sandbox-seccomp.json"), "utf8") !==
-    CODEX_PROFILE
-  ) {
-    fail(
-      "files/codex-sandbox-seccomp.json is not the Docker backend's profile",
-    );
-  }
   // Off by default: a namespace-only installer must be able to install.
   const byDefault = render(["-f", ciDigests]);
   if (
