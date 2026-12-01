@@ -21,6 +21,7 @@ import {
   sessions,
   turns,
 } from "./schema.ts";
+import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import {
   createPostgresPendingRequests,
@@ -380,6 +381,25 @@ describe("a parked turn's requests", () => {
     expect(after.expiresAt).toEqual(stored.parkedExpiresAt ?? new Date(0));
   });
 
+  test("park by their parked lifetime: a finalize after the live expiry still parks the turn's request", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(pendingRequests.requestId, requestId));
+    const stored = await row(requestId);
+    const parkedIds = await parkTurnRequests(db, {
+      sessionId: turn.sessionId,
+      turnRowId: stored.turnId,
+      now: new Date(),
+    });
+    expect(parkedIds).toEqual([requestId]);
+    expect((await row(requestId)).expiresAt).toEqual(
+      stored.parkedExpiresAt ?? new Date(0),
+    );
+  });
+
   test("park together at the earliest: a sibling with no parked lifetime keeps the group at its live expiry", async () => {
     const turn = await askingTurn();
     const { requestId } = await turn.register();
@@ -392,6 +412,34 @@ describe("a parked turn's requests", () => {
     });
     expect((await row(requestId)).expiresAt).toEqual(stored.expiresAt);
     expect((await row(sibling.requestId)).expiresAt).toEqual(stored.expiresAt);
+  });
+});
+
+describe("a person resuming the platform's park", () => {
+  test("goes on live: active, no park time or parked lifetime, and the pass does not park it again", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await parkDueRequests(db, PASS);
+    const [paused] = await db
+      .select({ revision: sessions.revision })
+      .from(sessions)
+      .where(eq(sessions.id, turn.sessionId));
+    if (!paused) throw new Error("no session");
+    await createPostgresSessionControl(db).resumeAtomic({
+      principal: OWNER,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      now: new Date(),
+      sessionId: turn.sessionId,
+      expectedRevision: paused.revision,
+    });
+    expect((await admission(turn.sessionId))?.admission).toBe("active");
+    const stored = await row(requestId);
+    expect(stored.parkAt).toBeNull();
+    expect(stored.parkedExpiresAt).toBeNull();
+    expect(ms(stored.createdAt, stored.expiresAt)).toBe(LIVE_MS);
+    expect(await parkDueRequests(db, PASS)).toEqual([]);
   });
 });
 

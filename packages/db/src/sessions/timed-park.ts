@@ -294,5 +294,25 @@ export async function settleDeclinedPark(
     .where(mine);
 }
 
+/**
+ * A person resumed the session out of the platform's park: its waits go on
+ * live, and the clock does not park them again.
+ */
+export async function dropTimedParks(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  await tx
+    .update(pendingRequests)
+    .set({ parkAt: null, parkedExpiresAt: null })
+    .where(
+      and(
+        eq(pendingRequests.sessionId, sessionId),
+        isNotNull(pendingRequests.parkAt),
+        openRow,
+      ),
+    );
+}
+
 /** How long after a `not_now` the pass may park the turn again. */
 export const NOT_NOW_RETRY_MS = 60_000;

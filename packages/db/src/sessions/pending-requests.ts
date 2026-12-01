@@ -126,8 +126,10 @@ export type ClosedRequest = {
  * Parks what the finalized turn still waits on: every unexpired row its
  * worker has not settled, an answer that came after the worker cut the
  * turn included, since that answer is what resumes it. A row with a parked
- * lifetime takes it in place of its live expiry, and the group expires
- * together, at the earliest. Returns the parked ids.
+ * lifetime takes it in place of its live expiry, and is parked by it: an
+ * answer taken before the live expiry still resumes the turn when the
+ * finalize comes after it. The group expires together, at the earliest.
+ * Returns the parked ids.
  */
 export async function parkTurnRequests(
   tx: Database,
@@ -138,7 +140,10 @@ export async function parkTurnRequests(
     eq(pendingRequests.turnId, input.turnRowId),
     isNull(pendingRequests.settledAt),
     isNull(pendingRequests.parkedAt),
-    gt(pendingRequests.expiresAt, input.now),
+    gt(
+      sql`coalesce(${pendingRequests.parkedExpiresAt}, ${pendingRequests.expiresAt})`,
+      input.now,
+    ),
   );
   const [group] = await tx
     .select({

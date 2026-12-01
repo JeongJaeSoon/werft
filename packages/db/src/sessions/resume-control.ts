@@ -35,6 +35,7 @@ import { pausedResumeRefusal } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
+import { dropTimedParks } from "./timed-park.ts";
 
 export const RESUME = "resume";
 
@@ -524,6 +525,9 @@ async function cancelPause(
       updatedAt: now,
     })
     .where(openPauseReceipt(session.id));
+  if (session.pauseReason === "awaiting_input") {
+    await dropTimedParks(tx, session.id);
+  }
   // The drainer's questions stay open with its epoch, so a wait the pause
   // reported is still one: say what the session reads as, not its row.
   await recordStatus(tx, {
