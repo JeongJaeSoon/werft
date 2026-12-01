@@ -478,23 +478,31 @@ describe("a conversation call and a model of unknown price, by account and month
 
 describe("the month a call of unknown price counts in is UTC's, whatever the local zone", () => {
   // UTC+9: from 15:00 UTC on a month's last day, local time is in the next.
+  // Both the process and the database session are put there.
   const ZONE = "Asia/Seoul";
-  afterEach(() => setSystemTime());
+  const processZone = process.env.TZ;
+  afterEach(() => {
+    setSystemTime();
+    // `bun test` runs in UTC where nothing set a zone.
+    process.env.TZ = processZone ?? "Etc/UTC";
+  });
 
   test.each([
     ["a person's account", false],
     ["an agent's calls on no account", true],
   ] as const)("%s", async (_name, noAccount) => {
+    process.env.TZ = ZONE;
     await client.exec(`SET TIME ZONE '${ZONE}'`);
+    expect(new Date("2030-11-30T20:00:00Z").getMonth()).toBe(11);
     const { agentId } = await agentOf({ teamArchived: noAccount });
     const root = noAccount ? agentKey : person(randomUUID());
     const at = async (instant: string) => {
       setSystemTime(new Date(instant));
       // The database reads the faked clock, or the test proves nothing.
-      const { rows } = await client.query<{ day: string }>(
-        "SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day",
+      const { rows } = await client.query<{ hour: string }>(
+        `SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24') AS hour`,
       );
-      expect(rows[0]?.day).toBe(instant.slice(0, 10));
+      expect(rows[0]?.hour).toBe(instant.slice(0, 13));
     };
     await at("2030-11-30T10:00:00Z");
     await used(await issued(agentId, root, PRICED), usageOf(UNPRICED, 900));

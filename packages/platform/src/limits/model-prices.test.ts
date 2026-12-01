@@ -365,9 +365,10 @@ describe("a model name with a provider prefix", () => {
 
   test("keeps the price the snapshot gives the name as it came", () => {
     // A snapshot row under its own prefix, whose bare name costs otherwise.
+    // One prefix only, so that stripping first would land on the other price.
     const own = LITELLM_TOKEN_RATES.find(([name, input = 0]) => {
       const slash = name.indexOf("/");
-      if (slash < 0) return false;
+      if (slash < 0 || name.includes("/", slash + 1)) return false;
       const bare = priceProviderUsage({
         ...nothing,
         model: name.slice(slash + 1),
