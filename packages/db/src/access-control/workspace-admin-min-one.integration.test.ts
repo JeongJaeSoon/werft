@@ -194,5 +194,64 @@ integration(
         expect(await liveAdmins(ws)).toBe(1);
       }
     });
+
+    async function waitForLockWait() {
+      for (let waited = 0; ; waited += 20) {
+        const { rows } = await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if ((rows[0]?.n ?? 0) >= 1) return;
+        if (waited > 5_000)
+          throw new Error("the second transaction never waited");
+        await Bun.sleep(20);
+      }
+    }
+
+    test("a new admin row for an account and that account's suspension: whichever commits second is refused", async () => {
+      for (const suspensionFirst of [true, false]) {
+        const ws = await workspace();
+        const outgoing = await admin(ws);
+        // An account with no membership yet: a suspension cannot see the row
+        // the other transaction is adding for it.
+        const incoming = await admin();
+        const handOver: Write[] = [
+          [
+            "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'admin')",
+            [ws, incoming],
+          ],
+          demote(ws, outgoing),
+        ];
+        const suspension: Write[] = [suspend(ws, incoming)];
+        const [early, late] = suspensionFirst
+          ? [suspension, handOver]
+          : [handOver, suspension];
+        const one = await pool.connect();
+        const two = await pool.connect();
+        try {
+          await one.query("BEGIN");
+          for (const [sql, params] of early) await one.query(sql, params);
+          await two.query("BEGIN");
+          const second = (async () => {
+            for (const [sql, params] of late) await two.query(sql, params);
+            await two.query("COMMIT");
+          })().then(
+            () => "committed",
+            (error: { code?: string }) => String(error.code),
+          );
+          await waitForLockWait();
+          await one.query("COMMIT");
+          expect({ suspensionFirst, second: await second }).toEqual({
+            suspensionFirst,
+            second: "23514",
+          });
+        } finally {
+          for (const client of [one, two]) {
+            await client.query("ROLLBACK").catch(() => undefined);
+            client.release();
+          }
+        }
+        expect(await liveAdmins(ws)).toBe(1);
+      }
+    });
   },
 );

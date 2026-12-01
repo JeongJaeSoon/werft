@@ -96,8 +96,10 @@ const MIGRATIONS_ONLY = [
   // 0410: the two procfs files that list the database server's addresses,
   // read by the owner's right for a caller that has none; PUBLIC may not run it.
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
+  // An account just made an admin is held until that commits.
+  "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
   // Every workspace keeps a live admin; checked at commit.
-  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 ac35b999480430b639d4f0db883cb411",
+  "function memberships_keep_admin() trigger language plpgsql volatility=v parallel=u body md5 73cd181ea2fe43d23c57ed1e558ec5fa",
   // 0299: a memory revision's content never changes.
   "function memory_revisions_immutable() trigger language plpgsql volatility=v parallel=u body md5 c481264f119362c48c6f1f5ef599601d",
   // 0291: a decision model turned on with none other on starts the judging window.
@@ -188,6 +190,7 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER credential_bindings_exclusive_target BEFORE INSERT OR UPDATE ON public.credential_bindings FOR EACH ROW EXECUTE FUNCTION credential_bindings_exclusive_target() enabled=O",
   "trigger CREATE TRIGGER mcp_servers_retired BEFORE INSERT OR UPDATE ON public.mcp_servers FOR EACH ROW EXECUTE FUNCTION refuse_catalog_mcp_write() enabled=O",
   "trigger CREATE TRIGGER mcp_servers_settings_generation AFTER INSERT OR DELETE OR UPDATE ON public.mcp_servers FOR EACH ROW EXECUTE FUNCTION bump_settings_generation() enabled=O",
+  "trigger CREATE TRIGGER memberships_hold_new_admin AFTER INSERT OR UPDATE OF user_id, workspace_id ON public.memberships FOR EACH ROW WHEN (((new.role = 'admin'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION memberships_hold_new_admin() enabled=O",
   "trigger CREATE TRIGGER memory_revisions_immutable BEFORE DELETE OR UPDATE ON public.memory_revisions FOR EACH ROW EXECUTE FUNCTION memory_revisions_immutable() enabled=O",
   "trigger CREATE TRIGGER provider_connections_judging_since BEFORE INSERT OR UPDATE OF disabled_at ON public.provider_connections FOR EACH ROW WHEN ((((new.definition ->> 'kind'::text) = 'openai_decisions'::text) AND (new.disabled_at IS NULL))) EXECUTE FUNCTION provider_connections_judging_since() enabled=O",
   "trigger CREATE TRIGGER provider_connections_settings_generation AFTER INSERT OR DELETE OR UPDATE ON public.provider_connections FOR EACH ROW EXECUTE FUNCTION bump_settings_generation() enabled=O",

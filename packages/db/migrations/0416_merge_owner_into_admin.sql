@@ -24,15 +24,19 @@ CREATE TRIGGER "setup_link_epoch_on_membership_delete" AFTER DELETE ON "membersh
 -- first one's commit; under any other isolation the count would read the
 -- transaction's own snapshot, so such a write is refused there. A suspension
 -- locks every workspace the account belongs to, in id order: one where it is
--- a member may be making it an admin in a transaction not yet committed. A
--- workspace deleted in the same transaction has nobody left to manage, so it
--- is not counted.
+-- a member may be making it an admin in a transaction not yet committed. It
+-- counts only where, read after the lock, the account is an enabled admin, so
+-- a workspace that had no live admin already does not stop it. A workspace
+-- deleted in the same transaction has nobody left to manage, so it is not
+-- counted.
 CREATE OR REPLACE FUNCTION "memberships_keep_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   places uuid[];
   place uuid;
+  account uuid;
 BEGIN
   IF TG_TABLE_NAME = 'users' THEN
+    account := OLD."id";
     SELECT array_agg(DISTINCT m."workspace_id" ORDER BY m."workspace_id")
     INTO places
     FROM "memberships" AS m
@@ -46,6 +50,16 @@ BEGIN
   END IF;
   FOREACH place IN ARRAY coalesce(places, '{}'::uuid[]) LOOP
     PERFORM pg_advisory_xact_lock(hashtext('memberships_keep_admin'), hashtext(place::text));
+    IF account IS NOT NULL AND NOT EXISTS (
+      SELECT 1
+      FROM "memberships" AS m
+      WHERE m."workspace_id" = place
+        AND m."user_id" = account
+        AND m."role" = 'admin'
+        AND m."disabled_at" IS NULL
+    ) THEN
+      CONTINUE;
+    END IF;
     IF EXISTS (SELECT 1 FROM "workspaces" WHERE "id" = place) AND NOT EXISTS (
       SELECT 1
       FROM "memberships" AS m
@@ -64,4 +78,14 @@ END;
 $$;--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "memberships_keep_admin_update" AFTER UPDATE OF "role", "disabled_at", "workspace_id", "user_id" ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL AND (NEW."role" IS DISTINCT FROM 'admin' OR NEW."disabled_at" IS NOT NULL OR NEW."workspace_id" IS DISTINCT FROM OLD."workspace_id" OR NEW."user_id" IS DISTINCT FROM OLD."user_id")) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER "memberships_keep_admin_delete" AFTER DELETE ON "memberships" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."role" = 'admin' AND OLD."disabled_at" IS NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
-CREATE CONSTRAINT TRIGGER "users_keep_admin" AFTER UPDATE OF "disabled_at" ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."disabled_at" IS NULL AND NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "memberships_keep_admin"();
+CREATE CONSTRAINT TRIGGER "users_keep_admin" AFTER UPDATE OF "disabled_at" ON "users" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD."disabled_at" IS NULL AND NEW."disabled_at" IS NOT NULL) EXECUTE FUNCTION "memberships_keep_admin"();--> statement-breakpoint
+-- A suspension does not see an admin row another transaction has just made
+-- for the account (a new row, or one moved to it), so that transaction holds
+-- the account row until it commits and the suspension waits to see the row.
+CREATE OR REPLACE FUNCTION "memberships_hold_new_admin"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM 1 FROM "users" WHERE "id" = NEW."user_id" FOR SHARE;
+  RETURN NULL;
+END;
+$$;--> statement-breakpoint
+CREATE TRIGGER "memberships_hold_new_admin" AFTER INSERT OR UPDATE OF "user_id", "workspace_id" ON "memberships" FOR EACH ROW WHEN (NEW."role" = 'admin' AND NEW."disabled_at" IS NULL) EXECUTE FUNCTION "memberships_hold_new_admin"();

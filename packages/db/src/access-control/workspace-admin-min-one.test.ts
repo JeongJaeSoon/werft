@@ -304,6 +304,23 @@ describe("every workspace keeps a live admin", () => {
     expect(await liveAdmins(alone)).not.toContain(both);
   });
 
+  test("a suspension is not stopped where the account is no admin, even if nobody is", async () => {
+    const kept = await newWorkspace(client);
+    const empty = await newWorkspace(client);
+    await person(kept, "admin");
+    const member = await person(kept, "member");
+    // Its only admin was suspended before the trigger could refuse that.
+    await person(empty, "admin", { suspended: true });
+    await client.query(
+      "INSERT INTO memberships (workspace_id, user_id, role) VALUES ($1, $2, 'member')",
+      [empty, member],
+    );
+    await client.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
+      member,
+    ]);
+    expect(await liveAdmins(empty)).toEqual([]);
+  });
+
   test("a write that can take a live admin away is refused outside READ COMMITTED", async () => {
     // There the count would read the transaction's snapshot, not what the
     // writer it waited for committed.
