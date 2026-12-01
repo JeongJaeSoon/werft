@@ -72,6 +72,7 @@ export function registerWorkspaceRoutes(
       !(await deps.retention.setAuditRetentionDays({
         workspaceId,
         ownerUserId: principal.id,
+        principal: caller,
         days: body.audit_retention_days,
       }))
     ) {

@@ -48,6 +48,8 @@ integration("login provider admin store", () => {
   let admin: LoginProviderAdminStore;
   const workspaceId = randomUUID();
   const ownerId = randomUUID();
+  const sessionId = randomUUID();
+  const olderWorkspaceId = randomUUID();
   let issuerCount = 0;
   const newIssuer = () => `https://idp-${++issuerCount}.example.test`;
 
@@ -62,6 +64,27 @@ integration("login provider admin store", () => {
       id: ownerId,
       email: "owner@example.com",
       displayName: "Owner",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: ownerId, role: "owner" });
+    // An older membership elsewhere, off: turned back on, the owner's
+    // session lands there as a member.
+    await db
+      .insert(workspaces)
+      .values({ id: olderWorkspaceId, slug: "older", name: "Older" });
+    await db.insert(memberships).values({
+      workspaceId: olderWorkspaceId,
+      userId: ownerId,
+      role: "member",
+      createdAt: new Date(Date.now() - 86_400_000),
+      disabledAt: new Date(),
+    });
+    await db.insert(webSessions).values({
+      id: sessionId,
+      userId: ownerId,
+      tokenHash: createHash("sha256").update(sessionId).digest(),
+      expiresAt: new Date(Date.now() + 86_400_000),
     });
     admin = createPostgresLoginProviderAdminStore(db, KEY);
   }, 60_000);
@@ -134,6 +157,7 @@ integration("login provider admin store", () => {
     const found = await admin.findForTest(id);
     if (!found?.clientSecret) throw new Error("nothing to test with");
     return admin.recordTest({
+      sessionId,
       id,
       configRevision: found.provider.configRevision,
       slot: found.slot,
@@ -469,6 +493,7 @@ integration("login provider admin store", () => {
     expect(
       (
         await admin.recordTest({
+          sessionId,
           id: provider.id,
           configRevision: started?.provider.configRevision ?? -1,
           slot: "next",
@@ -603,6 +628,7 @@ integration("login provider admin store", () => {
     if (changed.outcome !== "updated") throw new Error(changed.outcome);
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: started.provider.configRevision,
         slot: started.slot,
@@ -616,6 +642,7 @@ integration("login provider admin store", () => {
     if (!again?.clientSecret) throw new Error("nothing to test with");
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: again.provider.configRevision,
         slot: again.slot,
@@ -633,6 +660,7 @@ integration("login provider admin store", () => {
     expect(
       (
         await admin.recordTest({
+          sessionId,
           id: randomUUID(),
           configRevision: 1,
           slot: "current",
@@ -761,6 +789,7 @@ integration("login provider admin store", () => {
     // A test that passed with something else than the waiting secret.
     expect(
       await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: provider.configRevision,
         slot: "next",
@@ -786,17 +815,190 @@ integration("login provider admin store", () => {
     });
   });
 
-  test("a waiting secret is never tested on a provider that is off", async () => {
+  const losses: Array<
+    [string, () => Promise<unknown>, () => Promise<unknown>]
+  > = [
+    [
+      "demoted",
+      () =>
+        db
+          .update(memberships)
+          .set({ role: "admin" })
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
+      () =>
+        db
+          .update(memberships)
+          .set({ role: "owner" })
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
+    ],
+    [
+      "offboarded",
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: null })
+          .where(
+            and(
+              eq(memberships.userId, ownerId),
+              eq(memberships.workspaceId, workspaceId),
+            ),
+          ),
+    ],
+    [
+      "signed out",
+      () =>
+        db
+          .update(webSessions)
+          .set({ revokedAt: new Date() })
+          .where(eq(webSessions.id, sessionId)),
+      () =>
+        db
+          .update(webSessions)
+          .set({ revokedAt: null })
+          .where(eq(webSessions.id, sessionId)),
+    ],
+    [
+      "landed as a member elsewhere by an older membership turned back on",
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: null })
+          .where(eq(memberships.workspaceId, olderWorkspaceId)),
+      () =>
+        db
+          .update(memberships)
+          .set({ disabledAt: new Date() })
+          .where(eq(memberships.workspaceId, olderWorkspaceId)),
+    ],
+    [
+      "past the session's expiry",
+      () =>
+        db
+          .update(webSessions)
+          .set({ expiresAt: new Date(Date.now() - 1000) })
+          .where(eq(webSessions.id, sessionId)),
+      () =>
+        db
+          .update(webSessions)
+          .set({ expiresAt: new Date(Date.now() + 86_400_000) })
+          .where(eq(webSessions.id, sessionId)),
+    ],
+    [
+      "disabled",
+      () =>
+        db
+          .update(users)
+          .set({ disabledAt: new Date() })
+          .where(eq(users.id, ownerId)),
+      () =>
+        db.update(users).set({ disabledAt: null }).where(eq(users.id, ownerId)),
+    ],
+  ];
+  for (const [what, lose, restore] of losses) {
+    test(`a test whose owner is ${what} before it is written down writes nothing and keeps the waiting secret waiting`, async () => {
+      const provider = await turnedOn();
+      const waiting = await admin.setClientSecret({
+        id: provider.id,
+        value: SECOND_SECRET,
+        audit: audit(),
+      });
+      if (waiting.outcome !== "stored") throw new Error(waiting.outcome);
+      const before = await current(provider.id);
+      await lose();
+      try {
+        expect(await passTest(provider.id)).toEqual({ outcome: "refused" });
+      } finally {
+        await restore();
+      }
+      expect(await signInSecret(provider.id)).toBe(FIRST_SECRET);
+      const after = await current(provider.id);
+      expect(after.testedAt).toEqual(before.testedAt);
+      expect(after.pendingClientSecret).toMatchObject({ last4: "2222" });
+      expect(
+        (await receiptsOf(provider.id)).filter(
+          (receipt) => receipt.operation === "test_login_provider",
+        ),
+      ).toHaveLength(1);
+    });
+  }
+
+  test("a test written down with someone else's live session is refused", async () => {
     const provider = await configured();
+    const otherUser = randomUUID();
+    const otherSession = randomUUID();
+    await db.insert(users).values({
+      id: otherUser,
+      email: "other-session@example.com",
+      displayName: "Other",
+    });
+    await db.insert(webSessions).values({
+      id: otherSession,
+      userId: otherUser,
+      tokenHash: createHash("sha256").update(otherSession).digest(),
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    const found = await admin.findForTest(provider.id);
+    if (!found?.clientSecret) throw new Error("nothing to test with");
     expect(
       await admin.recordTest({
+        sessionId: otherSession,
+        id: provider.id,
+        configRevision: found.provider.configRevision,
+        slot: found.slot,
+        clientSecret: found.clientSecret,
+        audit: audit(),
+      }),
+    ).toEqual({ outcome: "refused" });
+    expect((await current(provider.id)).testedAt).toBeNull();
+  });
+
+  test("a waiting secret is never tested on a provider that is off", async () => {
+    const provider = await configured();
+    // One that would pass but for the provider being off.
+    await db.transaction((tx) =>
+      writeSecretInTx(
+        tx,
+        KEY,
+        {
+          workspaceId,
+          owner: loginProviderSecretOwner(provider.id),
+          purpose: LOGIN_CLIENT_SECRET_NEXT_PURPOSE,
+        },
+        SECOND_SECRET,
+        ownerId,
+      ),
+    );
+    expect(
+      await admin.recordTest({
+        sessionId,
         id: provider.id,
         configRevision: provider.configRevision,
         slot: "next",
-        clientSecret: FIRST_SECRET,
+        clientSecret: SECOND_SECRET,
         audit: audit(),
       }),
     ).toEqual({ outcome: "stale" });
+    expect((await current(provider.id)).testedAt).toBeNull();
   });
 
   test("turning a provider off ends its sessions, drops a waiting secret and says how many sessions ended", async () => {

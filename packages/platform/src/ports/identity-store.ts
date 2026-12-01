@@ -104,6 +104,15 @@ export type ConsumePasswordResetInput = {
   receiptId: string;
 };
 
+export type ConsumePasswordResetResult =
+  | { outcome: "reset"; userId: string; workspaceId: string }
+  /**
+   * The issuer could no longer issue this link, or no longer for this user;
+   * the link is revoked with this answer.
+   */
+  | { outcome: "withdrawn" }
+  | null;
+
 export type LiveMembership = {
   workspaceId: string;
   role: MembershipRole;
@@ -205,7 +214,7 @@ export interface IdentityStore {
    */
   consumePasswordReset(
     input: ConsumePasswordResetInput,
-  ): Promise<{ userId: string; workspaceId: string } | null>;
+  ): Promise<ConsumePasswordResetResult>;
   findUserForLogin(email: string): Promise<IdentityUser | null>;
   findLiveMembership(userId: string): Promise<LiveMembership | null>;
   findWorkspace(workspaceId: string): Promise<IdentityWorkspace | null>;
