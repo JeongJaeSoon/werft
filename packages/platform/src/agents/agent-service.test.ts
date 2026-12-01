@@ -516,7 +516,6 @@ describe("agent service", () => {
     expect(plain.policy_pins.github).toBeUndefined();
     const github: AgentGitHub = {
       repositories: ["sample-app"],
-      push_approval: false,
       features: {
         workflows: false,
         actions: false,
@@ -533,7 +532,10 @@ describe("agent service", () => {
     });
 
     const kept = (await service.createRelease(owner, AGENT, release)).release;
-    expect(kept.policy_pins.github).toEqual(github);
+    expect(kept.policy_pins.github).toEqual({
+      ...github,
+      push_approval: false,
+    });
     expect(kept.id).not.toBe(plain.id);
     const { id: _a, policy_pins: pinsKept, ...restKept } = kept;
     const { id: _b, policy_pins: pinsPlain, ...restPlain } = plain;
@@ -545,7 +547,10 @@ describe("agent service", () => {
       version_id: VERSION,
       connection_id: "conn-1",
     });
-    expect(repositoryless.release.policy_pins.github).toEqual(github);
+    expect(repositoryless.release.policy_pins.github).toEqual({
+      ...github,
+      push_approval: false,
+    });
   });
 
   test("an unknown connection is UNSUPPORTED_CAPABILITY; a tool the runtime lacks is not read from the card", async () => {
@@ -860,7 +865,6 @@ describe("a release's GitHub settings", () => {
   const OFF = { ...FEATURES_OFF, merge: false };
   const github: AgentGitHub = {
     repositories: ["sample-app"],
-    push_approval: true,
     features: FEATURES_OFF,
     actions_allow: [],
   };
@@ -909,7 +913,10 @@ describe("a release's GitHub settings", () => {
       AGENT,
       { ...release, github },
     );
-    expect(made.release.policy_pins.github).toEqual(github);
+    expect(made.release.policy_pins.github).toEqual({
+      ...github,
+      push_approval: false,
+    });
   });
 
   async function refusal(
@@ -938,7 +945,10 @@ describe("a release's GitHub settings", () => {
       ...OFF,
       actions: true,
     }).createRelease(owner, AGENT, { ...release, github: withActions });
-    expect(made.release.policy_pins.github).toEqual(withActions);
+    expect(made.release.policy_pins.github).toEqual({
+      ...withActions,
+      push_approval: false,
+    });
   });
 
   describe("an agent with a settings row", () => {
@@ -1033,7 +1043,10 @@ describe("a release's GitHub settings", () => {
         AGENT,
         release,
       );
-      expect(made.release.policy_pins.github).toEqual(github);
+      expect(made.release.policy_pins.github).toEqual({
+        ...github,
+        push_approval: false,
+      });
     });
   });
 
@@ -1048,7 +1061,10 @@ describe("a release's GitHub settings", () => {
       github: attaches,
     });
     expect(made.release.repository_id).toBeNull();
-    expect(made.release.policy_pins.github).toEqual(attaches);
+    expect(made.release.policy_pins.github).toEqual({
+      ...attaches,
+      push_approval: false,
+    });
   });
 
   test("a repository the catalog does not hold is repository_not_allowed", async () => {
@@ -1115,7 +1131,10 @@ describe("a release's GitHub settings", () => {
       get: async () => ({ ...detail, active_release: first }),
     });
     const inherited = (await over.createRelease(owner, AGENT, release)).release;
-    expect(inherited.policy_pins.github).toEqual(github);
+    expect(inherited.policy_pins.github).toEqual({
+      ...github,
+      push_approval: false,
+    });
     const repositoryless = (
       await over.createRelease(owner, AGENT, {
         version_id: VERSION,
@@ -1123,7 +1142,10 @@ describe("a release's GitHub settings", () => {
       })
     ).release;
     expect(repositoryless.repository_id).toBeNull();
-    expect(repositoryless.policy_pins.github).toEqual(github);
+    expect(repositoryless.policy_pins.github).toEqual({
+      ...github,
+      push_approval: false,
+    });
   });
 
   test("a kept pin's actions runs nothing, so a ceiling with direct runs off does not refuse the release that keeps it (94S-2406)", async () => {
@@ -1151,14 +1173,17 @@ describe("a release's GitHub settings", () => {
         checks: true,
       }).createRelease(owner, AGENT, release)
     ).release;
-    expect(kept.policy_pins.github).toEqual(old);
+    expect(kept.policy_pins.github).toEqual({ ...old, push_approval: false });
     // Kept under the ceiling it was made under, and under one with every
     // switch off: the gate cuts what the ceiling lacks at each token.
     for (const ceiling of [{ ...OFF, actions: true }, OFF]) {
       const again = (
         await service(keeping, ceiling).createRelease(owner, AGENT, release)
       ).release;
-      expect(again.policy_pins.github).toEqual(old);
+      expect(again.policy_pins.github).toEqual({
+        ...old,
+        push_approval: false,
+      });
     }
     // A feature it holds itself still answers to the ceiling.
     const edits: AgentGitHub = {

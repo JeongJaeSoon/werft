@@ -3,19 +3,17 @@ import { type Api, e2eEnv, poll } from "../e2e/client.ts";
 import { type PushAgent, pushAgent } from "./agent.ts";
 import { scriptId } from "./engine.ts";
 import { engineFromEnv } from "./engines.ts";
-import { forgeBranch, forgeFile, forgePushRequests } from "./forge.ts";
+import { forgeBranch, forgeFile } from "./forge.ts";
 
 /**
  * The agent asks to push through its own `request_push` tool, the path that
- * crosses the engine. The call ends as a pending push request that a second
- * principal decides: approve puts the commit on the forge, reject leaves it
- * empty.
+ * crosses the engine. The call ends as a push request the agent's policy
+ * approves, and the platform puts the commit on the forge with no person
+ * deciding it.
  */
 const engine = engineFromEnv();
 const env = e2eEnv({ needsMessages: false });
 const TIMEOUT = 600_000;
-const WATCH_LOOKS = 10;
-const WATCH_INTERVAL_MS = 500;
 
 type PushRequest = { git_commit: string; id: string; state: string };
 
@@ -70,20 +68,12 @@ async function requestOf(user: Api, session: string): Promise<PushRequest> {
 
 describe(`agent push tool on ${engine.runtimeKind}`, () => {
   test(
-    "a push the agent asks for waits for a second principal, and approving puts the commit on the forge",
+    "a push the agent asks for is approved by its policy and puts the commit on the forge with no person",
     async () => {
       const { agent, content, file, session } =
-        await agentPushed("agent-push-approve");
+        await agentPushed("agent-push-policy");
       const request = await requestOf(agent.starter, session);
-      expect(request.state).toBe("requested");
-      expect(await forgeBranch(engine, session)).toBeNull();
-
-      const approved = await agent.approver.request<PushRequest>(
-        "POST",
-        `/v1/sessions/${session}/push-requests/${request.id}/approve`,
-        { git_commit: request.git_commit },
-      );
-      expect(approved.status).toBe(200);
+      expect(request.state).not.toBe("requested");
 
       const state = await poll(
         `push ${request.id} to finish`,
@@ -102,31 +92,6 @@ describe(`agent push tool on ${engine.runtimeKind}`, () => {
       expect(state).toBe("pushed");
       expect(await forgeBranch(engine, session)).toBe(request.git_commit);
       expect(await forgeFile(engine, request.git_commit, file)).toBe(content);
-    },
-    TIMEOUT,
-  );
-
-  test(
-    "rejecting a push the agent asked for leaves the forge without the branch",
-    async () => {
-      const { agent, session } = await agentPushed("agent-push-reject");
-      const request = await requestOf(agent.starter, session);
-      const pushesBefore = await forgePushRequests(engine);
-
-      const rejected = await agent.approver.request<PushRequest>(
-        "POST",
-        `/v1/sessions/${session}/push-requests/${request.id}/reject`,
-        { git_commit: request.git_commit, reason: "conformance" },
-      );
-      expect(rejected.status).toBe(200);
-      expect(rejected.body.state).toBe("rejected");
-
-      for (let look = 0; look < WATCH_LOOKS; look += 1) {
-        expect(await forgeBranch(engine, session)).toBeNull();
-        await Bun.sleep(WATCH_INTERVAL_MS);
-      }
-      // No push request reached the forge at all, a refused one included.
-      expect(await forgePushRequests(engine)).toBe(pushesBefore);
     },
     TIMEOUT,
   );

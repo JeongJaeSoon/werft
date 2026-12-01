@@ -2,9 +2,9 @@ import { Api, type E2eEnv, e2eOwnerCookie } from "../e2e/client.ts";
 import type { EngineFixture } from "./engine.ts";
 
 /**
- * An agent release whose GitHub settings let its sessions ask to push, and two
- * people to run it: whoever starts a session cannot approve its requests, so
- * the approval needs a second principal.
+ * An agent release whose GitHub settings let its sessions push, and two people
+ * to run it: whoever starts a session cannot answer its permission prompts, so
+ * a second principal answers them.
  */
 export type PushAgent = { approver: Api; releaseId: string; starter: Api };
 
@@ -70,7 +70,6 @@ export async function pushAgent(
       repository_id: engine.repositoryId,
       github: {
         repositories: [engine.repositoryId],
-        push_approval: true,
         actions_allow: [],
         features: {
           workflows: false,

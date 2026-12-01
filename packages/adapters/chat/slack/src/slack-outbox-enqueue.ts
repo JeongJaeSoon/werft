@@ -11,7 +11,6 @@ import {
 import type {
   SurfaceAfterTurnReply,
   SurfaceOutboxStore,
-  SurfacePendingPrompt,
   SurfaceProgressDue,
   SurfaceUnansweredTurn,
   SurfaceWorkReportDue,
@@ -122,11 +121,10 @@ export function slackTurnDedupeKey(
 }
 
 export function slackPromptDedupeKey(
-  kind: SurfacePendingPrompt["prompt"]["kind"],
   sessionLinkId: string,
   requestId: string,
 ): string {
-  return `${kind === "push" ? "push" : "prompt"}:${sessionLinkId}:${requestId}`;
+  return `prompt:${sessionLinkId}:${requestId}`;
 }
 
 /**
@@ -700,11 +698,7 @@ export async function enqueueSlackPrompts(deps: {
           ? {}
           : { mention_user_ids: [row.requesterSlackUserId] }),
       },
-      dedupeKey: slackPromptDedupeKey(
-        row.prompt.kind,
-        row.sessionLinkId,
-        row.prompt.requestId,
-      ),
+      dedupeKey: slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId),
       sources: row.sources,
       sourcesTurn: row.sourcesTurn,
     });

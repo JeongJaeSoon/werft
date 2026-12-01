@@ -301,8 +301,18 @@ export function agentReleaseReaders(
  */
 function carriedPin(
   pin: AgentRelease["policy_pins"]["github"],
-): AgentGitHub | undefined {
+): (AgentGitHub & { push_approval?: boolean | undefined }) | undefined {
   return pin === undefined ? undefined : storedAgentGitHubSchema.parse(pin);
+}
+
+/**
+ * A pin as a release stores it. The retired `push_approval` is kept as
+ * stored on a carried pin (on, it still refuses pushes) and written `false`
+ * otherwise, so an image from before it was retired, which requires the key,
+ * reads the pin as this one does.
+ */
+function storedPin(pin: AgentGitHub & { push_approval?: boolean | undefined }) {
+  return { push_approval: false, ...pin };
 }
 
 export function createAgentService(deps: {
@@ -682,7 +692,7 @@ export function createAgentService(deps: {
       ...resolved.content,
       policy_pins: {
         ...resolved.content.policy_pins,
-        ...(github === undefined ? {} : { github }),
+        ...(github === undefined ? {} : { github: storedPin(github) }),
       },
       instructions_snapshot: await instructionsSnapshot(
         caller,
@@ -1437,7 +1447,7 @@ export function createAgentService(deps: {
         ...resolved.content,
         policy_pins: {
           ...resolved.content.policy_pins,
-          ...(github === undefined ? {} : { github }),
+          ...(github === undefined ? {} : { github: storedPin(github) }),
         },
         instructions_snapshot: await instructionsSnapshot(
           caller,

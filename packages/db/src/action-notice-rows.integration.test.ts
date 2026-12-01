@@ -33,6 +33,7 @@ import {
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
+import { testPolicyApproval } from "./testing/push-approval.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -175,7 +176,7 @@ integration("action_notice rows on PostgreSQL", () => {
       repositoryBinding: "sha256:binding",
       checkpointRevision: 1,
       gitCommit: commit,
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (created.outcome !== "written") throw new Error("not written");
@@ -184,17 +185,6 @@ integration("action_notice rows on PostgreSQL", () => {
       .update(pushRequests)
       .set({ flow: "actions", pullRequestIntent: { title: "Add the thing" } })
       .where(eq(pushRequests.id, id));
-    await pushes.decide({
-      ownerId: OWNER,
-      sessionId,
-      pushRequestId: id,
-      actor: HUMAN,
-      decision: "approve",
-      gitCommit: commit,
-      reason: null,
-      idempotencyKey: `d-${id}`,
-      payloadHash: "h",
-    });
     const job = await pushes.claimNextApproved(60_000);
     if (job?.id !== id) throw new Error("claimed another request");
     await pushes.finish(job, {

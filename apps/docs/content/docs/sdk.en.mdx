@@ -1,6 +1,6 @@
 ---
 title: "SDK behavior in detail"
-description: "The contracts @werft-ai/sdk keeps for retries, errors, the event stream, turn waiting, close and push approval"
+description: "The contracts @werft-ai/sdk keeps for retries, errors, the event stream, turn waiting, close and push"
 ---
 
 This page describes how `@werft-ai/sdk` wraps the rules of the HTTP API. How to use it is in [Install the SDK](/getting-started/install) and [Client settings and errors](/getting-started/client); this page covers only the finer contracts underneath. The rules of the HTTP API itself (scopes, `Idempotency-Key`, error codes, the event stream) are defined by the [API use-case guide](/reference/api-guide). Everything below is what the code in `packages/sdk` confirms.
@@ -126,22 +126,19 @@ console.log(receipt.status, closeResult(receipt));
 - Input that was waiting is cancelled when the close commits (`cancelled_turn_count`). A message or control after the close gets 409 `SESSION_CLOSED`.
 - An agent that closes its own session inside its own turn does not wait for the receipt, because the drain waits for that turn to end.
 
-## Push approval
+## Push
 
 ```ts
 import { waitForPushRequest } from "@werft-ai/sdk";
 
+// The agent's push policy approves it as it is made.
 const push = await werft.sessions.pushRequests.create(sessionId);
-// After reviewing push.git_commit, with the approval key:
-await approver.sessions.pushRequests.approve(sessionId, push.id, {
-  git_commit: push.git_commit,
-});
 const done = await waitForPushRequest(werft, sessionId, push.id, { signal });
 if (done.state === "pushed")
   await approver.sessions.pushRequests.openPullRequest(sessionId, push.id);
 ```
 
-The SDK does not handle `CHECKPOINT_MOVED` specially. Even when you receive it, it does not read again and approve again, so approve only the commit you reviewed.
+There is no method to approve or reject a push: no person does. If the agent's push policy does not allow a push to the repository, `create` fails with 403 `FORBIDDEN` (`repository_not_allowed`) and no request is made.
 
 ## Versions
 
@@ -157,5 +154,5 @@ The SDK does not handle `CHECKPOINT_MOVED` specially. Even when you receive it, 
 | The first script: create a session, answer a permission request, close | [Create your first session](/getting-started/quickstart), [Permission requests and closing](/getting-started/first-session) |
 | Client options, a separate approval key, wrapped APIs, examples in the repository | [Client settings and errors](/getting-started/client) |
 | Receiving the event stream | [Receiving a stream](/messages/streaming) |
-| Methods for sessions, messages and approvals | [Sessions](/sessions/start), [Messages](/messages/send), [Approvals and push](/approvals/request) |
+| Methods for sessions, messages and approvals | [Sessions](/sessions/start), [Messages](/messages/send), [Push](/approvals/request) |
 | Samples by use case | [SDK samples](/reference/examples) |

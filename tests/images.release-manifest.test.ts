@@ -240,6 +240,16 @@ describe("buildManifest", () => {
       },
       /files\/release-images\.json is not the published worker images/,
     ],
+    [
+      "a release-images.json that still lists the Codex image",
+      {
+        chart: {
+          ...chart(),
+          releaseImages: `${JSON.stringify([...workerEntries(), entryOf("worker-codex")], null, 2)}\n`,
+        },
+      },
+      /files\/release-images\.json is not the published worker images/,
+    ],
   ] as const)("refuses %s", (_name, over, message) => {
     expect(() => build(over as never)).toThrow(message);
   });

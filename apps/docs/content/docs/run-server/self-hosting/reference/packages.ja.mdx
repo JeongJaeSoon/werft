@@ -47,7 +47,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 |---|---|
 | `schema` | manifest 形式のバージョン。現在は `1` |
 | `tag`、`commit` | リリースタグとその commit（40 文字の hex） |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`。`<app>` は `control-host`、`worker`、`worker-codex`、`egress-proxy`。`worker-codex` は Codex エンジンの worker イメージです。chart は Deployment として起動せず、scheduler がセッションごとに起動します。公開 chart の `images.workers` には Claude worker とともに含まれます |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`。`<app>` は `control-host`、`worker`、`worker-codex`、`egress-proxy`。`worker-codex` は Codex エンジンの worker イメージです。公開 chart の `images.workers` と `files/release-images.json` には含まれません。api と scheduler は Codex イメージがあると起動しません |
 | `images.<app>.digest` | 両アーキテクチャを含む index の digest。デプロイはこの値で固定します |
 | `images.<app>.platforms.amd64`、`.arm64` | そのアーキテクチャの manifest digest |
 | `workerRuntime` | worker イメージに含まれる Claude 実行環境（`engine`、`sdkVersion`、`cliVersion`、`profileDigestScheme`） |
@@ -66,7 +66,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 
 `main-<12>` はリリースではありません。その commit の Images 実行で三つのイメージと chart がすべて公開されたことを確認し、正確なバージョンを選びます。SHA 文字列は時系列のバージョンではないため、Helm の `--devel` で最新を選ばないでください。main 公開の `unverifiedSources` が空配列ならすべてのソース保存を確認済み、フィールドがなければ確認記録がないことを意味します。正式リリースはすべてのソース保存を確認してから公開します。
 
-公開 chart には三つのイメージ digest と worker runtime が含まれます。二つの worker イメージの `images.workers` の項目（repository・digest・runtime・`releasedAt`）は chart の `files/release-images.json` にも含まれ、そこから次の values を作る `files/next-workers.jq` も一緒に入っています。環境ごとの values にこれらを再記入したり `--reuse-values` を使ったりすると、次の chart の新しい値を上書きします。worker runtime は engine・SDK・CLI・profile digest 方式で構成され、イメージ digest 自体とは異なります。
+公開 chart には三つのイメージ digest と worker runtime が含まれます。Claude worker イメージの `images.workers` の項目（repository・digest・runtime・`releasedAt`）は chart の `files/release-images.json` にも含まれ、そこから次の values を作る `files/next-workers.jq` も一緒に入っています。環境ごとの values にこれらを再記入したり `--reuse-values` を使ったりすると、次の chart の新しい値を上書きします。worker runtime は engine・SDK・CLI・profile digest 方式で構成され、イメージ digest 自体とは異なります。
 
 公開 chart は `examples/` に試験用の依存サービスの例も入れています。`test-deps.yaml` は PostgreSQL 16 と `locked` 契約を満たす LocalStack S3 で、`values-test.yaml` はその上に chart を設置する最小の values です。どちらも本番用ではなく、1 行目にそう書いてあります。`v0.4.0` 以前の chart にはありません。使い方は [chart 試験用の DB と object store](/run-server/self-hosting/try-chart-dependencies) にあります。
 

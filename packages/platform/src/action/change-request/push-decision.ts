@@ -1,34 +1,19 @@
-import {
-  type AttributionMismatchDetail,
-  type Principal,
-  type PushRefusal,
-  type PushRequest,
-  type PushRequestView,
-  type PushResolution,
-  presentPushRequest,
-  type ReceiptActor,
+import type {
+  AttributionMismatchDetail,
+  Principal,
+  PushRefusal,
+  PushRequest,
+  ReceiptActor,
 } from "@werft-ai/contracts";
 import {
-  type AuthorizationPolicy,
   type Caller,
-  deciderKeyOf,
   receiptActorOf,
-  requirePermitted,
   SessionServiceError,
 } from "../../access-control/index.ts";
 import type { PushSourceResult } from "../../checkpoints/index.ts";
-import {
-  pinnedCarries,
-  pushApprovability,
-} from "../../decision/push-approvability.ts";
-import {
-  idempotencyConflict,
-  payloadHash,
-  selfApproval,
-} from "../../sessions/index.ts";
+import { idempotencyConflict } from "../../sessions/index.ts";
 import {
   PUSH_REFUSAL_ERRORS,
-  type PushRequestStore,
   type PushWriteResult,
 } from "../ports/push-requests.ts";
 
@@ -75,8 +60,8 @@ export function requireVerified(actor: PushActor) {
 }
 
 /**
- * Who may decide a push, and so open a pull request from it: a credential
- * holding sessions:approve that is an API key or a signed-in user.
+ * Who may open a pull request from a push: a credential holding
+ * sessions:approve that is an API key or a signed-in user.
  */
 export function mayDecidePush(
   principal: Principal,
@@ -127,150 +112,4 @@ export function settled(result: PushWriteResult): PushRequest {
     default:
       return result.request;
   }
-}
-
-/**
- * The decision side of push requests: the verdict the decision check would give
- * now, and the approve or reject that check guards.
- */
-export function createPushDecision(deps: {
-  authorization: AuthorizationPolicy;
-  store: PushRequestStore;
-  source: PushSource;
-}) {
-  const { authorization, store, source } = deps;
-
-  return {
-    // The verdict the decision check would give now, worded by contracts, so a
-    // surface that lists requests shows the reason Slack shows.
-    async withApprovability(
-      ownerId: string,
-      rawSessionId: string,
-      requests: PushRequest[],
-    ): Promise<PushRequestView[]> {
-      // The stored id, as decide judges it: a manifest names its session in lower case.
-      const sessionId = rawSessionId.toLowerCase();
-      const session = await store.findSession(ownerId, sessionId);
-      const pointer = session?.checkpointRevision ?? null;
-      return Promise.all(
-        requests.map(async (request) => ({
-          ...request,
-          approvability: presentPushRequest(
-            await pushApprovability(
-              { id: sessionId, checkpointRevision: pointer },
-              {
-                state: request.state,
-                checkpointRevision: request.checkpoint_revision,
-                gitCommit: request.git_commit,
-                origin: request.origin,
-              },
-              source,
-            ),
-          ),
-        })),
-      );
-    },
-
-    async decide(
-      actor: PushActor,
-      rawSessionId: string,
-      rawPushRequestId: string,
-      input: {
-        idempotencyKey: string;
-        readBody: () => Promise<PushResolution>;
-      },
-    ): Promise<PushRequest> {
-      requireVerified(actor);
-      const sessionId = rawSessionId.toLowerCase();
-      const pushRequestId = rawPushRequestId.toLowerCase();
-      const receiptActor = pushReceiptActor(actor);
-      const deciderKey = deciderKeyOf(actor.caller);
-      const refuseDecision = async (refusal: PushRefusal): Promise<never> =>
-        refused(
-          refusal,
-          await store.recordRefusal({
-            ownerId: actor.ownerId,
-            sessionId,
-            actor: receiptActor,
-            operation: "resolve_push",
-            refusal,
-            result: {
-              push_request_id: pushRequestId,
-              action: null,
-              verdict: "refuse",
-              refusal,
-              repository_id: null,
-              checkpoint_revision: null,
-              git_commit: null,
-              target_branch: null,
-              decider_key: deciderKey,
-            },
-          }),
-        );
-      const refusal = mayDecidePush(
-        actor.principal,
-        actor.caller.actor?.userId ?? null,
-      );
-      if (refusal !== null) await refuseDecision(refusal);
-      try {
-        await requirePermitted(authorization, actor.caller, "session.approve", {
-          kind: "session",
-          id: sessionId,
-          push_request_id: pushRequestId,
-        });
-      } catch (error) {
-        if (selfApproval(error)) await refuseDecision("self_approval");
-        throw error;
-      }
-      const body = await input.readBody();
-      // An intent request is pinned to a revision the pointer has left on
-      // purpose. Approving it needs that revision to still verify for this
-      // session and still carry the commit the request names; the pointer
-      // moving is not a reason to refuse it.
-      if (body.decision === "approve") {
-        const request = await store.get(
-          actor.ownerId,
-          sessionId,
-          pushRequestId,
-        );
-        if (request?.origin === "intent" && request.state === "requested") {
-          const pinned = await source.readPushSourceAt(
-            sessionId,
-            request.checkpoint_revision,
-          );
-          if (
-            pinned.status !== "ready" ||
-            !pinnedCarries(pinned, request.git_commit)
-          ) {
-            await refuseDecision("pinned_source_invalid");
-          }
-        }
-      }
-      // Only consulted when the session checkpointed since the request; a
-      // store that cannot answer leaves the exact-revision rule in force.
-      const latest =
-        body.decision === "approve"
-          ? await source.readPushSource(sessionId).catch(() => null)
-          : null;
-      return settled(
-        await store.decide({
-          ownerId: actor.ownerId,
-          sessionId,
-          pushRequestId,
-          actor: receiptActor,
-          decision: body.decision,
-          gitCommit: body.git_commit,
-          reason: body.reason ?? null,
-          idempotencyKey: input.idempotencyKey,
-          payloadHash: payloadHash(body),
-          latest:
-            latest?.status === "ready"
-              ? { revision: latest.revision, gitCommit: latest.gitCommit }
-              : null,
-          deciderKey,
-          principal: actor.caller,
-        }),
-      );
-    },
-  };
 }
