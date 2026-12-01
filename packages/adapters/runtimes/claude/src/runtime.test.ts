@@ -909,13 +909,14 @@ describe("Claude SDK adapter options", () => {
     for (const permissionMode of ["default", "acceptEdits", "auto"] as const) {
       const permissions = (
         buildSdkOptions({ ...withTools, permissionMode }, allow).settings as {
-          permissions?: { allow: string[]; ask: string[] };
+          permissions?: { allow: string[]; ask: string[]; deny: string[] };
         }
       ).permissions;
       expect(permissions?.allow).toContain(`Edit(/${config.cwd}/**)`);
       expect(permissions?.allow).toContain("Bash(git *)");
       expect(permissions?.allow).toContain("Bash(gh *)");
       expect(permissions?.ask).toContain(`Edit(/${config.cwd}/.git/**)`);
+      expect(permissions?.deny).toContain(`Edit(/${config.cwd}/**/*.pem)`);
     }
     expect(
       buildSdkOptions({ ...withTools, permissionMode: "plan" }, allow).settings,
@@ -1131,7 +1132,9 @@ describe("Claude SDK adapter options", () => {
         unknown
       >;
       expect(file.autoMode).toEqual(inline.autoMode);
+      // The workspace policy's deny rules, then the settings file's own.
       expect(file.permissions.deny).toEqual([
+        ...(inline.permissions as { deny: string[] }).deny,
         "Edit(~/.claude/launcher-settings.json)",
         `Edit(/${path})`,
       ]);

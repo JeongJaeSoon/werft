@@ -2611,11 +2611,6 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
-          "unknown_price_session_token_limit": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          },
           "workspace_enforce": {
             "type": "string",
             "enum": [
@@ -14855,6 +14850,7 @@
               "enable_achievement_rule",
               "set_achievement_judge",
               "set_web_fetch_preflight",
+              "set_audit_retention",
               "rejudge_session",
               "review_achievement",
               "set_env_variable",
@@ -18806,34 +18802,6 @@
             ],
             "additionalProperties": false
           },
-          "unknown_price_session_token_limit": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
           "workspace_enforce": {
             "type": "object",
             "properties": {
@@ -19110,7 +19078,6 @@
           "storage_limit_bytes",
           "session_cost_limit_usd",
           "session_token_limit",
-          "unknown_price_session_token_limit",
           "workspace_enforce",
           "max_turn_seconds",
           "provider_max_retries",
@@ -19249,34 +19216,6 @@
               "default": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 9007199254740991
-              },
-              "saved": {
-                "type": "boolean"
-              },
-              "blocked": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "value",
-              "default",
-              "saved",
-              "blocked"
-            ],
-            "additionalProperties": false
-          },
-          "unknown_price_session_token_limit": {
-            "type": "object",
-            "properties": {
-              "value": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              },
-              "default": {
-                "type": "integer",
-                "minimum": 1,
                 "maximum": 9007199254740991
               },
               "saved": {
@@ -19575,7 +19514,6 @@
           "storage_limit_bytes",
           "session_cost_limit_usd",
           "session_token_limit",
-          "unknown_price_session_token_limit",
           "workspace_enforce",
           "max_turn_seconds",
           "provider_max_retries",
@@ -24369,10 +24307,6 @@
                 "mcp.use"
               ]
             }
-          },
-          "codex_sandbox_missing": {
-            "type": "boolean",
-            "const": true
           }
         },
         "required": [
@@ -26308,17 +26242,11 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
-              },
-              "token_limit": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9007199254740991
               }
             },
             "required": [
               "call_count",
-              "token_count",
-              "token_limit"
+              "token_count"
             ],
             "additionalProperties": false
           },
@@ -46634,7 +46562,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: . `email` is not the address the setup link was issued for. The link stays live.",
+            "description": "- `FORBIDDEN`: `email` is not the address the setup link was issued for. The link stays live.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -48245,7 +48173,7 @@
           "Auth"
         ],
         "summary": "Set a new password with a one-time reset link",
-        "description": "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an owner issued for anyone but the emergency admin answers 401 like a spent one; one issued for the emergency admin, who still signs in with a password, is taken. A link from the operator's recovery command is taken either way, for an owner with or without a password, and in the same transaction makes that owner the emergency admin.\n\n**Auth:** public; no credential. **Idempotency-Key:** ignored.",
+        "description": "Spends the token, sets the password, revokes every live web session of the user and writes a `reset_password` receipt. There is no failure window: the token cannot be guessed, and a shared one would let anyone lock recovery out; only the per-network request limit applies (429). While password sign-in is closed, a link an owner issued for anyone but the emergency admin answers 401 like a spent one; one issued for the emergency admin, who still signs in with a password, is taken. A link from the operator's recovery command is taken either way, for an owner with or without a password, and in the same transaction makes that owner the emergency admin. A link an owner issued that would otherwise be taken is checked again as it is used: when its issuer is no longer a live owner of the link's workspace, or the user has since become someone that issuer could not issue a link for (an owner of another workspace), it answers 403 and is revoked then, so it stays refused even if the issuer becomes an owner again. Losing the power revokes nothing ahead of use: the link is judged as things are when it is used. A spent, expired or revoked link, and one closed password sign-in refuses, answers 401 before this check and is left as it is.\n\n**Auth:** public; no credential. **Idempotency-Key:** ignored.",
         "security": [],
         "parameters": [],
         "requestBody": {
@@ -48333,6 +48261,41 @@
                               "type": "string",
                               "enum": [
                                 "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: `details.reason_code` is `reset_link_withdrawn`: the link was withdrawn as it was used. A new link comes only from an owner who may issue one, and no owner may issue one for someone who owns a workspace other than the link's. With no such owner, the operator's `reset-password` recovery command issues one for a user whose oldest live membership is an owner.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
                               ]
                             }
                           }
@@ -48905,7 +48868,7 @@
           "Workspace settings"
         ],
         "summary": "Set how many days authorization decisions are kept (owner only)",
-        "description": "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -65219,7 +65182,7 @@
           "Installation settings"
         ],
         "summary": "Execution limits for the whole installation",
-        "description": "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `unknown_price_session_token_limit` (1 or more; it cannot be switched off) is how many provider tokens a session may use on models nothing prices, whose calls have no amount for the cost limit to count: a provider call is refused once the tokens of the session's calls marked as of unknown price, with the reserves of its calls still in flight, reach it. It is judged when a provider call opens and by no other gate; while it is blocked, no provider call is opened. A conversation's calls outside a session, and a conversation turn's calls, are held to the same value per budget account (per agent for a call held on none) and month (UTC): once that month's tokens of the calls marked as of unknown price, with the reserves of those still held, reach it, every such call is refused, a priced one too, until the month ends or the month's tokens fall back under it, as a held call of unknown price is released unused or settles for fewer tokens than it held (a turn's call refused so ends a turn that has not decided yet); calls on a connection with `billing: none` are not counted. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The operator (`installation.settings.manage`, the workspace owner), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an owner saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -65264,12 +65227,6 @@
                   "session_token_limit": {
                     "value": 0,
                     "default": 0,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "unknown_price_session_token_limit": {
-                    "value": 5000000,
-                    "default": 5000000,
                     "saved": false,
                     "blocked": false
                   },
@@ -65523,12 +65480,6 @@
                   "session_token_limit": {
                     "value": 0,
                     "default": 0,
-                    "saved": false,
-                    "blocked": false
-                  },
-                  "unknown_price_session_token_limit": {
-                    "value": 5000000,
-                    "default": 5000000,
                     "saved": false,
                     "blocked": false
                   },
@@ -66514,7 +66465,7 @@
           "Auth"
         ],
         "summary": "The authenticated principal, user and workspace",
-        "description": "Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. `codex_sandbox_missing` is true where every Codex worker is refused before it starts (`CODEX_SANDBOX_NOT_INSTALLED`): the chart's `codexSandbox.provider` is `disabled` and a worker image declares the Codex engine. The console then warns a Codex agent's admins; the field is absent otherwise. The web app boots from this. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Says who the credential authenticates as and what it may do: the principal with its scopes, the workspace, and for a cookie session the user and the management actions its role holds (`permissions`). An API key has no user, so `user` is null and `permissions` is empty; `workspace` is the key's workspace, or null for a legacy key that predates workspaces. The web app boots from this. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -67691,7 +67642,7 @@
           "Sessions"
         ],
         "summary": "Durably accept a session and its first input",
-        "description": "Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's owners and admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's owners and admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the release's spec: its connection, runtime and the card's model. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored), with `details.reason_code` `release_unreadable` and its `release_id`, and only the release named is read. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and a release no activation ever approved answers it with `release_unapproved`. An agent that has had no one to administer it (`ownerless`) for `AGENT_OWNERLESS_GRACE_DAYS` (14) days since `ownerless_since` answers it with `agent_ownerless`; ownership is judged when the session is written, so adding an admin lets the next start through at once, and sessions already running are not stopped; an older release that was approved still starts while the agent is active and not refused as `agent_ownerless`, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, `failed` when it fails or is interrupted or cancelled, `unknown` when its outcome is unknown.\n\n**Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.",
+        "description": "Creates a session of an agent release (`agent_release_id`, required) and queues `message` as turn `1`. A private agent (`GET /v1/agents/{id}/usage`) is used only by the members of its teams, the workspace's owners and admins, its admins and the members of its managing team; for anyone else its release answers 404, the very answer of a release that does not exist, before the integrity and state refusals below and whatever else the caller lacks (a key without the scope, or bound to another agent, or a Slack channel past its ceiling, included). Only those inside the agent start it: the workspace's owners and admins, its admins and its managing team's live members, or a personal key's creator who is one of them; anyone else is refused with 403 `FORBIDDEN`, `details.reason_code` `role`. The session runs the release's spec: its connection, runtime and the card's model. `repository_id` is optional; a repository named here is checked against the agent's GitHub settings list where those apply and against the workspace ceiling, else 403 GITHUB_REFUSED. A session created without one starts in an empty workspace, has no default push target (`POST /v1/sessions/{id}/push-requests` must name an attached repository, else it answers 409 PUSH_SOURCE_MISSING) and its detail's `repository_id` is null. The 201 means the input is stored, not that it ran: follow the turn with `GET /v1/sessions/{id}/turns/{turn_id}` or the event stream. `model` picks one of the models the release's connection offers; omitted, the model of the release's card runs. The session's detail reports it as `model`. A session waits in `queued` while no execution slot is free; it is never refused for that. A key bound to the agent may create it (it reads the agent's `active_release_id` from `GET /v1/agents`). Omitted, an agent with GitHub settings starts without a repository and attaches what it needs, and an agent with none uses the release's `repository_id`. A release whose connection is disabled or gone, or whose model left the connection's list, answers 409 RELEASE_SPEC_UNAVAILABLE; so does a release row this build cannot read (one a newer build stored), with `details.reason_code` `release_unreadable` and its `release_id`, and only the release named is read. An agent that is paused or archived answers 409 AGENT_NOT_RUNNABLE with `details.reason_code` `agent_inactive`, and a release no activation ever approved answers it with `release_unapproved`. An active agent no one administers (`ownerless`) is not refused for that. An older release that was approved still starts while the agent is active, and a retry of a session made earlier gets its first answer. Every credential the release names must still be bound to its agent; otherwise 409 CREDENTIAL_UNBOUND, whose `details` carry the guidance to show the requester and the agent's admins to ask (`SessionCredentialUnboundDetails`), never the missing names. The caller limits of the agent (`GET /v1/agents/{id}/caller-limits`) that reach the caller are merged (the workspace's, those of the teams the caller is in, and the Slack channel's) and fixed on the session as `caller_limit`; the first turn runs under the creator's limit, so a start is checked on all four dimensions the way an input is: a repository outside the merged `repositories`, a credential the merged `credentials_deny` names, an MCP server outside `mcp_servers`, or a tool the release loads that `tools_deny` names answers 403 `FORBIDDEN` with `details` `{reason_code: caller_limited, dimension: repository | credential | mcp_server | tool}` and no session. The write merges the limits again under lock, and its result wins over a rule changed since. The receipt settles with turn `1`: `succeeded` when it completes, `failed` when it fails or is interrupted or cancelled, `unknown` when its outcome is unknown.\n\n**Scope:** `sessions:write` (API key or cookie session). **Idempotency-Key:** required.",
         "x-scope": "sessions:write",
         "security": [
           {
@@ -67946,7 +67897,7 @@
             }
           },
           "409": {
-            "description": "- `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.\n- `RELEASE_SPEC_UNAVAILABLE`: The release's connection is disabled or gone, or its model left the connection's list; release the agent again. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the release row was stored by a newer build and this build cannot read it (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or activate another release.\n- `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `agent_ownerless` (no one has administered the agent for 14 days since its `ownerless_since`) or `release_unapproved` (the release named was never approved by an activation). A session pinned to an older release that was approved still starts while the agent is active and not refused as `agent_ownerless`.\n- `CREDENTIAL_UNBOUND`: The release names a credential its agent has no live binding for; an agent admin must bind it first.",
+            "description": "- `IDEMPOTENCY_CONFLICT`: This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.\n- `RELEASE_SPEC_UNAVAILABLE`: The release's connection is disabled or gone, or its model left the connection's list; release the agent again. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the release row was stored by a newer build and this build cannot read it (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or activate another release.\n- `AGENT_NOT_RUNNABLE`: A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (the release named was never approved by an activation). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.\n- `CREDENTIAL_UNBOUND`: The release names a credential its agent has no live binding for; an agent admin must bind it first.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -71162,7 +71113,7 @@
           "Sessions"
         ],
         "summary": "Estimated cost of a session and whether every turn reported it",
-        "description": "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count, their tokens and the session's limit on such tokens (`token_limit`, judged when a call opens, apart from `budget_exceeded`); while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -71218,8 +71169,7 @@
                   "token_limit": null,
                   "unknown_price": {
                     "call_count": 0,
-                    "token_count": 0,
-                    "token_limit": 5000000
+                    "token_count": 0
                   },
                   "budget_exceeded": false,
                   "queued_input_count": 1,
@@ -104915,7 +104865,7 @@
           "Agents"
         ],
         "summary": "The agent's conversation turns, newest first",
-        "description": "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: this month's tokens of unknown price of its account, with none its agent's; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. Nothing anyone wrote is returned: no message, decision reason or reply. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it: what is listed is metadata, never text. Owners, admins and the agent's admins; API keys are refused. It changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []

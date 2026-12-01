@@ -260,8 +260,6 @@ const CLOSE_REJECTIONS: Record<
 
 const NOT_RUNNABLE_MESSAGES = {
   agent_inactive: "This agent is paused or archived and starts no new session",
-  agent_ownerless:
-    "No one has administered this agent for the grace period, so it starts no new session until someone does",
   release_unapproved:
     "This release was never approved; activate it before starting a session on it",
 } as const;
@@ -654,7 +652,7 @@ export function createSessionService(deps: {
   }
 
   function notRunnable(
-    reason: "agent_inactive" | "agent_ownerless" | "release_unapproved",
+    reason: "agent_inactive" | "release_unapproved",
     release: { id: string; agent_id: string },
   ) {
     return new SessionServiceError(
@@ -749,7 +747,7 @@ export function createSessionService(deps: {
               code: "BUDGET_EXCEEDED",
               reason:
                 session_limit_refused === "unknown_price_tokens"
-                  ? "The session's tokens of unknown price reached their limit, so a model call was refused"
+                  ? "The call's model has no known price, or an earlier call of the session had a cost that could not be counted, so a model call was refused"
                   : "With a model call's expected usage the session would pass its cost or token limit, so the call was refused",
               session_limit: session_limit_refused,
             }),

@@ -11,16 +11,16 @@ import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
   admitsReservations,
   createWorkerGateway,
-  type ExchangeBudget,
   hashJudgmentToken,
   type ProviderExchangeInput,
   type ProviderExchangeLedger,
+  type SessionBudget,
   WorkerGatewayError,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { createObjectRouteSigner } from "@werft-ai/storage";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../testing/catalog.ts";
 import { claimed } from "../testing/claims.ts";
@@ -437,10 +437,10 @@ describe("the provider exchange ledger route", () => {
   let records: LogRecord[];
   let withLedger: (request: Request) => Promise<Response>;
   // Room for a few of these reserves; a test narrows it to none.
-  let budget: ExchangeBudget;
+  let budget: SessionBudget;
 
   beforeEach(() => {
-    budget = { costUsd: 25, tokens: null, unknownPriceTokens: 5_000_000 };
+    budget = { costUsd: 25, tokens: null };
     records = [];
     withLedger = createEgressAuthorizer({
       gateway,
@@ -658,11 +658,15 @@ describe("the provider exchange ledger route", () => {
       reserve,
     });
     expect(refused.status).toBe(403);
-    expect(await refused.json()).toMatchObject({ code: "BUDGET_EXCEEDED" });
+    expect(await refused.json()).toMatchObject({
+      code: "BUDGET_EXCEEDED",
+      message:
+        "The session's spend with this call's reserve reaches its cost or token limit",
+    });
     expect(await ledgerRows()).toEqual([]);
   });
 
-  test("an open for a model nothing prices answers 403 BUDGET_EXCEEDED at the session's limit on such tokens; a priced model's does not", async () => {
+  test("an open for a model nothing prices answers 403 BUDGET_EXCEEDED, however far under the session's limits; a priced model's does not", async () => {
     const claim = await claimed(db, gateway);
     const open = (model: string) =>
       send({
@@ -672,18 +676,20 @@ describe("the provider exchange ledger route", () => {
         attempt_id: claim.attempt_id,
         reserve: { ...reserve, model },
       });
-    // A reserve is 900 + 4,096 tokens.
-    budget.unknownPriceTokens = 4_996;
     const refused = await open("no-table-and-no-snapshot-names-this");
     expect(refused.status).toBe(403);
     expect(await refused.json()).toMatchObject({
       code: "BUDGET_EXCEEDED",
       message:
-        "The session's spend with this call's reserve reaches its cost or token limit, or its limit on tokens of unknown price",
+        "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
     });
     expect(await ledgerRows()).toEqual([]);
     expect((await open("claude-opus-5")).status).toBe(201);
-    budget.unknownPriceTokens = 4_997;
+    // A session on a connection declared free calls it as before.
+    await db
+      .update(schema.sessions)
+      .set({ unmetered: true })
+      .where(eq(schema.sessions.id, claim.session_id));
     expect((await open("no-table-and-no-snapshot-names-this")).status).toBe(
       201,
     );
@@ -696,11 +702,15 @@ describe("the provider exchange ledger route", () => {
       session_id: claim.session_id,
       attempt_id: claim.attempt_id,
     };
-    await send({
-      op: "open",
-      ...call,
-      reserve: { ...reserve, model: "no-table-and-no-snapshot-names-this" },
-    });
+    expect((await send({ op: "open", ...call, reserve })).status).toBe(201);
+    // As an older API opened it, under its allowance for such tokens.
+    await db
+      .update(schema.providerExchanges)
+      .set({
+        reserve: sql`jsonb_set(reserve, '{model}', '"no-table-and-no-snapshot-names-this"')`,
+        pricedBy: "unknown",
+      })
+      .where(eq(schema.providerExchanges.exchangeId, call.exchange_id));
     // The proxy's report carries the answer's model alone, as before.
     const reported = await withLedger(
       new Request(`http://authorizer.invalid${EGRESS_USAGE_PATH}`, {
@@ -794,7 +804,7 @@ describe("the provider exchange ledger route", () => {
     });
   });
 
-  test("a session its priced calls took to the cost limit opens no call for a model nothing prices, which would add no amount", async () => {
+  test("a model nothing prices is refused for its price, whether or not the session's spend reached its cost limit", async () => {
     const claim = await claimed(db, gateway);
     const open = () =>
       send({
@@ -810,14 +820,17 @@ describe("the provider exchange ledger route", () => {
         .update(schema.sessions)
         .set({ costUsd })
         .where(eq(schema.sessions.id, claim.session_id));
-    await spent(5);
-    const refused = await open();
-    expect(refused.status).toBe(403);
-    expect(await refused.json()).toMatchObject({ code: "BUDGET_EXCEEDED" });
+    for (const costUsd of [5, 4.99]) {
+      await spent(costUsd);
+      const refused = await open();
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
+      });
+    }
     expect(await ledgerRows()).toEqual([]);
-    // Under the limit the same open is held, whatever its tokens would cost.
-    await spent(4.99);
-    expect((await open()).status).toBe(201);
   });
 
   test("a release marks the call and its late open answers released; one for no such attempt is 404", async () => {
@@ -1610,7 +1623,7 @@ describe("the budget account an open holds its call on", () => {
     );
     const refused = await send({ op: "open", ...call });
     expect(((await refused.json()) as { message: string }).message).toBe(
-      "The session's spend with this call's reserve reaches its cost or token limit, or its limit on tokens of unknown price",
+      "The session's spend with this call's reserve reaches its cost or token limit",
     );
     expect(kept).toEqual([]);
   });
@@ -1638,7 +1651,7 @@ describe("the budget account an open holds its call on", () => {
     expect(await refused.json()).toEqual({
       code: "BUDGET_EXCEEDED",
       message:
-        "The session's spend with this call's reserve reaches its cost or token limit, or its limit on tokens of unknown price",
+        "The call's model has no known price, or an earlier call of this session had a cost that could not be counted: a session on a connection that bills calls no model then",
     });
     expect(kept).toEqual([
       {

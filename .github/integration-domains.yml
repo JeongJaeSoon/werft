@@ -210,6 +210,7 @@ domains:
       - tests/release-versions.
       - tests/schema-subset.
       - tests/sdk-release.
+      - tests/stack-cleanup.
       - tests/supply-chain.
       - tests/test-files.
       - tests/third-party-notices.

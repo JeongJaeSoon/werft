@@ -10,6 +10,7 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
+import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 
@@ -56,7 +57,9 @@ integration("conversations and topics (0310)", () => {
     ] as const) {
       const team = await fixtureTeamSql(pool, workspace);
       await pool.query(
-        "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        withAdminTeam(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES ($1, $2, $3, $4, 'agent', 'active')",
+        ),
         [id, workspace, team, `agent-${id.slice(0, 8)}`],
       );
     }

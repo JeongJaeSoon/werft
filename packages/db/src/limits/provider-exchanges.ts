@@ -155,9 +155,8 @@ export async function settleProviderExchange(
  * never take it: an open reads its sums in one statement, so it counts each
  * call as held or as settled, never as both or neither. What a report
  * settles is not held to its reserve. In particular one whose answer names
- * an unpriced model adds to the tokens of unknown price for a call opened as
- * a priced one, so calls already open can carry a session past that limit by
- * their own tokens before the next open is refused. The id
+ * an unpriced model marks the session for a call opened as a priced one:
+ * calls already open settle, and the next open is refused. The id
  * is hashed as PostgreSQL spells a uuid, so every spelling of one session
  * takes one lock.
  */
@@ -339,14 +338,14 @@ export function createProviderExchangeLedger(
             providerTokens: sessions.providerTokens,
             unmetered: sessions.unmetered,
             workspaceId: sessions.workspaceId,
-            // The tokens of the session's settled calls marked as of unknown
-            // price, summed as the provider_usage trigger sums a call's.
-            unknownPriceTokens: sql<number>`COALESCE((
-              SELECT sum(${providerUsage.inputTokens} + ${providerUsage.outputTokens}
-                + ${providerUsage.cacheCreationInputTokens} + ${providerUsage.cacheReadInputTokens})
+            // The session's settled calls marked as of unknown price, counted
+            // whatever tokens they reported: one that reported none refuses
+            // the next call too.
+            unknownPriceCalls: sql<number>`(
+              SELECT count(*)
               FROM ${providerUsage}
               WHERE ${providerUsage.sessionId} = ${sessions.id}
-                AND ${providerUsage.priceUnknown}), 0)`.mapWith(Number),
+                AND ${providerUsage.priceUnknown})`.mapWith(Number),
             reserves: sql<ProviderUsage[]>`COALESCE((
               SELECT json_agg(${providerExchanges.reserve})
               FROM ${providerExchanges}
@@ -360,7 +359,7 @@ export function createProviderExchangeLedger(
         const admitted = admission.admits({
           costUsd: held.costUsd,
           providerTokens: held.providerTokens,
-          unknownPriceTokens: held.unknownPriceTokens,
+          unknownPriceCalls: held.unknownPriceCalls,
           unmetered: held.unmetered,
           reserves: [...held.reserves, input.reserve],
         });

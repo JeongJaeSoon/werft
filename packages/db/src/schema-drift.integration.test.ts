@@ -36,6 +36,8 @@ const MIGRATIONS_ONLY = [
   // An agent keeps at least one admin row; checked at commit.
   "constraint agent_admin_teams.agent_admin_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint agent_admins.agent_admins_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  // An agent is made with an admin row; checked at commit.
+  "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0288: a console row commits only with its stored value.
   "constraint mcp_servers.mcp_servers_console_value TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0226: a state write marks the session's Slack thread status due at commit.
@@ -62,6 +64,8 @@ const MIGRATIONS_ONLY = [
   // activation events naming one.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
   "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 7add215661caea2fd338fff2ea18d091",
+  // An agent is made with an admin row; checked at commit.
+  "function agents_start_with_admin() trigger language plpgsql volatility=v parallel=u body md5 dbbc9dfae62c0f6988a6c3ff88729d5f",
   // 0255: a restore names only checkpoints it verified.
   "function assert_checkpoint_restore_verified(retained text[]) void language plpgsql volatility=v parallel=u body md5 64da19d35e4bc31cabef612fb0cf91cf",
   "function authz_decisions_refuse_update() trigger language plpgsql volatility=v parallel=u body md5 f3f5febb7e684f1ec6da6675a5dc196c",
@@ -140,6 +144,8 @@ const MIGRATIONS_ONLY = [
   // An agent keeps at least one admin row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
+  // An agent is made with an admin row; checked at commit.
+  "trigger CREATE CONSTRAINT TRIGGER agents_start_with_admin AFTER INSERT ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agents_start_with_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER mcp_servers_console_value AFTER INSERT ON public.mcp_servers DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.origin = 'console'::text)) EXECUTE FUNCTION settings_console_value_check('mcp') enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER pending_requests_slack_thread_status_insert AFTER INSERT ON public.pending_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER pending_requests_slack_thread_status_update AFTER UPDATE ON public.pending_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.resolved_at IS DISTINCT FROM new.resolved_at) OR (old.answered_at IS DISTINCT FROM new.answered_at) OR (old.parked_at IS DISTINCT FROM new.parked_at) OR (old.expires_at IS DISTINCT FROM new.expires_at))) EXECUTE FUNCTION slack_thread_status_of_row() enabled=O",

@@ -86,7 +86,7 @@ Identify API_CONTAINER from this installation's status and project label. On Kub
 <a id="과금-없는-연결-billing-none" />
 ### Unmetered connections (`billing: none`)
 
-Self-hosted models (Ollama, private-network LiteLLM, etc.) have no per-token charge. Left unchanged, a name neither the price tables nor the LiteLLM price snapshot lists is given no amount, but its calls are marked as of unknown price and stop at the session's limit on tokens of unknown price (`unknown_price_session_token_limit`). A name the snapshot does list is priced at those rates and counts toward the session cost limit. Declare such a connection with `billing: none`.
+Self-hosted models (Ollama, private-network LiteLLM, etc.) have no per-token charge. Left unchanged, a name neither the price tables nor the LiteLLM price snapshot lists has an unknown price, and calls to it are refused ([Configuration reference](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)). A name the snapshot does list is priced at those rates and counts toward the session cost limit. Declare such a connection with `billing: none`.
 
 ```yaml
 kind: litellm

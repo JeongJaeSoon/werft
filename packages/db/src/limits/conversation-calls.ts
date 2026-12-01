@@ -227,25 +227,27 @@ const monthStartOf = (at: Date) =>
  * older image settled writes no label: then a call issued for a priced model
  * counts when the report came to no amount, as one nothing prices does, so
  * a mixed rollout drops none of them. A row an older image issued has no
- * label at all and does not count.
+ * label at all and does not count. Unlabelled, a report of no tokens, as a
+ * failed call leaves, is no sign of an unpriced answer and does not count
+ * either.
  */
 const UNKNOWN_PRICED = sql<boolean>`CASE
   WHEN ${conversationCalls.pricedBy} IS NOT NULL THEN ${conversationCalls.pricedBy} = 'unknown'
   WHEN ${conversationCalls.reservePricedBy} IS NULL OR ${conversationCalls.reservePricedBy} = 'unmetered' THEN false
   WHEN ${conversationCalls.reservePricedBy} = 'unknown' THEN true
-  ELSE (${conversationCalls.state} = 'settled' AND ${conversationCalls.costUsd} = 0)
-    OR ${budgetAdjustments.reportedCostUsd} = 0
+  ELSE ((${conversationCalls.state} = 'settled' AND ${conversationCalls.costUsd} = 0)
+    OR ${budgetAdjustments.reportedCostUsd} = 0)
+    AND COALESCE(${budgetAdjustments.reportedTokens}, ${budgetReservations.settledTokens}, 0) > 0
   END`;
 
 /**
- * The tokens of the conversation calls of unknown price (UNKNOWN_PRICED)
- * held on the account, or with none (null) the agent's calls held on none
- * made in the month `at` falls in: a held call's reserve, a settled one's
- * tokens, a resolved one's late report or else what its resolve charged. A
- * released call holds nothing. An account is one month's, whenever its calls
- * were made.
+ * How many conversation calls of unknown price (UNKNOWN_PRICED) are held on
+ * the account, or with none (null) the agent's calls held on none made in
+ * the month `at` falls in: held, settled or resolved, whatever tokens they
+ * reported, so one that reported none counts too. A released call holds
+ * nothing. An account is one month's, whenever its calls were made.
  */
-export async function unknownPriceTokensIn(
+export async function unknownPriceCallsIn(
   tx: Database,
   accountId: BudgetAccountId | null,
   agentId: string,
@@ -256,11 +258,7 @@ export async function unknownPriceTokensIn(
   const a = budgetAdjustments;
   const [row] = await tx
     .select({
-      tokens: sql<string>`COALESCE(sum(CASE ${r.state}
-        WHEN 'reserved' THEN ${r.tokens}
-        WHEN 'settled' THEN ${r.settledTokens}
-        WHEN 'resolved' THEN COALESCE(${a.reportedTokens}, ${r.settledTokens})
-        ELSE 0 END), 0)::text`,
+      calls: sql<string>`count(*) FILTER (WHERE ${r.state} IN ('reserved', 'settled', 'resolved'))::text`,
     })
     .from(c)
     .innerJoin(r, eq(r.callId, sql`${c.id}::text`))
@@ -279,18 +277,18 @@ export async function unknownPriceTokensIn(
           : eq(r.accountId, accountId),
       ),
     );
-  return Number(row?.tokens ?? 0);
+  return Number(row?.calls ?? 0);
 }
 
 /**
- * Whether one more call fits under the limit on tokens of unknown price, as
- * reserveBudgetIn asks it with the account's row locked, or with no account
- * under the agent's limit lock (holdConversationCallLimitsIn): so two calls
- * of one account, or of one agent on none, are judged in turn. The month's
- * marked tokens with this call's reserve, when its model is one nothing
- * prices, stay under the limit. A priced call adds nothing but is refused
- * once the month's reached it: a priced model can be answered by one nothing
- * prices, which settles with no amount. An unmetered call is not judged.
+ * Whether a metered call may be made at all, as reserveBudgetIn asks it with
+ * the account's row locked, or with no account under the agent's limit lock
+ * (holdConversationCallLimitsIn): so two calls of one account, or of one
+ * agent on none, are judged in turn. A call issued for a model nothing
+ * prices is refused, as is every call of an account (with none, of the
+ * agent) whose month already holds a call marked as of unknown price: a
+ * priced model answered by one nothing prices settles with no amount, and
+ * no further call goes the same way. An unmetered call is not judged.
  *
  * The clock is read once, judging, and `createdAt` is it: the call is made
  * in the month it was judged in, so a call on no account counts in the month
@@ -302,8 +300,6 @@ function unknownPriceJudgeIn(
   call: {
     agentId: string;
     pricedBy: ConversationCallPricedBy;
-    tokens: number;
-    limit: number;
   },
 ): {
   admits: ((accountId: BudgetAccountId | null) => Promise<boolean>) | undefined;
@@ -312,18 +308,12 @@ function unknownPriceJudgeIn(
   let judgedAt: Date | undefined;
   const createdAt = () => judgedAt ?? DB_NOW;
   if (call.pricedBy === "unmetered") return { admits: undefined, createdAt };
-  if (!Number.isSafeInteger(call.limit) || call.limit < 1) {
-    throw new RangeError(
-      `the limit on tokens of unknown price must be a positive integer: ${call.limit}`,
-    );
-  }
   return {
     admits: async (accountId) => {
       const at = await dbNow(tx);
       judgedAt = at;
-      const held = await unknownPriceTokensIn(tx, accountId, call.agentId, at);
-      const adding = call.pricedBy === "unknown" ? call.tokens : 0;
-      return held + adding < call.limit;
+      if (call.pricedBy === "unknown") return false;
+      return (await unknownPriceCallsIn(tx, accountId, call.agentId, at)) === 0;
     },
     createdAt,
   };
@@ -411,8 +401,6 @@ function issueIn(
     const judge = unknownPriceJudgeIn(tx, {
       agentId: input.agentId,
       pricedBy: input.pricedBy,
-      tokens: input.reserve.tokens,
-      limit: input.unknownPriceTokenLimit,
     });
     const reserved = await reserveBudgetIn(
       tx,
@@ -1261,8 +1249,6 @@ export function createPostgresConversationCalls(
           const judge = unknownPriceJudgeIn(tx, {
             agentId: permit.agentId,
             pricedBy: held.pricedBy,
-            tokens: held.reserve.tokens,
-            limit: input.unknownPriceTokenLimit,
           });
           const reserved = await reserveBudgetIn(
             tx,

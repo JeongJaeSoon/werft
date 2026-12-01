@@ -272,7 +272,6 @@ import {
 import { DatabaseIdentityStore } from "./auth.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
-  codexSandboxMissingFromEnv,
   installedRuntimeVersions,
   launchableKindsFromEnv,
   loadSecretKey,
@@ -887,8 +886,6 @@ const usage = createUsageService({
     ...(await installationConfig.sessionLimits()),
     ...(await installationConfig.workerLimits()),
   }),
-  unknownPriceTokenLimit: () =>
-    installationConfig.get("unknown_price_session_token_limit"),
 });
 const pendingRequests = createPendingRequestService({
   authorization,
@@ -1815,8 +1812,6 @@ const m1Judgments =
             calls: createConversationCalls({
               store: createPostgresConversationCalls(db),
               catalog,
-              unknownPriceTokenLimit: () =>
-                installationConfig.get("unknown_price_session_token_limit"),
             }),
             queue: createPostgresConversationTurnQueue(db, secretKey),
             statuses: createPostgresMentionTurnStatuses(db),
@@ -2167,8 +2162,6 @@ const workers = createWorkerGateway({
       }),
   options: {
     sessionBudget: installationConfig.sessionBudget,
-    unknownPriceTokenLimit: () =>
-      installationConfig.get("unknown_price_session_token_limit"),
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
@@ -2211,7 +2204,7 @@ const authorizerListener =
                 exchanges: createProviderExchangeLedger(db, {
                   admits: async () =>
                     admitsReservations(
-                      await installationConfig.exchangeBudget(),
+                      await installationConfig.sessionBudget(),
                     ),
                 }),
                 budgetOf: (call) => budgetChoiceOfCall(db, call),
@@ -2299,15 +2292,12 @@ const loginSettingsAdmin = createLoginSettingsAdmin({
 });
 const auth = {
   identity,
+  authorization,
   providers: providerLogin,
   loginMethods: createPostgresLoginMethodStore(db),
   loginSettings: loginSettingsStore,
   passwords,
   logger,
-  codexSandboxMissing: codexSandboxMissingFromEnv(
-    process.env,
-    settings.codexSandboxProvider,
-  ),
 };
 const slackInteractions = wireSlackInteractions({
   secrets: slackSecretStore,
@@ -2575,8 +2565,6 @@ const operatorTurns =
           calls: createConversationCalls({
             store: conversationCallStore,
             catalog,
-            unknownPriceTokenLimit: () =>
-              installationConfig.get("unknown_price_session_token_limit"),
           }),
           agents: agentStore,
           catalog,

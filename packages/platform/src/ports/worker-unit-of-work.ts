@@ -228,8 +228,8 @@ export type EgressAuthorization =
 // asked with the session row locked, since whether the session is billed
 // decides the price. `requestModel` is the model the call's open reserved
 // for, read from its exchange row; null when the report finds no row of its
-// own. A call priced by `unknown` has no amount (`costUsd` 0): its tokens
-// count toward the session's limit on tokens of unknown price instead.
+// own. A call priced by `unknown` has no amount (`costUsd` 0): it is marked,
+// and a metered session calls no model after it.
 export type ProviderUsageInput = {
   exchangeId: string;
   sessionId: string;

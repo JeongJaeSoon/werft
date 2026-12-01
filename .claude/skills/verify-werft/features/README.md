@@ -14,7 +14,7 @@
 - 경로·헤더·JSON 키는 적힌 그대로 쓴다.
 - 웹 사용자 행동은 `ap_web`, key 호출자는 `ap_get`·`ap_post`, 운영자 CLI는 `ap_key`·`ap_revoke`로 한다. 비밀번호·초대 token·key secret이 본문에 드는 요청은 `web-user.mjs`, 화면은 `browser.mjs`로 한다. 그 값을 명령에 쓰면 agent-guard가 거부한다.
 - 응답 마지막 줄이 HTTP 상태 코드다. 판정은 상태 코드와 본문의 `error.code`로 한다.
-- bootstrap은 한 run에 한 번만 된다. 다른 상태에서 시작해야 하면 `down.sh <run id>` 뒤 `up.sh`.
+- bootstrap은 한 run에 한 번만 된다. 다른 상태에서 시작해야 하면 [SKILL.md Cleanup](../SKILL.md#cleanup) 뒤 `up.sh`.
 
 ## 증거와 생략 보고
 
@@ -40,6 +40,7 @@
 - [세션](./sessions.md): fake model 대본으로 세션 생성·turn 완료·권한 요청·pause/resume (전체 경로는 `docs/quickstart.md` 3장), 웹 사용자가 개인 key로 만든 세션이 웹 `/sessions`에 보이기.
 - [운영 조회](./ops-endpoints.md): `/readyz`, `/docs`(API reference), `/v1/limits`(owner, `scope=me`는 구성원), `/v1/usage/summary`, 세션 usage.
 - [GitHub sandbox](./github-sandbox.md): 실제 `JeongJaeSoon/werft-sandbox`. 별도 run(`scripts/verify/github-sandbox/overlay.yml`, 버리는 master key)에서 App 등록(키는 파일 경로로만), 상한, 에이전트 릴리스의 GitHub 설정, clone·push(사람 cookie로 승인)·PR, 바로 인정 규칙의 PR 성과, workflow dispatch·rerun 거절, 게이트 receipt, 자기 PR 닫기와 volume 유지 정리.
+- [Slack 대화: 부르면 답하기](./slack-conversation.md): rollout `on`에서 채널 멘션·DM의 👀와 스레드 답, 새 작업의 진행 메시지와 완료 답글, 열린 작업으로 넘기기, 멈춤 단어, 결정 없는 턴 세 번, 듣지 않는 채널의 하루 한 번 안내, 닫힌 작업의 스레드, M1 `speak`, rollout 내리기, 스레드 밖 글·상태 되돌리기 집계(P-Z1-*).
 - [멤버·팀·권한](./access-control.md): 시나리오 a–g 전부. a(초대·역할 변경·OWNER_PROTECTED·LAST_OWNER·비활성화와 재활성화), b(팀과 팀을 에이전트 관리자로), c(Slack 계정 연결과 멘션·승인 판정, mock IdP overlay), d(권한별 개인 key와 에이전트 key), e(판정 기록·보존 기간·공유 범위·SSE 끊김·감사 열람·관리 목록), f(자격 연결), g(에이전트의 Slack 앱 연결). DM 기본 "나만"만 경로가 없다.
 
 ## 현재 구현과 보류

@@ -20,7 +20,6 @@ import * as schema from "./schema.ts";
 import {
   agentAdmins,
   agentReleases,
-  agents,
   agentVersions,
   credentialBindings,
   memberships,
@@ -29,6 +28,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -103,7 +103,7 @@ integration("credential bindings on PostgreSQL", () => {
   // store is tested against the stored shape, not the card schema.
   async function agentWith(workspaceId: string, refs: string[] | undefined) {
     const agentId = randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: await fixtureTeam(db, workspaceId),

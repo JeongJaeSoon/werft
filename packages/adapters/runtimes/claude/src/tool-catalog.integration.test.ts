@@ -21,7 +21,7 @@ import {
 } from "@werft-ai/testkit/workspace";
 import type { ClaudeRuntimeConfig, PermissionMode } from "./config.ts";
 import { InputStream } from "./run.ts";
-import { buildSdkOptions } from "./runtime.ts";
+import { buildSdkOptions, writeEngineSettings } from "./runtime.ts";
 import { TurnLedger } from "./turn-ledger.ts";
 
 /**
@@ -39,22 +39,6 @@ const PLUGIN_NAME = "harness";
 const SKILL_NAME = "probe";
 const SKILL_BODY = "HARNESS_SKILL_BODY";
 
-/**
- * Tools this build runs without asking in the default mode. In an attended
- * mode nothing but the SDK's tool set keeps them out of a profile that does
- * not list them; the gates scenario pins that down so a change shows here.
- */
-const RUNS_UNASKED = new Set([
-  "Read",
-  "Glob",
-  "Grep",
-  "Edit",
-  "Write",
-  "NotebookEdit",
-  "Skill",
-  // The probe redirects into the workspace, which the Edit rule covers.
-  "Bash",
-]);
 /** Tools this build does not hand to a subagent at all. */
 const MAIN_LOOP_ONLY = new Set(["AskUserQuestion"]);
 
@@ -503,7 +487,8 @@ async function runScenario(options: RunOptions): Promise<{
     cwd: workspace,
     home,
     maxTurns: 30,
-    model: "claude-sonnet-4-5",
+    // auto mode is on for this model: the fake's classifier answers it.
+    model: "claude-sonnet-5",
     permissionMode: options.permissionMode,
     profile: {
       kind: "anthropic",
@@ -556,7 +541,18 @@ async function runScenario(options: RunOptions): Promise<{
 
   const input = new InputStream();
   const consume = (async () => {
-    for await (const message of query({ prompt: input, options: sdkOptions })) {
+    for await (const message of query({
+      prompt: input,
+      // A file, as `start` gives the engine: inline, the rules outgrow one
+      // argument on Linux.
+      options: {
+        ...sdkOptions,
+        settings: writeEngineSettings(
+          config,
+          sdkOptions.settings as Record<string, unknown>,
+        ),
+      },
+    })) {
       if (options.scenario !== "under_lease") ledger.observe(message as never);
       if (message.type === "result") input.finish();
     }
@@ -716,7 +712,7 @@ describe(`engine harness for catalog ${catalog?.id}`, () => {
   test("with the engine's host check on, WebFetch asks Anthropic first and does not dial its target when that fails", async () => {
     const { observed } = await runScenario({
       path: "main",
-      permissionMode: "default",
+      permissionMode: "auto",
       scenario: "allowed",
       hostCheck: true,
     });
@@ -735,10 +731,12 @@ describe(`engine harness for catalog ${catalog?.id}`, () => {
   for (const path of ["main", "subagent"] as const) {
     const agentId = path === "subagent" ? { agentId: expect.any(String) } : {};
 
+    // auto, the mode a Claude model runs in: the classifier answers what
+    // the release allows, and only a question reaches canUseTool.
     test(`${path}: an allowed catalog tool passes its gates and does its work`, async () => {
       const options: RunOptions = {
         path,
-        permissionMode: "default",
+        permissionMode: "auto",
         scenario: "allowed",
       };
       const { observed, probes, quiescent } = await runScenario(options);
@@ -772,11 +770,14 @@ describe(`engine harness for catalog ${catalog?.id}`, () => {
           ran: true,
           effect: true,
         });
+        // The classifier answers every other call; only a question reaches
+        // canUseTool, and the host's answer is what comes back.
         expect({ step: step.id, asked: judged.asked }).toEqual({
           step: step.id,
-          asked: RUNS_UNASKED.has(step.name)
-            ? undefined
-            : { tool: step.name, decision: "allow", ...agentId },
+          asked:
+            step.name === "AskUserQuestion"
+              ? { tool: step.name, decision: "allow", ...agentId }
+              : undefined,
         });
       }
       expect(quiescent).toBe("ready");

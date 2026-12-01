@@ -86,7 +86,7 @@ API_CONTAINER はこの設置の status と project label で確認します。K
 <a id="과금-없는-연결-billing-none" />
 ### 課金のない接続（`billing: none`）
 
-セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。そのままにすると、価格表にも LiteLLM の単価 snapshot にもない名前には金額が付きませんが、呼び出しは単価不明として記録され、セッションの単価不明トークンの上限（`unknown_price_session_token_limit`）で止まります。snapshot に同じ名前があればその単価で計算され、セッションの費用上限にかかります。このような接続は `billing: none` と宣言します。
+セルフホストしたモデル（Ollama、プライベートネットワークの LiteLLM など）にはトークンごとの請求がありません。そのままにすると、価格表にも LiteLLM の単価 snapshot にもない名前は単価不明となり、そのモデルの呼び出しは拒否されます（[設定リファレンス](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。snapshot に同じ名前があればその単価で計算され、セッションの費用上限にかかります。このような接続は `billing: none` と宣言します。
 
 ```yaml
 kind: litellm

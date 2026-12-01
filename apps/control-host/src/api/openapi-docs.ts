@@ -136,7 +136,7 @@ function forbidden(context: ErrorContext): string {
         : `Scope: the credential does not hold \`${context.scope}\`, checked before the body or the resource is read`,
     );
   }
-  return `${causes.join(". ")}.`;
+  return causes.length === 0 ? "" : `${causes.join(". ")}.`;
 }
 
 /** When each code happens, as the API produces it on any operation. */
@@ -250,7 +250,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   CREDENTIAL_UNBOUND:
     "The release names a credential its agent has no live binding for; an agent admin must bind it first.",
   AGENT_NOT_RUNNABLE:
-    "A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived), `agent_ownerless` (no one has administered the agent for 14 days since its `ownerless_since`) or `release_unapproved` (the release named was never approved by an activation). A session pinned to an older release that was approved still starts while the agent is active and not refused as `agent_ownerless`.",
+    "A new session cannot start: `error.details.reason_code` is `agent_inactive` (the agent is paused or archived) or `release_unapproved` (the release named was never approved by an activation). A session pinned to an older release that was approved still starts while the agent is active. An active agent no one administers (`ownerless`) is not refused for that.",
   RELEASE_SPEC_UNAVAILABLE:
     "The release's connection is disabled or gone, or its model left the connection's list; release the agent again. `error.details.reason_code` is `connection_missing` or `model_removed`. `release_unreadable`: the release row was stored by a newer build and this build cannot read it (`details.release_id`, and `details.unreadable` `policy_pins_unreadable` or `row_unreadable`); upgrade to a newer build, or activate another release.",
   LOGIN_LINK_REQUIRED:
@@ -319,7 +319,7 @@ function when(
   if (!generic) throw new Error(`No ERROR_CODE_WHEN entry for ${code}`);
   const text = typeof generic === "string" ? generic : generic(context);
   const note = notes?.[code];
-  return note ? `${text} ${note}` : text;
+  return [text, note].filter(Boolean).join(" ");
 }
 
 /**

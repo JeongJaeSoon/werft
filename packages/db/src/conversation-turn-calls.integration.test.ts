@@ -34,12 +34,12 @@ import { createPostgresConversationCalls } from "./limits/conversation-calls.ts"
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
-  agents,
   conversationCalls,
   conversationTurnPermits,
   memberTeams,
   workspaces,
 } from "./schema.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -98,7 +98,7 @@ integration("conversation turn calls on PostgreSQL", () => {
   // An agent of its own per test: a call left open counts against its agent.
   beforeEach(async () => {
     agentId = crypto.randomUUID();
-    await db.insert(agents).values({
+    await fixtureAgent(db, {
       id: agentId,
       workspaceId,
       managingTeamId: teamId,
@@ -181,7 +181,6 @@ integration("conversation turn calls on PostgreSQL", () => {
         unmetered: false,
         pricedBy: "table",
       }),
-      unknownPriceTokenLimit: 5_000_000,
     });
 
   const operator: BudgetRoot = {
@@ -329,7 +328,6 @@ integration("conversation turn calls on PostgreSQL", () => {
           unmetered: false,
           pricedBy: "table",
         }),
-        unknownPriceTokenLimit: 5_000_000,
       });
     expect((await regrant()).outcome).toBe("ok");
     expect((await regrant()).outcome).toBe("ok");

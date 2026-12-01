@@ -7,6 +7,7 @@ import { sql } from "drizzle-orm";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { insertWebInputTurn } from "../conversations/conversation-turns.ts";
 import type { Database } from "../queries.ts";
+import { fixtureAgent } from "./fixture-agent.ts";
 import { fixtureTeam } from "./fixture-team.ts";
 
 const TEAM = "T0QUEUE";
@@ -27,9 +28,14 @@ export async function conversationTurnQueueFixture(db: Database) {
     sql`INSERT INTO users (id, email, display_name) VALUES (${userId}::uuid, ${`${userId}@example.invalid`}, 'u')`,
   );
   const team = await fixtureTeam(db, workspaceId);
-  await db.execute(
-    sql`INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status) VALUES (${agentId}::uuid, ${workspaceId}::uuid, ${team}::uuid, 'agent', 'agent', 'active')`,
-  );
+  await fixtureAgent(db, {
+    id: agentId,
+    workspaceId,
+    managingTeamId: team,
+    slug: "agent",
+    name: "agent",
+    status: "active",
+  });
   const store = createPostgresConversationStore(db);
   const conversation = await store.findOrCreateConversation({
     kind: "channel",

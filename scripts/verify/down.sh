@@ -17,27 +17,18 @@
 #                                  without one it lists the runs and deletes nothing
 set -uo pipefail
 
-# The long-lived demo stack is never a target. Checked on the argument first,
-# because run.sh asks Docker when that run has no state file.
-demo_id=20261031-094644-90075
-refuse_demo() {
-  echo "down.sh: verify-ap-$demo_id is the demo stack; no docker command ran" >&2
-  exit 1
-}
-case "${1:-}" in *"$demo_id"*) refuse_demo ;; esac
-
 keep=--keep-volumes
 case "$#" in
   [01]) ;;
   *) echo "usage: down.sh <run id | run dir>   (named volumes stay; rm-volumes.sh removes them)" >&2; exit 2 ;;
 esac
 
+# run.sh also refuses the 4620 demo and werft-fresh.
 # shellcheck disable=SC1091
-. "$(dirname "$0")/run.sh" "${1:-}" || exit 2
+. "$(dirname "$0")/run.sh" "${1:-}" || exit
 run=$VERIFY_RUN_DIR
 # shellcheck disable=SC1091
 . "$run/state.env" || exit 1
-[ "${COMPOSE_PROJECT_NAME:-}" != "verify-ap-$demo_id" ] || refuse_demo
 case "${COMPOSE_PROJECT_NAME:-}" in
   verify-ap-*) ;;
   *) echo "down.sh: $run/state.env names no verify-ap-* project; nothing was deleted" >&2; exit 1 ;;
@@ -69,6 +60,19 @@ if ! teardown_snapshot "$COMPOSE_PROJECT_NAME"; then
 fi
 TEARDOWN_VOLUMES=$(printf '%s\n%s\n' "$TEARDOWN_VOLUMES" "$prior" | sed '/^$/d' | sort -u)
 teardown_print "$COMPOSE_PROJECT_NAME" | tee "$targets" >&2
+# First, SIGKILL for stack-cleanup (scripts/stack-cleanup/): a stop would run
+# it and take the workspace volumes this script keeps for rm-volumes.sh. A run
+# started before it existed has no such service, and nothing to kill. Unless
+# Docker confirms the kill, nothing below runs.
+if ! services=$(docker compose --profile apps --profile fake-model config --services); then
+  echo "down.sh: compose could not list this run's services; nothing was deleted, rerun down.sh $run" >&2
+  exit 1
+fi
+if printf '%s\n' "$services" | grep -qx stack-cleanup &&
+  ! docker compose --profile apps --profile fake-model kill -s SIGKILL stack-cleanup >&2; then
+  echo "down.sh: stack-cleanup could not be killed; nothing was deleted, rerun down.sh $run" >&2
+  exit 1
+fi
 # Before any down: only removing a container with -v takes its anonymous
 # volumes (the one-shot worker's /workspace, local-s3-init's image volume) with
 # it. Named volumes stay. The files are state.env's COMPOSE_FILE, overlays included.
