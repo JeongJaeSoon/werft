@@ -143,6 +143,15 @@ function capturing(
     restorePlan: async () => ({ mode: "new" }),
     capture: async (preparation, context): Promise<CheckpointRef | null> => {
       if (preparation.status !== "ready") return null;
+      // An approval-wait capture is a candidate for the next revision, as
+      // the turn's own capture is; only a commit moves the pointer.
+      if (context.point === "approval_wait") {
+        return {
+          revision: revision + 1,
+          manifest_ref: `manifests/${revision + 1}-approval-${crypto.randomUUID()}.json`,
+          manifest_sha256: "c".repeat(64),
+        };
+      }
       states.push(context.workerState);
       revision += 1;
       return {
