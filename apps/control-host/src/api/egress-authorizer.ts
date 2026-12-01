@@ -147,13 +147,8 @@ const authorizeRequestSchema = z.union([
         .string()
         .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
         .optional(),
-      // provider only: named for a Responses call. Absent is a Messages
-      // call, which is all a proxy sent before that route existed. Whether
-      // the session's connection serves the path is the gateway's to judge.
-      path: z.literal("/v1/responses").optional(),
     })
-    .strict()
-    .refine((body) => body.path === undefined || body.purpose === "provider"),
+    .strict(),
   // The judge's own calls: a judgment token, never a session's.
   z
     .object({ token: tokenSchema, purpose: z.literal("judgment") })
@@ -602,7 +597,6 @@ export function createEgressAuthorizer(deps: {
       .safeParse(request.headers.get(EGRESS_EXCHANGE_ID_HEADER));
     const called = await deps.gateway.authorizeConversationCallEgress({
       token: body.token,
-      path: body.path,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
       registeredPrivateUpstream: proxyKeepsTo(
         request,
