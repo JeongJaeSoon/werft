@@ -3,14 +3,14 @@ title: "リクエスト"
 description: セッションが作った commit を、リポジトリの agent/<session-id> ブランチに送り出すよう依頼する
 ---
 
-セッションはリポジトリに直接 push しない。セッションの作業は checkpoint に commit として残り、その commit をリポジトリに送り出すには push リクエストを作る。`sessions:approve` を持つ人が[承認](/approvals/approve)して初めて、プラットフォーム(API)が push する。リクエストには `sessions:write` が必要である。
+セッションはリポジトリに直接 push しない。セッションの作業は checkpoint に commit として残り、その commit をリポジトリに送り出すには push リクエストを作る。push を人が承認する段階はない。エージェントの push ポリシー(GitHub タブの**追加リポジトリへの push**)が許可していれば、リクエストは作られた時点で `approved` になり、プラットフォーム(API)が push する。許可していなければリクエストは作られず、403 `FORBIDDEN`(`repository_not_allowed`)で拒否され、その理由は receipt に残る。リクエストには `sessions:write` が必要である。
 
 | 状態 | 意味 |
 | --- | --- |
-| `requested` | 判断を待っている |
-| `approved` → `pushing` | 承認され、プラットフォームが push している |
+| `requested` | 以前のバージョンが残した、人の判断を待っていたリクエスト。プラットフォームが push せずに `rejected` で閉じる |
+| `approved` → `pushing` | ポリシーが承認し、プラットフォームが push している |
 | `pushed` | リポジトリにブランチが作成または更新された |
-| `rejected` | 拒否された |
+| `rejected` | push せずに閉じた。理由は [receipt](/approvals/receipt) にある |
 | `failed` | push できなかった。理由は [receipt](/approvals/receipt) にある |
 
 ## ファイルを変更するセッションを用意する
@@ -78,7 +78,7 @@ done
 
 ## リクエストする
 
-SDK はセッション id だけを渡し、HTTP API は既定でリクエスト本文として空の JSON オブジェクト(`{}`)を送る。何を送るかは、リクエストする人が選ぶのではない。プラットフォームが、その時点のセッションの最新の checkpoint とその commit、ブランチ `agent/<session-id>` を固定する。リポジトリは、`repository_id` を省くとセッションを作るときに指定したリポジトリになる。リポジトリなしで始まったエージェントのセッションが attach で付けたリポジトリを送るには、HTTP API の本文に `repository_id` を入れる(SDK の `pushRequests.create` はまだこの引数を受け取らない)。1 回のリクエストは 1 つのリポジトリを送るので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出し、承認のルールはどのリポジトリでも同じである。
+SDK はセッション id だけを渡し、HTTP API は既定でリクエスト本文として空の JSON オブジェクト(`{}`)を送る。何を送るかは、リクエストする人が選ぶのではない。プラットフォームが、その時点のセッションの最新の checkpoint とその commit、ブランチ `agent/<session-id>` を固定する。リポジトリは、`repository_id` を省くとセッションを作るときに指定したリポジトリになる。リポジトリなしで始まったエージェントのセッションが attach で付けたリポジトリを送るには、HTTP API の本文に `repository_id` を入れる(SDK の `pushRequests.create` はまだこの引数を受け取らない)。1 回のリクエストは 1 つのリポジトリを送るので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出し、push ポリシーはどのリポジトリでも同じである。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -95,7 +95,7 @@ console.log({
 
 ```text
 {
-  state: 'requested',
+  state: 'approved',
   repository_id: 'sample-app',
   checkpoint_revision: 0,
   target_branch: 'agent/…'
@@ -118,7 +118,7 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 ```text
 {
-  "state": "requested",
+  "state": "approved",
   "repository_id": "sample-app",
   "checkpoint_revision": 0,
   "git_commit": "…",
@@ -135,10 +135,11 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 | レスポンス | 意味 |
 | --- | --- |
+| 403 `FORBIDDEN` | エージェントの push ポリシーがこのリポジトリへの push を許可していない(`details.refusal`: `repository_not_allowed`)。リクエストは作られない |
 | 409 `PUSH_SOURCE_MISSING` | セッションにリポジトリまたは checkpoint がまだない |
-| 409 `PUSH_REQUEST_OPEN` | 開いているリクエスト(`requested`・`approved`・`pushing`)がすでにある。セッションごとに 1 つである |
+| 409 `PUSH_REQUEST_OPEN` | 同じリポジトリ・対象ブランチに開いているリクエストがすでにある。リポジトリ・ブランチごとに 1 つである |
 
 ## 次のステップ
 
-- [承認](/approvals/approve): 固定された commit を確認して承認する
-- [拒否](/approvals/reject)
+- [receipt](/approvals/receipt): push の結果と拒否の理由を読む
+- [GitHub 連携](/integrations/github): push したブランチで PR を開く

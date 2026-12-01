@@ -59,6 +59,7 @@ import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { backendPid, waitsOn } from "../testing/lock-wait.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import {
   createPostgresAchievementJudgments,
   createPostgresJudgmentEgress,
@@ -380,7 +381,7 @@ integration("achievement judgments on PostgreSQL", () => {
       repositoryBinding: "sha256:binding",
       checkpointRevision: 1,
       gitCommit: "c".repeat(40),
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (created.outcome !== "written") throw new Error("no push request");

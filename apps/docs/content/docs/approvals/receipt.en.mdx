@@ -14,13 +14,13 @@ Commands such as messages, controls (interrupt, pause, resume, close, terminate,
 
 ## Read
 
-Call `receipts.get` (`GET /v1/receipts/{id}`) with the response's `receipt_id`. Read the receipts of the request made in [Reject](/approvals/reject).
+Call `receipts.get` (`GET /v1/receipts/{id}`) with the response's `receipt_id`. Read the receipts of the request made in [Request](/approvals/request). The policy's approval is kept as a `resolve_push` receipt, and since no person decided, its `actor` is `null`.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
 ```ts
-const pr = await werft.sessions.pushRequests.get(sessionId, second.id);
+const pr = await werft.sessions.pushRequests.get(sessionId, push.id);
 for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
   if (!id) continue;
   const receipt = await werft.receipts.get(id);
@@ -31,7 +31,7 @@ for (const id of [pr.request_receipt_id, pr.resolution_receipt_id]) {
 
 ```text
 request_push succeeded null
-resolve_push succeeded reject
+resolve_push succeeded approve
 ```
 
 </Tab>
@@ -47,7 +47,7 @@ done
 
 ```text
 {"operation":"request_push","status":"succeeded","actor":"api_key","action":null}
-{"operation":"resolve_push","status":"succeeded","actor":"api_key","action":"reject"}
+{"operation":"resolve_push","status":"succeeded","actor":null,"action":"approve"}
 ```
 
 Reference: [`GET /v1/receipts/{id}`](/reference/http-api/limits-and-receipts/getReceipt)

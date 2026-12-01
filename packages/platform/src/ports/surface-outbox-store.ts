@@ -5,7 +5,6 @@ import type {
   ConversationKind,
   ConversationTurnId,
   PendingQuestion,
-  PushRequestOrigin,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -447,8 +446,7 @@ export type UnmirroredWebInput = {
 
 /**
  * A request of a live linked session that a person can still settle, with
- * no outbox row yet: a permission or question a client can answer, or a
- * push request waiting for its decision.
+ * no outbox row yet: a permission or question a client can answer.
  */
 export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
   /** The session's parent conversation, as the outbox claim reads it. */
@@ -479,14 +477,6 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
         requestId: string;
         questions: PendingQuestion[];
         expiresAt: string;
-      }
-    | {
-        kind: "push";
-        requestId: string;
-        repositoryId: string;
-        repositoryName: string | null;
-        targetBranch: string;
-        gitCommit: string;
       };
 };
 
@@ -517,12 +507,6 @@ export type SurfacePromptCard = {
   locale: UserLocale;
   /** Where a decided request was decided; null while none was. */
   decidedVia: "slack" | "web" | null;
-  /** A push's checkpoint revisions, for `pushApprovability`. */
-  pushRevisions?: {
-    session: number | null;
-    request: number;
-    origin: PushRequestOrigin;
-  };
   linkUrl: string | null;
   deciderSlackUserId: string | null;
   display: PendingRequestDisplay | ({ kind: "push" } & PushRequestDisplay);
@@ -543,16 +527,10 @@ export type SurfaceThreadStatusFacts = {
   executionRevoked: boolean;
   /** A turn whose outcome is unknown: the session waits on recovery. */
   unknownTurn: boolean;
-  checkpointRevision: number | null;
   /** Pending under the answer path's own rule, parked ones included. */
   answerableRequest: boolean;
   runningTurn: boolean;
   queuedTurn: boolean;
-  requestedPushes: {
-    checkpointRevision: number;
-    gitCommit: string;
-    origin: PushRequestOrigin;
-  }[];
   /** Push intents still waiting and pull request stages still open. */
   actionStages: {
     kind: "push_intent" | "pull_request";
@@ -714,18 +692,6 @@ type CardChoice =
   | "open_requester_left"
   | "reject_only_requester_left";
 
-/** A push card still showing a choice, for `pushApprovability`. */
-export type SurfaceOpenPushCard = {
-  id: string;
-  seq: number;
-  sessionId: string;
-  rendered: CardChoice;
-  sessionCheckpointRevision: number | null;
-  checkpointRevision: number;
-  gitCommit: string;
-  origin: PushRequestOrigin;
-};
-
 /**
  * The `slack` role's redraws of posted cards. Every write after `claim` is
  * fenced by its token except `uncertain`, which must land even when the lease
@@ -734,13 +700,12 @@ export type SurfaceOpenPushCard = {
 export interface SurfaceCardSettleStore {
   /**
    * Marks `due` the sent cards whose request moved on from what they show:
-   * answered or closed (web, expiry, session close), a push decided, a
+   * answered or closed (web, expiry, session close), a push closed, a
    * turn's notice whose turn waits no more. Returns how many.
    */
   markDue(): Promise<number>;
   /** Marks one card `due` (its press), unless abandoned. */
   markDueAt(card: { channelId: string; slackTs: string }): Promise<boolean>;
-  /** Marks one card `due` by its row (a push whose approvability moved). */
   /**
    * Marks `due` the push, tool permission and question cards still showing
    * a choice in one channel of an install, whose requester may have joined
@@ -752,16 +717,6 @@ export interface SurfaceCardSettleStore {
     channelId: string;
     windowMs: number;
   }): Promise<number>;
-  markDueById(id: string): Promise<boolean>;
-  /**
-   * Push cards still showing a choice whose session has moved on since, in
-   * `seq` order after `afterSeq`, so a pass can page past cards that stay
-   * as they are.
-   */
-  openPushCards(input: {
-    limit: number;
-    afterSeq: number | null;
-  }): Promise<SurfaceOpenPushCard[]>;
   /** Edits that outlived the lease and its grace become uncertain. */
   expireInflight(input: { graceMs: number; windowMs: number }): Promise<number>;
   /**

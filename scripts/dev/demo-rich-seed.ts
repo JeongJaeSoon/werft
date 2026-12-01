@@ -1191,7 +1191,6 @@ async function ensureGitHub(owner: Web, workspaceId: string) {
           repository_id: picked[0],
           github: {
             repositories: picked,
-            push_approval: true,
             features: {
               workflows: false,
               actions: true,

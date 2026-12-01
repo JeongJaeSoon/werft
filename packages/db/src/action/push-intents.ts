@@ -10,7 +10,18 @@ import {
   WAITING_PUSH_INTENT_STATUSES,
 } from "@werft-ai/contracts";
 import type { PushIntentStore, PushIntentTransition } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { enqueueEndedIntentNotices } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -390,6 +401,14 @@ export function createPostgresPushIntents(db: Database): PushIntentStore {
               eq(pushRequests.targetBranch, job.targetBranch),
               eq(pushRequests.gitCommit, input.gitCommit),
               eq(pushRequests.state, "rejected"),
+              // Closed by the platform, not turned down by a person.
+              or(
+                isNull(pushRequests.decisionReason),
+                notInArray(pushRequests.decisionReason, [
+                  "push_approval_removed",
+                  "repository_not_allowed",
+                ]),
+              ),
             ),
           )
           .limit(1);

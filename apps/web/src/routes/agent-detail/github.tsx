@@ -91,7 +91,25 @@ type Feature = keyof Settings["features"];
 type AllowEntry = Settings["actions_allow"][number];
 type Receipt = components["schemas"]["Receipt"];
 type PushAttached = GitHubTabData["push_attached"];
-const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "ask", "deny"];
+const PUSH_ATTACHED: readonly PushAttached[] = ["allow", "deny"];
+
+/**
+ * An older server may still answer "ask", or its approval switch on beside
+ * "allow": both now refuse a push.
+ */
+function pushAttachedOfRead(read: GitHubTabData): PushAttached {
+  const retired =
+    (read.github as { push_approval?: unknown } | null)?.push_approval === true;
+  return read.push_attached === "allow" && !retired ? "allow" : "deny";
+}
+
+/** An older server's settings may carry the retired approval switch. */
+function withoutRetiredApproval<T extends object>(settings: T): T {
+  const { push_approval: _retired, ...rest } = settings as T & {
+    push_approval?: unknown;
+  };
+  return rest as T;
+}
 type Draft = {
   readonly settings: Settings;
   readonly start: string | null;
@@ -111,11 +129,19 @@ type Draft = {
  * made just before it moves along only when that save is the very next one
  * after its own base, applying the same change as the server (add, or remove
  * and clear a start that named it); a gap means another save came between, and
- * the draft stays stale.
+ * the draft stays stale. A switch that made the first row took the push policy
+ * of the release active then, which a read must show before the draft follows.
  */
-function followSwitch(held: Draft, saved: SavedSwitch, id: string): Draft {
+function followSwitch(
+  held: Draft,
+  saved: SavedSwitch,
+  id: string,
+  rowPush: PushAttached | null,
+): Draft {
   const before = held.from.revision;
   if (saved.revision !== (before ?? 0) + 1) return held;
+  if (before === null && rowPush === null) return held;
+  const pushAttached = before === null ? rowPush : null;
   const apply = (settings: Settings): Settings => ({
     ...settings,
     repositories: saved.enabled
@@ -132,11 +158,15 @@ function followSwitch(held: Draft, saved: SavedSwitch, id: string): Draft {
     ...held,
     settings,
     start: startFor(settings, held.start),
+    ...(pushAttached !== null && held.pushAttached === held.from.pushAttached
+      ? { pushAttached }
+      : {}),
     from: {
       ...held.from,
       base,
       start: startFor(base, held.from.start),
       revision: saved.revision,
+      ...(pushAttached !== null ? { pushAttached } : {}),
     },
   };
 }
@@ -201,12 +231,11 @@ const sameEntry = (a: AllowEntry, b: AllowEntry) =>
 export function pendingCount(
   base: Settings,
   draft: Settings,
-  basePushAttached: PushAttached = "ask",
+  basePushAttached: PushAttached = "deny",
   draftPushAttached: PushAttached = basePushAttached,
 ): number {
   return (
     Number(basePushAttached !== draftPushAttached) +
-    Number(base.push_approval !== draft.push_approval) +
     // `merge` is absent on a row saved before it, which reads as off.
     FEATURES.filter(
       (f) => (base.features[f] ?? false) !== (draft.features[f] ?? false),
@@ -556,6 +585,9 @@ function GitHubSettings({
     queue.sort((a, b) => a.revision - b.revision);
     while (queue[0]) {
       const saved = queue[0];
+      // A switch that made the first row waits for a read of that row: the
+      // draft takes its push policy from there.
+      if (read.settings_revision === null) return;
       const id = idsByRef.current.get(saved.ref);
       if (id === undefined) {
         // A read that already includes this revision and still has no id for
@@ -567,7 +599,14 @@ function GitHubSettings({
         return;
       }
       queue.shift();
-      setDraft((held) => (held ? followSwitch(held, saved, id) : held));
+      const rowPush =
+        read.settings_revision !== null &&
+        read.settings_revision >= saved.revision
+          ? pushAttachedOfRead(read)
+          : null;
+      setDraft((held) =>
+        held ? followSwitch(held, saved, id, rowPush) : held,
+      );
     }
   };
   const toggles = useRepositoryToggles(agentId, (saved) => {
@@ -586,7 +625,15 @@ function GitHubSettings({
   const base = draft?.from.base ?? data.github ?? data.legacy_defaults;
   // `null` is a real start value, so `??` would swap it for the server's.
   const baseStart = draft ? draft.from.start : data.start_repository_id;
-  const basePushAttached = draft ? draft.from.pushAttached : data.push_attached;
+  // An older server may still answer "ask", or its approval switch on beside
+  // "allow": both now refuse a push.
+  const legacyPush =
+    (data.github as { push_approval?: unknown } | null)?.push_approval ===
+      true ||
+    (data.push_attached !== "allow" && data.push_attached !== "deny");
+  const basePushAttached: PushAttached = draft
+    ? draft.from.pushAttached
+    : pushAttachedOfRead(data);
   const settings = draft?.settings ?? base;
   const pushAttached = draft ? draft.pushAttached : basePushAttached;
   const saveError = useRef<HTMLDivElement>(null);
@@ -622,9 +669,14 @@ function GitHubSettings({
           params: { path: { id: agentId } },
           body: {
             expected_revision: toSave.from.revision,
-            settings: toSave.settings,
+            settings: withoutRetiredApproval(toSave.settings),
             start_repository_id: toSave.start,
-            push_attached: toSave.pushAttached,
+            // Left out when untouched: the server keeps the row's policy, or
+            // on a first save reads the release active under its lock, not
+            // what this tab loaded before a switch or activation landed.
+            ...(toSave.pushAttached === toSave.from.pushAttached && !legacyPush
+              ? {}
+              : { push_attached: toSave.pushAttached }),
           },
         }),
       );
@@ -775,11 +827,6 @@ function GitHubSettings({
               : t("agentGitHub.status.repositories", {
                   count: data.github.repositories.length,
                 }),
-            `${t("agentGitHub.status.pushApproval")} ${
-              base
-                ? t(base.push_approval ? "agentGitHub.on" : "agentGitHub.off")
-                : "—"
-            }`,
           ].join(" · ")}
           action={
             manages && !data.enabled ? (
@@ -1103,37 +1150,12 @@ function GitHubSettings({
             description={t("agentGitHub.pushHint")}
           >
             <RowList variant="joined">
-              <SettingRow
-                title={t("agentGitHub.pushApproval")}
-                description={t("agentGitHub.pushApprovalHint")}
-                status={onOff(settings.push_approval)}
-                control={
-                  <Switch
-                    aria-label={t("agentGitHub.pushApproval")}
-                    checked={settings.push_approval}
-                    disabled={readOnly}
-                    onCheckedChange={(checked) =>
-                      edit((current) => ({
-                        ...current,
-                        push_approval: checked,
-                      }))
-                    }
-                  />
-                }
-              />
               <PushAttachedRow
                 value={pushAttached}
                 disabled={readOnly}
                 onChange={(next) => edit((current) => current, next)}
               />
             </RowList>
-            {settings.push_approval ? null : (
-              <Alert variant="amber">
-                <AlertDescription>
-                  {t("agentGitHub.pushApprovalOff")}
-                </AlertDescription>
-              </Alert>
-            )}
             {pushAttached === "allow" ? (
               <Alert variant="amber">
                 <AlertDescription>

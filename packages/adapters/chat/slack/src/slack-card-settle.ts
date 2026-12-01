@@ -4,11 +4,7 @@ import type {
   SurfaceCardRendered,
   SurfaceCardSettleStore,
 } from "@werft-ai/platform";
-import {
-  messageOf,
-  type PushSource,
-  pushApprovability,
-} from "@werft-ai/platform";
+import { messageOf } from "@werft-ai/platform";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -24,7 +20,6 @@ import {
   guardSlackCardBlocks,
   slackDoneCard,
   slackGuardedCardText,
-  slackRejectOnlyCard,
   slackRequesterLeftCard,
   slackSettledCard,
   slackSettledResult,
@@ -65,37 +60,34 @@ type DrawnCard = {
  * Whether a private channel card's requester left every channel of its
  * session (the policy's requesterLeft): a member may then decide it.
  */
-export type SlackRequesterLeft = (
-  card: {
-    workspaceId: string;
-    sessionId: string;
-  } & ({ pushRequestId: string } | { pendingRequestId: string }),
-) => Promise<boolean>;
+export type SlackRequesterLeft = (card: {
+  workspaceId: string;
+  sessionId: string;
+  pendingRequestId: string;
+}) => Promise<boolean>;
 
 /**
- * What the card should show now: its request as stored, and a push, tool
+ * What the card should show now: its request as stored, and a tool
  * permission or question still waiting says so when its requester left the
  * private channel.
  */
 async function drawCard(
   store: SurfaceCardSettleStore,
   claim: SurfaceCardClaim,
-  deps: { pushSource?: PushSource; requesterLeft?: SlackRequesterLeft },
+  deps: { requesterLeft?: SlackRequesterLeft },
 ): Promise<DrawnCard | null> {
-  const drawn = await drawChoice(store, claim, deps.pushSource);
+  const drawn = await drawChoice(store, claim);
   const [prefix, , ...rest] = claim.dedupeKey.split(":");
   if (
     drawn === null ||
     (drawn.rendered !== "open" && drawn.rendered !== "reject_only") ||
-    (prefix !== "push" && prefix !== "prompt") ||
+    prefix !== "prompt" ||
     claim.sessionId === null ||
     deps.requesterLeft === undefined ||
     !(await deps.requesterLeft({
       workspaceId: claim.workspaceId,
       sessionId: claim.sessionId,
-      ...(prefix === "push"
-        ? { pushRequestId: rest.join(":") }
-        : { pendingRequestId: rest.join(":") }),
+      pendingRequestId: rest.join(":"),
     }))
   ) {
     return drawn;
@@ -116,7 +108,6 @@ async function drawCard(
 async function drawChoice(
   store: SurfaceCardSettleStore,
   claim: SurfaceCardClaim,
-  pushSource: PushSource | undefined,
 ): Promise<DrawnCard | null> {
   // Redrawn in the scope the card was first drawn in.
   const { guard } = slackOutboxGuard({
@@ -129,7 +120,7 @@ async function drawChoice(
     text: claim.body.text,
     blocks: guardSlackCardBlocks(claim.body.blocks ?? [], guard),
   };
-  const [prefix, , ...rest] = claim.dedupeKey.split(":");
+  const [prefix] = claim.dedupeKey.split(":");
   if (prefix !== "prompt" && prefix !== "push") {
     if (await store.turnWaits(claim)) return open;
     return {
@@ -142,45 +133,21 @@ async function drawChoice(
   }
   const card = await store.card(claim);
   if (card === null) return null;
-  const locale = claim.body.locale ?? DEFAULT_USER_LOCALE;
-  const choice = {
-    ...open,
-    text: slackGuardedCardText(claim.body.text, guard, {
-      locale,
-      kind: card.display.kind,
-      linkUrl: claim.body.link_url ?? null,
-    }),
-  };
   const result = slackSettledResult(card.display);
   if (result !== null) {
     const settled = slackSettledCard(card, guard);
     return settled === null ? null : { rendered: result, ...settled };
   }
-  if (
-    card.display.kind !== "push" ||
-    claim.sessionId === null ||
-    card.pushRevisions === undefined
-  ) {
-    return choice;
-  }
-  const verdict = await pushApprovability(
-    { id: claim.sessionId, checkpointRevision: card.pushRevisions.session },
-    {
-      state: card.display.state,
-      checkpointRevision: card.pushRevisions.request,
-      gitCommit: card.display.gitCommit,
-      origin: card.pushRevisions.origin,
-    },
-    pushSource,
-  );
-  if (verdict.approvable) return choice;
+  // A push card left from before push approval was removed: its request
+  // closes without a push, which redraws it then.
+  if (card.display.kind === "push") return open;
   return {
-    rendered: "reject_only",
-    ...slackRejectOnlyCard(
-      { ...card, display: card.display },
-      { sessionId: claim.sessionId, requestId: rest.join(":") },
-      guard,
-    ),
+    ...open,
+    text: slackGuardedCardText(claim.body.text, guard, {
+      locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+      kind: card.display.kind,
+      linkUrl: claim.body.link_url ?? null,
+    }),
   };
 }
 
@@ -197,7 +164,7 @@ export type SlackCardSettlePass = {
 
 /**
  * Redraws posted cards whose request moved on: answered on the web, expired,
- * closed with its session, a push decided or no longer approvable. One writer
+ * closed with its session or a push closed. One writer
  * per card at a time, under a lease; an edit whose outcome is unknown is sent
  * again a window later, so the card converges on its request even when an old
  * edit lands late. The press path calls it for its own card with `only`.
@@ -207,7 +174,6 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
-  pushSource?: PushSource;
   requesterLeft?: SlackRequesterLeft;
   batchSize: number;
   deadline: number;
@@ -233,33 +199,6 @@ export async function settleSlackCards(deps: {
       windowMs: timing.windowMs,
     });
     pass.due = await store.markDue();
-    // Only the platform can read the manifest pushApprovability needs.
-    let afterSeq: number | null = null;
-    while (deps.pushSource !== undefined && now() < deps.deadline) {
-      const page = await store.openPushCards({
-        limit: deps.batchSize,
-        afterSeq,
-      });
-      for (const push of page) {
-        afterSeq = push.seq;
-        const verdict = await pushApprovability(
-          {
-            id: push.sessionId,
-            checkpointRevision: push.sessionCheckpointRevision,
-          },
-          { state: "requested", ...push },
-          deps.pushSource,
-        );
-        const wanted = verdict.approvable ? "open" : "reject_only";
-        if (
-          wanted !== push.rendered.replace("_requester_left", "") &&
-          (await store.markDueById(push.id))
-        ) {
-          pass.due += 1;
-        }
-      }
-      if (page.length < deps.batchSize) break;
-    }
   }
   const failed = async (claim: SurfaceCardClaim, error: string) => {
     const attempts = claim.attempts + 1;

@@ -3,7 +3,7 @@ title: "클라이언트 설정과 오류"
 description: "Werft 클라이언트의 옵션, 오류 종류, 재시도와 timeout"
 ---
 
-[SDK 설치](/getting-started/install)에서 만든 클라이언트의 나머지 설정과, 호출이 실패했을 때 SDK가 하는 일을 다룬다. 기능별 메서드는 [세션](/sessions/start), [메시지](/messages/send), [승인과 push](/approvals/request) 문서에 있다.
+[SDK 설치](/getting-started/install)에서 만든 클라이언트의 나머지 설정과, 호출이 실패했을 때 SDK가 하는 일을 다룬다. 기능별 메서드는 [세션](/sessions/start), [메시지](/messages/send), [push](/approvals/request) 문서에 있다.
 
 ## 클라이언트 옵션
 
@@ -93,14 +93,14 @@ try {
 | `sessions.requests.list` · `answer` | 권한 요청과 질문 | [승인 대기와 재개](/sessions/waiting-and-resume) |
 | `sessions.interrupt` · `pause` · `resume` · `terminate` · `close` | 제어 | [상태와 수명](/sessions/lifecycle), [닫기](/sessions/close) |
 | `sessions.recoveryDecisions.create` | 복구 결정 | [상태와 수명](/sessions/lifecycle) |
-| `sessions.pushRequests.create` · `list` · `get` · `approve` · `reject` · `openPullRequest` · `commentPullRequest` | push 승인과 PR | [요청](/approvals/request) |
+| `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | push와 PR | [요청](/approvals/request) |
 | `receipts.get`, `auth.me`, `limits.get`, `root.get` | receipt, 내 정보, 한도, 상태 | [receipt](/approvals/receipt) |
 
 `sessions.list`와 `turns.list`는 `await`하면 첫 페이지, `for await`하면 모든 항목을 준다. 필드 이름은 HTTP API와 같은 snake_case다. 에이전트·멤버·key 관리처럼 웹 로그인으로만 부르는 API는 감싸지 않는다. `limits.get`은 로그인한 workspace owner만 읽으므로 API key로 부르면 403이다.
 
 ## 저장소의 예제
 
-[examples](/reference/examples)에는 유즈케이스별 샘플이 있다. key와 카탈로그 확인, 세션 목록, 이벤트 스트림 이어 받기, 재시도와 Idempotency-Key, 질문·권한 요청 답변, 세션 제어와 복구, 막힌 close, push 승인과 PR을 다루고, 어떤 SDK API를 어느 샘플이 쓰는지 표로 정리했다. 저장소 checkout의 루트에서 `bun install` 뒤에 돌린다.
+[examples](/reference/examples)에는 유즈케이스별 샘플이 있다. key와 카탈로그 확인, 세션 목록, 이벤트 스트림 이어 받기, 재시도와 Idempotency-Key, 질문·권한 요청 답변, 세션 제어와 복구, 막힌 close, push와 PR을 다루고, 어떤 SDK API를 어느 샘플이 쓰는지 표로 정리했다. 저장소 checkout의 루트에서 `bun install` 뒤에 돌린다.
 
 ## 승인 샘플의 인증 모드
 

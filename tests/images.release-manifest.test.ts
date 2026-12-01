@@ -72,13 +72,14 @@ const records = (): Record<string, unknown>[] =>
   }));
 
 const SAME_TIME = { worker: RELEASED_AT, "worker-codex": RELEASED_AT };
-const workerEntries = (at = SAME_TIME) =>
-  (["worker", "worker-codex"] as const).map((app) => ({
-    repository: `ghcr.io/octo/werft-${app}`,
-    digest: hex(DIGEST_CHAR[app]),
-    runtime: RUNTIME[app],
-    releasedAt: at[app],
-  }));
+const entryOf = (app: "worker" | "worker-codex", at = SAME_TIME) => ({
+  repository: `ghcr.io/octo/werft-${app}`,
+  digest: hex(DIGEST_CHAR[app]),
+  runtime: RUNTIME[app],
+  releasedAt: at[app],
+});
+// The package lists the Claude image alone; the Codex one is in the manifest only.
+const workerEntries = (at = SAME_TIME) => [entryOf("worker", at)];
 const releaseImages = (at = SAME_TIME) =>
   `${JSON.stringify(workerEntries(at), null, 2)}\n`;
 
@@ -249,8 +250,10 @@ describe("buildManifest", () => {
       /images\.workers is not the published worker images/,
     ],
     [
-      "a values.yaml listing the Claude image alone",
-      { chart: chart("0.1.0", workerEntries().slice(0, 1)) },
+      "a values.yaml that still lists the Codex image",
+      {
+        chart: chart("0.1.0", [...workerEntries(), entryOf("worker-codex")]),
+      },
       /images\.workers is not the published worker images/,
     ],
     [
@@ -259,9 +262,19 @@ describe("buildManifest", () => {
         chart: {
           ...chart(),
           releaseImages: releaseImages({
-            worker: RELEASED_AT,
-            "worker-codex": "2026-11-10T01:02:04Z",
+            ...SAME_TIME,
+            worker: "2026-11-10T01:02:04Z",
           }),
+        },
+      },
+      /files\/release-images\.json is not the published worker images/,
+    ],
+    [
+      "a release-images.json that still lists the Codex image",
+      {
+        chart: {
+          ...chart(),
+          releaseImages: `${JSON.stringify([...workerEntries(), entryOf("worker-codex")], null, 2)}\n`,
         },
       },
       /files\/release-images\.json is not the published worker images/,

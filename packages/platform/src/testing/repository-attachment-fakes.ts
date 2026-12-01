@@ -69,7 +69,6 @@ export function attachGitHub(
       review: false,
     },
     actions_allow: [],
-    push_approval: true,
   };
 }
 

@@ -1124,178 +1124,19 @@ describe("the session's GitHub work", () => {
     );
   });
 
-  test("a push waiting for approval can be approved or rejected from the timeline, naming the commit the reader saw", async () => {
-    const waiting = {
-      ...request,
-      state: "requested" as const,
-      finished_at: null,
-      pr_state: null,
-    };
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [waiting], intents: [] }),
-      [`POST /v1/sessions/${SESSION_ID}/push-requests/${waiting.id}/approve`]:
-        () => json(200, { ...waiting, state: "approved" }),
-      [`POST /v1/sessions/${SESSION_ID}/push-requests/${waiting.id}/reject`]:
-        () => json(200, { ...waiting, state: "rejected" }),
-    });
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    expect(within(area).getByText("승인 대기")).toBeDefined();
-    const user = await setupUser();
-    await user.click(within(area).getByRole("button", { name: /^push 승인/ }));
-    await waitFor(() =>
-      expect(api.calls.find((call) => call.method === "POST")?.body).toEqual({
-        git_commit: waiting.git_commit,
+  test("a request left waiting for a person has no buttons and waits to be closed", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      working({
+        items: [{ ...request, state: "requested" as const, pr_state: null }],
+        intents: [],
       }),
     );
-    expect(
-      api.calls
-        .find((call) => call.method === "POST")
-        ?.path.endsWith("/approve"),
-    ).toBe(true);
-    await user.click(within(area).getByRole("button", { name: /^거절/ }));
-    await waitFor(() =>
-      expect(
-        api.calls.filter(
-          (call) => call.method === "POST" && call.path.endsWith("/reject"),
-        ),
-      ).toHaveLength(1),
-    );
-  });
-
-  test("while a decision is sent both buttons keep focus and send nothing more, and a refused one can be tried again; a request that cannot be approved can still be rejected", async () => {
-    let release: (response: Response) => void = () => {};
-    const waiting = {
-      ...request,
-      state: "requested" as const,
-      finished_at: null,
-      pr_state: null,
-    };
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [waiting], intents: [] }),
-      [`POST /v1/sessions/${SESSION_ID}/push-requests/${waiting.id}/approve`]:
-        () =>
-          new Promise<Response>((resolve) => {
-            release = resolve;
-          }),
-    });
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    const approve = within(area).getByRole("button", { name: /^push 승인/ });
-    const reject = within(area).getByRole("button", { name: /^거절/ });
-    const posts = () => api.calls.filter((call) => call.method === "POST");
-    const user = await setupUser();
-    await user.click(approve);
-    await waitFor(() =>
-      expect(approve.getAttribute("aria-disabled")).toBe("true"),
-    );
-    expect(reject.getAttribute("aria-disabled")).toBe("true");
-    expect(approve.hasAttribute("disabled")).toBe(false);
-    expect(document.activeElement === approve).toBe(true);
-    await user.click(approve);
-    await user.click(reject);
-    expect(posts()).toHaveLength(1);
-    release(apiError(409, "CHECKPOINT_MOVED", "A newer checkpoint was saved"));
-    await within(area).findByRole("alert");
-    expect(approve.getAttribute("aria-disabled")).toBeNull();
-    await user.click(approve);
-    await waitFor(() => expect(posts()).toHaveLength(2));
-  });
-
-  test("a request that cannot be approved says why and can still be rejected", async () => {
-    const waiting = {
-      ...request,
-      state: "requested" as const,
-      finished_at: null,
-      pr_state: null,
-      approvability: {
-        approvable: false,
-        reason: { key: "action.push.unapprovable.checkpoint_moved" as const },
-      },
-    };
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [waiting], intents: [] }),
-      [`POST /v1/sessions/${SESSION_ID}/push-requests/${waiting.id}/reject`]:
-        () => json(200, { ...waiting, state: "rejected" }),
-    });
     const area = await screen.findByRole("region", { name: "GitHub 작업" });
     expect(
-      within(area)
-        .getByRole("button", { name: /^push 승인/ })
-        .hasAttribute("disabled"),
-    ).toBe(true);
-    await (await setupUser()).click(
-      within(area).getByRole("button", { name: /^거절/ }),
-    );
-    await waitFor(() =>
-      expect(
-        api.calls.filter(
-          (call) => call.method === "POST" && call.path.endsWith("/reject"),
-        ),
-      ).toHaveLength(1),
-    );
-  });
-
-  test("a decision the server refuses says so in words next to the buttons", async () => {
-    const waiting = {
-      ...request,
-      state: "requested" as const,
-      finished_at: null,
-      pr_state: null,
-    };
-    renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [waiting], intents: [] }),
-      [`POST /v1/sessions/${SESSION_ID}/push-requests/${waiting.id}/approve`]:
-        () => apiError(409, "CHECKPOINT_MOVED", "A newer checkpoint was saved"),
-    });
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    await (await setupUser()).click(
-      within(area).getByRole("button", { name: /^push 승인/ }),
-    );
-    // Waiting does not heal a moved checkpoint, so the sentence says to reject
-    // and ask again instead of the generic "try again later".
-    expect((await within(area).findByRole("alert")).textContent).toContain(
-      "거절하고 새 push를 요청하세요",
-    );
-    // The buttons stay: the request is still open.
-    expect(
-      within(area).getByRole("button", { name: /^push 승인/ }),
+      within(area).getByText("처리 대기", { selector: '[data-slot="badge"]' }),
     ).toBeDefined();
-  });
-
-  test("an approved push leaves the waiting row once the list is read again, and the decision is sent once", async () => {
-    let state: "requested" | "approved" = "requested";
-    const waiting = {
-      ...request,
-      state: "requested" as const,
-      finished_at: null,
-      pr_state: null,
-    };
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
-      ...working({ items: [waiting], intents: [] }),
-      [`GET /v1/sessions/${SESSION_ID}/push-requests`]: () =>
-        json(200, { items: [{ ...waiting, state }], intents: [] }),
-      [`POST /v1/sessions/${SESSION_ID}/push-requests/${waiting.id}/approve`]:
-        () => {
-          state = "approved";
-          return json(200, { ...waiting, state });
-        },
-    });
-    const area = await screen.findByRole("region", { name: "GitHub 작업" });
-    const approve = within(area).getByRole("button", { name: /^push 승인/ });
-    expect(
-      within(area).getByText(waiting.git_commit.slice(0, 7)),
-    ).toBeDefined();
-    await (await setupUser()).click(approve);
-    await waitFor(() =>
-      expect(
-        within(area).queryByRole("button", { name: /^push 승인/ }),
-      ).toBeNull(),
-    );
-    expect(within(area).getByText("승인됨")).toBeDefined();
-    expect(
-      api.calls.filter(
-        (call) => call.method === "POST" && call.path.endsWith("/approve"),
-      ),
-    ).toHaveLength(1);
+    expect(within(area).queryAllByRole("button")).toEqual([]);
   });
 
   test("a push that failed says in plain words what to check, and a pushed one has no approve button", async () => {
@@ -1330,7 +1171,7 @@ describe("the session's GitHub work", () => {
     ).toBeNull();
   });
 
-  test("every row has the same lines: target and badges, then commit · what the time is of, with the exact time behind it; buttons sit at the row's end", async () => {
+  test("every row has the same lines: target and badges, then commit · what the time is of, with the exact time behind it; and no row has buttons", async () => {
     const RESOLVED = "2026-10-11T08:20:00.000Z";
     const FINISHED = "2026-10-11T08:30:00.000Z";
     const on = (
@@ -1455,28 +1296,8 @@ describe("the session's GitHub work", () => {
     expect(lines(ended)[2]).toBe("세션이 닫혔습니다.");
     expect(timeOf(ended).at).toBe(AT);
 
-    // Only the waiting row has buttons, after its lines, approve first.
-    const waiting = rowOf("feature/wait");
-    const buttons = within(waiting).getAllByRole("button");
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "push 승인: acme/demo ← feature/wait",
-      "거절: acme/demo ← feature/wait",
-    ]);
-    expect(buttons.map((button) => button.textContent)).toEqual([
-      "push 승인",
-      "거절",
-    ]);
-    const actions = waiting.lastElementChild;
-    expect(actions?.getAttribute("data-slot")).not.toBe("row-lines");
-    expect(buttons.every((button) => button.parentElement === actions)).toBe(
-      true,
-    );
-    // Reject is the quieter button beside the one next step.
-    expect(buttons[0]?.className).toContain("bg-primary");
-    expect(buttons[1]?.className).not.toContain("bg-primary");
-    expect(
-      within(area).getAllByRole("button", { name: /^push 승인/ }),
-    ).toHaveLength(1);
+    // No row has buttons: no person decides a push.
+    expect(within(area).queryAllByRole("button")).toEqual([]);
   });
 
   test("an older server's answer, with no intents and no pr_state, still lists the request without a stage", async () => {

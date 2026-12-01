@@ -33,8 +33,13 @@ type WorkerImage = {
 export type ChartImages = {
   controlHost: { repository: string; digest: string };
   egressProxy: { repository: string; digest: string };
-  /** The Claude worker image; the package lists both in images.workers. */
+  /** The Claude worker image, the one entry of the package's images.workers. */
   worker: WorkerImage;
+  /**
+   * Still built and recorded in the release manifest, but in neither
+   * images.workers nor files/release-images.json: no control host installs
+   * the Codex engine, and api and scheduler refuse to start beside its image.
+   */
   workerCodex: WorkerImage;
 };
 
@@ -240,16 +245,14 @@ export function bakeValues(text: string, images: ChartImages): string {
   return text.slice(0, start) + block + text.slice(end);
 }
 
-/** The package's worker images as images.workers entries, Claude first. */
+/** The package's worker images as images.workers entries: the Claude image. */
 export function releaseImages(images: ChartImages): WorkerImage[] {
-  return [images.worker, images.workerCodex].map(
-    ({ repository, digest, runtime, releasedAt }) => ({
-      repository,
-      digest,
-      runtime,
-      releasedAt,
-    }),
-  );
+  return [images.worker].map(({ repository, digest, runtime, releasedAt }) => ({
+    repository,
+    digest,
+    runtime,
+    releasedAt,
+  }));
 }
 
 export function packageChart(input: {
