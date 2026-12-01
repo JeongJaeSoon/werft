@@ -46,6 +46,7 @@ export interface FlowHarnessOptions {
   pendingRoutes?: boolean;
   interruptRoutes?: boolean;
   checkpointProtocol?: GatewayDeps["checkpointProtocol"];
+  timedPark?: GatewayDeps["options"]["timedPark"];
 }
 
 export interface FlowHarness {
@@ -120,6 +121,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
       options: {
         leaseTtlMs: 30_000,
         sessionBudget: { costUsd: 1_000, tokens: null },
+        ...(options.timedPark ? { timedPark: options.timedPark } : {}),
       },
     });
     const app = createApiApp({

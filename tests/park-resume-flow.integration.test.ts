@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  parkDueRequests,
   pendingRequests,
   permissionGrants,
   queueMessages,
@@ -18,7 +19,7 @@ import {
   launchSession,
   type TestLaunch,
 } from "@werft-ai/db/testing/launches";
-import type { SessionCatalog } from "@werft-ai/platform";
+import type { SessionCatalog, TimedParkSettings } from "@werft-ai/platform";
 import {
   FakeAgentRuntime,
   type FakeStep,
@@ -106,10 +107,13 @@ function capturing(
 integration(
   "a parked turn resumes on a new worker once answered, end to end",
   () => {
+    // Off unless a test turns it on, so the other tests register as before.
+    let timedPark: TimedParkSettings | null = null;
     const flow = flowHarness({
       prefix: "park_resume_e2e",
       catalog,
       pendingRoutes: true,
+      timedPark: async () => timedPark,
     });
     const { base, post } = flow;
 
@@ -181,8 +185,13 @@ integration(
     >;
 
     // A session whose first turn asked `ask` and was parked on it by a real
-    // SIGTERM through the worker's own signal wiring.
-    async function parkedOn(ask: Ask) {
+    // SIGTERM through the worker's own signal wiring, or by `park`.
+    async function parkedOn(
+      ask: Ask,
+      park: (requestId: string) => Promise<void> = async () => {
+        process.kill(process.pid, "SIGTERM");
+      },
+    ) {
       const created = await post("/v1/sessions", {
         repository_id: "sample-app",
         message: "deploy it",
@@ -224,7 +233,7 @@ integration(
             .where(eq(pendingRequests.sessionId, sessionId));
           return row?.requestId;
         }, "the request to be registered");
-        process.kill(process.pid, "SIGTERM");
+        await park(requestId);
         const summary = await loop;
         expect(summary.turns).toEqual([
           { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
@@ -366,6 +375,73 @@ integration(
         status: "succeeded",
         error: null,
       });
+    }, 60_000);
+
+    test("a request nobody answers parks by the clock, and its allow lets the same call through exactly once", async () => {
+      timedPark = { parkAfterMs: 60_000, parkedTtlMs: 604_800_000 };
+      try {
+        const parked = await parkedOn(
+          { tool: "Bash", input: DEPLOY },
+          async (requestId) => {
+            const [row] = await flow.db
+              .select()
+              .from(pendingRequests)
+              .where(eq(pendingRequests.requestId, requestId));
+            expect(row?.parkAt).not.toBeNull();
+            // Its park time come, without waiting the minute out.
+            await flow.db
+              .update(pendingRequests)
+              .set({ parkAt: new Date(Date.now() - 1_000) })
+              .where(eq(pendingRequests.requestId, requestId));
+            const opened = await parkDueRequests(flow.db, {
+              limit: 10,
+              dryRun: false,
+              enabled: true,
+            });
+            expect(opened.map(String)).toEqual([String(row?.sessionId)]);
+          },
+        );
+        const answered = await answer(parked.sessionId, {
+          request_id: parked.requestId,
+          kind: "permission",
+          action: "allow",
+        });
+        expect(answered).toMatchObject({ resumed: true, waiting_for: 0 });
+
+        const resumed = await resume(
+          parked.sessionId,
+          parked.parkedTurnRowId,
+          (uuid) => [
+            { type: "await-input" },
+            {
+              type: "permissions",
+              requests: [
+                {
+                  tool: "Bash",
+                  input: DEPLOY,
+                  requestId: "sdk-again",
+                  toolUseId: "toolu_again",
+                },
+              ],
+            },
+            { type: "emit", message: result(uuid) },
+            { type: "await-input" },
+          ],
+        );
+        expect(resumed.summary.turns).toMatchObject([
+          { turnId: String(resumed.turn.sequence), status: "completed" },
+        ]);
+        expect(resumed.runtime.permissionDecisions).toEqual([
+          { behavior: "allow" },
+        ]);
+        const [spent] = await flow.db
+          .select()
+          .from(permissionGrants)
+          .where(eq(permissionGrants.requestId, parked.requestId));
+        expect(spent?.consumedAt).not.toBeNull();
+      } finally {
+        timedPark = null;
+      }
     }, 60_000);
 
     test("a denial resumes with the turn told so, and leaves no grant: the same call is asked again", async () => {
