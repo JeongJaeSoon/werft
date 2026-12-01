@@ -1382,7 +1382,7 @@ export function createPostgresExtensionBundleStore(
           tx,
           input.workspaceId,
           remeasure.name,
-          remeasure.next.version,
+          remeasure.rejected.version,
         );
         // An archived one starts the notice only as the baseline measured
         // from: a last round's measure is from its own.
@@ -1423,6 +1423,21 @@ export function createPostgresExtensionBundleStore(
         const stands =
           planned.find((row) => row.id === remeasure.rejected.id)?.review ===
           "rejected";
+        // The plan the rejection would make now: as planned still when it
+        // names the same versions.
+        const now = stands
+          ? (
+              await remeasureAfter(tx, input.workspaceId, {
+                id: remeasure.rejected.id,
+                name: remeasure.name,
+                version: remeasure.rejected.version,
+              })
+            ).remeasure
+          : undefined;
+        const asPlanned =
+          now !== undefined &&
+          now.next.id === remeasure.next.id &&
+          (now.baseline?.id ?? null) === (remeasure.baseline?.id ?? null);
         if (
           !stands ||
           nextRow === undefined ||
@@ -1430,10 +1445,7 @@ export function createPostgresExtensionBundleStore(
           // Measured from no version, with none current to hold it to, the
           // measure says nothing: the steps stay.
           (current === undefined && remeasure.baseline === null) ||
-          (input.keep !== true &&
-            (nextRow.review !== "approved" ||
-              nextRow.archivedAt !== null ||
-              (before?.id ?? null) !== (remeasure.baseline?.id ?? null)))
+          (input.keep !== true && !asPlanned)
         ) {
           const to = open === null ? null : endFor(open.to);
           if (
@@ -1444,20 +1456,7 @@ export function createPostgresExtensionBundleStore(
           }
           // The rejection standing, the version above it is measured again
           // from what is next and the baseline now.
-          const again = stands
-            ? (
-                await remeasureAfter(tx, input.workspaceId, {
-                  id: remeasure.rejected.id,
-                  name: remeasure.name,
-                  version: remeasure.rejected.version,
-                })
-              ).remeasure
-            : undefined;
-          return again === undefined ||
-            (again.next.id === remeasure.next.id &&
-              (again.baseline?.id ?? null) === (remeasure.baseline?.id ?? null))
-            ? false
-            : { remeasure: again };
+          return now === undefined || asPlanned ? false : { remeasure: now };
         }
         // A notice this measure opens or opens again ends at the current
         // version.

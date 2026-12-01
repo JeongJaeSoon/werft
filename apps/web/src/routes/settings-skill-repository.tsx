@@ -153,8 +153,12 @@ type Moved = {
 type Told = {
   readonly outcome: Outcome;
   readonly upTo?: number | undefined;
-  /** What it still says once the page reads past `upTo`. */
-  readonly beyond?: Outcome | undefined;
+  /**
+   * What it still says once the page reads past `upTo`, while the skill it
+   * is about is still read switched on: a repository registered again has
+   * every switch off.
+   */
+  readonly beyond?: { outcome: Outcome; skillId: string } | undefined;
 };
 
 /**
@@ -1401,7 +1405,11 @@ function RepositorySkills({
             answer.repository.generation ?? removedUpTo(generation),
           );
         else if (!removedNow.current && !outgrown(writes.generation(), upTo))
-          setOutcome({ outcome: said, upTo, beyond: detached });
+          setOutcome({
+            outcome: said,
+            upTo,
+            beyond: detached && { outcome: detached, skillId: skill.id },
+          });
         else if (!removedNow.current && detached)
           setOutcome({ outcome: detached });
       },
@@ -1604,7 +1612,12 @@ function RepositorySkills({
           removed || outcome === null
             ? null
             : outgrown(read, outcome.upTo)
-              ? (outcome.beyond ?? null)
+              ? outcome.beyond &&
+                skills.some(
+                  (item) => item.id === outcome.beyond?.skillId && item.enabled,
+                )
+                ? outcome.beyond.outcome
+                : null
               : outcome.outcome
         }
         live
