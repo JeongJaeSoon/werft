@@ -2077,6 +2077,7 @@ export function createWorkerGateway(deps: {
   async function judgeAllow(
     principal: WorkerPrincipal,
     request: AllowCheckRequest,
+    olderWorker = false,
   ): Promise<AllowCheckResponse> {
     const fence = requireScope(principal, request);
     const read = () =>
@@ -2086,6 +2087,7 @@ export function createWorkerGateway(deps: {
         turnId: request.turn_id,
         allow: request.allow,
         inputHash: request.input_hash,
+        ...(olderWorker ? { olderWorker: true as const } : {}),
       });
     const limited = (dimension: CallerLimitDimension): AllowCheckResponse => ({
       allowed: false,
@@ -3408,11 +3410,11 @@ export function createWorkerGateway(deps: {
       request: SessionAllowRequest,
     ): Promise<SessionAllowResponse> {
       const { grant_request_id: requestId, ...call } = request;
-      const judged = await judgeAllow(principal, {
-        ...call,
-        allow: "session",
-        request_id: requestId,
-      });
+      const judged = await judgeAllow(
+        principal,
+        { ...call, allow: "session", request_id: requestId },
+        true,
+      );
       return { allowed: judged.allowed };
     },
 

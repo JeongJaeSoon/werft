@@ -234,6 +234,15 @@ async function allowedRequest(
       tool_call_id: "toolu_later",
       input_hash: inputHash,
     });
+  // The same allow kept for the session, as an older worker asks for it.
+  const older = () =>
+    judging.sessionAllow(principal, {
+      ...scope,
+      turn_id: turnId,
+      grant_request_id: requestId,
+      tool_call_id: "toolu_later",
+      input_hash: HASH,
+    });
   // What parked-group writes for the turn that carries a parked allow on,
   // here for the asking turn and attempt themselves.
   const grantIt = async () => {
@@ -270,7 +279,7 @@ async function allowedRequest(
       .update(pendingRequests)
       .set({ allowSubject: subject })
       .where(eq(pendingRequests.requestId, requestId));
-  return { sessionId, requestId, by, check, grantIt, giverIs, limit };
+  return { sessionId, requestId, by, check, older, grantIt, giverIs, limit };
 }
 
 const subjectOf = (value: unknown) => JSON.parse(JSON.stringify(value));
@@ -435,6 +444,21 @@ describe("a grant judged again on /allow-check", () => {
       .set({ consumedAt: new Date() })
       .where(eq(permissionGrants.requestId, requestId));
     expect(await check("session")).toEqual({ allowed: true });
+  });
+
+  test("an older worker's session allow covers a call before its grant's report lands, unless the grant was given up", async () => {
+    const { requestId, check, older, grantIt } =
+      await allowedRequest("session");
+    await grantIt();
+    // The grant spent, its report not landed yet.
+    expect(await older()).toEqual({ allowed: true });
+    expect(await check("session")).toEqual({ allowed: false });
+    // What a grant_unused report writes: settled, the grant left unspent.
+    await db
+      .update(pendingRequests)
+      .set({ settledAt: new Date(), settledOutcome: "answered" })
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(await older()).toEqual({ allowed: false });
   });
 
   test("a grant already spent, or never written, allows nothing", async () => {

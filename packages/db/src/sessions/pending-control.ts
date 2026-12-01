@@ -504,8 +504,14 @@ export function createPostgresWorkerPendingStore(
               (row.settled === null || row.settled === "answered") &&
               // A parked allow covers later calls only once its grant's
               // call is on record as spent.
-              ((row.parkedAt === null && row.parkedGrant === null) ||
-                row.grantConsumedAt !== null) &&
+              (input.olderWorker === true
+                ? !(
+                    row.parkedGrant !== null &&
+                    row.grantConsumedAt === null &&
+                    row.settledAt !== null
+                  )
+                : (row.parkedAt === null && row.parkedGrant === null) ||
+                  row.grantConsumedAt !== null) &&
               answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(

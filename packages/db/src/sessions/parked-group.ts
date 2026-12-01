@@ -657,8 +657,7 @@ export async function settleParkedDeliveries(
               status: "failed" as const,
               error: {
                 code: "REQUEST_STALE",
-                message:
-                  "the turn that resumed the park ended without making the allowed call again, so the allow was not used",
+                message: "the turn that resumed the park did not use the allow",
               },
             }
           : { status: "succeeded" as const, error: null }),

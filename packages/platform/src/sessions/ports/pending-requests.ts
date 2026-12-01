@@ -299,6 +299,12 @@ export type SessionAllowInput = {
   allow: "session" | "grant";
   /** The call's input hash: a grant allows only the call it was asked for. */
   inputHash: string;
+  /**
+   * An older worker's /session-allow, which asks before the report of a
+   * grant it spent lands: only a grant it gave up keeps a parked allow from
+   * covering the call.
+   */
+  olderWorker?: true;
 };
 
 // `grant` is null when the request is not such an allow of this session
