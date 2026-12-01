@@ -188,46 +188,69 @@ describe("who answers a tool permission or question, by where it was asked", () 
 });
 
 describe("a session in more than one private channel", () => {
-  const place: RequestPlace = {
-    ...placeAt("private_channel"),
-    channels: ["C0ONE", "C0TWO"].map((channelId) => ({
-      conversationId: channelId,
-      agentId: AGENT,
-      channelId,
-    })),
+  // One private channel per answer, in the order given.
+  const across = (...got: (AnswerMembership | Promise<AnswerMembership>)[]) => {
+    const ids = got.map((_, i) => `C0PRIV${i}`);
+    const place: RequestPlace = {
+      ...placeAt("private_channel"),
+      channels: ids.map((channelId) => ({
+        conversationId: channelId,
+        agentId: AGENT,
+        channelId,
+      })),
+    };
+    const check: ChannelMemberCheckable = {
+      ...everyoneIn,
+      async answerMembership(input) {
+        const answer = got[ids.indexOf(input.channelId)];
+        if (answer === undefined) throw new Error(input.channelId);
+        return answer;
+      },
+    };
+    return {
+      mayAnswerNow: () => answers("private_channel", "requester", check, place),
+      waits: () => anyApprover(place, [candidate("requester")], check),
+    };
   };
-  const inChannels = (
-    first: AnswerMembership,
-    second: AnswerMembership,
-  ): ChannelMemberCheckable => ({
-    ...everyoneIn,
-    async answerMembership(input) {
-      return input.channelId === "C0ONE" ? first : second;
-    },
-  });
 
   // answers: may answer now. waits: the registration has someone to wait on.
-  test.each<[AnswerMembership, AnswerMembership, boolean, boolean]>([
-    ["member", "member", true, true],
-    ["member", "not_member", false, false],
-    ["member", "unconfirmed", false, true],
-    ["member", "unknowable", false, false],
-    ["not_member", "unconfirmed", false, false],
-    ["not_member", "unknowable", false, false],
-    ["unconfirmed", "unknowable", false, false],
+  test.each<[AnswerMembership[], boolean, boolean]>([
+    [["member", "member"], true, true],
+    [["member", "not_member"], false, false],
+    [["member", "unconfirmed"], false, true],
+    [["member", "unknowable"], false, false],
+    [["not_member", "not_member"], false, false],
+    [["not_member", "unconfirmed"], false, false],
+    [["not_member", "unknowable"], false, false],
+    [["unconfirmed", "unconfirmed"], false, true],
+    [["unconfirmed", "unknowable"], false, false],
+    [["unknowable", "unknowable"], false, false],
+    [["member", "member", "not_member"], false, false],
   ])(
-    "%s and %s, in either order: answers %p, waits %p",
-    async (a, b, mayAnswerNow, waits) => {
-      for (const check of [inChannels(a, b), inChannels(b, a)]) {
-        expect(
-          await answers("private_channel", "requester", check, place),
-        ).toBe(mayAnswerNow);
-        expect(await anyApprover(place, [candidate("requester")], check)).toBe(
-          waits,
-        );
+    "%j, in either order: answers %p, waits %p",
+    async (got, answered, waited) => {
+      for (const session of [across(...got), across(...[...got].reverse())]) {
+        expect(await session.mayAnswerNow()).toBe(answered);
+        expect(await session.waits()).toBe(waited);
       }
     },
   );
+
+  test("the verdict comes after every channel has answered, even once one has refused", async () => {
+    for (const refusal of ["not_member", "unknowable"] as const) {
+      const held = Promise.withResolvers<AnswerMembership>();
+      let settled = false;
+      const verdict = across(refusal, held.promise)
+        .mayAnswerNow()
+        .finally(() => {
+          settled = true;
+        });
+      await Bun.sleep(0);
+      expect(settled).toBe(false);
+      held.resolve("member");
+      expect(await verdict).toBe(false);
+    }
+  });
 });
 
 describe("whether anyone may answer, before the turn waits", () => {
