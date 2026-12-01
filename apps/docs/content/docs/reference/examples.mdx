@@ -20,8 +20,8 @@ description: 유즈케이스별로 SDK를 실제로 부르는 작은 CLI 샘플�
 저장소 루트에서 `bun install --frozen-lockfile`을 실행한다. 샘플은 workspace의 `@werft-ai/sdk`를 쓰고, 루트 `tsconfig.json`이 타입 검사한다. 저장소 밖에서는 [`npm install @werft-ai/sdk`](/getting-started/install)로 설치하고 같은 파일을 Node 22.18 이상(`node discover.ts`)이나 Bun으로 돌린다. 실행 파일은 `@werft-ai/sdk`와 Node 기본 모듈만 쓴다. SDK는 서버나 스크립트에서 쓰고 브라우저에 API key를 넣지 않는다.
 
 1. 자기 스택을 `scripts/local.sh up --fake-model`로 띄운다([개발용 서버 실행](/run-server/dev-server)). 실제 모델 key는 필요 없다. 메시지의 `GATE-SPEC`은 FAKE 모델이 재생하는 대본이라 실제 모델에서는 쓰지 않는다.
-2. 웹 콘솔에서 owner로 로그인한다.
-3. 개인 key는 콘솔의 개인 설정 > API 키에서 그 샘플의 scope로 발급한다. owner는 다섯 scope를 모두 줄 수 있다.
+2. 웹 콘솔에서 admin으로 로그인한다.
+3. 개인 key는 콘솔의 개인 설정 > API 키에서 그 샘플의 scope로 발급한다. admin은 다섯 scope를 모두 줄 수 있다.
 4. 에이전트 key가 필요한 샘플(`sdk-events`, `sdk-push`)은 콘솔에서 에이전트를 만들고 `fake-messages` 연결과 `sample-app` 저장소로 릴리스를 만들어 켠 뒤, 그 에이전트의 key를 `sessions:read`, `sessions:write`, `sessions:control`로 발급한다. `sdk-push`의 PR은 별도 개인 key(`sessions:approve`)가 연다.
 
 환경 변수는 샘플마다 README에 있다. 모두 쓰는 것은 둘이다. key는 소스·README·출력에 붙여 넣지 않는다.
