@@ -198,7 +198,7 @@ describe("a tool permission or question card", () => {
     expect(await answer(operator)).toBe("ok");
   });
 
-  test("a request the store cannot place is judged as the session's answer; the store then finds nothing to answer", async () => {
+  test("a request the store cannot place has no approver: everyone hears not_found, an owner too", async () => {
     const decide = (who: "owner" | "member") =>
       policy({}).authorize({
         subject: person(who).subject,
@@ -211,11 +211,10 @@ describe("a tool permission or question card", () => {
         },
         request_id: "r",
       });
-    expect(
-      authorizationDecisionSchema.parse(await decide("owner")).outcome,
-    ).toBe("allow");
-    expect(
-      authorizationDecisionSchema.parse(await decide("member")).reason_code,
-    ).toBe("role");
+    for (const who of ["owner", "member"] as const) {
+      expect(
+        authorizationDecisionSchema.parse(await decide(who)).reason_code,
+      ).toBe("not_found");
+    }
   });
 });

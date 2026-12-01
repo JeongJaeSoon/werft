@@ -767,7 +767,7 @@ export function createAuthorizationPolicy(
     workspaceId: string,
     sessionId: string,
     requestId: string,
-  ): Promise<"ok" | "role" | "self_approval"> {
+  ): Promise<"ok" | "role" | "self_approval" | "not_found"> {
     const { principal } = reading;
     if (principal.workspace_id === null) return "ok";
     if (principal.kind !== "user") {
@@ -783,9 +783,9 @@ export function createAuthorizationPolicy(
       return "role";
     }
     const at = await sessions.requestPlace?.(workspaceId, sessionId, requestId);
-    // No such request here: judged as the session's answer was, so whoever
-    // answers the session hears not_found from the store, which re-reads it.
-    if (at == null) return mayAnswer(reading, workspaceId, sessionId, true);
+    // No such request here, so nobody is its approver: a request registered
+    // after this read is never let through on the session's terms.
+    if (at == null) return "not_found";
     const allowed = await approves(
       at,
       {

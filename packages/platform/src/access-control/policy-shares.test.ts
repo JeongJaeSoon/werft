@@ -13,7 +13,10 @@ import {
 } from "@werft-ai/contracts";
 import { createPendingRequestService } from "../decision/pending-service.ts";
 import type { PendingRequestStore } from "../sessions/ports/pending-requests.ts";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
+import type {
+  RequestPlace,
+  SessionViewer,
+} from "../sessions/ports/session-share-store.ts";
 import {
   type AgentAuthority,
   type Caller,
@@ -84,6 +87,19 @@ const sessions: SessionAccess = {
     const origin = ORIGIN[sessionId];
     return origin
       ? { creatorUserId: origin.creatorUserId, creatorApiKeyId: origin.key }
+      : null;
+  },
+  // Every session's cards were asked for in the console by whoever started it.
+  async requestPlace(ownerId, sessionId): Promise<RequestPlace | null> {
+    const origin = ORIGIN[sessionId];
+    return origin
+      ? {
+          workspaceId: ownerId,
+          agentId: AGENT_A,
+          place: "console",
+          requesterUserId: origin.creatorUserId,
+          channels: [],
+        }
       : null;
   },
 };
