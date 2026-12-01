@@ -100,7 +100,12 @@ function OwnerlessAgents() {
   }
   return (
     <div className="flex flex-col gap-4">
-      <RowList variant="joined" aria-label={t("ownerlessAgents.title")}>
+      <RowList
+        variant="joined"
+        aria-label={t("ownerlessAgents.title")}
+        // The settings layout zeroes the row inset; a framed list needs it.
+        className="[--werft-row-padding-x:var(--werft-space-4)]"
+      >
         {items.map(({ agent, reason }) => (
           <SettingRow
             key={agent.id}
