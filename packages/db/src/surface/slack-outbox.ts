@@ -428,14 +428,14 @@ const aiLabelOf = (alias: "o" | "st") => {
             ELSE it.actor_id END
         FROM push_requests p
         LEFT JOIN push_intents pi ON pi.push_request_id = p.id
-        ${joinTurn("LEFT JOIN", "it", expression(sql`pi.turn_id`))}
+        ${joinTurn("LEFT JOIN", "it", "pi.turn_id")}
         WHERE p.session_id = ${row}.session_id
           AND p.id::text = split_part(${row}.dedupe_key, ':',
             CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)
         ORDER BY pi.turn_id LIMIT 1)
       WHEN ${row}.dedupe_key LIKE 'intent:%' THEN (
         SELECT it.actor_id FROM push_intents pi
-        ${joinTurn("JOIN", "it", expression(sql`pi.turn_id`))}
+        ${joinTurn("JOIN", "it", "pi.turn_id")}
         WHERE pi.session_id = ${row}.session_id
           AND pi.id::text = split_part(${row}.dedupe_key, ':', 2))
     END))
@@ -554,7 +554,7 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
       AND p.session_id = ${row}.session_id
       AND p.state = 'requested'
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
-    ${answerableTurnAt(db, expression(sql`${row}.session_id`), expression(sql`split_part(${row}.dedupe_key, ':', 3)::int`))}
+    ${answerableTurnAt(db, alias)}
   ) ELSE true END
 )`;
 };
@@ -1203,7 +1203,7 @@ export function createPostgresSlackOutboxStore(
           -- A task's own close reason first: the same four a link takes.
           SELECT l2.id, ${taskCloseReason(sessionAlias("s"))} AS reason
           FROM session_links l2
-          ${joinSession("s", expression(sql`l2.session_id`), true)}
+          ${joinSession("s", "l2.session_id", true)}
           WHERE s.admission_state = 'closed'
             AND l2.closed_at IS NULL
             AND l2.revoked_at IS NULL
@@ -1722,7 +1722,7 @@ export function createPostgresSlackOutboxStore(
           r.previous_id,
           s.runtime_spec -> 'runtime' ->> 'kind' AS runtime_kind
         FROM session_links l
-        ${joinSession("s", expression(sql`l.session_id`))}
+        ${joinSession("s", "l.session_id")}
         JOIN slack_installations i ON i.id = l.installation_id
         JOIN slack_apps a ON a.app_id = i.app_id
         -- Per live link, from the index of after-turn results alone.
@@ -1762,7 +1762,7 @@ export function createPostgresSlackOutboxStore(
           ORDER BY e.id
           LIMIT ${limit}
         ) r
-        ${joinTurn("JOIN", "tt", expression(sql`r.turn_id`))}
+        ${joinTurn("JOIN", "tt", "r.turn_id")}
         -- Whoever sent the turn, and no one for a turn no person sent (a
         -- Slack bot's, an agent's): not the one who opened the thread.
         LEFT JOIN linked_accounts la
@@ -1960,7 +1960,7 @@ export function createPostgresSlackOutboxStore(
               coalesce(last.updates, 0) AS updates,
               ${keepsProgressMessage(sql.raw('"session_links"'))} AS keeps
             FROM session_links
-            ${joinSession("sessions", expression(sql`session_links.session_id`))}
+            ${joinSession("sessions", "session_links.session_id")}
             JOIN slack_installations i ON i.id = session_links.installation_id
             JOIN slack_apps a ON a.app_id = i.app_id
             LEFT JOIN LATERAL (
@@ -2062,7 +2062,7 @@ export function createPostgresSlackOutboxStore(
               r.turn_id,
               r.round
             FROM session_links
-            ${joinSession("sessions", expression(sql`session_links.session_id`))}
+            ${joinSession("sessions", "session_links.session_id")}
             JOIN slack_installations i ON i.id = session_links.installation_id
             JOIN slack_apps a ON a.app_id = i.app_id
             CROSS JOIN LATERAL (

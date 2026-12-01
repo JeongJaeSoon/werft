@@ -3,7 +3,7 @@ import type { Database } from "../queries.ts";
 import { sessions, type turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { CLOSE } from "./drain.ts";
-import type { Expression, SessionAlias } from "./session-fragments.ts";
+import type { SessionAlias } from "./session-fragments.ts";
 
 // What a session row says, as another domain's statement reads it: one
 // statement, one snapshot. A builder statement over several tables names a
@@ -33,14 +33,15 @@ export const fromSessions = (as: "s") => sql`FROM sessions ${sql.raw(as)}`;
  */
 export const joinSession = (
   as: "s" | "sessions",
-  session: Expression,
+  session: "l.session_id" | "l2.session_id" | "session_links.session_id",
   quoted = false,
 ) => {
   const at = sql.raw(as);
+  const of = sql.raw(session);
   const table = quoted ? sql`${sessions}` : sql.raw("sessions");
   return as === "sessions"
-    ? sql`JOIN ${table} ON ${at}.id = ${session}`
-    : sql`JOIN ${table} ${at} ON ${at}.id = ${session}`;
+    ? sql`JOIN ${table} ON ${at}.id = ${of}`
+    : sql`JOIN ${table} ${at} ON ${at}.id = ${of}`;
 };
 
 /**

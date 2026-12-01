@@ -237,10 +237,10 @@ export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 export const joinTurn = (
   kind: "JOIN" | "LEFT JOIN",
   as: "it" | "tt",
-  turnId: Expression,
+  turnId: "pi.turn_id" | "r.turn_id",
 ) => {
   const at = sql.raw(as);
-  return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${turnId}`;
+  return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
 
 /**
@@ -255,18 +255,20 @@ export const actorOfTurn = (row: "o" | "st") => {
 };
 
 /**
- * Turn `sequence` of `session` while a person can still answer a request of
- * it: a query the caller puts in EXISTS.
+ * The turn outer outbox row `row` is a turn's input notice for (its session,
+ * and the turn its key names third) while a person can still answer a request
+ * of it: a query the caller puts in EXISTS.
  */
 export const answerableTurnAt = (
   db: Database,
-  session: Expression,
-  sequence: Expression,
-) =>
-  sql`SELECT 1 FROM ${turns}
-    WHERE ${turns.sessionId} = ${session}
-      AND ${turns.sequence} = ${sequence}
+  row: "o" | "c" | '"slack_outbox"',
+) => {
+  const at = sql.raw(row);
+  return sql`SELECT 1 FROM ${turns}
+    WHERE ${turns.sessionId} = ${at}.session_id
+      AND ${turns.sequence} = split_part(${at}.dedupe_key, ':', 3)::int
       AND EXISTS (${actionableOfTurn(db)})`;
+};
 
 /** Where request `requestId` of `sessionId` was answered, if it was. */
 export async function answerSurfaceOf(
