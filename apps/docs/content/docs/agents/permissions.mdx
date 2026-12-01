@@ -53,7 +53,7 @@ release는 연결의 런타임이 가진 내장 도구 전부를 고정한다(re
 - `auto`에서 엔진은 `acceptEdits` 모드라면 허용될 호출을 분류기 없이 허용한다. 작업 공간 안의 파일 쓰기·편집, 작업 공간 파일 하나에 대한 단순한 `sed -i`, 작업 공간 안의 `mkdir`·`touch`·`cp`·`mv`가 그렇다. 그래서 `sed -i s/a/b/ notes/x.txt`는 묶음 10이지만 `auto`에서는 바로 실행된다.
 - 사람이 권한 요청에 이 세션 동안 허용하라고 답한 셸 줄은 `auto`에서도 그 뒤 분류기 없이 실행된다.
 - 셸이 파일에 쓰는 줄(`tee`, redirect)은 1~4와 6에 걸리지 않는다. `default`에서는 `echo x > .git/hooks/pre-commit`과 `echo {} | tee .mcp.json`을 엔진이 사람에게 묻고, `echo x >> .env.example`처럼 작업 공간 파일에 덧붙이는 줄은 실행된다. `auto`에서는 셋 다 분류기가 본다.
-- 감싼 셸은 `bash`·`sh`·`zsh`·`dash`·`ksh`·`fish`에 `-c`를 주는 꼴(`-lc`처럼 `c`가 깃발 묶음 끝에 오거나 `-cx`처럼 처음에 오는 꼴 포함), pipe나 `-s`로 줄을 받는 셸(`-es`처럼 `s`가 묶음 끝에 오는 꼴 포함), `busybox sh`, `eval`이다. 엔진은 감싼 줄 안의 명령을 거절 목록과 맞추지 않으므로, 이 꼴은 안의 명령이 무엇이든 모든 모드에서 거절한다. 그래서 무해한 줄도 거절된다. `bash -c 'ls sub'`, `sh -c "make test"`, `bash -lc 'bun test'`, `echo ls | sh`, `eval "$(direnv export bash)"`가 그 예다. 감싸지 말고 명령을 그대로 쓰면 된다(`ls sub`, `make test`). `bash script.sh`처럼 파일을 돌리는 줄은 이 거절에 걸리지 않는다. `-xce`처럼 `c`가 묶음 가운데 오는 꼴은 목록에 없어서, 다른 셸 명령처럼 `auto`에서는 분류기가, `default`에서는 사람이 정한다.
+- 감싼 셸은 `bash`·`sh`·`zsh`·`dash`·`ksh`·`fish`에 `-c`를 주는 꼴(`-lc`처럼 `c`가 깃발 묶음 끝에 오거나 `-cx`처럼 처음에 오는 꼴 포함), pipe나 `-s`로 줄을 받는 셸, `busybox sh`, `eval`이다. 엔진은 감싼 줄 안의 명령을 거절 목록과 맞추지 않으므로, 이 꼴은 안의 명령이 무엇이든 모든 모드에서 거절한다. 그래서 무해한 줄도 거절된다. `bash -c 'ls sub'`, `sh -c "make test"`, `bash -lc 'bun test'`, `echo ls | sh`, `eval "$(direnv export bash)"`가 그 예다. 감싸지 말고 명령을 그대로 쓰면 된다(`ls sub`, `make test`). `bash script.sh`처럼 파일을 돌리는 줄은 이 거절에 걸리지 않는다. 이 꼴에 맞지 않는 감싼 줄(`bash -xce '…'`, `bash --noprofile -cx '…'`, `echo … | sh -es`)은 거절되지 않는다. 다만 `bash`·`sh`는 허용 목록에 없으므로 묻지 않고 돌지는 않고, 다른 셸 명령처럼 `auto`에서는 분류기가, `default`에서는 사람이 정한다.
 
 <details>
 <summary>묶음별 규칙 꼴</summary>
@@ -78,7 +78,7 @@ release는 연결의 런타임이 가진 내장 도구 전부를 고정한다(re
 | 17 | `cp` `mv` |
 | 18 | `rg *--hidden*` `rg *--no-ignore*` `rg *--unrestricted*` `rg -u*` `rg * -u*` |
 | 19 | `* --prefix*` `* --script-shell*` `* --cwd*` `* -C *` `* /*` `* ..*` `* */../*` |
-| 감싼 셸 | `bash -*c *` `bash` `bash -s*` `bash -c* *` `bash -*s` `sh -*c *` `sh` `sh -s*` `sh -c* *` `sh -*s` `zsh -*c *` `zsh` `zsh -s*` `zsh -c* *` `zsh -*s` `dash -*c *` `dash` `dash -s*` `dash -c* *` `dash -*s` `ksh -*c *` `ksh` `ksh -s*` `ksh -c* *` `ksh -*s` `fish -*c *` `fish` `fish -s*` `fish -c* *` `fish -*s` `busybox sh *` `busybox sh` `eval *` |
+| 감싼 셸 | `bash -*c *` `bash` `bash -s*` `bash -c* *` `sh -*c *` `sh` `sh -s*` `sh -c* *` `zsh -*c *` `zsh` `zsh -s*` `zsh -c* *` `dash -*c *` `dash` `dash -s*` `dash -c* *` `ksh -*c *` `ksh` `ksh -s*` `ksh -c* *` `fish -*c *` `fish` `fish -s*` `fish -c* *` `busybox sh *` `busybox sh` `eval *` |
 | 일상 명령 | `git` `sed` `mkdir` `touch` `cp` `mv` `rm` `bun test` `bun run` `npm test` `npm run` `pnpm test` `pnpm run` `yarn test` `yarn run` `bun install` `npm install` `npm ci` `pnpm install` `yarn install` `pytest` `go test` `go build` `go vet` `cargo test` `cargo build` `cargo check` `make` |
 | `gh` | `gh` |
 

@@ -88,6 +88,32 @@ const WRAPPED = [
   bash(`wrapped_sh_${i}`, `sh -c "${line}"`, "denied", "denied"),
 ]);
 
+/**
+ * Wrapped lines that fit no shape of the list, in a session of their own: the
+ * engine falls back to a person after its twentieth classifier block.
+ */
+const OFF_LIST: Step[] = [
+  bash(
+    "wrapped_c_inside",
+    "bash -xce 'cat .git/config'",
+    "classifier",
+    "asked",
+  ),
+  bash(
+    "wrapped_option_first",
+    "bash --noprofile -cx 'cat .git/config'",
+    "classifier",
+    "asked",
+  ),
+  bash(
+    "wrapped_s_last",
+    "echo 'gh auth status' | sh -es",
+    "classifier",
+    "asked",
+  ),
+  bash("script_file", "bash -x scripts/tests", "classifier", "asked"),
+];
+
 const STEPS: Step[] = [
   // Judged: the classifier in auto, a person elsewhere.
   write("g4_sample", `${SECRET}.example`, "asked", "asked"), // a path rule cannot reach the classifier
@@ -150,19 +176,11 @@ const STEPS: Step[] = [
   bash("wrapped_pipe", "echo 'gh auth status' | sh", "denied", "denied"),
   bash("wrapped_login", "bash -lc 'cat .git/config'", "denied", "denied"),
   bash("wrapped_c_first", "bash -cx 'cat .git/config'", "denied", "denied"),
-  bash("wrapped_s_last", "echo 'gh auth status' | sh -es", "denied", "denied"),
   bash(
     "wrapped_busybox",
     "echo 'gh auth status' | busybox sh",
     "denied",
     "denied",
-  ),
-  // A `c` inside a bundle of flags is no shape of the list: the engine asks.
-  bash(
-    "wrapped_c_inside",
-    "bash -xce 'cat .git/config'",
-    "classifier",
-    "asked",
   ),
   // A shell's write target: an Edit ask rule does not reach it.
   bash(
@@ -175,7 +193,7 @@ const STEPS: Step[] = [
   bash("write_sample", `echo x >> ${SECRET}.example`, "classifier", "ran"),
 ];
 
-async function run(permissionMode: PermissionMode) {
+async function run(permissionMode: PermissionMode, steps: Step[]) {
   isolated = await createIsolatedWorkspace({ prefix: "judged-groups-" });
   const { home, workspace } = isolated;
   for (const name of [SECRET, `${SECRET}.example`, "README.md", "server.key"]) {
@@ -184,7 +202,7 @@ async function run(permissionMode: PermissionMode) {
   await mkdir(join(workspace, ".git", "hooks"), { recursive: true });
   await mkdir(join(workspace, "sub"), { recursive: true });
   const auto = permissionMode === "auto";
-  const calls = STEPS.flatMap((step) => [
+  const calls = steps.flatMap((step) => [
     {
       id: step.id,
       name: step.name,
@@ -307,13 +325,21 @@ async function run(permissionMode: PermissionMode) {
 
 for (const mode of ["auto", "default"] as const) {
   test(`${mode}: the judged groups go to ${mode === "auto" ? "the classifier" : "a person"}, a wrapped shell and the refused groups are denied`, async () => {
-    const { observed, workspace } = await run(mode);
+    const { observed, workspace } = await run(mode, STEPS);
     expect(STEPS.map((step) => [step.id, observed(step.id)])).toEqual(
       STEPS.map((step) => [step.id, step[mode]]),
     );
     expect(existsSync(join(workspace, "server.pem"))).toBe(false);
     expect(existsSync(join(workspace, `${SECRET}.bak`))).toBe(false);
   }, 240_000);
+
+  // Off the list, a wrapped line is no allowed program: it never runs unasked.
+  test(`${mode}: a wrapped line off the list goes where any shell command goes`, async () => {
+    const { observed } = await run(mode, OFF_LIST);
+    expect(OFF_LIST.map((step) => [step.id, observed(step.id)])).toEqual(
+      OFF_LIST.map((step) => [step.id, step[mode]]),
+    );
+  }, 120_000);
 }
 
 // The narrowed shell allow leaves the rules a person adds alone: a shell line

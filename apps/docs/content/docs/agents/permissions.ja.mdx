@@ -53,7 +53,7 @@ description: エージェントが使えるツール、人による承認、エ�
 - `auto` では、`acceptEdits` モードなら許可される呼び出しを、エンジンが分類器なしで許可する。ワークスペース内のファイルの書き込み・編集、ワークスペースのファイル 1 つに対する単純な `sed -i`、ワークスペース内の `mkdir`・`touch`・`cp`・`mv` である。そのため `sed -i s/a/b/ notes/x.txt` はまとまり 10 だが、`auto` ではそのまま実行される。
 - 人が権限リクエストでこのセッションの間は許可すると答えたシェルの行は、`auto` でもその後は分類器なしで実行される。
 - シェルがファイルに書く行 (`tee`、redirect) は 1〜4 と 6 にかからない。`default` では `echo x > .git/hooks/pre-commit` と `echo {} | tee .mcp.json` をエンジンが人に尋ね、`echo x >> .env.example` のようにワークスペースのファイルに追記する行は実行される。`auto` では 3 つとも分類器が見る。
-- ラップしたシェルとは、`bash`・`sh`・`zsh`・`dash`・`ksh`・`fish` に `-c` を渡す形 (`-lc` のように `c` がフラグのまとまりの最後に来る形や、`-cx` のように最初に来る形を含む)、pipe や `-s` で行を受け取るシェル (`-es` のように `s` がまとまりの最後に来る形を含む)、`busybox sh`、`eval` である。エンジンはラップした行の中のコマンドを拒否一覧と照合しないので、これらの形は中のコマンドが何であってもすべてのモードで拒否する。そのため無害な行も拒否される。`bash -c 'ls sub'`、`sh -c "make test"`、`bash -lc 'bun test'`、`echo ls | sh`、`eval "$(direnv export bash)"` がその例である。ラップせずにコマンドをそのまま書けばよい (`ls sub`、`make test`)。`bash script.sh` のようにファイルを実行する行は、この拒否にかからない。`-xce` のように `c` がまとまりの途中に来る形は一覧になく、ほかのシェルのコマンドと同じく `auto` では分類器が、`default` では人が決める。
+- ラップしたシェルとは、`bash`・`sh`・`zsh`・`dash`・`ksh`・`fish` に `-c` を渡す形 (`-lc` のように `c` がフラグのまとまりの最後に来る形や、`-cx` のように最初に来る形を含む)、pipe や `-s` で行を受け取るシェル、`busybox sh`、`eval` である。エンジンはラップした行の中のコマンドを拒否一覧と照合しないので、これらの形は中のコマンドが何であってもすべてのモードで拒否する。そのため無害な行も拒否される。`bash -c 'ls sub'`、`sh -c "make test"`、`bash -lc 'bun test'`、`echo ls | sh`、`eval "$(direnv export bash)"` がその例である。ラップせずにコマンドをそのまま書けばよい (`ls sub`、`make test`)。`bash script.sh` のようにファイルを実行する行は、この拒否にかからない。これらの形に合わないラップした行 (`bash -xce '…'`、`bash --noprofile -cx '…'`、`echo … | sh -es`) は拒否されない。ただし `bash`・`sh` は許可一覧にないので尋ねずに実行されることはなく、ほかのシェルのコマンドと同じく `auto` では分類器が、`default` では人が決める。
 
 <details>
 <summary>まとまりごとの規則の形</summary>
@@ -78,7 +78,7 @@ description: エージェントが使えるツール、人による承認、エ�
 | 17 | `cp` `mv` |
 | 18 | `rg *--hidden*` `rg *--no-ignore*` `rg *--unrestricted*` `rg -u*` `rg * -u*` |
 | 19 | `* --prefix*` `* --script-shell*` `* --cwd*` `* -C *` `* /*` `* ..*` `* */../*` |
-| ラップしたシェル | `bash -*c *` `bash` `bash -s*` `bash -c* *` `bash -*s` `sh -*c *` `sh` `sh -s*` `sh -c* *` `sh -*s` `zsh -*c *` `zsh` `zsh -s*` `zsh -c* *` `zsh -*s` `dash -*c *` `dash` `dash -s*` `dash -c* *` `dash -*s` `ksh -*c *` `ksh` `ksh -s*` `ksh -c* *` `ksh -*s` `fish -*c *` `fish` `fish -s*` `fish -c* *` `fish -*s` `busybox sh *` `busybox sh` `eval *` |
+| ラップしたシェル | `bash -*c *` `bash` `bash -s*` `bash -c* *` `sh -*c *` `sh` `sh -s*` `sh -c* *` `zsh -*c *` `zsh` `zsh -s*` `zsh -c* *` `dash -*c *` `dash` `dash -s*` `dash -c* *` `ksh -*c *` `ksh` `ksh -s*` `ksh -c* *` `fish -*c *` `fish` `fish -s*` `fish -c* *` `busybox sh *` `busybox sh` `eval *` |
 | 日常のコマンド | `git` `sed` `mkdir` `touch` `cp` `mv` `rm` `bun test` `bun run` `npm test` `npm run` `pnpm test` `pnpm run` `yarn test` `yarn run` `bun install` `npm install` `npm ci` `pnpm install` `yarn install` `pytest` `go test` `go build` `go vet` `cargo test` `cargo build` `cargo check` `make` |
 | `gh` | `gh` |
 
