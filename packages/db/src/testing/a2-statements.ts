@@ -619,6 +619,59 @@ export async function a2Statements(
     if (taken.map((c) => c.slackTs).join() !== "600.960002")
       throw new Error("the press took another card");
   });
+  // Turn cards of that thread: one whose turn has a request a person can
+  // still answer, one whose turn has none. A sent one with nothing to wait on
+  // is due to be drawn again; a pending one with nothing to wait on closes.
+  const turnCard = async (sequence: number, sent: string | null) => {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, session_id,
+        session_link_id, body, dedupe_key, status, slack_ts)
+      SELECT ${id}::uuid, l.workspace_id, l.agent_id, a.id,
+        l.installation_id, 'input_notice', l.channel_id, l.thread_id,
+        l.session_id, l.id, '{"text":"card","blocks":[]}'::jsonb,
+        'turn:' || l.id || ':' || ${sequence}::text || ':' || ${id}::text,
+        ${sent === null ? "pending" : "sent"}, ${sent}
+      FROM session_links l
+      JOIN slack_installations i ON i.id = l.installation_id
+      JOIN slack_apps a ON a.app_id = i.app_id
+      WHERE l.id = ${answeredLink}::uuid`);
+    return id;
+  };
+  // Turn 1's attempt, and a request of it parked for a person.
+  await db.execute(sql`
+    INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+      execution_generation, auth_revision, state, lease_expires_at, ended_at)
+    VALUES ('a2-attempt', ${answered}::uuid, 'a2-execution', 1, 1, 0, 'ended',
+      now(), now())`);
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at, parked_at)
+    VALUES (${randomUUID()}, ${answered}::uuid, ${asked?.id}, 'a2-attempt',
+      'permission', '{"kind":"permission","tool":"Bash","input":{}}'::jsonb,
+      'a2-input', now() + interval '1 hour', now())`);
+  const sentWaiting = await turnCard(1, "600.960003");
+  const sentIdle = await turnCard(9, "600.960004");
+  await path("cards.markDue", () => cards.markDue());
+  const settles = rowsOf<{ id: string; settle_state: string | null }>(
+    await db.execute(sql`
+      SELECT id, settle_state FROM slack_outbox
+      WHERE id IN (${sentWaiting}::uuid, ${sentIdle}::uuid) ORDER BY slack_ts`),
+  ).map((row) => row.settle_state);
+  if (settles.join() !== ",due") {
+    throw new Error("the settle pass marked a card whose turn still waits");
+  }
+  const pendingWaiting = await turnCard(1, null);
+  const pendingIdle = await turnCard(9, null);
+  let closedRows: { id: string }[] = [];
+  await path("outbox.closeUnaddressed", async () => {
+    closedRows = await outbox.closeUnaddressed();
+  });
+  const closedIds = new Set(closedRows.map((row) => row.id));
+  if (!closedIds.has(pendingIdle) || closedIds.has(pendingWaiting)) {
+    throw new Error("the outbox closed a card whose turn still waits");
+  }
 
   // What the conversation side reads of a session: a DM's context, a
   // reply's judgment, the tasks a read tool lists, a deleted source's
