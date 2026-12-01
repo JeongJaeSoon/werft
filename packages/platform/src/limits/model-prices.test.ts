@@ -374,7 +374,11 @@ describe("a model name with a provider prefix", () => {
         model: name.slice(slash + 1),
         inputTokens: 1_000,
       });
-      return bare.pricedBy !== "unknown" && bare.costUsd !== input / 1_000;
+      // Apart by more than float noise.
+      return (
+        bare.pricedBy !== "unknown" &&
+        Math.abs(bare.costUsd - input / 1_000) > 1e-9
+      );
     });
     if (own === undefined) throw new Error("no prefixed name differs");
     const [model, input = 0] = own;
