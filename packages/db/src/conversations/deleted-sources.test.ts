@@ -48,6 +48,7 @@ test("each source's mark lock is taken in one order, whatever order the set name
         inherited: [
           at("T0A", "C0A", "999999999.000002"),
           at("T0A", "C0A", "1000000000.000002"),
+          at("T0A", "C0A", "1000000000.000001"),
           at("T0B", "C0A", "600.000001"),
         ],
       },
@@ -59,10 +60,17 @@ test("each source's mark lock is taken in one order, whatever order the set name
   // as another.
   const MARK_LOCK =
     "SELECT pg_advisory_xact_lock(hashtext('slack_source_marks'), hashtext(concat_ws('|', $1::text, $2::text, $3::text, $4::text)))";
+  const text = sent.map(({ query }) => query.replace(/\s+/g, " ").trim());
   const locked = sent
-    .filter(({ query }) => query.replace(/\s+/g, " ").trim() === MARK_LOCK)
+    .filter((_, i) => text[i] === MARK_LOCK)
     .map(({ params }) => params.join("|"));
+  // Every lock is held before the deleted sources are read.
+  const read = text.findIndex((query) =>
+    query.includes("FROM deleted_sources"),
+  );
+  expect(read).toBeGreaterThan(text.lastIndexOf(MARK_LOCK));
   expect(locked).toEqual([
+    `${workspaceId}|T0A|C0A|1000000000.000001`,
     `${workspaceId}|T0A|C0A|1000000000.000002`,
     `${workspaceId}|T0A|C0A|999999999.000002`,
     `${workspaceId}|T0A|C0B|600.000003`,
