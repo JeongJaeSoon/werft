@@ -26,7 +26,7 @@ export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
   lockSessionsOf,
   moveSessionShare,
-  narrowSessionsToChannel,
+  narrowSessionToChannel,
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";

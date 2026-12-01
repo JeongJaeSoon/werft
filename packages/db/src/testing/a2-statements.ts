@@ -85,6 +85,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./spec-pins.ts";
@@ -455,35 +456,38 @@ export async function a2Statements(
   await path("lockChannelSessions", () =>
     db.transaction((tx) => lockChannelSessions(tx, place)),
   );
-  // What the narrow's own transaction did to each row it reads, read in that
-  // transaction before it commits: a row it wrote is a version it made, a row
-  // it only locked names it as its locker, and any other row it left alone.
-  // The probe's statement is dropped from the path's list.
+  // What a transaction still open did to each row a narrow reads, read in it
+  // before it commits: a row it wrote is a version an open transaction made,
+  // a row it only locked names an open transaction as its locker, and any
+  // other row it left alone. The database has one connection, so an open
+  // transaction is this one or one of its savepoints. The probe's statement
+  // is dropped from a path's list.
   const narrowProbe = async (tx: Database, link: string, session: string) =>
     rowsOf<{ what: string; mark: string }>(
       await tx.execute(sql`
-        WITH me AS (SELECT (txid_current() % 4294967296)::text AS xid,
-          'a2-probe' AS probe)
-        SELECT 'link' AS what, CASE WHEN l.xmin::text = me.xid THEN 'written'
-            WHEN l.xmax::text = me.xid THEN 'locked' ELSE 'left' END AS mark
-          FROM session_links l, me WHERE l.id = ${link}::uuid
-        UNION ALL
-        SELECT 'binding', CASE WHEN b.xmin::text = me.xid THEN 'written'
-            WHEN b.xmax::text = me.xid THEN 'locked' ELSE 'left' END
-          FROM surface_bindings b JOIN session_links l
-            ON l.surface_binding_id = b.id, me
-          WHERE l.id = ${link}::uuid
-        UNION ALL
-        SELECT 'session', CASE WHEN s.xmin::text = me.xid THEN 'written'
-            WHEN s.xmax::text = me.xid THEN 'locked' ELSE 'left' END
-          FROM sessions s, me WHERE s.id = ${session}::uuid
-        UNION ALL
-        SELECT 'share', CASE WHEN sh.session_id IS NULL THEN 'none'
-            WHEN sh.xmin::text = me.xid THEN 'written'
-            WHEN sh.xmax::text = me.xid THEN 'locked' ELSE 'left' END
-          FROM sessions s CROSS JOIN me
-          LEFT JOIN session_shares sh ON sh.session_id = s.id
-          WHERE s.id = ${session}::uuid`),
+        WITH me AS (SELECT txid_current() / 4294967296 * 4294967296 AS epoch,
+          'a2-probe' AS probe),
+        rows AS (
+          SELECT 'link' AS what, l.xmin, l.xmax FROM session_links l
+            WHERE l.id = ${link}::uuid
+          UNION ALL
+          SELECT 'binding', b.xmin, b.xmax FROM surface_bindings b
+            JOIN session_links l ON l.surface_binding_id = b.id
+            WHERE l.id = ${link}::uuid
+          UNION ALL
+          SELECT 'session', s.xmin, s.xmax FROM sessions s
+            WHERE s.id = ${session}::uuid
+          UNION ALL
+          SELECT 'share', sh.xmin, sh.xmax FROM session_shares sh
+            WHERE sh.session_id = ${session}::uuid)
+        SELECT what, CASE
+            WHEN pg_xact_status((epoch + xmin::text::bigint)::text::xid8)
+              = 'in progress' THEN 'written'
+            WHEN xmax::text <> '0' AND pg_xact_status(
+              (epoch + xmax::text::bigint)::text::xid8) = 'in progress'
+              THEN 'locked'
+            ELSE 'left' END AS mark
+        FROM rows, me`),
     )
       .map(({ what, mark }) => `${what}:${mark}`)
       .sort()
@@ -505,7 +509,7 @@ export async function a2Statements(
     let probed = "";
     await path(name, () =>
       db.transaction(async (tx) => {
-        await narrowLinkedSession(tx, link);
+        await narrowLinkedSession(tx, link, session);
         probed = await narrowProbe(tx, link, session);
       }),
     );
@@ -1524,6 +1528,78 @@ export async function a2Statements(
     throw new Error(
       `the narrow of no share left ${freshRows} ${JSON.stringify(freshShare)}`,
     );
+  }
+  // A session attached to a private channel's empty link, as a mention's
+  // made session is: the whole attach transaction is recorded, and the same
+  // scene run again inside an open transaction shows what it wrote and
+  // locked before it commits.
+  const links = createPostgresSessionLinkStore(db);
+  // The channel's stop lifted: an attach under a stop is another path.
+  await db.execute(sql`
+    UPDATE surface_bindings SET emergency_stopped_at = NULL,
+      emergency_stopped_by = NULL, emergency_stop_reason = NULL
+    WHERE external_surface_id = 'C0A2STMT'`);
+  const attachScene = async (ts: string, shared: boolean) => {
+    const session = await standalone();
+    if (shared) {
+      await db
+        .update(sessionShares)
+        .set({
+          scope: "workspace",
+          updatedBy: person,
+          updatedAt: new Date("2026-01-01T00:00:00Z"),
+        })
+        .where(eq(sessionShares.sessionId, session));
+    } else {
+      await db
+        .delete(sessionShares)
+        .where(eq(sessionShares.sessionId, session));
+    }
+    const link = await linkOf(session, channelBinding, "C0A2STMT", ts);
+    await db.execute(sql`
+      UPDATE session_links SET session_id = NULL WHERE id = ${link}::uuid`);
+    return { session, link };
+  };
+  for (const [name, shared, ts, expected] of [
+    [
+      "sessionLinks.attachSession (private channel)",
+      true,
+      "600.990301",
+      "binding:left,link:written,session:locked,share:written",
+    ],
+    [
+      "sessionLinks.attachSession (private channel, no share row)",
+      false,
+      "600.990401",
+      "binding:left,link:written,session:locked,share:written",
+    ],
+  ] as const) {
+    const recorded = await attachScene(ts, shared);
+    await path(name, () =>
+      links.attachSession(recorded.link, recorded.session),
+    );
+    const recordedShare = await shareOf(recorded.session);
+    const probed = await attachScene(`${ts}1`, shared);
+    let attached = "";
+    await db.transaction(async (tx) => {
+      await createPostgresSessionLinkStore(tx).attachSession(
+        probed.link,
+        probed.session,
+      );
+      attached = await narrowProbe(tx, probed.link, probed.session);
+    });
+    const probedShare = await shareOf(probed.session);
+    if (
+      attached !== expected ||
+      recordedShare?.scope !== "private_channel" ||
+      recordedShare.by ||
+      recordedShare.revision !== (shared ? 2 : 1) ||
+      probedShare?.scope !== "private_channel"
+    ) {
+      throw new Error(
+        `${name} left ${attached} ${JSON.stringify([recordedShare, probedShare])}`,
+      );
+    }
   }
   return out;
 }

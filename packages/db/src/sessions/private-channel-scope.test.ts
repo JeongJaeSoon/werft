@@ -12,7 +12,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   lockSessionsOf,
   moveSessionShare,
-  narrowSessionsToChannel,
+  narrowSessionToChannel,
   sessionScopes,
 } from "./private-channel-scope.ts";
 import { condition } from "./session-fragments.ts";
@@ -55,6 +55,16 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
     );
     return row?.held;
   };
+  // Whether this transaction wrote or locked the session's share row.
+  const shareHeld = async (tx: Database) => {
+    const [row] = rowsOf<{ held: boolean }>(
+      await tx.execute(sql`
+        SELECT (txid_current() % 4294967296)::text IN (sh.xmin::text,
+          sh.xmax::text) AS held
+        FROM session_shares sh WHERE sh.session_id = ${sessionId}::uuid`),
+    );
+    return row?.held ?? false;
+  };
   const none = condition(sql` `);
   const theSession = condition(sql`s.id = ${sessionId}::uuid`);
 
@@ -70,9 +80,16 @@ test("a missing guard holds of no session: none is locked, read or narrowed", as
   expect(
     (await sessionScopes(db, theSession)).map((row) => row.sessionId),
   ).toEqual([sessionId]);
-  await db.transaction((tx) => narrowSessionsToChannel(tx, none));
+  await db.transaction(async (tx) => {
+    await narrowSessionToChannel(tx, none, sessionId);
+    expect(await held(tx)).toBe(false);
+    expect(await shareHeld(tx)).toBe(false);
+  });
   expect(await share()).toEqual(before);
-  await db.transaction((tx) => narrowSessionsToChannel(tx, theSession));
+  await db.transaction(async (tx) => {
+    await narrowSessionToChannel(tx, theSession, sessionId);
+    expect(await shareHeld(tx)).toBe(true);
+  });
   expect((await share()).map((row) => row.scope)).toEqual(["private_channel"]);
 });
 

@@ -16,7 +16,7 @@ import {
   condition,
   lockSessionsOf,
   moveSessionShare,
-  narrowSessionsToChannel,
+  narrowSessionToChannel,
   type SessionScopeRow,
   sessionScopes,
 } from "../sessions/index.ts";
@@ -120,17 +120,20 @@ export async function lockChannelKind(
 /**
  * The session a link of a private channel's thread was just filled with is
  * narrowed to the channel, as a conversion would have: from any scope but a
- * private one. The caller holds the channel's kind lock and the link.
+ * private one. The caller holds the channel's kind lock and the link. The
+ * link picks the session; `sessionId` only names it to the streams woken.
  */
 export async function narrowLinkedSession(
   tx: Database,
   linkId: string,
+  sessionId: string,
 ): Promise<void> {
-  await narrowSessionsToChannel(
+  await narrowSessionToChannel(
     tx,
     condition(sql`s.id IN (SELECT l.session_id FROM session_links l
       JOIN surface_bindings b ON b.id = l.surface_binding_id
       WHERE l.id = ${linkId}::uuid AND b.surface_kind = 'private_channel')`),
+    sessionId,
   );
 }
 

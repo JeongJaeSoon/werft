@@ -19,13 +19,15 @@ export type SessionScopeRow = {
 };
 
 /**
- * The sessions, aliased `s`, `guard` holds of narrowed to
- * `private_channel`: from any scope but a private one. A missing guard
- * narrows none.
+ * The session, aliased `s`, `guard` picks narrowed to `private_channel`:
+ * from any scope but a private one. A missing guard narrows none. Once
+ * narrowed, open streams are woken with `sessionId`, spelled as the caller
+ * names the session.
  */
-export async function narrowSessionsToChannel(
+export async function narrowSessionToChannel(
   tx: Database,
   guard: Condition,
+  sessionId: string,
 ): Promise<void> {
   const narrowed = rowsOf<{ session_id: string }>(
     await tx.execute(sql`
@@ -43,8 +45,8 @@ export async function narrowSessionsToChannel(
     RETURNING session_id`),
   );
   // Open streams re-read on this wakeup and end if they no longer see it.
-  for (const { session_id } of narrowed) {
-    await tx.execute(sql`SELECT pg_notify('session_events', ${session_id})`);
+  if (narrowed.length > 0) {
+    await tx.execute(sql`SELECT pg_notify('session_events', ${sessionId})`);
   }
 }
 
