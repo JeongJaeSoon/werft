@@ -1,10 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import {
+  ANTHROPIC_SKILLS_LISTED,
+  ANTHROPIC_SKILLS_PLUGINS,
+  ANTHROPIC_SKILLS_UNLISTED,
+  anthropicSkillsFolders,
+  anthropicSkillsMarketplace,
+  MARKETPLACE_REFUSALS,
+  marketplaceJson,
+} from "@werft-ai/testkit/skill-marketplace-fixtures";
 import type {
   GitHubRepositoryTree,
   GitHubTreeEntry,
 } from "./skill-git-sync.ts";
 import {
   listSkillRepository,
+  MARKETPLACE_FILE,
+  repositoryPath,
   repositoryRootFiles,
   SKILL_REPOSITORY_LIMITS,
 } from "./skill-repository-listing.ts";
@@ -21,7 +32,13 @@ function treeOf(
   files: Record<
     string,
     | string
-    | { mode?: string; type?: "blob" | "commit"; size?: number; text?: string }
+    | {
+        mode?: string;
+        type?: "blob" | "commit";
+        size?: number;
+        text?: string;
+        bytes?: Uint8Array;
+      }
   >,
 ) {
   const contents = new Map<string, Uint8Array>();
@@ -33,7 +50,7 @@ function treeOf(
     for (let i = 1; i < parts.length; i++)
       dirs.add(parts.slice(0, i).join("/"));
     const file = typeof value === "string" ? { text: value } : value;
-    const bytes = encoder.encode(file.text ?? "");
+    const bytes = file.bytes ?? encoder.encode(file.text ?? "");
     next += 1;
     const sha = next.toString(16).padStart(40, "0");
     contents.set(sha, bytes);
@@ -427,6 +444,321 @@ describe("a repository past what a listing reads", () => {
       issues: [{ code: "listing_too_large" }],
     });
     expect(over.asked).toEqual([]);
+  });
+});
+
+describe("a repository with a marketplace file", () => {
+  async function read(files: Parameters<typeof treeOf>[0]) {
+    const built = treeOf(files);
+    const listing = await listSkillRepository(built.tree, built.readBlobs);
+    return { ...built, listing };
+  }
+  async function listedOnly(files: Parameters<typeof treeOf>[0]) {
+    const built = await read(files);
+    if (built.listing.kind !== "listed")
+      throw new Error(`listing ${built.listing.kind}`);
+    return { ...built, ...built.listing };
+  }
+  async function refusedWith(files: Parameters<typeof treeOf>[0]) {
+    const { listing, asked } = await read(files);
+    if (listing.kind !== "refused") throw new Error("listing listed");
+    return { codes: listing.issues.map((issue) => issue.code), asked };
+  }
+  /** A repository whose marketplace file is `text`, beside two folder skills. */
+  const besideFolders = (
+    text:
+      | string
+      | { mode?: string; text?: string; size?: number; bytes?: Uint8Array },
+  ) => ({
+    "skills/pdf/SKILL.md": skillFile("pdf"),
+    "skills/docx/SKILL.md": skillFile("docx"),
+    [MARKETPLACE_FILE]: text,
+  });
+
+  test("anthropics/skills lists every path its plugins name, and only those", async () => {
+    const files = anthropicSkillsMarketplace();
+    const { entries, discovery, plugins, asked, shaOf } =
+      await listedOnly(files);
+    expect(discovery).toBe("marketplace");
+    expect(entries.map((entry) => entry.path)).toEqual(
+      [...ANTHROPIC_SKILLS_LISTED].sort(),
+    );
+    expect(entries.every((entry) => entry.issues.length === 0)).toBe(true);
+    expect(entries.find((entry) => entry.path === "skills/pdf")).toMatchObject({
+      name: "pdf",
+      license: "Apache-2.0",
+      treeSha: "tree:skills/pdf",
+    });
+    expect(plugins).toEqual(
+      ANTHROPIC_SKILLS_PLUGINS.map((plugin) => ({
+        name: plugin.name,
+        external: false,
+        paths: plugin.skills.map((skill) => `skills/${skill}`),
+      })),
+    );
+    // The marketplace file first, then only the SKILL.md files it names.
+    expect(asked[0]).toEqual([shaOf(MARKETPLACE_FILE)]);
+    expect(asked[1]?.length).toBe(ANTHROPIC_SKILLS_LISTED.length);
+    for (const path of ANTHROPIC_SKILLS_UNLISTED)
+      expect(asked[1]).not.toContain(shaOf(`${path}/SKILL.md`));
+  });
+
+  test("without the file, the same repository lists every folder", async () => {
+    const { entries, discovery, plugins } = await listedOnly(
+      anthropicSkillsFolders(),
+    );
+    expect(discovery).toBe("folders");
+    expect(plugins).toEqual([]);
+    expect(entries.map((entry) => entry.path)).toEqual(
+      [...ANTHROPIC_SKILLS_LISTED, ...ANTHROPIC_SKILLS_UNLISTED].sort(),
+    );
+  });
+
+  test("a path two plugins name is one entry, in each plugin's paths", async () => {
+    const { entries, plugins } = await listedOnly(
+      besideFolders(
+        marketplaceJson([
+          { name: "a", source: "./", skills: ["./skills/pdf", "skills/pdf/"] },
+          { name: "b", source: "./skills", skills: ["./pdf", "./docx"] },
+        ]),
+      ),
+    );
+    expect(entries.map((entry) => entry.path)).toEqual([
+      "skills/docx",
+      "skills/pdf",
+    ]);
+    expect(plugins).toEqual([
+      { name: "a", external: false, paths: ["skills/pdf"] },
+      { name: "b", external: false, paths: ["skills/pdf", "skills/docx"] },
+    ]);
+  });
+
+  test("a plugin without skills names every skills/*/SKILL.md under its source", async () => {
+    const { entries, plugins } = await listedOnly({
+      "plugins/docs/skills/a/SKILL.md": skillFile("a"),
+      "plugins/docs/skills/b/SKILL.md": skillFile("b"),
+      "plugins/docs/skills/b/deeper/c/SKILL.md": skillFile("c"),
+      "plugins/docs/other/SKILL.md": skillFile("other"),
+      "skills/root/SKILL.md": skillFile("root"),
+      [MARKETPLACE_FILE]: marketplaceJson([
+        { name: "docs", source: "./plugins/docs" },
+      ]),
+    });
+    expect(plugins).toEqual([
+      {
+        name: "docs",
+        external: false,
+        paths: ["plugins/docs/skills/a", "plugins/docs/skills/b"],
+      },
+    ]);
+    expect(entries.map((entry) => entry.path)).toEqual([
+      "plugins/docs/skills/a",
+      "plugins/docs/skills/b",
+    ]);
+  });
+
+  test("a plugin whose source is not a path names nothing and is kept by name", async () => {
+    const { entries, plugins } = await listedOnly(
+      MARKETPLACE_REFUSALS.external_source(),
+    );
+    expect(entries.map((entry) => entry.path)).toEqual(["skills/pdf"]);
+    expect(plugins).toEqual([
+      { name: "local", external: false, paths: ["skills/pdf"] },
+      { name: "elsewhere", external: true, paths: [] },
+    ]);
+  });
+
+  test("a named path with no SKILL.md is listed and cannot be switched on", async () => {
+    const { entries, asked } = await listedOnly(
+      MARKETPLACE_REFUSALS.missing_skill_file(),
+    );
+    expect(
+      entries.map(({ path, name, fileCount, issues }) => ({
+        path,
+        name,
+        fileCount,
+        codes: issues.map((issue) => issue.code),
+      })),
+    ).toEqual([
+      {
+        path: "skills/empty",
+        name: null,
+        fileCount: 0,
+        codes: ["missing_skill_file"],
+      },
+      {
+        path: "skills/gone",
+        name: null,
+        fileCount: 0,
+        codes: ["missing_skill_file"],
+      },
+      { path: "skills/pdf", name: "pdf", fileCount: 1, codes: [] },
+    ]);
+    expect(asked[1]?.length).toBe(1);
+  });
+
+  test("a symlink or a submodule on the way is never followed", async () => {
+    const { entries } = await listedOnly({
+      linked: { mode: "120000", text: "skills" },
+      vendored: { type: "commit", text: "" },
+      "skills/pdf/SKILL.md": skillFile("pdf"),
+      "skills/odd/SKILL.md": { mode: "120000", text: "../pdf/SKILL.md" },
+      "skills/plain": "a file, not a directory\n",
+      [MARKETPLACE_FILE]: marketplaceJson([
+        {
+          name: "p",
+          source: "./",
+          skills: [
+            "./linked/pdf",
+            "./vendored/pdf",
+            "./skills/odd",
+            "./skills/plain",
+            "./skills/pdf",
+          ],
+        },
+      ]),
+    });
+    expect(
+      Object.fromEntries(
+        entries.map((entry) => [
+          entry.path,
+          entry.issues.map((issue) => issue.code),
+        ]),
+      ),
+    ).toEqual({
+      "linked/pdf": ["unsupported_entry_kind"],
+      "skills/odd": ["unsupported_entry_kind"],
+      "skills/pdf": [],
+      "skills/plain": ["missing_skill_file"],
+      "vendored/pdf": ["unsupported_entry_kind"],
+    });
+  });
+
+  for (const code of [
+    "marketplace_too_large",
+    "marketplace_invalid",
+    "path_outside_repository",
+    "too_many_skills",
+    "listing_too_large",
+  ] as const) {
+    test(`${code} refuses the repository, never falling back to its folders`, async () => {
+      const { codes } = await refusedWith(MARKETPLACE_REFUSALS[code]());
+      expect(codes).toEqual([code]);
+    });
+  }
+
+  test("a marketplace file past 64 KiB is refused on the tree's size, never fetched", async () => {
+    const { codes, asked } = await refusedWith(
+      besideFolders({
+        text: "{}",
+        size: SKILL_REPOSITORY_LIMITS.maxMarketplaceBytes + 1,
+      }),
+    );
+    expect(codes).toEqual(["marketplace_too_large"]);
+    expect(asked).toEqual([]);
+  });
+
+  test("a marketplace file that cannot be followed refuses the repository", async () => {
+    const plugin = { name: "p", source: "./", skills: ["./skills/pdf"] };
+    const cases: Array<
+      Parameters<typeof besideFolders>[0] | Record<string, unknown>
+    > = [
+      "not json",
+      { bytes: new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]) },
+      { mode: "120000", text: "../elsewhere.json" },
+      JSON.stringify([plugin]),
+      JSON.stringify({ name: "no plugins" }),
+      JSON.stringify({ plugins: { p: plugin } }),
+      marketplaceJson(
+        Array.from(
+          { length: SKILL_REPOSITORY_LIMITS.maxPlugins + 1 },
+          (_, i) => ({
+            ...plugin,
+            name: `p${i}`,
+          }),
+        ),
+      ),
+      marketplaceJson(["p"]),
+      marketplaceJson([{ ...plugin, name: "" }]),
+      marketplaceJson([{ ...plugin, name: 7 }]),
+      marketplaceJson([
+        {
+          ...plugin,
+          name: "n".repeat(SKILL_REPOSITORY_LIMITS.maxPluginNameLength + 1),
+        },
+      ]),
+      marketplaceJson([{ name: "p", skills: ["./skills/pdf"] }]),
+      marketplaceJson([{ ...plugin, source: 3 }]),
+      marketplaceJson([{ ...plugin, skills: "./skills/pdf" }]),
+      marketplaceJson([{ ...plugin, skills: ["./skills/pdf", 4] }]),
+      marketplaceJson([
+        { ...plugin, skills: [`./skills/${String.fromCharCode(0xd800)}`] },
+      ]),
+    ];
+    for (const marketplace of cases) {
+      const { codes } = await refusedWith(
+        besideFolders(marketplace as Parameters<typeof besideFolders>[0]),
+      );
+      expect({ marketplace, codes }).toEqual({
+        marketplace,
+        codes: ["marketplace_invalid"],
+      });
+    }
+  });
+
+  test("a marketplace directory that is not a plain directory refuses the repository", async () => {
+    for (const files of [
+      {
+        "skills/pdf/SKILL.md": skillFile("pdf"),
+        ".claude-plugin": { mode: "120000", text: "elsewhere" },
+      },
+      {
+        "skills/pdf/SKILL.md": skillFile("pdf"),
+        [`${MARKETPLACE_FILE}/inner.json`]: "{}",
+      },
+    ]) {
+      expect((await refusedWith(files)).codes).toEqual(["marketplace_invalid"]);
+    }
+  });
+
+  test("a .claude-plugin directory without the marketplace file lists folders", async () => {
+    const { discovery, entries } = await listedOnly({
+      "skills/pdf/SKILL.md": skillFile("pdf"),
+      ".claude-plugin/plugin.json": "{}",
+    });
+    expect(discovery).toBe("folders");
+    expect(entries.map((entry) => entry.path)).toEqual(["skills/pdf"]);
+  });
+
+  test("a path that could leave the repository refuses it", async () => {
+    const outside = [
+      { source: "./", skills: ["/etc/skills/pdf"] },
+      { source: "./", skills: ["../skills/pdf"] },
+      { source: "./", skills: ["./skills/../../pdf"] },
+      { source: "./", skills: ["./skills/pdf/.."] },
+      { source: "./", skills: ["skills\\pdf"] },
+      { source: "./", skills: [`./skills/${String.fromCharCode(0)}pdf`] },
+      { source: "../" },
+      { source: "/", skills: ["./skills/pdf"] },
+    ];
+    for (const plugin of outside) {
+      const { codes } = await refusedWith(
+        besideFolders(marketplaceJson([{ name: "p", ...plugin }])),
+      );
+      expect({ plugin, codes }).toEqual({
+        plugin,
+        codes: ["path_outside_repository"],
+      });
+    }
+  });
+
+  test("paths are joined under the source with . steps and doubled slashes dropped", () => {
+    expect(repositoryPath("./", "./skills/pdf")).toBe("skills/pdf");
+    expect(repositoryPath("plugins//docs/", "./skills/./a/")).toBe(
+      "plugins/docs/skills/a",
+    );
+    expect(repositoryPath("./", "")).toBe("");
+    expect(repositoryPath("./", "a/../b")).toBeNull();
   });
 });
 

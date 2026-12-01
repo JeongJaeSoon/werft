@@ -2,6 +2,10 @@ import { createPublicKey, generateKeyPairSync } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { startFakeGitHub } from "./fake-github.ts";
+import {
+  anthropicSkillsMarketplace,
+  MARKETPLACE_REFUSALS,
+} from "./skill-marketplace-fixtures.ts";
 
 // Local catalogs use production's App JWT and installation-token flow. The
 // signing key lives in this disposable stack's volume, so a restarted fake
@@ -50,6 +54,22 @@ await git.createRepository(
   },
   { private: false, license: "Apache-2.0" },
 );
+// Repositories that list their skills in .claude-plugin/marketplace.json:
+// one shaped like anthropics/skills and one per way the file is refused.
+await git.createRepository(
+  "fixtures",
+  "marketplace-skills",
+  anthropicSkillsMarketplace(),
+  {
+    private: false,
+    license: "Apache-2.0",
+  },
+);
+for (const [code, files] of Object.entries(MARKETPLACE_REFUSALS)) {
+  await git.createRepository("fixtures", code.replaceAll("_", "-"), files(), {
+    private: false,
+  });
+}
 console.log(
   JSON.stringify({
     msg: "Local fake GitHub App listening",

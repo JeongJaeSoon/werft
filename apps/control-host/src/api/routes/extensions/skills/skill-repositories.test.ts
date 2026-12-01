@@ -63,6 +63,8 @@ const DETAIL: SkillRepositoryDetail = {
       result: "listed",
       issues: [],
     },
+    discovery: "folders",
+    plugins: [],
     skill_count: 1,
     attention_count: 0,
     created_by: ADMIN,
