@@ -12,7 +12,7 @@ API key는 `/v1` 세션 API를 부르는 Bearer 토큰이다. 요청마다 `Auth
 | `sessions:read` | 세션·turn·이벤트·사용량·receipt 읽기 |
 | `sessions:write` | 세션 만들기, 메시지 보내기, push 요청 |
 | `sessions:control` | interrupt, pause, resume, close, terminate |
-| `sessions:approve` | 권한 요청과 질문에 답하기, PR 열기와 코멘트 |
+| `sessions:approve` | 권한 요청과 질문에 답하기(로그인한 사람만. workspace의 key로는 답하지 못한다), PR 열기와 코멘트 |
 | `sessions:recover` | 복구 결정. `write`나 `control`에 포함되지 않는다 |
 
 scope가 없는 요청은 본문을 읽기 전에 403 `FORBIDDEN`이다. `sessions:approve`는 개인 key와 에이전트 key 모두 발급할 때 넣을 수 있다. 다만 권한 요청과 질문에는 workspace의 key로 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 웹 콘솔이나 Slack에서 로그인한 사람이 답하고, 개발용 서버의 운영자 key(`scripts/local.sh key`)만 예외다.
@@ -21,7 +21,7 @@ scope가 없는 요청은 본문을 읽기 전에 403 `FORBIDDEN`이다. `sessio
 | 종류 | 누가 발급 | 어떻게 동작하나 |
 | --- | --- | --- |
 | 개인 key (`personal`) | 모든 멤버, 자기 것만 | 만든 사람으로 동작한다. scope는 key의 scope와 그 사람의 지금 역할이 허용하는 scope의 교집합이다. 그 사람이 비활성화되면 401 |
-| 에이전트 key (`agent` + `agent_id`) | owner·admin·그 에이전트 관리자 | 사람이 아니라 key 자체로 동작한다. 그 에이전트 release로 만든 세션만 만들고 본다. 발급한 사람이 떠나도 계속 동작한다. `sessions:approve`를 넣으면 그 에이전트의 세션에서 PR을 열고 코멘트한다(그 key로 시작한 세션은 빼고). 권한 요청과 질문에는 답하지 못한다 |
+| 에이전트 key (`agent` + `agent_id`) | owner·admin·그 에이전트 관리자 | 사람이 아니라 key 자체로 동작한다. 그 에이전트 release로 만든 세션만 만들고 본다. 발급한 사람이 떠나도 계속 동작한다. `sessions:approve`를 넣어도 권한 요청과 질문에는 답하지 못한다 |
 
 에이전트를 고르지 않은 key, 곧 워크스페이스 전체에 닿는 key는 없다. `agent_id` 없이 `kind: "agent"`를 보내면 400 `BAD_REQUEST`다.
 

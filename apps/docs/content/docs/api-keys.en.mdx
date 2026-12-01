@@ -12,7 +12,7 @@ An API key is a Bearer token for calling the `/v1` session API. Send it with eve
 | `sessions:read` | Read sessions, turns, events, usage, and receipts |
 | `sessions:write` | Create sessions, send messages, and request pushes |
 | `sessions:control` | interrupt, pause, resume, close, and terminate |
-| `sessions:approve` | Answer permission requests and questions, open PRs and comment on them |
+| `sessions:approve` | Answer permission requests and questions (signed-in people only; a workspace key cannot), open PRs and comment on them |
 | `sessions:recover` | Recovery decisions. Not included in `write` or `control` |
 
 A request without the scope gets 403 `FORBIDDEN` before the body is read. Both personal and agent keys can be issued with `sessions:approve`. But a workspace key cannot answer permission requests or questions (403 `FORBIDDEN`, `reason_code: role`). A person signed in to the web console or Slack answers them, and only the development server's operator key (`scripts/local.sh key`) is an exception.
@@ -21,7 +21,7 @@ A request without the scope gets 403 `FORBIDDEN` before the body is read. Both p
 | Kind | Issued by | How it behaves |
 | --- | --- | --- |
 | Personal key (`personal`) | Any member, their own only | Acts as the person who created it. Its scopes are the intersection of the key's scopes and the scopes that person's current role allows. If that person is deactivated, 401 |
-| Agent key (`agent` + `agent_id`) | owner, admin, and that agent's administrator | Acts as the key itself, not as a person. Creates and sees only sessions created from that agent's release. It keeps working after the person who issued it leaves. With `sessions:approve` it opens and comments on pull requests in that agent's sessions, except sessions it started itself. It cannot answer permission requests or questions |
+| Agent key (`agent` + `agent_id`) | owner, admin, and that agent's administrator | Acts as the key itself, not as a person. Creates and sees only sessions created from that agent's release. It keeps working after the person who issued it leaves. Even with `sessions:approve` it cannot answer permission requests or questions |
 
 There is no key without an agent, that is, no key that reaches the whole workspace. Sending `kind: "agent"` without `agent_id` gets 400 `BAD_REQUEST`.
 
