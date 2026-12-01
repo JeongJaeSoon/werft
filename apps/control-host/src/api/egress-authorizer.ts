@@ -56,8 +56,9 @@ export const EGRESS_EXCHANGE_CALL_HEADER = "x-werft-exchange-call";
 // conversation call's token is bound to. A header for the reason above.
 export const EGRESS_EXCHANGE_ID_HEADER = "x-werft-exchange-id";
 // On an authorize, what the proxy keeps to, comma separated:
-// `registered-upstream`, a grant's `upstream.allow` mark, and
-// `registered-private-upstream`, its `private` value with `upstream.deny`.
+// `registered-upstream`, a grant's `upstream.allow` mark,
+// `registered-private-upstream`, its `private` value with `upstream.deny`,
+// and `registered-public-deny`, `upstream.deny` on a public grant.
 // A header for the reason above; a proxy from before sends none.
 export const EGRESS_FEATURES_HEADER = "x-werft-egress-features";
 // A token, a purpose and, for the object store, one S3 request line and its
@@ -147,13 +148,8 @@ const authorizeRequestSchema = z.union([
         .string()
         .regex(ADDITIONAL_REPOSITORY_ID_PATTERN)
         .optional(),
-      // provider only: named for a Responses call. Absent is a Messages
-      // call, which is all a proxy sent before that route existed. Whether
-      // the session's connection serves the path is the gateway's to judge.
-      path: z.literal("/v1/responses").optional(),
     })
-    .strict()
-    .refine((body) => body.path === undefined || body.purpose === "provider"),
+    .strict(),
   // The judge's own calls: a judgment token, never a session's.
   z
     .object({ token: tokenSchema, purpose: z.literal("judgment") })
@@ -551,6 +547,10 @@ export function createEgressAuthorizer(deps: {
                 request,
                 "registered-private-upstream",
               ),
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
+              ),
             });
           case "packages":
             return deps.gateway.authorizePackagesEgress(body);
@@ -560,6 +560,10 @@ export function createEgressAuthorizer(deps: {
               registeredPrivateUpstream: proxyKeepsTo(
                 request,
                 "registered-private-upstream",
+              ),
+              registeredPublicDeny: proxyKeepsTo(
+                request,
+                "registered-public-deny",
               ),
             });
           default:
@@ -602,12 +606,12 @@ export function createEgressAuthorizer(deps: {
       .safeParse(request.headers.get(EGRESS_EXCHANGE_ID_HEADER));
     const called = await deps.gateway.authorizeConversationCallEgress({
       token: body.token,
-      path: body.path,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
       registeredPrivateUpstream: proxyKeepsTo(
         request,
         "registered-private-upstream",
       ),
+      registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
     });
     if (called !== null && "outcome" in called) {
       // A turn's call refused with nothing held: the turn ends on it, and
@@ -671,6 +675,7 @@ export function createEgressAuthorizer(deps: {
           request,
           "registered-private-upstream",
         ),
+        registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
       })
     );
   }

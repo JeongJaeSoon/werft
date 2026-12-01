@@ -23,6 +23,7 @@ import {
   createAuthorizationPolicy,
   createExtensionBundleService,
   createSkillRepositoryService,
+  createSkillService,
   EXTENSION_MANAGER_ROLES,
   type ExtensionBundleStore,
   type GitHubAppCredential,
@@ -37,7 +38,15 @@ import {
   type TempDatabase,
 } from "@werft-ai/testkit";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
-import { asc, eq } from "drizzle-orm";
+import {
+  ANTHROPIC_SKILLS_LISTED,
+  ANTHROPIC_SKILLS_PLUGINS,
+  ANTHROPIC_SKILLS_UNLISTED,
+  anthropicSkillsFolders,
+  anthropicSkillsMarketplace,
+  MARKETPLACE_REFUSALS,
+} from "@werft-ai/testkit/skill-marketplace-fixtures";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
@@ -64,6 +73,7 @@ integration("skill repositories against fake GitHub", () => {
   let github: FakeGitHub;
   const connections = new Map<string, GitHubAppCredential>();
   let service: ReturnType<typeof createSkillRepositoryService>;
+  let skillService: ReturnType<typeof createSkillService>;
   let bundleStore: ExtensionBundleStore;
   /** The secret scan: the image's gitleaks is not here. The rules run as they do in the API. */
   const gate = {
@@ -111,6 +121,14 @@ integration("skill repositories against fake GitHub", () => {
           allowedHosts: () => new Set(),
         },
       }),
+    });
+    skillService = createSkillService({
+      authorization: createAuthorizationPolicy({}),
+      store: bundleStore,
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+      repositoryAccess: (workspaceId, name) =>
+        service.readableForApproval(workspaceId, name),
     });
   }, 60_000);
 
@@ -570,8 +588,6 @@ integration("skill repositories against fake GitHub", () => {
       () => service.setSwitch(caller, repository.id, pdf.id, true, read),
       () => service.setRef(caller, repository.id, "v1", read),
       () => service.checkNow(caller, repository.id, read),
-      () =>
-        service.acknowledge(caller, repository.id, pdf.id, randomUUID(), read),
     ]) {
       expect(await told(write())).toEqual(changedTo(3));
     }
@@ -704,22 +720,41 @@ integration("skill repositories against fake GitHub", () => {
         .from(extensionBundles)
         .where(eq(extensionBundles.workspaceId, ws.workspaceId))
         .orderBy(asc(extensionBundles.version));
-    return { ...ws, repo, id: repository.id, pdf, turn, versions };
+    const approve = (versionId: string) =>
+      skillService.review(ws.caller, versionId, { decision: "approved" });
+    /** Switched on and its first version approved: the current version. */
+    const onApproved = async () => {
+      const waiting = (await turn(true)).skills[0]?.pending_version?.version_id;
+      if (waiting === undefined) throw new Error("no version waiting");
+      await approve(waiting);
+      return waiting;
+    };
+    return {
+      ...ws,
+      repo,
+      id: repository.id,
+      pdf,
+      turn,
+      versions,
+      approve,
+      onApproved,
+    };
   }
 
-  test("a skill switched on is judged in the gate's own process, becomes its current version and is offered to a new session; off, it is hidden", async () => {
-    const { workspaceId, userId, caller, repo, turn, versions } =
+  test("a skill switched on is judged in the gate's own process and waits for a manager; approved, it becomes its current version and is offered to a new session; off, it is hidden", async () => {
+    const { workspaceId, userId, caller, repo, id, turn, versions, approve } =
       await following();
     const on = await turn(true);
     expect(on.check).toBe("checked");
     expect(on.receipt_id).not.toBeNull();
     const [shown] = on.skills;
-    const versionId = shown?.current_version_id ?? "";
+    const versionId = shown?.pending_version?.version_id ?? "";
     expect(shown).toMatchObject({
       enabled: true,
-      status: "on",
+      status: "awaiting_approval",
       name_owner: "github",
-      current_version_id: versionId,
+      current_version_id: null,
+      pending_version: { version_id: versionId, version: 1, baseline: null },
       last_check: {
         trigger: { kind: "enable", user_id: userId },
         commit: await repo.head(),
@@ -731,10 +766,30 @@ integration("skill repositories against fake GitHub", () => {
       {
         id: versionId,
         version: 1,
+        review: "pending",
+        current: false,
+        registeredBy: userId,
+        reviewedBy: null,
+      },
+    ]);
+
+    // The one who switched it on may approve it too.
+    expect(await approve(versionId)).toMatchObject({
+      version: { id: versionId, review: "approved", current: true },
+    });
+    expect((await service.get(caller, id)).skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: versionId,
+      pending_version: null,
+    });
+    expect(await versions()).toEqual([
+      {
+        id: versionId,
+        version: 1,
         review: "approved",
         current: true,
         registeredBy: userId,
-        reviewedBy: null,
+        reviewedBy: userId,
       },
     ]);
 
@@ -778,10 +833,8 @@ integration("skill repositories against fake GitHub", () => {
   });
 
   test("a skill switched on and required by an agent is in a new session; switched off, a new session starts without it, and the version a session pinned is still there to serve", async () => {
-    const { workspaceId, caller, turn } = await following();
-    const on = await turn(true);
-    const versionId = on.skills[0]?.current_version_id ?? "";
-    expect(versionId).not.toBe("");
+    const { workspaceId, caller, turn, onApproved } = await following();
+    const versionId = await onApproved();
     await fixtureRelease(db, workspaceId);
     const [agent] = await db
       .select({ id: agents.id })
@@ -834,10 +887,10 @@ integration("skill repositories against fake GitHub", () => {
     });
   });
 
-  test("an update the gate or the scanner refuses leaves the version before it current; the next clean commit becomes current with no person behind it", async () => {
-    const { caller, repo, id, turn, versions } = await following();
-    const first = (await turn(true)).skills[0]?.current_version_id;
-    expect(first).toEqual(expect.any(String));
+  test("an update the gate or the scanner refuses leaves the version before it current; the next clean commit waits for a manager, then becomes current", async () => {
+    const { userId, caller, repo, id, versions, approve, onApproved } =
+      await following();
+    const first = await onApproved();
 
     // A bidi override, which the rules block.
     await repo.write({
@@ -876,18 +929,106 @@ integration("skill repositories against fake GitHub", () => {
     }
 
     const passed = await service.checkNow(caller, id);
-    expect(passed.skills[0]?.last_check).toMatchObject({ result: "passed" });
-    expect(passed.skills[0]?.current_version_id).not.toBe(first);
+    // The version before it serves while the new one waits.
+    expect(passed.skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: first,
+      last_check: { result: "passed" },
+      pending_version: {
+        version: 2,
+        baseline: { version_id: first, version: 1 },
+      },
+    });
+    expect(await versions()).toMatchObject([
+      { id: first, version: 1, review: "approved", current: true },
+      { version: 2, review: "pending", current: false, registeredBy: null },
+    ]);
+    const second = passed.skills[0]?.pending_version?.version_id ?? "";
+    await approve(second);
     expect(await versions()).toMatchObject([
       { id: first, version: 1, review: "approved", current: false },
       {
+        id: second,
         version: 2,
         review: "approved",
         current: true,
         registeredBy: null,
-        reviewedBy: null,
+        reviewedBy: userId,
       },
     ]);
+  });
+
+  test("a version that changes only a skill's license waits with license_changed; rejecting the version that brought it leaves the next one measured from the approved version, still noticing it", async () => {
+    const { caller, repo, id, versions, approve, onApproved } =
+      await following();
+    const first = await onApproved();
+    const rules = (
+      view: Pick<Awaited<ReturnType<typeof service.get>>, "skills">,
+    ) =>
+      (view.skills[0]?.pending_version?.notices ?? []).map((one) => one.rule);
+
+    await repo.write({ "skills/pdf/LICENSE": "MIT\n" });
+    const licensed = await service.checkNow(caller, id);
+    expect(licensed.skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: first,
+      pending_version: { version: 2, baseline: { version_id: first } },
+    });
+    expect(rules(licensed)).toContain("license_changed");
+    const second = licensed.skills[0]?.pending_version?.version_id ?? "";
+
+    // A file more on top: its license still differs from the approved one.
+    await repo.write({ "skills/pdf/notes.md": "g\n" });
+    const next = await service.checkNow(caller, id);
+    expect(next.skills[0]?.pending_version).toMatchObject({
+      version: 3,
+      baseline: { version_id: first },
+    });
+    expect(rules(next)).toContain("license_changed");
+
+    await skillService.review(caller, second, { decision: "rejected" });
+    // Read before any check: a check would judge the waiting version again.
+    const rejected = await service.get(caller, id);
+    expect(rejected.skills[0]?.pending_version).toMatchObject({
+      version: 3,
+      baseline: { version_id: first },
+    });
+    expect(rules(rejected)).toContain("license_changed");
+    const again = await service.checkNow(caller, id);
+    expect(again.skills[0]?.pending_version).toMatchObject({
+      version: 3,
+      baseline: { version_id: first },
+    });
+    expect(rules(again)).toContain("license_changed");
+    const third = again.skills[0]?.pending_version?.version_id ?? "";
+    expect(await versions()).toMatchObject([
+      { id: first, review: "approved", current: true },
+      { id: second, review: "rejected", current: false },
+      { id: third, review: "pending", current: false },
+    ]);
+
+    // Two in a row that change only the license, the first rejected.
+    await approve(third);
+    await repo.write({ "skills/pdf/LICENSE": "BSD\n" });
+    const fourth =
+      (await service.checkNow(caller, id)).skills[0]?.pending_version
+        ?.version_id ?? "";
+    await repo.write({ "skills/pdf/LICENSE": "ISC\n" });
+    const fifth = await service.checkNow(caller, id);
+    expect(fifth.skills[0]?.pending_version).toMatchObject({
+      version: 5,
+      baseline: { version_id: third },
+    });
+    expect(rules(fifth)).toContain("license_changed");
+    await skillService.review(caller, fourth, { decision: "rejected" });
+    expect(rules(await service.get(caller, id))).toContain("license_changed");
+    const last = await service.checkNow(caller, id);
+    expect(last.skills[0]).toMatchObject({
+      status: "on",
+      current_version_id: third,
+      pending_version: { version: 5, baseline: { version_id: third } },
+    });
+    expect(rules(last)).toContain("license_changed");
   });
 
   test("the switch turned off, or the repository removed, while the gate judges: no version is written", async () => {
@@ -928,7 +1069,223 @@ integration("skill repositories against fake GitHub", () => {
       await Bun.sleep(20);
     }
     expect(await versions()).toMatchObject([
-      { version: 1, review: "approved", current: true },
+      { version: 1, review: "pending", current: false },
     ]);
+  });
+
+  const MARKETPLACE = ".claude-plugin/marketplace.json";
+
+  test("a marketplace file lists only what it names: one that appears or goes keeps each row by its path, and a skill it leaves out keeps its version", async () => {
+    const { caller } = await workspace();
+    const repo = await publicRepository(anthropicSkillsFolders());
+    const registered = await service.register(caller, { url: repo.url });
+    const id = registered.repository.id;
+    expect(registered.repository).toMatchObject({
+      discovery: "folders",
+      plugins: [],
+    });
+    const all = [
+      ...ANTHROPIC_SKILLS_LISTED,
+      ...ANTHROPIC_SKILLS_UNLISTED,
+    ].sort();
+    // The database orders paths by its collation; compare in one order.
+    expect(registered.skills.map((skill) => skill.path).sort()).toEqual(all);
+    const ids = new Map(
+      registered.skills.map((skill) => [skill.path, skill.id]),
+    );
+    const left = registered.skills.find(
+      (skill) => skill.path === ANTHROPIC_SKILLS_UNLISTED[0],
+    );
+    if (!left) throw new Error("no unlisted directory");
+    const on = await service.setSwitch(caller, id, left.id, true);
+    const versionId = on.skills.find((skill) => skill.id === left.id)
+      ?.pending_version?.version_id;
+    if (versionId === undefined) throw new Error("no version waiting");
+    await skillService.review(caller, versionId, { decision: "approved" });
+    const rows = (detail: { skills: typeof registered.skills }) =>
+      detail.skills
+        .map((skill) => [skill.path, skill.id, skill.present] as const)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+    await repo.write({
+      [MARKETPLACE]: anthropicSkillsMarketplace()[MARKETPLACE] ?? "",
+    });
+    const named = await service.checkNow(caller, id);
+    expect(named.repository).toMatchObject({
+      discovery: "marketplace",
+      last_sync: { result: "listed" },
+      skill_count: ANTHROPIC_SKILLS_LISTED.length,
+    });
+    expect(named.repository.plugins).toEqual(
+      ANTHROPIC_SKILLS_PLUGINS.map((plugin) => ({
+        name: plugin.name,
+        external: false,
+        paths: plugin.skills.map((skill) => `skills/${skill}`),
+      })),
+    );
+    expect(rows(named)).toEqual(
+      all.map((path) => [
+        path,
+        ids.get(path) ?? "",
+        !ANTHROPIC_SKILLS_UNLISTED.includes(path),
+      ]),
+    );
+    expect(named.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: versionId,
+    });
+
+    // One that cannot be followed refuses the check: the rows, and how they
+    // were found, stay as the last listing left them.
+    await repo.write({ [MARKETPLACE]: "{" });
+    const refused = await service.checkNow(caller, id);
+    expect(refused.repository).toMatchObject({
+      discovery: "marketplace",
+      last_sync: {
+        result: "rejected",
+        issues: [{ code: "marketplace_invalid" }],
+      },
+    });
+    expect(refused.repository.plugins).toEqual(named.repository.plugins);
+    expect(rows(refused)).toEqual(rows(named));
+    expect(refused.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: versionId,
+    });
+
+    // Gone again: every folder, on the same rows, the one left out back.
+    await repo.write({ [MARKETPLACE]: null });
+    const folders = await service.checkNow(caller, id);
+    expect(folders.repository).toMatchObject({
+      discovery: "folders",
+      plugins: [],
+    });
+    expect(rows(folders)).toEqual(
+      all.map((path) => [path, ids.get(path) ?? "", true]),
+    );
+    expect(folders.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: true,
+      current_version_id: versionId,
+    });
+
+    // A host from before the listing key writes the sync without it: how the
+    // rows were found reads as unknown, and nothing else changes.
+    await db
+      .update(schema.skillRepositories)
+      .set({ lastSync: sql`${schema.skillRepositories.lastSync} - 'listing'` })
+      .where(eq(schema.skillRepositories.id, id));
+    const old = await service.get(caller, id);
+    expect(old.repository).toMatchObject({
+      discovery: null,
+      plugins: [],
+      last_sync: { result: "listed" },
+    });
+    expect(rows(old)).toEqual(rows(folders));
+  });
+
+  test("a directory an earlier host lists again while the marketplace file leaves it out: switched on here, the check reads the file again, and no version is written or waits", async () => {
+    const { workspaceId, caller } = await workspace();
+    const repo = await publicRepository(anthropicSkillsFolders());
+    const id = (await service.register(caller, { url: repo.url })).repository
+      .id;
+    await repo.write({
+      [MARKETPLACE]: anthropicSkillsMarketplace()[MARKETPLACE] ?? "",
+    });
+    const named = await service.checkNow(caller, id);
+    const left = named.skills.find(
+      (skill) => skill.path === ANTHROPIC_SKILLS_UNLISTED[0],
+    );
+    if (!left) throw new Error("no unlisted directory");
+    expect(left).toMatchObject({ present: false, enabled: false });
+
+    // A host from before the marketplace file lists every folder again.
+    await db
+      .update(schema.skillRepositorySkills)
+      .set({ present: true })
+      .where(eq(schema.skillRepositorySkills.id, left.id));
+    const on = await service.setSwitch(caller, id, left.id, true);
+    expect(on.check).toBe("checked");
+    expect(on.repository).toMatchObject({ discovery: "marketplace" });
+    expect(on.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: null,
+      pending_version: null,
+      last_check: { result: "source_missing", version_id: null },
+    });
+    expect(
+      await db
+        .select({ id: extensionBundles.id })
+        .from(extensionBundles)
+        .where(eq(extensionBundles.workspaceId, workspaceId)),
+    ).toEqual([]);
+  });
+
+  test("a marketplace file that refuses the listing refuses the registration, whatever folders the repository holds", async () => {
+    const { workspaceId, caller } = await workspace();
+    for (const code of [
+      "marketplace_too_large",
+      "marketplace_invalid",
+      "path_outside_repository",
+      "too_many_skills",
+      "listing_too_large",
+    ] as const) {
+      const repo = await publicRepository(MARKETPLACE_REFUSALS[code]());
+      const error = (await service
+        .register(caller, { url: repo.url })
+        .catch((caught: unknown) => caught)) as {
+        code?: string;
+        details?: { reason_code?: string; issues?: Array<{ code: string }> };
+      };
+      expect([
+        code,
+        error.code,
+        error.details?.reason_code,
+        error.details?.issues?.map((issue) => issue.code),
+      ]).toEqual([code, "BAD_REQUEST", "listing_refused", [code]]);
+    }
+    expect(
+      await db
+        .select({ id: skillRepositories.id })
+        .from(skillRepositories)
+        .where(eq(skillRepositories.workspaceId, workspaceId)),
+    ).toEqual([]);
+  });
+
+  test("a plugin from outside the repository is kept by name, and a named path with no SKILL.md is listed and cannot be switched on", async () => {
+    const { caller } = await workspace();
+    const external = await service.register(caller, {
+      url: (await publicRepository(MARKETPLACE_REFUSALS.external_source())).url,
+    });
+    expect(external.repository.plugins).toEqual([
+      { name: "local", external: false, paths: ["skills/pdf"] },
+      { name: "elsewhere", external: true, paths: [] },
+    ]);
+    expect(external.skills.map((skill) => skill.path)).toEqual(["skills/pdf"]);
+
+    const missing = await service.register(caller, {
+      url: (await publicRepository(MARKETPLACE_REFUSALS.missing_skill_file()))
+        .url,
+    });
+    expect(
+      missing.skills.map((skill) => [
+        skill.path,
+        skill.status,
+        skill.issues.map((issue) => issue.code),
+      ]),
+    ).toEqual([
+      ["skills/empty", "unavailable", ["missing_skill_file"]],
+      ["skills/gone", "unavailable", ["missing_skill_file"]],
+      ["skills/pdf", "off", []],
+    ]);
+    const gone = missing.skills.find((skill) => skill.path === "skills/gone");
+    expect(
+      await refusal(
+        service.setSwitch(caller, missing.repository.id, gone?.id ?? "", true),
+      ),
+    ).toEqual(["BAD_REQUEST", "skill_listing_refused"]);
   });
 });

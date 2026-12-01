@@ -45,7 +45,6 @@ import {
   slackPromptMessage,
   slackQuestionAnswers,
   slackQuestionView,
-  slackRejectOnlyCard,
   slackSettledCard,
 } from "./slack-prompts.ts";
 import {
@@ -124,16 +123,6 @@ const permission = (
   expiresAt: EXPIRES,
   ...extra,
 });
-
-const push: SlackPrompt = {
-  kind: "push",
-  sessionId: SESSION,
-  requestId: "push-1",
-  repositoryId: "repo-1",
-  repositoryName: "acme/web",
-  targetBranch: "agent/fix-login",
-  gitCommit: COMMIT,
-};
 
 describe("Slack payload fixtures: cards", () => {
   test("open request cards in every language", () => {
@@ -225,16 +214,6 @@ describe("Slack payload fixtures: cards", () => {
             options(locale),
           ),
         ]),
-      ),
-      push: Object.fromEntries(
-        LOCALES.map((locale) => [
-          locale,
-          slackPromptMessage(push, options(locale)),
-        ]),
-      ),
-      "push-unnamed-repository": slackPromptMessage(
-        { ...push, repositoryName: null },
-        { locale: "en", requesterSlackUserId: null },
       ),
     });
   });
@@ -359,19 +338,8 @@ describe("Slack payload fixtures: cards", () => {
     });
   });
 
-  test("reject-only push card and the done notice", () => {
-    const ids = { sessionId: SESSION, requestId: "push-1" };
-    expectFixture("reject-only-and-done", {
-      "reject-only-stale": slackRejectOnlyCard(
-        pushCard("requested") as never,
-        ids,
-      ),
-      "reject-only-pinned-source-invalid": slackRejectOnlyCard(
-        pushCard("requested", "ko", {
-          pushRevisions: { session: 3, request: 2, origin: "intent" },
-        }) as never,
-        ids,
-      ),
+  test("the done notice", () => {
+    expectFixture("done", {
       done: Object.fromEntries(
         LOCALES.map((locale) => [locale, slackDoneCard(locale, LINK)]),
       ),
@@ -585,19 +553,6 @@ describe("Slack payload fixtures: replies, instructions, notices", () => {
               input: { command: "git status" },
               context: {},
               expiresAt: EXPIRES,
-            },
-          },
-          {
-            ...target,
-            locale: "ko",
-            requesterSlackUserId: null,
-            prompt: {
-              kind: "push",
-              requestId: "push-1",
-              repositoryId: "repo-1",
-              repositoryName: "acme/web",
-              targetBranch: "agent/fix-login",
-              gitCommit: COMMIT,
             },
           },
         ],
@@ -926,7 +881,6 @@ describe("Slack payload fixtures: thread status", () => {
       over: Partial<SlackSessionStatusMaterial>,
     ): SlackSessionStatusMaterial => ({
       lifecycle: "open",
-      approvablePush: false,
       answerableRequest: false,
       runningTurn: false,
       queuedTurn: false,
@@ -940,9 +894,6 @@ describe("Slack payload fixtures: thread status", () => {
       "waiting-on-request": slackSessionStatus(
         material({ answerableRequest: true }),
       ),
-      "waiting-on-push": slackSessionStatus(
-        material({ approvablePush: true, lifecycle: "recovery" }),
-      ),
       recovery: slackSessionStatus(
         material({ lifecycle: "recovery", answerableRequest: true }),
       ),
@@ -950,7 +901,7 @@ describe("Slack payload fixtures: thread status", () => {
         material({ lifecycle: "paused", runningTurn: true }),
       ),
       closed: slackSessionStatus(
-        material({ lifecycle: "closed", approvablePush: true }),
+        material({ lifecycle: "closed", answerableRequest: true }),
       ),
     });
   });
@@ -992,8 +943,6 @@ describe("Slack payload fixtures: card edits and status writes", () => {
     const store = {
       markDue: async () => 0,
       markDueAt: async () => false,
-      markDueById: async () => false,
-      openPushCards: async () => [],
       expireInflight: async () => 0,
       claim: async () => batches.shift() ?? [],
       card: async () => card,
@@ -1129,11 +1078,9 @@ describe("Slack payload fixtures: card edits and status writes", () => {
       admissionState: "active",
       executionRevoked: false,
       unknownTurn: false,
-      checkpointRevision: null,
       answerableRequest: false,
       runningTurn: false,
       queuedTurn: false,
-      requestedPushes: [],
       actionStages: [],
       ...over,
     });

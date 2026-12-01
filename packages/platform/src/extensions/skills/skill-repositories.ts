@@ -1,5 +1,4 @@
 import {
-  type AcknowledgeSkillRepositoryNoticeResponse,
   type CheckSkillRepositoryResponse,
   type PutSkillRepositoryRefResponse,
   type PutSkillRepositorySkillSwitchResponse,
@@ -39,13 +38,14 @@ import type {
 import type {
   SkillGateFindingRecord,
   SkillRepository,
-  SkillRepositoryNotice,
+  SkillRepositoryPendingVersion,
   SkillRepositoryRead,
   SkillRepositorySkill,
   SkillRepositorySkillCheck,
   SkillRepositoryStore,
   SkillRepositorySync,
   SkillRepositoryTrigger,
+  SkillRepositoryVersionPoint,
 } from "../ports/skill-repository-store.ts";
 import {
   type GitHubSkillReader,
@@ -63,12 +63,12 @@ import {
   storable,
 } from "./skill-repository-listing.ts";
 
-// Skill repositories: an admin registers a public GitHub repository
-// by its address, and that registration is the approval. Its SKILL.md
-// directories are listed, each switched off. Registering, "지금 확인", a ref
-// change and the daily pass all read the listing the same way, and then
-// check the skills switched on: each one's files are read, judged by the
-// gate, and stored as its current version only when they pass.
+// Skill repositories: an admin registers a public GitHub repository by its
+// address. Its SKILL.md directories are listed, each switched off.
+// Registering, "지금 확인", a ref change and the daily pass all read the
+// listing the same way, and then check the skills switched on: each one's
+// files are read and judged by the gate, and what passes waits for a
+// manager's approval before it becomes the current version.
 
 type AppKey = Pick<GitHubAppCredential, "appId" | "apiBase" | "privateKey">;
 
@@ -126,11 +126,7 @@ function unchanged(skill: SkillRepositorySkill): boolean {
     skill.passedTreeSha === skill.treeSha &&
     skill.currentVersionId !== null &&
     skill.lastCheck?.result === "passed" &&
-    skill.lastCheck.versionId === skill.currentVersionId &&
-    // An open notice behind the current version is read again to catch up.
-    (skill.notice === null ||
-      skill.notice.acknowledgedAt !== null ||
-      skill.notice.to.versionId === skill.currentVersionId)
+    skill.lastCheck.versionId === skill.currentVersionId
   );
 }
 
@@ -206,16 +202,16 @@ function sourceCheckOf(
 }
 
 /**
- * A skill switched on that a manager should look at: a notice not yet
- * acknowledged, an update the gate or the checker held back, or no version
- * after a check. Only a later check clears the last two.
+ * A skill switched on that a manager should look at: an update the gate or
+ * the checker held back, or no version after a check. Only a later check
+ * clears them. A version waiting for approval is counted with the others
+ * awaiting review, not here.
  */
 export function needsAttention(skill: SkillRepositorySkill): boolean {
   if (!skill.enabled) return false;
-  if (skill.notice !== null && skill.notice.acknowledgedAt === null) {
-    return true;
+  if (skill.currentVersionId === null) {
+    return skill.lastCheck !== null && skill.pendingVersion === null;
   }
-  if (skill.currentVersionId === null) return skill.lastCheck !== null;
   const result = skill.lastCheck?.result;
   return result === "blocked" || result === "rejected" || result === "withheld";
 }
@@ -257,6 +253,10 @@ export function skillRepositoryView(
             result: sync.result,
             issues: sync.issues,
           },
+    discovery: repository.listing?.discovery ?? null,
+    plugins: (repository.listing?.plugins ?? []).map(
+      ({ name, external, paths }) => ({ name, external, paths }),
+    ),
     skill_count: repository.skillCount,
     attention_count:
       repository.removedAt === null ? skills.filter(needsAttention).length : 0,
@@ -293,6 +293,7 @@ function statusOf(
 ): SkillRepositorySkillView["status"] {
   if (skill.enabled) {
     if (skill.currentVersionId !== null) return "on";
+    if (skill.pendingVersion !== null) return "awaiting_approval";
     return skill.lastCheck === null ? "checking" : "failed";
   }
   if (skill.issues.length > 0) return "unavailable";
@@ -312,28 +313,29 @@ function compareUrl(
   return `https://github.com/${repository}/compare/${from}...${to}`;
 }
 
-function noticeView(
-  notice: SkillRepositoryNotice | null,
+/** The version waiting for a manager, as the approval screen reads it. */
+function pendingView(
+  pending: SkillRepositoryPendingVersion | null,
   repository: SkillRepository,
-): SkillRepositorySkillView["notice"] {
-  if (notice === null) return null;
-  const point = (one: SkillRepositoryNotice["from"]) => ({
+): SkillRepositorySkillView["pending_version"] {
+  if (pending === null) return null;
+  const point = (one: SkillRepositoryVersionPoint) => ({
     version_id: one.versionId,
     version: one.version,
     commit: one.commit,
   });
   return {
-    at: notice.at.toISOString(),
-    from: point(notice.from),
-    to: point(notice.to),
-    findings: notice.findings,
+    ...point(pending),
+    baseline: pending.baseline === null ? null : point(pending.baseline),
     compare_url: compareUrl(
       repository.repository,
-      notice.from.commit,
-      notice.to.commit,
+      pending.baseline?.commit ?? null,
+      pending.commit,
     ),
-    acknowledged_at: notice.acknowledgedAt?.toISOString() ?? null,
-    acknowledged_by: notice.acknowledgedBy,
+    checked_at: pending.gate?.at.toISOString() ?? null,
+    warnings: pending.gate?.warnings ?? [],
+    notices: pending.gate?.notices ?? [],
+    refusal: pending.refusal,
   };
 }
 
@@ -354,7 +356,9 @@ function skillView(
     present: skill.present,
     enabled: skill.enabled,
     current_version_id: skill.currentVersionId,
-    notice: noticeView(skill.notice, repository),
+    // Approval took the place of the notice; kept for consoles that read it.
+    notice: null,
+    pending_version: pendingView(skill.pendingVersion, repository),
     last_check: skill.lastCheck === null ? null : checkView(skill.lastCheck),
     tree_sha: skill.treeSha,
     file_count: skill.fileCount,
@@ -470,7 +474,13 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       return {
         kind: "listed",
         github,
-        read: { commit, license: github.license, entries: listing.entries },
+        read: {
+          commit,
+          license: github.license,
+          entries: listing.entries,
+          discovery: listing.discovery,
+          plugins: listing.plugins,
+        },
         rootFiles: repositoryRootFiles(tree),
       };
     } catch (error) {
@@ -903,66 +913,37 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     },
 
     /**
-     * Acknowledges a skill's update notice as read at `versionId`, its last
-     * version: one that has spanned on since is not.
+     * Asked right before a manager approves a version of the skill `name`:
+     * whether GitHub still answers for its repository as its checks read it,
+     * public and under the owner it was registered with. `not_repository`
+     * for a name no registered repository's skill holds.
      */
-    async acknowledge(
-      caller: Caller,
-      id: string,
-      skillId: string,
-      versionId: string,
-      ifMatch?: string,
-    ): Promise<AcknowledgeSkillRepositoryNoticeResponse> {
-      await manager(caller);
-      const sent = sentGeneration(
-        ifMatch,
-        "acknowledgeSkillRepositoryNotice",
-        caller,
-        id,
+    async readableForApproval(
+      workspaceId: string,
+      name: string,
+    ): Promise<"readable" | "unreadable" | "not_repository"> {
+      const id = await store.repositoryOf(workspaceId, name);
+      if (id === null) return "not_repository";
+      const repository = await store.find(workspaceId, id);
+      if (repository === null || repository.removedAt !== null) {
+        return "unreadable";
+      }
+      const app = (await deps.apps(workspaceId)).find(
+        (one) => one.id === repository.connectionId,
       );
-      const result = await store.acknowledge({
-        workspaceId: caller.ownerId,
-        id,
-        skillId,
-        versionId,
-        ifMatch: sent,
-        receiptId: newId(),
-        principal: caller,
-        managerRoles: EXTENSION_MANAGER_ROLES,
-      });
-      switch (result.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "outranked":
-          throw OUTRANKED();
-        case "removed":
-          throw refused(
-            "repository_removed",
-            "The repository is removed; register it again to bring it back",
-          );
-        case "mismatch":
-          throw MISMATCH(result.current);
-        case "no_notice":
-          throw refused("no_notice", "The skill has no notice to acknowledge");
-        case "changed":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The notice no longer ends at that version, or that version is no longer the current one; read it again",
-            undefined,
-            { reason_code: "notice_changed" },
-          );
-        case "unchanged":
-        case "acknowledged": {
-          const repository = await store.find(caller.ownerId, id);
-          if (repository === null) throw NOT_FOUND();
-          return {
-            ...(await detail(repository)),
-            receipt_id:
-              result.outcome === "acknowledged" ? result.receiptId : null,
-          };
-        }
+      if (app === undefined) return "unreadable";
+      try {
+        const github = await reader.repositoryById(
+          app,
+          repository.installationId,
+          repository.repositoryId,
+        );
+        return github?.public === true && github.ownerId === repository.ownerId
+          ? "readable"
+          : "unreadable";
+      } catch (error) {
+        if (!(error instanceof GitHubAppCheckError)) throw error;
+        return "unreadable";
       }
     },
 

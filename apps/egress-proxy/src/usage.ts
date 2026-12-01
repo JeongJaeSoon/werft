@@ -132,7 +132,7 @@ const STANDARD_TIERS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * A Responses `service_tier` as a speed. `priority` and `fast` are the fast
+ * A request's `service_tier` as a speed. `priority` and `fast` are the fast
  * speed; a tier named by none of them is reported under its own name, which
  * the price table cannot match and so prices high.
  */
@@ -143,14 +143,11 @@ function tierSpeed(tier: unknown): string {
   return nameOf(tier) ?? "unknown";
 }
 
-/** Output charged to a cut Responses stream whose request set no cap. */
-const UNCAPPED_OUTPUT_ALLOWANCE = 32_768;
-
 /**
- * What a Responses object says beside its `usage`: the tier it ran at, and
- * the searches that ran (a failed one is not billed).
+ * What a JSON answer says beside its `usage`: the tier it ran at, and the
+ * searches that ran (a failed one is not billed).
  */
-function responseExtras(answer: unknown): Counts {
+function answerExtras(answer: unknown): Counts {
   if (typeof answer !== "object" || answer === null) return {};
   const { service_tier: tier, output } = answer as Record<string, unknown>;
   const extras: Counts = {};
@@ -184,7 +181,8 @@ function countsOf(value: unknown): Counts {
     const found = count((value as Record<string, unknown>)[name]);
     if (found !== undefined) counts[name] = found;
   }
-  // A Responses answer: its input already includes the cached tokens.
+  // An OpenAI answer (the Decisions API's): its input already includes the
+  // cached tokens.
   const details = (value as Record<string, unknown>).input_tokens_details;
   const cached =
     typeof details === "object" && details !== null
@@ -280,19 +278,13 @@ export function unbilledUsage(request: Uint8Array | null): MessagesUsage {
 }
 
 /** A call charged from its request alone: see the module comment. */
-export function requestEstimate(
-  request: Uint8Array | null,
-  responses = false,
-): MessagesUsage {
+export function requestEstimate(request: Uint8Array | null): MessagesUsage {
   const { model, maxTokens, speed, inferenceGeo } = requested(request);
   return usageOf(
     model,
     {
       input_tokens: request?.byteLength ?? 0,
-      // A Messages request must set its cap; a Responses request may not, and
-      // then bills whatever the model reasoned.
-      output_tokens:
-        maxTokens === 0 && responses ? UNCAPPED_OUTPUT_ALLOWANCE : maxTokens,
+      output_tokens: maxTokens,
       speed,
       inferenceGeo,
     },
@@ -314,7 +306,7 @@ export type UsageMeter = {
  */
 export function usageMeter(
   contentType: string | null,
-  options: { requestModel?: boolean; responses?: boolean } = {},
+  options: { requestModel?: boolean } = {},
 ): UsageMeter {
   const decoder = new TextDecoder();
   if ((contentType ?? "").toLowerCase().startsWith("text/event-stream")) {
@@ -323,9 +315,6 @@ export function usageMeter(
     let stopped = false;
     let delivered = 0;
     let searched = 0;
-    // A Responses stream states its usage only in the last event, so one cut
-    // short has no count to start from.
-    let responses = options.responses === true;
     let line = "";
     let skipping = false;
     const event = (data: string) => {
@@ -336,51 +325,8 @@ export function usageMeter(
         return;
       }
       if (typeof parsed !== "object" || parsed === null) return;
-      const { type, message, usage, delta, response, item } = parsed as Record<
-        string,
-        unknown
-      >;
-      if (typeof type === "string" && type.startsWith("response.")) {
-        const answer =
-          typeof response === "object" && response !== null
-            ? (response as Record<string, unknown>)
-            : undefined;
-        model = modelOf(answer?.model) ?? model;
-        responses = true;
-        // The tier the call runs at is known from its first event on, which
-        // matters for a request that left it to `auto`.
-        if (typeof answer?.service_tier === "string") {
-          counts = { ...counts, speed: tierSpeed(answer.service_tier) };
-        }
-        if (
-          type === "response.completed" ||
-          type === "response.incomplete" ||
-          type === "response.failed"
-        ) {
-          counts = {
-            ...counts,
-            ...countsOf(answer?.usage),
-            ...responseExtras(answer),
-          };
-          // A failed response, or one that names no usage, is not a full
-          // account: it is charged like a stream that was cut.
-          stopped =
-            type !== "response.failed" &&
-            typeof answer?.usage === "object" &&
-            answer.usage !== null;
-        } else if (type.endsWith(".delta") && typeof delta === "string") {
-          delivered += delta.length;
-        } else if (
-          type === "response.output_item.done" &&
-          typeof item === "object" &&
-          item !== null &&
-          (item as Record<string, unknown>).type === "web_search_call" &&
-          (item as Record<string, unknown>).status !== "failed"
-        ) {
-          // A search done before the stream was cut is already billed.
-          searched += 1;
-        }
-      } else if (type === "message_start" && typeof message === "object") {
+      const { type, message, usage, delta } = parsed as Record<string, unknown>;
+      if (type === "message_start" && typeof message === "object") {
         const started = message as Record<string, unknown> | null;
         model = modelOf(started?.model) ?? model;
         counts = { ...counts, ...countsOf(started?.usage) };
@@ -448,14 +394,12 @@ export function usageMeter(
         }
       },
       result(request) {
-        if (model === undefined) return requestEstimate(request, responses);
+        if (model === undefined) return requestEstimate(request);
         const named = namesTokens(counts);
         if (stopped && named) return usageOf(model, counts, false, request);
-        // Hidden reasoning is billed as output yet never delivered, so a cut
-        // Responses stream is charged what the request allowed, as is a
-        // stream that ended without naming a token.
-        const allowed =
-          responses || !named ? requestEstimate(request, responses) : undefined;
+        // A stream that ended without naming a token is charged what the
+        // request allowed.
+        const allowed = named ? undefined : requestEstimate(request);
         return usageOf(
           model,
           {
@@ -498,15 +442,12 @@ export function usageMeter(
             ? requested(request).model
             : modelOf(body?.model);
           if (model !== undefined) {
-            const said = { ...countsOf(body?.usage), ...responseExtras(body) };
+            const said = { ...countsOf(body?.usage), ...answerExtras(body) };
             if (namesTokens(said)) return usageOf(model, said, false, request);
             // Only the tokens come from the request: the model, searches and
             // speed the answer named still price it, so that an alias nothing
             // prices is not charged as the model asked for.
-            const { input_tokens, output_tokens } = requestEstimate(
-              request,
-              options.responses === true,
-            );
+            const { input_tokens, output_tokens } = requestEstimate(request);
             return usageOf(
               model,
               { ...said, input_tokens, output_tokens },
@@ -516,7 +457,7 @@ export function usageMeter(
           }
         } catch {}
       }
-      return requestEstimate(request, options.responses === true);
+      return requestEstimate(request);
     },
   };
 }

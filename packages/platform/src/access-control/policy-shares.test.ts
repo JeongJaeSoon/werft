@@ -13,7 +13,10 @@ import {
 } from "@werft-ai/contracts";
 import { createPendingRequestService } from "../decision/pending-service.ts";
 import type { PendingRequestStore } from "../sessions/ports/pending-requests.ts";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
+import type {
+  RequestPlace,
+  SessionViewer,
+} from "../sessions/ports/session-share-store.ts";
 import {
   type AgentAuthority,
   type Caller,
@@ -84,6 +87,19 @@ const sessions: SessionAccess = {
     const origin = ORIGIN[sessionId];
     return origin
       ? { creatorUserId: origin.creatorUserId, creatorApiKeyId: origin.key }
+      : null;
+  },
+  // Every session's cards were asked for in the console by whoever started it.
+  async requestPlace(ownerId, sessionId): Promise<RequestPlace | null> {
+    const origin = ORIGIN[sessionId];
+    return origin
+      ? {
+          workspaceId: ownerId,
+          agentId: AGENT_A,
+          place: "console",
+          requesterUserId: origin.creatorUserId,
+          channels: [],
+        }
       : null;
   },
 };
@@ -589,6 +605,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       async listOpen() {
         return [];
       },
+      async listOpenAcross() {
+        return [];
+      },
       async answerAtomic() {
         answered += 1;
         throw new Error("never reached");
@@ -662,6 +681,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         async listOpen() {
           return [];
         },
+        async listOpenAcross() {
+          return [];
+        },
         async answerAtomic() {
           answered += 1;
           throw new Error("never reached");
@@ -708,6 +730,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       authorization: createAuthorizationPolicy({ identity, agents, sessions }),
       store: {
         async listOpen() {
+          return [];
+        },
+        async listOpenAcross() {
           return [];
         },
         async answerAtomic() {

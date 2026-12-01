@@ -1,5 +1,4 @@
-import { answerTextInputSchema } from "@werft-ai/contracts";
-import { Button, Field, FieldError, FieldLabel, Textarea } from "@werft-ai/ui";
+import { Button, Field, FieldLabel, Textarea } from "@werft-ai/ui";
 import {
   type FormEvent,
   type JSX,
@@ -151,88 +150,19 @@ export function DenialForm({
   );
 }
 
-export interface NoteFormProps extends FormProps {
-  readonly messages: {
-    readonly note: string;
-    readonly noteSubmit: string;
-    readonly noteRequired: string;
-    readonly noteTooLong: string;
-    readonly cancel: string;
-  };
-  /** Takes the trimmed instruction, which the API hands to the model. */
-  readonly onAllow: (reason: string) => void;
-}
-
-/**
- * The form "allow with instruction" opens. Unlike a denial's reason, the
- * instruction is required: without one, the plain allow is the way.
- */
-export function NoteForm({
-  form,
-  messages,
-  onAllow,
-  pending,
-  blocked,
-}: NoteFormProps): JSX.Element {
-  const [problem, setProblem] = useState<string>();
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (blocked) return;
-    const text = form.text.trim();
-    const found =
-      text === ""
-        ? messages.noteRequired
-        : answerTextInputSchema.safeParse(text).success
-          ? undefined
-          : messages.noteTooLong;
-    setProblem(found);
-    if (found === undefined) onAllow(text);
-    else form.fieldRef.current?.focus();
-  };
-  return (
-    <form className="flex flex-col gap-3" onSubmit={submit}>
-      <Field>
-        <FieldLabel>{messages.note}</FieldLabel>
-        <Textarea
-          ref={form.fieldRef}
-          value={form.text}
-          readOnly={pending}
-          onChange={(event) => {
-            form.setText(event.target.value);
-            setProblem(undefined);
-          }}
-        />
-        <FieldError>{problem}</FieldError>
-      </Field>
-      <FormButtons
-        pending={pending}
-        blocked={blocked}
-        variant="default"
-        submit={messages.noteSubmit}
-        cancel={messages.cancel}
-        onCancel={form.cancel}
-      />
-    </form>
-  );
-}
-
 export interface AnswerFormsProps {
   readonly denial: AnswerForm;
-  readonly note: AnswerForm;
-  readonly messages: DenialFormProps["messages"] & NoteFormProps["messages"];
+  readonly messages: DenialFormProps["messages"];
   readonly onDeny: DenialFormProps["onDeny"];
-  readonly onAllow: NoteFormProps["onAllow"];
   readonly pending: boolean;
   readonly blocked: boolean;
 }
 
-/** Whichever of a request's two forms is open, the denial first; else none. */
+/** The denial form while it is open; else nothing. */
 export function AnswerForms({
   denial,
-  note,
   messages,
   onDeny,
-  onAllow,
   pending,
   blocked,
 }: AnswerFormsProps): JSX.Element | null {
@@ -241,14 +171,6 @@ export function AnswerForms({
       form={denial}
       messages={messages}
       onDeny={onDeny}
-      pending={pending}
-      blocked={blocked}
-    />
-  ) : note.shown ? (
-    <NoteForm
-      form={note}
-      messages={messages}
-      onAllow={onAllow}
       pending={pending}
       blocked={blocked}
     />

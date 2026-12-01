@@ -227,11 +227,13 @@ export function createGitHubGate(deps: {
       ) {
         return await refuse("repository_not_allowed");
       }
-      if (
-        work.purpose === "push" &&
-        pushDecisionOf(context.policy) === "deny"
-      ) {
-        return await refuse("repository_not_allowed");
+      if (work.purpose === "push") {
+        if (context.policy.settings === "invalid") {
+          return await refuse("github_settings_unsupported");
+        }
+        if (pushDecisionOf(context.policy) === "deny") {
+          return await refuse("repository_not_allowed");
+        }
       }
       let entry: SessionCatalog["repositories"][string];
       if (own) {

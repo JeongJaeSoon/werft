@@ -45,6 +45,25 @@ export const PUBLIC_UPSTREAM_UNDECIDED: Record<
   unreachable: "The endpoint's name did not resolve; try again",
 };
 
+/** What the proxy that asks said it keeps to, by its features header. */
+export type ProxyReads = {
+  /** `registered-private-upstream`: the `private` mark and its deny list. */
+  privateMark: boolean;
+  /** `registered-public-deny`: a deny list on a grant under the public rules. */
+  publicDeny: boolean;
+};
+
+/** What a proxy's authorize said it keeps to, as the gateway reads it. */
+export function proxyReads(request: {
+  registeredPrivateUpstream?: boolean | undefined;
+  registeredPublicDeny?: boolean | undefined;
+}): ProxyReads {
+  return {
+    privateMark: request.registeredPrivateUpstream === true,
+    publicDeny: request.registeredPublicDeny === true,
+  };
+}
+
 export type PrivateUpstreamRefusal =
   | "egress_proxy_outdated"
   | "private_deny_unavailable";
@@ -80,4 +99,40 @@ export async function registeredUpstream(
   const deny = await gate.deny();
   if (deny === null || deny.length === 0) return "private_deny_unavailable";
   return { ...upstream, allow: "private", deny: [...deny] };
+}
+
+/**
+ * A public upstream, judged here, as its grant carries it to a proxy that
+ * reads a deny list on it: with the installation's own hosts, which that
+ * proxy weighs against the addresses it connects to, since its lookup of
+ * the name may answer otherwise than the judgment's did. No list to give,
+ * no grant: `installation_hosts_pending`, as when the judgment could not
+ * tell. A proxy that does not read it gets the upstream as it is.
+ */
+export async function publicDenied(
+  upstream: EgressUpstream,
+  asked: Promise<readonly string[] | null> | undefined,
+): Promise<EgressUpstream | "installation_hosts_pending"> {
+  if (asked === undefined) return upstream;
+  const deny = await asked;
+  if (deny === null || deny.length === 0) return "installation_hosts_pending";
+  return { ...upstream, deny: [...deny] };
+}
+
+/**
+ * The installation's own hosts for `publicDenied`, asked now: beside the
+ * judgment, which asks them too, not after it, where the two in a row could
+ * outlast the authorizer's deadline. Undefined for a proxy that does not
+ * read them.
+ */
+export function publicDenyAsked(
+  proxyReadsDeny: boolean,
+  gate: PrivateUpstreamGate | undefined,
+): Promise<readonly string[] | null> | undefined {
+  if (!proxyReadsDeny || gate === undefined) return undefined;
+  const asked = gate.deny();
+  // Awaited only once the judgment passes; a throw before then is no
+  // unhandled one.
+  asked.catch(() => {});
+  return asked;
 }

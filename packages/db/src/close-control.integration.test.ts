@@ -45,6 +45,7 @@ import {
   workerOf,
 } from "./testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
+import { testPolicyApproval } from "./testing/push-approval.ts";
 import {
   newPartitionedSession,
   type PartitionedSession as Session,
@@ -1040,7 +1041,7 @@ integration("close on PostgreSQL", () => {
     expect((await receiptRow(response.receipt_id)).status).toBe("succeeded");
   });
 
-  test("close leaves push requests alone: one on the final checkpoint is approved after it, one from inside the last turn meets checkpoint_moved", async () => {
+  test("close leaves push requests alone: one on the final checkpoint and one from inside the last turn stay approved at the revision they pinned", async () => {
     const pushes = createPostgresPushRequests(db);
     const requester: ReceiptActor = {
       principal: { kind: "api_key", id: "key-writer" },
@@ -1058,27 +1059,19 @@ integration("close on PostgreSQL", () => {
         repositoryBinding: "sha256:binding",
         checkpointRevision: revision,
         gitCommit: "b".repeat(40),
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
       });
-    const approve = (session: Session, pushRequestId: string) =>
-      pushes.decide({
-        ownerId: session.ownerId,
-        sessionId: session.sessionId,
-        pushRequestId,
-        actor: requester,
-        decision: "approve",
-        gitCommit: "b".repeat(40),
-        reason: null,
-        idempotencyKey: crypto.randomUUID(),
-        payloadHash: "h-decide",
-      });
+    const stateOf = (session: Session, pushRequestId: string) =>
+      pushes.get(session.ownerId, session.sessionId, pushRequestId);
 
     const done = await idleCovered("push-after");
     const pinned = await request(done, 0);
     if (pinned.outcome !== "written") throw new Error(pinned.outcome);
     expect((await accepted(done)).receipt_status).toBe("succeeded");
-    expect((await approve(done, pinned.request.id)).outcome).toBe("written");
+    expect(await stateOf(done, pinned.request.id)).toMatchObject({
+      state: "approved",
+    });
 
     const inside = await newSession("push-inside");
     const worker = await claim(inside);
@@ -1094,9 +1087,9 @@ integration("close on PostgreSQL", () => {
     expect((await receiptRow(response.receipt_id)).result).toMatchObject({
       checkpoint_revision: 1,
     });
-    expect(await approve(inside, early.request.id)).toMatchObject({
-      outcome: "refused",
-      refusal: "checkpoint_moved",
+    expect(await stateOf(inside, early.request.id)).toMatchObject({
+      state: "approved",
+      checkpoint_revision: 0,
     });
   });
 

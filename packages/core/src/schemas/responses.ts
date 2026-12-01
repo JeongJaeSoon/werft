@@ -6,7 +6,6 @@ import {
   achievementJudgeResponseSchema,
   achievementRuleChangeResponseSchema,
   achievementTypeChangeResponseSchema,
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   activateAgentResponseSchema,
   agentAdminChangeResponseSchema,
   agentAdminsViewSchema,
@@ -20,6 +19,7 @@ import {
   agentUsageSchema,
   agentWorkspaceMcpServerListSchema,
   apiRootResponseSchema,
+  assignOwnerlessAgentAdminResponseSchema,
   auditReadResponseSchema,
   auditRetentionResponseSchema,
   authMeResponseSchema,
@@ -89,6 +89,7 @@ import {
   listAgentGitHubRepositoriesResponseSchema,
   listAgentIdentitiesResponseSchema,
   listAgentsResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listApiKeysResponseSchema,
   listAuditEventsResponseSchema,
   listConnectionOptionsResponseSchema,
@@ -102,6 +103,7 @@ import {
   listMembersResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -130,7 +132,6 @@ import {
   postSessionMessageResponseSchema,
   providerLoginCallbackResponseSchema,
   pushRequestSchema,
-  pushRequestViewSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledResponseSchema,
   putAgentGitHubRepositoryAccessResponseSchema,
@@ -384,6 +385,7 @@ export const responseSchemas = {
   "GET /v1/sessions/{id}/turns/{turn_id}": getTurnResponseSchema,
   "POST /v1/sessions/{id}/turns/{turn_id}/continue":
     postSessionMessageResponseSchema,
+  "GET /v1/pending-requests": listAnswerablePendingRequestsResponseSchema,
   "GET /v1/sessions/{id}/pending-requests": listPendingRequestsResponseSchema,
   "POST /v1/sessions/{id}/answers": postSessionAnswerResponseSchema,
   "POST /v1/sessions/{id}/interrupt": receiptAcceptedResponseSchema,
@@ -394,12 +396,7 @@ export const responseSchemas = {
   "POST /v1/sessions/{id}/recovery-decisions": receiptAcceptedResponseSchema,
   "POST /v1/sessions/{id}/push-requests": pushRequestSchema,
   "GET /v1/sessions/{id}/push-requests": listPushRequestsResponseSchema,
-  "GET /v1/sessions/{id}/push-requests/{push_request_id}":
-    pushRequestViewSchema,
-  "POST /v1/sessions/{id}/push-requests/{push_request_id}/approve":
-    pushRequestSchema,
-  "POST /v1/sessions/{id}/push-requests/{push_request_id}/reject":
-    pushRequestSchema,
+  "GET /v1/sessions/{id}/push-requests/{push_request_id}": pushRequestSchema,
   "POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request":
     openPullRequestResponseSchema,
   "POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request/comments":
@@ -488,8 +485,6 @@ export const responseSchemas = {
     putSkillRepositoryRefResponseSchema,
   "PUT /v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch":
     putSkillRepositorySkillSwitchResponseSchema,
-  "POST /v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge":
-    acknowledgeSkillRepositoryNoticeResponseSchema,
   "GET /v1/workspace/skill-repositories/{id}/usage": skillRepositoryUsageSchema,
   "POST /v1/workspace/skills/{name}/revert": revertSkillResponseSchema,
   "GET /v1/workspace/skills/versions/{id}/files": skillVersionFilesSchema,
@@ -547,6 +542,9 @@ export const responseSchemas = {
   "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}":
     agentAdminChangeResponseSchema,
   "GET /v1/administered-agents": listAdministeredAgentsResponseSchema,
+  "GET /v1/ownerless-agents": listOwnerlessAgentsResponseSchema,
+  "POST /v1/ownerless-agents/{id}/admins":
+    assignOwnerlessAgentAdminResponseSchema,
   "GET /v1/connections": listConnectionOptionsResponseSchema,
   "GET /v1/usable-agents": listUsableAgentsResponseSchema,
   "GET /v1/achievement-categories": listAchievementCategoriesResponseSchema,

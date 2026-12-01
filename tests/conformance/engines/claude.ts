@@ -1,4 +1,4 @@
-import { bash, scripted } from "../../e2e/client.ts";
+import { bash, scripted, write } from "../../e2e/client.ts";
 import {
   type Capability,
   type EngineFixture,
@@ -7,6 +7,10 @@ import {
 } from "../engine.ts";
 
 const MESSAGES_URL = "E2E_MESSAGES_URL";
+// The release runs auto mode and the fake's safety check allows every call,
+// so no shell line reaches a person; a write under .claude/ does in every
+// mode. The approval "command" names that Write step.
+const APPROVAL = "write .claude/approved.txt";
 
 /** claude_agent_sdk against the compose fake Messages API. */
 export function claudeEngine(env = process.env): EngineFixture {
@@ -20,14 +24,16 @@ export function claudeEngine(env = process.env): EngineFixture {
     // The Claude engine enforces its budget inside the SDK, and the fake
     // Messages API reports no scripted usage.
     capabilities: new Set<Capability>(),
-    // The release runs auto mode and the fake's safety check allows every
-    // call, so only an ask rule reaches a person: sed's `w` is on that list.
-    approvalCommand: 'echo conformance | sed -n "w approved.txt"',
+    approvalCommand: APPROVAL,
     prompt: (script) =>
       scripted(
         script.id,
         [
-          ...script.commands.map(bash),
+          ...script.commands.map((command) =>
+            command === APPROVAL
+              ? write(".claude/approved.txt", "conformance\n")
+              : bash(command),
+          ),
           ...(script.pushTool ? [{ tool: PUSH_TOOL, input: {} }] : []),
         ],
         script.final,

@@ -20,6 +20,11 @@ export type McpEgressRequest = {
    * `registered-private-upstream`).
    */
   registeredPrivateUpstream?: boolean;
+  /**
+   * The proxy reads a deny list on a grant under the public rules (it sent
+   * `registered-public-deny`).
+   */
+  registeredPublicDeny?: boolean;
 };
 
 export type McpEgressDecision =

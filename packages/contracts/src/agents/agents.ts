@@ -30,7 +30,6 @@ import {
   workspaceIdSchema,
 } from "../shared/index.ts";
 import { providerKindSchema } from "../shared/provider-kind.ts";
-import { runtimeKindSchema } from "../shared/runtime-kind.ts";
 import { cardEnvDeclarationSchema } from "./env-variables.ts";
 
 export {
@@ -457,8 +456,8 @@ export const agentSchema = z
     ownerless: z.boolean(),
     /**
      * When the agent was first seen with no one to administer it, cleared
-     * once someone is. Can lag `ownerless` by one reconciler pass. An
-     * ownerless agent keeps starting new sessions.
+     * once someone is. Lags `ownerless` until a reconciler pass reaches it,
+     * usually the next one. An ownerless agent keeps starting new sessions.
      */
     ownerless_since: timestampSchema.nullable(),
     created_by: userIdSchema.nullable(),
@@ -611,8 +610,8 @@ export const AGENT_GITHUB_ACTIONS_ALLOW_MAX = 32;
 
 /**
  * What an agent's GitHub work may reach, pinned on its release. A release
- * without it runs as before: every repository the workspace ceiling allows, no
- * push approval, no optional permission.
+ * without it runs as before: every repository the workspace ceiling allows and
+ * no optional permission.
  */
 const agentGitHubFields = {
   /** Catalog repository ids. */
@@ -620,7 +619,6 @@ const agentGitHubFields = {
     .array(z.string().min(1).max(128))
     .min(1)
     .max(AGENT_GITHUB_REPOSITORIES_MAX),
-  push_approval: z.boolean(),
   features: githubFeaturesSchema,
   actions_allow: z
     .array(
@@ -639,13 +637,26 @@ const agentGitHubFields = {
 export const agentGitHubSchema = z.object(agentGitHubFields).strict();
 
 /**
+ * The retired "approve before push" switch. Clients can no longer set it; a
+ * stored `true` refuses every push (`retiredApprovalOf`). Writers still put
+ * `false` into pins, snapshots and the NOT NULL column, so an image from
+ * before the switch went, which requires the key, reads them as allowing only
+ * what this image allows.
+ */
+const retiredPushApproval = { push_approval: z.boolean().optional() };
+
+/**
  * A stored pin as it is read: `features` leaves out what this build does not
  * know (`storedGitHubFeaturesSchema`). Anything else unknown still fails the
  * read, since a key there may narrow (an allow-list entry's condition) and
  * dropping it would widen.
  */
 export const storedAgentGitHubSchema = z
-  .object({ ...agentGitHubFields, features: storedGitHubFeaturesSchema })
+  .object({
+    ...agentGitHubFields,
+    ...retiredPushApproval,
+    features: storedGitHubFeaturesSchema,
+  })
   .strict();
 
 /**
@@ -656,6 +667,7 @@ export const storedAgentGitHubSchema = z
 export const releasePinGitHubSchema = z
   .object({
     ...agentGitHubFields,
+    ...retiredPushApproval,
     features: storedGitHubFeaturesSchema.catchall(z.boolean()),
   })
   .strict();
@@ -719,30 +731,24 @@ export const agentGitHubSettingsInputSchema =
   );
 
 /**
- * The bound `push_attached` puts on a push to any repository; the stricter of
- * it and `push_approval` applies (`pushDecisionOf`). Stored on
- * `agent_github_settings.push_attached`, never on a release pin. Where no
- * person chose one (a pin, no row, a null column) it is `allow`.
+ * The push policy for any repository: `allow` pushes, `deny` refuses; no
+ * person is asked. Stored on `agent_github_settings.push_attached`, never on a
+ * release pin. Where no person chose one (a pin, no row, a null column) it is
+ * `allow`.
  */
-export const PUSH_ATTACHED_VALUES = ["allow", "ask", "deny"] as const;
+export const PUSH_ATTACHED_VALUES = ["allow", "deny"] as const;
 export const pushAttachedSchema = z.enum(PUSH_ATTACHED_VALUES);
 export type PushAttached = z.infer<typeof pushAttachedSchema>;
 
-const PUSH_ATTACHED_STRICTNESS: Record<PushAttached, number> = {
-  allow: 0,
-  ask: 1,
-  deny: 2,
-};
-
-/** The stricter of two values: `deny > ask > allow`. */
-export function meetPushAttached(a: PushAttached, b: PushAttached) {
-  return PUSH_ATTACHED_STRICTNESS[a] >= PUSH_ATTACHED_STRICTNESS[b] ? a : b;
+/** The stricter of the values: `deny` if any is. */
+export function meetPushAttached(...values: PushAttached[]): PushAttached {
+  return values.includes("deny") ? "deny" : "allow";
 }
 
 /**
- * A stored value as it applies. A row saved before the column has none, and
- * nobody chose to be asked, so it allows; a value this image does not know is
- * refused, never guessed at.
+ * A stored value as it applies. A row saved before the column has none, so
+ * it allows. Anything else this image does not know is refused, never
+ * guessed at: the retired `ask` too, since no person decides a push now.
  */
 export function pushAttachedOf(stored: unknown): PushAttached {
   if (stored === null || stored === undefined) return "allow";
@@ -750,23 +756,32 @@ export function pushAttachedOf(stored: unknown): PushAttached {
   return parsed.success ? parsed.data : "deny";
 }
 
+/** What a stored `push_approval` means now: on refuses, off or absent allows. */
+export function retiredApprovalOf(stored: {
+  push_approval?: boolean | undefined;
+}): PushAttached {
+  return stored.push_approval === true ? "deny" : "allow";
+}
+
+/** A stored pin or settings value without the retired switch. */
+export function withoutRetiredApproval<
+  T extends { push_approval?: boolean | undefined },
+>(stored: T): Omit<T, "push_approval"> {
+  const { push_approval: _retired, ...rest } = stored;
+  return rest;
+}
+
 /**
- * What a push to any repository needs: `allow` pushes without a person, `ask`
- * waits for one, `deny` refuses. One rule for every repository, the stricter
- * of `push_approval` and `push_attached`. No settings at all (`null`: no row
- * and no pin) is nobody asking for a person, so only `push_attached` applies;
- * `settings` that cannot be read ask. A caller reads this at run time, so a push intent made under an older
- * rule (its stored class is audit only) is judged again by this one.
+ * What a push to any repository gets: `allow` pushes, `deny` refuses. One
+ * rule for every repository. `settings` that cannot be read refuse. A caller
+ * reads this at run time, so a push intent made under an older rule (its
+ * stored class is audit only) is judged again by this one.
  */
 export function pushDecisionOf(policy: {
   settings: AgentGitHub | "invalid" | null;
   pushAttached: PushAttached;
 }): PushAttached {
-  const { settings } = policy;
-  if (settings === "invalid")
-    return meetPushAttached("ask", policy.pushAttached);
-  const approval: PushAttached = settings?.push_approval ? "ask" : "allow";
-  return meetPushAttached(approval, policy.pushAttached);
+  return policy.settings === "invalid" ? "deny" : policy.pushAttached;
 }
 
 /**
@@ -784,20 +799,21 @@ export const githubPolicyStartSchema = z.object({
   settings: storedAgentGitHubSettingsSchema,
   /**
    * `push_attached` at start. On the envelope, not in `settings`, so an image
-   * from before it still reads the snapshot. Absent: `allow`, as a null
-   * column reads.
+   * from before it still reads the snapshot. Read with `pushAttachedOf`:
+   * absent allows, as a null column reads, and a value this image does not
+   * know (the retired `ask`) refuses pushes without closing the session.
    */
-  push_attached: pushAttachedSchema.optional(),
+  push_attached: z.unknown().optional(),
 });
 export type GitHubPolicyStart = z.infer<typeof githubPolicyStartSchema>;
 
 /**
  * What a session may do when it started under `start` and the settings are
  * `current` now. Only narrows, per field: the repository lists intersect, a
- * push needs approval if either asks for it, a feature needs both (`merge`
- * too, which a pin never has: a session on a release's pin does not merge).
- * `actions_allow` holds globs and branch meanings, so it is not intersected:
- * the result keeps the current list and the caller also checks the start's.
+ * feature needs both (`merge` too, which a pin never has: a session on a
+ * release's pin does not merge). `actions_allow` holds globs and branch
+ * meanings, so it is not intersected: the result keeps the current list and
+ * the caller also checks the start's.
  */
 export function meetGitHubSettings(
   start: AgentGitHubSettings,
@@ -806,7 +822,6 @@ export function meetGitHubSettings(
   const kept = new Set(current.repositories);
   return {
     repositories: start.repositories.filter((id) => kept.has(id)),
-    push_approval: start.push_approval || current.push_approval,
     features: {
       workflows: start.features.workflows && current.features.workflows,
       actions: start.features.actions && current.features.actions,
@@ -837,7 +852,7 @@ export type AgentGitHubSettingsRow = {
   features: unknown;
   actionsAllow: unknown;
   startRepositoryId: string | null;
-  /** Null on a row saved before the column; reads as `ask`. */
+  /** Null on a row saved before the column; reads as `allow`. */
   pushAttached: string | null;
   revision: number;
   /**
@@ -847,13 +862,9 @@ export type AgentGitHubSettingsRow = {
   updatedBy: string | null;
 };
 
-/**
- * What an agent session reads when it has no row: nothing reachable. Push
- * approval is off, as for any agent nobody chose it for.
- */
+/** What an agent session reads when it has no row: nothing reachable. */
 export const GITHUB_POLICY_CLOSED: AgentGitHub = {
   repositories: [],
-  push_approval: false,
   features: {
     workflows: false,
     actions: false,
@@ -867,8 +878,8 @@ export const GITHUB_POLICY_CLOSED: AgentGitHub = {
 export type EffectiveGitHubPolicy = {
   source: GitHubPolicySource;
   /**
-   * Null only on a release from before GitHub settings: no list applies and
-   * a person approves each push. Closed is GITHUB_POLICY_CLOSED, never null.
+   * Null only on a release from before GitHub settings: no list applies.
+   * Closed is GITHUB_POLICY_CLOSED, never null.
    * Once a session has a start to compare with (its pin, or its snapshot)
    * this is the meet of that start and the agent's settings now.
    */
@@ -890,9 +901,10 @@ export type EffectiveGitHubPolicy = {
   /** False when GitHub was off for the agent as the session started. */
   enabledAtStart: boolean;
   /**
-   * Whether a push to an attached repository needs a person. Like the other
-   * fields it only narrows after the session starts. A release pin has no
-   * value of its own and means `allow`; a row a person saved sets it.
+   * Whether a push to any repository is allowed. Like the other fields it
+   * only narrows after the session starts. A release pin has no value of its
+   * own and allows; a row a person saved sets it. A stored `push_approval`
+   * on, or the retired `ask`, anywhere the session reads makes it `deny`.
    */
   pushAttached: PushAttached;
 };
@@ -974,10 +986,10 @@ export function effectiveGitHubPolicy(input: {
           features: agentRow.features,
           actions_allow: agentRow.actionsAllow,
         });
-  // Unreadable settings never widen: every reader of these asks or refuses.
+  // Unreadable settings never widen: every reader of these refuses.
   const invalid = (source: GitHubPolicySource): EffectiveGitHubPolicy => ({
     ...UNSET,
-    pushAttached: "ask",
+    pushAttached: "deny",
     source,
     settings: "invalid",
     agentSettingsRevision: agentRow?.revision ?? null,
@@ -987,15 +999,19 @@ export function effectiveGitHubPolicy(input: {
     const pin = hasPin
       ? storedAgentGitHubSchema.safeParse(input.releasePin)
       : null;
-    if (agentRow === null || current === null) {
-      if (pin === null) return { ...UNSET, source: "release", settings: null };
-      if (!pin.success) return invalid("release");
-      return {
-        ...UNSET,
-        source: "release",
-        settings: pinUnderSwitches(pin.data),
-      };
-    }
+    if (pin !== null && !pin.success) return invalid("release");
+    const pinned =
+      pin === null
+        ? null
+        : {
+            settings: pinUnderSwitches(withoutRetiredApproval(pin.data)),
+            pushAttached: retiredApprovalOf(pin.data),
+          };
+    const pinOnly: EffectiveGitHubPolicy =
+      pinned === null
+        ? { ...UNSET, source: "release", settings: null }
+        : { ...UNSET, source: "release", ...pinned };
+    if (agentRow === null || current === null) return pinOnly;
     // A row this image cannot read closes the session whoever wrote it.
     if (
       !current.success ||
@@ -1003,44 +1019,36 @@ export function effectiveGitHubPolicy(input: {
     ) {
       return invalid("release");
     }
-    if (pin !== null && !pin.success) return invalid("release");
-    if (agentRow.updatedBy === null) {
-      // A migration's row must not narrow a session that started before it.
-      return {
-        ...UNSET,
-        source: "release",
-        settings: pin === null ? null : pinUnderSwitches(pin.data),
-      };
-    }
-    if (pin === null) {
+    // A migration's row must not narrow a session that started before it.
+    if (agentRow.updatedBy === null) return pinOnly;
+    const row = withoutRetiredApproval(current.data);
+    const rowPush = meetPushAttached(
+      releasePushAttached(agentRow),
+      retiredApprovalOf(current.data),
+    );
+    if (pinned === null) {
       return {
         ...UNSET,
         source: "release",
         settings: null,
         agentSettingsRevision: agentRow.revision,
-        currentRepositories: current.data.repositories,
-        // With no pin the settings stay the release's, but approval a person
-        // turned on after the start still asks.
-        pushAttached: meetPushAttached(
-          releasePushAttached(agentRow),
-          current.data.push_approval ? "ask" : "allow",
-        ),
+        currentRepositories: row.repositories,
+        pushAttached: rowPush,
       };
     }
-    const started = pinUnderSwitches(pin.data);
     return {
       ...UNSET,
       source: "release",
-      settings: meetGitHubSettings(started, current.data),
+      settings: meetGitHubSettings(pinned.settings, row),
       agentSettingsRevision: agentRow.revision,
-      startActionsAllow: started.actions_allow,
-      pushAttached: releasePushAttached(agentRow),
+      startActionsAllow: pinned.settings.actions_allow,
+      pushAttached: meetPushAttached(pinned.pushAttached, rowPush),
     };
   }
   if (input.source !== "agent") {
     return {
       ...UNSET,
-      pushAttached: "ask",
+      pushAttached: "deny",
       source: "agent",
       settings: "invalid",
     };
@@ -1049,6 +1057,11 @@ export function effectiveGitHubPolicy(input: {
     return { ...UNSET, source: "agent", settings: GITHUB_POLICY_CLOSED };
   }
   if (!current.success) return invalid("agent");
+  const row = withoutRetiredApproval(current.data);
+  const rowPush = meetPushAttached(
+    pushAttachedOf(agentRow.pushAttached),
+    retiredApprovalOf(current.data),
+  );
   const base = {
     ...UNSET,
     source: "agent" as const,
@@ -1056,29 +1069,28 @@ export function effectiveGitHubPolicy(input: {
     agentSettingsRevision: agentRow.revision,
   };
   if (input.start === null || input.start === undefined) {
-    return {
-      ...base,
-      settings: current.data,
-      // A session with no snapshot reads the row as it is now.
-      pushAttached: pushAttachedOf(agentRow.pushAttached),
-    };
+    // A session with no snapshot reads the row as it is now.
+    return { ...base, settings: row, pushAttached: rowPush };
   }
   const start = githubPolicyStartSchema.safeParse(input.start);
   if (!start.success) return invalid("agent");
-  const met = meetGitHubSettings(start.data.settings, current.data);
+  const started = withoutRetiredApproval(start.data.settings);
+  const met = meetGitHubSettings(started, row);
   return {
     ...base,
     // Only the repository list is released from the start snapshot, and only
-    // for a session that keeps its own attached list. Features, push approval
-    // and the Actions allow-list stay capped at what the session started with.
+    // for a session that keeps its own attached list. Features, the push
+    // policy and the Actions allow-list stay capped at what the session
+    // started with.
     settings: Array.isArray(input.attachedRepositoryIds)
-      ? { ...met, repositories: current.data.repositories }
+      ? { ...met, repositories: row.repositories }
       : met,
     pushAttached: meetPushAttached(
       pushAttachedOf(start.data.push_attached),
-      pushAttachedOf(agentRow.pushAttached),
+      retiredApprovalOf(start.data.settings),
+      rowPush,
     ),
-    startActionsAllow: start.data.settings.actions_allow,
+    startActionsAllow: started.actions_allow,
     enabledAtStart: start.data.enabled,
   };
 }
@@ -1451,11 +1463,12 @@ export const agentSummarySchema = z
      * Request URL sent, the bot has no home channel, Slack refused the URL.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
-    /**
-     * The runtime the active release runs (Claude or Codex), or null before
-     * any activation.
-     */
-    engine: runtimeKindSchema.nullable(),
+    // As stored, not narrowed to the runtimes this build runs: one stored
+    // value it no longer knows would fail the whole list.
+    engine: z.string().min(1).nullable().meta({
+      description:
+        "The runtime kind the active release runs, as stored, or null when the agent has no active release. A release an older server made may name a kind this server no longer runs: show it as unsupported. This server runs nothing on such a release.",
+    }),
     /**
      * Where people reach the agent, in this order: `slack` once its Slack app
      * is installed (setup steps may remain; `slack_action` names them),

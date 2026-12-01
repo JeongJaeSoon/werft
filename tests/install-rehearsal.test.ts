@@ -68,6 +68,10 @@ describe("install rehearsal workflow", () => {
       expect(run).toContain('DOCKER_CONFIG="$RUNNER_TEMP/no-login"');
   });
 
+  test("pulls no image of the Codex engine, which no control host runs beside", () => {
+    expect(text).not.toContain("worker-codex");
+  });
+
   test("passes the dispatch inputs through env, not into the script text", () => {
     expect(text).not.toMatch(/run:[^\n]*\$\{\{ *github\.event\.inputs/);
     const read = workflow.jobs.release?.steps.find((step) => step.run);

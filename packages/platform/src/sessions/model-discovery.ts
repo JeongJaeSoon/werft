@@ -45,11 +45,6 @@ const DISPLAY_NAME_MAX = 200;
 // Far past what a person picks from; the rest is said to be cut.
 const MODELS_MAX = 1000;
 
-// OpenAI lists every model the key reaches; these families take no Responses
-// conversation, so an agent cannot run on them.
-const OPENAI_NOT_CHAT =
-  /embedding|tts|whisper|transcribe|dall-e|gpt-image|moderation|realtime|audio|davinci|babbage|sora/i;
-
 type Page = { items: unknown[]; nextAfter: string | null };
 
 async function get(
@@ -207,10 +202,7 @@ export async function listProviderModels(
     const id = item.id.trim();
     if (id === "" || seen.has(id)) continue;
     seen.add(id);
-    if (
-      id.length > MODEL_ID_MAX ||
-      (provider.kind === "openai_responses" && OPENAI_NOT_CHAT.test(id))
-    ) {
+    if (id.length > MODEL_ID_MAX) {
       skipped += 1;
       continue;
     }

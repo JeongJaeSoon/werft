@@ -106,7 +106,6 @@ const card = {
  */
 const GITHUB_READ_FROM_PIN = {
   repositories: ["sample-app"],
-  push_approval: true,
   features: {
     workflows: true,
     actions: false,
@@ -119,7 +118,6 @@ const GITHUB_READ_FROM_PIN = {
 
 const GITHUB: AgentGitHub = {
   repositories: ["sample-app"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: true,
@@ -129,6 +127,7 @@ const GITHUB: AgentGitHub = {
   },
   actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
 };
+const PIN_STORED = { ...GITHUB, push_approval: false };
 
 // The agent's GitHub tab reads
 // its switch, settings and activity; activity is found by target and keeps
@@ -471,7 +470,6 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       start_repository_id: null,
       legacy_defaults: {
         repositories: [],
-        push_approval: false,
         actions_allow: [],
       },
     });
@@ -515,7 +513,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const saved = await release({ version_id: versionId, github: GITHUB });
     expect(saved.created).toBe(true);
     expect(saved.release.version_id).toBe(versionId);
-    expect(saved.release.policy_pins.github).toEqual(GITHUB);
+    // A release pin still stores the retired switch, off, for images from
+    // before and for the release id.
+    expect(saved.release.policy_pins.github).toEqual(PIN_STORED);
     githubRelease = saved.release.id;
     await activate(githubRelease);
 
@@ -548,7 +548,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       a.version_no > b.version_no ? a : b,
     );
     const cardOnly = await release({ version_id: newest.id });
-    expect(cardOnly.release.policy_pins.github).toEqual(GITHUB);
+    expect(cardOnly.release.policy_pins.github).toEqual(PIN_STORED);
     await activate(cardOnly.release.id);
 
     const items = await activity(cookies.admin);
@@ -592,7 +592,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
         asCookie(cookie),
         body,
       );
-    const settings = { ...GITHUB, push_approval: false };
+    const settings = GITHUB;
     const row = async () =>
       (
         await pool.query<{ revision: number; updated_by: string | null }>(
@@ -679,7 +679,11 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(await ceilingOfWorkspace()).toEqual(written);
 
     // Two saves from the same read: one wins, the other is told to read again.
-    const next = { ...settings, push_approval: true };
+    // Both stay under the ceiling, so whichever locks first saves.
+    const next = {
+      ...settings,
+      actions_allow: [{ workflow: "deploy.yml", ref: "main" }],
+    };
     const raced = await Promise.all([
       put(cookies.admin, {
         expected_revision: 1,
@@ -931,7 +935,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       active_release_id: first.id,
       github: null,
       settings_revision: null,
-      legacy_defaults: { repositories: [], push_approval: false },
+      legacy_defaults: { repositories: [] },
     });
     expect(
       before.options.repositories.find((r) => r.id === "sample-app"),
@@ -939,7 +943,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
 
     const saved = await releaseOf({ github: GITHUB });
     expect(saved.repository_id).toBeNull();
-    expect(saved.policy_pins.github).toEqual(GITHUB);
+    expect(saved.policy_pins.github).toEqual(PIN_STORED);
     await activateOf(saved.id);
     const after = await read();
     expect(after.github).toEqual(GITHUB_READ_FROM_PIN);

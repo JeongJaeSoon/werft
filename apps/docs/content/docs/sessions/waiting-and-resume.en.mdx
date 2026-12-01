@@ -3,7 +3,7 @@ title: "Waiting for approval and resuming"
 description: Answer permission requests and questions, and pause and resume a session
 ---
 
-When a turn waits for a person's permission before running a tool, or asks a person a question, the session becomes `needs_input`. When you answer, the turn continues. To let a session rest for a while, pause it and resume it later. Continue using the session created in [Start](/sessions/start) (`sessionId` in the SDK, `SID` in the HTTP API). Answering needs `sessions:approve` on the key, and pause and resume need `sessions:control`. Only the session's creator, its agent's admins and owners and admins answer ([Permissions](/agents/permissions)). The examples below answer with the key that created the session. That works only with the development server's operator key (`scripts/local.sh key`). A personal or agent key issued in the web console cannot answer requests in a session it started (403 `self_approval`), so answer with a client made from another key ([A separate key for approvals](/getting-started/client#a-separate-key-for-approvals)).
+When a turn waits for a person's permission before running a tool, or asks a person a question, the session becomes `needs_input`. When you answer, the turn continues. To let a session rest for a while, pause it and resume it later. Continue using the session created in [Start](/sessions/start) (`sessionId` in the SDK, `SID` in the HTTP API). Pause and resume need `sessions:control` on the key. Only the person who asked for the turn, its agent's admins and owners and admins answer ([Permissions](/agents/permissions)), and only when signed in. An answer sent with a workspace key (personal or agent) gets 403 `FORBIDDEN` (`reason_code: role`), so answer in the web console or Slack, or call the HTTP API with the web login cookie. The HTTP examples below send the session cookie from `POST /v1/auth/login` in the `Cookie` header together with the `X-Requested-With: werft-web` header. Put the web login of the person who answers in `EMAIL` and `PASSWORD` ([API use-case guide](/reference/api-guide)).
 
 ## Pending requests
 
@@ -11,11 +11,9 @@ When a turn waits for a person's permission before running a tool, or asks a per
 <Tab>
 
 ```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const sent = await werft.sessions.messages.send(sessionId, {
+await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -27,10 +25,10 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Bash { command: 'rm -rf build', description: 'clean build' }
+Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
-You can also leave the requests to a handler instead of reading them yourself. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each ([Answer a question](#answer-a-question)).
+The SDK also has tools that leave requests to a handler. `onRequest` of `waitForTurn` passes the requests that appear while it waits for the turn, and `answerPending(werft, sessionId, handlers)` passes the requests open now, oldest first, once each. A handler's answer goes with the client's key, so with a workspace key (personal or agent) it gets 403 `FORBIDDEN` (`reason_code: role`). Only callers outside a workspace (the development server's operator key, `AUTH_MODE=none`) answer through a handler ([TypeScript SDK](/sdk)).
 
 </Tab>
 <Tab>
@@ -40,7 +38,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -61,45 +59,38 @@ A request is one of two kinds.
 
 If a request is not answered within 30 minutes, it ends as a denial. Answering after that gets 409 `REQUEST_EXPIRED`.
 
-For a tool permission whose calls the engine would keep asking about, an allow can carry `remember: "session"` so the same rule is not asked again until the session ends. The allow is bound to whoever gave it: before each call the engine proposes the same rule for, that person is judged again (`session.approve`, and for a private channel's session, current membership of the channel), and when they no longer pass, that call is asked again. When the session continues on another worker, allows given before the move do not follow it and the calls are asked again. An allow given to a request that moved to another worker while it waited for its answer is kept by the worker that took it over, and its giver is still judged before each call there. It is accepted only when the request proposed such a rule, and not on a deny or on a request with no proposal. It never widens past the server allowlist, a push approval or a question, and the allowlist check still applies to every call whatever this answer says. A request opened by an older worker that does not know `remember` carries no proposal, so its Slack card shows no **Allow for session** button. A request an `auto` mode release opens for a call caught by the ask list carries no proposal today, so `remember` cannot be used there and a person answers every such call. The web console has no such button; for now it is available only from the Slack card and this API field.
+For a tool permission whose calls the engine would keep asking about, an allow can carry `remember: "session"` so the same rule is not asked again until the session ends. The allow is bound to whoever gave it: before each call the engine proposes the same rule for, that person is judged again (`session.approve`, and for a private channel's session, current membership of the channel), and when they no longer pass, that call is asked again. When the session continues on another worker, allows given before the move do not follow it and the calls are asked again. An allow given to a request that moved to another worker while it waited for its answer is kept by the worker that took it over, and its giver is still judged before each call there. It is accepted only when the request proposed such a rule, and not on a deny or on a request with no proposal. It never widens past the server allowlist or a question, and the allowlist check still applies to every call whatever this answer says. A request opened by an older worker that does not know `remember` carries no proposal, so its Slack card shows no **Allow for session** button. A request an `auto` mode release opens for a call caught by the ask list carries no proposal today, so `remember` cannot be used there and a person answers every such call. The web console has no such button; for now it is available only from the Slack card and this API field.
 
 ## Deny
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const answered = await werft.sessions.requests.answer(sessionId, {
-  request_id: request.request_id,
-  kind: "permission",
-  action: "deny",
-  reason: "Do not delete build output.",
-});
-console.log(answered.receipt_status, answered.approval?.surface);
-await waitForTurn(werft, sessionId, sent.turn_id);
-```
-
-```text
-accepted api
-```
+A workspace key (personal or agent) cannot answer permission requests or questions (403 `FORBIDDEN`, `reason_code: role`). Answer in the web console or Slack, or call the HTTP API with the web login cookie (the HTTP API tab).
 
 </Tab>
 <Tab>
 
 ```bash
+COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' \
+  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
+  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not delete build output."}')" \
+  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not change the agent settings."}')" \
   | jq '{receipt_status, surface: .approval.surface}'
 ```
 
 ```text
 {
   "receipt_status": "accepted",
-  "surface": "api"
+  "surface": "web"
 }
 ```
 
@@ -108,43 +99,14 @@ Reference: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-reques
 </Tab>
 </Tabs>
 
-To allow, use `"action": "allow"`. `reason` is optional. On a denial, the model receives it as the tool result and continues the turn. On an allow, the model receives it as the approver's instruction. An allow `reason` for a request opened by a session that cannot hand an instruction to the model is refused with `400`, and the request stays open; its `error.details.reason_code` is `note_not_accepted`. When the answers of a parked turn no longer fit in one message, it is `answer_too_long`. **Allow with instruction** on the Slack card and in the web console sends the same answer. The response's `approval` records who answered (`answered_by`) and where (`surface`: `api`, `web`, `slack`).
+To allow, use `"action": "allow"`. `reason` goes only with a denial, and is optional there. On a denial, the model receives it as the tool result and continues the turn. An allow with a `reason` is refused with `400`, and the request stays open; its `error.details.reason_code` is `note_not_accepted`. When the answers of a parked turn no longer fit in one message, it is `answer_too_long`. The response's `approval` records who answered (`answered_by`) and where (`surface`: `api`, `web`, `slack`).
 
 ## Answer a question
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const asked = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"ask","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}',
-});
-const answeredTurn = await waitForTurn(werft, sessionId, asked.turn_id, {
-  onRequest: {
-    question(request) {
-      const [question] = request.questions;
-      console.log(question.prompt, question.options.map((o) => o.label));
-      return {
-        answers: [
-          {
-            question_id: question.question_id,
-            selected_option_ids: [question.options[0].option_id],
-          },
-        ],
-      };
-    },
-  },
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
-console.log(`turn ${answeredTurn.turn_id}: ${answeredTurn.status}`);
-```
-
-```text
-Which environment? [ 'staging', 'production' ]
-answered: accepted
-turn 3: completed
-```
+A workspace key (personal or agent) cannot answer permission requests or questions (403 `FORBIDDEN`, `reason_code: role`). Answer in the web console or Slack, or call the HTTP API with the web login cookie (the HTTP API tab).
 
 </Tab>
 <Tab>
@@ -167,7 +129,8 @@ answer=$(echo "$pending" | jq -c '.items[0] | {
   answers: [{question_id: .questions[0].question_id, selected_option_ids: [.questions[0].options[0].option_id]}]
 }')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$answer" | jq '{receipt_status}'

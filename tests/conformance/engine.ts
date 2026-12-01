@@ -8,7 +8,7 @@ import { poll } from "../e2e/client.ts";
  * implementation for the stack under test.
  */
 
-export type RuntimeKind = "claude_agent_sdk" | "codex_app_server";
+export type RuntimeKind = "claude_agent_sdk";
 
 /**
  * What the model does in one turn, engine-neutral: runs each command in

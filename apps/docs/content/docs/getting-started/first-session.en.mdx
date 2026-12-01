@@ -3,23 +3,22 @@ title: "Permission requests and closing"
 description: Answer a permission request, send another message, and close the session
 ---
 
-Run one session from start to finish. The agent asks for permission to write a file, the script allows it, the next message continues in the same working tree, and at the end you close the session. Use the `werft` client from [Install the SDK](/getting-started/install). The key also needs `sessions:approve` and `sessions:control`.
+Run one session from start to finish. The agent asks for permission to write a file, a person allows it, the next message continues in the same working tree, and at the end you close the session. Use the `werft` client from [Install the SDK](/getting-started/install). The key also needs `sessions:control`.
 
 ## Create a session that writes a file
 
-This script writes `hello.txt` with the `w` (write file) command of `sed` in Bash. That command is on the workspace rules' ask list, so it asks a person for permission first in every permission mode. File writes and edits inside the session workspace and local git do not ask. In `auto`, which a new release on a Claude model runs, a classifier, not a person, allows or refuses commands that are not on the ask list, so `echo alpha | tee hello.txt` or `echo alpha > hello.txt` makes no permission request ([Permission mode](/agents/permissions#permission-mode)).
+This script writes `.claude/hello.txt` with the `Write` tool. The workspace rules send a write under `.claude/` to a person in every permission mode, so it asks for permission first. Writing or editing an ordinary repository file such as `hello.txt` does not ask. In `auto`, which a new release on a Claude model runs, a classifier, not a person, allows or refuses most shell commands, so `echo alpha > hello.txt` makes no permission request ([Permission mode](/agents/permissions#permission-mode)).
 
 ```ts title="approve-and-close.ts"
 import {
   closeResult,
-  type PendingRequestHandlers,
   waitForReceipt,
   waitForTurn,
 } from "@werft-ai/sdk";
 import { werft } from "./werft.ts";
 
 const signal = AbortSignal.timeout(5 * 60_000);
-const COMMAND = 'echo alpha | sed -n "w hello.txt"';
+const FILE = ".claude/hello.txt";
 
 const created = await werft.sessions.create({
   agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
@@ -28,11 +27,11 @@ const created = await werft.sessions.create({
     id: "first",
     steps: [
       {
-        tool: "Bash",
-        input: { command: COMMAND, description: "write hello.txt" },
+        tool: "Write",
+        input: { file_path: FILE, content: "alpha\n" },
       },
     ],
-    final: "wrote hello.txt",
+    final: "wrote .claude/hello.txt",
   })}`,
 });
 const sessionId = created.session_id;
@@ -40,37 +39,30 @@ const sessionId = created.session_id;
 
 ## Answer permission requests
 
-When the session asks for permission and stops, its `status` becomes `needs_input`. Pass handlers to `waitForTurn`, and the permission requests and questions that come up while it waits for the turn go to them.
+When the session asks for permission and stops, its `status` becomes `needs_input`. A workspace key (personal or agent) cannot answer permission requests (403 `FORBIDDEN`, `reason_code: role`). The script reads the open request, shows it and waits for the turn. Meanwhile a person signed in to the web console or Slack allows it, and the turn ends.
 
 ```ts title="approve-and-close.ts (continued)"
-// Allow the exact command this script expects, deny everything else.
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    console.log("asked:", request.tool, request.input);
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === COMMAND)
-      return { action: "allow" };
-    return { action: "deny", reason: `This script only allows: ${COMMAND}` };
-  },
-};
+let pending = await werft.sessions.requests.list(sessionId, { signal });
+while (pending.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  pending = await werft.sessions.requests.list(sessionId, { signal });
+}
+const [request] = pending;
+if (request?.kind === "permission")
+  console.log("asked:", request.tool, request.input);
 
-const first = await waitForTurn(werft, sessionId, created.turn_id, {
-  signal,
-  onRequest: approvals,
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
+// A workspace key cannot answer: a person allows it in the web console or Slack.
+const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
 console.log(`turn ${first.turn_id}: ${first.status}`);
 ```
 
 ```text
-asked: Bash { command: 'echo alpha | sed -n "w hello.txt"', description: 'write hello.txt' }
-answered: accepted
+asked: Write { content: 'alpha\n', file_path: '.claude/hello.txt' }
 turn 1: completed
 ```
 
-- If a handler returns `undefined`, or there is no handler for that kind, the request stays open for a person.
-- A denial is `{ action: "deny", reason }`. A request nobody answers ends as denied after 30 minutes. The details are in [Waiting for approval and resuming](/sessions/waiting-and-resume).
-- A workspace key (personal or agent) cannot approve requests from a session it started. How to use a separate key for approvals is in [Client settings and errors](/getting-started/client#a-separate-key-for-approvals).
+- The script's deadline is `signal` (5 minutes). If nobody answers by then, the wait fails. A request nobody answers ends as denied after 30 minutes.
+- To answer with the HTTP API, send the answer with the web login cookie. The details are in [Waiting for approval and resuming](/sessions/waiting-and-resume).
 
 ## Send another message
 
@@ -79,7 +71,7 @@ A message to the same session becomes the next turn. The worker keeps the same w
 ```ts title="approve-and-close.ts (continued)"
 const sent = await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat hello.txt","description":"read hello.txt"}}],"final":"read it"}',
+    'GATE-SPEC {"id":"second","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"read it"}',
 });
 const second = await waitForTurn(werft, sessionId, sent.turn_id, { signal });
 console.log(`turn ${second.turn_id}: ${second.status}`);
@@ -118,7 +110,7 @@ stopped closed
 A closed session takes no more messages (409 `SESSION_CLOSED`).
 
 <Callout type="info" title="Doing it with the HTTP API">
-Read permission requests with [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) and answer with [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest). Messages are [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage), and closing is [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession). Every POST needs an `Idempotency-Key` header.
+Read permission requests with [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests). Send answers to [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest) with the web login cookie and the `X-Requested-With: werft-web` header. Messages are [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage), and closing is [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession). Every POST needs an `Idempotency-Key` header.
 </Callout>
 
 ## Next steps

@@ -2,6 +2,7 @@ import type {
   AdmissionState,
   SessionShareScope,
   SessionStatus,
+  WorkspaceRole,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
@@ -32,6 +33,39 @@ export type PrivateChannelPlace = {
   channelId: string;
   /** No binding names the channel's kind: held private all the same. */
   kindUnknown?: true;
+};
+
+/** Where a request was asked, which decides who may answer it. */
+export const APPROVAL_PLACE_VALUES = [
+  "public_channel",
+  "private_channel",
+  "dm",
+  "console",
+  "api",
+  "scheduled",
+] as const;
+export type ApprovalPlace = (typeof APPROVAL_PLACE_VALUES)[number];
+
+/** A tool permission or question request as the approver table reads it. */
+export type RequestPlace = {
+  /** Null for a session from before workspaces. */
+  workspaceId: string | null;
+  agentId: string | null;
+  place: ApprovalPlace;
+  /**
+   * The person who asked for the turn: its requester, a key's creator for a
+   * key's turn, else whoever started the session or the key that did.
+   */
+  requesterUserId: string | null;
+  /** The channels a private_channel request's session is in. */
+  channels: readonly PrivateChannelPlace[];
+};
+
+/** A live member of the workspace whom the approver table may name. */
+export type ApproverCandidate = {
+  userId: string;
+  role: WorkspaceRole;
+  agentAdmin: boolean;
 };
 
 /** Who made a session. A null user is a key's session. */
@@ -117,29 +151,30 @@ export interface SessionShareStore {
     ownerId: string,
     sessionId: string | null,
   ): Promise<PrivateChannelPlace[]>;
-  /**
-   * The person a push request is whose: the requester of the turn that
-   * asked for it (that turn's root when it was itself a push follow-up), or
-   * the person who asked over the API; with no person there, whoever
-   * started the session. Null when none is a person or the request is not
-   * the session's.
-   */
-  pushRequesterOf(
-    ownerId: string,
-    sessionId: string,
-    pushRequestId: string,
-  ): Promise<string | null>;
-  /**
-   * The person a tool permission or question request is whose: the
-   * requester of the turn that asked (that turn's root when it was a push
-   * follow-up); with no person there, whoever started the session. Null when
-   * none is a person or the request is not the session's.
-   */
-  pendingRequesterOf(
+  /** The request as the approver table reads it; null when not the session's. */
+  requestPlace(
     ownerId: string,
     sessionId: string,
     requestId: string,
-  ): Promise<string | null>;
+  ): Promise<RequestPlace | null>;
+  /**
+   * The same for a request the turn is about to register, read by the
+   * attempt running it; null when that turn is not the attempt's.
+   */
+  turnPlace(
+    sessionId: string,
+    attemptId: string,
+    turnId: string,
+  ): Promise<RequestPlace | null>;
+  /**
+   * The live members who are the workspace's owners or admins, the agent's
+   * admins, or the requester: everyone the table could name.
+   */
+  approverCandidates(
+    workspaceId: string,
+    agentId: string | null,
+    requesterUserId: string | null,
+  ): Promise<ApproverCandidate[]>;
   get(ownerId: string, sessionId: string): Promise<SessionShare | null>;
   /** Wakes the session's open streams so each re-checks what it may see. */
   set(input: SetSessionShareInput): Promise<SetSessionShareResult>;

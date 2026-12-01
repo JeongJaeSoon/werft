@@ -1,7 +1,7 @@
 import { isIP } from "node:net";
 import type { Server } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
-import { addressKey, hostKey } from "./host-key.ts";
+import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { isPrivateAddress } from "./ip-address.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import { messageOf } from "./message-of.ts";
@@ -210,128 +210,7 @@ export type CredentialRoute = {
   search: string;
 };
 
-// `/v1/responses` is parsed here for every session, but only the authorizer
-// knows the session's provider kind: it grants this path to an
-// `openai_responses` session and refuses it to every other, and refuses the
-// Messages paths to that session in turn.
-const RESPONSES_PATH = "/v1/responses";
-
-/**
- * Why a Responses request cannot be metered, or null. A `background` response
- * keeps generating after the connection that would meter it has closed; one
- * that continues a stored response or conversation is billed for context the
- * request does not carry, so a cut stream's input cannot be bounded by its
- * bytes. Both are refused outright.
- */
-function unmeterableResponsesRequest(body: Uint8Array): string | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(new TextDecoder().decode(body));
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== "object" || parsed === null) return null;
-  const request = parsed as Record<string, unknown>;
-  if (request.background === true) {
-    return "a background response outlives the metered connection";
-  }
-  if (
-    (request.previous_response_id ?? null) !== null ||
-    (request.conversation ?? null) !== null
-  ) {
-    return "a stored response or conversation is not carried by the request";
-  }
-  if (carriesRemoteInput(request.input, 0)) {
-    return "a file or image the request only names is not carried by it";
-  }
-  if ((request.prompt ?? null) !== null) {
-    return "a stored prompt template is fetched by the upstream, not carried";
-  }
-  if (declaresOutsideTool(request.tools, 0)) {
-    return "a tool the upstream runs on a host the catalog never named";
-  }
-  if (declaresOutsideTool(request.input, 0)) {
-    return "a tool or generated image the upstream keeps outside the request";
-  }
-  return null;
-}
-
-// Tools the upstream runs itself: a remote MCP server, a vector store, a web
-// search, a container, image generation. `function`, `custom`, `local_shell`
-// and a `local` shell run on the worker and are not here. Names other than
-// `mcp` and `file_search` are from the API reference, not a live request.
-function isOutsideTool(tool: Record<string, unknown>): boolean {
-  const type = tool.type;
-  if (type === "shell") {
-    const environment = tool.environment;
-    return (
-      typeof environment === "object" &&
-      environment !== null &&
-      (environment as Record<string, unknown>).type !== "local"
-    );
-  }
-  return (
-    type === "mcp" ||
-    type === "file_search" ||
-    type === "code_interpreter" ||
-    type === "image_generation" ||
-    type === "image_generation_call" ||
-    (typeof type === "string" && type.startsWith("web_search"))
-  );
-}
-
-// `tools`, and the `input` items that register tools of their own
-// (`additional_tools`, `tool_search_output`) or reuse a generated image.
-function declaresOutsideTool(value: unknown, depth: number): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  if (depth > REMOTE_INPUT_DEPTH) return true;
-  if (Array.isArray(value)) {
-    return value.some((item) => declaresOutsideTool(item, depth + 1));
-  }
-  const item = value as Record<string, unknown>;
-  return isOutsideTool(item) || declaresOutsideTool(item.tools, depth + 1);
-}
-
-// Deep enough for `input` items holding `content` parts, no deeper. Past it a
-// part is refused rather than skipped: an unread part may name a remote file.
-const REMOTE_INPUT_DEPTH = 6;
-
-/**
- * Whether an input part names a file or image the upstream would fetch (by
- * id or URL) instead of carrying it: its size is not in the request bytes.
- * Inline `data:` images and `file_data` are carried, and so are fine.
- */
-function carriesRemoteInput(value: unknown, depth: number): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  if (depth > REMOTE_INPUT_DEPTH) return true;
-  if (Array.isArray(value)) {
-    return value.some((part) => carriesRemoteInput(part, depth + 1));
-  }
-  const part = value as Record<string, unknown>;
-  if (part.type === "input_file") {
-    return (part.file_id ?? null) !== null || (part.file_url ?? null) !== null;
-  }
-  // An item that only points at one stored upstream.
-  if (part.type === "item_reference") return true;
-  // `computer_screenshot` is a computer-use tool result's image.
-  if (part.type === "input_image" || part.type === "computer_screenshot") {
-    return (
-      (part.file_id ?? null) !== null ||
-      (typeof part.image_url === "string" &&
-        !part.image_url.startsWith("data:"))
-    );
-  }
-  // A message's parts are in `content`; a tool result's, in `output`.
-  return (
-    carriesRemoteInput(part.content, depth + 1) ||
-    carriesRemoteInput(part.output, depth + 1)
-  );
-}
-const PROVIDER_PATHS = new Set([
-  "/v1/messages",
-  "/v1/messages/count_tokens",
-  RESPONSES_PATH,
-]);
+const PROVIDER_PATHS = new Set(["/v1/messages", "/v1/messages/count_tokens"]);
 // The achievement judge's one call, made by the API with a judgment token.
 const JUDGMENT_PATH = "/decisions/v1/decisions";
 // Claude Code asks for the beta surface with `?beta=true`; nothing else.
@@ -438,9 +317,7 @@ export function routeOf(
     if (
       method === "POST" &&
       PROVIDER_PATHS.has(path) &&
-      PROVIDER_QUERIES.has(search) &&
-      // `?beta=true` is Claude Code's; the Responses API takes no query here.
-      (path !== RESPONSES_PATH || search === "")
+      PROVIDER_QUERIES.has(search)
     ) {
       return { purpose: "provider", path, search };
     }
@@ -784,8 +661,9 @@ export type EgressGrant = {
    */
   allow?: "public_https" | "private";
   /**
-   * With `private`: the installation's own hosts as the authorizer names
-   * them, each in the spelling `hostKey` gives. Never dialled.
+   * The installation's own hosts as the authorizer names them, each in the
+   * spelling `hostKey` gives. Never dialled. Always with `private`; on a
+   * grant dialled under the public rules, when the authorizer sends one.
    */
   deny?: readonly string[];
   /**
@@ -883,9 +761,11 @@ function outsideLimits(
 
 /**
  * The grant marks this proxy keeps to, one token each, comma separated:
- * `upstream.allow: "public_https"` and `upstream.allow: "private"`.
+ * `upstream.allow: "public_https"`, `upstream.allow: "private"`, and
+ * `upstream.deny` on a grant dialled under the public rules.
  */
-const EGRESS_FEATURES = "registered-upstream,registered-private-upstream";
+const EGRESS_FEATURES =
+  "registered-upstream,registered-private-upstream,registered-public-deny";
 
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/;
@@ -942,8 +822,10 @@ export function parseGrant(
   >;
   if (typeof url !== "string" || !Array.isArray(headers)) return null;
   // A private mark without a deny list it can read is a grant it cannot
-  // keep to. Without the mark the list is not read: nothing is opened.
-  const denied = allow === "private" ? denyOf(deny) : undefined;
+  // keep to, and so is any other grant with a list it cannot read. A list
+  // only ever holds off more: it opens nothing.
+  const denied =
+    allow === "private" || deny !== undefined ? denyOf(deny) : undefined;
   if (denied === null) return null;
   if (
     target !== undefined &&
@@ -992,10 +874,8 @@ export function parseGrant(
     headers: pairs,
     target: target ?? null,
     builtin,
-    ...(allow === "public_https" ? { allow } : {}),
-    ...(allow === "private" && denied !== undefined
-      ? { allow, deny: denied }
-      : {}),
+    ...(allow === "public_https" || allow === "private" ? { allow } : {}),
+    ...(denied === undefined ? {} : { deny: denied }),
     ...(requestLimits === undefined ? {} : { requestLimits }),
   };
 }
@@ -1039,6 +919,46 @@ export function registeredPrivate(
     !grant.builtin &&
     PRIVATE_MARK_ROUTES.has(purpose)
   );
+}
+
+/**
+ * Whether the grant's upstream, if it is dialled under the public rules,
+ * is held off the installation's own hosts its grant names: an API judged
+ * the name before it granted, and the name may answer this proxy with
+ * another address.
+ */
+export function registeredPublicDeny(
+  purpose: EgressPurpose,
+  grant: EgressGrant,
+): boolean {
+  return (
+    grant.allow !== "private" &&
+    grant.deny !== undefined &&
+    !grant.builtin &&
+    PRIVATE_MARK_ROUTES.has(purpose)
+  );
+}
+
+/**
+ * Why an upstream under the public rules is not dialled at `addresses`:
+ * its name or one of them is in `installation`, in any spelling. Null
+ * when none is.
+ */
+export function installationRefusal(
+  host: string,
+  addresses: readonly string[],
+  installation: ReadonlySet<string>,
+): string | null {
+  if (installation.has(hostKey(host) ?? host)) {
+    return `${host} is the installation's own`;
+  }
+  for (const address of addresses) {
+    const keys = [addressKey(address), nat64Ipv4(address)];
+    if (keys.some((key) => key !== null && installation.has(key))) {
+      return `${address} is the installation's own`;
+    }
+  }
+  return null;
 }
 
 /**
@@ -1687,27 +1607,21 @@ export function startCredentialProxy(
   // In the called API's error shape, so the engine shows why it was
   // refused. The turn's reason comes from the session's spend at finalize,
   // not from this text.
-  function budgetExceededReply(path: string): Response {
+  function budgetExceededReply(): Response {
     const message = `${BUDGET_EXCEEDED}: a cost or token limit, or a cost that cannot be counted, refused the call`;
     return Response.json(
-      path === RESPONSES_PATH
-        ? {
-            error: { type: "permission_error", code: BUDGET_EXCEEDED, message },
-          }
-        : { type: "error", error: { type: "permission_error", message } },
+      { type: "error", error: { type: "permission_error", message } },
       { status: 403 },
     );
   }
 
   // Said as the called API would say it, so the engine shows why; the
   // worker reads nothing from it.
-  function turnStoppedReply(purpose: EgressPurpose, path?: string): Response {
+  function turnStoppedReply(purpose: EgressPurpose): Response {
     const message = `${TURN_STOPPED}: the turn this call is for was stopped`;
     if (purpose !== "provider") return reply(403, message, purpose);
     return Response.json(
-      path === RESPONSES_PATH
-        ? { error: { type: "permission_error", code: TURN_STOPPED, message } }
-        : { type: "error", error: { type: "permission_error", message } },
+      { type: "error", error: { type: "permission_error", message } },
       { status: 403 },
     );
   }
@@ -2014,6 +1928,39 @@ export function startCredentialProxy(
     return reply(403, PRIVATE_UPSTREAM_REFUSED, purpose);
   }
 
+  /**
+   * Why an upstream under the public rules is not dialled at `addresses`,
+   * by its grant's deny list and the authorizer's addresses as known this
+   * instant. Not knowing them refuses nothing: the list names the API's own
+   * addresses already, and only a list the grant could not carry is no
+   * grant at all. `known` is what an earlier judgment went by.
+   */
+  function publicVerdict(
+    denied: readonly string[],
+    host: string,
+    addresses: readonly string[],
+    known: readonly string[] = [],
+  ): PrivateVerdict | null {
+    const installation = installationHosts(denied, authorizerHost, [
+      ...(authorizerNow() ?? []),
+      ...known,
+    ]);
+    const reason = installationRefusal(host, addresses, installation);
+    return reason === null ? null : { status: 403, reason };
+  }
+
+  function refusedInstallation(
+    verdict: PrivateVerdict,
+    fields: Readonly<Record<string, unknown>>,
+    purpose: EgressPurpose,
+  ): Response {
+    logger.warn("Credential route denied", {
+      ...fields,
+      reason: verdict.reason,
+    });
+    return reply(403, INSTALLATION_REFUSED, purpose);
+  }
+
   /** Why one of `addresses` may not be dialled as this proxy's own, or null. */
   function ownVerdict(
     addresses: readonly string[],
@@ -2060,6 +2007,8 @@ export function startCredentialProxy(
     // A registered private upstream's deny list as its newest grant gives
     // it, read at each judgment; null for anything else.
     denied: (() => readonly string[]) | null = null,
+    // The same for a grant dialled under the public rules that carries one.
+    publicDenied: (() => readonly string[]) | null = null,
   ): Promise<Dialable | Response> {
     const host = normalizeHost(upstream.hostname);
     const port = portOf(upstream);
@@ -2076,6 +2025,19 @@ export function startCredentialProxy(
           : privateVerdict(denied(), host, [], looked);
       if (early !== null) return refusedPrivate(early, fields, purpose);
       own = looked ?? [];
+    }
+    // Under the public rules the authorizer's addresses count once its
+    // name has answered, by the judgment or by the time the connection
+    // starts; not knowing them refuses nothing, so a lookup that hangs
+    // holds nothing up.
+    let lookedUp: readonly string[] = [];
+    if (publicDenied !== null) {
+      void authorizerLookedUp().then(
+        (found) => {
+          lookedUp = found ?? [];
+        },
+        () => {},
+      );
     }
     const decision = await untilEnded(
       policy === null
@@ -2124,6 +2086,20 @@ export function startCredentialProxy(
       const self = ownVerdict(decision.addresses);
       if (self !== null) return refusedOwn(self, fields, purpose);
     }
+    // Its name and every address it answered with, not only the one
+    // dialled: the API judged its own lookup, and this one may differ. The
+    // authorizer's addresses by this exchange's own lookup when it has
+    // answered. A host on a private list is held by that list, not by this.
+    const fenced = publicRules ? publicDenied : null;
+    if (fenced !== null) {
+      const judged = publicVerdict(
+        fenced(),
+        host,
+        decision.addresses,
+        lookedUp,
+      );
+      if (judged !== null) return refusedInstallation(judged, fields, purpose);
+    }
     // Read afresh now that the lookup has been waited for: another exchange
     // may have learnt a new address of the authorizer meanwhile.
     const late =
@@ -2147,9 +2123,25 @@ export function startCredentialProxy(
     const address = decision.addresses[0] ?? "";
     if (denied === null) {
       // Read again where the connection starts: an interface may have taken
-      // one of the addresses while the body was waited for.
+      // one of the addresses while the body was waited for, and a regrant
+      // may have named one meanwhile.
+      const known = authorizerNow() ?? [];
       return publicRules
-        ? { address, host, port, own: () => ownVerdict(decision.addresses) }
+        ? {
+            address,
+            host,
+            port,
+            own: () => ownVerdict(decision.addresses),
+            ...(fenced === null
+              ? {}
+              : {
+                  installation: () =>
+                    publicVerdict(fenced(), host, decision.addresses, [
+                      ...lookedUp,
+                      ...known,
+                    ]),
+                }),
+          }
         : { address, host, port };
     }
     // And read once more where the connection starts, on top of this.
@@ -2444,6 +2436,9 @@ export function startCredentialProxy(
         registeredPrivate(route.purpose, grant)
           ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
           : null,
+        registeredPublicDeny(route.purpose, grant)
+          ? () => [...(grant.deny ?? []), ...(since?.denied() ?? [])]
+          : null,
       );
     let first = await dialUpstream();
     // The built-in server's name stops resolving while its container is
@@ -2527,6 +2522,11 @@ export function startCredentialProxy(
         if (self != null) {
           ledger?.release();
           return refusedOwn(self, fields, route.purpose);
+        }
+        const theirs = at.installation?.();
+        if (theirs != null) {
+          ledger?.release();
+          return refusedInstallation(theirs, fields, route.purpose);
         }
         if (
           (at.refusal !== undefined || at.own !== undefined) &&
@@ -2707,18 +2707,16 @@ export function startCredentialProxy(
           }),
         ),
       ) ?? null;
-    // count_tokens is free; only a Messages or Responses answer and a
-    // judgment are metered.
+    // count_tokens is free; only a Messages answer and a judgment are
+    // metered.
     if (
       route.purpose !== "judgment" &&
-      (route.purpose !== "provider" ||
-        (route.path !== "/v1/messages" && route.path !== RESPONSES_PATH))
+      (route.purpose !== "provider" || route.path !== "/v1/messages")
     ) {
       return new Response(guarded, { status: response.status, headers });
     }
     const meter = usageMeter(response.headers.get("content-type"), {
       requestModel: route.purpose === "judgment",
-      responses: route.purpose === "provider" && route.path === RESPONSES_PATH,
     });
     return new Response(
       metered(guarded, meter, signal, () => {
@@ -2884,14 +2882,9 @@ export function startCredentialProxy(
             }
           : route.purpose === "packages"
             ? { registry: route.registry, path: `${route.path}${route.search}` }
-            : route.purpose === "provider" && route.path === RESPONSES_PATH
-              ? // Sent only for the path that needs a kind check, so a proxy
-                // and an authorizer of different releases still agree on
-                // every Messages call: no `path` means Messages.
-                { path: route.path }
-              : route.repository === undefined
-                ? {}
-                : { repository_id: route.repository };
+            : route.repository === undefined
+              ? {}
+              : { repository_id: route.repository };
       // Decided before anything is awaited: Bun takes the body off the
       // socket meanwhile, and only a request answered now is never held.
       const reservation = bodyReservation(request.headers, route.purpose);
@@ -3084,17 +3077,6 @@ export function startCredentialProxy(
           }
           whole = Promise.resolve(batch);
         }
-        if (route.purpose === "provider" && route.path === RESPONSES_PATH) {
-          const read = whole === null ? null : await whole;
-          const unmeterable =
-            read instanceof Uint8Array
-              ? unmeterableResponsesRequest(read)
-              : null;
-          if (unmeterable !== null) {
-            release();
-            return reply(400, unmeterable, route.purpose);
-          }
-        }
         const ask = (withinMs?: number) =>
           authorize(token, route.purpose, question, exchangeId, withinMs);
         const askedAt = performance.now();
@@ -3124,10 +3106,10 @@ export function startCredentialProxy(
         if (authorized.kind === "refused") {
           release();
           if (authorized.budgetExceeded && route.purpose === "provider") {
-            return budgetExceededReply(route.path);
+            return budgetExceededReply();
           }
           if (authorized.turnStopped) {
-            return turnStoppedReply(route.purpose, route.path);
+            return turnStoppedReply(route.purpose);
           }
           return reply(
             authorized.status,
@@ -3179,7 +3161,7 @@ export function startCredentialProxy(
         const { sessionId, attemptId } = authorized.grant;
         const ledgered =
           route.purpose === "provider" &&
-          (route.path === "/v1/messages" || route.path === RESPONSES_PATH) &&
+          route.path === "/v1/messages" &&
           sessionId !== null &&
           attemptId !== null;
         // The open's body, once sent: a release repeats it.
@@ -3191,7 +3173,7 @@ export function startCredentialProxy(
                   exchange_id: exchangeId,
                   session_id: sessionId,
                   attempt_id: attemptId,
-                  reserve: requestEstimate(sent, route.path === RESPONSES_PATH),
+                  reserve: requestEstimate(sent),
                 };
                 entry = asked;
                 // A session's grant for one request is its title call's.
@@ -3208,7 +3190,7 @@ export function startCredentialProxy(
                   logger.warn("Provider call refused: session budget", {
                     session_id: sessionId,
                   });
-                  return budgetExceededReply(route.path);
+                  return budgetExceededReply();
                 }
                 // The API may have opened it and lost only its answer.
                 toLedger({ op: "release", ...asked });
@@ -3314,11 +3296,15 @@ type Dialable = {
   refusal?: () => PrivateVerdict | null;
   /** Under the public rules: why it is this proxy's own after all. */
   own?: () => { status: 403 | 503; reason: string } | null;
+  /** Under the public rules with a deny list: why it is the installation's. */
+  installation?: () => PrivateVerdict | null;
 };
 
 /** To the worker; which rule and which address stay in the proxy's log. */
 const PRIVATE_UPSTREAM_REFUSED =
   "egress denied: a registered private upstream may not be this address";
+const INSTALLATION_REFUSED =
+  "egress denied: the destination is one of the installation's own";
 
 /** `work`, or the signal's reason if it fires first: a hung lookup too. */
 function untilEnded<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

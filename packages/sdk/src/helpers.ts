@@ -149,7 +149,12 @@ async function answerOne(
 const oldestFirst = (a: PendingRequest, b: PendingRequest) =>
   a.created_at.localeCompare(b.created_at);
 
-/** Hands every open request of the session, oldest first, to its handler once. */
+/**
+ * Hands every open request of the session, oldest first, to its handler once.
+ * The answers go with the client's key: a workspace key (personal or agent)
+ * gets 403 (`reason_code: role`), so only callers outside a workspace (the
+ * operator key, `AUTH_MODE=none`) answer this way.
+ */
 export async function answerPending(
   client: Werft,
   sessionId: SessionId,
@@ -171,6 +176,11 @@ export async function answerPending(
 export interface WaitForTurnOptions {
   /** The only deadline: use AbortSignal.timeout(ms). */
   signal?: AbortSignal;
+  /**
+   * Answers with the client's key: a workspace key (personal or agent) gets
+   * 403 (`reason_code: role`), so only callers outside a workspace (the
+   * operator key, `AUTH_MODE=none`) answer this way.
+   */
   onRequest?: PendingRequestHandlers;
   onAnswer?(outcome: AnswerOutcome): void;
   /** Default 2_000. */

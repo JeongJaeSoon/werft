@@ -8,8 +8,7 @@ import { StatusDot, type StatusDotStatus } from "./status-dot.tsx";
 /*
  * shadcn/ui new-york Badge, without `dark:` variants (see button.tsx). A badge
  * names a category; a status with meaning (running, paused…) is StatusLabel.
- * The colour variants include violet for the owner role and teal for the Codex
- * engine.
+ * The colour variants include violet for the owner role.
  */
 export const badgeVariants = cva(
   "inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap h-5 rounded-full border px-2 font-medium text-caption transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none [&>svg]:pointer-events-none [&>svg]:size-3",

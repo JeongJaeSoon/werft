@@ -1038,6 +1038,34 @@ integration("API server on PostgreSQL", () => {
   );
 
   test(
+    "refuses to start on a Codex worker image before it listens",
+    async () => {
+      const refused = await refusedStart({
+        WORKER_IMAGE: "",
+        WORKER_IMAGES: JSON.stringify([
+          {
+            image: `registry.local/worker-codex@sha256:${"c".repeat(64)}`,
+            runtime: {
+              engine: "codex",
+              sdkVersion: "0.167.0",
+              cliVersion: "0.167.0",
+              profileDigestScheme: 1,
+            },
+            released_at: "2026-11-10T00:00:00Z",
+          },
+        ]),
+      });
+      expect(refused.exitCode, refused.stderr).not.toBe(0);
+      expect(refused.stderr).toContain(
+        "Refusing to start: API settings are invalid",
+      );
+      expect(refused.stderr).toContain("runs the codex engine");
+      expect(refused.stderr).not.toContain("API listening");
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
     "refuses to start on a malformed slot limit, and reads no limit the console keeps",
     async () => {
       const server = Bun.spawn(["bun", "run", "src/main.ts", "api"], {

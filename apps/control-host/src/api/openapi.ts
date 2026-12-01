@@ -14,8 +14,6 @@ import {
   achievementRuleRequestSchema,
   achievementTypeChangeResponseSchema,
   achievementTypeParamsSchema,
-  acknowledgeSkillRepositoryNoticeRequestSchema,
-  acknowledgeSkillRepositoryNoticeResponseSchema,
   activateAgentRequestSchema,
   activateAgentResponseSchema,
   activationCredentialUnboundDetailsSchema,
@@ -41,6 +39,7 @@ import {
   apiErrorResponseSchema,
   apiKeyIdParamsSchema,
   apiRootResponseSchema,
+  assignOwnerlessAgentAdminResponseSchema,
   auditExportLineSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
@@ -164,6 +163,7 @@ import {
   listAgentIdentitiesResponseSchema,
   listAgentsQuerySchema,
   listAgentsResponseSchema,
+  listAnswerablePendingRequestsResponseSchema,
   listApiKeysQuerySchema,
   listApiKeysResponseSchema,
   listAuditEventsQuerySchema,
@@ -182,6 +182,7 @@ import {
   listMyLoginMethodsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
+  listOwnerlessAgentsResponseSchema,
   listPendingRequestsResponseSchema,
   listPushRequestsResponseSchema,
   listSessionAchievementsResponseSchema,
@@ -233,7 +234,6 @@ import {
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
-  pushRequestViewSchema,
   putAgentCallerLimitsRequestSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledRequestSchema,
@@ -300,7 +300,6 @@ import {
   requestBodyInvalidDetailsSchema,
   rerunWorkflowRequestSchema,
   rerunWorkflowResponseSchema,
-  resolvePushRequestRequestSchema,
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionRequestSchema,
@@ -492,7 +491,6 @@ const requestComponents = {
   ResumeSessionRequest: resumeSessionRequestSchema,
   RecoveryDecisionRequest: recoveryDecisionRequestSchema,
   CreatePushRequestRequest: createPushRequestRequestSchema,
-  ResolvePushRequestRequest: resolvePushRequestRequestSchema,
   OpenPullRequestRequest: openPullRequestRequestSchema,
   OpenPullRequestQuery: openPullRequestQuerySchema,
   CommentPullRequestRequest: commentPullRequestRequestSchema,
@@ -605,6 +603,8 @@ const responseComponents = {
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
+  ListAnswerablePendingRequestsResponse:
+    listAnswerablePendingRequestsResponseSchema,
   ListTakeoversResponse: listTakeoversResponseSchema,
   SessionShare: sessionShareSchema,
   SetSessionShareResponse: setSessionShareResponseSchema,
@@ -620,7 +620,6 @@ const responseComponents = {
   MemberView: memberViewSchema,
   SetAccessResponse: setAccessResponseSchema,
   PushRequest: pushRequestSchema,
-  PushRequestView: pushRequestViewSchema,
   ListPushRequestsResponse: listPushRequestsResponseSchema,
   OpenPullRequestResponse: openPullRequestResponseSchema,
   ScheduledPullRequestResponse: scheduledPullRequestResponseSchema,
@@ -786,6 +785,8 @@ const responseComponents = {
   AgentAdminChangeResponse: agentAdminChangeResponseSchema,
   SetAgentManagingTeamResponse: setAgentManagingTeamResponseSchema,
   ListAdministeredAgentsResponse: listAdministeredAgentsResponseSchema,
+  ListOwnerlessAgentsResponse: listOwnerlessAgentsResponseSchema,
+  AssignOwnerlessAgentAdminResponse: assignOwnerlessAgentAdminResponseSchema,
   ListConnectionOptionsResponse: listConnectionOptionsResponseSchema,
   ListUsableAgentsResponse: listUsableAgentsResponseSchema,
   ListMyTeamsResponse: listMyTeamsResponseSchema,
@@ -828,10 +829,6 @@ const responseComponents = {
     putSkillRepositorySkillSwitchRequestSchema,
   PutSkillRepositorySkillSwitchResponse:
     putSkillRepositorySkillSwitchResponseSchema,
-  AcknowledgeSkillRepositoryNoticeRequest:
-    acknowledgeSkillRepositoryNoticeRequestSchema,
-  AcknowledgeSkillRepositoryNoticeResponse:
-    acknowledgeSkillRepositoryNoticeResponseSchema,
   SkillRepositoryUsage: skillRepositoryUsageSchema,
   CheckSkillResponse: checkSkillResponseSchema,
   PutSkillSyncRequest: putSkillSyncRequestSchema,
@@ -1108,23 +1105,6 @@ const COMMON_ERROR_CODES: Partial<Record<number, readonly ApiErrorCode[]>> = {
 };
 
 // What an approval and a rejection of a push request are refused with.
-const PUSH_RESOLVE_REFUSALS: Pick<
-  RouteDeclaration,
-  "errors" | "errorCodes" | "errorNotes"
-> = {
-  errors: [...CONFLICTS, 413, 503],
-  errorCodes: {
-    403: ["FORBIDDEN"],
-    409: ["IDEMPOTENCY_CONFLICT", "PUSH_REQUEST_RESOLVED", "CHECKPOINT_MOVED"],
-  },
-  errorNotes: {
-    FORBIDDEN:
-      "Also when the principal is not one that may decide, or the deployment does not authenticate callers (`AUTH_MODE=none`).",
-    CHECKPOINT_MOVED:
-      "Here: an approval whose `git_commit` is not the pinned one, or a session that checkpointed after the request; the request stays `requested`.",
-  },
-};
-
 // Example values shared across declarations, so the examples read as one
 // session's story.
 const EXAMPLE_SESSION_ID = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
@@ -1283,6 +1263,14 @@ const EXAMPLE_SKILL_REPOSITORY = {
     result: "listed",
     issues: [],
   },
+  discovery: "marketplace",
+  plugins: [
+    {
+      name: "release-skills",
+      external: false,
+      paths: ["skills/release-notes"],
+    },
+  ],
   skill_count: 1,
   attention_count: 0,
   created_by: EXAMPLE_USER_ID,
@@ -1306,6 +1294,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
       present: true,
       enabled: false,
       current_version_id: null,
+      pending_version: null,
       notice: null,
       last_check: null,
       tree_sha: "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
@@ -1316,9 +1305,9 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
   ],
 };
 const SKILL_REPOSITORY_LISTING =
-  "The listing reads the tree of the ref's commit once and, of its contents, only the `SKILL.md` files, with the parser an upload meets: every directory holding a `SKILL.md` is one entry with its `name`, `description` and `license`. What the tree alone refuses is judged before anything is fetched and listed in the entry's `issues` (`status` `unavailable`): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories, a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
+  "The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
 const SKILL_REPOSITORY_CHECK =
-  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, approved and current with no person's review. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier approved version of the skill becomes its current version again. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
+  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
 const SKILL_MANAGERS =
   "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`.";
 const SKILL_REPOSITORY_IF_MATCH =
@@ -4073,6 +4062,7 @@ export const API_ROUTE_DECLARATIONS = [
           "agent.manage",
           "agent.restore",
           "agent.admin.manage",
+          "agent.ownerless.manage",
           "credential.bind",
           "binding.manage",
           "session.audit_read",
@@ -4761,6 +4751,46 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/pending-requests",
+    operationId: "listAnswerablePendingRequests",
+    tag: "Pending requests",
+    summary: "Open requests you may answer",
+    description:
+      "Lists the open permission and question requests of your workspace that you may answer, oldest first, each with its session's id and title. Who may answer depends on where the session was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), the agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. The session need not be shared with you: the list shows its title and the request, nothing else of it. Only a signed-in person answers; a key's list is empty. Answer with `POST /v1/sessions/{id}/answers`. It changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ListAnswerablePendingRequestsResponse",
+      description: "The requests you may answer now; empty when none.",
+      example: {
+        items: [
+          {
+            session_id: "019a0000-0000-7000-8000-00000000e0a1",
+            session_title: "Release notes for 2.4",
+            agent_name: "release-notes",
+            request: {
+              request_id: "req_7f3a",
+              turn_id: "2",
+              attempt_id: "att_01",
+              created_at: "2026-10-11T08:14:30Z",
+              expires_at: "2026-10-12T08:14:30Z",
+              state: "waiting",
+              park_at: "2026-10-11T08:44:30Z",
+              group: "2",
+              answerable: true,
+              kind: "permission",
+              tool: "Bash",
+              input: { command: "npm test", description: "Run the tests" },
+            },
+          },
+        ],
+        more: false,
+      },
+    },
+    errors: [401, 503],
+  },
+  {
+    method: "get",
     path: "/v1/sessions/{id}/pending-requests",
     operationId: "listPendingRequests",
     tag: "Pending requests",
@@ -4800,7 +4830,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Pending requests",
     summary: "Answer a pending permission or question request",
     description:
-      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it: only its creator, its agent's admins, the workspace's admins, and the keys of its agent that hold `sessions:approve` answer. Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. No workspace key (personal or agent) answers a session that key started: 403 (`reason_code: self_approval`) with a failed `answer` receipt named by `error.details.receipt_id`, and the request stays open for another key or a person.",
+      "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.",
     scope: "approve",
     body: "PostSessionAnswerRequest",
     requestExample: {
@@ -4860,14 +4890,14 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Push requests",
     summary: "Ask for the session's latest checkpoint to be pushed",
     description:
-      "Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The request starts `requested` and nothing is pushed until a holder of `sessions:approve` approves it (`POST .../push-requests/{push_request_id}/approve`); the push itself is the platform's, never the worker's.\n\nA session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.",
+      "Pins the session's latest committed checkpoint: its `checkpoint_revision`, the `git_commit` its verified manifest names, the repository and the target branch. The commit cannot be chosen. `checkpoint_revision` (default: the latest committed one) may name the revision you looked at; it is refused as `checkpoint_moved` once a newer one has been saved. Work the session did after that revision may not be in it. `repository_id` (default: the session's own) may name another catalog repository the session's release lists in `github.repositories` and the workspace ceiling allows; the session's workspace has it as a git remote of that name. `branch` (default: none) makes the target `agent/<session-id>-<branch>` instead of `agent/<session-id>`, so one session can push to several branches, each its own pull request. The session's push policy decides at once: a push it allows is created `approved` (its `resolved_by` is the policy) and the platform pushes it within seconds; one it refuses is 403 `repository_not_allowed`. No person approves a push. The push itself is the platform's, never the worker's.\n\nA session has at most one open request (`requested`, `approved` or `pushing`) per repository and branch; there is no limit on how many it makes. Every attempt, refused ones included, leaves a `request_push` receipt naming the repository and branch; a refusal's `error.details.receipt_id` names it. A replayed Idempotency-Key answers the request it created.",
     scope: "write",
     body: "CreatePushRequestRequest",
     requestExample: { repository_id: "docs", branch: "fix-typo" },
     success: {
       status: 201,
       schema: "PushRequest",
-      description: "The request, pinned and waiting for a decision.",
+      description: "The request, pinned and approved by the push policy.",
       example: EXAMPLE_PUSH_REQUEST,
     },
     errors: [...CONFLICTS, 413, 503],
@@ -4883,9 +4913,9 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       FORBIDDEN:
-        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off.",
+        "Also when the deployment does not authenticate callers (`AUTH_MODE=none`): push requests need a verified credential; and with `details.refusal: repository_not_allowed` when `repository_id` names a repository the session's release does not list, the workspace ceiling does not allow, or its agent has GitHub off, or when the agent's push policy is `deny` (a retired push approval switch or `ask` saved before reads as `deny`).",
       PUSH_REQUEST_OPEN:
-        "Here: the session already has an open request to this repository and branch; requests to other branches or repositories are not held back.",
+        "Here: the session already has an open request (`requested`, `approved`, `pushing`) to this repository and branch, or an earlier request's pull request stage there is still `due` or `opening`; requests to other branches or repositories are not held back.",
       CHECKPOINT_UNAVAILABLE:
         "Here: the latest checkpoint's manifest did not verify; a push never falls back to an older one.",
       CHECKPOINT_MOVED:
@@ -4916,71 +4946,15 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Push requests",
     summary: "Read one push request",
     description:
-      "One push request: what it pinned, its state (`requested`, `approved`, `rejected`, then `pushing`, `pushed` or `failed` once the platform pushes an approved one), and who resolved it (`resolved_by`).\n\nThe API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.",
+      "One push request: what it pinned, its state (`approved`, then `pushing`, `pushed` or `failed` once the platform pushes it; `rejected` when it ended unpushed), and who resolved it (`resolved_by`). `requested` and a person in `resolved_by` appear only on requests from before push approval was retired: a `requested` one is closed as `rejected` (`resolution_reason: push_approval_removed`), and an approved one the session's push policy no longer allows ends `rejected` (`repository_not_allowed`) before it is pushed, each with a `resolve_push` receipt.\n\nThe API pushes an approved request within seconds: exactly the pinned commit, to `refs/heads/agent/<session-id>` on the repository the request pinned, never by force. It refuses, as `failed`, when the catalog entry for the repository changed after the request, the target is the repository's default branch, or the remote branch holds a commit the pinned one does not build on. `finished_at` and `push_receipt_id` are set once it ends; that `push` receipt (`GET /v1/receipts/{receipt_id}`) names the remote, the ref, the commit it replaced, the approver, and on failure the `refusal`.",
     scope: "read",
     success: {
       status: 200,
-      schema: "PushRequestView",
+      schema: "PushRequest",
       description: "The push request as it stands now.",
       example: EXAMPLE_PUSH_REQUEST,
     },
     errors: [401, 404, 503],
-  },
-  {
-    method: "post",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}/approve",
-    operationId: "approvePushRequest",
-    tag: "Push requests",
-    summary: "Approve a push request",
-    description:
-      "Approves a `requested` push request: the platform pushes the pinned commit to the request's branch. `git_commit` must be the commit the approver reviewed; an approval naming any other is refused. An approval is also refused when the session has checkpointed since the request was made, so what is approved is what the session last committed; reject the request and ask again.\n\nOnly a verified credential that holds `sessions:approve` approves or rejects: an API key or a signed-in user. A workspace key (personal or agent) that started the session never approves or rejects its requests (403, `refusal: self_approval`); another key or a person does. Worker credentials are not accepted on `/v1` at all (401). Every attempt, refused ones included, leaves a `resolve_push` receipt carrying the actor, the verdict and the refusal reason; a refusal's `error.details.receipt_id` names it. A request is approved or rejected once: a second answer, by either path, is 409 `PUSH_REQUEST_RESOLVED`. An Idempotency-Key is shared with `/reject`: replayed on either with the same answer and body, it answers the request as it is now (once the platform has taken it to push, `state` reads `pushing`, `pushed` or `failed`, while `resolved_by`, `resolved_at` and `resolution_receipt_id` still name this answer); with another answer or body it is 409 `IDEMPOTENCY_CONFLICT`.",
-    scope: "approve",
-    scopeCheckedBy: "service",
-    body: "ResolvePushRequestRequest",
-    requestExample: {
-      git_commit: EXAMPLE_GIT_COMMIT,
-    },
-    success: {
-      status: 200,
-      schema: "PushRequest",
-      description: "The request as answered.",
-      example: {
-        ...EXAMPLE_PUSH_REQUEST,
-        state: "approved",
-        resolved_by: EXAMPLE_ACTOR,
-        resolved_at: "2026-10-11T08:35:00Z",
-        resolution_receipt_id: "e1d2c3b4-a5f6-4789-9abc-def012345678",
-      },
-    },
-    ...PUSH_RESOLVE_REFUSALS,
-  },
-  {
-    method: "post",
-    path: "/v1/sessions/{id}/push-requests/{push_request_id}/reject",
-    operationId: "rejectPushRequest",
-    tag: "Push requests",
-    summary: "Reject a push request",
-    description:
-      "Rejects a `requested` push request; nothing is pushed. `git_commit` is required as for an approval but not compared: a rejection is not refused when the session has moved on.\n\nOnly a verified credential that holds `sessions:approve` approves or rejects: an API key or a signed-in user. A workspace key (personal or agent) that started the session never approves or rejects its requests (403, `refusal: self_approval`); another key or a person does. Worker credentials are not accepted on `/v1` at all (401). Every attempt, refused ones included, leaves a `resolve_push` receipt carrying the actor, the verdict and the refusal reason; a refusal's `error.details.receipt_id` names it. A request is approved or rejected once: a second answer, by either path, is 409 `PUSH_REQUEST_RESOLVED`. An Idempotency-Key is shared with `/approve`: replayed on either with the same answer and body, it answers the request as it is now (once the platform has taken it to push, `state` reads `pushing`, `pushed` or `failed`, while `resolved_by`, `resolved_at` and `resolution_receipt_id` still name this answer); with another answer or body it is 409 `IDEMPOTENCY_CONFLICT`.",
-    scope: "approve",
-    scopeCheckedBy: "service",
-    body: "ResolvePushRequestRequest",
-    requestExample: {
-      git_commit: EXAMPLE_GIT_COMMIT,
-    },
-    success: {
-      status: 200,
-      schema: "PushRequest",
-      description: "The request as answered.",
-      example: {
-        ...EXAMPLE_PUSH_REQUEST,
-        state: "rejected",
-        resolved_by: EXAMPLE_ACTOR,
-        resolved_at: "2026-10-11T08:35:00Z",
-        resolution_receipt_id: "e1d2c3b4-a5f6-4789-9abc-def012345678",
-      },
-    },
-    ...PUSH_RESOLVE_REFUSALS,
   },
   {
     method: "post",
@@ -6203,7 +6177,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Release a version on a provider connection",
     description:
-      "The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. Once the connection resolves and the checks before it pass, a connection of kind `openai_responses` (runtime `codex_app_server`) answers 422 `runtime_unsupported`, so content released on one before is not returned again either. Releasing approves and activates nothing.",
+      "The release id is a hash of the card, the connection and the resolved runtime settings; releasing the same content again returns the stored release with `created: false`. A model the connection does not offer, or a connection that is not enabled, answers 422. `repository_id` names the catalog repository the release pins, optional: 422 when the catalog has no such repository. Slack sessions and API sessions that send no `repository_id` start on it only while the agent has no GitHub settings; an agent with settings starts them without a repository. A request carrying `github` for an agent that already has GitHub settings answers 409 ALREADY_EXISTS with `reason_code: github_settings_exist`: those are saved with `PUT /v1/agents/{id}/github/settings`. A request without `github` for an agent without GitHub settings carries the active release's pin; while the active release is a row this build cannot read, it answers 409 RELEASE_SPEC_UNAVAILABLE with `details.reason_code` `release_unreadable` and the active `release_id`. Releasing approves and activates nothing.",
     auth: "session",
     body: "CreateAgentReleaseRequest",
     success: { status: 200, schema: "CreateAgentReleaseResponse" },
@@ -6218,7 +6192,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Point the agent at a release (compare-and-swap)",
     description:
-      "`expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again; a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). Sessions already pinned keep their release.",
+      "`expected_revision` is the agent's current `activation_revision` (-1 before the first activation); a stale one answers 409 REVISION_CONFLICT. Sending the same activation again is a no-op with a null `receipt_id`. A release whose connection is disabled or whose model left the connection's list answers 409 RELEASE_SPEC_UNAVAILABLE and has to be released again, and so does one a runtime this release no longer runs made (`details.reason_code` `connection_missing`, even when a connection of a current kind took its id since); a release row of this agent that this build cannot read answers it with `details.reason_code` `release_unreadable` (such a row of another agent answers 404). A release whose card names a credential not bound to the agent answers 409 CREDENTIAL_UNBOUND with the missing names in `details.missing` (`ActivationCredentialUnboundDetails`). Sessions already pinned keep their release.",
     auth: "session",
     body: "ActivateAgentRequest",
     success: { status: 200, schema: "ActivateAgentResponse" },
@@ -6935,7 +6909,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putSkillRepositorySkillSwitch",
     tag: "Workspace settings",
     summary: "Switch a repository's skill on or off",
-    description: `${SKILL_MANAGERS} On: the skill becomes one agents can be given, once its content passes. The call takes a new grant for the switch, then reads the listing again and checks this one skill: \`check\` says whether that ended (\`checked\`), waits behind a running check (\`queued\`) or was taken over (\`lease_lost\`), and the skill's \`status\` and \`last_check\` hold the result: \`on\` with a current version, \`failed\` without one, \`checking\` before the first check has written. ${SKILL_REPOSITORY_CHECK} A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 \`skill_listing_refused\` (the listing's \`issues\`), \`skill_missing\` (the directory is gone from the repository) or \`repository_removed\`, and with 409 \`ALREADY_EXISTS\` \`skill_name_conflict\` when another skill of the workspace holds the name (\`details.name_owner\`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (\`name_conflict\`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (\`detached_agents\`, present only when there were any, and the receipt's \`detached\` beside \`moved_from\`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose \`SKILL.md\` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no approval, revert or sync setting of its own: those calls answer 400 \`repository_skill\`, and a workspace-wide attachment \`repository_skill_workspace\`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a \`set_skill_repository_switch\` receipt (\`action\` \`on\` or \`off\`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers \`receipt_id: null\` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An \`Idempotency-Key\` is not read.`,
+    description: `${SKILL_MANAGERS} On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: \`check\` says whether that ended (\`checked\`), waits behind a running check (\`queued\`) or was taken over (\`lease_lost\`), and the skill's \`status\` and \`last_check\` hold the result: \`on\` with a current version, \`awaiting_approval\` with none current and a version waiting for approval, \`failed\` with neither, \`checking\` before the first check has written. ${SKILL_REPOSITORY_CHECK} A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 \`skill_listing_refused\` (the listing's \`issues\`), \`skill_missing\` (the directory is gone from the repository) or \`repository_removed\`, and with 409 \`ALREADY_EXISTS\` \`skill_name_conflict\` when another skill of the workspace holds the name (\`details.name_owner\`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (\`name_conflict\`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (\`detached_agents\`, present only when there were any, and the receipt's \`detached\` beside \`moved_from\`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose \`SKILL.md\` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 \`repository_skill\`, and a workspace-wide attachment \`repository_skill_workspace\`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a \`set_skill_repository_switch\` receipt (\`action\` \`on\` or \`off\`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers \`receipt_id: null\` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An \`Idempotency-Key\` is not read.`,
     auth: "session",
     body: "PutSkillRepositorySkillSwitchRequest",
     requestExample: { enabled: true },
@@ -6984,35 +6958,6 @@ export const API_ROUTE_DECLARATIONS = [
         "Here no key is read; nothing was changed, so send the request again.",
       BACKEND_UNAVAILABLE:
         "Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if the switch is still not as wanted.",
-    },
-    idempotent: false,
-  },
-  {
-    method: "post",
-    path: "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
-    operationId: "acknowledgeSkillRepositoryNotice",
-    tag: "Workspace settings",
-    summary: "Acknowledge a repository skill's update notice",
-    description: `${SKILL_MANAGERS} An update the gate passed is already the skill's current version; its \`notice\` says what it changed that a manager should know, and acknowledging approves nothing. Send the notice's \`to.version_id\` as it was read: a notice that has spanned on to a later version since answers 409 \`REVISION_CONFLICT\` \`notice_changed\`, so read it again. One acknowledgement covers every version the notice spans. The repository's \`attention_count\` drops by one unless the skill also has a held-back update or no version. Refused with 400 \`no_notice\` for a skill without one and \`repository_removed\`. Writes an \`acknowledge_skill_repository_notice\` receipt with the versions and commits the notice spans (\`range\`, for example \`v3...v5\`) and its rules; a notice already acknowledged answers \`receipt_id: null\`. One sent with an \`If-Match\` the repository's \`generation\` has moved past is 412 \`VERSION_MISMATCH\` and acknowledges nothing. An \`Idempotency-Key\` is not read.`,
-    auth: "session",
-    body: "AcknowledgeSkillRepositoryNoticeRequest",
-    requestExample: { version_id: EXAMPLE_SKILL_VERSION_ID },
-    success: {
-      status: 200,
-      schema: "AcknowledgeSkillRepositoryNoticeResponse",
-      description: "The repository and its skills, the notice acknowledged.",
-      example: {
-        ...EXAMPLE_SKILL_REPOSITORY_DETAIL,
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    ifMatchSent: SKILL_REPOSITORY_IF_MATCH,
-    errors: [400, 401, 403, 404, 409, 412, 503],
-    errorCodes: { 409: ["REVISION_CONFLICT"], 412: ["VERSION_MISMATCH"] },
-    errorNotes: {
-      VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
-      REVISION_CONFLICT:
-        "Here no revision is sent, and an `If-Match` that matches does not prevent it: the notice ends at another version than `version_id`, or that version is no longer the current one (`reason_code` `notice_changed`); a check moves the notice without changing the repository's generation. Read the repository again and acknowledge what it shows.",
     },
     idempotent: false,
   },
@@ -7111,7 +7056,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "reviewSkillVersion",
     tag: "Workspace settings",
     summary: "Approve or reject a skill version",
-    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none. The receipt then records \`current\` with both version numbers.`,
+    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out.`,
     auth: "session",
     body: "ReviewSkillVersionRequest",
     requestExample: { decision: "approved" },
@@ -7124,7 +7069,12 @@ export const API_ROUTE_DECLARATIONS = [
         receipt_id: EXAMPLE_RECEIPT_ID,
       },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "Here no revision is sent: an approval of a registered repository's version that does not hold now (`reason_code` `baseline_changed`, `not_latest`, `repository_changed` or `repository_unreadable`). The `reason_code` explains this request. Read the repository again: `pending_version.refusal` tells whether the version waiting now can be approved, and that may be a newer version or the same one after a newer check; open the approval again to review what is waiting now.",
+    },
     idempotent: false,
   },
   {
@@ -7839,7 +7789,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The agent's GitHub switch, settings and what may be turned on",
     description:
-      "`enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, push approval off, nothing optional; until settings are saved the release pushes without a person unless its own pin turns approval on). `settings_revision` is the row's revision (null without a row) and `start_repository_id` a repository kept for compatibility: once the agent has a settings row, a session naming none starts without a repository whatever this holds, and attaches what the task needs. `push_attached` (`allow`, `ask` or `deny`) says whether a push to a repository the session attached needs a person: the row's value, and `allow` for a row saved before the field existed or while there is no row (nobody chose to be asked). Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "`enabled` is the switch that applies at once (`PUT …/github/enabled`). `github` is the agent's own GitHub settings, or the active release's pin while the agent has none; null when neither exists, when `legacy_defaults` is what a first save starts from (no repository, nothing optional). `settings_revision` is the row's revision (null without a row) and `start_repository_id` a repository kept for compatibility: once the agent has a settings row, a session naming none starts without a repository whatever this holds, and attaches what the task needs. `push_attached` (`allow` or `deny`) is the push policy for every repository, as a new session would read it: `allow` for a row saved before the field existed or while there is no row, and `deny` where the retired push approval switch or `ask` was saved (on the row or the active release's pin). No person approves a push. Settings are saved with `PUT …/github/settings`, never as a release. `options.repositories` lists the catalog's GitHub repositories with why one cannot be picked (`repository_not_allowed` by the workspace's repository ceiling; `repository_ceiling_unset` is true while the workspace has none yet, and the list is then judged against the default the first save writes, without writing it on this read), and `installed`: whether the author and the reviewer App are installed on each, as GitHub answers now (null when there is no such App or no answer). `options.features` says, per optional permission, why it cannot be turned on: `github_host_unsupported` (every chosen repository is on a GitHub Enterprise host), `over_workspace_ceiling`, `no_reviewer_app`, or `app_permission_missing` (the App's permissions as last read lack it; the token request decides). Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
@@ -7853,7 +7803,6 @@ export const API_ROUTE_DECLARATIONS = [
         push_attached: "allow",
         github: {
           repositories: ["werft-sandbox"],
-          push_approval: true,
           features: {
             workflows: false,
             actions: true,
@@ -7955,14 +7904,13 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Save the agent's GitHub settings",
     description:
-      "Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` is optional: left out, a first save writes `allow` and a later save keeps the row's value. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = \"settings\"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.",
+      "Replaces the agent's whole settings row in one transaction and makes no release: a new session reads it at once, and a change that narrows reaches running sessions too. `expected_revision` is `settings_revision` as read (null when there was no row); another value answers 409 `REVISION_CONFLICT`. `push_attached` (`allow` or `deny`) is optional: left out, a first save takes the active release's policy (`allow` without a release or its GitHub settings, `deny` where its pin had the retired push approval switch on or cannot be read) and a later save keeps the policy the row applies now (`deny` where the retired push approval switch or `ask` was saved). `push_approval` and `push_attached: ask` are refused (400): no person approves a push. `updated_by` is always the caller, so the first save of an agent also fixes the rollback floor at the snapshot-reading image. Only repositories the save adds are checked against the catalog and the workspace's repository ceiling, and features it turns on against the feature ceiling (400 with `reason_code`). `settings.features.merge` (optional; left out it is off) lets the agent squash-merge the pull request its own session opened, under the ceiling's `merge`; a release pin never carries it. Writes a `set_agent_github` receipt with `result.change = \"settings\"` and the values before and after; `receipt_id` is null when a person's row already held them. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentGitHubSettingsRequest",
     requestExample: {
       expected_revision: 3,
       settings: {
         repositories: ["werft-sandbox"],
-        push_approval: true,
         features: {
           workflows: false,
           actions: true,
@@ -8997,6 +8945,70 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/ownerless-agents",
+    operationId: "listOwnerlessAgents",
+    tag: "Agents",
+    summary: "The agents no one administers",
+    description:
+      "Owners and admins (`agent.ownerless.manage`); never an API key. The agents of the workspace whose `ownerless` is true now: not archived or deleted, and no enabled member administers them (an admin row of their own, a live member of an admin team, or a lead of the managing team). Workspace admins do not count unless they are one of those. Read at this request, so an agent leaves the list as soon as someone administers it, before a later pass clears `ownerless_since`. `reason` is `no_admin` when the agent has no admin row, `admins_inactive` when its rows name only disabled people and teams with no active member. Earliest `ownerless_since` first, then those not yet marked, at most 100; `count` is how many there are.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListOwnerlessAgentsResponse",
+      description: "The agents no one administers now, and how many.",
+      example: {
+        items: [
+          {
+            agent: {
+              ...EXAMPLE_AGENT,
+              ownerless: true,
+              ownerless_since: "2026-11-30T09:00:00Z",
+            },
+            reason: "admins_inactive",
+          },
+        ],
+        count: 1,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/ownerless-agents/{id}/admins",
+    operationId: "assignOwnerlessAgentAdmin",
+    tag: "Agents",
+    summary: "Name an admin of an agent no one administers",
+    description:
+      "Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave the agent with no live admin is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and no admin or receipt is written. An id that names no member or team of the workspace is 404. An agent archived through the console or `DELETE /v1/agents/{id}` (which sets `deleted_at`) is 404. An agent that someone administers again, or a row whose `status` is `archived` with no `deleted_at`, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (three times over, the naming read 20 of its members and, once it had locked them, none was still an active member of the team) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
+    auth: "session",
+    body: "AddAgentAdminRequest",
+    requestExample: { team_id: EXAMPLE_TEAM_ID },
+    success: {
+      status: 200,
+      schema: "AssignOwnerlessAgentAdminResponse",
+      description: "The agent, now administered, and its admins.",
+      example: {
+        agent: EXAMPLE_AGENT,
+        admins: EXAMPLE_AGENT_ADMINS,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: {
+      409: [
+        "ADMIN_SUBJECT_INACTIVE",
+        "AGENT_NOT_OWNERLESS",
+        "REVISION_CONFLICT",
+      ],
+    },
+    errorNotes: {
+      REVISION_CONFLICT:
+        "The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "get",
     path: "/v1/usable-agents",
     operationId: "listUsableAgents",
     tag: "Agents",
@@ -9030,7 +9042,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The enabled provider connections an agent release names",
     description:
-      "Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it; an enabled `openai_responses` connection is still listed, but a release on it answers 422 `runtime_unsupported`. Never an endpoint or credential. Any member of the workspace reads it.",
+      "Lists the enabled provider connections of the installation by `id`, with `kind`, `billing` and the `models` an agent's card may name on each, and `model_successors`: each model the connection dropped that has a later model of its series listed, which a session on the dropped one moves to. A release names one of them as `connection_id` and runs the card's model on it. Never an endpoint or credential. Any member of the workspace reads it.",
     scope: "read",
     success: {
       status: 200,
@@ -9404,7 +9416,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "The installation's settings as one document, without a value",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. A document holding an `openai_responses` connection is not taken back by import: remove that entry first. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. The provider connections, repositories and remote MCP servers the database holds, each entry in the shape the document holds it; disabled and removed rows are left out, so this is the active settings to copy, not a backup. A credential comes back as `stored: true` and its `last4`, never the value. Execution ceilings are not in it. `digest` is the SHA-256 of the document's canonical JSON, `last4` included. Changes nothing.",
     auth: "session",
     success: {
       status: 200,
@@ -9424,7 +9436,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Installation settings",
     summary: "Add the entries of a settings document the installation lacks",
     description:
-      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. An `openai_responses` connection is no longer accepted: one in the document is 400 `invalid_document` and nothing changes. `dry_run=true` answers the same without writing.",
+      "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. `dry_run=true` answers the same without writing.",
     auth: "session",
     query: "ImportSettingsQuery",
     body: "SettingsDocument",
@@ -9460,7 +9472,8 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "ListSettingsConnectionsResponse",
-      description: "Every connection, by id.",
+      description:
+        "Every connection of a kind this build accepts, by id. A stored row of a removed kind is left out.",
       example: {
         items: [SETTINGS_CONNECTION_EXAMPLE],
         credential_hosts: ["api.anthropic.com:443"],
@@ -9475,7 +9488,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "createSettingsConnection",
     tag: "Installation settings",
     summary: "Make a provider connection with a key typed in",
-    description: `${SETTINGS_MANAGERS} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. An \`openai_responses\` connection is no longer accepted: \`400\` \`kind_unsupported\`. Writes a \`create_connection\` receipt.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_CREATE} An empty \`endpoint\` is stored as the kind's default from \`endpoint_defaults\`; a kind with none answers \`400\` \`invalid_entry\`. Writes a \`create_connection\` receipt.`,
     auth: "session",
     body: "CreateSettingsConnectionRequest",
     requestExample: {
@@ -9522,7 +9535,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionCredential",
     tag: "Installation settings",
     summary: "Replace a connection's stored key",
-    description: `${SETTINGS_MANAGERS} ${SETTINGS_CREDENTIAL} A stored \`openai_responses\` connection is 409 \`kind_unsupported\`.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_CREDENTIAL} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`.`,
     auth: "session",
     body: "SetSettingsCredentialRequest",
     requestExample: { value: "example-key" },
@@ -9542,7 +9555,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "setSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Set the models agents may name on a connection",
-    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored \`openai_responses\` one 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
+    description: `${SETTINGS_MANAGERS} Replaces the connection's \`models\` (at most 64, none repeated) and, when sent, its \`model_families\` (which models are versions of one series, newest highest; \`null\` clears them). Changes those fields only: the connection's definition stays. A release made afterwards checks its card's model against the new list; a session whose model was taken off the list stops at its next model call, or moves to the next listed model of its series when its agent migrates models automatically. A disabled connection is 409 \`disabled\`, a stored one of a kind this release no longer runs 409 \`kind_unsupported\`. Writes a \`set_connection_models\` receipt.`,
     auth: "session",
     body: "SetConnectionModelsRequest",
     requestExample: {
@@ -9565,7 +9578,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "discoverSettingsConnectionModels",
     tag: "Installation settings",
     summary: "Read the models a connection's provider lists now",
-    description: `${SETTINGS_MANAGERS} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; OpenAI without the families an agent cannot talk to, such as embeddings, speech and images, counted in \`skipped\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one 409 \`kind_unsupported\`; an id the console does not hold is 404.`,
+    description: `${SETTINGS_MANAGERS} Asks the provider behind the connection, with the connection's own key, which models it serves: \`GET /v1/models\` on the endpoint (Anthropic page by page with \`anthropic-version\`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's \`display_name\`, which ones the connection already saves (\`selected\`), and the saved ones the provider no longer lists (\`missing\`). Writes nothing and no receipt: saving stays \`POST /v1/installation/settings/connections/{id}/models\`. The key, the request's headers and the provider's body never come back or reach the log. The endpoint's host:port must be on the API's \`EGRESS_CREDENTIAL_ALLOWLIST\` or \`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST\` and https unless on the private one: else 400 \`credential_allowlist_unset\`, \`host_not_allowed\` or \`url_insecure\`; an address the outbound policy refuses, one of the installation's own among them, is 400 \`address_not_allowed\`; for a connection that is not on the internal network, 503 \`installation_hosts_pending\` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 \`provider_unauthorized\`; any other non-2xx answer below 500, a redirect included, is 400 \`provider_answered\` (\`details.provider_status\`); a provider that sends the key back is 400 \`credential_reflected\`. Unreachable or 5xx is 503 \`provider_unreachable\`, an unreadable list 503 \`provider_failed\`, a credential this replica has not resolved yet 503 \`credential_unresolved\`. A disabled connection is 409 \`disabled\`, one without its value 409 \`needs_value\`, an \`openai_decisions\` one or a stored one of a kind this release no longer runs 409 \`kind_unsupported\`, before any provider call; an id the console does not hold is 404.`,
     auth: "session",
     success: {
       status: 200,
@@ -9600,7 +9613,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "disableSettingsConnection",
     tag: "Installation settings",
     summary: "Disable a provider connection",
-    description: `${SETTINGS_MANAGERS} ${SETTINGS_DISABLE_CONNECTION} A disabled \`openai_responses\` connection is not enabled again. Writes a \`disable_connection\` receipt.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_DISABLE_CONNECTION} A connection of a kind this release no longer runs is still disabled, and is not enabled again. Writes a \`disable_connection\` receipt.`,
     auth: "session",
     success: {
       status: 200,
@@ -9618,7 +9631,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "enableSettingsConnection",
     tag: "Installation settings",
     summary: "Enable a disabled provider connection again",
-    description: `${SETTINGS_MANAGERS} ${SETTINGS_ENABLE_CONNECTION} A stored \`openai_responses\` connection is 409 \`kind_unsupported\`: it may only be disabled.`,
+    description: `${SETTINGS_MANAGERS} ${SETTINGS_ENABLE_CONNECTION} A stored connection of a kind this release no longer runs is 409 \`kind_unsupported\`: it may only be disabled.`,
     auth: "session",
     success: {
       status: 200,
@@ -10442,6 +10455,7 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
+  if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))
     return teamMemberParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}")) return teamIdParamsSchema;

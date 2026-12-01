@@ -97,10 +97,9 @@ export function skillRepositoriesQuery(client: ApiClient, enabled = true) {
 }
 
 /**
- * Repository skills switched on that a manager should look at: a notice not
- * acknowledged, a held-back update, no version. Counted apart from the
- * versions awaiting review: these are already in use, and none waits for
- * an approval.
+ * Repository skills switched on that a manager should look at: a held-back
+ * update, or no version and none waiting. Counted apart from the versions
+ * awaiting review, which the review count already holds.
  */
 export function useSkillUpdateCount(): number {
   const { client } = useWerft();
@@ -207,6 +206,10 @@ const REFUSALS = {
   not_approved: "skills.refused.not_approved",
   version_not_approved: "skills.refused.version_not_approved",
   outranked: "skills.refused.outranked",
+  baseline_changed: "skills.repos.approval.refusal.baseline_changed",
+  not_latest: "skills.repos.approval.refusal.not_latest",
+  repository_changed: "skills.repos.approval.refusal.repository_changed",
+  repository_unreadable: "skills.repos.approval.refusal.repository_unreadable",
 } as const satisfies Record<string, MessageKey>;
 
 /** The words for a refusal whose reason this screen knows; null otherwise. */

@@ -147,6 +147,8 @@ export type ActivateResult =
   | { outcome: "conflict"; activeReleaseId: string | null; revision: number }
   // The save was replaced by a newer intent before it could activate.
   | { outcome: "superseded" }
+  // The release's stored runtime is none of `runtimeKinds`.
+  | { outcome: "runtime_unsupported" }
   | { outcome: "not_found" }
   | Inactive
   | Outranked;
@@ -366,6 +368,12 @@ export interface AgentStore {
       approvedBy: string;
       intent?: ActivationIntent;
       reason?: ReleaseReason;
+      /**
+       * The runtime kinds this build installs: a release whose stored
+       * runtime is none of them is not activated, judged under the agent's
+       * lock. Absent, any is.
+       */
+      runtimeKinds?: readonly string[];
     },
   ): Promise<ActivateResult>;
 }

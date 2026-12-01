@@ -118,8 +118,7 @@ open_api() {
   fail "the api never answered /readyz through the Service"
 }
 get() { curl -sS --fail-with-body "http://127.0.0.1:${API_PORT}$1" -H @"$auth"; }
-# An answer goes under the owner's second key: the one that started the
-# session is refused (`self_approval`).
+# An answer goes as the first owner signed in: no key answers it.
 post() {
   local header="$auth"
   case "$1" in */answers) header="${auth}.approve" ;; esac
@@ -186,7 +185,7 @@ new_session() {
   post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')" |
     jq -r .session_id
 }
-s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Bash","input":{"command":"echo upgrade | sed -n \"w up.txt\"","description":"write a file"}}]}')"
+s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".claude/up.txt","content":"upgrade\n"}}]}')"
 s2="$(new_session '{"id":"upgrade-paused","steps":[],"final":"turn one done"}')"
 echo "S1 ${s1} waits for an approval; S2 ${s2} gets paused"
 wait_session "waiting for input" '.status == "needs_input"' "$s1"
@@ -436,7 +435,7 @@ pause_session() {
 pause_session "$s1"
 pause_session "$s2"
 checkpoint_list="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
-s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Bash","input":{"command":"echo list | sed -n \"w list.txt\"","description":"write a file"}}]}')"
+s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Write","input":{"file_path":".claude/list.txt","content":"list\n"}}]}')"
 wait_session "waiting for input" '.status == "needs_input"' "$s3"
 request_s3="$(get "/v1/sessions/${s3}/pending-requests" | jq -r '.items[0].request_id')"
 worker_s3="$(worker_pods "$s3")"

@@ -85,14 +85,6 @@ const catalog = {
       },
       models: [MODEL],
     },
-    "conn-responses": {
-      provider: {
-        kind: "openai_responses",
-        endpoint: "https://api.openai.invalid",
-        auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
-      },
-      models: ["gpt-5.5"],
-    },
   },
 } as unknown as Pick<SessionCatalog, "connections">;
 
@@ -537,9 +529,6 @@ describe("a conversation call's reservation", () => {
       await issue(crypto.randomUUID(), person(crypto.randomUUID())),
     ).toEqual({ outcome: "unknown_agent" });
     const { agentId } = await agentOf();
-    expect(
-      await issue(agentId, person(crypto.randomUUID()), "conn-responses"),
-    ).toEqual({ outcome: "unavailable", reason: "connection_missing" });
     expect(
       await issue(agentId, person(crypto.randomUUID()), "conn-gone"),
     ).toEqual({ outcome: "unavailable", reason: "connection_missing" });

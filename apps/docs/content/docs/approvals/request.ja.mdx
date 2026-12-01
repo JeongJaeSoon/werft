@@ -3,19 +3,19 @@ title: "リクエスト"
 description: セッションが作った commit を、リポジトリの agent/<session-id> ブランチに送り出すよう依頼する
 ---
 
-セッションはリポジトリに直接 push しない。セッションの作業は checkpoint に commit として残り、その commit をリポジトリに送り出すには push リクエストを作る。`sessions:approve` を持つ人が[承認](/approvals/approve)して初めて、プラットフォーム(API)が push する。リクエストには `sessions:write` が必要である。
+セッションはリポジトリに直接 push しない。セッションの作業は checkpoint に commit として残り、その commit をリポジトリに送り出すには push リクエストを作る。push を人が承認する段階はない。エージェントの push ポリシー(GitHub タブの**追加リポジトリへの push**)が許可していれば、リクエストは作られた時点で `approved` になり、プラットフォーム(API)が push する。許可していなければリクエストは作られず、403 `FORBIDDEN`(`repository_not_allowed`)で拒否され、その理由は receipt に残る。リクエストには `sessions:write` が必要である。
 
 | 状態 | 意味 |
 | --- | --- |
-| `requested` | 判断を待っている |
-| `approved` → `pushing` | 承認され、プラットフォームが push している |
+| `requested` | 以前のバージョンが残した、人の判断を待っていたリクエスト。プラットフォームが push せずに `rejected` で閉じる |
+| `approved` → `pushing` | ポリシーが承認し、プラットフォームが push している |
 | `pushed` | リポジトリにブランチが作成または更新された |
-| `rejected` | 拒否された |
+| `rejected` | push せずに閉じた。理由は [receipt](/approvals/receipt) にある |
 | `failed` | push できなかった。理由は [receipt](/approvals/receipt) にある |
 
 ## ファイルを変更するセッションを用意する
 
-SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトはリポジトリに `NOTES.md` を書く。確認一覧にある `sed` の `w` コマンドなので権限モードにかかわらず権限を求め、権限リクエストを許可するとターンが終わる。セッションを作ったキーで許可するこの例は、開発用サーバーの運用者キーでだけ通る。Web コンソールで発行したキーなら、許可には別のキーで作ったクライアントを使う([承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う))。
+SDK の例は [SDK のインストール](/getting-started/install#クライアントを作る)で作った `werft` クライアントを、HTTP API の例はサーバーのアドレス `API` とキー `KEY` のシェル変数を使う。このスクリプトは `Write` ツールでリポジトリの `.claude/NOTES.md` を書く。ワークスペースのルールは `.claude/` の下への書き込みを権限モードにかかわらず人に回すので権限を求め、権限リクエストを許可するとターンが終わる。workspace のキー(個人・エージェント)は権限リクエストに応答できない(403 `FORBIDDEN`、`reason_code: role`)。SDK の例では、ターンを待つ間に Web コンソールか Slack でログインした人が許可する。HTTP API の例は、`POST /v1/auth/login` で受け取ったセッションの cookie と `X-Requested-With: werft-web` ヘッダーで `POST /v1/sessions/{id}/answers` を送る。`EMAIL` と `PASSWORD` には許可する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -30,20 +30,19 @@ const note = await werft.sessions.create({
     id: "note",
     steps: [
       {
-        tool: "Bash",
+        tool: "Write",
         input: {
-          command: 'echo tested | sed -n "w NOTES.md"',
-          description: "write NOTES.md",
+          file_path: ".claude/NOTES.md",
+          content: "tested\n",
         },
       },
     ],
-    final: "wrote NOTES.md",
+    final: "wrote .claude/NOTES.md",
   })}`,
 });
 const sessionId = note.session_id;
-await waitForTurn(werft, sessionId, note.turn_id, {
-  onRequest: { permission: () => ({ action: "allow" }) },
-});
+// A workspace key cannot answer: a person allows the request in the web console or Slack.
+await waitForTurn(werft, sessionId, note.turn_id);
 ```
 
 </Tab>
@@ -54,15 +53,21 @@ SID=$(curl -sS "$API/v1/sessions" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Bash","input":{"command":"echo tested | sed -n \"w NOTES.md\"","description":"write NOTES.md"}}],"final":"wrote NOTES.md"}' \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"note","steps":[{"tool":"Write","input":{"file_path":".claude/NOTES.md","content":"tested\n"}}],"final":"wrote .claude/NOTES.md"}' \
     '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, repository_id: "sample-app", message: $m}')" \
   | jq -r .session_id)
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
 done
+COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' \
+  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
+  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "allow"}')" > /dev/null
@@ -78,7 +83,7 @@ done
 
 ## リクエストする
 
-SDK はセッション id だけを渡し、HTTP API は既定でリクエスト本文として空の JSON オブジェクト(`{}`)を送る。何を送るかは、リクエストする人が選ぶのではない。プラットフォームが、その時点のセッションの最新の checkpoint とその commit、ブランチ `agent/<session-id>` を固定する。リポジトリは、`repository_id` を省くとセッションを作るときに指定したリポジトリになる。リポジトリなしで始まったエージェントのセッションが attach で付けたリポジトリを送るには、HTTP API の本文に `repository_id` を入れる(SDK の `pushRequests.create` はまだこの引数を受け取らない)。1 回のリクエストは 1 つのリポジトリを送るので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出し、承認のルールはどのリポジトリでも同じである。
+SDK はセッション id だけを渡し、HTTP API は既定でリクエスト本文として空の JSON オブジェクト(`{}`)を送る。何を送るかは、リクエストする人が選ぶのではない。プラットフォームが、その時点のセッションの最新の checkpoint とその commit、ブランチ `agent/<session-id>` を固定する。リポジトリは、`repository_id` を省くとセッションを作るときに指定したリポジトリになる。リポジトリなしで始まったエージェントのセッションが attach で付けたリポジトリを送るには、HTTP API の本文に `repository_id` を入れる(SDK の `pushRequests.create` はまだこの引数を受け取らない)。1 回のリクエストは 1 つのリポジトリを送るので、リポジトリが複数あるときはリポジトリごとに 1 回ずつ出し、push ポリシーはどのリポジトリでも同じである。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -95,7 +100,7 @@ console.log({
 
 ```text
 {
-  state: 'requested',
+  state: 'approved',
   repository_id: 'sample-app',
   checkpoint_revision: 0,
   target_branch: 'agent/…'
@@ -118,7 +123,7 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 ```text
 {
-  "state": "requested",
+  "state": "approved",
   "repository_id": "sample-app",
   "checkpoint_revision": 0,
   "git_commit": "…",
@@ -135,10 +140,11 @@ PUSH_COMMIT=$(echo "$push" | jq -r .git_commit)
 
 | レスポンス | 意味 |
 | --- | --- |
+| 403 `FORBIDDEN` | エージェントの push ポリシーがこのリポジトリへの push を許可していない(`details.refusal`: `repository_not_allowed`)。リクエストは作られない |
 | 409 `PUSH_SOURCE_MISSING` | セッションにリポジトリまたは checkpoint がまだない |
-| 409 `PUSH_REQUEST_OPEN` | 開いているリクエスト(`requested`・`approved`・`pushing`)がすでにある。セッションごとに 1 つである |
+| 409 `PUSH_REQUEST_OPEN` | 同じリポジトリ・対象ブランチに開いているリクエストがすでにある。リポジトリ・ブランチごとに 1 つである |
 
 ## 次のステップ
 
-- [承認](/approvals/approve): 固定された commit を確認して承認する
-- [拒否](/approvals/reject)
+- [receipt](/approvals/receipt): push の結果と拒否の理由を読む
+- [GitHub 連携](/integrations/github): push したブランチで PR を開く

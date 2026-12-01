@@ -3,7 +3,7 @@ title: "承認待ちと再開"
 description: 権限リクエストと質問に応答し、セッションを pause して resume する
 ---
 
-ターンがツールを実行する前に人の許可を待つ、または人に質問すると、セッションは `needs_input` になる。応答するとターンが続行する。セッションをしばらく休ませたいときは pause し、後で resume する。[開始](/sessions/start)で作ったセッション(SDK は `sessionId`、HTTP API は `SID`)を引き続き使う。応答するにはキーに `sessions:approve` が、pause・resume には `sessions:control` が必要である。応答するのは、セッションを作った人、エージェントの管理者、owner・admin だけである([権限](/agents/permissions))。下の例はセッションを作ったキーで応答する。これは開発用サーバーの運用者キー(`scripts/local.sh key`)でだけ通る。Web コンソールで発行した個人キー・エージェントキーは、自分が開始したセッションのリクエストに応答できない(403 `self_approval`)ので、別のキーで作ったクライアントで応答する([承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う))。
+ターンがツールを実行する前に人の許可を待つ、または人に質問すると、セッションは `needs_input` になる。応答するとターンが続行する。セッションをしばらく休ませたいときは pause し、後で resume する。[開始](/sessions/start)で作ったセッション(SDK は `sessionId`、HTTP API は `SID`)を引き続き使う。pause・resume にはキーに `sessions:control` が必要である。応答するのは、ターンを依頼した人、エージェントの管理者、owner・admin だけで([権限](/agents/permissions))、ログインした人だけが応答する。workspace のキー(個人・エージェント)で応答すると 403 `FORBIDDEN`(`reason_code: role`)になるので、Web コンソールか Slack で応答するか、Web ログインの cookie で HTTP API を呼ぶ。下の HTTP の例は、`POST /v1/auth/login` で受け取ったセッションの cookie を `Cookie` ヘッダーに載せ、`X-Requested-With: werft-web` ヘッダーと一緒に応答する。`EMAIL` と `PASSWORD` には応答する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
 
 ## 待機中のリクエスト
 
@@ -11,11 +11,9 @@ description: 権限リクエストと質問に応答し、セッションを pau
 <Tab>
 
 ```ts
-import { waitForTurn } from "@werft-ai/sdk";
-
-const sent = await werft.sessions.messages.send(sessionId, {
+await werft.sessions.messages.send(sessionId, {
   message:
-    'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}',
+    'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\\n"}}],"final":"updated settings"}',
 });
 let pending = await werft.sessions.requests.list(sessionId);
 while (pending.length === 0) {
@@ -27,10 +25,10 @@ if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
 ```text
-Bash { command: 'rm -rf build', description: 'clean build' }
+Write { content: '{}\n', file_path: '.claude/settings.json' }
 ```
 
-リクエストを自分で読まずに handler に任せることもできる。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す([質問に答える](#質問に答える))。
+SDK にはリクエストを handler に任せる道具もある。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す。handler の回答はクライアントのキーで送られるので、workspace のキー(個人・エージェント)なら 403 `FORBIDDEN`(`reason_code: role`)になる。handler で応答できるのは workspace の外の呼び出し元(開発用サーバーの運用者キー、`AUTH_MODE=none`)だけである([TypeScript SDK](/sdk))。
 
 </Tab>
 <Tab>
@@ -40,7 +38,7 @@ curl -sS "$API/v1/sessions/$SID/messages" \
   -H "Authorization: Bearer $KEY" \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Bash","input":{"command":"rm -rf build","description":"clean build"}}],"final":"cleaned"}' '{message: $m}')" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"deny","steps":[{"tool":"Write","input":{"file_path":".claude/settings.json","content":"{}\n"}}],"final":"updated settings"}' '{message: $m}')" \
   | jq -r .turn_id
 until [ "$(curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -r .status)" = needs_input ]; do
   sleep 2
@@ -61,45 +59,38 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 リクエストは 30 分以内に応答しないと、拒否として終了する。その後に応答すると 409 `REQUEST_EXPIRED` になる。
 
-エンジンが同じ種類の呼び出しを繰り返し確認するツール権限は、許可の応答に `remember: "session"` を付けると、このセッションが終わるまで同じルールを再び確認しなくなる。この許可は与えた人に結び付く。エンジンが同じルールを提案する呼び出しのたびに、その人がいまも答えられるか(`session.approve`、プライベートチャンネルのセッションならいまのチャンネルメンバーか)を見直し、答えられなければその呼び出しからまた確認する。セッションが別の worker で続くと、その前に与えた許可は引き継がれず、また確認する。ただし応答を待つ間に別の worker へ移ったリクエストに与えた許可は、引き継いだ worker が持ち続け、そこでも呼び出しのたびに与えた人を見直す。リクエストがそのようなルールを提案したときだけ受け付け、拒否の応答や提案のないリクエストには使えない。サーバーの許可リスト外のツール、push 承認、質問はこの応答で広がらない。許可リストの検査は、この応答に関係なくすべての呼び出しにそのまま適用される。`remember` を知らない古い worker が開いたリクエストには提案が付かないため、Slack のカードにも **このセッション中は許可** ボタンは表示されない。`auto` モードの release で確認一覧にかかって開いたリクエストには今は提案が付かないため `remember` は使えず、そのような呼び出しには毎回人が答える。Web コンソールにはこのボタンがなく、今のところ Slack のカードとこの API フィールドからだけ使える。
+エンジンが同じ種類の呼び出しを繰り返し確認するツール権限は、許可の応答に `remember: "session"` を付けると、このセッションが終わるまで同じルールを再び確認しなくなる。この許可は与えた人に結び付く。エンジンが同じルールを提案する呼び出しのたびに、その人がいまも答えられるか(`session.approve`、プライベートチャンネルのセッションならいまのチャンネルメンバーか)を見直し、答えられなければその呼び出しからまた確認する。セッションが別の worker で続くと、その前に与えた許可は引き継がれず、また確認する。ただし応答を待つ間に別の worker へ移ったリクエストに与えた許可は、引き継いだ worker が持ち続け、そこでも呼び出しのたびに与えた人を見直す。リクエストがそのようなルールを提案したときだけ受け付け、拒否の応答や提案のないリクエストには使えない。サーバーの許可リスト外のツールと質問はこの応答で広がらない。許可リストの検査は、この応答に関係なくすべての呼び出しにそのまま適用される。`remember` を知らない古い worker が開いたリクエストには提案が付かないため、Slack のカードにも **このセッション中は許可** ボタンは表示されない。`auto` モードの release で確認一覧にかかって開いたリクエストには今は提案が付かないため `remember` は使えず、そのような呼び出しには毎回人が答える。Web コンソールにはこのボタンがなく、今のところ Slack のカードとこの API フィールドからだけ使える。
 
 ## 拒否する
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const answered = await werft.sessions.requests.answer(sessionId, {
-  request_id: request.request_id,
-  kind: "permission",
-  action: "deny",
-  reason: "Do not delete build output.",
-});
-console.log(answered.receipt_status, answered.approval?.surface);
-await waitForTurn(werft, sessionId, sent.turn_id);
-```
-
-```text
-accepted api
-```
+workspace のキー(個人・エージェント)は権限リクエストと質問に答えられない(403 `FORBIDDEN`、`reason_code: role`)。Web コンソールか Slack で答えるか、Web ログインの cookie で HTTP API を呼ぶ(HTTP API タブ)。
 
 </Tab>
 <Tab>
 
 ```bash
+COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
+  -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' \
+  -d "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email: $e, password: $p}')" \
+  | sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
 REQ=$(curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY" | jq -r '.items[0].request_id')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
-  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not delete build output."}')" \
+  -d "$(jq -nc --arg r "$REQ" '{request_id: $r, kind: "permission", action: "deny", reason: "Do not change the agent settings."}')" \
   | jq '{receipt_status, surface: .approval.surface}'
 ```
 
 ```text
 {
   "receipt_status": "accepted",
-  "surface": "api"
+  "surface": "web"
 }
 ```
 
@@ -108,43 +99,14 @@ curl -sS "$API/v1/sessions/$SID/answers" \
 </Tab>
 </Tabs>
 
-許可は `"action": "allow"` である。`reason` は省略できる。拒否の場合、モデルはその理由をツールの結果として受け取り、ターンを続ける。許可の場合、モデルはその文を承認した人の指示として受け取る。指示をモデルに渡せないセッションが開いたリクエストに許可の `reason` を送ると `400` で拒否され、リクエストは開いたまま残る。このとき `error.details.reason_code` は `note_not_accepted` である。停止したターンの回答を合わせた文が 1 つのメッセージに収まらない場合は `answer_too_long` になる。Slack カードとウェブコンソールの **指示を付けて許可** も同じ応答を送る。レスポンスの `approval` には、誰が(`answered_by`)、どこから(`surface`: `api`・`web`・`slack`)応答したかが残る。
+許可は `"action": "allow"` である。`reason` は拒否にだけ付けられ、省略できる。拒否の場合、モデルはその理由をツールの結果として受け取り、ターンを続ける。許可に `reason` を送ると `400` で拒否され、リクエストは開いたまま残る。このとき `error.details.reason_code` は `note_not_accepted` である。停止したターンの回答を合わせた文が 1 つのメッセージに収まらない場合は `answer_too_long` になる。レスポンスの `approval` には、誰が(`answered_by`)、どこから(`surface`: `api`・`web`・`slack`)応答したかが残る。
 
 ## 質問に答える
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
 
-```ts
-const asked = await werft.sessions.messages.send(sessionId, {
-  message:
-    'GATE-SPEC {"id":"ask","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}',
-});
-const answeredTurn = await waitForTurn(werft, sessionId, asked.turn_id, {
-  onRequest: {
-    question(request) {
-      const [question] = request.questions;
-      console.log(question.prompt, question.options.map((o) => o.label));
-      return {
-        answers: [
-          {
-            question_id: question.question_id,
-            selected_option_ids: [question.options[0].option_id],
-          },
-        ],
-      };
-    },
-  },
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
-console.log(`turn ${answeredTurn.turn_id}: ${answeredTurn.status}`);
-```
-
-```text
-Which environment? [ 'staging', 'production' ]
-answered: accepted
-turn 3: completed
-```
+workspace のキー(個人・エージェント)は権限リクエストと質問に答えられない(403 `FORBIDDEN`、`reason_code: role`)。Web コンソールか Slack で答えるか、Web ログインの cookie で HTTP API を呼ぶ(HTTP API タブ)。
 
 </Tab>
 <Tab>
@@ -167,7 +129,8 @@ answer=$(echo "$pending" | jq -c '.items[0] | {
   answers: [{question_id: .questions[0].question_id, selected_option_ids: [.questions[0].options[0].option_id]}]
 }')
 curl -sS "$API/v1/sessions/$SID/answers" \
-  -H "Authorization: Bearer $KEY" \
+  -H "Cookie: $COOKIE" \
+  -H 'X-Requested-With: werft-web' \
   -H 'Content-Type: application/json' \
   -H "Idempotency-Key: $(uuidgen)" \
   -d "$answer" | jq '{receipt_status}'

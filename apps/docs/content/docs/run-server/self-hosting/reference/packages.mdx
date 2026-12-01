@@ -45,7 +45,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 |---|---|
 | `schema` | manifest 형식 버전. 지금은 `1` |
 | `tag`, `commit` | 릴리스 태그와 그 commit(40자 hex) |
-| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`. `<app>`은 `control-host`, `worker`, `worker-codex`, `egress-proxy`. `worker-codex`는 Codex 엔진 worker 이미지다. chart는 이것을 Deployment로 띄우지 않고 scheduler가 세션마다 띄우며, 게시 chart의 `images.workers`에 Claude worker와 함께 들어 있다 |
+| `images.<app>.image` | `ghcr.io/<owner>/werft-<app>`. `<app>`은 `control-host`, `worker`, `worker-codex`, `egress-proxy`. `worker-codex`는 Codex 엔진 worker 이미지다. 게시 chart의 `images.workers`와 `files/release-images.json`에는 들어 있지 않다. api와 scheduler는 Codex 이미지를 두고는 시작하지 않는다 |
 | `images.<app>.digest` | 두 아키텍처를 담는 index의 digest. 배포는 이 값으로 고정한다 |
 | `images.<app>.platforms.amd64`, `.arm64` | 그 아키텍처의 manifest digest |
 | `workerRuntime` | worker 이미지가 담은 Claude 실행 환경(`engine`, `sdkVersion`, `cliVersion`, `profileDigestScheme`) |
@@ -63,7 +63,7 @@ helm show chart "$(jq -r .chart.ref "$TAG/release-manifest.json")" --version "$(
 
 `main-<12>`는 릴리스가 아니다. 해당 commit의 Images 실행에서 세 이미지·chart가 모두 게시됐는지 확인하고 정확한 버전을 선택한다. SHA 문자열은 시간순 버전이 아니므로 Helm의 `--devel`로 최신을 고르지 않는다. main 게시의 `unverifiedSources`가 빈 배열이면 모든 소스 보관을 확인한 것이고, 필드가 없으면 확인 기록이 없는 것이다. 공식 릴리스는 소스 보관을 모두 확인해야 게시된다.
 
-게시 chart는 세 이미지 digest와 worker runtime을 담는다. 두 worker 이미지의 `images.workers` 항목(repository·digest·runtime·`releasedAt`)은 chart 안의 `files/release-images.json`에도 담고, 그 목록으로 다음 values를 만드는 `files/next-workers.jq`를 함께 싣는다. 설치별 values에 이 값을 다시 적거나 `--reuse-values`를 쓰면 다음 chart의 새 값을 덮는다. worker runtime은 engine·SDK·CLI·profile digest 방식으로 구성되며 이미지 digest 자체와는 다르다.
+게시 chart는 세 이미지 digest와 worker runtime을 담는다. Claude worker 이미지의 `images.workers` 항목(repository·digest·runtime·`releasedAt`)은 chart 안의 `files/release-images.json`에도 담고, 그 목록으로 다음 values를 만드는 `files/next-workers.jq`를 함께 싣는다. 설치별 values에 이 값을 다시 적거나 `--reuse-values`를 쓰면 다음 chart의 새 값을 덮는다. worker runtime은 engine·SDK·CLI·profile digest 방식으로 구성되며 이미지 digest 자체와는 다르다.
 
 게시 chart는 `examples/`에 시험용 의존성 예시도 싣는다. `test-deps.yaml`은 PostgreSQL 16과 `locked` 계약을 만족하는 LocalStack S3이고, `values-test.yaml`은 그 위에 chart를 올리는 최소 values다. 두 파일은 운영용이 아니며 첫 줄에 그렇게 적혀 있다. `v0.4.0` 이하 chart에는 없다. 쓰는 법은 [chart 시험용 DB와 object store](/run-server/self-hosting/try-chart-dependencies)에 있다.
 

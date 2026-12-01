@@ -1,4 +1,7 @@
-import type { ApiErrorCode } from "@werft-ai/contracts";
+import type {
+  AdminSubjectInactiveReason,
+  ApiErrorCode,
+} from "@werft-ai/contracts";
 
 // The service error every platform domain throws, not only sessions: the name is public surface of @werft-ai/platform.
 export class SessionServiceError extends Error {
@@ -65,6 +68,21 @@ export const LAST_AGENT_ADMIN = () =>
   new SessionServiceError(
     "LAST_AGENT_ADMIN",
     "This is the agent's last admin; add another person or team first",
+  );
+
+/** A disabled person, a deleted team, or a team the naming found no active member in. */
+export const ADMIN_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
+  new SessionServiceError(
+    "ADMIN_SUBJECT_INACTIVE",
+    "That person or team has no active member to administer the agent",
+    undefined,
+    { reason_code: reason },
+  );
+
+export const AGENT_NOT_OWNERLESS = () =>
+  new SessionServiceError(
+    "AGENT_NOT_OWNERLESS",
+    "The agent is archived or someone administers it now",
   );
 
 export const TEAM_HOLDING = () =>

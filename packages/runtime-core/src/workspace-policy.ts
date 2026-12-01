@@ -4,7 +4,7 @@ import policyFile from "./workspace-policy.json" with { type: "json" };
  * What a session needs to make a pull request, decided without asking a
  * person, for every engine: file edits under its own workspace and the local
  * git, read and test commands. Each engine turns it into its own rule form
- * (the Claude adapter's permission rules, the Codex adapter's exec policy).
+ * (the Claude adapter's permission rules).
  *
  * The lists live in `workspace-policy.json`: adding a command to allow or a
  * pattern to ask is an edit of that file. Patterns are the Claude rule
@@ -130,6 +130,21 @@ export type WorkspacePolicy = {
     ask: string[];
   };
   /**
+   * A shell started on a command line of its own (`bash -c '…'`, `sh` fed
+   * from a pipe or a here-document, `eval`). The engine matches its rules
+   * against the outer command, so a refused line wrapped this way would pass
+   * the deny rules; the Claude adapter refuses the wrapper itself. The same
+   * command written without the wrapper does the same work.
+   */
+  shellWrappers: string[];
+  /**
+   * The only allowed programs in auto mode: one whose shapes carved out of
+   * the allow are all refused. Every other allowed program has a shape a
+   * person or the classifier judges, and the rule syntax cannot carve a
+   * flag out of an allow, so in auto that program goes to the classifier.
+   */
+  autoShellAllow: string[];
+  /**
    * What the Claude adapter refuses outright instead of asking: a key or
    * certificate written, a secret read or copied by its name, git's config
    * changed, and `gh`'s credential, extension and download commands. Every
@@ -176,6 +191,8 @@ const SHAPE = {
   },
   rgHidden: { ask: "list", letterBeforeUU: "text" },
   dev: { commands: "list", ask: "list" },
+  shellWrappers: "list",
+  autoShellAllow: "list",
   refused: {
     gitShapes: "list",
     editPaths: "list",

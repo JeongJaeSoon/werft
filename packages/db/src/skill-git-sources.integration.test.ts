@@ -779,7 +779,7 @@ integration("Git skill sources on PostgreSQL", () => {
     expect(approved.bundle).toMatchObject({
       version: 2,
       review: "approved",
-      reviewedBy: null,
+      reviewedBy: admin.userId,
       current: true,
     });
     expect(approved.bundle.reviewedAt).not.toBeNull();
@@ -1202,7 +1202,7 @@ integration("Git skill sources on PostgreSQL", () => {
         id: first.bundle.id,
         version: 1,
         review: "approved",
-        reviewedBy: null,
+        reviewedBy: admin.userId,
         current: true,
       },
     });

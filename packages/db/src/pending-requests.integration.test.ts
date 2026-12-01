@@ -711,17 +711,21 @@ integration("pending requests and answers on PostgreSQL", () => {
       expect(plain.receipt_status).toBe("accepted");
     });
 
-    test("reaches a worker that said the request takes one", async () => {
+    test("is refused even for a worker that said the request takes one, and nothing reaches it", async () => {
       const { owner, sessionId, worker } = await runningSession();
       const { requestId } = await register(worker, {
         ...permission("ls"),
         accepts_note: true,
       } as RegisterPendingRequest["request"]);
-      await answer(owner, sessionId, noted(requestId));
+      const refused = await answer(owner, sessionId, noted(requestId)).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect((refused as SessionServiceError).details).toEqual({
+        reason_code: "note_not_accepted",
+      });
       const polled = await poll(worker);
-      expect(polled.answers.map((item) => item.answer)).toEqual([
-        noted(requestId),
-      ]);
+      expect(polled.answers).toEqual([]);
     });
 
     test("leaves a denial's reason as it was, whatever the worker said", async () => {
@@ -906,9 +910,9 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
 
     // The engine's rule only lets the tool call start. Whether the push runs
-    // is the push request's own state, which a person decides.
-    test("allowing request_push for the session leaves its push request waiting for a person", async () => {
-      // A release with no push approval would push with no person at all.
+    // is the session's push policy; no person approves it.
+    test("allowing request_push for the session does not get a push past a policy that refuses it", async () => {
+      // The pin's retired approval switch refuses every push.
       const releaseId = await makeFixtureRelease(db, {
         policyPins: {
           github: {
@@ -975,31 +979,39 @@ integration("pending requests and answers on PostgreSQL", () => {
           }),
         },
       });
-      const created = await service.create(
-        {
-          caller: owner,
-          principal: {
-            kind: "api_key",
-            id: owner.ownerId,
-            owner_id: owner.ownerId,
-            workspace_id: null,
-            scopes: ["sessions:write"],
+      const refused = await service
+        .create(
+          {
+            caller: owner,
+            principal: {
+              kind: "api_key",
+              id: owner.ownerId,
+              owner_id: owner.ownerId,
+              workspace_id: null,
+              scopes: ["sessions:write"],
+            },
+            ownerId: owner.ownerId,
+            verified: true,
           },
-          ownerId: owner.ownerId,
-          verified: true,
-        },
-        sessionId,
-        {
-          idempotencyKey: crypto.randomUUID(),
-          body: { checkpoint_revision: 2 },
-        },
-      );
-      expect(created).toMatchObject({
-        state: "requested",
-        resolved_by: null,
+          sessionId,
+          {
+            idempotencyKey: crypto.randomUUID(),
+            body: { checkpoint_revision: 2 },
+          },
+        )
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        code: "FORBIDDEN",
+        details: { refusal: "repository_not_allowed" },
       });
-      // Nothing is approved, so the pusher has nothing to claim.
-      expect(await pushes.claimNextApproved(60_000)).toBeNull();
+      // Nothing was made: no push request and no intent for the session.
+      for (const table of ["push_requests", "push_intents"]) {
+        const { rows } = await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM ${table} WHERE session_id = $1`,
+          [sessionId],
+        );
+        expect(rows[0]?.n).toBe(0);
+      }
     });
   });
 

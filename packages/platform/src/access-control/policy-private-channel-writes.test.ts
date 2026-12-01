@@ -345,15 +345,14 @@ describe("a push the agent asks for inside a turn", () => {
 });
 
 describe("approving after the requester left the private channel", () => {
-  // Answer 15, second part: who decides a push whose requester (the person
-  // of the turn that asked for it) is no longer in the private channel.
+  // Answer 15, second part: who decides a request whose requester (the
+  // person of the turn that asked for it) is no longer in the private channel.
   const PUSH = "019a0000-0000-7000-8000-00000000d0a1";
   // Q5 (94S-2175): a tool permission or question card the session waits on.
   const PENDING = "toolu_pending_1";
   const B = "019a0000-0000-7000-8000-0000000000c7";
 
   function policyWith(options: {
-    pushRequester?: string | null;
     pendingRequester?: string | null;
     inChannel?: (userId: string) => "member" | "not_member" | "unconfirmed";
     warned?: string[];
@@ -367,19 +366,29 @@ describe("approving after the requester left the private channel", () => {
       agents,
       sessions: {
         ...sessionsSeen(),
-        async pushRequesterOf(_ownerId, sessionId, pushRequestId) {
-          return sessionId === PRIVATE_SESSION && pushRequestId === PUSH
-            ? options.pushRequester === undefined
-              ? USERS.requester
-              : options.pushRequester
-            : null;
-        },
-        async pendingRequesterOf(_ownerId, sessionId, requestId) {
-          return sessionId === PRIVATE_SESSION && requestId === PENDING
-            ? options.pendingRequester === undefined
-              ? USERS.requester
-              : options.pendingRequester
-            : null;
+        async requestPlace(_ownerId, sessionId, requestId) {
+          if (requestId !== PENDING && requestId !== "toolu_other") return null;
+          const requesterUserId =
+            requestId !== PENDING
+              ? B
+              : options.pendingRequester === undefined
+                ? USERS.requester
+                : options.pendingRequester;
+          return sessionId === PRIVATE_SESSION
+            ? {
+                workspaceId: WORKSPACE,
+                agentId: AGENT,
+                place: "private_channel",
+                requesterUserId,
+                channels: [PLACE],
+              }
+            : {
+                workspaceId: WORKSPACE,
+                agentId: AGENT,
+                place: "public_channel",
+                requesterUserId,
+                channels: [],
+              };
         },
       },
       channelMembers: {
@@ -405,8 +414,9 @@ describe("approving after the requester left the private channel", () => {
     who: Caller,
     options: Parameters<typeof policyWith>[0] & {
       sessionId?: string;
-      push?: string | null;
-      pending?: string;
+      /** Default: PENDING; null names no request. */
+      pending?: string | null;
+      push?: string;
     } = {},
   ): Promise<AuthorizationReason> {
     return (await decision(who, options)).reason_code;
@@ -416,12 +426,7 @@ describe("approving after the requester left the private channel", () => {
     who: Caller,
     options: Parameters<typeof decide>[1] = {},
   ) {
-    const push =
-      options.pending !== undefined
-        ? null
-        : options.push === undefined
-          ? PUSH
-          : options.push;
+    const pending = options.pending === undefined ? PENDING : options.pending;
     const decided = await policyWith(options).authorize({
       subject: who.subject,
       action: "session.approve",
@@ -429,149 +434,34 @@ describe("approving after the requester left the private channel", () => {
         kind: "session",
         id: options.sessionId ?? PRIVATE_SESSION,
         owner_scope: WORKSPACE,
-        ...(push === null ? {} : { push_request_id: push }),
-        ...(options.pending === undefined
+        ...(options.push === undefined
           ? {}
-          : { pending_request_id: options.pending }),
+          : { push_request_id: options.push }),
+        ...(pending === null ? {} : { pending_request_id: pending }),
       },
       request_id: who.requestId,
     });
     return authorizationDecisionSchema.parse(decided);
   }
 
-  test("before 94S-2000 a member who did not start the session got role; now a member decides the push of a requester who left", async () => {
-    // Before: the rule had no push in it, so the member was refused.
-    expect(
-      await reason(
-        person("member"),
-        plain,
-        "session.approve",
-        session(PRIVATE_SESSION),
-      ),
-    ).toBe("role");
-    // After: a push request whose requester left the channel.
-    expect(await decide(person("member"))).toBe("ok");
-  });
-
-  test("the requester who left, and a person outside the channel, still do not see the session", async () => {
-    expect(await decide(person("requester"))).toBe("not_found");
-    expect(await decide(person("nonmember"))).toBe("not_found");
-  });
-
-  test("a member without sessions:approve is refused", async () => {
-    const noApprove = callerFor(
-      {
-        kind: "user",
-        id: USERS.member,
-        workspace_id: WORKSPACE,
-        role: "member",
-        scopes: ["sessions:read", "sessions:write"],
-      },
-      { kind: "web" },
-      "r",
-    );
-    expect(await decide(noApprove)).toBe("role");
-  });
-
-  test("the rule stays as it was while the requester is in the channel, or when no one can tell", async () => {
-    // R still a member.
-    expect(
-      await decide(person("member"), {
-        inChannel: (userId) =>
-          userId === USERS.member || userId === USERS.requester
-            ? "member"
-            : "not_member",
-      }),
-    ).toBe("role");
-    // Slack could not answer for R: nothing widens on a guess, and it is logged.
-    const warned: string[] = [];
-    expect(
-      await decide(person("member"), {
-        inChannel: (userId) =>
-          userId === USERS.member ? "member" : "unconfirmed",
-        warned,
-      }),
-    ).toBe("role");
-    expect(warned).toEqual(["Push requester's channel membership unconfirmed"]);
-  });
-
   test("a press that names no request keeps its rule", async () => {
-    expect(await decide(person("member"), { push: null })).toBe("role");
+    expect(await decide(person("member"), { pending: null })).toBe("role");
   });
 
-  test("only the role refusal is lifted: rename keeps its rule, and an agent acting for the member still meets its ceiling", async () => {
-    const authorize = (
-      subject: Caller["subject"],
-      action: "session.approve" | "session.rename",
-    ) =>
-      policyWith({})
-        .authorize({
-          subject,
-          action,
-          resource: {
-            kind: "session",
-            id: PRIVATE_SESSION,
-            owner_scope: WORKSPACE,
-            push_request_id: PUSH,
-          },
-          request_id: "r",
-        })
-        .then(
-          (decision) => authorizationDecisionSchema.parse(decision).reason_code,
-        );
-    const member = person("member");
-    expect(await authorize(member.subject, "session.rename")).toBe("role");
-    expect(
-      await authorize(
-        {
-          ...member.subject,
-          agent: {
-            agent_id: "019a0000-0000-7000-8000-0000000000f1",
-            release_id: "release-1",
-          },
-        },
-        "session.approve",
-      ),
-    ).toBe("agent_ceiling");
-  });
-
-  test("a public channel's session keeps its rule though the requester left", async () => {
-    expect(await decide(person("member"), { sessionId: PUBLIC_SESSION })).toBe(
+  test("a push request a press names lifts nothing: no one decides a push since approval was retired", async () => {
+    expect(await decide(person("member"), { pending: null, push: PUSH })).toBe(
       "role",
     );
   });
 
-  test("the requester is the push's, not the session's starter (answer 15, Architect)", async () => {
-    // A (R here) started the session and stays; B asked for the push and left.
-    const stays = (userId: string) =>
-      userId === USERS.member || userId === USERS.requester
-        ? ("member" as const)
-        : ("not_member" as const);
-    expect(
-      await decide(person("member"), { pushRequester: B, inChannel: stays }),
-    ).toBe("ok");
-    // B stays and A left: B's push keeps the usual rule.
-    const bStays = (userId: string) =>
-      userId === USERS.member || userId === B
-        ? ("member" as const)
-        : ("not_member" as const);
-    expect(
-      await decide(person("member"), { pushRequester: B, inChannel: bStays }),
-    ).toBe("role");
-    // No person behind the push: nothing to have left.
-    expect(await decide(person("member"), { pushRequester: null })).toBe(
-      "role",
-    );
-  });
-
-  // Q5 (94S-2175): tool permission and question cards follow the same rule.
-  test("before 94S-2175 a member got role on a tool permission or question; now a member answers one whose requester left", async () => {
-    // Before: the press named no request, as it still may.
-    expect(await decide(person("member"), { push: null })).toBe("role");
+  // The approver table took over: a tool permission or question is its
+  // requester's, and in a private channel only those in it answer; a member
+  // who did not ask answers none, though the requester left.
+  test("a member who did not ask answers no tool permission or question, though its requester left", async () => {
+    expect(await decide(person("member"), { pending: null })).toBe("role");
     const answered = await decision(person("member"), { pending: PENDING });
-    expect(answered.reason_code).toBe("ok");
-    // The store under its locks takes the member only on this mark.
-    expect(answered.requester_left).toBe(true);
+    expect(answered.reason_code).toBe("role");
+    expect(answered.requester_left).toBeUndefined();
   });
 
   test("a tool permission or question: the requester who left and a non-member do not see it, a member without sessions:approve is refused", async () => {
@@ -595,7 +485,7 @@ describe("approving after the requester left the private channel", () => {
     expect(await decide(noApprove, { pending: PENDING })).toBe("role");
   });
 
-  test("a tool permission or question keeps its rule while the requester is in the channel, when no one can tell, or on a public channel", async () => {
+  test("a tool permission or question is its requester's while they are in the channel, on a public channel too, and no one else's", async () => {
     const stays = (userId: string) =>
       userId === USERS.member || userId === USERS.requester
         ? ("member" as const)
@@ -603,41 +493,38 @@ describe("approving after the requester left the private channel", () => {
     expect(
       await decide(person("member"), { pending: PENDING, inChannel: stays }),
     ).toBe("role");
-    // The requester still in the channel answers as before, with no mark.
     const own = await decision(person("requester"), {
       pending: PENDING,
       inChannel: stays,
     });
     expect(own.reason_code).toBe("ok");
     expect(own.requester_left).toBeUndefined();
-    const warned: string[] = [];
     expect(
-      await decide(person("member"), {
+      await decide(person("requester"), {
         pending: PENDING,
-        inChannel: (userId) =>
-          userId === USERS.member ? "member" : "unconfirmed",
-        warned,
+        sessionId: PUBLIC_SESSION,
       }),
-    ).toBe("role");
-    expect(warned).toEqual([
-      "Pending request's requester channel membership unconfirmed",
-    ]);
+    ).toBe("ok");
     expect(
       await decide(person("member"), {
         pending: PENDING,
         sessionId: PUBLIC_SESSION,
       }),
     ).toBe("role");
-    // No person behind the request, or a request not the session's.
+    // No person behind the request, or a request someone else asked.
     expect(
-      await decide(person("member"), {
+      await decide(person("requester"), {
         pending: PENDING,
         pendingRequester: null,
+        inChannel: stays,
       }),
     ).toBe("role");
-    expect(await decide(person("member"), { pending: "toolu_other" })).toBe(
-      "role",
-    );
+    expect(
+      await decide(person("requester"), {
+        pending: "toolu_other",
+        inChannel: stays,
+      }),
+    ).toBe("role");
   });
 
   describe("answering through the pending request service", () => {
@@ -651,6 +538,10 @@ describe("approving after the requester left the private channel", () => {
       tool: "Bash",
       input: { command: "ls" },
     });
+    const stays = (userId: string) =>
+      userId === USERS.member || userId === USERS.requester
+        ? ("member" as const)
+        : ("not_member" as const);
     function answering(
       identity?: IdentityReader,
       inChannel?: (userId: string) => "member" | "not_member" | "unconfirmed",
@@ -664,6 +555,9 @@ describe("approving after the requester left the private channel", () => {
         store: {
           async listOpen() {
             return [open(PENDING), open("toolu_other")];
+          },
+          async listOpenAcross() {
+            return [];
           },
           async answerAtomic(input) {
             stored.push(input);
@@ -683,12 +577,17 @@ describe("approving after the requester left the private channel", () => {
       return { service, stored };
     }
     const RECEIPT = "019a0000-0000-7000-8000-00000000b0a1";
+    const allow = (requestId: string, remember?: "session") => ({
+      request_id: requestId,
+      kind: "permission" as const,
+      decision: "allow" as const,
+      ...(remember === undefined ? {} : { remember }),
+    });
 
-    test("a member's answer reaches the store marked, with its decision", async () => {
-      const { service, stored } = answering();
-      const member = person("member");
+    test("the requester's answer reaches the store with its decision; a member's is refused", async () => {
+      const { service, stored } = answering(undefined, stays);
       const bodies: PostSessionAnswerRequest[] = [
-        { request_id: PENDING, kind: "permission", decision: "allow" },
+        allow(PENDING),
         {
           request_id: PENDING,
           kind: "question",
@@ -696,39 +595,43 @@ describe("approving after the requester left the private channel", () => {
         },
       ];
       for (const body of bodies) {
-        await service.answer(member, PRIVATE_SESSION, {
+        await service.answer(person("requester"), PRIVATE_SESSION, {
           idempotencyKey: `k-${body.kind}`,
           body,
         });
       }
-      expect(stored.map((input) => input.requesterLeft)).toEqual([true, true]);
+      expect(stored.map((input) => input.approval.surface)).toEqual([
+        "web",
+        "web",
+      ]);
+      expect(
+        await service
+          .answer(person("member"), PRIVATE_SESSION, {
+            idempotencyKey: "k-member",
+            body: allow(PENDING),
+          })
+          .catch((caught: unknown) => caught),
+      ).toMatchObject({ code: "FORBIDDEN" });
+      expect(stored).toHaveLength(2);
     });
 
-    // 94S-2219: the console's list judges each request as its answer does.
-    test("the console offers a member the request whose requester left, and nothing else of the session", async () => {
-      const { service } = answering();
-      const listed = await service.listPendingRequests(
-        person("member"),
+    test("the console offers the requester their own request, and a member none", async () => {
+      const { service } = answering(undefined, stays);
+      const own = await service.listPendingRequests(
+        person("requester"),
         PRIVATE_SESSION,
       );
-      expect(listed.answerable).toBe(false);
       expect(
-        listed.items.map((item) => [item.request_id, item.answerable]),
+        own.items.map((item) => [item.request_id, item.answerable]),
       ).toEqual([
         [PENDING, true],
         ["toolu_other", false],
       ]);
-      // While the requester is in the channel, the member answers none.
-      const stays = answering(undefined, (userId) =>
-        userId === USERS.member || userId === USERS.requester
-          ? "member"
-          : "not_member",
-      );
-      const before = await stays.service.listPendingRequests(
+      const member = await service.listPendingRequests(
         person("member"),
         PRIVATE_SESSION,
       );
-      expect(before.items.map((item) => item.answerable)).toEqual([
+      expect(member.items.map((item) => item.answerable)).toEqual([
         false,
         false,
       ]);
@@ -747,11 +650,7 @@ describe("approving after the requester left the private channel", () => {
           await service
             .answer(caller, PRIVATE_SESSION, {
               idempotencyKey: `k-${who}`,
-              body: {
-                request_id: PENDING,
-                kind: "permission",
-                decision: "allow",
-              },
+              body: allow(PENDING),
             })
             .catch((caught: unknown) => caught),
         ).toMatchObject({ code: "NOT_FOUND" });
@@ -760,63 +659,36 @@ describe("approving after the requester left the private channel", () => {
     });
 
     test("an answer the console sends for a request the list offered is taken, a session allow included", async () => {
-      const { service, stored } = answering();
-      const member = person("member");
-      const listed = await service.listPendingRequests(member, PRIVATE_SESSION);
+      const { service, stored } = answering(undefined, stays);
+      const requester = person("requester");
+      const listed = await service.listPendingRequests(
+        requester,
+        PRIVATE_SESSION,
+      );
       const offered = listed.items.find((item) => item.answerable === true);
       expect(offered?.request_id).toBe(PENDING);
-      await service.answer(member, PRIVATE_SESSION, {
+      await service.answer(requester, PRIVATE_SESSION, {
         idempotencyKey: "k-console",
-        body: {
-          request_id: PENDING,
-          kind: "permission",
-          decision: "allow",
-          remember: "session",
-        },
+        body: allow(PENDING, "session"),
       });
       expect(stored[0]).toMatchObject({
-        requesterLeft: true,
         answer: { remember: "session" },
-        sessionAllowSubject: member.subject,
+        sessionAllowSubject: requester.subject,
       });
       // One the list did not offer is refused as its role.
       expect(
         await service
-          .answer(member, PRIVATE_SESSION, {
+          .answer(requester, PRIVATE_SESSION, {
             idempotencyKey: "k-other",
-            body: {
-              request_id: "toolu_other",
-              kind: "permission",
-              decision: "allow",
-            },
+            body: allow("toolu_other"),
           })
           .catch((caught: unknown) => caught),
       ).toMatchObject({ code: "FORBIDDEN" });
     });
 
-    test("a member who took the card over may allow for the session, and the store keeps them as its giver", async () => {
-      const { service, stored } = answering();
-      const member = person("member");
-      await service.answer(member, PRIVATE_SESSION, {
-        idempotencyKey: "k",
-        body: {
-          request_id: PENDING,
-          kind: "permission",
-          decision: "allow",
-          remember: "session",
-        },
-      });
-      expect(stored).toHaveLength(1);
-      expect(stored[0]).toMatchObject({
-        requesterLeft: true,
-        answer: { remember: "session" },
-        sessionAllowSubject: member.subject,
-      });
-    });
-
-    test("that member's session allow covers a later call only while they may still answer it", async () => {
-      const member = person("member");
-      let present = new Set<string>([USERS.member]);
+    test("the requester's session allow covers a later call only while they are in the channel", async () => {
+      const requester = person("requester");
+      let present = new Set<string>([USERS.member, USERS.requester]);
       const gateway = createWorkerGateway({
         work: {} as WorkerUnitOfWork,
         catalog: testCatalog(),
@@ -824,7 +696,7 @@ describe("approving after the requester left the private channel", () => {
         pending: {
           sessionAllowAtomic: async () => ({
             outcome: "ok",
-            grant: { ownerScope: WORKSPACE, subject: member.subject },
+            grant: { ownerScope: WORKSPACE, subject: requester.subject },
           }),
         } as unknown as WorkerPendingStore,
         authorization: policyWith({
@@ -862,14 +734,10 @@ describe("approving after the requester left the private channel", () => {
           },
         );
       expect(await check()).toEqual({ allowed: true });
-      // The member left the channel: the next call is put to a person.
-      present = new Set();
-      expect(await check()).toEqual({ allowed: false });
-      // Back in, and the requester too: the usual rule decides again, and a
-      // member's role alone does not approve.
-      present = new Set([USERS.member, USERS.requester]);
-      expect(await check()).toEqual({ allowed: false });
+      // The requester left the channel: the next call is put to a person.
       present = new Set([USERS.member]);
+      expect(await check()).toEqual({ allowed: false });
+      present = new Set([USERS.member, USERS.requester]);
       expect(await check()).toEqual({ allowed: true });
     });
   });

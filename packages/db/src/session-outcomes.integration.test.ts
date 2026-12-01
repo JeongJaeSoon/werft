@@ -34,6 +34,7 @@ import {
   sessions,
 } from "./schema.ts";
 import { createPostgresSessionOutcomes } from "./sessions/session-outcomes.ts";
+import { testPolicyApproval } from "./testing/push-approval.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -286,7 +287,7 @@ integration("postgres session outcomes and the outcome refresher", () => {
       repositoryBinding: "sha256:binding",
       checkpointRevision: 1,
       gitCommit: "c".repeat(40),
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     if (created.outcome !== "written") throw new Error("no push request");

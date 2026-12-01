@@ -245,7 +245,6 @@ function serviceWithPuts(input: {
 
 const WITH_SETTINGS: AgentGitHub = {
   repositories: ["sample-app"],
-  push_approval: true,
   features: { ...GITHUB_FEATURES_NONE },
   actions_allow: [],
 };
@@ -427,15 +426,15 @@ describe("the agent GitHub tab's options", () => {
     expect(mixed.options.features.actions.available).toBe(true);
   });
 
-  test("legacy defaults: no repository, push approval off, workflow edits on, direct runs off", async () => {
+  test("legacy defaults: no repository, workflow edits on, direct runs off, no approval switch", async () => {
     const read = await serviceWith({}).get(caller, AGENT);
     expect(read.github).toBeNull();
     expect(read.legacy_defaults).toEqual({
       ...WITH_SETTINGS,
       repositories: [],
-      push_approval: false,
       features: { ...GITHUB_FEATURES_DEFAULT },
     });
+    expect(read.legacy_defaults).not.toHaveProperty("push_approval");
     expect(read.legacy_defaults?.features).toMatchObject({
       workflows: true,
       checks: true,
@@ -476,7 +475,6 @@ describe("the agent GitHub tab's options", () => {
     }).get(caller, AGENT);
     expect(read.github).toEqual({
       repositories: ["ghe-app"],
-      push_approval: false,
       features: { ...GITHUB_FEATURES_NONE },
       actions_allow: [],
     });
@@ -586,10 +584,10 @@ describe("the agent GitHub tab's options", () => {
     expect(row.legacy_defaults).toBeNull();
   });
 
-  test("push_attached: no row and a row from before the column show allow, a stored value shows as it is", async () => {
-    const rowWith = (pushAttached: string | null) => ({
+  test("push_attached: no row and a row from before the column show allow; a stored ask or approval shows deny", async () => {
+    const rowWith = (pushAttached: string | null, pushApproval = false) => ({
       repositories: ["sample-app"],
-      pushApproval: true,
+      pushApproval,
       features: { ...GITHUB_FEATURES_NONE },
       actionsAllow: [],
       startRepositoryId: null,
@@ -607,12 +605,26 @@ describe("the agent GitHub tab's options", () => {
       (await serviceWith({ settings: rowWith(null) }).get(caller, AGENT))
         .push_attached,
     ).toBe("allow");
-    for (const stored of ["allow", "ask", "deny"] as const) {
+    for (const [stored, shown] of [
+      ["allow", "allow"],
+      ["deny", "deny"],
+      // No person approves a push now: the retired ask refuses.
+      ["ask", "deny"],
+    ] as const) {
       expect(
         (await serviceWith({ settings: rowWith(stored) }).get(caller, AGENT))
           .push_attached,
-      ).toBe(stored);
+      ).toBe(shown);
     }
+    // The retired approval switch left on refuses too.
+    expect(
+      (
+        await serviceWith({ settings: rowWith("allow", true) }).get(
+          caller,
+          AGENT,
+        )
+      ).push_attached,
+    ).toBe("deny");
     // A value this image cannot read is shown as the strictest.
     expect(
       (await serviceWith({ settings: rowWith("ask_once") }).get(caller, AGENT))

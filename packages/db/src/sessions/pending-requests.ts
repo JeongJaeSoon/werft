@@ -30,15 +30,17 @@ import {
   isNull,
   max,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import {
-  keyReaches,
+  lockApprover,
   lockPreviewFeed,
   lockRequester,
-  lockSessionReach,
+  requestPlace,
 } from "../access-control/index.ts";
 import { toolSummaryContext } from "../action/push-requests.ts";
+import { agentNameOfRelease } from "../agents/index.ts";
 import {
   type ControlStageMeasure,
   earliestUnknownTurn,
@@ -46,7 +48,7 @@ import {
   lockIdempotencyScope,
   UUID,
 } from "../control-shared.ts";
-import { directSourceDeletedAt } from "../conversations/index.ts";
+import { directSourceDeletedAt, servedTitle } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -83,7 +85,6 @@ type StoredPayload =
       input: NonNullable<unknown> | null;
       /** The rules the run offered to keep for the session; never listed by the API. */
       remember_offer?: PendingRememberRule[];
-      accepts_note?: true;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -433,12 +434,11 @@ function publicPendingRequest(row: {
 }
 
 const NOTE_NOT_ACCEPTED =
-  "This session's worker cannot hand an approval note to the model; allow without a reason";
+  "An allow takes no reason: allow without one, or deny with the reason";
 
 function answerMismatch(
   payload: StoredPayload,
   answer: AnswerRequestInput["answer"],
-  parked: boolean,
 ): string | null {
   if (payload.kind !== answer.kind) {
     return `A ${answer.kind} answer cannot settle a ${payload.kind} request`;
@@ -452,14 +452,9 @@ function answerMismatch(
     ) {
       return "This request offered nothing to allow for the session";
     }
-    // Likewise a note its worker would drop. A parked turn is carried on by
-    // the server's own message, which says it.
-    if (
-      answer.decision === "allow" &&
-      answer.reason !== undefined &&
-      !parked &&
-      (payload as { accepts_note?: true }).accepts_note !== true
-    ) {
+    // The model would take an allow's words as an instruction from whoever
+    // answered, so none are carried, whatever the worker says it takes.
+    if (answer.decision === "allow" && answer.reason !== undefined) {
       return NOTE_NOT_ACCEPTED;
     }
     return null;
@@ -482,6 +477,60 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
     sql`${requestId}`,
     sql`${sessionId}::uuid`,
   )})`;
+
+// The requests a client can still answer under `where`, oldest first.
+function openRows(db: Database, where: SQL | undefined, limit?: number) {
+  const query = db
+    .select({
+      sessionId: pendingRequests.sessionId,
+      // As the session's own reads serve it: withheld once Slack deleted
+      // the message it was made from.
+      sessionTitle: sql<string | null>`${servedTitle("sessions")}`,
+      agentName: agentNameOfRelease(sessions.agentReleaseId),
+      requestId: pendingRequests.requestId,
+      turnSequence: turns.sequence,
+      attemptId: pendingRequests.attemptId,
+      payload: pendingRequests.payload,
+      createdAt: pendingRequests.createdAt,
+      expiresAt: pendingRequests.expiresAt,
+      parkAt: pendingRequests.parkAt,
+      parkedAt: pendingRequests.parkedAt,
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
+    .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
+    .where(
+      and(
+        where,
+        // A request of a turn whose instruction Slack deleted shows its
+        // input to no one, so it is not listed.
+        sql`${directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
+      ),
+    )
+    .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
+  return limit === undefined ? query : query.limit(limit);
+}
+
+// The same line a Slack card shows; a GitHub tool's input holds only ids, so
+// the repository and branch come from the platform's rows.
+async function listedRequest(
+  db: Database,
+  row: Awaited<ReturnType<typeof openRows>>[number],
+): Promise<PendingRequest> {
+  const item = publicPendingRequest(row);
+  if (item.kind !== "permission") return item;
+  const context = await toolSummaryContext(
+    db,
+    row.sessionId,
+    item.tool,
+    item.input,
+  );
+  return {
+    ...item,
+    summary: presentPendingRequest(item.tool, item.input, context),
+  };
+}
 
 // The owner's request, over pending_requests joined to its session.
 const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
@@ -637,50 +686,23 @@ export function createPostgresPendingRequests(
         .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
         .limit(1);
       if (!session) return null;
-      const rows = await db
-        .select({
-          requestId: pendingRequests.requestId,
-          turnSequence: turns.sequence,
-          attemptId: pendingRequests.attemptId,
-          payload: pendingRequests.payload,
-          createdAt: pendingRequests.createdAt,
-          expiresAt: pendingRequests.expiresAt,
-          parkAt: pendingRequests.parkAt,
-          parkedAt: pendingRequests.parkedAt,
-        })
-        .from(pendingRequests)
-        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-        .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
-        .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-        .where(
-          and(
-            actionablePendingWhere(sessionId),
-            // A request of a turn whose instruction Slack deleted shows its
-            // input to no one, so it is not listed.
-            sql`${directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
-          ),
-        )
-        .orderBy(
-          asc(pendingRequests.createdAt),
-          asc(pendingRequests.requestId),
-        );
-      // The same line a Slack card shows; a GitHub tool's input holds only
-      // ids, so the repository and branch come from the platform's rows.
+      const rows = await openRows(db, actionablePendingWhere(sessionId));
+      return Promise.all(rows.map((row) => listedRequest(db, row)));
+    },
+
+    async listOpenAcross(ownerId, limit) {
+      const rows = await openRows(
+        db,
+        and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
+        limit,
+      );
       return Promise.all(
-        rows.map(async (row) => {
-          const item = publicPendingRequest(row);
-          if (item.kind !== "permission") return item;
-          const context = await toolSummaryContext(
-            db,
-            sessionId,
-            item.tool,
-            item.input,
-          );
-          return {
-            ...item,
-            summary: presentPendingRequest(item.tool, item.input, context),
-          };
-        }),
+        rows.map(async (row) => ({
+          sessionId: row.sessionId,
+          sessionTitle: row.sessionTitle,
+          agentName: row.agentName,
+          request: await listedRequest(db, row),
+        })),
       );
     },
 
@@ -742,18 +764,6 @@ export function createPostgresPendingRequests(
           .limit(1)
           .for("update");
         if (!session) return { outcome: "not_found" };
-        const agentKey = requester.keyAgentId !== null;
-        if (
-          agentKey &&
-          !(await keyReaches(tx, requester, session.agentReleaseId))
-        ) {
-          return { outcome: "role" };
-        }
-        const reach = await lockSessionReach(tx, requester, session, {
-          answer: !agentKey,
-          ...(input.requesterLeft === true ? { requesterLeft: true } : {}),
-        });
-        if (reach !== "ok") return { outcome: reach };
         if (
           session.sourceDeletedAt !== null &&
           session.admissionState !== "pausing"
@@ -765,6 +775,20 @@ export function createPostgresPendingRequests(
         if (
           session.preview &&
           !(await lockPreviewFeed(tx, input.principal, requester, session))
+        ) {
+          return { outcome: "role" };
+        }
+        // The place and the person of the turn that asked do not change.
+        const asked = await requestPlace(
+          tx,
+          async () => [],
+          scope.principal,
+          sessionId,
+          input.answer.request_id,
+        );
+        if (asked === null) return { outcome: "not_found" };
+        if (
+          (await lockApprover(tx, input.principal, requester, asked)) !== "ok"
         ) {
           return { outcome: "role" };
         }
@@ -832,7 +856,6 @@ export function createPostgresPendingRequests(
         const mismatch = answerMismatch(
           pending.payload as StoredPayload,
           input.answer,
-          pending.parkedAt !== null,
         );
         if (mismatch !== null) {
           return {

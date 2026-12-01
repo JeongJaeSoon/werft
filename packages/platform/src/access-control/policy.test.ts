@@ -26,7 +26,6 @@ import {
   noAgentAuthority,
   RECORDED_ALLOW_ACTIONS,
   receiptActorOf,
-  requesterLeft,
 } from "./policy.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
 import {
@@ -1318,29 +1317,5 @@ describe("callers that turned a failed check into less, when the store cannot be
       })
       .catch((e) => e);
     expect(error).toBeInstanceOf(AuthorizationUndecidedError);
-  });
-
-  test("a requester-left check rethrows a store failure only when told it is one", async () => {
-    const down = new Error("connection terminated");
-    const sessions = {
-      privateChannels: async () => {
-        throw down;
-      },
-      pendingRequesterOf: async () => null,
-    } as never;
-    const channelMembers = { membership: async () => "member" } as never;
-    const input = {
-      workspaceId: WORKSPACE_A,
-      sessionId: SESSION,
-      pendingRequestId: "req-1",
-    };
-    expect(await requesterLeft({ sessions, channelMembers }, input)).toBe(
-      false,
-    );
-    const error = await requesterLeft(
-      { sessions, channelMembers, storageUnavailable: (e) => e === down },
-      input,
-    ).catch((e) => e);
-    expect(error).toBe(down);
   });
 });

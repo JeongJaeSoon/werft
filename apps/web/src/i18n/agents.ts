@@ -272,7 +272,6 @@ export const agentsKo = {
   "agent.releases.field.model": "모델",
   "agent.releases.field.tools": "쓸 수 있는 도구",
   "agent.releases.field.toolPolicy": "도구별 정책",
-  "agent.releases.field.pushApproval": "푸시 승인",
   "agent.releases.field.actionsAllow": "허용한 워크플로",
   "agent.releases.field.rules": "카드 규칙",
   "agent.releases.field.language": "카드 언어",
@@ -472,6 +471,25 @@ export const agentsKo = {
   "agents.ownerless.alertText":
     "관리자가 없다는 이유로 실행이 막히지는 않습니다. 에이전트마다 관리자를 지정하세요.",
   "agents.ownerless.show": "모아 보기",
+  "agents.ownerless.assign": "관리자 지정하기",
+  "ownerlessAgents.nav": "관리자 없는 에이전트",
+  "ownerlessAgents.title": "관리자 없는 에이전트",
+  "ownerlessAgents.description":
+    "활성 관리자가 한 명도 없는 에이전트입니다. 관리자가 모두 비활성이거나, 관리자 팀에 활성 구성원이 없거나, 관리자가 아예 없는 경우입니다. 보관된 에이전트는 보이지 않습니다.",
+  "ownerlessAgents.empty": "관리자가 없는 에이전트가 없습니다.",
+  "ownerlessAgents.emptyHint": "모든 에이전트에 활성 관리자가 있습니다.",
+  "ownerlessAgents.reason.no_admin": "관리자 없음",
+  "ownerlessAgents.reason.admins_inactive": "관리자 비활성",
+  "ownerlessAgents.since": "{at}부터 관리자 없음",
+  "ownerlessAgents.sinceUnknown": "시작 시각 확인 중",
+  "ownerlessAgents.truncated":
+    "가장 오래된 {shown}개만 보입니다. 모두 {count}개입니다.",
+  "ownerlessAgents.assign": "관리자 지정",
+  "ownerlessAgents.assignFor": "{name}의 관리자 지정",
+  "ownerlessAgents.assignDescription":
+    "활성 구성원 한 명이나 활성 구성원이 있는 팀을 고르세요. 지정하면 이 에이전트는 목록에서 빠지고 명령 기록이 남습니다.",
+  "ownerlessAgents.assigning": "지정하는 중…",
+  "ownerlessAgents.assigned": "{agent}의 관리자로 {name}을(를) 지정했습니다.",
   "agents.tabs.ownerless": "관리자 없음",
   "agent.readOnly":
     "담당 팀 구성원은 이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 팀 관리자와 에이전트 관리자입니다.",
@@ -786,7 +804,6 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agent.releases.field.model": "Model",
   "agent.releases.field.tools": "Available tools",
   "agent.releases.field.toolPolicy": "Per-tool policy",
-  "agent.releases.field.pushApproval": "Push approval",
   "agent.releases.field.actionsAllow": "Allowed workflows",
   "agent.releases.field.rules": "Card rules",
   "agent.releases.field.language": "Card language",
@@ -985,6 +1002,24 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agents.ownerless.alertText":
     "Having no admin does not block their runs. Name an admin for each one.",
   "agents.ownerless.show": "Show them",
+  "agents.ownerless.assign": "Name admins",
+  "ownerlessAgents.nav": "Agents without admins",
+  "ownerlessAgents.title": "Agents without admins",
+  "ownerlessAgents.description":
+    "Agents with no active admin: every admin is disabled, the admin teams have no active member, or there is no admin at all. Archived agents are not shown.",
+  "ownerlessAgents.empty": "No agent is without an admin.",
+  "ownerlessAgents.emptyHint": "Every agent has an active admin.",
+  "ownerlessAgents.reason.no_admin": "No admin",
+  "ownerlessAgents.reason.admins_inactive": "Admins inactive",
+  "ownerlessAgents.since": "Without an admin since {at}",
+  "ownerlessAgents.sinceUnknown": "Start time being checked",
+  "ownerlessAgents.truncated": "Only the {shown} oldest are shown, of {count}.",
+  "ownerlessAgents.assign": "Name admin",
+  "ownerlessAgents.assignFor": "Name an admin of {name}",
+  "ownerlessAgents.assignDescription":
+    "Pick an active member, or a team with an active member. The agent then leaves this list, and a receipt is written.",
+  "ownerlessAgents.assigning": "Naming…",
+  "ownerlessAgents.assigned": "Named {name} admin of {agent}.",
   "agents.tabs.ownerless": "No admin",
   "agent.readOnly":
     "As a member of the responsible team you can see this agent's settings but not change them. Team leads and the agent's admins change them.",
@@ -1289,7 +1324,6 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agent.releases.field.model": "モデル",
   "agent.releases.field.tools": "使えるツール",
   "agent.releases.field.toolPolicy": "ツールごとのポリシー",
-  "agent.releases.field.pushApproval": "プッシュ承認",
   "agent.releases.field.actionsAllow": "許可したワークフロー",
   "agent.releases.field.rules": "カードのルール",
   "agent.releases.field.language": "カードの言語",
@@ -1501,6 +1535,25 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agents.ownerless.alertText":
     "管理者がいないことで実行が止まることはありません。エージェントごとに管理者を指定してください。",
   "agents.ownerless.show": "まとめて見る",
+  "agents.ownerless.assign": "管理者を指定する",
+  "ownerlessAgents.nav": "管理者のいないエージェント",
+  "ownerlessAgents.title": "管理者のいないエージェント",
+  "ownerlessAgents.description":
+    "有効な管理者が一人もいないエージェントです。管理者が全員無効、管理者チームに有効なメンバーがいない、または管理者がまったくいない場合です。アーカイブしたエージェントは表示されません。",
+  "ownerlessAgents.empty": "管理者のいないエージェントはありません。",
+  "ownerlessAgents.emptyHint": "すべてのエージェントに有効な管理者がいます。",
+  "ownerlessAgents.reason.no_admin": "管理者なし",
+  "ownerlessAgents.reason.admins_inactive": "管理者が無効",
+  "ownerlessAgents.since": "{at}から管理者なし",
+  "ownerlessAgents.sinceUnknown": "開始時刻を確認中",
+  "ownerlessAgents.truncated":
+    "古い順に{shown}件だけ表示しています。全部で{count}件です。",
+  "ownerlessAgents.assign": "管理者を指定",
+  "ownerlessAgents.assignFor": "{name}の管理者を指定",
+  "ownerlessAgents.assignDescription":
+    "有効なメンバー一人か、有効なメンバーがいるチームを選んでください。指定するとこのエージェントは一覧から外れ、コマンド記録が残ります。",
+  "ownerlessAgents.assigning": "指定しています…",
+  "ownerlessAgents.assigned": "{agent}の管理者に{name}を指定しました。",
   "agents.tabs.ownerless": "管理者なし",
   "agent.readOnly":
     "担当チームのメンバーはこのエージェントの設定を見るだけです。変更するのはチーム管理者とエージェント管理者です。",

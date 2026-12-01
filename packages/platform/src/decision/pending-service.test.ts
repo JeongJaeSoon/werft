@@ -1,0 +1,79 @@
+import { describe, expect, test } from "bun:test";
+import type { PendingRequest } from "@werft-ai/contracts";
+import type { AuthorizationPolicy, Caller } from "../access-control/index.ts";
+import type { PendingRequestStore } from "../sessions/ports/pending-requests.ts";
+import { createPendingRequestService } from "./pending-service.ts";
+
+const SESSION = "019a0000-0000-7000-8000-0000000000c1";
+
+const request = (request_id: string): PendingRequest => ({
+  request_id,
+  kind: "permission",
+  turn_id: "1",
+  attempt_id: "att_1",
+  tool: "Bash",
+  input: { command: "ls" },
+  created_at: "2026-11-30T00:00:00.000Z",
+  expires_at: "2026-11-30T00:30:00.000Z",
+});
+
+function service(open: string[], answers: (id: string) => boolean) {
+  const asked: unknown[] = [];
+  const authorization = {
+    async authorize(input: { resource: { pending_request_id?: string } }) {
+      asked.push(input.resource);
+      const id = input.resource.pending_request_id;
+      return {
+        outcome: id !== undefined && answers(id) ? "allow" : "deny",
+        decision_id: "d",
+      };
+    },
+  } as unknown as AuthorizationPolicy;
+  const store = {
+    listOpenAcross: async (_owner: string, limit: number) =>
+      open.slice(0, limit).map((id) => ({
+        sessionId: SESSION,
+        sessionTitle: "Fix README",
+        agentName: null,
+        request: request(id),
+      })),
+  } as unknown as PendingRequestStore;
+  return {
+    asked,
+    list: createPendingRequestService({ authorization, store }).listAnswerable({
+      ownerId: "w",
+      requestId: "r",
+      subject: {},
+    } as unknown as Caller),
+  };
+}
+
+describe("listAnswerable", () => {
+  test("lists only the requests the caller may answer, each judged with its own id", async () => {
+    const { list, asked } = service(["req_a", "req_b"], (id) => id === "req_a");
+    expect(await list).toEqual({
+      items: [
+        {
+          session_id: SESSION,
+          session_title: "Fix README",
+          agent_name: null,
+          request: { ...request("req_a"), answerable: true },
+        },
+      ],
+      more: false,
+    });
+    expect(asked).toEqual([
+      expect.objectContaining({ pending_request_id: "req_a" }),
+      expect.objectContaining({ pending_request_id: "req_b" }),
+    ]);
+  });
+
+  test("looks through the oldest 100 and says when more are open", async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => `req_${i}`);
+    const { list, asked } = service(ids, () => true);
+    const read = await list;
+    expect(read.items).toHaveLength(100);
+    expect(read.more).toBe(true);
+    expect(asked).toHaveLength(100);
+  });
+});

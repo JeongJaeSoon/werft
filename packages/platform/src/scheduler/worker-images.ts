@@ -6,7 +6,7 @@ import {
   type RuntimeFingerprint,
   restorableSchemesOf,
 } from "@werft-ai/runtime-core";
-import { CODEX_RUNTIME_KIND, type RuntimeVersions } from "../catalog/index.ts";
+import type { RuntimeVersions } from "../catalog/index.ts";
 
 export type WorkerImagesEnvironment = {
   WORKER_IMAGE?: string | undefined;
@@ -272,16 +272,13 @@ export function readRuntime(name: string, value: string): ImageRuntime {
  * Each configured worker image, retracted or not, whose engine is none of
  * `installed`'s, as a sentence naming the setting, the image and the engine;
  * empty when every image runs an installed engine or none declares one.
- * Codex is never installed here, whatever its codec says: it is leaving.
  */
 export function uninstalledImageEngines(
   environment: WorkerImagesEnvironment,
   installed: ReadonlyArray<{ kind: string; checkpointEngine: string }>,
 ): string[] {
   const engines = new Set(
-    installed
-      .filter(({ kind }) => kind !== CODEX_RUNTIME_KIND)
-      .map(({ checkpointEngine }) => checkpointEngine),
+    installed.map(({ checkpointEngine }) => checkpointEngine),
   );
   const notInstalled = (engine: string) =>
     `the ${engine} engine, which this build does not install (it runs ${[...engines].join(", ") || "none"})`;

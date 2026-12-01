@@ -310,8 +310,6 @@ const ROUTES: Record<string, Call> = {
   createPushRequest: { body: {} },
   listPushRequests: {},
   getPushRequest: {},
-  approvePushRequest: { body: { git_commit: COMMIT } },
-  rejectPushRequest: { body: {} },
   openPullRequest: { body: {} },
   commentPullRequest: { body: { body: "hello" } },
   dispatchWorkflow: { body: { workflow: "ci.yml", ref: "main" } },
@@ -469,10 +467,11 @@ describe("a key on a session stopped for a deleted Slack source", () => {
         resumeSession: "404 NOT_FOUND",
         answerPendingRequest: "404 NOT_FOUND",
       });
+      // No key answers a request, whatever state its session is in.
       expect(await status(OPEN_SESSION, kind)).toEqual({
         appendSessionMessage: "409 SOURCE_DELETED",
         resumeSession: "409 SOURCE_DELETED",
-        answerPendingRequest: "409 SOURCE_DELETED",
+        answerPendingRequest: "403 FORBIDDEN",
       });
     });
   }

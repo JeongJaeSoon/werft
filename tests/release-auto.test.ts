@@ -1781,7 +1781,7 @@ jq -r "$q" "${directory}/$f"
 });
 
 describe("release-stage.sh", () => {
-  const apps = ["control-host", "egress-proxy", "worker", "worker-codex"];
+  const apps = ["control-host", "egress-proxy", "worker"];
   const stage = (
     mutate: (dir: string) => void = () => {},
     env: Record<string, string> = { RELEASE_REF: "refs/tags/v1.2.3" },

@@ -177,6 +177,18 @@ async function workspace() {
       repositorySourceId: repositoryId,
       createdBy: userId,
     });
+    // Its version as a repository's gate approves it: no person needed, so
+    // it is in use only while it is the current one.
+    await db
+      .update(extensionBundles)
+      .set({ current: true, gateAutoApproved: true })
+      .where(
+        and(
+          eq(extensionBundles.workspaceId, workspaceId),
+          eq(extensionBundles.name, name),
+          eq(extensionBundles.review, "approved"),
+        ),
+      );
   }
 
   const setEnabled = (name: string, enabled: boolean) =>

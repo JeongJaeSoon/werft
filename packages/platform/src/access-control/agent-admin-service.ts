@@ -2,7 +2,10 @@ import {
   type AgentAdminChangeResponse,
   type AgentAdminKind,
   type AgentAdminsView,
+  type AssignOwnerlessAgentAdminResponse,
   type ListAdministeredAgentsResponse,
+  type ListOwnerlessAgentsResponse,
+  OWNERLESS_AGENTS_LIMIT,
   type SetAgentManagingTeamResponse,
   TEAM_LIST_LIMIT,
 } from "@werft-ai/contracts";
@@ -17,6 +20,8 @@ import type {
 } from "./ports/agent-admin-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import {
+  ADMIN_SUBJECT_INACTIVE,
+  AGENT_NOT_OWNERLESS,
   LAST_AGENT_ADMIN,
   NOT_FOUND,
   SessionServiceError,
@@ -80,6 +85,13 @@ export function createAgentAdminService(deps: {
   const newId = deps.newId ?? (() => crypto.randomUUID());
   const managerRoles = MANAGEMENT_ROLES["agent.admin.manage"] ?? [];
   const teamManagerRoles = MANAGEMENT_ROLES["team.manage"] ?? [];
+  const ownerlessRoles = MANAGEMENT_ROLES["agent.ownerless.manage"] ?? [];
+
+  const onOwnerless = (caller: Caller) =>
+    requirePermitted(authorization, caller, "agent.ownerless.manage", {
+      kind: "workspace",
+      id: caller.ownerId,
+    });
 
   const onAgent = (caller: Caller, agentId: string) =>
     requirePermitted(authorization, caller, "agent.admin.manage", {
@@ -187,6 +199,74 @@ export function createAgentAdminService(deps: {
           return { agent: result.agent, receipt_id: null };
         default:
           return { agent: result.agent, receipt_id: receiptId };
+      }
+    },
+
+    /**
+     * The agents no one administers, read now: an owner's or admin's list
+     * to name someone from. Never an API key.
+     */
+    async listOwnerlessAgents(
+      caller: Caller,
+    ): Promise<ListOwnerlessAgentsResponse> {
+      await onOwnerless(caller);
+      const { workspaceId } = personOf(caller);
+      return store.listOwnerless(workspaceId, OWNERLESS_AGENTS_LIMIT);
+    },
+
+    /**
+     * Names a person or a team admin of an agent no one administers. Refused
+     * for a disabled person, a deleted team, or a team the naming found no
+     * active member in (one who joins meanwhile may be missed).
+     */
+    async assignOwnerlessAgentAdmin(
+      caller: Caller,
+      agentId: string,
+      kind: AgentAdminKind,
+      subjectId: string,
+    ): Promise<AssignOwnerlessAgentAdminResponse> {
+      await onOwnerless(caller);
+      const { userId, workspaceId } = personOf(caller);
+      const receiptId = newId();
+      const result = await store.assignOwnerless({
+        actor: { principal: caller, workspaceId, userId },
+        receiptId,
+        agentId,
+        subject: { kind: kind === "users" ? "user" : "team", id: subjectId },
+        managerRoles: ownerlessRoles,
+      });
+      switch (result.outcome) {
+        case "not_found":
+          throw NOT_FOUND();
+        case "subject_not_found":
+          throw new SessionServiceError(
+            "NOT_FOUND",
+            kind === "users"
+              ? "No member of this workspace has that user id"
+              : "No team in this workspace has that id",
+          );
+        case "subject_inactive":
+          throw ADMIN_SUBJECT_INACTIVE(result.reason);
+        case "not_ownerless":
+          throw AGENT_NOT_OWNERLESS();
+        case "subject_changing":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "The team's members kept changing while it was being named; try again",
+          );
+        case "actor_inactive":
+          throw new SessionServiceError(
+            "FORBIDDEN",
+            "The caller no longer holds agent.ownerless.manage",
+            undefined,
+            { reason_code: "role" },
+          );
+        default:
+          return {
+            agent: result.agent,
+            admins: adminsView(result.admins),
+            receipt_id: receiptId,
+          };
       }
     },
 

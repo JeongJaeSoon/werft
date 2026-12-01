@@ -14,6 +14,7 @@ import {
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
+  agentSummarySchema,
   agentVersionSchema,
   behaviorKey,
   createAgentReleaseRequestSchema,
@@ -600,7 +601,6 @@ describe("agent, version and release", () => {
   test("a sent pin may not allow a workflow on an agent/ branch or twice; a stored one still reads", () => {
     const github = (actions_allow: unknown[]) => ({
       repositories: ["sample-app"],
-      push_approval: true,
       features: {
         workflows: false,
         actions: true,
@@ -617,6 +617,16 @@ describe("agent, version and release", () => {
         github: github(actions_allow),
       }).success;
     expect(request([{ workflow: "ci.yml", ref: "release/*" }])).toBe(true);
+    // The retired approval switch is no longer a field a client sends.
+    for (const push_approval of [true, false]) {
+      expect(
+        createAgentReleaseRequestSchema.safeParse({
+          version_id: VERSION_ID,
+          connection_id: "fake-messages",
+          github: { ...github([]), push_approval },
+        }).success,
+      ).toBe(false);
+    }
     expect(request([{ workflow: "ci.yml", ref: "agent/fix" }])).toBe(false);
     expect(request([{ workflow: "ci.yml" }, { workflow: "ci.yml" }])).toBe(
       false,
@@ -973,7 +983,7 @@ describe("agent list summary", () => {
     needs_input_count: 1,
     running_count: 2,
     slack_action: "home_unset" as const,
-    engine: "codex_app_server" as const,
+    engine: "pi_coding_agent" as const,
     channels: ["slack" as const, "github" as const],
   };
 
@@ -1023,13 +1033,25 @@ describe("agent list summary", () => {
     expect(parse({ engine: "claude_agent_sdk", channels: ["github"] })).toBe(
       true,
     );
-    expect(parse({ engine: "claude" })).toBe(false);
+    expect(parse({ engine: "" })).toBe(false);
     expect(parse({ channels: ["web"] })).toBe(false);
     const { channels: _, ...withoutChannels } = summary;
     expect(
       agentListItemSchema.safeParse({ ...agent, summary: withoutChannels })
         .success,
     ).toBe(false);
+  });
+
+  test("carries an engine this build no longer runs as stored, so its agent still lists", () => {
+    expect(
+      agentSummarySchema.shape.engine.safeParse("codex_app_server").success,
+    ).toBe(true);
+    const codex = {
+      ...agent,
+      summary: { ...summary, engine: "codex_app_server" },
+    };
+    const page = { items: [codex, { ...agent, summary }], next_cursor: null };
+    expect(listAgentsResponseSchema.parse(page)).toEqual(page);
   });
 
   test("carries a clipped card, never the whole one", () => {

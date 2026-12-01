@@ -276,7 +276,8 @@ integration("turning one repository on or off on PostgreSQL", () => {
       repositories: [f.sample, f.other],
       push_approval: false,
       start_repository_id: f.sample,
-      push_attached: "ask",
+      // The retired `ask` refuses, so the toggle writes it as the deny it applies.
+      push_attached: "deny",
       revision: 4,
     });
     // The repository sessions start on: turning it off clears the start.
@@ -384,10 +385,12 @@ integration("turning one repository on or off on PostgreSQL", () => {
     expect(saved).toMatchObject({ outcome: "saved", revision: 1 });
     expect(await settingsOf(f)).toMatchObject({
       repositories: [f.sample, f.other],
-      push_approval: true,
+      // The pin's retired approval switch refuses pushes: the row keeps that as
+      // deny and writes the switch off.
+      push_approval: false,
       // The release's repository is kept as the start.
       start_repository_id: f.sample,
-      push_attached: "allow",
+      push_attached: "deny",
       updated_by: f.userId,
     });
     const features = (
@@ -819,7 +822,6 @@ integration("turning one repository on or off on PostgreSQL", () => {
             expectedRevision: row?.revision ?? null,
             settings: {
               repositories: [],
-              push_approval: false,
               features: { ...GITHUB_FEATURES_NONE },
               actions_allow: [],
             },

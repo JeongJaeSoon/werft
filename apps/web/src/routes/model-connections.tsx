@@ -663,7 +663,6 @@ type ConnectionKind = SettingsConnection["kind"];
 const OFFERED = {
   anthropic: true,
   litellm: true,
-  openai_responses: false,
   openai_decisions: true,
 } satisfies Record<ConnectionKind, boolean>;
 const CONNECTION_KINDS = (Object.keys(OFFERED) as ConnectionKind[]).filter(

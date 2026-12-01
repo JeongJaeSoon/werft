@@ -138,9 +138,6 @@ describe("images.yml", () => {
       // and the image's version label. The publish jobs build as the release
       // their run makes (release-auto.sh image-version); `build` ships nothing.
       `WERFT_VERSION=${version}\n`;
-    // Every job's matrix has the Codex worker image; its leg picks the engine
-    // with the extra argument, which is empty on every other leg.
-    const codex = `${expression("matrix.app == 'worker-codex' && 'WORKER_RUNTIME=codex_app_server' || ''")}\n`;
     const args = builds.map((build) => build.with?.["build-args"]);
     expect(
       args.filter(
@@ -150,14 +147,12 @@ describe("images.yml", () => {
             expression(
               "github.ref_type == 'tag' && github.ref_name || github.sha",
             ),
-          ) +
-            codex,
+          ),
       ).length,
     ).toBe(1);
     expect(
       args.filter(
-        (value) =>
-          value === common(expression("steps.meta.outputs.version")) + codex,
+        (value) => value === common(expression("steps.meta.outputs.version")),
       ).length,
     ).toBe(2);
   });
@@ -380,7 +375,7 @@ describe("the image build cache overlay", () => {
       expect(build?.cache_from?.length).toBeGreaterThan(0);
       for (const source of build?.cache_from ?? []) {
         expect(source).toMatch(
-          /^type=gha,scope=images-(control-host|worker|worker-codex|egress-proxy)-amd64$/,
+          /^type=gha,scope=images-(control-host|worker|egress-proxy)-amd64$/,
         );
       }
       expect(build?.args).toEqual({

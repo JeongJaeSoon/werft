@@ -21,6 +21,10 @@ export const errorsKo = {
     "마지막 어드민은 역할을 바꾸거나 비활성화할 수 없습니다 — 다른 사람을 먼저 어드민으로 정하세요.",
   "error.LAST_AGENT_ADMIN":
     "마지막 에이전트 관리자는 뺄 수 없습니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+  "error.ADMIN_SUBJECT_INACTIVE":
+    "비활성 사람이나 활성 구성원이 없는 팀은 관리자로 정할 수 없습니다 — 활성 구성원이나 그런 사람이 있는 팀을 고르세요.",
+  "error.AGENT_NOT_OWNERLESS":
+    "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   "error.SELF_PROTECTED":
     "자기 역할이나 접근은 직접 바꿀 수 없습니다 — 다른 오너나 어드민에게 요청하세요.",
   "error.MEMBER_DISABLED":
@@ -72,6 +76,10 @@ export const errorsEn: Record<keyof typeof errorsKo, string> = {
     "The last admin cannot change their role or be disabled — make someone else an admin first.",
   "error.LAST_AGENT_ADMIN":
     "The agent's last admin can't be removed — add another person or team as an admin first.",
+  "error.ADMIN_SUBJECT_INACTIVE":
+    "A disabled person or a team with no active member can't be the admin — pick an active member or a team that has one.",
+  "error.AGENT_NOT_OWNERLESS":
+    "This agent already has an admin or is archived — check the list again.",
   "error.SELF_PROTECTED":
     "You cannot change your own role or access — ask another owner or admin.",
   "error.MEMBER_DISABLED":
@@ -127,6 +135,10 @@ export const errorsJa: Record<keyof typeof errorsKo, string> = {
     "最後のアドミンは、ロールの変更も無効化もできません。先にほかの人をアドミンにしてください。",
   "error.LAST_AGENT_ADMIN":
     "最後のエージェント管理者は外せません — 先に別の人かチームを管理者に追加してください。",
+  "error.ADMIN_SUBJECT_INACTIVE":
+    "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
+  "error.AGENT_NOT_OWNERLESS":
+    "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   "error.SELF_PROTECTED":
     "自分のロールやアクセスは自分で変更できません。ほかのオーナーかアドミンに依頼してください。",
   "error.MEMBER_DISABLED":

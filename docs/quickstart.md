@@ -58,8 +58,6 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# 답은 세션을 연 key가 아닌 다른 key로 한다(자기 승인 금지).
-APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 echo "${KEY:0:12}…"
 scripts/local.sh status
 ```
@@ -110,14 +108,19 @@ fake-git(`http://127.0.0.1:3001`)은 로컬 GitHub App 모의 서버다. 샘플 
 ```bash
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
-APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
+# 권한 요청에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
+  -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
+  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+test -n "$OWNER_COOKIE"
+APPROVE=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 
 # 세션 생성·메시지 본문. message는 스크립트된 프롬프트다(아래 절).
 body() { jq -nc --arg m "$1" '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$m}'; }
 say() { jq -nc --arg m "$1" '{message:$m}'; }
 post() { curl -sS "$API$1" "${AUTH[@]}" -H "Idempotency-Key: $(uuidgen)" -d "$2"; }
 get() { curl -sS "$API$1" "${AUTH[@]}"; }
-# 승인 요청의 답과 그 receipt는 APPROVER_KEY로 보내고 읽는다.
+# 권한 요청의 답과 그 receipt는 데모 owner의 cookie로 보내고 읽는다.
 answer_as() { curl -sS "$API$1" "${APPROVE[@]}" -H "Idempotency-Key: $(uuidgen)" -d "$2"; }
 get_as() { curl -sS "$API$1" "${APPROVE[@]}"; }
 # 응답 JSON에서 jq 식 $2의 값이 $3이 될 때까지 GET $1을 되풀이한다.
@@ -142,7 +145,7 @@ get /v1 | jq .
 ### ① 생성
 
 ```bash
-created=$(post /v1/sessions "$(body 'GATE-SPEC {"id":"q1","steps":[{"tool":"Bash","input":{"command":"echo alpha | sed -n \"w hello.txt\"","description":"write hello.txt"}}],"final":"wrote hello.txt"}')")
+created=$(post /v1/sessions "$(body 'GATE-SPEC {"id":"q1","steps":[{"tool":"Write","input":{"file_path":".claude/hello.txt","content":"alpha\n"}}],"final":"wrote .claude/hello.txt"}')")
 echo "$created" | jq .
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
 SID=$(echo "$created" | jq -r .session_id)
@@ -156,7 +159,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 ### ② 이벤트 관찰
 
-turn 1은 `echo alpha | sed -n "w hello.txt"`를 실행하려다 권한을 묻고 멈춘다. worker가 뜨고 저장소를 clone하는 데 몇 초에서 수십 초가 걸리므로, 세션이 그 상태(`needs_input`)가 될 때까지 기다린 뒤 스트림을 처음부터 읽는다.
+turn 1은 `.claude/hello.txt`에 `alpha`를 쓰려다 권한을 묻고 멈춘다. worker가 뜨고 저장소를 clone하는 데 몇 초에서 수십 초가 걸리므로, 세션이 그 상태(`needs_input`)가 될 때까지 기다린 뒤 스트림을 처음부터 읽는다.
 
 ```bash
 wait_for "/v1/sessions/$SID" .status needs_input
@@ -173,7 +176,7 @@ SSE 스트림이다(`id`·`event`·`data` 한 묶음씩, 15초마다 comment kee
 
 ### ③ 대기 중인 요청
 
-예시 release는 `auto` 권한 모드로 돈다. `fake-messages`는 자동 모드의 안전 검사에 언제나 허용으로 답하므로, 사람에게 권한을 묻는 것은 작업 공간 규칙의 묻기 목록에 걸린 호출뿐이다. 그래서 권한 흐름은 묻기 목록에 있는 `sed`의 `w`(파일 쓰기) 명령으로 보여 준다. `echo alpha | tee hello.txt`나 `echo alpha > hello.txt`는 묻지 않고 실행된다.
+예시 release는 `auto` 권한 모드로 돈다. `fake-messages`는 자동 모드의 안전 검사에 언제나 허용으로 답하므로, 이 문서의 셸 명령(`cat .claude/hello.txt` 등)은 사람에게 묻지 않고 실행된다. 작업 공간 규칙은 `.claude/` 아래 쓰기를 권한 모드와 상관없이 사람에게 보내므로, 권한 흐름은 `Write` 도구로 `.claude/hello.txt`를 쓰는 대본으로 보여 준다. `hello.txt`처럼 저장소의 보통 파일에 쓰는 `Write`나 `echo alpha > hello.txt`는 묻지 않고 실행된다.
 
 ```bash
 get "/v1/sessions/$SID/pending-requests" | jq .
@@ -181,7 +184,7 @@ REQ=$(get "/v1/sessions/$SID/pending-requests" | jq -r '.items[0].request_id')
 ```
 
 ```text
-{ "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "permission", "tool": "Bash", "input": { "command": "echo alpha | sed -n \"w hello.txt\"", … }, "expires_at": "…" } ] }
+{ "items": [ { "request_id": "req_…", "turn_id": "1", "kind": "permission", "tool": "Write", "input": { "content": "alpha\n", "file_path": ".claude/hello.txt" }, "expires_at": "…" } ] }
 ```
 
 요청은 30분 안에 답하지 않으면 거절로 끝난다. 이 시간은 owner가 웹 콘솔의 설정 > 워크스페이스 > 실행 한도("응답 대기 시간", 정수 초)에서 바꾼다. 바꾸면 worker도 그만큼 기다린다. 다만 같은 화면의 turn 시간 상한을 넘길 수는 없다.
@@ -196,7 +199,7 @@ get "/v1/sessions/$SID/turns/1" | jq -e '.status == "completed"'
 get_as "/v1/receipts/$(echo "$answer" | jq -r .receipt_id)" | jq '{operation, status}'
 ```
 
-답은 세션을 연 key(`KEY`)가 아닌 다른 key(`APPROVER_KEY`)로 보낸다. workspace key는 자기가 연 세션의 요청에 답하지 못한다(403 `self_approval`). 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에도 `reason`을 실을 수 있다. 그 글은 승인한 사람의 지시로 표시되어, 승인한 도구가 실행된 뒤 모델에 전해진다. 세션의 워커가 그 글을 전하지 못하면 API는 글을 버리지 않고 `400`으로 거절한다. `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
+답은 웹에 로그인한 사람으로 보낸다. 개인 key와 에이전트 key는 권한 요청과 질문에 답하지 못한다(403 `FORBIDDEN`, `reason_code: role`). 그래서 세션을 연 key(1장의 `KEY`)의 주인인 데모 owner로 `POST /v1/auth/login`에 로그인해 받은 세션 cookie(`OWNER_COOKIE`)로 답한다. cookie로 보내는 GET 외의 요청에는 `X-Requested-With: werft-web` 헤더가 필요하다. 답할 수 있는 사람은 turn을 요청한 사람(개인 key로 연 세션이면 그 key의 주인), 그 에이전트의 관리자, workspace owner·admin이다. 거절은 `{"action":"deny","reason":"…"}`이다(reason은 선택). 승인에는 `reason`을 실을 수 없다(400 `note_not_accepted`). `AskUserQuestion`에서 오는 `kind: "question"` 요청은 `answers: [{question_id, selected_option_ids}]`로 답한다.
 
 ### ⑤ 후속 메시지
 
@@ -247,7 +250,7 @@ worker가 진행 중인 일을 마무리하고 checkpoint(workspace git bundle +
 ```bash
 post "/v1/sessions/$SID/resume" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r}')" | jq .
 wait_for "/v1/sessions/$SID" .admission_state active
-post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q4","steps":[{"tool":"Bash","input":{"command":"cat hello.txt","description":"read hello.txt"}}],"final":"restored"}')" | jq .
+post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q4","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"restored"}')" | jq .
 wait_for "/v1/sessions/$SID/turns/4" .status completed
 get "/v1/sessions/$SID/turns/4" | jq -e '.status == "completed"'
 curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY" \
@@ -256,7 +259,7 @@ sed -n 's/^data: *//p' /tmp/quickstart-events.txt |
   jq -se 'any(.[]; .turn_id == "4" and (tojson | contains("alpha")))'
 ```
 
-새 worker는 빈 HOME·workspace에서 마지막 checkpoint만으로 저장소와 Claude Code 세션을 복원한다. 마지막 줄은 turn 4의 이벤트에 turn 1이 쓴 `alpha`가 있는지 본다. turn 4의 `cat hello.txt`가 `alpha`를 돌려주면 workspace가 복원된 것이다.
+새 worker는 빈 HOME·workspace에서 마지막 checkpoint만으로 저장소와 Claude Code 세션을 복원한다. 마지막 줄은 turn 4의 이벤트에 turn 1이 쓴 `alpha`가 있는지 본다. turn 4의 `cat .claude/hello.txt`가 `alpha`를 돌려주면 workspace가 복원된 것이다.
 
 ### ⑨ terminate → 복구 결정 → resume
 
@@ -279,7 +282,7 @@ get "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" | jq -e '.result.resu
 
 post "/v1/sessions/$SID/resume" "$(jq -nc --argjson r "$(revision)" '{expected_revision:$r}')" | jq .
 wait_for "/v1/sessions/$SID" .admission_state active
-post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q6","steps":[{"tool":"Bash","input":{"command":"cat hello.txt","description":"read hello.txt"}}],"final":"still here"}')" | jq .
+post "/v1/sessions/$SID/messages" "$(say 'GATE-SPEC {"id":"q6","steps":[{"tool":"Bash","input":{"command":"cat .claude/hello.txt","description":"read .claude/hello.txt"}}],"final":"still here"}')" | jq .
 wait_for "/v1/sessions/$SID/turns/6" .status completed
 get "/v1/sessions/$SID/turns/6" | jq -e '.status == "completed"'
 ```
@@ -397,7 +400,7 @@ scripts/local.sh up --fake-model           # 실제 Claude 스택이면 옵션 �
 | 세션이 `queued`에서 움직이지 않는다 | `docker compose logs scheduler`와 worker 로그(3장 끝의 루프)를 본다. `EXECUTION_SLOT_LIMIT`(기본 10)만큼 세션이 이미 실행 중일 수도 있다 |
 | POST가 401이다 | `Authorization` 헤더가 빠졌거나, key가 다른 스택의 DB에서 발급됐다. `reset`이나 `down` 뒤라면 key도 지워졌다. 1장의 `KEY=…`와 2장의 함수를 다시 설정한다 |
 | POST가 403이다 | key에 그 scope가 없다. `--scopes`를 1장과 같게 발급한다 |
-| ④의 allow가 409 `REQUEST_EXPIRED`다 | 권한 요청이 30분 안에 답을 받지 못해 거절로 끝났고 turn 1도 이미 끝났다. `hello.txt`가 만들어지지 않았으니 ⑧에서 `alpha`가 나오지 않는다. ①부터 새 세션으로 다시 하고 ②–④를 30분 안에 진행한다 |
+| ④의 allow가 409 `REQUEST_EXPIRED`다 | 권한 요청이 30분 안에 답을 받지 못해 거절로 끝났고 turn 1도 이미 끝났다. `.claude/hello.txt`가 만들어지지 않았으니 ⑧에서 `alpha`가 나오지 않는다. ①부터 새 세션으로 다시 하고 ②–④를 30분 안에 진행한다 |
 | 409 `REVISION_CONFLICT` | 그 사이 세션이 바뀌었다. `$(revision)`으로 다시 읽어 보낸다 |
 | pause가 오래 `pausing`이고 `attention.code`가 `PAUSE_BLOCKED`다 | worker가 60초 안에 drain하지 못했다. 진행 중인 turn을 interrupt하거나 기다린다 |
 | pull한 코드가 반영되지 않은 것 같다 | `scripts/local.sh up --fake-model`(실제 Claude 스택이면 옵션 없이)을 다시 실행한다. 이미지를 이 checkout에서 다시 빌드한다 |

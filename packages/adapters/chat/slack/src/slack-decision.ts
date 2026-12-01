@@ -46,8 +46,6 @@ export type SlackInput = {
     | {
         kind: "session" | "session_link";
         id: string;
-        /** The push request a press on a push card decides. */
-        pushRequestId?: string;
         /** The permission or question request a press on its card answers. */
         pendingRequestId?: string;
       };
@@ -223,9 +221,6 @@ export async function authorizeSlackInput(
             kind: resource.kind,
             id: resource.id,
             owner_scope: workspaceId,
-            ...(resource.pushRequestId === undefined
-              ? {}
-              : { push_request_id: resource.pushRequestId }),
             ...(resource.pendingRequestId === undefined
               ? {}
               : { pending_request_id: resource.pendingRequestId }),

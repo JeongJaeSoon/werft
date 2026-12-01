@@ -9,7 +9,8 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresPushRequests } from "../action/push-requests.ts";
 import * as schema from "../schema.ts";
-import { attempts, checkpoints, sessions } from "../schema.ts";
+import { attempts, checkpoints, pushRequests, sessions } from "../schema.ts";
+import { testPolicyApproval } from "../testing/push-approval.ts";
 import { createPostgresCheckpointStore } from "./checkpoint-store.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -117,25 +118,19 @@ integration("checkpoint collection store on PostgreSQL", () => {
         repositoryBinding: "sha256:binding",
         checkpointRevision: revision,
         gitCommit: commit,
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
       });
-    const reject = async (id: string, commit: string, key: string) =>
-      push.decide({
-        ownerId: "owner-gc",
-        sessionId,
-        pushRequestId: id,
-        actor,
-        decision: "reject",
-        gitCommit: commit,
-        reason: null,
-        idempotencyKey: key,
-        payloadHash: "h",
-      });
+    // Closed unpushed, as the executor closes one its policy no longer gives.
+    const reject = (id: string) =>
+      db
+        .update(pushRequests)
+        .set({ state: "rejected" })
+        .where(eq(pushRequests.id, id));
     const one = await pin("p-1", 2, "1".repeat(40));
     const two = "2".repeat(40);
     if (one.outcome !== "written") throw new Error("not written");
-    await reject(one.request.id, "1".repeat(40), "p-1r");
+    await reject(one.request.id);
     await db
       .update(sessions)
       .set({ checkpointRevision: 3 })
@@ -171,22 +166,15 @@ integration("checkpoint collection store on PostgreSQL", () => {
         repositoryBinding: "sha256:binding",
         checkpointRevision: revision,
         gitCommit: "a".repeat(40),
-        policyApproval: null,
+        policyApproval: testPolicyApproval,
         policyFields: {},
       });
     const first = await pin("k-1", 2);
     if (first.outcome !== "written") throw new Error("not written");
-    await push.decide({
-      ownerId: "owner-gc",
-      sessionId,
-      pushRequestId: first.request.id,
-      actor,
-      decision: "reject",
-      gitCommit: "a".repeat(40),
-      reason: null,
-      idempotencyKey: "k-2",
-      payloadHash: "h",
-    });
+    await db
+      .update(pushRequests)
+      .set({ state: "rejected" })
+      .where(eq(pushRequests.id, first.request.id));
     await db
       .update(sessions)
       .set({ checkpointRevision: 3 })
@@ -323,7 +311,7 @@ integration("checkpoint collection store on PostgreSQL", () => {
       repositoryBinding: "sha256:binding",
       checkpointRevision: 2,
       gitCommit: "a".repeat(40),
-      policyApproval: null,
+      policyApproval: testPolicyApproval,
       policyFields: {},
     });
     expect(created.outcome).toBe("written");

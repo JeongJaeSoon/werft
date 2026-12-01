@@ -371,28 +371,17 @@ describe("모델 연결", () => {
     ]);
   });
 
-  test("the form offers no openai_responses kind and says nothing of Codex; a stored one is still listed", async () => {
+  test("the form offers no openai_responses kind and says nothing of Codex", async () => {
     renderAt(CONNECTIONS_PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${CONNECTIONS}`]: () =>
         json(200, {
-          items: [
-            connection("codex", {
-              kind: "openai_responses",
-              endpoint: "https://api.openai.com",
-              state: "disabled",
-              disabled_at: AT,
-            }),
-          ],
+          items: [connection("console")],
           credential_hosts: null,
-          endpoint_defaults: {
-            anthropic: "https://api.anthropic.com",
-            openai_responses: "https://api.openai.com",
-          },
+          endpoint_defaults: { anthropic: "https://api.anthropic.com" },
         }),
     });
-    const table = await screen.findByRole("table");
-    expect(rowOf(table, "codex").textContent).toContain("openai_responses");
+    await screen.findByRole("table");
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "연결 추가" }));
     const dialog = await screen.findByRole("dialog");

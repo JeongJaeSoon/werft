@@ -350,6 +350,23 @@ describe("workspace skills", () => {
         ),
       ),
     ).toEqual([403, "FORBIDDEN", "self_review"]);
+    // A repository's version whose approval no longer holds.
+    for (const reason of [
+      "baseline_changed",
+      "not_latest",
+      "repository_changed",
+      "repository_unreadable",
+    ])
+      expect(
+        await status(
+          send(
+            { review: fail("REVISION_CONFLICT", reason) },
+            "POST",
+            review,
+            JSON.stringify({ decision: "approved" }),
+          ),
+        ),
+      ).toEqual([409, "REVISION_CONFLICT", reason]);
     expect(
       (
         await send(

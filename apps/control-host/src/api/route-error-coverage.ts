@@ -95,6 +95,7 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
   ],
   "routes/sessions/receipts.test.ts": ["GET /v1/receipts/{id}"],
   "routes/sessions/pending.test.ts": [
+    "GET /v1/pending-requests",
     "GET /v1/sessions/{id}/pending-requests",
     "POST /v1/sessions/{id}/answers",
   ],
@@ -102,8 +103,6 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/sessions/{id}/push-requests",
     "GET /v1/sessions/{id}/push-requests",
     "GET /v1/sessions/{id}/push-requests/{push_request_id}",
-    "POST /v1/sessions/{id}/push-requests/{push_request_id}/approve",
-    "POST /v1/sessions/{id}/push-requests/{push_request_id}/reject",
   ],
   "routes/action/pull-requests.test.ts": [
     "POST /v1/sessions/{id}/push-requests/{push_request_id}/pull-request",
@@ -266,6 +265,8 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/agents/{id}/admins",
     "DELETE /v1/agents/{id}/admins/{kind}/{subject_id}",
     "GET /v1/administered-agents",
+    "GET /v1/ownerless-agents",
+    "POST /v1/ownerless-agents/{id}/admins",
   ],
   "routes/access-control/agent-caller-limits.test.ts": [
     "GET /v1/agents/{id}/caller-limits",
@@ -312,7 +313,6 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/workspace/skill-repositories/{id}/check",
     "PUT /v1/workspace/skill-repositories/{id}/ref",
     "PUT /v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
-    "POST /v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
     "GET /v1/workspace/skill-repositories/{id}/usage",
   ],
   "routes/access-control/env-variables.test.ts": [

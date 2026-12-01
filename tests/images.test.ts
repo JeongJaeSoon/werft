@@ -14,7 +14,9 @@ import { join } from "node:path";
 import {
   CONNECTION_ENDPOINT_DEFAULTS,
   DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS,
+  uninstalledImageEngines,
 } from "@werft-ai/platform";
+import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { DEFAULT_MAX_GIT_MEMORY_BYTES } from "@werft-ai/storage";
 import {
   bakeValues,
@@ -464,27 +466,18 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  test("WORKER_RUNTIME swaps the registry's import, closure and image:verify together", () => {
+  test("WORKER_RUNTIME refuses an unknown kind and the checked-in registry holds the Claude engine alone", () => {
     const source = basePins.worker.source;
     expect(source).toContain("ARG WORKER_RUNTIME=\n");
     expect(source).toContain("unknown WORKER_RUNTIME");
-    const dir = "packages/adapters/runtimes/registry";
-    const base = JSON.parse(read(`${dir}/package.json`)) as {
-      dependencies: Record<string, string>;
-    };
-    const variant = JSON.parse(
-      read(`${dir}/variants/codex_app_server.package.json`),
+    const base = JSON.parse(
+      read("packages/adapters/runtimes/registry/package.json"),
     ) as { dependencies: Record<string, string> };
-    // The swap must leave exactly one engine package in each registry.
-    const engines = (deps: Record<string, string>) =>
-      Object.keys(deps).filter((n) =>
-        /^@werft-ai\/runtime-(claude|codex)$/.test(n),
-      );
-    expect(engines(base.dependencies)).toEqual(["@werft-ai/runtime-claude"]);
-    expect(engines(variant.dependencies)).toEqual(["@werft-ai/runtime-codex"]);
-    expect(read(`${dir}/variants/codex_app_server.ts`)).toContain(
-      "installedRuntimes",
-    );
+    expect(
+      Object.keys(base.dependencies).filter(
+        (n) => /^@werft-ai\/runtime-/.test(n) && n !== "@werft-ai/runtime-core",
+      ),
+    ).toEqual(["@werft-ai/runtime-claude"]);
   });
 
   test("only the worker carries the Agent SDK", () => {
@@ -1110,9 +1103,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     };
 
     test("builds every app without package write", () => {
-      expect(text).toContain(
-        "app: [control-host, worker, worker-codex, egress-proxy]",
-      );
+      expect(text).toContain("app: [control-host, worker, egress-proxy]");
       expect(on.push.tags).toEqual(["v*"]);
       expect(permissions).toEqual({ contents: "read" });
       expect(writers.sort()).toEqual([
@@ -1137,20 +1128,19 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       );
       for (const name of ["build", "publish", "publish-main"]) {
         const job = jobs[name];
-        // The Codex worker image is one of the four images every job handles.
         // A main push gives build one stand-in leg: publish-main builds there.
         expect(job?.strategy?.matrix).toEqual(
           name === "build"
             ? {
                 app: expression(
-                  `fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["control-host","worker","worker-codex","egress-proxy"]')`,
+                  `fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["control-host","worker","egress-proxy"]')`,
                 ),
                 arch: expression(
                   `fromJSON(github.event_name == 'pull_request' && '["amd64"]' || github.event_name == 'push' && github.ref == 'refs/heads/main' && '["none"]' || '["amd64","arm64"]')`,
                 ),
               }
             : {
-                app: ["control-host", "worker", "worker-codex", "egress-proxy"],
+                app: ["control-host", "worker", "egress-proxy"],
                 arch: ["amd64", "arm64"],
               },
         );
@@ -1644,12 +1634,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       cliVersion: "2.1.280",
       profileDigestScheme: 1,
     };
-    const codexRuntime = {
-      engine: "codex",
-      sdkVersion: "0.167.0",
-      cliVersion: "0.167.0",
-      profileDigestScheme: 1,
-    };
     const releasedAt = "2026-11-10T01:02:03Z";
     const records = () => [
       {
@@ -1676,15 +1660,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
         commit: sha,
         releasedAt,
         runtime,
-      },
-      {
-        app: "worker-codex",
-        image: repo("worker-codex"),
-        digest: hex("d"),
-        promoted: true,
-        commit: sha,
-        releasedAt,
-        runtime: codexRuntime,
       },
     ];
     const version = (ref: string, chartYamlVersion = "0.1.0") =>
@@ -1734,23 +1709,11 @@ describe("compose and workflow agree with the Dockerfiles", () => {
         runtime,
         releasedAt,
       });
-      expect(publishedImages(records(), sha).workerCodex).toEqual({
-        repository: repo("worker-codex"),
-        digest: hex("d"),
-        runtime: codexRuntime,
-        releasedAt,
-      });
     });
 
-    test("the package's release images are both worker images as images.workers entries", () => {
+    test("the package's release images are the worker image as an images.workers entry", () => {
       expect(releaseImages(publishedImages(records(), sha))).toEqual([
         { repository: repo("worker"), digest: hex("c"), runtime, releasedAt },
-        {
-          repository: repo("worker-codex"),
-          digest: hex("d"),
-          runtime: codexRuntime,
-          releasedAt,
-        },
       ]);
     });
 
@@ -1787,18 +1750,8 @@ describe("compose and workflow agree with the Dockerfiles", () => {
         /./,
       ],
       [
-        "a Codex worker image without a runtime",
-        (r: Row[]) => patch(r, 3, { runtime: null }),
-        /./,
-      ],
-      [
-        "a Codex worker image that carries the Claude engine",
-        (r: Row[]) => patch(r, 3, { runtime }),
-        /./,
-      ],
-      [
-        "a Claude worker image that carries the Codex engine",
-        (r: Row[]) => patch(r, 2, { runtime: codexRuntime }),
+        "a worker image that carries another engine",
+        (r: Row[]) => patch(r, 2, { runtime: { ...runtime, engine: "codex" } }),
         /./,
       ],
       [
@@ -1817,9 +1770,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ).map(
         (value) =>
           [
-            `a Codex worker image with releasedAt ${value}`,
-            (r: Row[]) => patch(r, 3, { releasedAt: value }),
-            /worker-codex has releasedAt/,
+            `a worker image with releasedAt ${value}`,
+            (r: Row[]) => patch(r, 2, { releasedAt: value }),
+            /worker has releasedAt/,
           ] as const,
       ),
     ])("refuses %s", (_label, change, message) => {
@@ -1830,7 +1783,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
     const chartValues = read("deploy/helm/werft/values.yaml");
 
-    test("bakes the digests and both worker images as the list, and changes nothing else", () => {
+    test("bakes the digests and the worker image as the list, and changes nothing else", () => {
       const images = publishedImages(records(), sha);
       const baked = bakeValues(chartValues, images);
       const parsed = Bun.YAML.parse(baked) as {
@@ -1852,16 +1805,67 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       // The list line becomes one line per image, below the two digests.
       const at = original.indexOf("  workers: []");
       expect(at).toBeGreaterThan(-1);
-      expect(lines.slice(at, at + 3)).toEqual([
+      expect(lines.slice(at, at + 2)).toEqual([
         "  workers:",
         ...releaseImages(images).map(
           (entry) => `    - ${JSON.stringify(entry)}`,
         ),
       ]);
-      expect(lines.slice(at + 3)).toEqual(original.slice(at + 1));
+      expect(lines.slice(at + 2)).toEqual(original.slice(at + 1));
       expect(
         lines.slice(0, at).filter((line, i) => line !== original[i]),
       ).toEqual([`    digest: ${hex("a")}`, `    digest: ${hex("b")}`]);
+    });
+
+    // The packaged defaults reach api and scheduler as WORKER_IMAGES, one
+    // entry per images.workers entry (deploy/helm/render-check.ts holds the
+    // render to that); both refuse to start on an image of an engine this
+    // build does not install.
+    test("api and scheduler start on the baked list, and would not on a Codex image", () => {
+      const images = publishedImages(records(), sha);
+      const asWorkerImages = (entries: unknown[]) => ({
+        WORKER_IMAGES: JSON.stringify(
+          (
+            entries as {
+              repository: string;
+              digest: string;
+              runtime: unknown;
+              releasedAt: string;
+            }[]
+          ).map((e) => ({
+            image: `${e.repository}@${e.digest}`,
+            runtime: e.runtime,
+            released_at: e.releasedAt,
+          })),
+        ),
+      });
+      const baked = Bun.YAML.parse(bakeValues(chartValues, images)) as {
+        images: { workers: unknown[] };
+      };
+      expect(
+        uninstalledImageEngines(
+          asWorkerImages(baked.images.workers),
+          installedDescriptors,
+        ),
+      ).toEqual([]);
+      expect(
+        uninstalledImageEngines(
+          asWorkerImages([
+            images.worker,
+            {
+              ...images.worker,
+              repository: repo("worker-codex"),
+              digest: hex("d"),
+              runtime: {
+                engine: "codex",
+                sdkVersion: "0.167.0",
+                cliVersion: "0.167.0",
+              },
+            },
+          ]),
+          installedDescriptors,
+        ),
+      ).toEqual([expect.stringContaining("WORKER_IMAGES[1]")]);
     });
 
     test("stops on a repository the chart does not default to", () => {
@@ -2303,12 +2307,9 @@ echo "$*" >"$FAKE/check"
 printf '%b' "$FAKE_STDERR" >&2
 exit "$FAKE_EXIT"
 `;
-    const lists = [
-      "control-host",
-      "worker",
-      "worker-codex",
-      "egress-proxy",
-    ].flatMap((app) => ["amd64", "arm64"].map((arch) => ({ app, arch })));
+    const lists = ["control-host", "worker", "egress-proxy"].flatMap((app) =>
+      ["amd64", "arm64"].map((arch) => ({ app, arch })),
+    );
     const run = (
       mode: string,
       exit: number,
@@ -2373,7 +2374,7 @@ exit "$FAKE_EXIT"
       expect(check).toEndWith("lists/egress-proxy-arm64.md\n");
       expect(check?.split(" ").filter((word) => word.endsWith(".md")).length)
         // The last word ends in a newline.
-        .toBe(7);
+        .toBe(5);
     });
 
     test("a main build goes out without answers, each image with its own", () => {
@@ -2513,7 +2514,7 @@ exit 3
   });
 
   describe("image-index.sh", () => {
-    const apps3 = ["control-host", "worker", "worker-codex", "egress-proxy"];
+    const apps3 = ["control-host", "worker", "egress-proxy"];
     const imageOf = (app: string) => `ghcr.io/o/werft-${app}`;
     const child = (app: string, arch: string) => `sha256:${arch}-${app}`;
     const indexOf = (app: string) => `sha256:index-${app}`;
@@ -2858,7 +2859,7 @@ fi
 
   describe("image-promote.sh", () => {
     // In the order the registry's file names sort: "-" comes before "_" and ".".
-    const apps3 = ["control-host", "egress-proxy", "worker-codex", "worker"];
+    const apps3 = ["control-host", "egress-proxy", "worker"];
     const sha = "0123456789abcdef0123456789abcdef01234567";
     const digest = (app: string, build = "a") => `sha256:${build}-${app}`;
     const imageOf = (app: string) => `ghcr.io/o/werft-${app}`;
@@ -3029,8 +3030,8 @@ esac
       expect(store.tagged()).toEqual([`ghcr.io_o_werft-control-host_${main}`]);
       expect(store.published()).toEqual([]);
       expect(store.promote().code).toBe(0);
-      expect(store.tagged().length).toBe(4);
-      expect(store.published().length).toBe(4);
+      expect(store.tagged().length).toBe(3);
+      expect(store.published().length).toBe(3);
     });
 
     test("a tag that reads back wrong is not published", () => {
@@ -3729,14 +3730,12 @@ describe("compose layers", () => {
       });
       const { exitCode, stderr, model } = render(LOCAL_LAYERS);
       expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
-      // Without their overlays, the fake Messages API, the fake Responses
-      // API (infra/compose.codex-worker.yml) and the conversation runtime
-      // stay behind their profiles.
+      // Without their overlays, the fake Messages API and the conversation
+      // runtime stay behind their profiles.
       const merged = Object.fromEntries(
         Object.entries(localStack()).filter(
           ([, service]) =>
             !service.profiles?.includes("fake-model") &&
-            !service.profiles?.includes("fake-responses") &&
             !service.profiles?.includes("conversation-runtime"),
         ),
       );

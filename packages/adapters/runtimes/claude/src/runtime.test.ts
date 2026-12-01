@@ -901,7 +901,7 @@ describe("Claude SDK adapter options", () => {
     }
   });
 
-  test("workspace pre-approvals reach every mode but plan, auto included", () => {
+  test("workspace pre-approvals reach every mode but plan, auto with the shell narrowed", () => {
     const allow = {
       onPermission: async () => ({ behavior: "allow" as const }),
     };
@@ -913,7 +913,10 @@ describe("Claude SDK adapter options", () => {
         }
       ).permissions;
       expect(permissions?.allow).toContain(`Edit(/${config.cwd}/**)`);
-      expect(permissions?.allow).toContain("Bash(git *)");
+      // In auto the classifier judges git, whose flags the rules cannot carve.
+      expect(permissions?.allow.includes("Bash(git *)")).toBe(
+        permissionMode !== "auto",
+      );
       expect(permissions?.allow).toContain("Bash(gh *)");
       expect(permissions?.ask).toContain(`Edit(/${config.cwd}/.git/**)`);
       expect(permissions?.deny).toContain(`Edit(/${config.cwd}/**/*.pem)`);
@@ -940,7 +943,12 @@ describe("Claude SDK adapter options", () => {
       allow,
     ).settings as Record<string, unknown>;
     expect(routine).toHaveProperty("permissions");
-    expect(auto.settings).toEqual({ ...routine, autoMode: PLATFORM_AUTO_MODE });
+    // Its workspace rules differ (settings.test.ts); nothing else does.
+    const autoSettings: Record<string, unknown> = {
+      ...(auto.settings as Record<string, unknown>),
+      permissions: routine.permissions,
+    };
+    expect(autoSettings).toEqual({ ...routine, autoMode: PLATFORM_AUTO_MODE });
     for (const section of Object.values(PLATFORM_AUTO_MODE)) {
       expect(section[0]).toBe("$defaults");
     }
@@ -1022,11 +1030,10 @@ describe("Claude SDK adapter options", () => {
       allow,
     );
     expect(env).toMatchObject(git);
-    expect(rest.settings).toEqual({
-      ...(buildSdkOptions({ ...config, permissionMode: "default" }, allow)
-        .settings as Record<string, unknown>),
-      autoMode: PLATFORM_AUTO_MODE,
-    });
+    expect(rest.settings).toEqual(
+      buildSdkOptions({ ...config, permissionMode: "auto" }, allow).settings,
+    );
+    expect(rest.settings).toHaveProperty("autoMode", PLATFORM_AUTO_MODE);
     expect(JSON.stringify(rest)).not.toContain("werft-dev[bot]");
     expect(rest).not.toHaveProperty("extraArgs");
     expect(

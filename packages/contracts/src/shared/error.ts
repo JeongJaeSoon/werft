@@ -22,6 +22,9 @@ export const API_ERROR_CODE_VALUES = [
   "IDEMPOTENCY_CONFLICT",
   "REQUEST_EXPIRED",
   "REQUEST_STALE",
+  // A tool permission or question that no one may answer where its session
+  // was asked: refused at registration rather than left to expire.
+  "NO_APPROVER",
   "SESSION_PAUSED",
   "SESSION_RESUMING",
   "SESSION_CLOSED",
@@ -39,10 +42,6 @@ export const API_ERROR_CODE_VALUES = [
   // No node had room for the session's worker in time; the queued input
   // failed and the session waits for its next one.
   "NO_CAPACITY",
-  // The installation has no Codex sandbox (the chart's codexSandbox.provider
-  // is disabled), so a Codex session cannot start; the queued input failed
-  // and the session waits for its next one.
-  "CODEX_SANDBOX_NOT_INSTALLED",
   // The worker running the turn lost its lease and stopped by itself; the
   // turn failed and the session goes on from its last checkpoint with the
   // next input. Nothing runs the turn again by itself.
@@ -95,6 +94,12 @@ export const API_ERROR_CODE_VALUES = [
   "LAST_ADMIN",
   // Removing the last person or team that administers an agent.
   "LAST_AGENT_ADMIN",
+  // Naming an admin of an agent no one administers: a disabled person, or a
+  // team that is deleted or has no active member, would leave it so.
+  "ADMIN_SUBJECT_INACTIVE",
+  // Naming an admin from the ownerless list for an agent that is archived or
+  // that someone administers again.
+  "AGENT_NOT_OWNERLESS",
   // A manager changing their own role or access.
   "SELF_PROTECTED",
   // A role change for a member whose membership is disabled.

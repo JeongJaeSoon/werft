@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   canonicalJson,
   canonicalJsonOfJson,
+  connectionKindSchema,
   ENDED_SESSION_STATUSES,
   type ReceiptActor,
   type ReceiptOperation,
@@ -501,6 +502,17 @@ const networkOf = (held: HeldRow) =>
     : {};
 
 /** The row under its lock, as an entry, or null. */
+/**
+ * A locked connection of a kind this build no longer runs (an older replica
+ * may still write one): it takes no key, models or enabling, only disabling,
+ * so no replica that still reads it is handed it again.
+ */
+function removedKind(held: HeldRow): boolean {
+  return !connectionKindSchema.safeParse(
+    (held.entry as { kind?: unknown }).kind,
+  ).success;
+}
+
 async function heldRow(
   tx: Database,
   kind: SettingsKind,
@@ -724,6 +736,9 @@ function consoleWrites(
       return asWriter(owner.kind, actor, async (tx) => {
         const held = await heldRow(tx, owner.kind, owner.id);
         if (held === null) return { outcome: "not_found" as const };
+        if (owner.kind === "connection" && removedKind(held)) {
+          return { outcome: "conflict" as const, reason: "kind_unsupported" };
+        }
         // A disabled connection without a value (one moved off env or
         // Secrets Manager while off) takes its first, or it could never be
         // enabled again.
@@ -761,6 +776,9 @@ function consoleWrites(
       return asWriter("connection", actor, async (tx) => {
         const held = await heldRow(tx, "connection", id);
         if (held === null) return { outcome: "not_found" as const };
+        if (removedKind(held)) {
+          return { outcome: "conflict" as const, reason: "kind_unsupported" };
+        }
         if (held.disabled) {
           return { outcome: "conflict" as const, reason: "disabled" };
         }
@@ -847,6 +865,9 @@ function consoleWrites(
       return asWriter("connection", actor, async (tx) => {
         const held = await heldRow(tx, "connection", id);
         if (held === null) return { outcome: "not_found" as const };
+        if (removedKind(held)) {
+          return { outcome: "conflict" as const, reason: "kind_unsupported" };
+        }
         if (!held.disabled) {
           return { outcome: "conflict" as const, reason: "not_disabled" };
         }

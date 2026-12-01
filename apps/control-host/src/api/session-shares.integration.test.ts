@@ -424,9 +424,9 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     ],
   ];
 
-  // What each person is told about answering, and what an answer gets. Past the
-  // policy the store finds no request "req_none" (404), so a 404 here is a
-  // permitted answer and a 403 a refused one.
+  // What each person is told about answering, and what an answer gets. No
+  // request "req_none" was ever asked, so nobody is its approver: every answer
+  // to it is 404, and only the list tells who is offered the session's answers.
   async function answering(who: Who) {
     const list = await send(
       "GET",
@@ -563,7 +563,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     });
   });
 
-  test("everyone sees a workspace-wide session; only its creator, owner and admin answer it (94S-798)", async () => {
+  test("everyone sees a workspace-wide session; only its creator, owner and admin are offered its answers (94S-798)", async () => {
     const got = [];
     for (const who of [
       "owner",
@@ -574,19 +574,13 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
     ] as const) {
       got.push(await answering(who));
     }
-    const permitted = { listed: true, answer: 404, code: "NOT_FOUND" };
-    const refused = {
-      listed: false,
-      answer: 403,
-      code: "FORBIDDEN",
-      reason: "role",
-    };
+    const unknown = { answer: 404, code: "NOT_FOUND", reason: undefined };
     expect(got).toEqual([
-      { who: "owner", ...permitted, reason: undefined },
-      { who: "admin", ...permitted, reason: undefined },
-      { who: "creator", ...permitted, reason: undefined },
-      { who: "teammate", ...refused },
-      { who: "outsider", ...refused },
+      { who: "owner", listed: true, ...unknown },
+      { who: "admin", listed: true, ...unknown },
+      { who: "creator", listed: true, ...unknown },
+      { who: "teammate", listed: false, ...unknown },
+      { who: "outsider", listed: false, ...unknown },
     ]);
     const refusals = await db
       .select({ actor: authzDecisions.actorUserId })
@@ -595,12 +589,12 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
         and(
           eq(authzDecisions.resourceId, sessionId),
           eq(authzDecisions.action, "session.approve"),
-          eq(authzDecisions.reasonCode, "role"),
+          eq(authzDecisions.reasonCode, "not_found"),
         ),
       );
     // The refused answers are kept; the lists that said so are not.
     expect(refusals.map((row) => row.actor).sort()).toEqual(
-      [ids.teammate, ids.outsider].sort(),
+      [ids.owner, ids.admin, ids.creator, ids.teammate, ids.outsider].sort(),
     );
   });
 
@@ -729,14 +723,14 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       asCookie(cookies.teammate),
     );
     expect(detail.status).toBe(200);
-    // The teammate sees it but may not answer for its creator; the owner,
-    // outside the team, does not even see it.
+    // The teammate sees it but is not offered its creator's answers; the
+    // owner, outside the team, does not even see it.
     expect(await answering("teammate")).toEqual({
       who: "teammate",
       listed: false,
-      answer: 403,
-      code: "FORBIDDEN",
-      reason: "role",
+      answer: 404,
+      code: "NOT_FOUND",
+      reason: undefined,
     });
     expect(await answering("owner")).toMatchObject({
       listed: 404,

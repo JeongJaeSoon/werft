@@ -30,6 +30,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "같은 요청이 이미 접수됐습니다 — 접수 결과를 확인하세요.",
   REQUEST_EXPIRED: "요청이 만료됐습니다 — 다시 요청하세요.",
   REQUEST_STALE: "화면이 오래됐습니다 — 새로 고친 뒤 다시 시도하세요.",
+  NO_APPROVER: "이 요청에 답할 수 있는 사람이 없어 기다리지 않고 거절했습니다.",
   SESSION_PAUSED: "세션이 일시 정지 상태입니다 — 재개한 뒤 보내세요.",
   SESSION_RESUMING: "세션을 복원하는 중입니다 — 잠시 뒤 다시 시도하세요.",
   SESSION_CLOSED: "보관된 세션입니다 — 새 세션으로 이어가세요.",
@@ -50,8 +51,6 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "작업 환경을 여러 번 띄우지 못해 입력이 처리되지 않았습니다 — 담당자에게 알린 뒤 다시 보내세요.",
   NO_CAPACITY:
     "지금 자리가 없어 시작하지 못했습니다 — 잠시 뒤 다시 요청해 주세요.",
-  CODEX_SANDBOX_NOT_INSTALLED:
-    "이 설치에는 Codex sandbox가 없어 시작하지 못했습니다 — 관리자에게 알려 주세요. 관리자는 codexSandbox.provider를 installer로 켜거나, cluster 관리자가 sandbox를 먼저 설치해야 합니다.",
   WORKER_OWNERSHIP_LOST:
     "작업이 중간에 끊겼습니다 — 마지막 저장 지점 뒤에 한 일을 확인한 뒤 새 메시지로 이어 가세요.",
   LOGIN_LINK_REQUIRED:
@@ -67,6 +66,10 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "워크스페이스에는 어드민이 한 명 이상 있어야 합니다 — 다른 사람을 먼저 어드민으로 바꾸세요.",
   LAST_AGENT_ADMIN:
     "에이전트에는 관리자가 한 명 이상 있어야 합니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+  ADMIN_SUBJECT_INACTIVE:
+    "비활성 사람이나 활성 구성원이 없는 팀은 관리자로 정할 수 없습니다 — 활성 구성원이나 그런 사람이 있는 팀을 고르세요.",
+  AGENT_NOT_OWNERLESS:
+    "이 에이전트는 이미 관리자가 있거나 보관됐습니다 — 목록을 다시 확인하세요.",
   SCOPE_NOT_GRANTABLE:
     "발급하는 사람이 지금 가진 권한보다 넓은 key는 만들 수 없고, 에이전트 key는 승인 권한을 갖지 못합니다 — scope를 줄여 다시 발급하세요.",
   CREDENTIAL_UNBOUND:
@@ -199,6 +202,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The same request was already received — check its result.",
   REQUEST_EXPIRED: "The request has expired — make it again.",
   REQUEST_STALE: "This page is out of date — refresh it and try again.",
+  NO_APPROVER:
+    "No one may answer this request, so it was refused without waiting.",
   SESSION_PAUSED: "The session is paused — resume it, then send.",
   SESSION_RESUMING: "The session is being restored — try again shortly.",
   SESSION_CLOSED: "This session is archived — continue in a new session.",
@@ -218,8 +223,6 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The work environment failed to start several times, so the input wasn't processed — tell the person in charge, then send it again.",
   NO_CAPACITY:
     "There was no room to start this right now — please ask again in a little while.",
-  CODEX_SANDBOX_NOT_INSTALLED:
-    "This installation has no Codex sandbox, so this could not start — tell an administrator. They need to set codexSandbox.provider to installer, or a cluster admin installs the sandbox first.",
   WORKER_OWNERSHIP_LOST:
     "The work was cut off partway — check what it did after the last save point, then send a new message to continue.",
   LOGIN_LINK_REQUIRED:
@@ -236,6 +239,10 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "A workspace needs at least one admin — make someone else an admin first.",
   LAST_AGENT_ADMIN:
     "An agent needs at least one admin — add another person or team as an admin first.",
+  ADMIN_SUBJECT_INACTIVE:
+    "A disabled person or a team with no active member can't be the admin — pick an active member or a team that has one.",
+  AGENT_NOT_OWNERLESS:
+    "This agent already has an admin or is archived — check the list again.",
   SCOPE_NOT_GRANTABLE:
     "A key can't be broader than its issuer's current permissions, and agent keys can't approve — narrow the scope and issue it again.",
   CREDENTIAL_UNBOUND:
@@ -381,6 +388,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "リクエストの期限が切れました — もう一度リクエストしてください。",
   REQUEST_STALE:
     "画面が古くなっています — 再読み込みしてからもう一度お試しください。",
+  NO_APPROVER:
+    "このリクエストに答えられる人がいないため、待たずに拒否しました。",
   SESSION_PAUSED: "セッションは一時停止中です — 再開してから送ってください。",
   SESSION_RESUMING:
     "セッションを復元しています — しばらくしてからもう一度お試しください。",
@@ -406,8 +415,6 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "作業環境を何度か起動できず、入力は処理されませんでした — 担当者に知らせてから、もう一度送ってください。",
   NO_CAPACITY:
     "今は空きがなく開始できませんでした — しばらくしてから、もう一度リクエストしてください。",
-  CODEX_SANDBOX_NOT_INSTALLED:
-    "この環境には Codex サンドボックスがないため開始できませんでした — 管理者に知らせてください。管理者は codexSandbox.provider を installer にするか、クラスター管理者が先にサンドボックスを入れる必要があります。",
   WORKER_OWNERSHIP_LOST:
     "作業が途中で途切れました — 最後の保存地点より後に行ったことを確認してから、新しいメッセージで続けてください。",
   LOGIN_LINK_REQUIRED:
@@ -423,6 +430,10 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "ワークスペースにはアドミンが 1 人以上必要です — 先に他の人をアドミンにしてください。",
   LAST_AGENT_ADMIN:
     "エージェントには管理者が 1 人以上必要です — 先に別の人かチームを管理者に追加してください。",
+  ADMIN_SUBJECT_INACTIVE:
+    "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
+  AGENT_NOT_OWNERLESS:
+    "このエージェントにはすでに管理者がいるか、アーカイブされています — 一覧を確認し直してください。",
   SCOPE_NOT_GRANTABLE:
     "発行する人の現在の権限より広い key は作れず、エージェントの key は承認権限を持てません — scope を狭めて発行し直してください。",
   CREDENTIAL_UNBOUND:
