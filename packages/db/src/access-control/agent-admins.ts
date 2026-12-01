@@ -597,7 +597,7 @@ async function assignOwnerlessOnce(
         const person = people.find((p) => p.userId === subjectId);
         if (!person) return { outcome: "subject_not_found" };
         if (!person.live) return inactive("user_disabled");
-        await tx
+        const [added] = await tx
           .insert(agentAdmins)
           .values({
             workspaceId,
@@ -605,7 +605,9 @@ async function assignOwnerlessOnce(
             userId: subjectId,
             createdBy: actor.userId,
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ agentId: agentAdmins.agentId });
+        if (!added) return { outcome: "not_ownerless" };
       } else {
         const [team] = await tx
           .select({ archivedAt: memberTeams.archivedAt })
@@ -645,7 +647,7 @@ async function assignOwnerlessOnce(
           if (members.length === TEAM_MEMBERS_LOCKED) throw new SampleGone();
           return inactive("team_no_active_member");
         }
-        await tx
+        const [added] = await tx
           .insert(agentAdminTeams)
           .values({
             workspaceId,
@@ -653,7 +655,11 @@ async function assignOwnerlessOnce(
             teamId: subjectId,
             createdBy: actor.userId,
           })
-          .onConflictDoNothing();
+          .onConflictDoNothing()
+          .returning({ agentId: agentAdminTeams.agentId });
+        // Already its admin: the team got someone live back since the check
+        // above, so the agent is not ownerless and this naming adds nothing.
+        if (!added) return { outcome: "not_ownerless" };
       }
       // The one rule the list reads: whoever was named must leave someone
       // live to approve, whatever committed since the checks above.
