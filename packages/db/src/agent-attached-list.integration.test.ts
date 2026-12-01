@@ -387,10 +387,9 @@ integration("an agent session's own attached list on PostgreSQL", () => {
     const settings = (
       await createPostgresGitHubGateStore(db).context(s.sessionId)
     )?.policy.settings;
-    expect(settings).toMatchObject({
-      features: GITHUB_FEATURES_NONE,
-      push_approval: true,
-    });
+    expect(settings).toMatchObject({ features: GITHUB_FEATURES_NONE });
+    // The retired approval switch is not read: the push policy refuses.
+    expect(settings).not.toHaveProperty("push_approval");
   });
 
   describe("taking a repository off the agent's list", () => {

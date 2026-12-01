@@ -906,9 +906,9 @@ integration("pending requests and answers on PostgreSQL", () => {
     });
 
     // The engine's rule only lets the tool call start. Whether the push runs
-    // is the push request's own state, which a person decides.
-    test("allowing request_push for the session leaves its push request waiting for a person", async () => {
-      // A release with no push approval would push with no person at all.
+    // is the session's push policy; no person approves it.
+    test("allowing request_push for the session does not get a push past a policy that refuses it", async () => {
+      // The pin's retired approval switch refuses every push.
       const releaseId = await makeFixtureRelease(db, {
         policyPins: {
           github: {
@@ -975,30 +975,32 @@ integration("pending requests and answers on PostgreSQL", () => {
           }),
         },
       });
-      const created = await service.create(
-        {
-          caller: owner,
-          principal: {
-            kind: "api_key",
-            id: owner.ownerId,
-            owner_id: owner.ownerId,
-            workspace_id: null,
-            scopes: ["sessions:write"],
+      const refused = await service
+        .create(
+          {
+            caller: owner,
+            principal: {
+              kind: "api_key",
+              id: owner.ownerId,
+              owner_id: owner.ownerId,
+              workspace_id: null,
+              scopes: ["sessions:write"],
+            },
+            ownerId: owner.ownerId,
+            verified: true,
           },
-          ownerId: owner.ownerId,
-          verified: true,
-        },
-        sessionId,
-        {
-          idempotencyKey: crypto.randomUUID(),
-          body: { checkpoint_revision: 2 },
-        },
-      );
-      expect(created).toMatchObject({
-        state: "requested",
-        resolved_by: null,
+          sessionId,
+          {
+            idempotencyKey: crypto.randomUUID(),
+            body: { checkpoint_revision: 2 },
+          },
+        )
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        code: "FORBIDDEN",
+        details: { refusal: "repository_not_allowed" },
       });
-      // Nothing is approved, so the pusher has nothing to claim.
+      // Nothing was made, so the pusher has nothing to claim.
       expect(await pushes.claimNextApproved(60_000)).toBeNull();
     });
   });

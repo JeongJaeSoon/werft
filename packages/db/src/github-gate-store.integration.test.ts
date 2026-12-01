@@ -154,8 +154,9 @@ integration("GitHub gate and ceiling stores on PostgreSQL", () => {
         source: "release",
         // The pin's old actions reads CI and edits workflows; it runs nothing
         // directly (94S-2406).
+        // Every reader leaves the retired approval switch out.
         settings: {
-          ...GITHUB,
+          repositories: GITHUB.repositories,
           features: {
             ...GITHUB.features,
             workflows: true,

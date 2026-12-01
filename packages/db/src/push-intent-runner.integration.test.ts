@@ -207,8 +207,14 @@ integration("push intent runner on PostgreSQL", () => {
     const [request] = await requestsOf(intent.sessionId);
     if (!request) throw new Error("no request");
     const store = requests();
-    const job = await store.claimNextApproved(60_000);
-    if (job?.id !== request.id) throw new Error("claimed another request");
+    // The claim is global and every request is approved when it is made, so
+    // what earlier tests left unpushed closes as failed until this one comes.
+    let job = await store.claimNextApproved(60_000);
+    while (job !== null && job.id !== request.id) {
+      await store.finish(job, { state: "failed", refusal: "push_failed" });
+      job = await store.claimNextApproved(60_000);
+    }
+    if (job === null) throw new Error("never claimed the request");
     await store.finish(job, {
       state: "pushed",
       remoteUrl: "https://example.invalid/app.git",

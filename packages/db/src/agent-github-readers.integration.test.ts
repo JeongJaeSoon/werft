@@ -287,7 +287,7 @@ integration("the readers of an agent's GitHub settings", () => {
     });
     expect((await gate.context(release.sessionId))?.policy).toEqual({
       source: "release",
-      settings: PIN_OFF,
+      settings: PIN_READ,
       startRepositoryId: null,
       agentSettingsRevision: null,
       currentRepositories: null,
@@ -365,7 +365,7 @@ integration("the readers of an agent's GitHub settings", () => {
     const release = await fixture();
     expect(await mcp.sessionState(release.sessionId)).toMatchObject({
       source: "release",
-      github: PIN_OFF,
+      github: PIN_READ,
     });
   });
 
@@ -647,6 +647,7 @@ integration("the readers of an agent's GitHub settings", () => {
       input: {
         expectedRevision: number | null;
         pushAttached?: "allow" | "deny";
+        features?: typeof GITHUB_FEATURES_NONE;
       },
     ) =>
       createPostgresAgentGitHubStore(db).putSettings({
@@ -655,7 +656,7 @@ integration("the readers of an agent's GitHub settings", () => {
         expectedRevision: input.expectedRevision,
         settings: {
           repositories: ["sample-app"],
-          features: { ...GITHUB_FEATURES_NONE },
+          features: input.features ?? { ...GITHUB_FEATURES_NONE },
           actions_allow: [],
         },
         startRepositoryId: null,
@@ -717,6 +718,7 @@ integration("the readers of an agent's GitHub settings", () => {
       expect(await columnOf(agentId)).toBe("deny");
       const saved = await save(workspaceId, agentId, {
         expectedRevision: 1,
+        features: { ...GITHUB_FEATURES_NONE, review: true },
       });
       expect(saved).toMatchObject({ outcome: "saved", revision: 2 });
       expect(await columnOf(agentId)).toBe("deny");
@@ -1287,10 +1289,12 @@ integration("the readers of an agent's GitHub settings", () => {
         captureGitHubPolicyStart(tx, releaseId),
       );
       expect(taken.settings.features).toEqual(KNOWN);
-      // The build before reads settings with the strict schema.
-      expect(agentGitHubSettingsSchema.safeParse(taken.settings).success).toBe(
-        true,
-      );
+      // The build before reads settings with the strict schema: this one's
+      // keys, and the retired switch as a boolean.
+      const { push_approval: retired, ...current }: Record<string, unknown> =
+        taken.settings;
+      expect(retired).toBe(false);
+      expect(agentGitHubSettingsSchema.safeParse(current).success).toBe(true);
       const { rows } = await pool.query<{ features: unknown }>(
         "SELECT features FROM agent_github_settings WHERE agent_id = $1",
         [agentId],
@@ -1357,7 +1361,7 @@ integration("the readers of an agent's GitHub settings", () => {
       });
       const gate = createPostgresGitHubGateStore(db);
       expect((await gate.context(release.sessionId))?.policy.settings).toEqual(
-        PIN_OFF,
+        PIN_READ,
       );
     });
 

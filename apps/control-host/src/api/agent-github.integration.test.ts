@@ -127,6 +127,7 @@ const GITHUB: AgentGitHub = {
   },
   actions_allow: [{ workflow: "ci.yml", ref: "release/*" }],
 };
+const PIN_STORED = { ...GITHUB, push_approval: false };
 
 // The agent's GitHub tab reads
 // its switch, settings and activity; activity is found by target and keeps
@@ -512,7 +513,9 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     const saved = await release({ version_id: versionId, github: GITHUB });
     expect(saved.created).toBe(true);
     expect(saved.release.version_id).toBe(versionId);
-    expect(saved.release.policy_pins.github).toEqual(GITHUB);
+    // A release pin still stores the retired switch, off, for images from
+    // before and for the release id.
+    expect(saved.release.policy_pins.github).toEqual(PIN_STORED);
     githubRelease = saved.release.id;
     await activate(githubRelease);
 
@@ -545,7 +548,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
       a.version_no > b.version_no ? a : b,
     );
     const cardOnly = await release({ version_id: newest.id });
-    expect(cardOnly.release.policy_pins.github).toEqual(GITHUB);
+    expect(cardOnly.release.policy_pins.github).toEqual(PIN_STORED);
     await activate(cardOnly.release.id);
 
     const items = await activity(cookies.admin);
@@ -676,9 +679,10 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
     expect(await ceilingOfWorkspace()).toEqual(written);
 
     // Two saves from the same read: one wins, the other is told to read again.
+    // Both stay under the ceiling, so whichever locks first saves.
     const next = {
       ...settings,
-      features: { ...settings.features, workflows: true, checks: true },
+      actions_allow: [{ workflow: "deploy.yml", ref: "main" }],
     };
     const raced = await Promise.all([
       put(cookies.admin, {
@@ -939,7 +943,7 @@ integration("agent GitHub tab over HTTP on PostgreSQL", () => {
 
     const saved = await releaseOf({ github: GITHUB });
     expect(saved.repository_id).toBeNull();
-    expect(saved.policy_pins.github).toEqual(GITHUB);
+    expect(saved.policy_pins.github).toEqual(PIN_STORED);
     await activateOf(saved.id);
     const after = await read();
     expect(after.github).toEqual(GITHUB_READ_FROM_PIN);

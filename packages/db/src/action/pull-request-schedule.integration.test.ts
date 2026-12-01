@@ -98,15 +98,25 @@ integration("scheduling a pull request on PostgreSQL", () => {
     );
   }
 
-  async function push(pushRequestId: string, state: "pushed" | "failed") {
-    // The claim skips a row another transaction holds (the overlapped
-    // schedule below), so it asks again until the row is free.
-    let job = await pushes.claimNextApproved(60_000);
-    for (let tries = 0; job === null && tries < 50; tries += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      job = await pushes.claimNextApproved(60_000);
+  // Every request is approved when it is made, so the global claim also
+  // finds what earlier tests left unpushed; those close as failed until the
+  // wanted one comes. It also skips a row another transaction holds (the
+  // overlapped schedule below), so it asks again until the row is free.
+  async function claim(pushRequestId: string) {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const job = await pushes.claimNextApproved(60_000);
+      if (job?.id === pushRequestId) return job;
+      if (job === null) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      } else {
+        await pushes.finish(job, { state: "failed", refusal: "push_failed" });
+      }
     }
-    if (job?.id !== pushRequestId) throw new Error("claimed another request");
+    throw new Error("never claimed the request");
+  }
+
+  async function push(pushRequestId: string, state: "pushed" | "failed") {
+    const job = await claim(pushRequestId);
     await pushes.finish(
       job,
       state === "pushed"
@@ -371,8 +381,7 @@ integration("scheduling a pull request on PostgreSQL", () => {
   test("finish takes the session lock before the request row, so a session holder never waits on a locked request", async () => {
     const sessionId = await newSession();
     const a = await request(sessionId, "actions");
-    const job = await pushes.claimNextApproved(60_000);
-    if (job?.id !== a.id) throw new Error("claimed another request");
+    const job = await claim(a.id);
     const holder = await pool.connect();
     const probe = await pool.connect();
     try {
@@ -547,7 +556,7 @@ integration("scheduling a pull request on PostgreSQL", () => {
       push_intent_id: intentId,
       intent_status: "requested",
       push_request_id: made.id,
-      push_state: "requested",
+      push_state: "approved",
       pull_request_scheduled: true,
       pull_request_stage: null,
       pull_request: null,
