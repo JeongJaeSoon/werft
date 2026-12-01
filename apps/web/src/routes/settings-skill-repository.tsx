@@ -155,8 +155,8 @@ type Told = {
   readonly upTo?: number | undefined;
   /**
    * What it still says once the page reads past `upTo`, while the skill it
-   * is about is still read switched on: a repository registered again has
-   * every switch off.
+   * is about is still read switched on and in the repository: one registered
+   * again has every switch off, and a ref without its directory leaves it.
    */
   readonly beyond?: { outcome: Outcome; skillId: string } | undefined;
 };
@@ -1614,7 +1614,10 @@ function RepositorySkills({
             : outgrown(read, outcome.upTo)
               ? outcome.beyond &&
                 skills.some(
-                  (item) => item.id === outcome.beyond?.skillId && item.enabled,
+                  (item) =>
+                    item.id === outcome.beyond?.skillId &&
+                    item.enabled &&
+                    item.present,
                 )
                 ? outcome.beyond.outcome
                 : null

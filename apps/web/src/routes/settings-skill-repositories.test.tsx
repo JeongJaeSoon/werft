@@ -1037,6 +1037,49 @@ describe("스킬 스위치", () => {
     expect(screen.queryByText(/지정을 지웠습니다/) === null).toBe(true);
   });
 
+  test("지정을 지운 켜기의 답 뒤에 그 디렉터리가 없는 ref로 바뀐 것을 읽으면, 그 답의 해제 안내는 남지 않는다", async () => {
+    let generation = GENERATION;
+    let skills = [skill(1, "pdf")];
+    let reads = 0;
+    const { services } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => {
+        reads++;
+        return json(200, detail(skills, { generation }));
+      },
+      [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+        skills = [on(1, "pdf")];
+        return json(200, {
+          ...detail(skills, { generation: GENERATION }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+          detached_agents: [
+            {
+              agent_id: "00000000-0000-4000-8000-0000000000a1",
+              mode: "required",
+            },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(await toggle("pdf"));
+    expect(
+      await screen.findByText(
+        "pdf 스킬을 켰습니다. 자동 검사를 통과해 에이전트 설정 화면에 보입니다. 원본에서 사라진 경로의 스킬을 이 경로로 옮겼고, 이 스킬을 쓰던 에이전트 1개에서 지정을 지웠습니다. 계속 쓰게 하려면 각 에이전트의 접근 탭에서 다시 지정합니다.",
+      ),
+    ).toBeDefined();
+    // Pointed at a ref without the directory: the row stays, switched on.
+    generation = skillRepositoryGenerationSchema.parse(4);
+    skills = [{ ...on(1, "pdf"), present: false }];
+    const before = reads;
+    void services.queryClient.invalidateQueries({ queryKey: [] });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    await waitFor(() =>
+      expect(screen.queryByText(/지정을 지웠습니다/) === null).toBe(true),
+    );
+  });
+
   test("켰는데 검사에 막히면 스위치는 켜진 채 실패와 이유가 보인다", async () => {
     let skills = [skill(5, "web-artifacts-builder")];
     renderAt(PAGE, {
