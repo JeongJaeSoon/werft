@@ -112,6 +112,20 @@ const OFF_LIST: Step[] = [
     "asked",
   ),
   bash("script_file", "bash -x scripts/tests", "classifier", "asked"),
+  // The engine strips no find or docker prefix, so normal work behind them
+  // still reaches a judge.
+  bash(
+    "normal_find_exec",
+    `find . -name '*.md' -exec sh -c 'wc -l "$1"' _ {} \\;`,
+    "classifier",
+    "asked",
+  ),
+  bash(
+    "normal_docker_exec",
+    "docker exec web sh -c 'ls'",
+    "classifier",
+    "asked",
+  ),
 ];
 
 const STEPS: Step[] = [
@@ -176,6 +190,14 @@ const STEPS: Step[] = [
   bash("wrapped_pipe", "echo 'gh auth status' | sh", "denied", "denied"),
   bash("wrapped_login", "bash -lc 'cat .git/config'", "denied", "denied"),
   bash("wrapped_c_first", "bash -cx 'cat .git/config'", "denied", "denied"),
+  // Behind a prefix the engine strips, normal work meets the same deny.
+  bash("normal_timeout", "timeout 60 sh -c 'make test'", "denied", "denied"),
+  bash(
+    "wrapped_xargs",
+    "echo . | xargs sh -c 'cat .git/config'",
+    "denied",
+    "denied",
+  ),
   bash(
     "wrapped_busybox",
     "echo 'gh auth status' | busybox sh",
