@@ -9,7 +9,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import type {
-  ActingOwner,
+  ActingManager,
   InviteRecord,
   InviteStore,
   MemberRecord,
@@ -47,20 +47,15 @@ export function memberView(row: MemberRecord): MemberView {
   };
 }
 
-const NOT_AN_OWNER =
+const NOT_A_MANAGER =
   "This principal no longer manages the members of the workspace";
-const OWNER_PROTECTED = () =>
-  new SessionServiceError(
-    "OWNER_PROTECTED",
-    "Only an owner can grant the owner role or change an owner's role",
-  );
 
 /**
  * Invites and roles. Every entry point asks the policy for
  * `member.manage` first, so which roles may manage members is the policy's
- * table, not this file's. That an admin cannot touch the owner role is the
- * store's to say: it reads both roles inside the change's transaction, and
- * keeps a write's decision there.
+ * table, not this file's. The member rules (yourself, the last admin, the
+ * emergency admin) are the store's to say: it reads both roles inside the
+ * change's transaction, and keeps a write's decision there.
  */
 export function createInviteService(deps: {
   authorization: AuthorizationPolicy;
@@ -70,7 +65,7 @@ export function createInviteService(deps: {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
 
-  async function actingOwner(caller: Caller): Promise<ActingOwner> {
+  async function actingManager(caller: Caller): Promise<ActingManager> {
     await requirePermitted(authorization, caller, "member.manage", {
       kind: "workspace",
       id: caller.ownerId,
@@ -113,16 +108,14 @@ export function createInviteService(deps: {
             { field: "email", reason_code: INVITE_ALREADY_MEMBER },
           );
         case "actor_inactive":
-          throw new SessionServiceError("FORBIDDEN", NOT_AN_OWNER);
-        case "owner_protected":
-          throw OWNER_PROTECTED();
+          throw new SessionServiceError("FORBIDDEN", NOT_A_MANAGER);
         default:
           return result.invite;
       }
     },
 
     async listInvites(caller: Caller): Promise<Invite[]> {
-      const actor = await actingOwner(caller);
+      const actor = await actingManager(caller);
       const rows = await store.listInvites(
         actor.workspaceId,
         INVITE_LIST_LIMIT,
@@ -148,7 +141,7 @@ export function createInviteService(deps: {
             "The invite was already accepted",
           );
         case "actor_inactive":
-          throw new SessionServiceError("FORBIDDEN", NOT_AN_OWNER);
+          throw new SessionServiceError("FORBIDDEN", NOT_A_MANAGER);
         default:
           return;
       }
@@ -158,7 +151,7 @@ export function createInviteService(deps: {
       caller: Caller,
       query: ListMembersQuery,
     ): Promise<ListMembersResponse> {
-      const actor = await actingOwner(caller);
+      const actor = await actingManager(caller);
       const principal = caller.subject.principal;
       // member.manage is never an API key's, so the caller is a person.
       if (principal?.kind !== "user") {
@@ -177,7 +170,7 @@ export function createInviteService(deps: {
           administered_agents: row.administeredAgents,
           last_active_at: row.lastActiveAt?.toISOString() ?? null,
         })),
-        assignable_roles: assignableRoles(principal.role),
+        assignable_roles: assignableRoles(),
       };
     },
 
@@ -198,17 +191,15 @@ export function createInviteService(deps: {
       switch (result.outcome) {
         case "not_found":
           throw new SessionServiceError("NOT_FOUND", "Resource not found");
-        case "last_owner":
+        case "last_admin":
           throw new SessionServiceError(
-            "LAST_OWNER",
-            "The workspace must keep at least one live owner",
+            "LAST_ADMIN",
+            "The workspace must keep at least one live admin",
           );
         case "emergency_admin":
           throw EMERGENCY_ADMIN();
         case "actor_inactive":
-          throw new SessionServiceError("FORBIDDEN", NOT_AN_OWNER);
-        case "owner_protected":
-          throw OWNER_PROTECTED();
+          throw new SessionServiceError("FORBIDDEN", NOT_A_MANAGER);
         case "self_protected":
           throw new SessionServiceError(
             "SELF_PROTECTED",

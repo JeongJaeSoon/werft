@@ -37,14 +37,14 @@ export type BootstrapInput = {
   workspaceId: string;
   workspaceSlug: string;
   workspaceName: string;
-  /** sha256 of the setup link's token; the link is deleted with the owner. */
+  /** sha256 of the setup link's token; the link is deleted with the admin. */
   setupTokenHash: Uint8Array;
   /**
-   * The receipt's id: `recover_owner` when an owner is recovered, else
-   * `bootstrap_owner` when the first workspace is made.
+   * The receipt's id: `recover_admin` when an admin is recovered, else
+   * `bootstrap_admin` when the first workspace is made.
    */
   receiptId: string;
-  /** The owner's kind=password login method, unless it already has one. */
+  /** The admin's kind=password login method, unless it already has one. */
   loginMethodId: string;
 };
 
@@ -69,7 +69,7 @@ export type IssueSetupLinkInput = {
 
 export type IssueSetupLinkResult =
   | { outcome: "issued"; expiresAt: Date }
-  | { outcome: "owner_exists" };
+  | { outcome: "admin_exists" };
 
 export type IssuePasswordResetInput = {
   id: string;
@@ -86,15 +86,15 @@ export type IssuePasswordResetInput = {
 /**
  * `not_found`: the target is not a live member of the workspace, or has no
  * password to reset.
- * `issuer_changed`: the issuer stopped being a live owner, or their password
- * changed, after it was checked. `owner_elsewhere`: the target owns another
- * workspace, which this workspace's owner has no say over.
+ * `issuer_changed`: the issuer stopped being a live admin, or their password
+ * changed, after it was checked. `admin_elsewhere`: the target administers
+ * another workspace, which this workspace's admins have no say over.
  */
 export type IssuePasswordResetResult =
   | { outcome: "issued"; expiresAt: Date }
   | { outcome: "not_found" }
   | { outcome: "issuer_changed" }
-  | { outcome: "owner_elsewhere" }
+  | { outcome: "admin_elsewhere" }
   /** Passwords are closed to the target; only the operator CLI issues one. */
   | { outcome: "password_closed" };
 
@@ -196,7 +196,7 @@ export type ExternalSignInResult =
 
 export interface IdentityStore {
   /** Owners whose account and membership are both enabled. */
-  countLiveOwners(): Promise<number>;
+  countLiveAdmins(): Promise<number>;
   bootstrap(input: BootstrapInput): Promise<BootstrapResult>;
   /**
    * Replace any setup link with this one, valid for `ttlMs`, unless a live
@@ -300,11 +300,11 @@ export type MemberRowRecord = MemberRecord & {
 };
 
 /**
- * The caller of a management write. Its person is re-checked as a live owner
- * of `workspaceId` under the write's own locks; the receipt is written under
+ * The caller of a management write. Its person is re-checked as a live
+ * manager of `workspaceId` under the write's own locks; the receipt is written under
  * its partition with its actor.
  */
-export type ActingOwner = {
+export type ActingManager = {
   principal: Principal;
   workspaceId: string;
   userId: string;
@@ -313,9 +313,7 @@ export type ActingOwner = {
 export type CreateInviteResult =
   | { outcome: "created"; invite: InviteRecord }
   | { outcome: "already_member" }
-  | { outcome: "actor_inactive" }
-  // An admin offering the owner role.
-  | { outcome: "owner_protected" };
+  | { outcome: "actor_inactive" };
 
 export type RevokeInviteResult =
   | { outcome: "revoked" | "already_revoked" }
@@ -323,21 +321,16 @@ export type RevokeInviteResult =
 
 export type ChangeRoleResult =
   | { outcome: "changed" | "unchanged"; member: MemberRecord }
-  | { outcome: "not_found" | "last_owner" | "actor_inactive" }
-  /** The emergency admin stays an owner; name another one first. */
+  | { outcome: "not_found" | "last_admin" | "actor_inactive" }
+  /** The emergency admin stays an admin; name another one first. */
   | { outcome: "emergency_admin" }
   // What `memberVerdict` refuses.
   | {
-      outcome:
-        | "self_protected"
-        | "owner_protected"
-        | "member_disabled"
-        | "account_disabled";
+      outcome: "self_protected" | "member_disabled" | "account_disabled";
     };
 
 export const inviteRefusal = refusals<CreateInviteResult["outcome"]>({
   actor_inactive: "role",
-  owner_protected: "owner_protected",
 });
 
 export const revokeRefusal = refusals<RevokeInviteResult["outcome"]>({
@@ -346,9 +339,8 @@ export const revokeRefusal = refusals<RevokeInviteResult["outcome"]>({
 
 export const roleRefusal = refusals<ChangeRoleResult["outcome"]>({
   actor_inactive: "role",
-  owner_protected: "owner_protected",
   self_protected: "self_protected",
-  last_owner: "last_owner",
+  last_admin: "last_admin",
   emergency_admin: "emergency_admin",
 });
 
@@ -412,7 +404,7 @@ export interface InviteStore {
   createInvite(input: {
     decision: UnrecordedAllow;
     id: string;
-    actor: ActingOwner;
+    actor: ActingManager;
     email: string;
     role: MembershipRole;
     tokenHash: Uint8Array;
@@ -423,7 +415,7 @@ export interface InviteStore {
   revokeInvite(input: {
     decision: UnrecordedAllow;
     id: string;
-    actor: ActingOwner;
+    actor: ActingManager;
     receiptId: string;
   }): Promise<RevokeInviteResult>;
   peekInvite(tokenHash: Uint8Array): Promise<InvitePeek>;
@@ -437,7 +429,7 @@ export interface InviteStore {
     decision: UnrecordedAllow;
     userId: string;
     role: MembershipRole;
-    actor: ActingOwner;
+    actor: ActingManager;
     receiptId: string;
   }): Promise<ChangeRoleResult>;
 }

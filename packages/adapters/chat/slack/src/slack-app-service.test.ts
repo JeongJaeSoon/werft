@@ -44,7 +44,7 @@ const ORIGIN = "https://console.example.ts.net";
 
 test("event registration results persist across reads and expose only a safe error", async () => {
   const { service, slack } = await setup();
-  const caller = user("owner");
+  const caller = user("admin");
   const created = await service.createAgentApp(caller, AGENT, {
     replace_uncertain: false,
   });
@@ -81,7 +81,7 @@ test("event registration results persist across reads and expose only a safe err
 
 test("a reinstall keeps a verified URL verified, also when the URL moves, until Slack refuses the move", async () => {
   const { service, apps, slack } = await setup();
-  const caller = user("owner");
+  const caller = user("admin");
   const created = await service.createAgentApp(caller, AGENT, {
     replace_uncertain: false,
   });
@@ -134,7 +134,7 @@ test("a reinstall keeps a verified URL verified, also when the URL moves, until 
 
 test("a verified app keeps verified when a move goes unanswered, and fails when Slack refuses a move after a late check", async () => {
   const { service, apps, slack } = await setup();
-  const caller = user("owner");
+  const caller = user("admin");
   const created = await service.createAgentApp(caller, AGENT, {
     replace_uncertain: false,
   });
@@ -217,7 +217,7 @@ test("a verified app keeps verified when a move goes unanswered, and fails when 
 
 test("a pending app whose URL moves stays pending", async () => {
   const { service } = await setup();
-  const caller = user("owner");
+  const caller = user("admin");
   const created = await service.createAgentApp(caller, AGENT, {
     replace_uncertain: false,
   });
@@ -251,9 +251,9 @@ test("the read tells an agent admin whether the config token can create an app",
     "needs_reentry",
   );
   await tokenStore.store.delete(WORKSPACE, {
-    principal: user("owner"),
+    principal: user("admin"),
     receiptId: crypto.randomUUID(),
-    roles: ["owner", "admin"],
+    roles: ["admin"],
   });
   expect((await service.getAgentApp(agentAdmin, AGENT)).config_token).toBe(
     "unset",
@@ -262,11 +262,11 @@ test("the read tells an agent admin whether the config token can create an app",
 
 test("a recheck sends the Request URL to Slack again and needs the public events address", async () => {
   const unset = await setup();
-  await unset.service.createAgentApp(user("owner"), AGENT, {
+  await unset.service.createAgentApp(user("admin"), AGENT, {
     replace_uncertain: false,
   });
   expect(
-    await refusal(unset.service.recheckAgentAppEvents(user("owner"), AGENT)),
+    await refusal(unset.service.recheckAgentAppEvents(user("admin"), AGENT)),
   ).toMatchObject({
     code: "BACKEND_UNAVAILABLE",
     details: { reason_code: "events_url_unset" },
@@ -275,11 +275,11 @@ test("a recheck sends the Request URL to Slack again and needs the public events
   const { service, slack } = await setup({
     eventsPublicUrl: "https://events.example.test/",
   });
-  await service.createAgentApp(user("owner"), AGENT, {
+  await service.createAgentApp(user("admin"), AGENT, {
     replace_uncertain: false,
   });
   const url = `https://events.example.test/v1/slack/events/${AGENT}`;
-  const read = await service.recheckAgentAppEvents(user("owner"), AGENT);
+  const read = await service.recheckAgentAppEvents(user("admin"), AGENT);
   expect(read.events).toEqual({
     state: "pending",
     checked_at: "2026-10-23T00:00:00.000Z",
@@ -289,7 +289,7 @@ test("a recheck sends the Request URL to Slack again and needs the public events
     JSON.stringify(slack.state.apps.get(read.slack_app?.app_id ?? "")),
   ).toContain(url);
   expect(
-    await refusal(service.recheckAgentAppEvents(user("owner"), IDLE_AGENT)),
+    await refusal(service.recheckAgentAppEvents(user("admin"), IDLE_AGENT)),
   ).toMatchObject({ code: "NOT_FOUND" });
 });
 
@@ -297,16 +297,16 @@ test("a recheck says when Slack answers that the app's permissions changed", asy
   const { service, slack } = await setup({
     eventsPublicUrl: "https://events.example.test/",
   });
-  await service.createAgentApp(user("owner"), AGENT, {
+  await service.createAgentApp(user("admin"), AGENT, {
     replace_uncertain: false,
   });
   expect(
-    (await service.recheckAgentAppEvents(user("owner"), AGENT))
+    (await service.recheckAgentAppEvents(user("admin"), AGENT))
       .reinstall_required,
   ).toBe(false);
   slack.state.permissionsUpdated = true;
   expect(
-    (await service.recheckAgentAppEvents(user("owner"), AGENT))
+    (await service.recheckAgentAppEvents(user("admin"), AGENT))
       .reinstall_required,
   ).toBe(true);
 });
@@ -318,7 +318,7 @@ test.each([
   "a challenge Slack answers while the manifest update %s keeps the subscription verified",
   async (_, lost) => {
     const { service, slack, apps } = await setup();
-    const created = await service.createAgentApp(user("owner"), AGENT, {
+    const created = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     const update = slack.api.updateApp;
@@ -347,7 +347,7 @@ test.each([
     );
     if (lost) await expect(updating).rejects.toThrow();
     else await updating;
-    expect((await service.getAgentApp(user("owner"), AGENT)).events).toEqual({
+    expect((await service.getAgentApp(user("admin"), AGENT)).events).toEqual({
       state: "verified",
       checked_at: "2026-10-23T00:00:01.000Z",
       url: `https://events.example.test/v1/slack/events/${AGENT}`,
@@ -390,17 +390,17 @@ async function subscribedApp(options: Parameters<typeof setup>[0] = {}) {
     eventsPublicUrl: "https://events.example.test/",
     ...options,
   });
-  await ctx.service.createAgentApp(user("owner"), AGENT, {
+  await ctx.service.createAgentApp(user("admin"), AGENT, {
     replace_uncertain: false,
   });
-  const read = await ctx.service.recheckAgentAppEvents(user("owner"), AGENT);
+  const read = await ctx.service.recheckAgentAppEvents(user("admin"), AGENT);
   const appId = read.slack_app?.app_id;
   if (!appId) throw new Error("the app has no Slack app id");
   ctx.advance(SLACK_MANIFEST_CHECK_STALE_MS + 1);
   const calls = (method: string) =>
     ctx.slack.state.calls.filter((call) => call.method === method).length;
   const sync = async () =>
-    (await ctx.service.getAgentApp(user("owner"), AGENT)).manifest_sync;
+    (await ctx.service.getAgentApp(user("admin"), AGENT)).manifest_sync;
   return { ...ctx, appId, calls, sync };
 }
 
@@ -633,7 +633,7 @@ describe("manifest check at a start of the API", () => {
     expect((await service.syncAgentAppManifests()).failed).toBe(1);
     expect((await sync())?.error).toBe("slack_refused");
     slack.api.updateApp = update;
-    await service.recheckAgentAppEvents(user("owner"), AGENT);
+    await service.recheckAgentAppEvents(user("admin"), AGENT);
     expect((await sync())?.error).toBeNull();
   });
 
@@ -730,7 +730,7 @@ describe("manifest check at a start of the API", () => {
     const updates = calls("apps.manifest.update");
     expect((await service.syncAgentAppManifests()).sent).toBe(0);
     expect(calls("apps.manifest.update")).toBe(updates);
-    const read = await service.getAgentApp(user("owner"), AGENT);
+    const read = await service.getAgentApp(user("admin"), AGENT);
     expect(read.reauthorization).toEqual({ missing_scopes: ["groups:write"] });
     const record = await installBot.record();
     expect(slackAppGrants(record, "groups:write")).toBe(false);
@@ -740,23 +740,23 @@ describe("manifest check at a start of the API", () => {
   test("a start reads the token's scopes again, so a grant Slack narrowed asks for a reapproval", async () => {
     const { service, installBot } = await installedApp();
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toBeNull();
     installBot.grantInSlack(BOT_SCOPES.filter((s) => s !== "channels:join"));
     await service.syncAgentAppManifests();
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toEqual({ missing_scopes: ["channels:join"] });
     expect(authTests(installBot)).toBe(1);
   });
 
   test("a sent manifest keeps the reapproval until a new install holds every scope", async () => {
     const { service, installBot } = await installedApp(["groups:write"]);
-    const sent = await service.recheckAgentAppEvents(user("owner"), AGENT);
+    const sent = await service.recheckAgentAppEvents(user("admin"), AGENT);
     expect(sent.reauthorization).toEqual({ missing_scopes: ["groups:write"] });
     await installBot.reinstall([...BOT_SCOPES]);
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toBeNull();
   });
 
@@ -773,7 +773,7 @@ describe("manifest check at a start of the API", () => {
     };
     await service.syncAgentAppManifests();
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toBeNull();
     expect((await installBot.record()).botScopes).toEqual([...BOT_SCOPES]);
   });
@@ -785,12 +785,12 @@ describe("manifest check at a start of the API", () => {
     slack.api.botScopes = async (token) => {
       const scopes = await read(token);
       advance(1);
-      await service.recheckAgentAppEvents(user("owner"), AGENT);
+      await service.recheckAgentAppEvents(user("admin"), AGENT);
       return scopes;
     };
     await service.syncAgentAppManifests();
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toEqual({ missing_scopes: ["groups:write"] });
   });
 
@@ -816,7 +816,7 @@ describe("manifest check at a start of the API", () => {
     expect(calls("apps.manifest.update")).toBe(updates);
     expect(calls("apps.manifest.export")).toBe(exports);
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toEqual({ missing_scopes: ["groups:write"] });
   });
 
@@ -828,7 +828,7 @@ describe("manifest check at a start of the API", () => {
     installBot.forget();
     await service.syncAgentAppManifests();
     expect(
-      (await service.getAgentApp(user("owner"), AGENT)).reauthorization,
+      (await service.getAgentApp(user("admin"), AGENT)).reauthorization,
     ).toEqual({ missing_scopes: ["groups:write"] });
     expect(warned).toContainEqual(
       expect.objectContaining({ slack_error: "invalid_auth" }),
@@ -953,9 +953,9 @@ async function setup(
     now: () => clock,
   });
   await tokens.register(WORKSPACE, slack.issueRefresh(), {
-    principal: user("owner"),
+    principal: user("admin"),
     receiptId: crypto.randomUUID(),
-    roles: ["owner", "admin"],
+    roles: ["admin"],
   });
   const creates = () =>
     slack.state.calls.filter((call) => call.method === "apps.manifest.create")
@@ -1010,7 +1010,7 @@ describe("Slack app service", () => {
 
   test("asking again for the same agent returns the same app without a second create", async () => {
     const { service, creates } = await setup();
-    const first = await service.createAgentApp(user("owner"), AGENT, {
+    const first = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     const again = await service.createAgentApp(user("admin"), AGENT, {
@@ -1029,7 +1029,7 @@ describe("Slack app service", () => {
     expect(
       (
         await refusal(
-          service.createAgentApp(user("owner"), AGENT, {
+          service.createAgentApp(user("admin"), AGENT, {
             replace_uncertain: false,
           }),
         )
@@ -1039,7 +1039,7 @@ describe("Slack app service", () => {
       "creating",
     ]);
     const retry = await refusal(
-      service.createAgentApp(user("owner"), AGENT, {
+      service.createAgentApp(user("admin"), AGENT, {
         replace_uncertain: false,
       }),
     );
@@ -1050,7 +1050,7 @@ describe("Slack app service", () => {
     advance(SLACK_APP_CREATE_STALE_MS + 1);
     expect(
       await refusal(
-        service.createAgentApp(user("owner"), AGENT, {
+        service.createAgentApp(user("admin"), AGENT, {
           replace_uncertain: false,
         }),
       ),
@@ -1059,7 +1059,7 @@ describe("Slack app service", () => {
       details: { uncertain: true },
     });
     expect(creates()).toBe(1);
-    const replaced = await service.createAgentApp(user("owner"), AGENT, {
+    const replaced = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: true,
     });
     expect(replaced.created).toBe(true);
@@ -1075,7 +1075,7 @@ describe("Slack app service", () => {
     expect(
       (
         await refusal(
-          service.createAgentApp(user("owner"), AGENT, {
+          service.createAgentApp(user("admin"), AGENT, {
             replace_uncertain: false,
           }),
         )
@@ -1084,7 +1084,7 @@ describe("Slack app service", () => {
     expect(
       (
         await refusal(
-          service.createAgentApp(user("owner"), AGENT, {
+          service.createAgentApp(user("admin"), AGENT, {
             replace_uncertain: false,
           }),
         )
@@ -1100,7 +1100,7 @@ describe("Slack app service", () => {
     };
     expect(
       await refusal(
-        service.createAgentApp(user("owner"), AGENT, {
+        service.createAgentApp(user("admin"), AGENT, {
           replace_uncertain: false,
         }),
       ),
@@ -1112,7 +1112,7 @@ describe("Slack app service", () => {
       },
     });
     expect([...apps.rows.values()].map((row) => row.state)).toEqual(["failed"]);
-    const out = await service.createAgentApp(user("owner"), AGENT, {
+    const out = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     expect(out.created).toBe(true);
@@ -1140,7 +1140,7 @@ describe("Slack app service", () => {
       );
     };
     await refusal(
-      service.createAgentApp(user("owner"), AGENT, {
+      service.createAgentApp(user("admin"), AGENT, {
         replace_uncertain: false,
       }),
     );
@@ -1164,7 +1164,7 @@ describe("Slack app service", () => {
     expect(
       (
         await refusal(
-          service.createAgentApp(user("owner"), IDLE_AGENT, {
+          service.createAgentApp(user("admin"), IDLE_AGENT, {
             replace_uncertain: false,
           }),
         )
@@ -1186,7 +1186,7 @@ describe("Slack app service", () => {
     ).toBe("FORBIDDEN");
     expect(
       await refusal(
-        service.createAgentApp(user("owner", { surface: "api" }), AGENT, {
+        service.createAgentApp(user("admin", { surface: "api" }), AGENT, {
           replace_uncertain: false,
         }),
       ),
@@ -1201,7 +1201,7 @@ describe("Slack app service", () => {
     const { service, creates } = await setup({ consoleOrigin: null });
     expect(
       await refusal(
-        service.createAgentApp(user("owner"), AGENT, {
+        service.createAgentApp(user("admin"), AGENT, {
           replace_uncertain: false,
         }),
       ),
@@ -1214,15 +1214,15 @@ describe("Slack app service", () => {
 
   test("a new issuer of the config token is warned about at creation", async () => {
     const { service, slack, tokenStore } = await setup();
-    const first = await service.createAgentApp(user("owner"), AGENT, {
+    const first = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     expect(first.warnings).toEqual([]);
     slack.state.userId = "U0SECOND";
     const meta = tokenStore.meta.get(WORKSPACE);
     if (meta) meta.accessExpiresAt = new Date(0);
-    await service.deleteApp(user("owner"), WORKSPACE, first.slack_app.id);
-    const out = await service.createAgentApp(user("owner"), AGENT, {
+    await service.deleteApp(user("admin"), WORKSPACE, first.slack_app.id);
+    const out = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     expect(out.slack_app.created_by_token_user).toBe("U0SECOND");
@@ -1249,15 +1249,15 @@ describe("Slack app service", () => {
       code: "repository_required",
       release_id: "rel-1",
     } as const;
-    expect((await service.getAgentApp(user("owner"), AGENT)).warnings).toEqual([
+    expect((await service.getAgentApp(user("admin"), AGENT)).warnings).toEqual([
       warning,
     ]);
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     expect(made.created).toBe(true);
     expect(made.warnings).toEqual([warning]);
-    const again = await service.createAgentApp(user("owner"), AGENT, {
+    const again = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     expect(again).toMatchObject({ created: false, warnings: [warning] });
@@ -1268,7 +1268,7 @@ describe("Slack app service", () => {
     const { service } = await setup({
       activeReleaseWarning: async () => null,
     });
-    expect((await service.getAgentApp(user("owner"), AGENT)).warnings).toEqual(
+    expect((await service.getAgentApp(user("admin"), AGENT)).warnings).toEqual(
       [],
     );
   });
@@ -1314,12 +1314,12 @@ describe("Slack app service", () => {
     ]);
   });
 
-  test("owners and admins list the apps the console made, from the console only", async () => {
+  test("admins list the apps the console made, from the console only", async () => {
     const { service } = await setup();
-    expect(await service.listMadeApps(user("owner"), WORKSPACE)).toEqual({
+    expect(await service.listMadeApps(user("admin"), WORKSPACE)).toEqual({
       items: [],
     });
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     const listed = await service.listMadeApps(user("admin"), WORKSPACE);
@@ -1343,27 +1343,27 @@ describe("Slack app service", () => {
     ).toBe("FORBIDDEN");
     expect(
       await refusal(
-        service.listMadeApps(user("owner", { surface: "api" }), WORKSPACE),
+        service.listMadeApps(user("admin", { surface: "api" }), WORKSPACE),
       ),
     ).toEqual({
       code: "FORBIDDEN",
       details: { reason_code: "web_session_required" },
     });
     expect(
-      (await refusal(service.listMadeApps(user("owner"), crypto.randomUUID())))
+      (await refusal(service.listMadeApps(user("admin"), crypto.randomUUID())))
         .code,
     ).toBe("NOT_FOUND");
   });
 
   test("delete goes to Slack only for the workspace's own app", async () => {
     const { service, slack } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     expect(
       (
         await refusal(
-          service.deleteApp(user("owner"), WORKSPACE, crypto.randomUUID()),
+          service.deleteApp(user("admin"), WORKSPACE, crypto.randomUUID()),
         )
       ).code,
     ).toBe("NOT_FOUND");
@@ -1371,7 +1371,7 @@ describe("Slack app service", () => {
       slack.state.calls.filter((c) => c.method === "apps.manifest.delete"),
     ).toEqual([]);
     const deleted = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1386,7 +1386,7 @@ describe("Slack app service", () => {
 
   test("delete settles when Slack answers no_permission for an app that is already gone", async () => {
     const { service, slack } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     slack.api.deleteApp = async () => {
@@ -1398,7 +1398,7 @@ describe("Slack app service", () => {
       throw new SlackApiError("apps.manifest.export", "app_not_found", true);
     };
     const deleted = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1408,7 +1408,7 @@ describe("Slack app service", () => {
 
   test("delete stands on no_permission when another user's token holds the workspace, naming the step", async () => {
     const { service, slack, tokenStore } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     slack.state.userId = "U0SECOND";
@@ -1423,7 +1423,7 @@ describe("Slack app service", () => {
       throw new SlackApiError("apps.manifest.export", "app_not_found", true);
     };
     const deleted = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1437,7 +1437,7 @@ describe("Slack app service", () => {
 
   test("delete stands on no_permission while the app still exists in Slack, and is not tried again", async () => {
     const { service, slack, apps } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     let deletes = 0;
@@ -1446,7 +1446,7 @@ describe("Slack app service", () => {
       throw new SlackApiError("apps.manifest.delete", "no_permission", true);
     };
     const deleted = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1456,7 +1456,7 @@ describe("Slack app service", () => {
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
     // A second delete finds it deleted and asks Slack nothing.
     const again = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1477,7 +1477,7 @@ describe("Slack app service", () => {
     "delete stands on no_permission when export %s",
     async (_name, probeError) => {
       const { service, slack } = await setup();
-      const made = await service.createAgentApp(user("owner"), AGENT, {
+      const made = await service.createAgentApp(user("admin"), AGENT, {
         replace_uncertain: false,
       });
       slack.api.deleteApp = async () => {
@@ -1487,7 +1487,7 @@ describe("Slack app service", () => {
         throw probeError;
       };
       const deleted = await service.deleteApp(
-        user("owner"),
+        user("admin"),
         WORKSPACE,
         made.slack_app.id,
       );
@@ -1500,7 +1500,7 @@ describe("Slack app service", () => {
 
   test("delete closes Werft's side before Slack, revokes the bot token once and records how it went", async () => {
     const { service, slack, apps, secrets } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     secrets.write(
@@ -1514,12 +1514,12 @@ describe("Slack app service", () => {
     const seen: string[] = [];
     slack.api.revokeBotToken = async () => {
       seen.push(
-        `auth.revoke:${(await service.getAgentApp(user("owner"), AGENT)).slack_app === null ? "closed" : "open"}`,
+        `auth.revoke:${(await service.getAgentApp(user("admin"), AGENT)).slack_app === null ? "closed" : "open"}`,
       );
       throw new SlackApiError("auth.revoke", "timeout", false);
     };
     const deleted = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1538,7 +1538,7 @@ describe("Slack app service", () => {
 
   test("a bot token Slack already revoked counts as done", async () => {
     const { service, slack, secrets } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     secrets.write(
@@ -1553,7 +1553,7 @@ describe("Slack app service", () => {
       throw new SlackApiError("auth.revoke", "token_revoked", true);
     };
     const deleted = await service.deleteApp(
-      user("owner"),
+      user("admin"),
       WORKSPACE,
       made.slack_app.id,
     );
@@ -1566,7 +1566,7 @@ describe("Slack app service", () => {
 
   test("a manifest update reads the app id from the workspace's own rows", async () => {
     const { service, slack } = await setup();
-    const made = await service.createAgentApp(user("owner"), AGENT, {
+    const made = await service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     const input = { name: "Renamed", botName: "renamed", description: "x" };
@@ -1603,10 +1603,10 @@ describe("sending the events address after it changed", () => {
   async function madeApp() {
     const base = { eventsPublicUrl: OLD };
     const ctx = await setup(base);
-    await ctx.service.createAgentApp(user("owner"), AGENT, {
+    await ctx.service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
-    const read = await ctx.service.recheckAgentAppEvents(user("owner"), AGENT);
+    const read = await ctx.service.recheckAgentAppEvents(user("admin"), AGENT);
     const slackAppId = read.slack_app?.id;
     const appId = read.slack_app?.app_id;
     if (!slackAppId || !appId) throw new Error("the app was not made");
@@ -1617,7 +1617,7 @@ describe("sending the events address after it changed", () => {
         }
       ).event_subscriptions?.request_url;
     const sync = async () =>
-      (await ctx.service.getAgentApp(user("owner"), AGENT)).manifest_sync;
+      (await ctx.service.getAgentApp(user("admin"), AGENT)).manifest_sync;
     return { ...ctx, base, slackAppId, appId, requestUrl, sync };
   }
 
@@ -1684,7 +1684,7 @@ describe("sending the events address after it changed", () => {
         waits.push(ms);
       },
     });
-    await ctx.service.createAgentApp(user("owner"), AGENT, {
+    await ctx.service.createAgentApp(user("admin"), AGENT, {
       replace_uncertain: false,
     });
     ctx.slack.api.updateApp = async () => {

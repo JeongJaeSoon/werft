@@ -55,7 +55,7 @@ import { createPostgresAgentUsageStore, usageOf } from "./usage/agent-usage.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 const LIMITS = { queuedInputLimitPerSession: 10_000, storageLimitBytes: 1e15 };
 
 // An agent with no active release is unpublished: only its admins and the
@@ -186,7 +186,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   async function world() {
     const ws = await workspace();
-    const owner = await person(ws, "owner");
+    const owner = await person(ws, "admin");
     const wsAdmin = await person(ws, "admin");
     const directAdmin = await person(ws);
     const lead = await person(ws);

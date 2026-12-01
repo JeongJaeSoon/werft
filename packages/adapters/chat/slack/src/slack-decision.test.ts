@@ -400,14 +400,13 @@ describe("the channel's stored binding (94S-177)", () => {
     ).toEqual(["public_channel", "dm"]);
   });
 
-  test("the owner, an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {
-    link("U0O", 3, "owner");
+  test("an admin, the agent's admin and its team start it; an unlinked Slack user is told to link", async () => {
     link("U0A", OUTSIDER, "admin");
     link("U0L", AGENT_ADMIN);
     link("U0B", 1);
     const start = { kind: "surface_binding", releaseId: "rel-1" } as const;
     // The admin is user 9 too: a workspace manager is inside every agent.
-    for (const who of ["U0O", "U0A", "U0L", "U0B"]) {
+    for (const who of ["U0A", "U0L", "U0B"]) {
       expect(
         (await judge(input(slackUser(who), { resource: start }))).decision
           .outcome,
@@ -555,7 +554,7 @@ describe("the channel's stored binding (94S-177)", () => {
 
 describe("approval is the presser's, and only where the channel takes it", () => {
   test("a channel that does not take approvals refuses the press", async () => {
-    link("U0C", 2, "owner");
+    link("U0C", 2, "admin");
     const refused = await judge(
       pressing(slackUser("U0C"), {
         ...everything,
@@ -584,7 +583,7 @@ describe("approval is the presser's, and only where the channel takes it", () =>
   });
 
   test("the effective scopes are the smallest of person, installation and channel", async () => {
-    link("U0O", 3, "owner");
+    link("U0O", 3, "admin");
     const asked = await judge(
       input(slackUser("U0O"), {
         binding: {
@@ -824,7 +823,7 @@ describe("every refusal reason and what the person is shown", () => {
 
 describe("what an installation can never do", () => {
   test("recovery and management are not Slack's, whatever the person's role", async () => {
-    link("U0O", 3, "owner");
+    link("U0O", 3, "admin");
     const policy = deps().authorization;
     const ask = (action: string, kind: "session" | "workspace") =>
       policy.authorize({

@@ -13,7 +13,7 @@ import {
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 
-function person(role: "owner" | "admin" | "member") {
+function person(role: "admin" | "member") {
   return callerFor(
     {
       kind: "user",
@@ -33,7 +33,7 @@ const apiKey = callerFor(
     id: "key-1",
     owner_id: WORKSPACE,
     workspace_id: WORKSPACE,
-    scopes: [...scopesForRole("owner")],
+    scopes: [...scopesForRole("admin")],
   } as Principal,
   { kind: "api" },
   crypto.randomUUID(),
@@ -55,7 +55,7 @@ const outcome = (run: Promise<unknown>) =>
   );
 
 test("owners and admins read the status; a member and an API key do not", async () => {
-  for (const role of ["owner", "admin"] as const)
+  for (const role of ["admin"] as const)
     expect(await reader.read(person(role))).toEqual({
       profile: "test",
       no_disk_quota: true,
@@ -82,14 +82,14 @@ test("the installation's own addresses are read afresh on every read, as the wat
             since: "2026-11-30T00:00:00.000Z",
           },
   });
-  expect((await watching.read(person("owner"))).installation_hosts).toEqual({
+  expect((await watching.read(person("admin"))).installation_hosts).toEqual({
     state: "pending",
     reason_code: "installation_hosts_pending",
     cause: "egress_proxy_silent",
     since: "2026-11-30T00:00:00.000Z",
   });
   hosts = "known";
-  expect((await watching.read(person("owner"))).installation_hosts).toEqual({
+  expect((await watching.read(person("admin"))).installation_hosts).toEqual({
     state: "known",
   });
 });

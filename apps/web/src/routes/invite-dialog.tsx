@@ -430,9 +430,6 @@ function DetailsStep({
             </NativeSelectOption>
           ))}
         </NativeSelect>
-        {!grantable.includes("owner") ? (
-          <FieldDescription>{t("members.roleOwnerGrant")}</FieldDescription>
-        ) : null}
         <FieldError>{errors.role?.message}</FieldError>
       </Field>
       <DialogFooter>

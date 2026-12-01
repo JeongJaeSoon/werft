@@ -58,7 +58,7 @@ const ROLES: Record<Person, WorkspaceRole> = {
   member: "member",
   nonmember: "member",
   requester: "member",
-  owner: "owner",
+  owner: "admin",
   outsider: "member",
 };
 const IN_CHANNEL: readonly string[] = [USERS.member, USERS.outsider];

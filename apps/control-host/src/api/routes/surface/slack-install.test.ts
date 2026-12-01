@@ -64,7 +64,7 @@ const keyStore = {
       workspaceId: WORKSPACE,
       kind: "personal" as const,
       createdByUserId: OWNER,
-      creatorRole: "owner" as const,
+      creatorRole: "admin" as const,
       scopes: [
         "sessions:read" as const,
         "sessions:write" as const,
@@ -200,7 +200,7 @@ function appWith(
 }
 
 const call = appWith(true);
-const owner = () => cookieFor("owner", { userId: OWNER });
+const owner = () => cookieFor("admin", { userId: OWNER });
 const admin = () => cookieFor("member", { userId: AGENT_ADMIN });
 const startPath = (agentId: string) =>
   `/v1/agents/${agentId}/slack/install/start`;
@@ -366,7 +366,7 @@ describe("starting an install", () => {
       "REVISION_CONFLICT",
     ]);
     const noToken = await call(startPath(OTHER_AGENT), {
-      cookie: cookieFor("owner", { workspaceId: OTHER_WORKSPACE }),
+      cookie: cookieFor("admin", { workspaceId: OTHER_WORKSPACE }),
     });
     expect([noToken.status, code(noToken.json)]).toMatchObject([
       409,
@@ -641,7 +641,7 @@ describe("completing an install", () => {
 
     const elsewhere = approve(await start(SECOND_AGENT, owner()));
     const workspace = await refusal(
-      cookieFor("owner", { workspaceId: OTHER_WORKSPACE, userId: OWNER }),
+      cookieFor("admin", { workspaceId: OTHER_WORKSPACE, userId: OWNER }),
       { agent_id: SECOND_AGENT, ...elsewhere },
     );
 

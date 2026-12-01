@@ -93,7 +93,7 @@ export function SkillsTabs({ current }: { readonly current: SkillsTab }) {
 }
 
 export function SkillRepositoriesScreen() {
-  // Owners and admins only, as the API answers; a member's request is not sent.
+  // Admins only, as the API answers; a member's request is not sent.
   if (!useHasPermission("workspace.manage"))
     return <StatusScreen kind="forbidden" />;
   return <Repositories />;

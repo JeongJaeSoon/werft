@@ -20,7 +20,7 @@ const owner: MemberView = {
   user_id: USER_ID,
   email: "owner@example.com",
   display_name: "Owner",
-  role: "owner",
+  role: "admin",
   disabled_at: null,
   created_at: "2026-10-01T00:00:00.000Z",
 };
@@ -191,69 +191,6 @@ describe("초대 보내기 대화상자", () => {
     });
   });
 
-  test("관리자에게 역할의 소유자 선택지는 비활성이고, 칸 아래에 이유를 둔다", async () => {
-    const { api } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [{ ...owner, role: "admin" }],
-            next_cursor: null,
-            assignable_roles: ["admin", "member"],
-          }),
-        ),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "POST /v1/invites": created,
-    });
-    const { dialog } = await open();
-    const select = within(dialog).getByLabelText("역할") as HTMLSelectElement;
-    expect(
-      [...select.options].map((option) => [option.value, option.disabled]),
-    ).toEqual([
-      ["owner", true],
-      ["admin", false],
-      ["member", false],
-    ]);
-    expect(
-      document.getElementById(select.getAttribute("aria-describedby") ?? "")
-        ?.textContent,
-    ).toBe("오너 역할은 오너만 줄 수 있습니다.");
-    expect(invitePosts(api)).toHaveLength(0);
-  });
-
-  test("소유자를 고른 뒤 관리자로 내려가면 초대 링크 만들기가 막힌다", async () => {
-    let role: "owner" | "admin" = "owner";
-    const { api, services } = renderAt("/members", {
-      "GET /v1/auth/me": () => json(200, me(undefined, role)),
-      "GET /v1/members": () =>
-        json(
-          200,
-          memberPage({
-            items: [owner],
-            next_cursor: null,
-            assignable_roles:
-              role === "owner"
-                ? ["owner", "admin", "member"]
-                : ["admin", "member"],
-          }),
-        ),
-      "GET /v1/invites": () => json(200, { items: [] }),
-      "POST /v1/invites": created,
-    });
-    const { user, dialog } = await open();
-    await user.type(within(dialog).getByLabelText("이메일"), "new@example.com");
-    await user.selectOptions(within(dialog).getByLabelText("역할"), "owner");
-    const submit = within(dialog).getByRole("button", {
-      name: "초대 링크 만들기",
-    }) as HTMLButtonElement;
-    expect(submit.disabled).toBe(false);
-    role = "admin";
-    await act(() => services.queryClient.refetchQueries());
-    await waitFor(() => expect(submit.disabled).toBe(true));
-    expect(invitePosts(api)).toHaveLength(0);
-  });
-
   test("역할 선택지는 로그인 역할이 아니라 목록이 준 assignable_roles를 따른다", async () => {
     const { api } = renderAt("/members", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -274,7 +211,6 @@ describe("초대 보내기 대화상자", () => {
     expect(
       [...select.options].map((option) => [option.value, option.disabled]),
     ).toEqual([
-      ["owner", true],
       ["admin", true],
       ["member", false],
     ]);
@@ -865,7 +801,7 @@ describe("입력 검증(W24 규약)", () => {
     );
     const refusal = await within(dialog).findByRole("alert");
     expect(refusal.textContent).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 오너.",
+      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 어드민.",
     );
     // The same banner as the team dialogs use for a refused submit.
     expect(refusal.getAttribute("data-slot")).toBe("alert");

@@ -69,7 +69,7 @@ class MemoryIdentityStore implements IdentityStore {
   memberships: Array<{
     workspaceId: string;
     userId: string;
-    role: "owner" | "member";
+    role: "admin" | "member";
     disabledAt: Date | null;
   }> = [];
   sessions: Array<{
@@ -103,16 +103,16 @@ class MemoryIdentityStore implements IdentityStore {
   async signInWithExternalIdentity(): Promise<ExternalSignInResult> {
     throw new Error("provider-login.test.ts covers external sign-in");
   }
-  async countLiveOwners() {
+  async countLiveAdmins() {
     return this.memberships.filter(
       (m) =>
-        m.role === "owner" &&
+        m.role === "admin" &&
         m.disabledAt === null &&
         this.users.some((u) => u.id === m.userId && u.disabledAt === null),
     ).length;
   }
   async bootstrap(input: BootstrapInput) {
-    if ((await this.countLiveOwners()) > 0) {
+    if ((await this.countLiveAdmins()) > 0) {
       throw new BootstrapDoneError();
     }
     if (!this.linkIsLive(input.setupTokenHash)) {
@@ -158,13 +158,13 @@ class MemoryIdentityStore implements IdentityStore {
       (m) => m.workspaceId === workspace.id && m.userId === userId,
     );
     if (membership) {
-      membership.role = "owner";
+      membership.role = "admin";
       membership.disabledAt = null;
     } else {
       this.memberships.push({
         workspaceId: workspace.id,
         userId,
-        role: "owner",
+        role: "admin",
         disabledAt: null,
       });
     }
@@ -177,7 +177,7 @@ class MemoryIdentityStore implements IdentityStore {
       }
       this.receipts.push({
         id: input.receiptId,
-        operation: "recover_owner",
+        operation: "recover_admin",
         targetRef: {
           resource: { kind: "workspace", id: workspace.id },
           workspace_id: workspace.id,
@@ -193,8 +193,8 @@ class MemoryIdentityStore implements IdentityStore {
     return expiresAt !== undefined && expiresAt > this.now();
   }
   async issueSetupLink({ tokenHash, email, ttlMs }: IssueSetupLinkInput) {
-    if ((await this.countLiveOwners()) > 0) {
-      return { outcome: "owner_exists" as const };
+    if ((await this.countLiveAdmins()) > 0) {
+      return { outcome: "admin_exists" as const };
     }
     this.setupLinks.clear();
     this.setupLinkEmails.clear();
@@ -220,7 +220,7 @@ class MemoryIdentityStore implements IdentityStore {
     if (
       issuer?.passwordHash !== input.issuerPasswordHash ||
       !liveRoles(input.issuedBy).some(
-        (m) => m.workspaceId === input.workspaceId && m.role === "owner",
+        (m) => m.workspaceId === input.workspaceId && m.role === "admin",
       )
     ) {
       return { outcome: "issuer_changed" };
@@ -230,10 +230,10 @@ class MemoryIdentityStore implements IdentityStore {
     if (!target) return { outcome: "not_found" };
     if (
       roles.some(
-        (m) => m.workspaceId !== input.workspaceId && m.role === "owner",
+        (m) => m.workspaceId !== input.workspaceId && m.role === "admin",
       )
     ) {
-      return { outcome: "owner_elsewhere" };
+      return { outcome: "admin_elsewhere" };
     }
     for (const reset of this.resets) {
       if (reset.userId === input.userId) reset.spent = true;
@@ -533,12 +533,12 @@ async function errorCode(response: Response): Promise<string> {
 }
 
 describe("bootstrap", () => {
-  test("a setup link creates the first owner once; using it again is refused", async () => {
+  test("a setup link creates the first admin once; using it again is refused", async () => {
     const h = harness();
     const first = await h.bootstrap();
     expect(first.status).toBe(201);
     const body = bootstrapResponseSchema.parse(await first.json());
-    expect(body.role).toBe("owner");
+    expect(body.role).toBe("admin");
     expect(body.workspace.slug).toBe("acme");
     expect(h.identity.users[0]?.email).toBe("owner@example.com");
     expect(h.identity.users[0]?.passwordHash).not.toContain(PASSWORD);
@@ -1017,26 +1017,26 @@ describe("account recovery", () => {
     expect(text).not.toContain("apr_");
   });
 
-  test("a link for another owner is recorded as such; one for an owner elsewhere is refused", async () => {
+  test("a link for another admin is recorded as such; one for an admin elsewhere is refused", async () => {
     const h = harness();
     const { member, issue, workspace } = await withMember(h);
     const membership = h.identity.memberships.find(
       (m) => m.userId === member.id,
     );
     if (!membership) throw new Error("member membership missing");
-    membership.role = "owner";
+    membership.role = "admin";
     expect((await issue()).status).toBe(201);
     expect(h.identity.receipts.at(-1)).toMatchObject({
       operation: "issue_password_reset",
       targetRef: { user_id: member.id, workspace_id: workspace.id },
-      result: { target_role: "owner" },
+      result: { target_role: "admin" },
     });
 
     membership.role = "member";
     h.identity.memberships.push({
       workspaceId: "00000000-0000-4000-8000-0000000000ee",
       userId: member.id,
-      role: "owner",
+      role: "admin",
       disabledAt: null,
     });
     const elsewhere = await issue();
@@ -1095,7 +1095,7 @@ describe("account recovery", () => {
     expect(h.identity.workspaces).toHaveLength(1);
     expect(ownerMembership.disabledAt).toBeNull();
     expect(h.identity.sessions.every((s) => s.revokedAt !== null)).toBe(true);
-    expect(h.identity.receipts[0]?.operation).toBe("recover_owner");
+    expect(h.identity.receipts[0]?.operation).toBe("recover_admin");
     expect(
       h.identity.memberships.find((m) => m.userId === member.id)?.role,
     ).toBe("member");
@@ -1111,7 +1111,7 @@ describe("login, logout, me", () => {
     const response = await h.login("OWNER@example.com");
     expect(response.status).toBe(200);
     const body = loginResponseSchema.parse(await response.json());
-    expect(body.role).toBe("owner");
+    expect(body.role).toBe("admin");
     expect(body.scopes).toContain("sessions:recover");
     const cookie = response.headers.get("Set-Cookie") ?? "";
     expect(cookie).toStartWith(`${WEB_SESSION_COOKIE_NAME}=aps_`);
@@ -1335,19 +1335,18 @@ describe("login, logout, me", () => {
     expect(logout.status).toBe(403);
   });
 
-  test("permissions follow the policy's role table, an owner's beyond an admin's", () => {
+  test("permissions follow the policy's role table, an admin's beyond a member's", () => {
     expect(permissionsOf("member").sort()).toEqual([
       "account.link",
       "agent.create",
       "api_key.manage_own",
     ]);
     expect(permissionsOf("admin")).toContain("team.manage");
-    expect(permissionsOf("admin")).not.toContain("audit_retention.manage");
     expect(permissionsOf("admin")).toContain("usage.installation_read");
     expect(permissionsOf("admin")).toContain("usage.people_read");
     expect(permissionsOf("member")).not.toContain("usage.people_read");
     expect(permissionsOf("admin")).toContain("usage.agent_read");
-    expect(permissionsOf("owner")).toContain("audit_retention.manage");
+    expect(permissionsOf("admin")).toContain("audit_retention.manage");
   });
 
   test("an expired session is refused; an active one slides its expiry", async () => {
@@ -1710,7 +1709,7 @@ describe("principal middleware", () => {
     });
     expect(await cookieOnly.json()).toMatchObject({
       owner_id: workspaceId,
-      principal: { kind: "user", workspace_id: workspaceId, role: "owner" },
+      principal: { kind: "user", workspace_id: workspaceId, role: "admin" },
     });
 
     const bearerOnly = await h.app.request("/v1/whoami", {
@@ -1853,7 +1852,7 @@ describe("principal middleware", () => {
       membership.role = "member";
     };
     expect(await reauth()).toBe(false);
-    membership.role = "owner";
+    membership.role = "admin";
     h.hooks.beforeReauth = () => {
       membership.disabledAt = new Date();
     };
@@ -1893,7 +1892,7 @@ describe("principal middleware", () => {
     // Control is still a member's; only the harness has no such route.
     expect((await request(terminate)).status).toBe(404);
 
-    membership.role = "owner";
+    membership.role = "admin";
     expect((await request(recover)).status).toBe(404);
   });
 

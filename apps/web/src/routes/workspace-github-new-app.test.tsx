@@ -346,9 +346,9 @@ describe("GitHub에서 돌아온 화면", () => {
     ).toEqual([{ app_ids: [4242] }, { app_ids: [4242] }]);
   });
 
-  test("webhook URL을 넣지 못해도 설치를 이어갈 수 있고, owner가 아니면 다시 시도 대신 owner에게 부탁하라고 한다", async () => {
+  test("webhook URL을 넣지 못해도 설치를 이어갈 수 있고, 설정을 못 바꾸는 사람에게는 다시 시도 대신 부탁하라고 한다", async () => {
     const { api } = renderAt(`${CALLBACK}?code=c0de&state=st4te`, {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/auth/me": () => json(200, me(undefined, "member")),
       [`POST ${COMPLETE}`]: () => completed(hookFailed),
       [`POST ${INSTALL_START}`]: installStarted,
     });

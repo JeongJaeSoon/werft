@@ -44,7 +44,7 @@ test("a list names every key's issuer in one statement, departed ones included",
     await db.insert(memberships).values({
       workspaceId,
       userId: id,
-      role: "owner",
+      role: "admin",
       disabledAt: gone.membership ? new Date() : null,
     });
     return id;
@@ -77,7 +77,7 @@ test("a list names every key's issuer in one statement, departed ones included",
   statements = [];
   const { items: listed } = await createPostgresWorkspaceKeyStore(db).list(
     workspaceId,
-    { personalOf: owner, allAgentKeysFor: ["owner"] },
+    { personalOf: owner, allAgentKeysFor: ["admin"] },
     { limit: 10 },
   );
 

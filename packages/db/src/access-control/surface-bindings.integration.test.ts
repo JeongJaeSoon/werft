@@ -43,7 +43,7 @@ import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
-const MANAGERS: readonly WorkspaceRole[] = ["owner", "admin"];
+const MANAGERS: readonly WorkspaceRole[] = ["admin", "admin"];
 
 async function refusal(query: PromiseLike<unknown>): Promise<string> {
   try {
@@ -169,7 +169,7 @@ integration("surface bindings on PostgreSQL", () => {
     });
 
   test("a new binding listens to every message, even for an agent that waits for a mention", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
     await db
       .update(agents)
@@ -196,7 +196,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("a save without listen keeps the channel's; a save with it changes it and its receipt says so", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId } = await slackAgent(owner);
     const first = await setAs(owner, agentId, { channelId: "C0KEEP" });
     if (first.outcome !== "set") throw new Error(first.outcome);
@@ -234,7 +234,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("a new channel picks no report mode; a save without one keeps the channel's, null picks none again, and the receipt says which", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId } = await slackAgent(owner);
     const first = await setAs(owner, agentId, { channelId: "C0REPORT" });
     expect(first).toMatchObject({
@@ -285,7 +285,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("a save that listens to less says how many held messages it dropped", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, key } = await slackAgent(owner);
     await db
       .update(agents)
@@ -333,7 +333,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("a channel's binding is stored, resolved and replaced in place", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
 
     const first = await setAs(owner, agentId, {
@@ -379,7 +379,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("agentOf a binding is its agent, and nobody's from another workspace", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId } = await slackAgent(owner);
     const set = await setAs(owner, agentId, { channelId: "C0AGENT" });
     if (set.outcome !== "set") throw new Error(set.outcome);
@@ -397,7 +397,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("a channel and an install's DMs have one live binding each", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
     const row = (externalSurfaceId: string | null) => ({
       id: randomUUID(),
@@ -436,7 +436,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("an agent has one home: setting another moves it", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
     const first = await setAs(owner, agentId, {
       channelId: "C0HOME1",
@@ -489,7 +489,7 @@ integration("surface bindings on PostgreSQL", () => {
 
   test("a binding needs the agent's live identity and the caller's right", async () => {
     const workspaceId = await workspace();
-    const owner = await person(workspaceId, "owner");
+    const owner = await person(workspaceId, "admin");
     const member = await person(workspaceId, "member");
     const { agentId } = await slackAgent(owner);
     const unlinked = randomUUID();
@@ -507,14 +507,14 @@ integration("surface bindings on PostgreSQL", () => {
     expect(await setAs(owner, unlinked, { channelId: "C0X" })).toEqual({
       outcome: "not_installed",
     });
-    const stranger = await person(await workspace(), "owner");
+    const stranger = await person(await workspace(), "admin");
     expect(await setAs(stranger, agentId, { channelId: "C0X" })).toEqual({
       outcome: "agent_not_found",
     });
   });
 
   test("an install linked to another agent starts with none of the old agent's channels", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const first = await slackAgent(owner);
     await setAs(owner, first.agentId, { channelId: "C0X", home: true });
     await setAs(owner, first.agentId, { channelId: null });
@@ -567,7 +567,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("an invite binds an unbound channel once and leaves a bound one as it is", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
     const invited = await store().ensureInvitedChannel(
       installationId,
@@ -653,7 +653,7 @@ integration("surface bindings on PostgreSQL", () => {
       });
 
     async function waiting() {
-      const owner = await person(await workspace(), "owner");
+      const owner = await person(await workspace(), "admin");
       const world = await slackAgent(owner);
       // As createAgent does: whoever makes the agent administers it.
       await db.insert(schema.agentAdmins).values({
@@ -844,7 +844,7 @@ integration("surface bindings on PostgreSQL", () => {
     test("only the agent's admins decide: a workspace owner or admin who is not one, and a stranger, cannot", async () => {
       const { owner, agentId, binding } = await waiting();
       const workspaceId = owner.ownerId;
-      const otherOwner = await person(workspaceId, "owner");
+      const otherOwner = await person(workspaceId, "admin");
       const admin = await person(workspaceId, "admin");
       for (const caller of [otherOwner, admin]) {
         expect(await approve(caller, agentId, binding.id, 1)).toEqual({
@@ -854,7 +854,7 @@ integration("surface bindings on PostgreSQL", () => {
           outcome: "outranked",
         });
       }
-      const stranger = await person(await workspace(), "owner");
+      const stranger = await person(await workspace(), "admin");
       expect(
         await store().approve({
           principal: stranger,
@@ -949,7 +949,7 @@ integration("surface bindings on PostgreSQL", () => {
     });
 
     test("an invite makes a private channel wait, once, with an installation receipt; a bound channel is returned as it is", async () => {
-      const owner = await person(await workspace(), "owner");
+      const owner = await person(await workspace(), "admin");
       const { installationId } = await slackAgent(owner);
       const first = await store().ensureInvitedChannel(
         installationId,
@@ -984,7 +984,7 @@ integration("surface bindings on PostgreSQL", () => {
     });
 
     test("a ready public channel that Slack calls private waits again, loses its home, and an approved private one is left alone", async () => {
-      const owner = await person(await workspace(), "owner");
+      const owner = await person(await workspace(), "admin");
       const { agentId, installationId } = await slackAgent(owner);
       const open = await setAs(owner, agentId, {
         channelId: "C0TURNED",
@@ -1008,7 +1008,7 @@ integration("surface bindings on PostgreSQL", () => {
     });
 
     test("saving a channel bound as public with Slack's private kind waits again, whatever the old kind", async () => {
-      const owner = await person(await workspace(), "owner");
+      const owner = await person(await workspace(), "admin");
       const { agentId } = await slackAgent(owner);
       await setAs(owner, agentId, { channelId: "G0KIND" });
       const redo = await setAs(owner, agentId, {
@@ -2367,7 +2367,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("migration 0245 puts every live private binding to wait and leaves the others", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
     const migrationSql = (
       await Bun.file(
@@ -2433,7 +2433,7 @@ integration("surface bindings on PostgreSQL", () => {
   });
 
   test("a revoked or off binding is not what a channel resolves to", async () => {
-    const owner = await person(await workspace(), "owner");
+    const owner = await person(await workspace(), "admin");
     const { agentId, installationId } = await slackAgent(owner);
     await setAs(owner, agentId, { channelId: "C0GONE" });
     await db

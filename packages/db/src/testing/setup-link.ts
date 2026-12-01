@@ -5,7 +5,7 @@ import type { Database } from "../queries.ts";
 import { setupLinks } from "../schema.ts";
 
 /**
- * The hash of a live setup link, for a test that calls bootstrapOwner
+ * The hash of a live setup link, for a test that calls bootstrapAdmin
  * directly. Inserted without issueSetupLink's lock and owner check, so a test
  * can hold it while it stages a race.
  */

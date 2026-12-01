@@ -138,7 +138,7 @@ export function auditSetupLinkIssued(
 
 export type BootstrapOwnerOutcome =
   | { outcome: "issued"; path: string; expiresAt: Date }
-  | { outcome: "owner_exists" };
+  | { outcome: "admin_exists" };
 
 /**
  * The file is created before the link is issued, so a path that cannot be
@@ -187,7 +187,7 @@ export async function bootstrapOwner(
   await handle.close();
   if (issued === null) {
     await rm(path, { force: true });
-    return { outcome: "owner_exists" };
+    return { outcome: "admin_exists" };
   }
   return { outcome: "issued", path, expiresAt: issued.expiresAt };
 }
@@ -395,7 +395,7 @@ export async function runAdmin(
           audit: auditLogger(),
         }),
     );
-    if (result.outcome === "owner_exists") {
+    if (result.outcome === "admin_exists") {
       console.error(
         "A live owner exists, so no setup link is issued. An owner invites people from the console.",
       );

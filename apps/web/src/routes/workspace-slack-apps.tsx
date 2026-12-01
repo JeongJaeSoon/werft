@@ -30,7 +30,7 @@ type MadeApp = ListWorkspaceSlackAppsResponse["items"][number];
 
 const SLACK_APPS_ANCHOR = "slack-apps";
 
-/** The apps the console made; only owners and admins may read them. */
+/** The apps the console made; only admins may read them. */
 export function useWorkspaceSlackApps() {
   const { client } = useWerft();
   const workspaceId = useMe()?.workspace?.id ?? "";
@@ -49,7 +49,7 @@ export function useWorkspaceSlackApps() {
 
 /**
  * The Slack apps the console made: their state, changed elsewhere. Only an
- * owner or admin reads them, so only the Slack card of one shows this.
+ * admin reads them, so only the Slack card of one shows this.
  */
 export function SlackApps() {
   const { t } = useI18n();

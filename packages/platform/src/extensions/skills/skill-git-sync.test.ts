@@ -37,7 +37,7 @@ const SECRET = "s".repeat(32);
 const COMMIT_A = "a".repeat(40);
 const COMMIT_B = "b".repeat(40);
 
-const caller = (role: "owner" | "member" = "owner", surface = "web" as const) =>
+const caller = (role: "admin" | "member" = "admin", surface = "web" as const) =>
   callerFor(
     {
       kind: "user",
@@ -639,7 +639,7 @@ describe("the console", () => {
       sync.checkNow(caller("member"), "research"),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(
-      sync.checkNow(caller("owner", "api" as never), "research"),
+      sync.checkNow(caller("admin", "api" as never), "research"),
     ).rejects.toMatchObject({
       code: "FORBIDDEN",
       details: { reason_code: "web_session_required" },

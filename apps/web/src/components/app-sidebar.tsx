@@ -224,14 +224,14 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       exact: true,
     });
   }
-  // Every member reads the rules; only owners and admins change them.
+  // Every member reads the rules; only admins change them.
   workspace.push({
     to: "/settings/workspace/achievement-rules",
     label: "achievementRules.nav",
     icon: SettingsIcon,
   });
   // What agents connect to: Slack and GitHub for the workspace managers, the
-  // model connections and MCP servers for the installation owner. One group,
+  // model connections and MCP servers for the installation's admins. One group,
   // a page each.
   const agentConnections: NavItem[] = [];
   if (workspaceManage) {
@@ -244,7 +244,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
   }
   const installationManage = useHasPermission("installation.settings.manage");
   if (installationManage) {
-    // Who signs in, and through which provider, is the owner's to set.
+    // Who signs in, and through which provider, is an admin's to set.
     workspace.push({
       to: "/settings/workspace/login",
       label: "loginProviders.nav",

@@ -35,38 +35,28 @@ const integration = process.env.QUEUE_DATABASE_URL ? describe : describe.skip;
 
 const LOGIN_SECRET = "matrix-login-secret-94s800";
 
-type Role = "owner" | "admin" | "member";
-type Target = Role | "self" | "last live owner";
+type Role = "admin" | "member";
+type Target = Role | "self" | "last live admin";
 type Expected = { status: 200 } | { status: 403 | 409; code: string };
 
 const OK: Expected = { status: 200 };
-const OWNER_PROTECTED: Expected = { status: 403, code: "OWNER_PROTECTED" };
 const FORBIDDEN: Expected = { status: 403, code: "FORBIDDEN" };
 const SELF_PROTECTED: Expected = { status: 403, code: "SELF_PROTECTED" };
 
-// A live owner as the caller leaves at least one live owner besides any
-// other target, so for an owner the last live owner is always themselves.
+// A live admin as the caller leaves at least one live admin besides any
+// other target, so for an admin the last live admin is always themselves.
 const MATRIX: Record<Role, Record<Target, Expected>> = {
-  owner: {
-    owner: OK,
-    admin: OK,
-    member: OK,
-    self: SELF_PROTECTED,
-    "last live owner": SELF_PROTECTED,
-  },
   admin: {
-    owner: OWNER_PROTECTED,
     admin: OK,
     member: OK,
     self: SELF_PROTECTED,
-    "last live owner": OWNER_PROTECTED,
+    "last live admin": SELF_PROTECTED,
   },
   member: {
-    owner: FORBIDDEN,
     admin: FORBIDDEN,
     member: FORBIDDEN,
     self: FORBIDDEN,
-    "last live owner": FORBIDDEN,
+    "last live admin": FORBIDDEN,
   },
 };
 
@@ -220,32 +210,32 @@ integration("who may disable a member or suspend an account", () => {
             ? "200"
             : `${expected.status} ${expected.code}`;
         test(`${operation}: ${caller} → ${target} answers ${verdict}`, async () => {
-          // The last live owner's workspace keeps a second, disabled owner:
-          // only live owners count.
-          const lastOwner = target === "last live owner";
+          // The last live admin's workspace keeps a second, disabled admin:
+          // only live admins count.
+          const lastAdmin = target === "last live admin";
           const { workspaceId, people } = await workspaceWith(
-            lastOwner
+            lastAdmin
               ? [
-                  { role: "owner" },
-                  { role: "owner", disabled: true },
-                  ...(caller === "owner" ? [] : [{ role: caller }]),
+                  { role: "admin" },
+                  { role: "admin", disabled: true },
+                  ...(caller === "admin" ? [] : [{ role: caller }]),
                 ]
               : [
                   { role: caller },
-                  { role: "owner" },
+                  { role: "admin" },
                   { role: "admin" },
                   {
                     role: "member",
                   },
                 ],
           );
-          const actor = lastOwner
+          const actor = lastAdmin
             ? (people.find((person) => person.role === caller) ?? people[0])
             : people[0];
           const subject =
             target === "self"
               ? actor
-              : lastOwner
+              : lastAdmin
                 ? people[0]
                 : people.find(
                     (person, index) => index > 0 && person.role === target,
@@ -280,99 +270,81 @@ integration("who may disable a member or suspend an account", () => {
     }
   }
 
-  test("an admin cannot enable a disabled owner either", async () => {
+  test("an admin enables a disabled admin", async () => {
     const { workspaceId, people } = await workspaceWith([
       { role: "admin" },
-      { role: "owner" },
-      { role: "owner", disabled: true },
+      { role: "admin", disabled: true },
     ]);
-    const [admin, , disabled] = people;
+    const [admin, disabled] = people;
     if (!admin || !disabled) throw new Error("no such person");
     const cookie = await cookieOf(admin.email);
     expect(
       await setAccess("disable_member", "enable", disabled.id, cookie),
-    ).toEqual(OWNER_PROTECTED);
-    expect(
-      (await accessOf(workspaceId, disabled.id)).membership,
-    ).not.toBeNull();
+    ).toEqual({ status: 200, code: undefined });
+    expect((await accessOf(workspaceId, disabled.id)).membership).toBeNull();
   });
 
-  test("an admin cannot suspend or lift the account of an owner whose membership is disabled", async () => {
+  test("an admin suspends and lifts the account of an admin whose membership is disabled", async () => {
     const { workspaceId, people } = await workspaceWith([
       { role: "admin" },
-      { role: "owner" },
-      { role: "owner", disabled: true },
+      { role: "admin", disabled: true },
     ]);
-    const [admin, , disabled] = people;
+    const [admin, disabled] = people;
     if (!admin || !disabled) throw new Error("no such person");
     const cookie = await cookieOf(admin.email);
     expect(
       await setAccess("disable_user", "disable", disabled.id, cookie),
-    ).toEqual(OWNER_PROTECTED);
+    ).toEqual({ status: 200, code: undefined });
+    expect((await accessOf(workspaceId, disabled.id)).account).not.toBeNull();
+    expect(
+      await setAccess("disable_user", "enable", disabled.id, cookie),
+    ).toEqual({ status: 200, code: undefined });
     expect((await accessOf(workspaceId, disabled.id)).account).toBeNull();
+  });
+
+  test("an account that is a disabled admin in a workspace the caller is not in cannot be suspended or lifted", async () => {
+    const first = await workspaceWith([{ role: "admin" }, { role: "member" }]);
+    const second = await workspaceWith([{ role: "admin" }]);
+    const [caller, target] = first.people;
+    if (!caller || !target) throw new Error("no such person");
+    await db.insert(memberships).values({
+      workspaceId: second.workspaceId,
+      userId: target.id,
+      role: "admin",
+      disabledAt: sql`clock_timestamp()`,
+    });
+    const cookie = await cookieOf(caller.email);
+    expect(
+      await setAccess("disable_user", "disable", target.id, cookie),
+    ).toEqual(FORBIDDEN);
+    expect((await accessOf(first.workspaceId, target.id)).account).toBeNull();
 
     await db
       .update(users)
       .set({ disabledAt: sql`clock_timestamp()` })
-      .where(eq(users.id, disabled.id));
+      .where(eq(users.id, target.id));
     expect(
-      await setAccess("disable_user", "enable", disabled.id, cookie),
-    ).toEqual(OWNER_PROTECTED);
-    expect((await accessOf(workspaceId, disabled.id)).account).not.toBeNull();
+      await setAccess("disable_user", "enable", target.id, cookie),
+    ).toEqual(FORBIDDEN);
+    expect(
+      (await accessOf(first.workspaceId, target.id)).account,
+    ).not.toBeNull();
   });
 
-  test("an account that is a disabled owner in a workspace the caller is not in cannot be suspended or lifted, by an owner or an admin", async () => {
-    for (const role of ["owner", "admin"] as const) {
-      const first = await workspaceWith([
-        { role: "owner" },
-        { role: "admin" },
-        { role: "member" },
-      ]);
-      const second = await workspaceWith([{ role: "owner" }]);
-      const caller = first.people.find((person) => person.role === role);
-      const target = first.people.find((person) => person.role === "member");
-      if (!caller || !target) throw new Error("no such person");
-      await db.insert(memberships).values({
-        workspaceId: second.workspaceId,
-        userId: target.id,
-        role: "owner",
-        disabledAt: sql`clock_timestamp()`,
-      });
-      const cookie = await cookieOf(caller.email);
-      expect(
-        await setAccess("disable_user", "disable", target.id, cookie),
-      ).toEqual(OWNER_PROTECTED);
-      expect((await accessOf(first.workspaceId, target.id)).account).toBeNull();
-
-      await db
-        .update(users)
-        .set({ disabledAt: sql`clock_timestamp()` })
-        .where(eq(users.id, target.id));
-      expect(
-        await setAccess("disable_user", "enable", target.id, cookie),
-      ).toEqual(OWNER_PROTECTED);
-      expect(
-        (await accessOf(first.workspaceId, target.id)).account,
-      ).not.toBeNull();
-    }
-  });
-
-  test("an account owned in a workspace where the caller is only an admin answers OWNER_PROTECTED, before the elsewhere check", async () => {
-    const first = await workspaceWith([{ role: "owner" }, { role: "member" }]);
-    const second = await workspaceWith([{ role: "owner" }]);
-    // The caller is in neither of these, so the account is also elsewhere.
-    const third = await workspaceWith([{ role: "owner" }]);
-    const [owner, target] = first.people;
-    if (!owner || !target) throw new Error("no such person");
-    await db.insert(memberships).values([
-      { workspaceId: second.workspaceId, userId: owner.id, role: "admin" },
-      { workspaceId: second.workspaceId, userId: target.id, role: "owner" },
-      { workspaceId: third.workspaceId, userId: target.id, role: "member" },
-    ]);
-    const cookie = await cookieOf(owner.email);
+  test("an account whose only other membership is a disabled member one is suspended", async () => {
+    const first = await workspaceWith([{ role: "admin" }, { role: "member" }]);
+    const second = await workspaceWith([{ role: "admin" }]);
+    const [caller, target] = first.people;
+    if (!caller || !target) throw new Error("no such person");
+    await db.insert(memberships).values({
+      workspaceId: second.workspaceId,
+      userId: target.id,
+      role: "member",
+      disabledAt: sql`clock_timestamp()`,
+    });
+    const cookie = await cookieOf(caller.email);
     expect(
       await setAccess("disable_user", "disable", target.id, cookie),
-    ).toEqual(OWNER_PROTECTED);
-    expect((await accessOf(first.workspaceId, target.id)).account).toBeNull();
+    ).toEqual({ status: 200, code: undefined });
   });
 });

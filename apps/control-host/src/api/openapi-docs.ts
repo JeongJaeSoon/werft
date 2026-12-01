@@ -49,7 +49,7 @@ Each operation names the one scope it requires, in its description and in its \`
 What a credential holds:
 
 - An API key holds exactly the scopes it was issued with (\`scopes\` in \`POST /v1/api-keys\`, or \`--scopes\` in the key CLI). A key issued before scopes existed holds none and must be reissued.
-- A cookie session holds the scopes of the user's workspace role: \`owner\` holds all five, \`admin\` and \`member\` all but \`sessions:recover\`.
+- A cookie session holds the scopes of the user's workspace role: \`admin\` holds all five, \`member\` all but \`sessions:recover\`.
 - A credential without the required scope answers \`403 FORBIDDEN\` before the body or the resource is read.
 
 ## Starting a session with an API key
@@ -78,7 +78,7 @@ export const SECURITY_SCHEME_DESCRIPTIONS = {
   bearerApiKey:
     "For servers and scripts: an API key sent as an HTTP bearer token, `Bearer <key>`. It holds exactly the scopes it was issued with; a key issued before scopes existed holds none. It never needs the CSRF header, and it cannot manage agents, members, teams or API keys. Issue one in the web console under Settings → API keys; each operation names the scope it needs.",
   cookieSession:
-    "For the web console: the browser session cookie set by `POST /v1/auth/login`. It holds the scopes of the user's workspace role (`owner`: all; `admin` and `member`: all but `sessions:recover`). Requests other than GET must also send `X-Requested-With: werft-web`.",
+    "For the web console: the browser session cookie set by `POST /v1/auth/login`. It holds the scopes of the user's workspace role (`admin`: all; `member`: all but `sessions:recover`). Requests other than GET must also send `X-Requested-With: werft-web`.",
 } as const;
 
 export const IDEMPOTENCY_KEY_DESCRIPTION =
@@ -168,7 +168,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The cursor fell outside retained history; reread the resource state and start a new stream. Reserved: alpha does not trim events.",
   IDEMPOTENCY_CONFLICT:
     "This `Idempotency-Key` was already used for this operation and resource with a different body. Use a new key for a new intent.",
-  BOOTSTRAP_DONE: "An owner already exists; bootstrap runs once.",
+  BOOTSTRAP_DONE: "An admin already exists; bootstrap runs once.",
   REVISION_CONFLICT:
     "`expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
   SESSION_PAUSED: "The session is pausing or paused; resume it first.",
@@ -191,7 +191,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   PAUSE_COMMITTING:
     "The pause has already committed its stop and can no longer be cancelled; wait for it, then resume.",
   TAKEOVER_REQUIRED:
-    "The person who asked for the session was offboarded; it takes no input until an owner takes it over.",
+    "The person who asked for the session was offboarded; it takes no input until an admin takes it over.",
   SOURCE_DELETED:
     "A Slack message the input or the session drew on was deleted, so no turn is made from it. A session stopped for it (attention SOURCE_DELETED) takes no input and does not resume; close is the only control left.",
   ALREADY_EXISTS:
@@ -199,7 +199,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
   INVITE_USED: "The invite was already accepted and cannot be used again.",
   INVITE_EXPIRED:
     "The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite.",
-  LAST_OWNER: "The change would leave the workspace with no live owner.",
+  LAST_ADMIN: "The change would leave the workspace with no live admin.",
   LAST_AGENT_ADMIN:
     "The change would leave the agent with no admin, person or team. Add another admin first.",
   ADMIN_SUBJECT_INACTIVE:
@@ -212,8 +212,6 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The membership is disabled. Enable it before changing the role.",
   ACCOUNT_DISABLED:
     "The account is suspended. Lift the suspension before changing the role or enabling the membership.",
-  OWNER_PROTECTED:
-    "Only an owner may grant the owner role or change an owner's role or access (disable, suspend, enable).",
   SCOPE_NOT_GRANTABLE: "The key asks for a scope its issuer does not hold now.",
   SLACK_NOT_INSTALLED:
     "The workspace has no verified Slack install for this team.",

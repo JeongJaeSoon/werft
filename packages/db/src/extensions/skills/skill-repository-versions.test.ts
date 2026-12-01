@@ -131,7 +131,7 @@ async function registered(
      VALUES ($1, $2, 'author', 54, 's', 'n', 'https://github.com/apps/s', 'https://api.github.com')`,
     [connectionId, workspaceId],
   );
-  const owner = await person(workspaceId, "owner");
+  const owner = await person(workspaceId, "admin");
   const repositories = createPostgresSkillRepositoryStore(db);
   const managed = () => ({
     workspaceId,

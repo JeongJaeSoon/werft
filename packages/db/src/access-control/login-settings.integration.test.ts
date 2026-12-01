@@ -34,7 +34,7 @@ import { seedLoginProvider } from "../testing/login-provider.ts";
 import { allowFor, memberManageAllow } from "../testing/member-manage-allow.ts";
 import { liveSetupLinkHash } from "../testing/setup-link.ts";
 import {
-  bootstrapOwner,
+  bootstrapAdmin,
   consumePasswordReset,
   createWebSession,
   findLiveMembership,
@@ -60,7 +60,7 @@ integration("who may sign in with a password", () => {
   let db: NodePgDatabase<typeof schema>;
   let store: ReturnType<typeof createPostgresLoginSettingsStore>;
   const workspaceId = randomUUID();
-  /** The owner bootstrap made; the others are made by each test. */
+  /** The admin bootstrap made; the others are made by each test. */
   let first: string;
   let serial = 0;
 
@@ -222,7 +222,7 @@ integration("who may sign in with a password", () => {
     }
   };
 
-  // Each test starts with passwords on, the bootstrap owner named, and
+  // Each test starts with passwords on, the bootstrap admin named, and
   // every provider an earlier test made turned off.
   beforeEach(async () => {
     if (first === undefined) return;
@@ -247,9 +247,9 @@ integration("who may sign in with a password", () => {
     ).rejects.toThrow(/login_settings_emergency_admin_check/);
   });
 
-  test("bootstrap names the owner it makes the emergency admin", async () => {
+  test("bootstrap names the admin it makes the emergency admin", async () => {
     first = randomUUID();
-    await bootstrapOwner(db, {
+    await bootstrapAdmin(db, {
       userId: first,
       email: "first@example.com",
       passwordHash: HASH,
@@ -273,39 +273,38 @@ integration("who may sign in with a password", () => {
     });
   });
 
-  test("only a live owner with a password is named emergency admin", async () => {
+  test("only a live admin with a password is named emergency admin", async () => {
     const member = await person("member");
-    const admin = await person("admin");
-    const noPassword = await person("owner", false);
-    const off = await person("owner");
+    const noPassword = await person("admin", false);
+    const off = await person("admin");
     await db
       .update(memberships)
       .set({ disabledAt: new Date() })
       .where(eq(memberships.userId, off.id));
-    const suspended = await person("owner");
+    const suspended = await person("admin");
     await db
       .update(users)
       .set({ disabledAt: new Date() })
       .where(eq(users.id, suspended.id));
-    for (const who of [member, admin, noPassword, off, suspended]) {
+    for (const who of [member, noPassword, off, suspended]) {
       expect(
         await store.setEmergencyAdmin({ userId: who.id, audit: audit(first) }),
       ).toEqual({ outcome: "not_eligible" });
     }
     expect((await settingsRow()).emergencyAdminUserId).toBe(first);
 
-    const other = await person("owner");
+    const other = await person("admin");
     // The list a screen offers is the people the naming takes, the oldest
     // membership first.
     const offered = await store.emergencyAdminCandidates(workspaceId);
     expect(offered[0]?.userId).toBe(first);
-    expect(offered.find((owner) => owner.userId === other.id)).toEqual({
+    expect(offered.find((candidate) => candidate.userId === other.id)).toEqual({
       userId: other.id,
       email: other.email,
       displayName: expect.any(String),
     });
-    const offeredIds = offered.map((owner) => owner.userId);
-    for (const who of [member, admin, noPassword, off, suspended]) {
+    const offeredIds = offered.map((candidate) => candidate.userId);
+    for (const who of [member, noPassword, off, suspended]) {
       expect(offeredIds).not.toContain(who.id);
     }
     expect(await store.emergencyAdminCandidates(randomUUID())).toEqual([]);
@@ -333,9 +332,9 @@ integration("who may sign in with a password", () => {
     ).toBe("unchanged");
   });
 
-  test("owners nobody could name do not use up the list of candidates", async () => {
-    // A full list's worth of owners without a password, all older members
-    // than the one owner who can be named.
+  test("admins nobody could name do not use up the list of candidates", async () => {
+    // A full list's worth of admins without a password, all older members
+    // than the one admin who can be named.
     const crowd: string[] = Array.from(
       { length: EMERGENCY_ADMIN_CANDIDATES },
       () => randomUUID(),
@@ -352,14 +351,14 @@ integration("who may sign in with a password", () => {
       crowd.map((userId) => ({
         workspaceId,
         userId,
-        role: "owner" as const,
+        role: "admin" as const,
         createdAt: sql`now() - interval '1 hour'`,
       })),
     );
     try {
-      const late = await person("owner");
+      const late = await person("admin");
       const offered = (await store.emergencyAdminCandidates(workspaceId)).map(
-        (owner) => owner.userId,
+        (candidate) => candidate.userId,
       );
       expect(offered).toContain(late.id);
       expect(offered.filter((id) => crowd.includes(id))).toEqual([]);
@@ -383,7 +382,7 @@ integration("who may sign in with a password", () => {
     expect(await close(first)).toEqual({ outcome: "no_provider" });
 
     const idp = await provider();
-    const other = await person("owner");
+    const other = await person("admin");
     // Not the emergency admin, and no account of a provider that is on.
     expect(await close(other.id)).toEqual({ outcome: "locks_out_actor" });
     // What the page reads ahead is what the close goes by.
@@ -399,12 +398,12 @@ integration("who may sign in with a password", () => {
 
     await account(other.id, idp);
     expect(await store.hasProviderAccount(other.id)).toBe(true);
-    // Nobody named: an installation whose owners never had a password.
+    // Nobody named: an installation whose admins never had a password.
     await db.update(loginSettings).set({ emergencyAdminUserId: null });
     expect(await close(other.id)).toEqual({ outcome: "no_emergency_admin" });
     // Named, but no longer able to sign in with a password. No path here
     // leaves one so; a row written by hand does.
-    const lapsed = await person("owner", false);
+    const lapsed = await person("admin", false);
     await db.update(loginSettings).set({ emergencyAdminUserId: lapsed.id });
     expect(await close(other.id)).toEqual({ outcome: "no_emergency_admin" });
     expect((await settingsRow()).passwordLogin).toBe("on");
@@ -414,7 +413,7 @@ integration("who may sign in with a password", () => {
     const close = (by: string) =>
       store.setPasswordLogin({ value: "emergency_only", audit: audit(by) });
     const idp = await provider();
-    const other = await person("owner");
+    const other = await person("admin");
     const method = await account(other.id, idp);
     expect(await store.hasProviderAccount(other.id)).toBe(true);
     await db
@@ -438,7 +437,7 @@ integration("who may sign in with a password", () => {
 
   test("closing passwords ends everyone's password sessions but the emergency admin's, in the same transaction", async () => {
     const idp = await provider();
-    const owner = await person("owner");
+    const owner = await person("admin");
     const ownerAccount = await account(owner.id, idp);
     const member = await person("member");
     const [firstMethod] = await db
@@ -485,8 +484,8 @@ integration("who may sign in with a password", () => {
 
   test("while passwords are closed only the emergency admin signs in with one, and nobody else is given one", async () => {
     const member = await person("member");
-    const owner = await person("owner");
-    // An owner's link made while passwords were open.
+    const owner = await person("admin");
+    // An admin's link made while passwords were open.
     const early = newHash();
     expect(
       (
@@ -626,7 +625,7 @@ integration("who may sign in with a password", () => {
     ).toBe(0);
 
     // The emergency admin still signs in with a password, so another
-    // owner's link for them is issued and taken while passwords are closed.
+    // admin's link for them is issued and taken while passwords are closed.
     const forAdmin = newHash();
     expect(
       (
@@ -658,16 +657,16 @@ integration("who may sign in with a password", () => {
   });
 
   test("the emergency admin is not turned off, demoted, or left without a password until another is named", async () => {
-    const owner = await person("owner");
-    const target = await person("owner");
+    const admin = await person("admin");
+    const target = await person("admin");
     const idp = await provider();
     await account(target.id, idp);
     await db.update(loginSettings).set({ emergencyAdminUserId: target.id });
     const members = createPostgresMemberStore(db);
     const off = (scope: "membership" | "account") =>
       members.setAccess({
-        decision: allowFor(acting(owner.id)),
-        actor: acting(owner.id),
+        decision: allowFor(acting(admin.id)),
+        actor: acting(admin.id),
         userId: target.id,
         scope,
         disabled: true,
@@ -676,10 +675,10 @@ integration("who may sign in with a password", () => {
       });
     const demote = () =>
       createPostgresInviteStore(db).changeMemberRole({
-        decision: allowFor(acting(owner.id)),
-        actor: acting(owner.id),
+        decision: allowFor(acting(admin.id)),
+        actor: acting(admin.id),
         userId: target.id,
-        role: "admin",
+        role: "member",
         receiptId: randomUUID(),
       });
     const dropPassword = async () =>
@@ -705,17 +704,17 @@ integration("who may sign in with a password", () => {
       .innerJoin(users, eq(users.id, memberships.userId))
       .where(eq(memberships.userId, target.id));
     expect(row).toEqual({
-      role: "owner",
+      role: "admin",
       disabledAt: null,
       passwordHash: HASH,
     });
 
-    // With another owner named, each of them goes through.
+    // With another admin named, each of them goes through.
     expect(
       (
         await store.setEmergencyAdmin({
-          userId: owner.id,
-          audit: audit(owner.id),
+          userId: admin.id,
+          audit: audit(admin.id),
         })
       ).outcome,
     ).toBe("changed");
@@ -724,9 +723,9 @@ integration("who may sign in with a password", () => {
     expect((await off("membership")).outcome).toBe("changed");
   });
 
-  test("a change that waited while another owner was named emergency admin answers by who is named now", async () => {
-    const owner = await person("owner");
-    const target = await person("owner");
+  test("a change that waited while another admin was named emergency admin answers by who is named now", async () => {
+    const owner = await person("admin");
+    const target = await person("admin");
     const answer = await afterSettingsChange(
       () =>
         createPostgresMemberStore(db).setAccess({
@@ -791,7 +790,7 @@ integration("who may sign in with a password", () => {
 
   test("while passwords are closed, naming another emergency admin ends the old one's password sessions and needs a way back for the one asking", async () => {
     const idp = await closed(first);
-    const next = await person("owner");
+    const next = await person("admin");
     const [firstMethod] = await db
       .select({ id: loginMethods.id })
       .from(loginMethods)
@@ -839,9 +838,9 @@ integration("who may sign in with a password", () => {
           .where(eq(users.id, userId))
       )[0]?.passwordHash;
 
-    test("is issued only for a live owner, and issuing names nobody", async () => {
+    test("is issued only for a live admin, and issuing names nobody", async () => {
       const member = await person("member");
-      const off = await person("owner");
+      const off = await person("admin");
       await db
         .update(memberships)
         .set({ disabledAt: new Date() })
@@ -849,7 +848,7 @@ integration("who may sign in with a password", () => {
       for (const email of [member.email, off.email, "nobody@example.com"]) {
         expect((await issue(email)).issued).toEqual({ outcome: "not_found" });
       }
-      const owner = await person("owner", false);
+      const owner = await person("admin", false);
       const { issued } = await issue(owner.email);
       expect(issued).toMatchObject({
         outcome: "issued",
@@ -859,14 +858,14 @@ integration("who may sign in with a password", () => {
       expect((await settingsRow()).emergencyAdminUserId).toBe(first);
       expect(await hashOf(owner.id)).toBeNull();
       expect(await receiptsOf("issue_password_reset")).toMatchObject({
-        result: { issued_by: "operator_cli", target_role: "owner" },
+        result: { issued_by: "operator_cli", target_role: "admin" },
         actor: null,
       });
     });
 
-    test("used, gives an owner who had no password one, and names them in the same transaction, passwords closed or not", async () => {
+    test("used, gives an admin who had no password one, and names them in the same transaction, passwords closed or not", async () => {
       await closed(first);
-      const owner = await person("owner", false);
+      const owner = await person("admin", false);
       const before = await session(owner.id, null);
       const [firstMethod] = await db
         .select({ id: loginMethods.id })
@@ -901,9 +900,9 @@ integration("who may sign in with a password", () => {
       expect(await use(tokenHash)).toBeNull();
     });
 
-    test("unused, expired, or for someone who is no longer an owner, changes nothing", async () => {
-      const owner = await person("owner", false);
-      const expired = await issue(owner.email, 1);
+    test("unused, expired, or for someone who is no longer an admin, changes nothing", async () => {
+      const admin = await person("admin", false);
+      const expired = await issue(admin.email, 1);
       for (let i = 0; i < 200; i += 1) {
         const { rows } = await pool.query(
           "select expires_at <= clock_timestamp() as dead from password_resets where token_hash = $1",
@@ -914,17 +913,17 @@ integration("who may sign in with a password", () => {
       }
       expect(await use(expired.tokenHash)).toBeNull();
 
-      const demoted = await issue(owner.email);
+      const demoted = await issue(admin.email);
       await db
         .update(memberships)
-        .set({ role: "admin" })
-        .where(eq(memberships.userId, owner.id));
+        .set({ role: "member" })
+        .where(eq(memberships.userId, admin.id));
       expect(await use(demoted.tokenHash)).toBeNull();
 
-      expect(await hashOf(owner.id)).toBeNull();
+      expect(await hashOf(admin.id)).toBeNull();
       expect((await settingsRow()).emergencyAdminUserId).toBe(first);
       expect(
-        await db.$count(loginMethods, eq(loginMethods.userId, owner.id)),
+        await db.$count(loginMethods, eq(loginMethods.userId, admin.id)),
       ).toBe(0);
     });
 
@@ -947,16 +946,16 @@ integration("who may sign in with a password", () => {
     });
   });
 
-  test("an owner whose sign-in lands on an older membership elsewhere is not one who can recover the installation", async () => {
+  test("an admin whose sign-in lands on an older membership elsewhere is not one who can recover the installation", async () => {
     const elsewhere = randomUUID();
     await db
       .insert(workspaces)
       .values({ id: elsewhere, slug: `w-${elsewhere}`, name: "Elsewhere" });
-    const boss = await person("owner");
-    const split = await person("owner");
+    const boss = await person("admin");
+    const split = await person("admin");
     try {
       await db.insert(memberships).values([
-        { workspaceId: elsewhere, userId: boss.id, role: "owner" },
+        { workspaceId: elsewhere, userId: boss.id, role: "admin" },
         {
           workspaceId: elsewhere,
           userId: split.id,
@@ -987,7 +986,7 @@ integration("who may sign in with a password", () => {
         }).then((issued) => ({ outcome: issued.outcome, tokenHash }));
       };
 
-      // What a session of theirs acts through: not the owner's membership.
+      // What a session of theirs acts through: not the admin's membership.
       expect(await findLiveMembership(db, split.id)).toEqual({
         workspaceId: elsewhere,
         role: "member",
@@ -995,7 +994,7 @@ integration("who may sign in with a password", () => {
       expect(await name()).toEqual({ outcome: "not_eligible" });
       expect(
         (await store.emergencyAdminCandidates(workspaceId)).map(
-          (owner) => owner.userId,
+          (candidate) => candidate.userId,
         ),
       ).not.toContain(split.id);
       expect((await link()).outcome).toBe("not_found");
@@ -1012,7 +1011,7 @@ integration("who may sign in with a password", () => {
       ).toEqual({ outcome: "no_emergency_admin" });
       await db.update(loginSettings).set({ emergencyAdminUserId: first });
 
-      // A link issued while they were an owner by sign-in dies when the
+      // A link issued while they were an admin by sign-in dies when the
       // older membership comes back.
       await older(true);
       const issued = await link();
@@ -1096,7 +1095,7 @@ integration("who may sign in with a password", () => {
       expect(invite?.acceptedAt).toBeNull();
       expect(await findLiveMembership(db, split.id)).toEqual({
         workspaceId,
-        role: "owner",
+        role: "admin",
       });
     } finally {
       await db
@@ -1106,9 +1105,15 @@ integration("who may sign in with a password", () => {
       await db
         .delete(passwordResets)
         .where(eq(passwordResets.workspaceId, elsewhere));
+      // The boss stays the admin there: a workspace keeps one.
       await db
         .delete(memberships)
-        .where(eq(memberships.workspaceId, elsewhere));
+        .where(
+          and(
+            eq(memberships.workspaceId, elsewhere),
+            eq(memberships.userId, split.id),
+          ),
+        );
     }
   });
 });

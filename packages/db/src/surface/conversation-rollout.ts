@@ -103,7 +103,7 @@ export type ConversationRolloutChange =
 export const ROLLOUT_LOWERED = "rollout_lowered";
 
 /**
- * Changes the agent's conversation switch, by a workspace owner or admin
+ * Changes the agent's conversation switch, by a workspace admin
  * (`by.userId`, checked under its lock) or the operator CLI, under the
  * agent's row lock. `on` is taken from `shadow` alone. A change writes one
  * `set_conversation_rollout` receipt in its transaction; `off` also empties

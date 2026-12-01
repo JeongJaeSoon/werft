@@ -298,7 +298,7 @@ export function SkillRepositoryScreen() {
   const { repositoryId } = useParams({
     from: "/authed/settings/workspace/skills/repositories/$repositoryId",
   });
-  // Owners and admins only, as the API answers; a member's request is not sent.
+  // Admins only, as the API answers; a member's request is not sent.
   if (!manages) return <StatusScreen kind="forbidden" />;
   // Another repository's page starts without this one's notices and waits.
   return <Repository key={repositoryId} repositoryId={repositoryId} />;

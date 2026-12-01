@@ -19,7 +19,7 @@ export interface LostCheckpointNoticeStore {
 }
 
 /**
- * The console's banner for checkpoints given up at start: owners and admins
+ * The console's banner for checkpoints given up at start: admins
  * read it, signed in, and one of them closes it for the whole installation.
  */
 export function createLostCheckpointNoticesAdmin(deps: {
@@ -36,7 +36,7 @@ export function createLostCheckpointNoticesAdmin(deps: {
     if (caller.subject.principal?.kind !== "user" || !userId) {
       throw new SessionServiceError(
         "FORBIDDEN",
-        "Only a signed-in owner or admin reads and closes the installation's notices",
+        "Only a signed-in admin reads and closes the installation's notices",
         undefined,
         { reason_code: "role" },
       );

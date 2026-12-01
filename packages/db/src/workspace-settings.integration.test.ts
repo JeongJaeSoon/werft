@@ -85,7 +85,7 @@ integration("the Slack guest setting on PostgreSQL", () => {
     const admin = await joined(workspaceId, "admin");
     expect(await set(admin, true)).toBe(true);
     expect(await setting.enabled(workspaceId)).toBe(true);
-    const owner = await joined(workspaceId, "owner");
+    const owner = await joined(workspaceId, "admin");
     expect(await set(owner, false)).toBe(true);
     expect(await setting.enabled(workspaceId)).toBe(false);
 
@@ -157,7 +157,7 @@ integration("the Slack guest setting on PostgreSQL", () => {
       result: { web_fetch_preflight: false },
     });
 
-    const owner = await joined(workspaceId, "owner");
+    const owner = await joined(workspaceId, "admin");
     expect(await set(owner, true)).toEqual(expect.any(String));
     expect((await stored())?.web_fetch_preflight).toBe(true);
     // An admin of one workspace is no one in another, and nothing is recorded.
