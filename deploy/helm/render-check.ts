@@ -1265,6 +1265,22 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ],
     /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image, repository, digest and runtime together, or empty it \(digest: "", runtime: null\); where an earlier values file set images\.workerPrevious\.runtime, pass images\.workerPrevious\.runtime: null in a file between it and the new image/,
   ],
+  // Both slots in one message, each with its fix: fixing the one named first
+  // would stop at the other.
+  [
+    "Codex images as images.worker and images.workerPrevious",
+    [
+      "-f",
+      ciDigests,
+      "--set-json",
+      'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
+      "--set-json",
+      'images.workerPrevious.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
+      "--set",
+      `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
+    ],
+    /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image .* so its keys do not merge in\. images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image/,
+  ],
   ...[false, true].map((retracted): [string, string[], RegExp] => [
     `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
     [
@@ -1296,16 +1312,18 @@ const MUST_FAIL: [string, string[], RegExp][] = [
   ],
   // With the Codex image gone only a retracted Claude one is left, which the
   // conversation runtime cannot run on: the message asks for an unretracted one.
+  // Scheduler and slack off, the conversation runtime's own check answers
+  // first (the api's would otherwise give the same words).
   [
     "the conversation runtime on a Codex image beside a retracted Claude one",
     [
       "-f",
       ciDigests,
       "--set",
-      "conversationRuntime.enabled=true",
+      "conversationRuntime.enabled=true,scheduler.enabled=false,slack.enabled=false",
       ...listInstead([CODEX_LISTED, listedWorker({ retracted: true })]),
     ],
-    /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
+    /templates\/conversation-runtime\.yaml:.*images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
   ],
   [
     "the conversation runtime with no Claude image listed",

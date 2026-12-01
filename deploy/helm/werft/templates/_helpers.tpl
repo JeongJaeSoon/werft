@@ -327,6 +327,17 @@ image by them, so all three render this one definition and cannot disagree.
 {{- else -}}
 {{- $current := .Values.images.worker.runtime -}}
 {{- $previous := .Values.images.workerPrevious -}}
+{{- /* Both slots at once, each with its own fix: the checks below stop at the first. */ -}}
+{{- $codex := list -}}
+{{- if and (kindIs "map" $current) (eq (toString $current.engine) "codex") -}}
+{{- $codex = append $codex "images.worker.runtime.engine is codex, which no control host installs any more: set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
+{{- end -}}
+{{- if and (kindIs "map" $previous.runtime) (eq (toString $previous.runtime.engine) "codex") -}}
+{{- $codex = append $codex "images.workerPrevious.runtime.engine is codex, which no control host installs any more: set images.workerPrevious to a Claude image, repository, digest and runtime together, or empty it (digest: \"\", runtime: null); where an earlier values file set images.workerPrevious.runtime, pass images.workerPrevious.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
+{{- end -}}
+{{- if $codex -}}
+{{- fail (join ". " $codex) -}}
+{{- end -}}
 {{- if and $previous.digest (not $previous.runtime) -}}
 {{- fail "images.workerPrevious.runtime is required with images.workerPrevious.digest: set the runtime images.yml recorded for it" -}}
 {{- end -}}
@@ -460,13 +471,7 @@ fix for all of them, where the entry checks would stop at the first.
 {{- end -}}
 {{- end -}}
 {{- if eq (toString (index $runtime "engine")) "codex" -}}
-{{- $fix := "delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files/release-images.json" -}}
-{{- if eq $name "images.worker.runtime" -}}
-{{- $fix = "set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
-{{- else if eq $name "images.workerPrevious.runtime" -}}
-{{- $fix = "set images.workerPrevious to a Claude image, repository, digest and runtime together, or empty it (digest: \"\", runtime: null); where an earlier values file set images.workerPrevious.runtime, pass images.workerPrevious.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
-{{- end -}}
-{{- fail (printf "%s.engine is codex, which no control host installs any more: %s" $name $fix) -}}
+{{- fail (printf "%s.engine is codex, which no control host installs any more" $name) -}}
 {{- end -}}
 {{- /* The engines with a checkpoint codec (the codecs package registers each). */ -}}
 {{- $engines := list "claude" -}}
