@@ -3094,6 +3094,47 @@ describe("an update's notice", () => {
     ]);
   });
 
+  test("a URL the current version brought is still told after a rejection whose nearest approved version before it is archived, measured from that archived one and not an older one not archived", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("Revision 1.\nSee https://a.example/x.");
+    const two = await ws.check("Revision 2.", { commit: COMMIT_B });
+    const three = await ws.check("Revision 3.", { commit: COMMIT_C });
+    const four = await ws.check("Revision 4.\nSee https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice?.findings).toMatchObject([
+      { rule: "new_url", samples: ["a.example"] },
+    ]);
+    expect(
+      (
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: two.bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome,
+    ).toBe("archived");
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
   test("a measure whose next version was archived meanwhile measures nothing, and the rejected version's warning goes", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
@@ -3463,7 +3504,7 @@ describe("an update's notice", () => {
     });
   });
 
-  test("a baseline archived while the versions are read is measured again from the one before it", async () => {
+  test("a baseline archived while the versions are read stays the baseline, and the warning measured from it is told", async () => {
     const ws = await switchedOn();
     const lines = (tag: string) =>
       Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
@@ -3503,8 +3544,9 @@ describe("an update's notice", () => {
       bundleId: three.bundle.id,
       review: "rejected",
     });
+    // Archiving is storage cleanup: version 4 is still measured from 2.
     expect((await ws.skill()).notice).toMatchObject({
-      from: { versionId: one.bundle.id },
+      from: { versionId: two.bundle.id },
       to: { versionId: four.bundle.id },
       findings: [{ rule: "large_change" }],
     });
@@ -3565,7 +3607,7 @@ describe("an update's notice", () => {
     });
   });
 
-  test("a baseline archived on every read still leaves the warning when the rounds run out", async () => {
+  test("a baseline archived on a read is not read again: the measure from it stands and leaves the warning", async () => {
     const ws = await switchedOn();
     const lines = (tag: string) =>
       Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
@@ -3587,7 +3629,8 @@ describe("an update's notice", () => {
       throw new Error("not registered");
     }
     expect((await ws.skill()).notice).toBeNull();
-    // Each read of version 7 sees the baseline of its round archived.
+    // A read of version 7 that sees the baseline archived would see the
+    // next one archived on the read after it.
     const archives = [five, four, three, two];
     const get = ws.objects.get;
     ws.objects.get = async (...args) => {
@@ -3610,14 +3653,16 @@ describe("an update's notice", () => {
       bundleId: six.id,
       review: "rejected",
     });
-    expect(archives).toEqual([]);
+    // One read: version 5 archived is still the baseline.
+    expect(archives).toEqual([four, three, two]);
     expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: five.id },
       to: { versionId: seven.id },
       findings: [{ rule: "large_change" }],
     });
   });
 
-  test("a last round whose every baseline was archived while it read still opens the warning, from the baseline it measured", async () => {
+  test("every approved version before the rejected one archived while it reads still opens the warning, from the baseline it measured", async () => {
     const ws = await switchedOn();
     const lines = (tag: string) =>
       Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
@@ -3638,9 +3683,9 @@ describe("an update's notice", () => {
       throw new Error("not registered");
     }
     expect((await ws.skill()).notice).toBeNull();
-    // Five archives: each read of version 7 sees its round's baseline go,
-    // the last one every approved version before it.
-    const archives = [[five], [four], [three], [two, one]];
+    // The first read of version 7 sees every approved version before the
+    // rejected one archived.
+    const archives = [[five, four, three, two, one]];
     const get = ws.objects.get;
     ws.objects.get = async (...args) => {
       const round = String(args[0]).includes(seven.digest)
@@ -3664,7 +3709,7 @@ describe("an update's notice", () => {
     });
     expect(archives).toEqual([]);
     expect((await ws.skill()).notice).toMatchObject({
-      from: { versionId: two.id },
+      from: { versionId: five.id },
       to: { versionId: seven.id },
       findings: [{ rule: "large_change" }],
     });

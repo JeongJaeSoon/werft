@@ -148,7 +148,7 @@ async function remeasureAfter(
   // Archived below the next one, the first approved version above is the one
   // measured against the rejected one.
   const first = above[0]?.id === next.id ? undefined : above[0];
-  const baseline = await measuredFrom(tx, workspaceId, name, rejected.version);
+  const baseline = await baselineBelow(tx, workspaceId, name, rejected.version);
   return {
     remeasure: {
       name,
@@ -173,15 +173,15 @@ async function remeasureAfter(
 }
 
 /**
- * The approved version below `below` a measure starts from: the highest not
- * archived or, with every one archived, the highest archived one, as the
- * gate still measures from it.
+ * The approved version below `below` (null: below none) a version is measured
+ * from, as the gate's checks do: the last approved one before it, archived
+ * ones too. Archiving is storage cleanup and leaves it as it was.
  */
-async function measuredFrom(
+async function baselineBelow(
   tx: Database,
   workspaceId: string,
   name: string,
-  below: number,
+  below: number | null,
 ): Promise<Row | undefined> {
   const [row] = await tx
     .select()
@@ -190,13 +190,10 @@ async function measuredFrom(
       and(
         ofSkill(workspaceId, name),
         eq(extensionBundles.review, "approved"),
-        lt(extensionBundles.version, below),
+        below === null ? undefined : lt(extensionBundles.version, below),
       ),
     )
-    .orderBy(
-      sql`${extensionBundles.archivedAt} IS NULL DESC`,
-      desc(extensionBundles.version),
-    )
+    .orderBy(desc(extensionBundles.version))
     .limit(1);
   return row;
 }
@@ -642,21 +639,8 @@ async function registerRepositoryVersion(
   }
 
   /** Whether the last approved version below `below` (null: of all) is `id`. */
-  const baselineIs = async (below: number | null, id: string | null) => {
-    const [row] = await tx
-      .select({ id: extensionBundles.id })
-      .from(extensionBundles)
-      .where(
-        and(
-          ofSkill(workspaceId, name),
-          eq(extensionBundles.review, "approved"),
-          below === null ? undefined : lt(extensionBundles.version, below),
-        ),
-      )
-      .orderBy(desc(extensionBundles.version))
-      .limit(1);
-    return (row?.id ?? null) === id;
-  };
+  const baselineIs = async (below: number | null, id: string | null) =>
+    ((await baselineBelow(tx, workspaceId, name, below))?.id ?? null) === id;
   const sourceChecked = (result: "created" | "unchanged", versionId: string) =>
     recordCheckInTx(tx, workspaceId, name, {
       at: git.checkedAt,
@@ -1088,18 +1072,12 @@ export function createPostgresExtensionBundleStore(
           ) {
             return null;
           }
-          const [baseline] = await tx
-            .select({ id: extensionBundles.id })
-            .from(extensionBundles)
-            .where(
-              and(
-                ofSkill(input.workspaceId, input.name),
-                eq(extensionBundles.review, "approved"),
-                lt(extensionBundles.version, version),
-              ),
-            )
-            .orderBy(desc(extensionBundles.version))
-            .limit(1);
+          const baseline = await baselineBelow(
+            tx,
+            input.workspaceId,
+            input.name,
+            version,
+          );
           if ((baseline?.id ?? null) !== auto.checks.baselineId) {
             return {
               result: "pending",
@@ -1392,7 +1370,7 @@ export function createPostgresExtensionBundleStore(
         const measuredRow = remeasure.first
           ? planned.find((row) => row.id === remeasure.first?.id)
           : nextRow;
-        const before = await measuredFrom(
+        const before = await baselineBelow(
           tx,
           input.workspaceId,
           remeasure.name,
