@@ -3,7 +3,7 @@ import { type SQL, sql } from "drizzle-orm";
 export {
   CLOSED_WORK_ADMISSION_STATES,
   sessionWorkClosed,
-} from "../sessions/index.ts";
+} from "@werft-ai/platform";
 
 /**
  * Of the session the latest link of a topic's Slack thread names, `column`

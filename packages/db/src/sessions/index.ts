@@ -79,10 +79,6 @@ export {
   taskCloseReason,
   titleSources,
 } from "./session-projections.ts";
-export {
-  CLOSED_WORK_ADMISSION_STATES,
-  sessionWorkClosed,
-} from "./session-work.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export {
   lastTurnOf,

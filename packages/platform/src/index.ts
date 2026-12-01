@@ -216,6 +216,7 @@ export * from "./sessions/model-discovery.ts";
 export * from "./sessions/settings-document-service.ts";
 export * from "./sessions/session-title.ts";
 export * from "./sessions/session-titler.ts";
+export * from "./sessions/session-work.ts";
 export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
