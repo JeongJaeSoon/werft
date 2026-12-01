@@ -12,7 +12,6 @@ const NOW = 5_000;
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
 const settings: AgentGitHub = {
   repositories: ["app"],
-  push_approval: true,
   features: {
     workflows: false,
     actions: false,

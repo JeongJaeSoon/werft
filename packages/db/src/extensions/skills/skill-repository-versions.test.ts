@@ -3730,6 +3730,62 @@ describe("an update's notice", () => {
     });
   });
 
+  test("a baseline rejected on every read reaches the last round, which still writes the warning", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const small = ["First.", "Second.", "Third.", "Fourth.", "Fifth."];
+    const bodies = [
+      ...small.map((_, i) => small.slice(0, i + 1).join("\n")),
+      `${small.join("\n")}\n${lines("a")}`,
+      `${small.join("\n")}\n${lines("a")}\n${lines("b")}`,
+    ];
+    const checked = [];
+    for (const [i, body] of bodies.entries()) {
+      const result = await ws.check(body, { commit: `${i + 1}`.repeat(40) });
+      if (result.outcome !== "registered") throw new Error("not registered");
+      checked.push(result.bundle);
+    }
+    const [one, two, three, four, five, six, seven] = checked;
+    if (!one || !two || !three || !four || !five || !six || !seven) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Each read of version 7 sees the baseline rejected, so no round's plan
+    // still stands when it writes.
+    const rejections = [five, four, three, two];
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      const next = String(args[0]).includes(seven.digest)
+        ? rejections.shift()
+        : undefined;
+      if (next) {
+        await ws.store.review({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: next.id,
+          review: "rejected",
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        });
+      }
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: six.id,
+      review: "rejected",
+    });
+    expect(rejections).toEqual([]);
+    // The last round measured from version 2 (323 changed lines; 324 from
+    // version 1); the notice starts at the baseline left when it writes.
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.id },
+      to: { versionId: seven.id },
+      findings: [{ rule: "large_change", samples: ["323"] }],
+    });
+  });
+
   test("an acknowledged notice whose end was rejected, measured again with nothing new, stays acknowledged through the next version", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");

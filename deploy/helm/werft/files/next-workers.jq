@@ -19,6 +19,13 @@
 #
 # A list clears images.worker and images.workerPrevious, which the chart
 # refuses beside it and an installation's values may still set.
+#
+# Both phases leave out every image whose runtime says engine codex, retracted
+# or not, each named on stderr: no control host installs that engine, and api
+# and scheduler refuse to start beside its image. A deployed Codex
+# images.worker stops the program instead, and so does the control phase of a
+# list with nothing else in it. The upgrade check judges the sessions of an
+# engine the target no longer lists.
 
 def fail($message): error("next-workers: " + $message);
 
@@ -38,6 +45,32 @@ def epoch_ms:
 
 def cleared: {worker: {digest: "", runtime: null}, workerPrevious: {digest: "", runtime: null}};
 
+# An image's runtime as the values give it, else as $known gives it by digest.
+def resolved: ($known[.digest // ""] // {}) * (if (.runtime // {}) == {} then del(.runtime) else . end);
+
+def codex: type == "object" and (resolved | (.runtime | type) == "object" and .runtime.engine == "codex");
+
+# One digest under the codex engine and another runtime is a wrong record
+# whichever side goes, so both phases look before leaving Codex images out.
+def same_digest_check($images):
+  ($images | map(select(codex) | .digest)) as $codexDigests
+  | ($images | map(select((codex | not) and (.digest as $digest | any($codexDigests[]; . == $digest)))) | first | .digest) as $mixed
+  | if $mixed != null then fail("\($mixed) is listed with the codex engine and with another runtime") else . end;
+
+# The deployed images and the release's, for that look.
+def all_images($images; $listed):
+  (if $listed then $images.workers else [$images.worker, $images.workerPrevious] end
+   | map(select(type == "object" and (.digest // "") != "")))
+  + ($release[0] | if type == "array" then map(select(type == "object")) else [] end);
+
+def without_codex($where):
+  map(if codex
+      then ("next-workers: left out \($where) \(.repository)@\(.digest): it runs the codex engine, which no control host installs any more\n" | stderr | empty)
+      else . end);
+
+def codex_worker:
+  fail("images.worker \(.repository)@\(.digest) runs the codex engine, which no control host installs any more: deploy the target release's Claude image instead, as the single-image procedure takes it from files/release-images.json");
+
 def entry($where):
   if (.digest | type) != "string" or (.digest | test("^sha256:[0-9a-f]{64}$") | not) then fail("\($where) has digest \(.digest | tojson)")
   elif (.runtime | type) != "object" or (.runtime.engine | type) != "string" then fail("\($where) \(.digest) has no runtime: set it from the release manifest (workerRuntime) in $known")
@@ -47,14 +80,22 @@ def entry($where):
 
 ($deployed[0].images // fail("the deployed values have no images")) as $images
 | (($images.workers // []) | length > 0) as $listed
+| same_digest_check(all_images($images; $listed))
 | if $phase == "control" then
-    if $listed then {images: (cleared + {workers: $images.workers, egressProxy: $images.egressProxy})}
+    if $listed then
+      ($images.workers | without_codex("deployed image")) as $kept
+      | if $kept == [] then fail("every deployed image runs the codex engine, which no control host installs any more: skip the control phase and upgrade with the final phase, which lists the target release's images") else . end
+      | {images: (cleared + {workers: $kept, egressProxy: $images.egressProxy})}
+    elif $images.worker | codex then $images.worker | codex_worker
     # No runtime is null: Helm merges a {} of a later values file into the
     # runtime an installation's own values file may still set.
     else {images: {
       workers: [],
       worker: ($images.worker | {repository, digest, runtime: (if (.runtime // {}) == {} then null else .runtime end)}),
-      workerPrevious: ($images.workerPrevious | {repository, digest: (.digest // ""), runtime: (if (.runtime // {}) == {} then null else .runtime end)}),
+      workerPrevious: ($images.workerPrevious
+        | if codex then ([.] | without_codex("deployed image")) as $_ | {repository, digest: "", runtime: null}
+          else {repository, digest: (.digest // ""), runtime: (if (.runtime // {}) == {} then null else .runtime end)}
+          end),
       egressProxy: $images.egressProxy}}
     end
   elif $phase != "final" then fail("phase must be control or final, not \($phase | tojson)")
@@ -65,9 +106,14 @@ def entry($where):
      else [$images.worker, $images.workerPrevious | select((.digest // "") != "")]
        | map(del(.releasedAt) | if (.runtime // {}) == {} then del(.runtime) else . end)
      end
-     | map(($known[.digest] // {}) * . | entry("deployed image"))) as $old
-    | ($release[0] | if type != "array" or length == 0 then fail("the release images are not a list of entries") else . end
-       | map(del(.retracted) | entry("release image"))) as $new
+     | map(($known[.digest] // {}) * .)) as $deployedImages
+    | if ($listed | not) and ($images.worker | codex) then $images.worker | codex_worker else . end
+    # Left out before entry: an image going away needs no releasedAt.
+    | ($deployedImages | without_codex("deployed image") | map(entry("deployed image"))) as $old
+    | ($release[0] | if type != "array" or length == 0 then fail("the release images are not a list of entries") else . end) as $releaseImages
+    | ($releaseImages
+       | map(del(.retracted)) | without_codex("release image") | map(entry("release image"))
+       | if . == [] then fail("the release images list no image of an engine a control host installs") else . end) as $new
     | ($old + $new | group_by(.digest) | map(select(length > 1 and (map(.repository) | unique | length) > 1)) | .[0][0].digest) as $moved
     | if $moved != null then fail("\($moved) is listed under two repositories") else . end
     | ($old | group_by(.digest) | map(select(length > 1)) | .[0][0].digest) as $twice

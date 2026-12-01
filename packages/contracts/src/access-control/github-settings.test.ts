@@ -117,7 +117,6 @@ describe("the workspace ceiling's merge key", () => {
     );
     const pin = {
       repositories: ["app"],
-      push_approval: true,
       features: GITHUB_FEATURES_NONE,
       actions_allow: [],
     };

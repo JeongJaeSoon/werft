@@ -1,4 +1,4 @@
 {
-  "title": "承認と push",
-  "pages": ["request", "approve", "reject", "receipt"]
+  "title": "push",
+  "pages": ["request", "receipt"]
 }

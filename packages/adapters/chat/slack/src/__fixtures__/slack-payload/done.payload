@@ -1,0 +1,72 @@
+{
+  "done": {
+    "en": {
+      "blocks": [
+        {
+          "elements": [
+            {
+              "text": ":white_circle: *Handled*",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "Handled\n<https://console.example/sessions/019a0000|Open on the web>"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "elements": [
+            {
+              "text": ":white_circle: *対応済みです*",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "対応済みです\n<https://console.example/sessions/019a0000|Webで開く>"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "elements": [
+            {
+              "text": ":white_circle: *처리됐어요*",
+              "type": "mrkdwn"
+            },
+            {
+              "text": "<https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "처리됐어요\n<https://console.example/sessions/019a0000|웹에서 열기>"
+    }
+  },
+  "done-no-link": {
+    "blocks": [
+      {
+        "elements": [
+          {
+            "text": ":white_circle: *Handled*",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "Handled\nCheck it in the web console"
+  }
+}

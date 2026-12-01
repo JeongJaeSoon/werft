@@ -1,11 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { Principal, PushRequest } from "@werft-ai/contracts";
-import { testCaller } from "@werft-ai/testkit";
+import type { PushRequest } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
-import {
-  type AuthorizationPolicy,
-  createAuthorizationPolicy,
-} from "../access-control/policy.ts";
+import type { AuthorizationPolicy } from "../access-control/policy.ts";
 import type { SessionCatalog } from "../catalog/catalog.ts";
 import { createPushRequestService } from "./change-request/push-request-service.ts";
 import { createGitHubMcpServer } from "./github/github-mcp-server.ts";
@@ -141,19 +137,13 @@ describe("a person's reason survives the tool answer", () => {
     } as PushRequest;
   }
 
-  /** The push request service over a store that keeps what `decide` is given. */
-  function world() {
-    let stored = row({});
-    const store = {
-      decide: async (input: { decision: string; reason: string | null }) => {
-        stored = row({
-          state: input.decision === "reject" ? "rejected" : "approved",
-          resolution_reason: input.reason,
-        });
-        return { outcome: "written", request: stored };
-      },
-      get: async () => stored,
-    } as unknown as PushRequestStore;
+  /**
+   * The push request service over a store holding one request, rejected by a
+   * person before push approval was removed.
+   */
+  function world(resolution_reason: string | null) {
+    const stored = row({ state: "rejected", resolution_reason });
+    const store = { get: async () => stored } as unknown as PushRequestStore;
     const pushesWith = (authorization: AuthorizationPolicy) =>
       createPushRequestService({
         authorization,
@@ -165,23 +155,6 @@ describe("a person's reason survives the tool answer", () => {
           readPushSourceAt: async () => ({ status: "none" }),
         },
       });
-    const pushes = pushesWith(
-      createAuthorizationPolicy({
-        sessions: { visibleTo: async () => true, originOf: async () => null },
-      }),
-    );
-    const principal = {
-      kind: "api_key",
-      id: "key-1",
-      owner_id: "owner-a",
-      scopes: ["sessions:approve"],
-    } as unknown as Principal;
-    const decider = {
-      caller: testCaller("owner-a"),
-      principal,
-      ownerId: "owner-a",
-      verified: true,
-    };
     // The MCP side runs under the session-bound authorization, as in production.
     const services = (
       authorization: AuthorizationPolicy,
@@ -233,7 +206,6 @@ describe("a person's reason survives the tool answer", () => {
           source: "release",
           github: {
             repositories: ["app"],
-            push_approval: true,
             features: {
               workflows: false,
               actions: false,
@@ -250,12 +222,10 @@ describe("a person's reason survives the tool answer", () => {
       },
       services,
     });
-    return { pushes, decider, handle };
+    return handle;
   }
 
-  const openPullRequest = async (
-    handle: ReturnType<typeof world>["handle"],
-  ) => {
+  const openPullRequest = async (handle: ReturnType<typeof world>) => {
     const answer = (await handle(
       { sessionId: SESSION, attemptId: "att_1" },
       {
@@ -273,16 +243,8 @@ describe("a person's reason survives the tool answer", () => {
   };
 
   test("the web's reason comes back word for word under by: person", async () => {
-    const { pushes, decider, handle } = world();
     const words = "Not this way.\nUse the `v2` API — 한국어 <b>그대로</b>";
-    await pushes.decide(decider, SESSION, PUSH, {
-      idempotencyKey: "web-1",
-      readBody: async () => ({
-        decision: "reject",
-        git_commit: COMMIT,
-        reason: words,
-      }),
-    });
+    const handle = world(words);
     expect(await openPullRequest(handle)).toMatchObject({
       ok: false,
       refusal: {
@@ -294,13 +256,8 @@ describe("a person's reason survives the tool answer", () => {
     });
   });
 
-  test("a Slack button carries no reason, and the answer carries none either", async () => {
-    const { pushes, decider, handle } = world();
-    // The body Slack's decidePush sends: no reason field.
-    await pushes.decide(decider, SESSION, PUSH, {
-      idempotencyKey: `slack:${PUSH}:U1`,
-      readBody: async () => ({ decision: "reject", git_commit: COMMIT }),
-    });
+  test("a rejection with no reason (a Slack button) carries none either", async () => {
+    const handle = world(null);
     const answer = (await openPullRequest(handle)) as {
       refusal: { code: string; by: string; details: Record<string, unknown> };
     };

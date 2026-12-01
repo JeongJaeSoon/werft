@@ -274,12 +274,7 @@ export const slackGuestsDisabled: SlackGuestSetting = {
 
 /** Who made a session and whom it is shared with, read for every decision. */
 export type SessionAccess = Pick<SessionShareStore, "visibleTo" | "originOf"> &
-  Partial<
-    Pick<
-      SessionShareStore,
-      "privateChannels" | "pushRequesterOf" | "pendingRequesterOf"
-    >
-  >;
+  Partial<Pick<SessionShareStore, "privateChannels" | "pendingRequesterOf">>;
 
 // Member checks run at once per decision; more would spend the Slack
 // install's rate limit on one list.
@@ -296,12 +291,8 @@ export const workspaceWideSessions: SessionAccess = {
   },
 };
 
-/**
- * The request a card waits on: a push, or a tool permission or a question.
- */
-export type CardRequestRef =
-  | { pushRequestId: string }
-  | { pendingRequestId: string };
+/** The request a card waits on: a tool permission or a question. */
+export type CardRequestRef = { pendingRequestId: string };
 
 /**
  * Whether a request's requester has left the private channel its session
@@ -334,28 +325,16 @@ export async function requesterLeft(
   const { sessions, channelMembers } = deps;
   const membership = channelMembers?.membership.bind(channelMembers);
   const { workspaceId, sessionId } = input;
-  const push = "pushRequestId" in input;
-  const requestId = push ? input.pushRequestId : input.pendingRequestId;
-  const requesterOf = push
-    ? sessions.pushRequesterOf
-    : sessions.pendingRequesterOf;
-  const unconfirmed = push
-    ? {
-        message: "Push requester's channel membership unconfirmed",
-        fields: {
-          event: "push.requester_left.unconfirmed",
-          session_id: sessionId,
-          push_request_id: requestId,
-        },
-      }
-    : {
-        message: "Pending request's requester channel membership unconfirmed",
-        fields: {
-          event: "pending.requester_left.unconfirmed",
-          session_id: sessionId,
-          pending_request_id: requestId,
-        },
-      };
+  const requestId = input.pendingRequestId;
+  const requesterOf = sessions.pendingRequesterOf;
+  const unconfirmed = {
+    message: "Pending request's requester channel membership unconfirmed",
+    fields: {
+      event: "pending.requester_left.unconfirmed",
+      session_id: sessionId,
+      pending_request_id: requestId,
+    },
+  };
   if (membership === undefined || requesterOf === undefined) return false;
   try {
     const places =
@@ -1224,23 +1203,18 @@ export function createAuthorizationPolicy(
               resource.id,
               action === "session.approve",
             );
-      // A private channel's member, who sees the session, decides a push, a
-      // tool permission or a question whose requester left the channel; the
+      // A private channel's member, who sees the session, decides a tool
+      // permission or a question whose requester left the channel; the
       // requester no longer sees it. Only the role refusal is lifted: every
       // check below still runs. A tool permission or question answered by
       // anyone after its requester left is marked too; a session allow given
       // there is bound to its giver and judged again before each later call.
       const request: CardRequestRef | null =
-        resource.push_request_id !== undefined
-          ? { pushRequestId: resource.push_request_id }
-          : resource.pending_request_id !== undefined
-            ? { pendingRequestId: resource.pending_request_id }
-            : null;
+        resource.pending_request_id !== undefined
+          ? { pendingRequestId: resource.pending_request_id }
+          : null;
       const left =
-        (answer === "role" ||
-          (answer === "ok" &&
-            request !== null &&
-            "pendingRequestId" in request)) &&
+        (answer === "role" || (answer === "ok" && request !== null)) &&
         action === "session.approve" &&
         resource.id !== null &&
         request !== null &&
