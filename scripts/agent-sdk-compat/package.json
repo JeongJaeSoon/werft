@@ -17,5 +17,8 @@
   "devDependencies": {
     "@types/bun": "^1.4.2",
     "typescript": "5.9.2"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.2"
   }
 }
