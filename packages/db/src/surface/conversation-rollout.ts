@@ -200,54 +200,54 @@ export async function setConversationRollout(
  * thread's first turn carries the line, as a mention's failure line does. In
  * the agent's card language, else the product's; the requester's own locale
  * is not read. A thread with no Slack app or thread ts to say it in is
- * skipped. Each line is queued in a savepoint of its own: one that cannot be
- * queued is counted and leaves the cancellation, and the other lines, as
- * they are.
+ * skipped. Each thread's reads and line run in a savepoint of their own: one
+ * that fails is counted and leaves the cancellation, and the other lines, as
+ * they are. The list of threads is read with the cancellation and fails it.
  */
 async function tellCancelledThreads(
   tx: Database,
   turnIds: readonly string[],
 ): Promise<number> {
-  const outbox = createPostgresSlackOutboxStore(tx);
   let untold = 0;
   for (const thread of await turnThreads(tx, turnIds)) {
-    const [speaker] = rowsOf<{
-      slack_app_id: string | null;
-      locale: UserLocale | null;
-    }>(
-      await tx.execute(sql`
-        SELECT
-          (SELECT sa.id FROM slack_installations i
-            JOIN slack_apps sa ON sa.app_id = i.app_id
-            WHERE i.id = ${thread.installationId}::uuid
-              AND sa.agent_id = ${thread.agentId}::uuid) AS slack_app_id,
-          ${noticeLocale(
-            sql`coalesce(${thread.releaseId}, (SELECT a.active_release_id FROM agents a WHERE a.id = ${thread.agentId}::uuid))`,
-            sql`NULL`,
-          )} AS locale`),
-    );
-    if (!speaker?.slack_app_id) {
-      untold += 1;
-      continue;
-    }
-    const locale = speaker.locale ?? DEFAULT_USER_LOCALE;
     try {
-      await outbox.enqueue({
-        workspaceId: thread.workspaceId,
-        agentId: thread.agentId,
-        slackAppId: speaker.slack_app_id,
-        installationId: thread.installationId,
-        kind: "conversation_reply",
-        channelId: thread.channelId,
-        threadTs: thread.threadTs,
-        slackUserId: null,
-        sessionLinkId: null,
-        sessionId: null,
-        body: { text: SLACK_NOTICE_MESSAGES[locale].rolloutLowered, locale },
-        dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turnId}`,
-        sources: thread.sources,
-        conversationTurnId: thread.turnId,
+      const told = await tx.transaction(async (sp) => {
+        const [speaker] = rowsOf<{
+          slack_app_id: string | null;
+          locale: UserLocale | null;
+        }>(
+          await sp.execute(sql`
+            SELECT
+              (SELECT sa.id FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = ${thread.installationId}::uuid
+                  AND sa.agent_id = ${thread.agentId}::uuid) AS slack_app_id,
+              ${noticeLocale(
+                sql`coalesce(${thread.releaseId}, (SELECT a.active_release_id FROM agents a WHERE a.id = ${thread.agentId}::uuid))`,
+                sql`NULL`,
+              )} AS locale`),
+        );
+        if (!speaker?.slack_app_id) return false;
+        const locale = speaker.locale ?? DEFAULT_USER_LOCALE;
+        await createPostgresSlackOutboxStore(sp).enqueue({
+          workspaceId: thread.workspaceId,
+          agentId: thread.agentId,
+          slackAppId: speaker.slack_app_id,
+          installationId: thread.installationId,
+          kind: "conversation_reply",
+          channelId: thread.channelId,
+          threadTs: thread.threadTs,
+          slackUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: { text: SLACK_NOTICE_MESSAGES[locale].rolloutLowered, locale },
+          dedupeKey: `${ROLLOUT_LOWERED_NOTICE_KEY_PREFIX}${thread.turnId}`,
+          sources: thread.sources,
+          conversationTurnId: thread.turnId,
+        });
+        return true;
       });
+      if (!told) untold += 1;
     } catch {
       untold += 1;
     }

@@ -752,19 +752,20 @@ describe("telling the threads of cancelled turns", () => {
   });
 
   test("a line that cannot be queued leaves the cancellation, the receipt and the other thread's line", async () => {
+    // The refused thread comes first, so a line is queued after a failure.
     const other = await threadTopic("300.000000");
-    const told = await slackTurn("queued");
-    const untold = await slackTurn("queued", "slack", { topic: other });
+    const untold = await slackTurn("queued");
+    const told = await slackTurn("queued", "slack", { topic: other });
     await client.exec(`
-      CREATE FUNCTION refuse_thread_300() RETURNS trigger AS $$
+      CREATE FUNCTION refuse_thread_100() RETURNS trigger AS $$
       BEGIN
-        IF NEW.thread_ts = '300.000000' THEN
+        IF NEW.thread_ts = '100.000000' THEN
           RAISE EXCEPTION 'outbox refused';
         END IF;
         RETURN NEW;
       END $$ LANGUAGE plpgsql;
-      CREATE TRIGGER refuse_thread_300 BEFORE INSERT ON slack_outbox
-        FOR EACH ROW EXECUTE FUNCTION refuse_thread_300();`);
+      CREATE TRIGGER refuse_thread_100 BEFORE INSERT ON slack_outbox
+        FOR EACH ROW EXECUTE FUNCTION refuse_thread_100();`);
     expect(await set("shadow")).toMatchObject({
       outcome: "changed",
       cancelledTurns: 2,
