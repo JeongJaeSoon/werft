@@ -11,6 +11,7 @@ import { launchSession } from "../testing/launches.ts";
 import {
   fixtureRelease,
   TEST_MODEL,
+  TEST_RUNTIME_VERSION,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
@@ -268,6 +269,96 @@ describe("a session of a runtime no installed engine runs, with no engine named"
       }
     });
   }
+});
+
+describe("a Claude session on this build is claimed and fed", () => {
+  const CLAUDE_ENGINE = {
+    engine: "claude",
+    sdkVersion: TEST_RUNTIME_VERSION,
+    cliVersion: TEST_RUNTIME_VERSION,
+    profileDigestScheme: 1,
+  };
+  const CLAUDE_IMAGE_RUNTIME = {
+    engine: CLAUDE_ENGINE.engine,
+    sdk_version: CLAUDE_ENGINE.sdkVersion,
+    cli_version: CLAUDE_ENGINE.cliVersion,
+    profile_digest_scheme: CLAUDE_ENGINE.profileDigestScheme,
+  };
+  const CLAUDE_PAIR = {
+    kind: "claude_agent_sdk",
+    version: TEST_RUNTIME_VERSION,
+    engine: "claude",
+  };
+
+  async function claimedAndFed(gateway: WorkerGateway, declared: boolean) {
+    const sessionId = await queuedSession();
+    const launch = await launchSession(db, {
+      sessionId,
+      ...(declared ? { imageRuntime: CLAUDE_ENGINE } : {}),
+    });
+    const claimed = await claim(
+      gateway,
+      launch,
+      declared ? CLAUDE_IMAGE_RUNTIME : undefined,
+    );
+    expect(claimed.session_id).toBe(sessionId);
+    const worker = workerOf(claimed, launch.executionId);
+    expect(
+      (await gateway.nextInput(worker.principal, worker.scope)).input?.message,
+    ).toBe("first input");
+  }
+
+  test("on a declared single image", async () => {
+    await claimedAndFed(
+      testWorkerGateway(
+        db,
+        { ...CATALOG, runtime_versions: { accepted: [CLAUDE_PAIR] } },
+        { engines: [{ engine: "claude", runtime: "claude_agent_sdk" }] },
+      ),
+      true,
+    );
+  });
+
+  test("on one of several images", async () => {
+    await claimedAndFed(
+      testWorkerGateway(
+        db,
+        {
+          ...CATALOG,
+          runtime_versions: {
+            accepted: [
+              CLAUDE_PAIR,
+              { kind: "pi_coding_agent", version: "1.0.0", engine: "pi" },
+            ],
+          },
+        },
+        {
+          engines: [
+            { engine: "claude", runtime: "claude_agent_sdk" },
+            { engine: "pi", runtime: "pi_coding_agent" },
+          ],
+        },
+      ),
+      true,
+    );
+  });
+
+  test("once a checkpoint named its engine claude", async () => {
+    const sessionId = await queuedSession();
+    const launch = await launchSession(db, { sessionId });
+    await claim(current, launch);
+    await db
+      .update(schema.sessions)
+      .set({ runtimeEngine: "claude" })
+      .where(eq(schema.sessions.id, sessionId));
+    // The re-sent claim and the next input both judge the engine.
+    const claimed = await claim(current, launch);
+    expect(claimed.session_id).toBe(sessionId);
+    const worker = workerOf(claimed, launch.executionId);
+    expect(
+      (await current.nextInput(worker.principal, worker.scope)).input?.message,
+    ).toBe("first input");
+  });
 });
 
 test("a re-sent claim of a legacy Codex session whose variables lapsed is refused before anything is written", async () => {
