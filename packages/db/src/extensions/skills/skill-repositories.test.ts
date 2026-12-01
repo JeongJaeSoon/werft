@@ -13,7 +13,7 @@ import {
   type SkillRepositoryStore,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../../schema.ts";
 import {
@@ -124,7 +124,13 @@ async function registered(
       ref: "main",
       connectionId,
       installationId: 40,
-      read: { commit: COMMIT_A, license: "Apache-2.0", entries },
+      read: {
+        discovery: "folders" as const,
+        plugins: [],
+        commit: COMMIT_A,
+        license: "Apache-2.0",
+        entries,
+      },
       at: AT,
       ...over,
     });
@@ -187,6 +193,7 @@ describe("registering", () => {
         result: "listed",
         issues: [],
       },
+      listing: { discovery: "folders", plugins: [] },
       skillCount: 2,
       createdBy: owner.userId,
       createdAt: expect.any(Date),
@@ -382,6 +389,8 @@ describe("removing and restoring", () => {
       installationId: 41,
       github: { repositoryId: 7, repository: "anthropic/skills", ownerId: 71 },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_B,
         license: null,
         entries: [entry("skills/pdf"), entry("skills/docx")],
@@ -443,6 +452,84 @@ describe("removing and restoring", () => {
         generation: 3,
       },
     });
+  });
+});
+
+describe("how a listing found its directories", () => {
+  const manual = { kind: "manual", userId: null } as const;
+
+  test("is kept beside the last sync, carried by a sync that read none, and unknown once a host from before it wrote the sync", async () => {
+    const { workspaceId, id, first } = await registered();
+    expect(first.repository.listing).toEqual({
+      discovery: "folders",
+      plugins: [],
+    });
+    const plugins = [
+      { name: "document-skills", external: false, paths: ["skills/pdf"] },
+      { name: "elsewhere", external: true, paths: [] },
+    ];
+    const sync = (result: "listed" | "rejected") => ({
+      at: AT,
+      trigger: manual,
+      commit: COMMIT_B,
+      result,
+      issues:
+        result === "listed"
+          ? []
+          : [{ path: "", code: "marketplace_invalid", message: "no" }],
+    });
+    const recorded = async (
+      result: "listed" | "rejected",
+      read: Parameters<SkillRepositoryStore["record"]>[0]["read"],
+    ) => {
+      const begun = await store.begin(workspaceId, id, manual, 60_000);
+      if (begun.outcome !== "started") throw new Error(begun.outcome);
+      const lease = begun.token;
+      expect(
+        await store.record({
+          workspaceId,
+          id,
+          token: lease,
+          generation: 1,
+          sync: sync(result),
+          read,
+        }),
+      ).toBe(true);
+      await store.finish(workspaceId, id, 60_000, lease);
+      return (await store.find(workspaceId, id))?.listing;
+    };
+    const marketplace = {
+      discovery: "marketplace" as const,
+      plugins,
+      commit: COMMIT_B,
+      license: null,
+      entries: [entry("skills/pdf")],
+    };
+    expect(await recorded("listed", marketplace)).toEqual({
+      discovery: "marketplace",
+      plugins,
+    });
+    expect(await recorded("rejected", null)).toEqual({
+      discovery: "marketplace",
+      plugins,
+    });
+    // A host from before `listing` writes the sync without it.
+    await db
+      .update(skillRepositories)
+      .set({ lastSync: sql`${skillRepositories.lastSync} - 'listing'` })
+      .where(eq(skillRepositories.id, id));
+    const found = await store.find(workspaceId, id);
+    expect(found?.listing).toBeNull();
+    expect(found?.lastSync?.result).toBe("rejected");
+    expect(await recorded("rejected", null)).toBeNull();
+    // One this host does not read is unknown too.
+    await db
+      .update(skillRepositories)
+      .set({
+        lastSync: sql`jsonb_set(${skillRepositories.lastSync}, '{listing}', '{"discovery":"registry","plugins":[]}')`,
+      })
+      .where(eq(skillRepositories.id, id));
+    expect((await store.find(workspaceId, id))?.listing).toBeNull();
   });
 });
 
@@ -653,7 +740,13 @@ describe("a listing's lease and what it may write", () => {
       result: "listed" as const,
       issues: [],
     };
-    const read = { commit: COMMIT_B, license: null, entries: [] };
+    const read = {
+      discovery: "folders" as const,
+      plugins: [],
+      commit: COMMIT_B,
+      license: null,
+      entries: [],
+    };
     expect(
       await store.record({
         workspaceId,
@@ -704,6 +797,8 @@ describe("a listing's lease and what it may write", () => {
           issues: [],
         },
         read: {
+          discovery: "folders" as const,
+          plugins: [],
           commit: COMMIT_B,
           license: "MIT",
           entries: [
@@ -752,6 +847,8 @@ describe("a listing's lease and what it may write", () => {
         issues: [],
       },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_A,
         license: null,
         entries: [entry("skills/gone")],
@@ -819,7 +916,13 @@ describe("a listing's lease and what it may write", () => {
           result: "listed",
           issues: [],
         },
-        read: { commit: COMMIT_B, license: null, entries: [] },
+        read: {
+          discovery: "folders" as const,
+          plugins: [],
+          commit: COMMIT_B,
+          license: null,
+          entries: [],
+        },
       });
     await store.setRef({ ...managed(), ref: "v2", generation: 1 });
     expect(await write(1)).toBe(false);
@@ -873,6 +976,8 @@ describe("who holds a listed name", () => {
     const other = await one.register({
       github: { repositoryId: 8, repository: "acme/more", ownerId: 71 },
       read: {
+        discovery: "folders" as const,
+        plugins: [],
         commit: COMMIT_A,
         license: null,
         entries: [entry("skills/docx"), entry("skills/solo")],

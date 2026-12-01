@@ -21,6 +21,7 @@
     "./mock-oidc": "./src/mock-oidc.ts",
     "./pglite": "./src/pglite.ts",
     "./postgres": "./src/postgres.ts",
+    "./skill-marketplace-fixtures": "./src/skill-marketplace-fixtures.ts",
     "./tls-client-hello": "./src/tls-client-hello.ts",
     "./workspace": "./src/workspace.ts"
   },

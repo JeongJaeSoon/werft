@@ -1,0 +1,89 @@
+import { describe, expect, test } from "bun:test";
+import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
+import type {
+  RegisterPendingInput,
+  WorkerPendingStore,
+} from "../sessions/ports/pending-requests.ts";
+import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
+import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
+
+const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
+const principal = {
+  kind: "session",
+  sessionId: SESSION,
+  attemptId: "att_1",
+  leaseEpoch: 1,
+  executionGeneration: 1,
+  authRevision: 0,
+} as const;
+const request = {
+  session_id: SESSION,
+  attempt_id: "att_1",
+  lease_epoch: 1,
+  execution_generation: 1,
+  auth_revision: 0,
+  turn_id: "3",
+  request_id: "toolu_1",
+  input_hash: "a".repeat(64),
+  request: { kind: "permission" as const, tool: "Bash", input: {} },
+};
+
+function gateway(hasApprover: (() => Promise<boolean>) | undefined) {
+  const registered: RegisterPendingInput[] = [];
+  const asked: unknown[] = [];
+  const instance = createWorkerGateway({
+    work: {} as WorkerUnitOfWork,
+    catalog: { connections: {}, repositories: {} },
+    checkpoints: acceptAllCheckpoints,
+    pending: {
+      async registerAtomic(input: RegisterPendingInput) {
+        registered.push(input);
+        return input.noApprover
+          ? { outcome: "no_approver" }
+          : {
+              outcome: "registered",
+              expiresAt: new Date("2026-12-01T01:00:00Z"),
+              expiresInMs: 3_600_000,
+            };
+      },
+    } as unknown as WorkerPendingStore,
+    ...(hasApprover === undefined
+      ? {}
+      : {
+          hasApprover: async (turn) => {
+            asked.push(turn);
+            return hasApprover();
+          },
+        }),
+    options: {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      leaseTtlMs: 30_000,
+      pendingTtlMs: 3_600_000,
+    },
+  });
+  return { instance, registered, asked };
+}
+
+describe("a request no one may answer", () => {
+  test("is refused at once as NO_APPROVER, not held for an answer, and the store is told", async () => {
+    const { instance, registered, asked } = gateway(async () => false);
+    const refused = await instance
+      .registerPending(principal, request)
+      .catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(WorkerGatewayError);
+    expect(refused).toMatchObject({ status: 409, code: "NO_APPROVER" });
+    expect(asked).toEqual([
+      { sessionId: SESSION, attemptId: "att_1", turnId: "3" },
+    ]);
+    expect(registered.map((input) => input.noApprover)).toEqual([true]);
+  });
+
+  test("with someone to answer it, or no table to read, waits as before", async () => {
+    for (const hasApprover of [async () => true, undefined]) {
+      const { instance, registered } = gateway(hasApprover);
+      const response = await instance.registerPending(principal, request);
+      expect(response).toMatchObject({ expires_in_ms: 3_600_000 });
+      expect(registered.map((input) => input.noApprover)).toEqual([undefined]);
+    }
+  });
+});

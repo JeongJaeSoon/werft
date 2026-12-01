@@ -103,15 +103,21 @@ function rates(input: number, output: number, cacheRead: number): ClaudeRates {
 const SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing";
 const CHECKED = "2026-11-13";
 
-type Options = { fast?: number; long?: Card["long"]; geo?: boolean };
+type Options = {
+  fast?: number;
+  long?: Card["long"];
+  geo?: boolean;
+  checked?: string;
+};
 
 const FAST: Options = { fast: 2 };
 const BEFORE_4_6: Options = { geo: false };
+const OPUS_4_1: Options = { ...BEFORE_4_6, checked: "2026-12-01" };
 
 function card(standard: ClaudeRates, options: Options = {}): Card {
   return {
     source: SOURCE,
-    checked: CHECKED,
+    checked: options.checked ?? CHECKED,
     standard,
     geo: options.geo ?? true,
     ...(options.fast === undefined ? {} : { fast: options.fast }),
@@ -147,6 +153,8 @@ export const CLAUDE_CARDS: Readonly<Record<string, Card>> =
     "claude-opus-4-6": card(OPUS_5),
     "claude-opus-4-5": card(OPUS_5, BEFORE_4_6),
     "claude-opus-4-5-20251101": card(OPUS_5, BEFORE_4_6),
+    "claude-opus-4-1": card(OPUS_4, OPUS_4_1),
+    "claude-opus-4-1-20250805": card(OPUS_4, OPUS_4_1),
     "claude-opus-4-0": card(OPUS_4, BEFORE_4_6),
     "claude-opus-4-20250514": card(OPUS_4, BEFORE_4_6),
     "claude-sonnet-5-5": card(SONNET_5_5),

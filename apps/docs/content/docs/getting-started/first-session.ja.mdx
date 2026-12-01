@@ -3,7 +3,7 @@ title: "権限リクエストとクローズ"
 description: 権限リクエストに答え、メッセージを続けて送り、セッションを閉じる
 ---
 
-セッションを 1 つ、最初から最後まで動かす。エージェントがファイルを書こうとして権限を求め、スクリプトが許可し、次のメッセージが同じ作業ツリーで続き、最後にセッションを閉じる。[SDK のインストール](/getting-started/install)の `werft` クライアントを使う。キーには `sessions:approve` と `sessions:control` も必要である。
+セッションを 1 つ、最初から最後まで動かす。エージェントがファイルを書こうとして権限を求め、人が許可し、次のメッセージが同じ作業ツリーで続き、最後にセッションを閉じる。[SDK のインストール](/getting-started/install)の `werft` クライアントを使う。キーには `sessions:control` も必要である。
 
 ## ファイルを書くセッションを作る
 
@@ -12,7 +12,6 @@ description: 権限リクエストに答え、メッセージを続けて送り�
 ```ts title="approve-and-close.ts"
 import {
   closeResult,
-  type PendingRequestHandlers,
   waitForReceipt,
   waitForTurn,
 } from "@werft-ai/sdk";
@@ -40,37 +39,30 @@ const sessionId = created.session_id;
 
 ## 権限リクエストに答える
 
-セッションが権限を求めて止まると、`status` が `needs_input` になる。`waitForTurn` に handler を渡すと、ターンを待つ間に出た権限リクエストと質問が handler に届く。
+セッションが権限を求めて止まると、`status` が `needs_input` になる。workspace のキー(個人・エージェント)は権限リクエストに応答できない(403 `FORBIDDEN`、`reason_code: role`)。スクリプトは開いたリクエストを読んで表示し、ターンを待つ。その間に Web コンソールか Slack でログインした人が許可すると、ターンが終わる。
 
 ```ts title="approve-and-close.ts (続き)"
-// Allow the exact command this script expects, deny everything else.
-const approvals: PendingRequestHandlers = {
-  permission(request) {
-    console.log("asked:", request.tool, request.input);
-    const command = (request.input as { command?: unknown } | null)?.command;
-    if (request.tool === "Bash" && command === COMMAND)
-      return { action: "allow" };
-    return { action: "deny", reason: `This script only allows: ${COMMAND}` };
-  },
-};
+let pending = await werft.sessions.requests.list(sessionId, { signal });
+while (pending.length === 0) {
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  pending = await werft.sessions.requests.list(sessionId, { signal });
+}
+const [request] = pending;
+if (request?.kind === "permission")
+  console.log("asked:", request.tool, request.input);
 
-const first = await waitForTurn(werft, sessionId, created.turn_id, {
-  signal,
-  onRequest: approvals,
-  onAnswer: (outcome) => console.log(`answered: ${outcome.outcome}`),
-});
+// A workspace key cannot answer: a person allows it in the web console or Slack.
+const first = await waitForTurn(werft, sessionId, created.turn_id, { signal });
 console.log(`turn ${first.turn_id}: ${first.status}`);
 ```
 
 ```text
 asked: Bash { command: 'echo alpha | sed -n "w hello.txt"', description: 'write hello.txt' }
-answered: accepted
 turn 1: completed
 ```
 
-- handler が `undefined` を返すか、その種類の handler がなければ、リクエストを開いたまま人に任せる。
-- 拒否は `{ action: "deny", reason }` である。答えのないリクエストは 30 分後に拒否で終わる。詳しくは[承認待ちと再開](/sessions/waiting-and-resume)にある。
-- workspace のキー(個人・エージェント)は、自分が始めたセッションのリクエストを承認できない。承認用のキーを分けて使う方法は[クライアントの設定とエラー](/getting-started/client#承認用のキーを分けて使う)にある。
+- スクリプトの期限は `signal`(5 分)である。それまでに誰も答えなければ待機が失敗する。答えのないリクエストは 30 分後に拒否で終わる。
+- HTTP API で答えるには、Web ログインの cookie で送る。詳しくは[承認待ちと再開](/sessions/waiting-and-resume)にある。
 
 ## 続けて送る
 
@@ -118,7 +110,7 @@ stopped closed
 閉じたセッションにはこれ以上メッセージを送れない(409 `SESSION_CLOSED`)。
 
 <Callout type="info" title="HTTP API で行うとき">
-権限リクエストは [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) で読み、[`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest) で答える。メッセージは [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage)、クローズは [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession) である。POST にはすべて `Idempotency-Key` ヘッダーが必要である。
+権限リクエストは [`GET /v1/sessions/{id}/pending-requests`](/reference/http-api/pending-requests/listPendingRequests) で読む。答えは Web ログインの cookie と `X-Requested-With: werft-web` ヘッダーで [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest) に送る。メッセージは [`POST /v1/sessions/{id}/messages`](/reference/http-api/messages-and-turns/appendSessionMessage)、クローズは [`POST /v1/sessions/{id}/close`](/reference/http-api/session-control/closeSession) である。POST にはすべて `Idempotency-Key` ヘッダーが必要である。
 </Callout>
 
 ## 次のステップ

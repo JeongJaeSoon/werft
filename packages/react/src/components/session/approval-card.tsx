@@ -36,25 +36,12 @@ export interface ApprovalCardMessages {
   readonly denyReason: string;
   readonly denySubmit: string;
   readonly cancel: string;
-  /** The button that opens the instruction field. */
-  readonly allowNote: string;
-  /** The label of the instruction field, which is required. */
-  readonly note: string;
-  readonly noteSubmit: string;
-  /** The field is blank: plain allow is the way without one. */
-  readonly noteRequired: string;
-  /** Over the API's 8 KiB of UTF-8. */
-  readonly noteTooLong: string;
 }
 
 export interface ApprovalCardProps {
   readonly request: PermissionRequest;
   readonly messages: ApprovalCardMessages;
-  /**
-   * Takes the trimmed instruction from "allow with instruction", which the
-   * API hands to the model with the approval; none from the plain allow.
-   */
-  readonly onAllow: (reason?: string) => void;
+  readonly onAllow: () => void;
   /** Takes the trimmed reason; empty when the person gave none. */
   readonly onDeny: (reason: string) => void;
   /** An answer was sent and its receipt has not come back. */
@@ -86,7 +73,6 @@ export function ApprovalCard({
 }: ApprovalCardProps): JSX.Element {
   const titleId = useId();
   const denial = useAnswerForm();
-  const note = useAnswerForm();
   const expired = useExpired(request.request_id, request.expires_at, now);
   const { noticeRef, within } = useExpiryFocus(expired);
   const blocked = pending || disabled;
@@ -146,13 +132,11 @@ export function ApprovalCard({
         </div>
       </details>
       <FieldError>{error}</FieldError>
-      {expired ? null : denial.shown || note.shown ? (
+      {expired ? null : denial.shown ? (
         <AnswerForms
           denial={denial}
-          note={note}
           messages={messages}
           onDeny={onDeny}
-          onAllow={onAllow}
           pending={pending}
           blocked={blocked}
         />
@@ -171,20 +155,6 @@ export function ApprovalCard({
           >
             <Busy shown={pending} />
             {messages.allow}
-          </Button>
-          <Button
-            ref={note.openerRef}
-            type="button"
-            variant="outline"
-            size="sm"
-            className="bg-card"
-            disabled={blocked && !pending}
-            aria-disabled={pending || undefined}
-            onClick={() => {
-              if (!blocked) note.open();
-            }}
-          >
-            {messages.allowNote}
           </Button>
           <Button
             ref={denial.openerRef}

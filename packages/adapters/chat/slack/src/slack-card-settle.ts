@@ -20,7 +20,6 @@ import {
   guardSlackCardBlocks,
   slackDoneCard,
   slackGuardedCardText,
-  slackRequesterLeftCard,
   slackSettledCard,
   slackSettledResult,
 } from "./slack-prompts.ts";
@@ -55,51 +54,6 @@ type DrawnCard = {
   text: string;
   blocks: unknown[];
 };
-
-/**
- * Whether a private channel card's requester left every channel of its
- * session (the policy's requesterLeft): a member may then decide it.
- */
-export type SlackRequesterLeft = (card: {
-  workspaceId: string;
-  sessionId: string;
-  pendingRequestId: string;
-}) => Promise<boolean>;
-
-/**
- * What the card should show now: its request as stored, and a tool
- * permission or question still waiting says so when its requester left the
- * private channel.
- */
-async function drawCard(
-  store: SurfaceCardSettleStore,
-  claim: SurfaceCardClaim,
-  deps: { requesterLeft?: SlackRequesterLeft },
-): Promise<DrawnCard | null> {
-  const drawn = await drawChoice(store, claim);
-  const [prefix, , ...rest] = claim.dedupeKey.split(":");
-  if (
-    drawn === null ||
-    (drawn.rendered !== "open" && drawn.rendered !== "reject_only") ||
-    prefix !== "prompt" ||
-    claim.sessionId === null ||
-    deps.requesterLeft === undefined ||
-    !(await deps.requesterLeft({
-      workspaceId: claim.workspaceId,
-      sessionId: claim.sessionId,
-      pendingRequestId: rest.join(":"),
-    }))
-  ) {
-    return drawn;
-  }
-  return {
-    rendered:
-      drawn.rendered === "open"
-        ? "open_requester_left"
-        : "reject_only_requester_left",
-    ...slackRequesterLeftCard(drawn, claim.body.locale ?? DEFAULT_USER_LOCALE),
-  };
-}
 
 /**
  * What the card should show from its request as stored. Null when the
@@ -174,7 +128,6 @@ export async function settleSlackCards(deps: {
   slack: Required<Pick<SlackBotApi, "updateMessage">>;
   botToken: (workspaceId: string, slackAppId: string) => Promise<string | null>;
   logger: SlackInboxLogger;
-  requesterLeft?: SlackRequesterLeft;
   batchSize: number;
   deadline: number;
   only?: { channelId: string; slackTs: string };
@@ -238,7 +191,7 @@ export async function settleSlackCards(deps: {
           pass.deferred += 1;
           continue;
         }
-        const drawn = await drawCard(store, claim, deps);
+        const drawn = await drawChoice(store, claim);
         if (drawn === null) {
           deps.logger.warn("Slack card's request is gone; left as it is", ids);
           await store.abandon(claim, "request_gone");

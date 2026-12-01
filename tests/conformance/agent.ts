@@ -4,7 +4,7 @@ import type { EngineFixture } from "./engine.ts";
 /**
  * An agent release whose GitHub settings let its sessions push, and two people
  * to run it: whoever starts a session cannot answer its permission prompts, so
- * a second principal answers them.
+ * the owner answers them signed in, since no key answers one.
  */
 export type PushAgent = { approver: Api; releaseId: string; starter: Api };
 
@@ -91,7 +91,7 @@ export async function pushAgent(
       kind: "personal",
       scopes,
     });
-    return new Api({ ...env, apiKey: key.body.secret });
+    return new Api({ ...env, apiKey: key.body.secret, approveCookie: cookie });
   };
   return {
     releaseId: release.body.release.id,

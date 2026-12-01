@@ -18,7 +18,6 @@ import {
   slackDoneCard,
   slackPromptMessage,
   slackQuestionAnswers,
-  slackRequesterLeftCard,
   slackSettledCard,
 } from "./slack-prompts.ts";
 
@@ -122,30 +121,8 @@ describe("Slack prompt cards", () => {
         });
         expect(actionsOf(blocks).map((b) => b.action_id)).toEqual([
           SLACK_INTERACTION_ACTIONS.permissionAllow,
-          SLACK_INTERACTION_ACTIONS.permissionAllowNote,
           SLACK_INTERACTION_ACTIONS.permissionDeny,
         ]);
-      }
-    });
-
-    test("allow with an instruction is a button of its own, plain, next to Allow", () => {
-      const labels = {
-        ko: "지시와 함께 허용",
-        ja: "指示を付けて許可",
-        en: "Allow with instruction",
-      } as const;
-      for (const locale of ["ko", "ja", "en"] as const) {
-        const { blocks } = slackPromptMessage(permission({ command: "ls" }), {
-          locale,
-          requesterSlackUserId: null,
-        });
-        const note = actionsOf(blocks)[1];
-        expect(note?.action_id).toBe(
-          SLACK_INTERACTION_ACTIONS.permissionAllowNote,
-        );
-        expect(note?.text.text).toBe(labels[locale]);
-        expect(note?.style).toBeUndefined();
-        expect(note?.confirm).toBeUndefined();
       }
     });
 
@@ -168,11 +145,10 @@ describe("Slack prompt cards", () => {
         const elements = actionsOf(blocks);
         expect(elements.map((b) => b.action_id)).toEqual([
           SLACK_INTERACTION_ACTIONS.permissionAllow,
-          SLACK_INTERACTION_ACTIONS.permissionAllowNote,
           SLACK_INTERACTION_ACTIONS.permissionAllowSession,
           SLACK_INTERACTION_ACTIONS.permissionDeny,
         ]);
-        const session = elements[2];
+        const session = elements[1];
         expect(session?.text.text).toBe(labels[locale]);
         // Not primary, not danger: Allow stays the one safe default.
         expect(session?.style).toBeUndefined();
@@ -204,7 +180,7 @@ describe("Slack prompt cards", () => {
         ),
         { locale: "en", requesterSlackUserId: null },
       );
-      const confirm = actionsOf(blocks)[2]?.confirm;
+      const confirm = actionsOf(blocks)[1]?.confirm;
       expect(confirm?.text.type).toBe("plain_text");
       expect(confirm?.text.text).toContain("<!channel> <@U1> ok");
       expect(confirm?.text.text.length).toBeLessThanOrEqual(300);
@@ -256,7 +232,7 @@ describe("Slack prompt cards", () => {
           ),
           { locale: "en", requesterSlackUserId: null },
         );
-        expect(actionsOf(blocks)[2]?.confirm?.text.text).toContain(
+        expect(actionsOf(blocks)[1]?.confirm?.text.text).toContain(
           `Bash(${content})`,
         );
       }
@@ -277,7 +253,6 @@ describe("Slack prompt cards", () => {
       );
       expect(actionsOf(blocks).map((b) => b.action_id)).toEqual([
         SLACK_INTERACTION_ACTIONS.permissionAllow,
-        SLACK_INTERACTION_ACTIONS.permissionAllowNote,
         SLACK_INTERACTION_ACTIONS.permissionDeny,
       ]);
       expect(JSON.stringify(blocks)).not.toContain("Allow for session");
@@ -1068,73 +1043,5 @@ describe("slackDoneCard", () => {
         },
       ],
     });
-  });
-});
-
-// Q5 (94S-2175): a member takes over a tool permission or question card
-// whose requester left the private channel.
-describe("a prompt card whose requester left", () => {
-  const ids = (blocks: unknown[]) =>
-    (blocks as { type: string; elements?: { action_id?: string }[] }[])
-      .filter((block) => block.type === "actions")
-      .flatMap((block) => block.elements ?? [])
-      .map((element) => element.action_id);
-  const texts = (blocks: unknown[]) =>
-    (blocks as { elements?: { text?: unknown }[] }[])
-      .flatMap((block) => block.elements ?? [])
-      .map((element) => element.text)
-      .filter((text): text is string => typeof text === "string");
-
-  test("a tool permission card says so and keeps its session button and rules line, in every language", () => {
-    for (const locale of USER_LOCALE_VALUES) {
-      const copy = SLACK_PROMPT_MESSAGES[locale];
-      const card = slackPromptMessage(
-        permission(
-          { command: "git status" },
-          { rememberOffer: [{ toolName: "Bash", ruleContent: "git status" }] },
-        ),
-        { locale, requesterSlackUserId: null },
-      );
-      // The requester's own card keeps them.
-      expect(ids(card.blocks)).toContain(
-        SLACK_INTERACTION_ACTIONS.permissionAllowSession,
-      );
-      expect(
-        texts(card.blocks).some((text) =>
-          text.startsWith(`${copy.allowSession}: `),
-        ),
-      ).toBe(true);
-      const left = slackRequesterLeftCard(card, locale);
-      // A member's session allow is bound to that member, as anyone's.
-      expect(ids(left.blocks)).toEqual(ids(card.blocks));
-      expect(
-        texts(left.blocks).some((text) =>
-          text.startsWith(`${copy.allowSession}: `),
-        ),
-      ).toBe(true);
-      expect(texts(left.blocks)).toContain(
-        `:information_source: ${copy.pushRequesterLeft}`,
-      );
-      expect(left.text).toContain(copy.pushRequesterLeft);
-    }
-  });
-
-  test("a question card keeps its buttons and gains the line above them", () => {
-    const card = slackPromptMessage(
-      {
-        kind: "question",
-        sessionId: SESSION,
-        requestId: "r-1",
-        questions: [question(2)],
-        expiresAt: "2026-11-03T00:00:00Z",
-      },
-      { locale: "ko", requesterSlackUserId: null },
-    );
-    const left = slackRequesterLeftCard(card, "ko");
-    expect(ids(left.blocks)).toEqual(ids(card.blocks));
-    expect(left.blocks).toHaveLength(card.blocks.length + 1);
-    expect(texts(left.blocks)).toContain(
-      ":information_source: 요청자가 채널을 나갔어요",
-    );
   });
 });

@@ -140,10 +140,29 @@ export type PricedBy =
 /** What prices a metered call today. */
 export type PriceSource = "table" | "litellm" | "unknown";
 
-export function priceProviderUsage(usage: ProviderUsage): {
-  costUsd: number;
-  pricedBy: PriceSource;
-} {
+type Priced = { costUsd: number; pricedBy: PriceSource };
+
+/**
+ * A gateway may name a model `<provider>/<model>` in its answer. A name that
+ * gets no price as it came is priced once more without what is before its
+ * first `/`, from the tables and the snapshot alike. Nothing else about a
+ * name is normalized.
+ */
+function priceByModelName(
+  usage: ProviderUsage,
+  priceNamed: (usage: ProviderUsage) => Priced,
+): Priced {
+  const named = priceNamed(usage);
+  const slash = usage.model.indexOf("/");
+  if (named.pricedBy !== "unknown" || slash <= 0) return named;
+  return priceNamed({ ...usage, model: usage.model.slice(slash + 1) });
+}
+
+export function priceProviderUsage(usage: ProviderUsage): Priced {
+  return priceByModelName(usage, priceNamedProviderUsage);
+}
+
+function priceNamedProviderUsage(usage: ProviderUsage): Priced {
   // An OpenAI model has no speed or geo to price: its own table decides, and
   // a model or prompt length it does not cover is decided below.
   const openAi = openAiRatesFor(
@@ -282,10 +301,11 @@ export const JUDGE_MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
  * One judgment call: the table, then the snapshot's judgment models. A
  * model in neither has no amount.
  */
-export function priceJudgmentUsage(usage: ProviderUsage): {
-  costUsd: number;
-  pricedBy: PriceSource;
-} {
+export function priceJudgmentUsage(usage: ProviderUsage): Priced {
+  return priceByModelName(usage, priceNamedJudgmentUsage);
+}
+
+function priceNamedJudgmentUsage(usage: ProviderUsage): Priced {
   const known = Object.hasOwn(JUDGE_MODEL_PRICES, usage.model)
     ? JUDGE_MODEL_PRICES[usage.model]
     : undefined;

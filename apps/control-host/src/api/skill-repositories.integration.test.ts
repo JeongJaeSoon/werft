@@ -37,7 +37,15 @@ import {
   type TempDatabase,
 } from "@werft-ai/testkit";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
-import { asc, eq } from "drizzle-orm";
+import {
+  ANTHROPIC_SKILLS_LISTED,
+  ANTHROPIC_SKILLS_PLUGINS,
+  ANTHROPIC_SKILLS_UNLISTED,
+  anthropicSkillsFolders,
+  anthropicSkillsMarketplace,
+  MARKETPLACE_REFUSALS,
+} from "@werft-ai/testkit/skill-marketplace-fixtures";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { skillGateProcess } from "../wiring/skill-gate.ts";
@@ -930,5 +938,183 @@ integration("skill repositories against fake GitHub", () => {
     expect(await versions()).toMatchObject([
       { version: 1, review: "approved", current: true },
     ]);
+  });
+
+  const MARKETPLACE = ".claude-plugin/marketplace.json";
+
+  test("a marketplace file lists only what it names: one that appears or goes keeps each row by its path, and a skill it leaves out keeps its version", async () => {
+    const { caller } = await workspace();
+    const repo = await publicRepository(anthropicSkillsFolders());
+    const registered = await service.register(caller, { url: repo.url });
+    const id = registered.repository.id;
+    expect(registered.repository).toMatchObject({
+      discovery: "folders",
+      plugins: [],
+    });
+    const all = [
+      ...ANTHROPIC_SKILLS_LISTED,
+      ...ANTHROPIC_SKILLS_UNLISTED,
+    ].sort();
+    // The database orders paths by its collation; compare in one order.
+    expect(registered.skills.map((skill) => skill.path).sort()).toEqual(all);
+    const ids = new Map(
+      registered.skills.map((skill) => [skill.path, skill.id]),
+    );
+    const left = registered.skills.find(
+      (skill) => skill.path === ANTHROPIC_SKILLS_UNLISTED[0],
+    );
+    if (!left) throw new Error("no unlisted directory");
+    const on = await service.setSwitch(caller, id, left.id, true);
+    const versionId = on.skills.find(
+      (skill) => skill.id === left.id,
+    )?.current_version_id;
+    expect(typeof versionId).toBe("string");
+    const rows = (detail: { skills: typeof registered.skills }) =>
+      detail.skills
+        .map((skill) => [skill.path, skill.id, skill.present] as const)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+    await repo.write({
+      [MARKETPLACE]: anthropicSkillsMarketplace()[MARKETPLACE] ?? "",
+    });
+    const named = await service.checkNow(caller, id);
+    expect(named.repository).toMatchObject({
+      discovery: "marketplace",
+      last_sync: { result: "listed" },
+      skill_count: ANTHROPIC_SKILLS_LISTED.length,
+    });
+    expect(named.repository.plugins).toEqual(
+      ANTHROPIC_SKILLS_PLUGINS.map((plugin) => ({
+        name: plugin.name,
+        external: false,
+        paths: plugin.skills.map((skill) => `skills/${skill}`),
+      })),
+    );
+    expect(rows(named)).toEqual(
+      all.map((path) => [
+        path,
+        ids.get(path) ?? "",
+        !ANTHROPIC_SKILLS_UNLISTED.includes(path),
+      ]),
+    );
+    expect(named.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: versionId,
+    });
+
+    // One that cannot be followed refuses the check: the rows, and how they
+    // were found, stay as the last listing left them.
+    await repo.write({ [MARKETPLACE]: "{" });
+    const refused = await service.checkNow(caller, id);
+    expect(refused.repository).toMatchObject({
+      discovery: "marketplace",
+      last_sync: {
+        result: "rejected",
+        issues: [{ code: "marketplace_invalid" }],
+      },
+    });
+    expect(refused.repository.plugins).toEqual(named.repository.plugins);
+    expect(rows(refused)).toEqual(rows(named));
+    expect(refused.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: false,
+      current_version_id: versionId,
+    });
+
+    // Gone again: every folder, on the same rows, the one left out back.
+    await repo.write({ [MARKETPLACE]: null });
+    const folders = await service.checkNow(caller, id);
+    expect(folders.repository).toMatchObject({
+      discovery: "folders",
+      plugins: [],
+    });
+    expect(rows(folders)).toEqual(
+      all.map((path) => [path, ids.get(path) ?? "", true]),
+    );
+    expect(folders.skills.find((skill) => skill.id === left.id)).toMatchObject({
+      enabled: true,
+      present: true,
+      current_version_id: versionId,
+    });
+
+    // A host from before the listing key writes the sync without it: how the
+    // rows were found reads as unknown, and nothing else changes.
+    await db
+      .update(schema.skillRepositories)
+      .set({ lastSync: sql`${schema.skillRepositories.lastSync} - 'listing'` })
+      .where(eq(schema.skillRepositories.id, id));
+    const old = await service.get(caller, id);
+    expect(old.repository).toMatchObject({
+      discovery: null,
+      plugins: [],
+      last_sync: { result: "listed" },
+    });
+    expect(rows(old)).toEqual(rows(folders));
+  });
+
+  test("a marketplace file that refuses the listing refuses the registration, whatever folders the repository holds", async () => {
+    const { workspaceId, caller } = await workspace();
+    for (const code of [
+      "marketplace_too_large",
+      "marketplace_invalid",
+      "path_outside_repository",
+      "too_many_skills",
+      "listing_too_large",
+    ] as const) {
+      const repo = await publicRepository(MARKETPLACE_REFUSALS[code]());
+      const error = (await service
+        .register(caller, { url: repo.url })
+        .catch((caught: unknown) => caught)) as {
+        code?: string;
+        details?: { reason_code?: string; issues?: Array<{ code: string }> };
+      };
+      expect([
+        code,
+        error.code,
+        error.details?.reason_code,
+        error.details?.issues?.map((issue) => issue.code),
+      ]).toEqual([code, "BAD_REQUEST", "listing_refused", [code]]);
+    }
+    expect(
+      await db
+        .select({ id: skillRepositories.id })
+        .from(skillRepositories)
+        .where(eq(skillRepositories.workspaceId, workspaceId)),
+    ).toEqual([]);
+  });
+
+  test("a plugin from outside the repository is kept by name, and a named path with no SKILL.md is listed and cannot be switched on", async () => {
+    const { caller } = await workspace();
+    const external = await service.register(caller, {
+      url: (await publicRepository(MARKETPLACE_REFUSALS.external_source())).url,
+    });
+    expect(external.repository.plugins).toEqual([
+      { name: "local", external: false, paths: ["skills/pdf"] },
+      { name: "elsewhere", external: true, paths: [] },
+    ]);
+    expect(external.skills.map((skill) => skill.path)).toEqual(["skills/pdf"]);
+
+    const missing = await service.register(caller, {
+      url: (await publicRepository(MARKETPLACE_REFUSALS.missing_skill_file()))
+        .url,
+    });
+    expect(
+      missing.skills.map((skill) => [
+        skill.path,
+        skill.status,
+        skill.issues.map((issue) => issue.code),
+      ]),
+    ).toEqual([
+      ["skills/empty", "unavailable", ["missing_skill_file"]],
+      ["skills/gone", "unavailable", ["missing_skill_file"]],
+      ["skills/pdf", "off", []],
+    ]);
+    const gone = missing.skills.find((skill) => skill.path === "skills/gone");
+    expect(
+      await refusal(
+        service.setSwitch(caller, missing.repository.id, gone?.id ?? "", true),
+      ),
+    ).toEqual(["BAD_REQUEST", "skill_listing_refused"]);
   });
 });
