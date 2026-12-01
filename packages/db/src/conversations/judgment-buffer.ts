@@ -70,7 +70,7 @@ export const rowColumns = {
   agentId: sql.raw("i.agent_id"),
   channelId: sql.raw("i.slack_channel_id"),
   topicId: sql.raw("i.topic_id"),
-  heldForReply,
+  heldForReply: heldForReply(),
 };
 
 /**

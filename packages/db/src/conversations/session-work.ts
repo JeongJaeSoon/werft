@@ -1,4 +1,5 @@
 import { type SQL, sql } from "drizzle-orm";
+import { joinSession } from "../sessions/index.ts";
 
 export {
   CLOSED_WORK_ADMISSION_STATES,
@@ -17,7 +18,7 @@ const threadWork =
   (agentId: SQL, topicId: SQL, heldAt?: SQL): SQL =>
     sql`(
   SELECT ${column} FROM session_links l
-  JOIN sessions s ON s.id = l.session_id
+  ${joinSession("s", "l.session_id")}
   JOIN conversation_topics tp ON tp.id = ${topicId}
   WHERE l.agent_id = ${agentId}
     AND l.installation_id IN (

@@ -19,9 +19,10 @@ import {
   workerLaunches,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { actionableOfTurn } from "./pending-status.ts";
 import type { Expression, SessionAlias } from "./session-fragments.ts";
-import { columnAsJoined } from "./session-projections.ts";
+import { columnAsJoined, type SessionRowName } from "./session-projections.ts";
 
 // What a session's turns, events, requests and launches say about its work,
 // as SQL another domain puts in its own statement: one statement, one
@@ -242,6 +243,71 @@ export const joinTurn = (
   const at = sql.raw(as);
   return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
+
+/**
+ * The turns of the session `session` names that list sources, as `st`: a
+ * query the caller tests further.
+ */
+export const sourcedTurnsOf = (session: "s.id") =>
+  sql`SELECT 1 FROM turns st
+    WHERE st.session_id = ${sql.raw(session)} AND st.sources IS NOT NULL`;
+
+/**
+ * The first turn of the outer statement's `session` row, as `tt`, when it
+ * lists sources: the FROM and WHERE of a query over it.
+ */
+export const fromFirstSourcedTurn = (session: SessionRowName) =>
+  sql`FROM turns tt WHERE tt.session_id = ${sql.raw(session)}.id AND tt.sequence = 1
+      AND tt.sources IS NOT NULL`;
+
+/** The sources of the first turn of the outer statement's `session` row: a query. */
+export const firstTurnSources = (session: "sessions") =>
+  sql`SELECT tt.sources FROM turns tt
+              WHERE tt.session_id = ${sql.raw(session)}.id AND tt.sequence = 1`;
+
+/**
+ * The source lists of `sessionId`'s turns, those through turn `throughTurn`
+ * (every turn when null).
+ */
+export async function sourcesThroughTurn(
+  tx: Database,
+  sessionId: string,
+  throughTurn: number | null,
+): Promise<{ sources: unknown }[]> {
+  return rowsOf<{ sources: unknown }>(
+    await tx.execute(sql`
+        SELECT sources FROM turns
+        WHERE session_id = ${sessionId}::uuid AND sources IS NOT NULL
+          AND (${throughTurn}::int IS NULL
+            OR sequence <= ${throughTurn}::int)`),
+  );
+}
+
+/**
+ * Who asked turn `sequence` of `sessionId`, read only while the session is
+ * `workspaceId`'s; none when it has no such turn.
+ */
+export async function turnRequester(
+  tx: Database,
+  turn: { sessionId: string; sequence: number; workspaceId: string },
+): Promise<
+  | { id: string; requester_kind: string | null; requester_id: string | null }
+  | undefined
+> {
+  const [row] = rowsOf<{
+    id: string;
+    requester_kind: string | null;
+    requester_id: string | null;
+  }>(
+    await tx.execute(sql`
+      SELECT t.id, t.requester_kind, t.requester_id
+      FROM turns t JOIN sessions s ON s.id = t.session_id
+      WHERE t.session_id = ${turn.sessionId}::uuid
+        AND t.sequence = ${turn.sequence}
+        AND s.workspace_id = ${turn.workspaceId}::uuid`),
+  );
+  return row;
+}
 
 /**
  * Who asked the turn outer outbox row `row` speaks of (its `session_id` and
