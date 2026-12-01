@@ -494,8 +494,17 @@ describe("the month a call of unknown price counts in is UTC's, whatever the loc
     process.env.TZ = ZONE;
     await client.exec(`SET TIME ZONE '${ZONE}'`);
     expect(new Date("2030-11-30T20:00:00Z").getMonth()).toBe(11);
-    const { agentId } = await agentOf({ teamArchived: noAccount });
-    const root = noAccount ? agentKey : person(randomUUID());
+    const caller = async () => ({
+      agentId: (await agentOf({ teamArchived: noAccount })).agentId,
+      root: noAccount ? agentKey : person(randomUUID()),
+    });
+    const early = await caller();
+    // Its call is made after local midnight, before UTC's.
+    const late = await caller();
+    const next = ({ agentId, root }: typeof early) =>
+      issue(agentId, root, PRICED);
+    const answeredUnpriced = async ({ agentId, root }: typeof early) =>
+      used(await issued(agentId, root, PRICED), usageOf(UNPRICED, 900));
     const at = async (instant: string) => {
       setSystemTime(new Date(instant));
       // The database reads the faked clock, or the test proves nothing.
@@ -505,15 +514,17 @@ describe("the month a call of unknown price counts in is UTC's, whatever the loc
       expect(rows[0]?.hour).toBe(instant.slice(0, 13));
     };
     await at("2030-11-30T10:00:00Z");
-    await used(await issued(agentId, root, PRICED), usageOf(UNPRICED, 900));
+    await answeredUnpriced(early);
     // December in Seoul, still November in UTC.
     await at("2030-11-30T20:00:00Z");
-    expect(await issue(agentId, root, PRICED)).toMatchObject({
+    expect(await next(early)).toMatchObject({
       outcome: "refused",
       by: "unknown_price_tokens",
     });
+    await answeredUnpriced(late);
     await at("2030-12-01T00:00:01Z");
-    expect((await issue(agentId, root, PRICED)).outcome).toBe("issued");
+    expect((await next(early)).outcome).toBe("issued");
+    expect((await next(late)).outcome).toBe("issued");
   });
 });
 
