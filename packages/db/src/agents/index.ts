@@ -13,4 +13,5 @@ export {
   conversationGate,
   rolloutOf,
 } from "./conversation-gate.ts";
+export { releaseSnapshotOf } from "./release-snapshot.ts";
 export { unarchivedAgents } from "./unarchived-agents.ts";
