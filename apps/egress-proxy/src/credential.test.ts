@@ -5969,6 +5969,9 @@ describe("startCredentialProxy", () => {
           );
           expect((await messages(model.server.port)).status).toBe(403);
           expect(model.lines.join("\n")).toContain(`${NIC} ${OWN}`);
+          // Refused when judged, before the body is waited for: no usage
+          // ledger entry is opened for a call that never goes out.
+          expect(model.auth.ledgered).toEqual([]);
         });
 
         test("one installation address among several answers, IPv6 in any spelling and a listed VIP are refused", async () => {
