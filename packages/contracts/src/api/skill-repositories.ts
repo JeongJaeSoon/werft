@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import {
+  agentIdSchema,
   receiptIdSchema,
   timestampSchema,
   userIdSchema,
@@ -322,11 +323,11 @@ export const skillRepositorySkillSchema = z
     }),
     name_owner: z.enum(["upload", "github"]).nullable().meta({
       description:
-        "The source of the workspace skill that holds this name; null when none does.",
+        "The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null.",
     }),
     name_shared: z.boolean().meta({
       description:
-        "Another listed directory, in this or another registered repository, reads the same name.",
+        "This directory is in the repository and another listed directory, in this or another registered repository, reads the same name.",
     }),
     present: z.boolean().meta({
       description: "False once the directory is gone from the repository.",
@@ -435,8 +436,22 @@ export const putSkillRepositorySkillSwitchResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing.",
+          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
       }),
+      detached_agents: z
+        .array(
+          z
+            .object({
+              agent_id: agentIdSchema,
+              mode: z.enum(["required", "optional"]),
+            })
+            .strict(),
+        )
+        .optional()
+        .meta({
+          description:
+            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
+        }),
     })
     .strict();
 export type PutSkillRepositorySkillSwitchResponse = z.infer<

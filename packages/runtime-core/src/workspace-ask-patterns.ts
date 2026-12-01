@@ -63,56 +63,66 @@ function rgHiddenPatterns(policy: WorkspacePolicy): string[] {
 
 /**
  * The shell commands the policy keeps for a person, as patterns over one
- * command's text (`*` is any run of characters). One list for every engine:
- * the Claude adapter hands it to the engine as its ask rules, and an adapter
- * that answers an engine's ask itself reads the line against it.
+ * command's text (`*` is any run of characters), by what they guard. The
+ * Claude adapter hands some groups to the engine as deny rules and the rest
+ * as ask rules; see `workspaceAskPatterns` for the one list.
  */
-export function workspaceAskPatterns(
-  policy: WorkspacePolicy = WORKSPACE_POLICY,
-): string[] {
+export function workspaceAskGroups(policy: WorkspacePolicy = WORKSPACE_POLICY) {
   const letters = [...policy.read.inPlaceLetters];
   const bundles = letters.flatMap((a) => [
     a,
     ...letters.map((b) => `${a}${b}`),
   ]);
-  return [
-    ...policy.git.ask,
+  return {
+    gitShapes: policy.git.ask,
     // `git --no-pager add .env` puts a global option before the verb.
-    ...policy.git.askWhenSecretNamed.flatMap((command) =>
+    gitSecretNamed: policy.git.askWhenSecretNamed.flatMap((command) =>
       policy.secretNameParts.flatMap((part) => [
         `${command} *${part}*`,
         `git * ${command.slice("git ".length)} *${part}*`,
       ]),
     ),
-    ...policy.read.ask,
-    ...bundles.flatMap((b) => [`sed -${b}i*`, `sed * -${b}i*`]),
-    ...[...policy.read.addressChars].flatMap((c) => [
-      `sed *${c}w*`,
-      `sed *${c}W*`,
-      // A space or a tab may follow the command letter.
-      `sed *${c}e *`,
-      `sed *${c}e\t*`,
-    ]),
-    ...policy.fs.ask,
-    ...policy.fs.askWhenSecretNamed.flatMap((command) =>
+    sed: [
+      ...policy.read.ask,
+      ...bundles.flatMap((b) => [`sed -${b}i*`, `sed * -${b}i*`]),
+      ...[...policy.read.addressChars].flatMap((c) => [
+        `sed *${c}w*`,
+        `sed *${c}W*`,
+        // A space or a tab may follow the command letter.
+        `sed *${c}e *`,
+        `sed *${c}e\t*`,
+      ]),
+    ],
+    fsPaths: policy.fs.ask,
+    fsSecretNamed: policy.fs.askWhenSecretNamed.flatMap((command) =>
       policy.secretNameParts.map((part) => `${command} *${part}*`),
     ),
-    ...policy.secretRead.readers.flatMap((command) =>
+    secretReads: policy.secretRead.readers.flatMap((command) =>
       secretReadPatterns(policy, command),
     ),
-    ...policy.secretRead.gitReaders.flatMap((verb) =>
+    gitSecretReads: policy.secretRead.gitReaders.flatMap((verb) =>
       secretReadPatterns(policy, `git *${verb}*`, {
         clusters: verb === "grep",
         git: true,
       }),
     ),
-    ...rgHiddenPatterns(policy),
+    rgHidden: rgHiddenPatterns(policy),
     // `*` stands for the operands before the flag, which may be none.
-    ...policy.dev.commands.flatMap((command) =>
+    devPaths: policy.dev.commands.flatMap((command) =>
       policy.dev.ask.flatMap((flag) => [
         `${command}${flag.slice(1)}`,
         `${command} ${flag}`,
       ]),
     ),
-  ];
+  };
+}
+
+/**
+ * Every group of `workspaceAskGroups` as one list. An adapter that answers
+ * an engine's ask itself reads the line against it.
+ */
+export function workspaceAskPatterns(
+  policy: WorkspacePolicy = WORKSPACE_POLICY,
+): string[] {
+  return Object.values(workspaceAskGroups(policy)).flat();
 }

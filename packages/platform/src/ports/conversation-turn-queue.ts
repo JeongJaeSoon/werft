@@ -15,14 +15,20 @@ export type QueuedConversationTurn = Omit<
 
 /**
  * How a turn ended: as the runtime that held it reported, or closed here
- * because no runtime took it in time (`not_taken`) or the one that did let
- * its lease run out (`lease_expired`).
+ * because no runtime took it in time (`not_taken`), the one that did let
+ * its lease run out (`lease_expired`), an admin stopped its channel
+ * (`emergency_stopped`) or its agent's rollout left `on` before it was
+ * taken (`rollout_lowered`).
  */
 export type ConversationTurnOutcome =
   | ConversationTurnResult
   | {
       outcome: "failed";
-      reason: "not_taken" | "lease_expired" | "emergency_stopped";
+      reason:
+        | "not_taken"
+        | "lease_expired"
+        | "emergency_stopped"
+        | "rollout_lowered";
     };
 
 export type ConversationTurnReport =

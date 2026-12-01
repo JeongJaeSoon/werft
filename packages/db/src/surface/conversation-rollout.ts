@@ -1,15 +1,18 @@
 import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
+  defaultReportMode,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   WORKSPACE_MANAGER_ROLES,
 } from "@werft-ai/contracts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
+import { endUnstartedAgentTurns } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { rowsOf } from "../statement-rows.ts";
 
 // The Slack notice approval is retired: nothing here reads or writes
 // `slack_notice_approvals`. Its rows stay until the table is dropped.
@@ -29,7 +32,9 @@ async function lockAdminAndAgent(
   if (role === null || !WORKSPACE_MANAGER_ROLES.some((r) => r === role)) {
     return "not_admin";
   }
-  return (await rolloutOf(tx, place, "update")) === null ? "not_found" : null;
+  return (await rolloutOf(tx, place, "no key update")) === null
+    ? "not_found"
+    : null;
 }
 
 const actorOf = (userId: string) => ({
@@ -71,15 +76,25 @@ export type ConversationRolloutChange =
       after: ConversationRollout;
       /** Buffered messages a change to `off` removed. */
       bufferedDropped: number;
+      /** Slack turns not started yet that a change from `on` cancelled. */
+      cancelledTurns: number;
+      /** Open links given the report mode they had, as the default moved. */
+      reportModesKept: number;
     }
-  /** `on_unavailable`: `on` is not open yet. */
-  | { outcome: "not_found" | "not_admin" | "on_unavailable" };
+  /** `on_requires_shadow`: `on` asked of a switch at `off`. */
+  | { outcome: "not_found" | "not_admin" | "on_requires_shadow" };
+
+/** Why a change from `on` cancelled what it did, on its turns and receipt. */
+export const ROLLOUT_LOWERED = "rollout_lowered";
 
 /**
  * Changes the agent's conversation switch, by a workspace owner or admin
  * (`by.userId`, checked under its lock) or the operator CLI, under the
- * agent's row lock. A change writes one `set_conversation_rollout` receipt in
- * its transaction; `off` also empties the agent's judgment buffer.
+ * agent's row lock. `on` is taken from `shadow` alone. A change writes one
+ * `set_conversation_rollout` receipt in its transaction; `off` also empties
+ * the agent's judgment buffer, a change from `on` cancels its Slack turns
+ * not started yet, and a change across `on` keeps each open thread's report
+ * mode.
  */
 export async function setConversationRollout(
   db: Database,
@@ -91,17 +106,12 @@ export async function setConversationRollout(
 ): Promise<ConversationRolloutChange> {
   return db.transaction(async (tx) => {
     if (typeof input.by === "string") {
-      if ((await rolloutOf(tx, input, "update")) === null) {
+      if ((await rolloutOf(tx, input, "no key update")) === null) {
         return { outcome: "not_found" };
       }
     } else {
       const refused = await lockAdminAndAgent(tx, input, input.by.userId);
       if (refused !== null) return { outcome: refused };
-    }
-    if (
-      !SETTABLE_CONVERSATION_ROLLOUT_VALUES.some((v) => v === input.rollout)
-    ) {
-      return { outcome: "on_unavailable" };
     }
     const before = await rolloutOf(tx, input);
     if (before === null) return { outcome: "not_found" };
@@ -111,12 +121,28 @@ export async function setConversationRollout(
         before,
         after: before,
         bufferedDropped: 0,
+        cancelledTurns: 0,
+        reportModesKept: 0,
       };
+    }
+    if (!settable(before, input.rollout)) {
+      return { outcome: "on_requires_shadow" };
     }
     await tx
       .update(agents)
       .set({ conversationRollout: input.rollout })
       .where(eq(agents.id, input.agentId));
+    const reportModesKept = await keepReportModes(
+      tx,
+      input.agentId,
+      before,
+      input.rollout,
+    );
+    const cancelledTurns = lowersFromOn(before, input.rollout)
+      ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
+      : 0;
+    // After the queue, as a channel's emergency stop takes the queue before
+    // the same buffer rows.
     const bufferedDropped =
       input.rollout === "off"
         ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
@@ -136,9 +162,10 @@ export async function setConversationRollout(
         before,
         after: input.rollout,
         by: person === null ? input.by : "web",
-        // Kept for readers of older receipts, where a lowering named why.
-        reason: null,
+        reason: lowersFromOn(before, input.rollout) ? ROLLOUT_LOWERED : null,
         buffered_dropped: bufferedDropped,
+        cancelled_turns: cancelledTurns,
+        report_modes_kept: reportModesKept,
       },
       ...(person === null ? {} : { actor: actorOf(person) }),
       requestId: input.requestId ?? null,
@@ -148,15 +175,69 @@ export async function setConversationRollout(
       before,
       after: input.rollout,
       bufferedDropped,
+      cancelledTurns,
+      reportModesKept,
     };
   });
 }
 
-/** The live agent's switch, or null for none; `lock` locks its row so. */
+/** The switch's order: `on` only from `shadow`; any other change is taken. */
+function settable(
+  before: ConversationRollout,
+  after: ConversationRollout,
+): boolean {
+  if (!SETTABLE_CONVERSATION_ROLLOUT_VALUES.some((v) => v === after)) {
+    return false;
+  }
+  return after !== "on" || before === "shadow";
+}
+
+const lowersFromOn = (
+  before: ConversationRollout,
+  after: ConversationRollout,
+) => before === "on" && after !== "on";
+
+/**
+ * An open link whose thread takes its report mode from the rollout's default
+ * (`reportModeOf`: no mode of its own, and a DM or a channel that picks none)
+ * would change mode mid-thread as the rollout crosses `on`. Each is given the
+ * mode it had, so the thread ends as it began: a progress message posted
+ * under `on` gets its last edit after a lowering. A link the start pass has
+ * not moved from `summary` keeps its NULL. Nothing moves between `off` and
+ * `shadow`, whose default is the same.
+ */
+async function keepReportModes(
+  tx: Database,
+  agentId: string,
+  before: ConversationRollout,
+  after: ConversationRollout,
+): Promise<number> {
+  const kept = defaultReportMode(before);
+  if (kept === defaultReportMode(after)) return 0;
+  return rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      UPDATE session_links l SET report_mode = ${kept}
+      FROM surface_bindings b
+      WHERE b.id = l.surface_binding_id
+        AND l.agent_id = ${agentId}::uuid
+        AND l.closed_at IS NULL
+        AND l.report_mode IS NULL
+        AND l.visibility <> 'summary'
+        AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
+      RETURNING l.id::text AS id`),
+  ).length;
+}
+
+/**
+ * The live agent's switch, or null for none; `lock` locks its row so. A change
+ * takes `no key update`: it waits for and holds off those reading the switch
+ * under a share, yet lets a row naming the agent (a link's post, a turn's
+ * status) take its key share, as the change itself waits on such rows.
+ */
 export async function rolloutOf(
   db: Database,
   place: Place,
-  lock?: "update" | "share",
+  lock?: "no key update" | "share",
 ): Promise<ConversationRollout | null> {
   const query = db
     .select({ rollout: agents.conversationRollout })

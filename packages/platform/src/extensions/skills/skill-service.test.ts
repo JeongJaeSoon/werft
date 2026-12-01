@@ -72,6 +72,7 @@ function setup(options: { ownIds?: boolean } = {}) {
   const newId = () =>
     `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
   const store: ExtensionBundleStore = {
+    restepNotice: async () => false,
     find: async (_ws, id) => rows.find((r) => r.id === id) ?? null,
     findByDigest: async (_ws, digest) =>
       rows.find((r) => r.digest === digest) ?? null,

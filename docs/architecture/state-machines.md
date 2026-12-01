@@ -35,7 +35,9 @@
 - 질문 요청: 에이전트가 사람에게 묻는 질문.
 - 권한 요청: 엔진이 도구 호출을 사람에게 물었고 어댑터가 그 물음에 스스로 답하지 않은 경우.
 
-어댑터는 엔진이 물은 shell 명령과 파일 쓰기를 작업 공간 정책으로 다시 읽고, 사람에게 남길 까닭을 찾지 못하면 스스로 답한다(감사 근거 `sandbox_boundary`). 그런 호출은 요청이 되지 않으므로 위 전이를 일으키지 않는다. 판정은 글자로 하므로 변수·치환이 만드는 경로와 스크립트 안의 동작은 보지 못한다. 사람에게 남는 권한 요청을 묶으면 다음과 같다. 판정기의 시험은 `packages/runtime-core/src/asked-line.test.ts`에 있다.
+Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. 작업 공간 정책의 묻기 목록은 엔진에 두 갈래로 넘어간다. 정책의 `refused` 부분(키 쓰기, 이름으로 비밀 파일 읽기·복사·`git add`·`commit`, `git -c`와 git 설정 파일·범위 옵션, 별칭, `gh` 자격)은 `permissions.deny`가 되어 규칙 단계에서 거절되고 요청이 되지 않는다. 비밀 파일의 Read deny는 같은 파일의 Write·Edit도 막으므로, 그 이름의 쓰기는 `permissions.ask` 경로(`.git/config` 등)라도 거절된다. 나머지는 `permissions.ask`가 되어 auto 모드에서도 분류기를 거치지 않고 권한 요청이 된다. 다만 엔진은 Edit ask를 셸의 쓰기 대상(`tee`, redirect)에 맞추지 않으므로, auto에서 셸로 그 경로에 쓰는 줄은 다른 규칙에 먼저 걸리지 않으면 분류기가 판정한다. 그 밖의 호출은 allow 규칙에 맞으면 바로 실행되고, auto 모드에서는 나머지를 분류기가 판정한다. 그래도 엔진이 묻는 호출은 `canUseTool`에서 허용 목록 확인과 admission을 지나면 모두 권한 요청이 된다.
+
+Codex 어댑터는 엔진이 물은 shell 명령과 파일 쓰기를 작업 공간 정책으로 다시 읽고, 사람에게 남길 까닭을 찾지 못하면 스스로 답한다(감사 근거 `sandbox_boundary`). 그런 호출은 요청이 되지 않으므로 위 전이를 일으키지 않는다. 판정은 글자로 하므로 변수·치환이 만드는 경로와 스크립트 안의 동작은 보지 못한다. Codex에서 사람에게 남는 권한 요청을 묶으면 다음과 같다. 판정기의 시험은 `packages/runtime-core/src/asked-line.test.ts`에 있다.
 
 | 사람에게 남는 것 | 판정하는 곳 |
 | --- | --- |
@@ -43,8 +45,6 @@
 | 비밀 이름, `.git`, `.claude` 경로에 쓰기 | 같음, 파일 도구는 `writeKeptForPerson` |
 | 작업 공간 밖 경로 | 같음 |
 | 위 셋이 없어도: shell이 어디에 서 있는지 알 수 없을 때(줄이 말하지 않는 이동, 여덟 곳 넘는 자리), 작업 공간 디렉터리 자체에 쓰기, 너무 깊이 감싼 스크립트, 묻기 목록과 대조하기에 너무 긴 줄 | 같음 |
-| Claude 엔진 auto 모드에서 확실히 나뉘지 않는 줄, 목록 밖 명령, 파일 도구 | `askedLineRefusal`(분류기가 뒤에 있어 좁게 읽는다) |
-| 엔진이 물은 MCP 도구(서버가 판정하는 도구 제외), plan 모드에서 엔진이 물은 호출, release가 Bash나 파일 도구를 deny 규칙으로 좁힌 세션, shell의 위치를 모르는 호출 | Claude 어댑터의 `canUseTool` |
 | 읽어 낼 수 없는 명령 꼴(알 수 없는 shell 시작 꼴), 모르는 모양의 파일 변경 기록, 더 넓은 `grantRoot` | Codex 어댑터의 `sandbox-answers.ts` |
 
 - 서버가 판정하는 push 관문(push 요청의 allow·ask·deny)과 토큰 범위는 이 절의 대상이 아니고 바뀌지 않는다.
@@ -52,10 +52,10 @@
 지킬 성질:
 
 - 권한 요청이 줄어도 질문 요청의 기다림, park, 이어 하기는 그대로 동작한다.
-- 어댑터가 스스로 답한 호출은 요청을 만들지 않고, 감사에는 `sandbox_boundary`로 남는다(Claude는 도구가 끝났다는 hook을 받은 뒤, Codex는 답할 때 보고한다. Claude에서 엔진이 그 뒤 거절했거나 끝 hook이 오지 않으면 줄이 남지 않는다).
+- Codex 어댑터가 스스로 답한 호출은 요청을 만들지 않고, 감사에는 답할 때 `sandbox_boundary`로 남는다.
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다. 답 없이 모두 만료된 park는 사람의 resume이 있어야 이어진다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `a line the policy does not keep runs without a person, recorded as the sandbox's`와 `… still goes to a person` 표, `packages/adapters/runtimes/codex/src/run.test.ts`의 `work inside the session's sandbox` 묶음, `packages/runtime-core/src/asked-line.test.ts`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/adapters/runtimes/codex/src/run.test.ts`의 `work inside the session's sandbox` 묶음, `packages/runtime-core/src/asked-line.test.ts`.
 
 ### 멈춤(stop)이 일으키는 전이
 
@@ -804,7 +804,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 - 판단을 기록하는 transaction은 판단한 글의 버퍼 행과 그 행만 있던 주제를 지운다. 다만 rollout이 `on`이고 `speak`가 글을 골랐으면 고른 글의 주제는 남긴다. 턴은 그 transaction 뒤에 그 주제에 쓰이기 때문이다. 턴이 나지 않으면(rollout `on`이 아니게 됨, `not_started`, `source_deleted`, `channel_stopped`) speaker가 그 주제를 비었을 때 지운다(`packages/db/src/conversations/unasked-turns.test.ts` "a batch that spoke keeps its post's topic for the turn", platform "... lets its topic go ...").
 - 판단을 기록한 뒤 턴을 내기 전에 프로세스가 죽으면 그 판단의 턴은 나지 않는다(`turn_id`·`answer` 둘 다 없이 남는다). 남긴 주제도 빈 채로 남는다. 알려진 한계다.
 - 판단 기록과 턴 내기는 다른 transaction이다. 그 틈에 같은 주제의 마지막 다른 버퍼 행이 지워지면(다른 묶음의 기록, 기한 지난 행 정리) 주제도 지워져 턴이 나지 않고 `not_started`가 남는다. 잘못 올리는 글은 없다. 다시 시도하지 않는다. 알려진 한계다.
-- rollout을 `shadow`·`off`로 내리거나 binding만 철회해도 이미 낸 턴은 계속 돌아 답할 수 있다. 멘션 턴과 같다. 내림과 철회는 다음 턴부터 적용되고, 지금 멈추는 것은 긴급 정지가 맡는다. 긴급 정지는 채널의 돌고 있는 대화 턴을 요청자와 상관없이 끝내고, 보내기 시작하지 않은 글(`sending` 전)을 막는다. 이미 `sending`이 된 글은 올라갈 수 있다. W1은 `on` → `shadow` 때 큐에 든(아직 시작하지 않은) 대화 턴을 취소한다(W1 사양).
+- binding만 철회하면 이미 낸 턴은 계속 돌아 답할 수 있다. 멘션 턴과 같다. rollout을 `shadow`·`off`로 내리면 이미 시작한 턴만 그렇다(아래). 철회는 다음 턴부터 적용되고, 지금 멈추는 것은 긴급 정지가 맡는다. 긴급 정지는 채널의 돌고 있는 대화 턴을 요청자와 상관없이 끝내고, 보내기 시작하지 않은 글(`sending` 전)을 막는다. 이미 `sending`이 된 글은 올라갈 수 있다. `on`에서 내리면 아직 시작하지 않은 Slack 대화 턴은 `rollout_lowered`로 취소된다(4절 "내릴 때"). 이미 시작한(`leased`) 턴은 끝까지 돌아 답할 수 있다.
 - `shadow`에서 기록한 직후 `on`이 되면, 판단이 남은 주제를 다른 글이 쓰고 있을 때만 턴이 난다. 비어서 지워졌으면 `not_started`가 남는다.
 
 ### 작업 스레드의 답글
@@ -1028,31 +1028,51 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ## 4. rollout 스위치
 
-에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 owner·admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다(`reason`은 null). 순서는 `off`→`shadow`→`on`이고, 지금은 `shadow`까지만 연다. shadow→on은 W1이 연다.
+에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 owner·admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. API 키로는 바꾸지 못한다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다. receipt에는 `before`·`after`·`by`와 함께 취소한 대화 턴 수(`cancelled_turns`)와 보고 방식을 적어 둔 링크 수(`report_modes_kept`)가 실리고, `on`에서 내려온 변경의 `reason`은 `rollout_lowered`, 그 밖은 null이다. 순서는 `off`→`shadow`→`on`이고, `on`은 `shadow`에서만 간다.
 
 ### 전이 표
 
-| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
+| 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
 | `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "off → shadow needs no approval…", "off → shadow needs no live Slack install either" |
-| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다 | 같음 | "shadow → off empties the buffer and holds nothing new" |
-| `on` | `shadow`, `off` | 없음(SQL로 `on`이 된 에이전트를 내리는 길) | 같음 | "on → shadow and on → off are taken, for a switch SQL left on" |
-| `off`, `shadow` | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않는다. `on`인 에이전트에 `on`을 주면 아래처럼 거절된다 | 같음 | "the value it holds changes nothing and writes no receipt" |
+| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "shadow → off empties the buffer and holds nothing new", "shadow → off and a change to on cancel nothing", "shadow ↔ off moves no report mode" |
+| `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "shadow → on is taken, from the web and the operator CLI, and keeps the buffer", "off·shadow → on gives the open threads that follow the rollout per_step" |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
+| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "the value it holds changes nothing and writes no receipt" |
 
 ### 막을 전이
 
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
-| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_unavailable`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing" |
-| `shadow` → `on`, `on` → `on` | 같음. W1이 열 때까지 | "shadow → on is refused until W1 opens it"(`on` → `on`도 같은 시험) |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 403 `workspace_admin_required`(에이전트 admin도) | "owners and admins change it…" |
+| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing", "on reaches nothing but through shadow: every way to on starts there" |
+| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+
+`rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
+
+### 내릴 때(`on` → `shadow`·`off`)
+
+같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
+
+시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
+
+### 보고 방식
+
+링크의 보고 방식이 비어 있고, DM이거나 채널의 보고 방식도 비어 있으면 그 링크는 rollout의 기본값(`on`이면 `progress`, 그 밖은 `per_step`)을 따른다. 기본값이 바뀌는 전이(`on`으로 가거나 `on`에서 내려옴)는 그런 열린 링크(`summary` 공개가 아닌 것)에 바뀌기 전 기본값을 적는다(`keepReportModes`). 그래서 열린 작업은 하던 방식대로 보고하고, 새 기본값은 그 뒤에 열린 작업부터 쓰인다. `shadow` ↔ `off`는 기본값이 같아 아무것도 적지 않는다.
 
 없앤 전이: 고지 승인 철회 → `off`, 다시 승인이 필요해짐(고지 판 바뀜, 승인한 Slack 팀이 설치에서 빠짐) → `off`. 둘 다 reconciler와 철회 경로가 스위치를 스스로 내리던 전이다. 이제 스위치는 사람이 바꿀 때만 바뀐다. 전에 쓰인 `by: reconciler` receipt는 그대로 읽힌다.
 
 ### 지킬 성질
 
+- `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "on reaches nothing but through shadow: every way to on starts there".
+- 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 발급은 에이전트 줄을 다른 무엇(binding, 토픽, 글 표시)보다 먼저 잡는다. 비공개 채널의 승인도 에이전트 줄(`FOR NO KEY UPDATE`)을 binding보다 먼저 잡으므로, binding을 쥔 발급이 에이전트를 기다리는 고리가 없다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 그래서 채널 긴급 정지(에이전트 `KEY SHARE`)와 내림이 같이 들어올 수 있고, 둘은 큐 잠금 → permit → 턴 → 판단 버퍼의 같은 순서로 잡는다. `off`로 내릴 때 판단 버퍼를 턴을 끝낸 뒤에 지우는 까닭이다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
+- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each change writes one receipt in its transaction; leaving on names rollout_lowered", "the value it holds changes nothing and writes no receipt".
 - 대화 gate(`conversationGate`)는 스위치만 본다. `off`면 닫히고(`rollout_off`) `shadow`·`on`이면 열린다. 시험: "it follows the switch alone".
 - 이 변경은 저장된 스위치 값을 바꾸지 않는다. `off`인 에이전트는 승인 줄이 있든 없든 배포 뒤에도 `off`로 남아 글을 쥐지 않고 채널 안내도 쓰지 않는다. 시험: "an agent at off, approved or not, stays off and does not listen".
 - 승인이 서 있던 동안에는 세 길(올릴 때 판단, 철회, reconciler)이 승인 없는 에이전트의 스위치를 `off`로 두었다. 다만 gate는 바로 닫혀도 저장값은 reconciler가 내릴 때까지 올라가 있었다. 승인 없는 Slack 팀이 더해졌거나 살아 있는 설치가 없어졌는데 reconciler가 아직 내리지 못한 에이전트(다음 pass 전, dry-run, 실패)는 배포 뒤 gate가 열린다. 옛 gate가 닫은 것은 판단과 채널 안내뿐이고 버퍼에 담는 일은 저장값을 봤으므로, 기한이 남은 버퍼의 글도 판단된다. 설치와 듣는 채널이 있으면 새 글도 담긴다. 배포 바로 전에 `packages/db/src/surface/raised-without-notice-approval.sql`로 그런 에이전트를 찾는다. 쿼리와 배포 사이에 승인 충족이나 대상을 바꾸는 설치·연결·스위치 변경이 있으면 다시 돌린다. 옛 reconciler가 남아 있는 동안(배포 중, 되돌림) dry-run이 아닌 그 pass는 승인 없이 올라간 에이전트를 다시 보고 스위치를 `off`로 내리고 담긴 글을 지운다. 그래서 스위치는 옛 reconciler가 모두 내려간 뒤에 올린다. 설치가 없어 목록에 오른 에이전트는 gate가 열려도 설치가 되살아나기 전에는 글을 받지 않는다. 시험: "the pre-deploy check for raised agents the approval held closed".
 - 승인된 `shadow` 에이전트는 `shadow`로 남아 계속 듣는다. 철회된 승인 줄은 스위치를 내리지 않는다. 시험: "an approved agent at shadow stays at shadow and keeps listening", "a revoked approval row neither closes the gate nor lowers a raised switch".
 - 채널 안내(`slack_outbox`의 `channel_notice` 행)는 스위치가 올라간 에이전트가 '모든 글'을 듣는 적격 채널마다 승인 없이 한 번 쓴다. 같은 판으로는 다시 쓰지 않고, 다시 알리라는 고지 판이 오면 그 판에서 한 번 더 쓴다. 문구만 바뀐 판에는 쓰지 않는다. 전송이 확정 실패하면 같은 판으로 다른 키의 행을 다시 쓴다. 한 판의 행은 첫 시도를 포함해 5개까지다(다시 시도는 4번). 시험: `apps/control-host/src/slack/channel-notice.integration.test.ts`의 "an agent raised with no approval tells its channels as one approved did".
+
+### 한계
+
+- 다시 시도를 발급한 직후, 큐에 넣기 전에 내림이 그 턴을 취소하면, 발급 뒤에 쓰는 "다시 해 볼게요" 안내는 이미 outbox에 들어가 있을 수 있다. 턴은 돌지 않는다.
+- 스위치 변경과 겹쳐 새로 열린 링크는 보고 방식을 적는 `UPDATE`가 보지 못할 수 있다. 그 링크는 새 기본값을 따른다.
