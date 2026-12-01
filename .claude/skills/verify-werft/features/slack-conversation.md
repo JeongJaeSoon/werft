@@ -127,12 +127,14 @@ z1_turns $((S + 3)) "$MAIN"
 a0_sql "select thread_id, role, closed_at is not null closed from session_links where session_id='$TASK2' or thread_id='$(z1_ts $((S + 3)))'"
 a0_sql "select status from turns where session_id='$TASK2' order by created_at"
 a0_sql "select channel_id, thread_ts, session_id='$TASK2' as task2 from task_thread_mirrors"
+a0_sql "select body->>'link_url' as link_url from slack_outbox where thread_ts='$(z1_ts $((S + 3)))' and kind='conversation_reply'"   # 원래 스레드(p<S+2의 ts>)의 permalink
+a0_mock /fake/messages | jq -r --arg c "$MAIN" --arg t "$(z1_ts $((S + 3)))" '.messages[]|select(.channelId==$c and .threadTs==$t)|.text'
 z1_outbox $((S + 3)) "$MAIN"
 z1_thread "$MAIN" $((S + 3))
 z1_thread "$MAIN" $((S + 2))
 ```
 
-기대: 새 스레드의 턴 `decided`·`route_to_task`·`task_effect` `routed`·`routed` t. 새 스레드에는 `session_links` 행이 생기지 않는다(link는 P-Z1-2의 스레드 하나). 새 스레드가 원래 작업을 가리키는 것은 `task_thread_mirrors` 한 행이다(그 새 스레드, `task2` t). 작업의 턴이 둘로 늘고 둘 다 `completed`. 새 스레드의 outbox는 `reaction`과 안내 한 줄(`conversation_reply`) 둘이고, mock의 그 스레드 글도 안내 하나(원래 스레드 permalink를 단 넘김 안내, 아래 Gotchas의 언어)뿐이다. 작업의 답(`routed`)은 P-Z1-2의 스레드에 붙는다.
+기대: 새 스레드의 턴 `decided`·`route_to_task`·`task_effect` `routed`·`routed` t. 새 스레드에는 `session_links` 행이 생기지 않는다(link는 P-Z1-2의 스레드 하나). 새 스레드가 원래 작업을 가리키는 것은 `task_thread_mirrors` 한 행이다(그 새 스레드, `task2` t). 작업의 턴이 둘로 늘고 둘 다 `completed`. 새 스레드의 outbox는 `reaction`과 안내 한 줄(`conversation_reply`) 둘이고, mock의 그 스레드 글도 안내 하나(원래 스레드 permalink를 단 넘김 안내, 아래 Gotchas의 언어)뿐이다. `link_url`과 mock 글의 링크는 P-Z1-2 멘션의 ts를 가리킨다(`…/archives/<MAIN>/p<ts에서 점을 뺀 값>`). 작업의 답(`routed`)은 P-Z1-2의 스레드에 붙는다.
 
 ### P-Z1-4 — DM
 
@@ -301,12 +303,14 @@ a0_mock /fake/messages > "$EVIDENCE/z1-messages.json"
 jq -c '{all:(.messages|length), ephemeral:([.messages[]|select(.method=="chat.postEphemeral")]|length), no_thread_ts:([.messages[]|select(.threadTs==null)]|length)}' "$EVIDENCE/z1-messages.json"
 NOTS=$(jq -r '[.messages[]|select(.threadTs==null)|.ts]|map("'"'"'"+.+"'"'"'")|join(",")' "$EVIDENCE/z1-messages.json")
 [ -n "$NOTS" ] && a0_sql "select kind, count(*) from slack_outbox where slack_ts in ($NOTS) group by kind order by kind"
+# outbox와 짝이 없는 맨 위 mock 글: 0이어야 한다(전송이 uncertain으로 남아 slack_ts가 없는 줄도 여기 잡힌다)
+[ -n "$NOTS" ] && a0_sql "select count(*) as unmatched from unnest(array[$NOTS]) as m(ts) where not exists (select 1 from slack_outbox o where o.slack_ts = m.ts)"
 a0_mock /fake/statuses > "$EVIDENCE/z1-statuses.json"
 jq -c '.statuses|group_by(.channelId+"/"+.threadTs)|map({last:(.[-1].status)})|{threads:length, last_values:(group_by(.last)|map({last:.[0].last, threads:length}))}' "$EVIDENCE/z1-statuses.json"
 a0_sql "select requester_kind, state, count(*) as turns, count(*) filter (where slack_status_reset_at is not null) as reset, count(*) filter (where ended_at is null) as open from conversation_turns group by 1,2 order by 1,2"
 ```
 
-기대: `threadTs`가 없는 글은 `welcome`과 `channel_notice`뿐이다(종류별 수를 보고한다). 둘은 설계상 맨 위 글이다: `packages/adapters/chat/slack/src/slack-welcome.ts`와 `slack-channel-notice.ts`가 `threadTs: ""`로 넣는다. 그 밖의 종류(답, 진행 메시지, 작업 보고, 안내)는 0이다. 상태를 받은 스레드마다 마지막 값은 `active`이고 `processing`으로 남은 스레드는 없다. 대화 턴은 모두 `ended`이고 `reset` = `turns`다(청하지 않은 턴도 되돌림 시각은 찍힌다).
+기대: `threadTs`가 없는 글은 `welcome`과 `channel_notice`뿐이다(종류별 수를 보고한다). 종류별 수의 합이 `no_thread_ts`와 같고 `unmatched`는 0이다. 둘은 설계상 맨 위 글이다: `packages/adapters/chat/slack/src/slack-welcome.ts`와 `slack-channel-notice.ts`가 `threadTs: ""`로 넣는다. 그 밖의 종류(답, 진행 메시지, 작업 보고, 안내)는 0이다. 상태를 받은 스레드마다 마지막 값은 `active`이고 `processing`으로 남은 스레드는 없다. 대화 턴은 모두 `ended`이고 `reset` = `turns`다(청하지 않은 턴도 되돌림 시각은 찍힌다).
 
 ## Gotchas
 
