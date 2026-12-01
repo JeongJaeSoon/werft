@@ -60,7 +60,8 @@ export type SetManagingTeamResult =
 
 /**
  * `subject_not_found`: no member or team by that id in the workspace.
- * `subject_inactive`: one that would leave the agent with no live admin.
+ * `subject_inactive`: a disabled person, a deleted team, or a team the
+ * naming found no active member in.
  * `not_ownerless`: the agent is archived, or someone administers it now.
  * `subject_changing`: the team's members kept changing under the naming
  * (a full sample it read had no active team member left once locked,

@@ -70,7 +70,7 @@ export const LAST_AGENT_ADMIN = () =>
     "This is the agent's last admin; add another person or team first",
   );
 
-/** Naming this admin would leave the agent with no live admin. */
+/** A disabled person, a deleted team, or a team the naming found no active member in. */
 export const ADMIN_SUBJECT_INACTIVE = (reason: AdminSubjectInactiveReason) =>
   new SessionServiceError(
     "ADMIN_SUBJECT_INACTIVE",

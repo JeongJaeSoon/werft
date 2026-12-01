@@ -493,7 +493,7 @@ async function change(
   });
 }
 
-/** No one live administers the agent now (`ownerlessNow`). */
+/** The agent is not archived and no one live administers it now (`ownerlessNow`). */
 async function ownerlessAgent(tx: Database, agentId: string) {
   const [row] = await tx
     .select({ ownerless: ownerlessNow(tx) })
