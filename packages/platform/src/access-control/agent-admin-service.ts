@@ -249,6 +249,11 @@ export function createAgentAdminService(deps: {
           throw ADMIN_SUBJECT_INACTIVE(result.reason);
         case "not_ownerless":
           throw AGENT_NOT_OWNERLESS();
+        case "subject_changing":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "The team's members kept changing while it was being named; try again",
+          );
         case "actor_inactive":
           throw new SessionServiceError(
             "FORBIDDEN",

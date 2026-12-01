@@ -723,6 +723,7 @@ describe("agent.ownerless.manage: the workspace's owners and admins only", () =>
         },
       ],
       [{ outcome: "not_ownerless" }, { code: "AGENT_NOT_OWNERLESS" }],
+      [{ outcome: "subject_changing" }, { code: "REVISION_CONFLICT" }],
       [{ outcome: "subject_not_found" }, { code: "NOT_FOUND" }],
       [{ outcome: "not_found" }, { code: "NOT_FOUND" }],
       [

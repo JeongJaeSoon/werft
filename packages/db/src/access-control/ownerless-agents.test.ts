@@ -3,11 +3,12 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import type { AgentAdminSubject, Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  agentAdminTeams,
   agents,
   memberships,
   memberTeams,
@@ -17,7 +18,12 @@ import {
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
-import { createPostgresAgentAdminStore } from "./agent-admins.ts";
+import {
+  assignOwnerless,
+  createPostgresAgentAdminStore,
+  SAMPLE_ATTEMPTS,
+  TEAM_MEMBERS_LOCKED,
+} from "./agent-admins.ts";
 import { reconcileAgentOwnership } from "./agent-ownership.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 import { createPostgresMemberStore } from "./members.ts";
@@ -176,6 +182,98 @@ describe("ownerless agents: one judgement for the list, the mark and the assignm
     });
     expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
   });
+
+  test("effectively none: an agent whose only admin is a team with no members (the fixture's default) is listed, though it has an admin row", async () => {
+    const w = await world();
+    const id = randomUUID();
+    const agentId = await fixtureAgent(db, {
+      id,
+      workspaceId: w.ws,
+      managingTeamId: await newTeam(db, w.owner),
+      slug: `a-${id.slice(0, 8)}`,
+      name: "agent",
+    });
+    expect(await listed(w.ws)).toEqual([
+      { id: agentId, reason: "admins_inactive" },
+    ]);
+  });
+
+  test("an agent left with no admin row by SQL alone, the commit check skipped, is listed no_admin", async () => {
+    const w = await world();
+    const agentId = await agentIn(w, { teamId: await newTeam(db, w.owner) });
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+      await tx
+        .delete(agentAdminTeams)
+        .where(eq(agentAdminTeams.agentId, agentId));
+    });
+    expect(await listed(w.ws)).toEqual([{ id: agentId, reason: "no_admin" }]);
+  });
+
+  test("an agent deleted in the app keeps its admin rows but is neither listed nor assignable", async () => {
+    const w = await world();
+    const gone = await person(db, w.ws, "member");
+    const live = await person(db, w.ws, "member");
+    const agentId = await agentIn(w, { userId: idOf(gone) });
+    expect((await disable(w.owner, gone)).outcome).toBe("changed");
+    expect(await listedIds(w.ws)).toContain(agentId);
+    // As the app's archive writes it.
+    await db
+      .update(agents)
+      .set({
+        status: "archived",
+        deletedAt: new Date(),
+        deletedBy: idOf(w.owner),
+      })
+      .where(eq(agents.id, agentId));
+    expect(await listedIds(w.ws)).not.toContain(agentId);
+    const receiptId = randomUUID();
+    expect(
+      await assign(w.owner, agentId, { kind: "user", id: idOf(live) }, receiptId),
+    ).toEqual({ outcome: "not_found" });
+    expect(await receiptRows(receiptId)).toBe(0);
+  });
+
+  test("a team whose locked members are gone on every attempt answers subject_changing, unlike a team with no live member, and writes nothing", async () => {
+    const w = await world();
+    const agentId = await agentIn(w, { teamId: await newTeam(db, w.owner) });
+    const teamId = await newTeam(db, w.owner);
+    const stale: string[] = [];
+    for (let i = 0; i < TEAM_MEMBERS_LOCKED; i++) {
+      const member = await person(db, w.ws, "member");
+      await joinTeam(db, w.owner, teamId, member);
+      expect((await disable(w.owner, member)).outcome).toBe("changed");
+      stale.push(idOf(member));
+    }
+    const subject = { kind: "team", id: teamId } as const;
+    let reads = 0;
+    const receiptId = randomUUID();
+    // Each attempt's unlocked read still finds a full sample live, as when
+    // they all go between that read and the locks.
+    const result = await assignOwnerless(
+      db,
+      {
+        actor: acting(w.owner),
+        receiptId,
+        agentId,
+        subject,
+        managerRoles: MANAGERS,
+      },
+      async () => {
+        reads++;
+        return stale;
+      },
+    );
+    expect(result).toEqual({ outcome: "subject_changing" });
+    expect(reads).toBe(SAMPLE_ATTEMPTS);
+    expect(await receiptRows(receiptId)).toBe(0);
+    expect(await listedIds(w.ws)).toContain(agentId);
+    // Read for real, the team has no one live: the other answer.
+    expect(await assign(w.owner, agentId, subject)).toEqual({
+      outcome: "subject_inactive",
+      reason: "team_no_active_member",
+    });
+  }, 30_000);
 
   test("the three ways to lose every admin are listed at once and marked by the same pass; an assignment leaves the list at once and the next pass clears the mark", async () => {
     const w = await world();

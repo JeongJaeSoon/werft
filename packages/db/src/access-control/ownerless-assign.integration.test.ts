@@ -109,12 +109,23 @@ integration(
       return { ws, owner, agentId, teamId, memberId: idOf(member) };
     }
 
-    // A connection holding a transaction open, and its backend pid.
+    // A connection holding a transaction open, and its backend pid. `letGo`
+    // rolls back whatever the test left open (after a COMMIT it is a no-op)
+    // so a failed test does not hand the pool a held lock.
     async function hold() {
       const held = await pool.connect();
-      const { rows } = await held.query("SELECT pg_backend_pid() AS pid");
-      await held.query("BEGIN");
-      return { held, pid: rows[0].pid as number };
+      const letGo = async () => {
+        await held.query("ROLLBACK").catch(() => undefined);
+        held.release();
+      };
+      try {
+        const { rows } = await held.query("SELECT pg_backend_pid() AS pid");
+        await held.query("BEGIN");
+        return { held, pid: rows[0].pid as number, letGo };
+      } catch (error) {
+        await letGo();
+        throw error;
+      }
     }
 
     // Until a session waits on the held transaction: the naming is queued
@@ -176,7 +187,7 @@ integration(
 
     test("an archive holding the team first: the naming waits, reads the archive and is refused with no receipt", async () => {
       const r = await round();
-      const { held, pid } = await hold();
+      const { held, pid, letGo } = await hold();
       try {
         await held.query(
           "SELECT 1 FROM member_teams WHERE id = $1 FOR UPDATE",
@@ -198,7 +209,7 @@ integration(
         expect(await receiptCount(receiptId)).toBe(0);
         expect(await liveTeamRows(r.agentId)).toBe(0);
       } finally {
-        held.release();
+        await letGo();
       }
     });
 
@@ -207,7 +218,7 @@ integration(
     for (const scope of ["membership", "account"] as const) {
       test(`a ${scope} disable of the team's only live member holding its row first: the naming waits, reads it and is refused with no receipt`, async () => {
         const r = await round();
-        const { held, pid } = await hold();
+        const { held, pid, letGo } = await hold();
         try {
           if (scope === "membership") {
             await held.query(
@@ -232,7 +243,7 @@ integration(
           expect(await receiptCount(receiptId)).toBe(0);
           expect(await liveTeamRows(r.agentId)).toBe(0);
         } finally {
-          held.release();
+          await letGo();
         }
       });
     }
@@ -250,7 +261,7 @@ integration(
       }
       // uuid order is byte order, which lowercase hex text sorts the same.
       const sampled = ids.sort().slice(0, TEAM_MEMBERS_LOCKED);
-      const { held, pid } = await hold();
+      const { held, pid, letGo } = await hold();
       try {
         await held.query(
           "UPDATE memberships SET disabled_at = now() WHERE workspace_id = $1 AND user_id = ANY($2::uuid[])",
@@ -265,7 +276,7 @@ integration(
         expect(await receiptCount(receiptId)).toBe(1);
         expect(await liveTeamRows(r.agentId)).toBe(1);
       } finally {
-        held.release();
+        await letGo();
       }
     }, 30_000);
 

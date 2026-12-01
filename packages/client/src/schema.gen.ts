@@ -4906,7 +4906,7 @@ export interface paths {
         put?: never;
         /**
          * Name an admin of an agent no one can approve for
-         * @description Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and nothing is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. Writes an `assign_ownerless_agent_admin` receipt.
+         * @description Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and nothing is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (every member the naming locked went, three times over) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -51474,6 +51474,7 @@ export interface operations {
             /**
              * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, or the team is deleted or has no enabled member: naming them would still leave the agent with no one to approve for it. `details.reason_code` says which.
              *     - `AGENT_NOT_OWNERLESS`: The agent is archived, or someone administers it again. Read the list of agents no one administers again.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.
              */
             409: {
                 headers: {
@@ -51484,7 +51485,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"] & {
                         error?: {
                             /** @enum {string} */
-                            code?: "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS";
+                            code?: "ADMIN_SUBJECT_INACTIVE" | "AGENT_NOT_OWNERLESS" | "REVISION_CONFLICT";
                         };
                     };
                 };

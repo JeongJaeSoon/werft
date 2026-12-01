@@ -506,23 +506,26 @@ async function ownerlessAgent(tx: Database, agentId: string) {
 class StillOwnerless extends Error {}
 
 // Thrown when every sampled team member went between the unlocked read and
-// the locks: others may be live, and a fresh read finds them.
+// the locks: others may be live, and a fresh read may find them.
 class SampleGone extends Error {}
-const SAMPLE_ATTEMPTS = 3;
+export const SAMPLE_ATTEMPTS = 3;
 
-/** `assignOwnerlessOnce`, again while a full sample of the team went meanwhile. */
-async function assignOwnerless(
+/**
+ * `assignOwnerlessOnce`, again while a full sample of the team went
+ * meanwhile; `subject_changing` once the attempts run out. `readMembers` is
+ * the unlocked read of the team's live members; tests stand in for it.
+ */
+export async function assignOwnerless(
   db: Database,
   input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
+  readMembers: typeof liveTeamMemberIds = liveTeamMemberIds,
 ): Promise<AssignOwnerlessResult> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await assignOwnerlessOnce(db, input);
+      return await assignOwnerlessOnce(db, input, readMembers);
     } catch (error) {
       if (!(error instanceof SampleGone)) throw error;
-      if (attempt === SAMPLE_ATTEMPTS) {
-        return { outcome: "subject_inactive", reason: "team_no_active_member" };
-      }
+      if (attempt === SAMPLE_ATTEMPTS) return { outcome: "subject_changing" };
     }
   }
 }
@@ -530,7 +533,7 @@ async function assignOwnerless(
 /**
  * Locks in the order the admin changes above take them: the people, the
  * agent row, then the team row and its member rows (share). For a team the
- * people are its live members too, read unlocked first: a suspension takes
+ * people are some of its live members too, read unlocked first: a suspension takes
  * the user and membership rows and nothing of the team, so only those locks
  * make it wait for this write or be read here. A team's archive or a
  * member's removal takes the people, then the team row, and never the agent
@@ -540,6 +543,7 @@ async function assignOwnerless(
 async function assignOwnerlessOnce(
   db: Database,
   input: Parameters<AgentAdminStore["assignOwnerless"]>[0],
+  readMembers: typeof liveTeamMemberIds,
 ): Promise<AssignOwnerlessResult> {
   const { actor, subject } = input;
   if (!UUID.test(input.agentId)) return { outcome: "not_found" };
@@ -557,7 +561,7 @@ async function assignOwnerlessOnce(
     return await db.transaction(async (tx): Promise<AssignOwnerlessResult> => {
       const members =
         subject.kind === "team"
-          ? await liveTeamMemberIds(tx, workspaceId, subjectId)
+          ? await readMembers(tx, workspaceId, subjectId)
           : [];
       const sampled = new Set(members);
       const people = await lockPeople(

@@ -830,11 +830,15 @@ describe("POST /v1/ownerless-agents/{id}/admins", () => {
     const owned = async () => {
       throw new SessionServiceError("AGENT_NOT_OWNERLESS", "owned");
     };
+    const changing = async () => {
+      throw new SessionServiceError("REVISION_CONFLICT", "changing");
+    };
     for (const [fail, status, code] of [
       [forbidden, 403, "FORBIDDEN"],
       [notFound, 404, "NOT_FOUND"],
       [inactive, 409, "ADMIN_SUBJECT_INACTIVE"],
       [owned, 409, "AGENT_NOT_OWNERLESS"],
+      [changing, 409, "REVISION_CONFLICT"],
       [outage, 503, undefined],
     ] as const) {
       const response = await call(

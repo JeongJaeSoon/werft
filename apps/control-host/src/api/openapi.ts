@@ -9045,7 +9045,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Name an admin of an agent no one can approve for",
     description:
-      "Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and nothing is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. Writes an `assign_ownerless_agent_admin` receipt.",
+      "Owners and admins (`agent.ownerless.manage`); never an API key. Names a person (`user_id`) or a team (`team_id`) admin of an agent `GET /v1/ownerless-agents` lists. The person must be an enabled member, the team live with at least one enabled member: anything else that would still leave no one to approve for the agent is 409 ADMIN_SUBJECT_INACTIVE (`details.reason_code` `user_disabled`, `team_archived` or `team_no_active_member`), and nothing is written. An id that names no member or team of the workspace is 404. An agent that is archived, or that someone administers again, is 409 AGENT_NOT_OWNERLESS: read the list again. A team whose members kept changing while it was named (every member the naming locked went, three times over) is 409 REVISION_CONFLICT: ask again. Writes an `assign_ownerless_agent_admin` receipt.",
     auth: "session",
     body: "AddAgentAdminRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -9060,7 +9060,9 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["ADMIN_SUBJECT_INACTIVE", "AGENT_NOT_OWNERLESS"] },
+    errorCodes: {
+      409: ["ADMIN_SUBJECT_INACTIVE", "AGENT_NOT_OWNERLESS", "REVISION_CONFLICT"],
+    },
     idempotent: false,
   },
   {
