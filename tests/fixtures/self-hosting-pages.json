@@ -74,7 +74,7 @@
   {
     "id": "P09",
     "path": "users-and-keys",
-    "title": "첫 owner와 사용자 key 발급",
+    "title": "첫 admin과 사용자 key 발급",
     "type": "작업",
     "audience": "설치 관리자",
     "outcome": "사용자별 인증 수단과 실행 권한을 발급한다",
@@ -265,7 +265,7 @@
     "path": "sso",
     "title": "SSO 로그인 구성",
     "type": "작업",
-    "audience": "설치 owner",
+    "audience": "설치 admin",
     "outcome": "OIDC 공급자로 로그인하게 하고 가입 규칙을 정한다",
     "codeBlocks": "some"
   },
@@ -283,7 +283,7 @@
     "path": "reference/sso-providers",
     "title": "SSO 공급자별 값과 이유 코드",
     "type": "레퍼런스",
-    "audience": "설치 owner",
+    "audience": "설치 admin",
     "outcome": "공급자별 입력 값과 화면의 이유 코드를 찾는다",
     "codeBlocks": "none"
   },

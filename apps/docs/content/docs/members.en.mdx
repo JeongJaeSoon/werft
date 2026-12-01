@@ -3,14 +3,14 @@ title: "Inviting members"
 description: Create an invite link and hand it over, and accept it with a password or a sign-in provider
 ---
 
-People join a workspace through an invite link. An owner or admin creates a link for the person's email and role and hands it over directly. When that person opens the link and accepts, they become a member. The platform does not send email.
+People join a workspace through an invite link. An admin creates a link for the person's email and role and hands it over directly. When that person opens the link and accepts, they become a member. The platform does not send email.
 
 ## Creating an invite link
 
 On the **Members** screen of the web console, click **Invite member**, enter the email and role, and click **Create invite link**. Calling `POST /v1/invites` (`email`, `role`) with the web login cookie does the same.
 
-- Owners and admins invite. A member calling it gets 403 `FORBIDDEN`.
-- The role list shows only the roles you can invite to now. An admin cannot invite an owner (403 `OWNER_PROTECTED`).
+- Admins invite. A member calling it gets 403 `FORBIDDEN`.
+- The role is admin or member.
 - The link is shown once, at the moment it is created. The server stores only a hash of the token. If you close the window without copying it, you cannot see it again; revoke the invite and create a new one.
 - The link can be used for 7 days. The expiry time is shown under the link and in the invite list. An invite past its expiry stays in the list as **Expired**.
 - Addresses are compared trimmed and in lower case. Inviting the same address again revokes the earlier invite, and only the new link works.
