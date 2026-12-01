@@ -289,6 +289,7 @@ async function continueParkedTurn(
       requesterAuth: turns.requesterAuth,
       channel: turns.channel,
       callerChannel: turns.callerChannel,
+      slackMessage: turns.slackMessage,
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
@@ -331,7 +332,12 @@ async function continueParkedTurn(
       requesterKind: parkedTurn?.requesterKind ?? null,
       requesterId: parkedTurn?.requesterId ?? null,
       channel: parkedTurn?.channel ?? null,
-      callerChannel: parkedTurn?.callerChannel ?? null,
+      // A turn kept before every turn kept its channel has it in its Slack
+      // message.
+      callerChannel:
+        parkedTurn?.callerChannel ??
+        parkedTurn?.slackMessage?.channel_id ??
+        null,
       requesterAuth:
         parkedTurn === undefined
           ? null

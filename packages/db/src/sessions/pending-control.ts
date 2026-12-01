@@ -432,6 +432,7 @@ export function createPostgresWorkerPendingStore(
             settled: pendingRequests.settledOutcome,
             settledAt: pendingRequests.settledAt,
             inputHash: pendingRequests.inputHash,
+            parkedAt: pendingRequests.parkedAt,
             parkedGrant: permissionGrants.requestId,
             grantConsumedAt: permissionGrants.consumedAt,
           })
@@ -455,7 +456,33 @@ export function createPostgresWorkerPendingStore(
           fence.attemptId,
           input.turnId,
         );
+        // Only a turn this attempt still runs, with no interrupt waiting on
+        // it, may make a call at all.
+        const sequence = parseTurnSequence(input.turnId);
+        const [asking] =
+          sequence === null
+            ? []
+            : await tx
+                .select({
+                  id: turns.id,
+                  status: turns.status,
+                  attemptId: turns.attemptId,
+                })
+                .from(turns)
+                .where(
+                  and(
+                    eq(turns.sessionId, fence.sessionId),
+                    eq(turns.sequence, sequence),
+                  ),
+                )
+                .limit(1);
+        const running =
+          asking !== undefined &&
+          asking.attemptId === fence.attemptId &&
+          OPEN_TURN_STATUSES.includes(asking.status) &&
+          !(await turnInterruptPending(tx, asking.id));
         const allows =
+          running &&
           row !== undefined &&
           row.kind === "permission" &&
           row.subject !== null &&
@@ -477,7 +504,8 @@ export function createPostgresWorkerPendingStore(
               (row.settled === null || row.settled === "answered") &&
               // A parked allow covers later calls only once its grant's
               // call is on record as spent.
-              (row.parkedGrant === null || row.grantConsumedAt !== null) &&
+              ((row.parkedAt === null && row.parkedGrant === null) ||
+                row.grantConsumedAt !== null) &&
               answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
@@ -918,12 +946,14 @@ async function turnCallerRefusal(
   // Back along the parks a turn carries on to the input that came in; a
   // turn kept before every turn kept its channel has it in its Slack message.
   let channelId: string | null = null;
+  const seen = new Set<number>();
   let [at] = await tx
     .select({ id: turns.id })
     .from(turns)
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
     .limit(1);
-  for (let hops = 0; at !== undefined && hops < 64; hops += 1) {
+  while (at !== undefined && !seen.has(at.id)) {
+    seen.add(at.id);
     const [turn] = await tx
       .select({
         own: turns.callerChannel,

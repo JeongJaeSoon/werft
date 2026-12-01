@@ -27,6 +27,7 @@ import {
   sessions,
   turns,
 } from "./schema.ts";
+import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
@@ -344,6 +345,47 @@ describe("a grant judged again on /allow-check", () => {
     await grantIt();
     expect(await check("grant", "b".repeat(64))).toEqual({ allowed: false });
     expect(await check("grant")).toEqual({ allowed: true });
+  });
+
+  test("a grant written for another turn allows nothing on this one", async () => {
+    const { sessionId, requestId, check, grantIt } = await allowedRequest();
+    await grantIt();
+    const [other] = await db
+      .insert(turns)
+      .values({ sessionId, sequence: 2, message: "later", status: "queued" })
+      .returning({ id: turns.id });
+    await db
+      .update(permissionGrants)
+      .set({ turnId: other?.id ?? -1 })
+      .where(eq(permissionGrants.requestId, requestId));
+    expect(await check("grant")).toEqual({ allowed: false });
+  });
+
+  test("a turn with an interrupt waiting on it makes no call on a grant or a session allow", async () => {
+    const { sessionId, check, grantIt } = await allowedRequest("session");
+    await grantIt();
+    expect(await check("grant")).toEqual({ allowed: true });
+    const accepted = await createPostgresTurnInterrupts(db).interruptAtomic({
+      principal: OWNER,
+      sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      targetTurnId: "1",
+    });
+    expect(accepted.outcome).toBe("accepted");
+    // The turn still runs: the worker has not heard of the interrupt yet.
+    expect(await check("grant")).toEqual({ allowed: false });
+    expect(await check("session")).toEqual({ allowed: false });
+  });
+
+  test("a parked allow kept for the session covers nothing before its grant is written", async () => {
+    const { requestId, check } = await allowedRequest("session");
+    expect(await check("session")).toEqual({ allowed: true });
+    await db
+      .update(pendingRequests)
+      .set({ parkedAt: new Date() })
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(await check("session")).toEqual({ allowed: false });
   });
 
   test("a grant whose turn is over allows nothing, though its report has not come", async () => {

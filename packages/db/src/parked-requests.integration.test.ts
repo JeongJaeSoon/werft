@@ -2865,6 +2865,21 @@ integration("parked pending requests on PostgreSQL", () => {
     });
     await executionGone(worker);
     expect((await request(requestId)).parkedAt).not.toBeNull();
+    // As a turn kept before every turn kept its channel: only its Slack
+    // message has it.
+    await db
+      .update(turns)
+      .set({
+        callerChannel: null,
+        slackMessage: {
+          ts: "1792800000.000100",
+          team_id: "T0A1",
+          permalink: null,
+          thread_ts: null,
+          channel_id: "C0OPS",
+        },
+      })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
 
     const giver = await person(store, workspaceId, "admin");
     expect(

@@ -125,6 +125,11 @@ Steps for particular releases that the changelog points to. Follow only the sect
 
 An installation upgrading to `v0.6.4` follows the sections below from the release that removes the Codex engine through the release that calls no model of unknown price, and [the release where a manager approves a repository skill's new version](#저장소-스킬의-새-판을-관리자가-승인하는-릴리스). Don't roll back below `v0.6.4`: the repository skill CHECK refuses an earlier build's writes, and deleted Codex records don't come back when images are rolled back. If you must roll back, restore the database from the backup taken before the upgrade. A rollback sentence in a section below covers only that section's change.
 
+<a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
+### Release that judges allows from parked turns again
+
+From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used. Close requests parked on `v0.6.4` before you upgrade by ending their sessions with **Terminate session**.
+
 <a id="codex-엔진을-지운-릴리스" />
 ### Release that removes the Codex engine
 
