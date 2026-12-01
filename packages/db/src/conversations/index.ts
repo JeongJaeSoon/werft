@@ -20,7 +20,7 @@ export {
   keptTurnRequest,
   releaseKeptTurnRequest,
 } from "./conversation-turn-queue.ts";
-export { lockedTurnReadDeleted } from "./conversation-turns.ts";
+export { lockedTurnReadDeleted, turnThreads } from "./conversation-turns.ts";
 export {
   channelMarksSettledAt,
   directSourceDeletedAt,

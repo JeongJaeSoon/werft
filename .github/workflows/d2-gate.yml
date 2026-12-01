@@ -39,6 +39,7 @@ on:
       - infra/compose*.yml
       - tests/e2e/compose.ci-mirror.yml
       - scripts/d2-gate/**
+      - scripts/stack-cleanup/**
       - tests/d2-gate/**
       # What gate D, R1–R2, S4 and H1–H5 settle: who ends a worker, and what
       # its turn becomes. A change here that moved gate D's outcome was first seen

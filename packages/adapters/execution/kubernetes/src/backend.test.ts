@@ -15,14 +15,7 @@ import {
   WorkspaceClaimError,
 } from "./backend.ts";
 import { KubernetesApiError } from "./client.ts";
-import { CODEX_SECCOMP_NODE_LABEL } from "./codex-seccomp.ts";
-import type { KubernetesBackendConfig } from "./config.ts";
-import {
-  ANNOTATIONS,
-  podNameFor,
-  selectorFor,
-  workspaceClaimNameFor,
-} from "./specs.ts";
+import { ANNOTATIONS, podNameFor, workspaceClaimNameFor } from "./specs.ts";
 import { FakeKubernetes } from "./testing/fake-client.ts";
 import {
   TEST_PROXY_ADDRESS,
@@ -39,13 +32,10 @@ const CLAIM_NAMING = {
 const IMAGE = `registry.local:5000/worker@sha256:${"a".repeat(64)}`;
 const RESOURCES = { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 };
 
-function setup(codexSandbox?: KubernetesBackendConfig["codexSandbox"]) {
+function setup() {
   const api = new FakeKubernetes();
   const backend = new KubernetesBackend(
-    {
-      ...testConfig(NS, INSTALLATION),
-      ...(codexSandbox ? { codexSandbox } : {}),
-    },
+    testConfig(NS, INSTALLATION),
     api.asClient(),
     testResolver,
   );
@@ -564,78 +554,18 @@ describe("inspect", () => {
     expect(observed.exitCode).toBeUndefined();
   });
 
-  test("under codexSandbox.provider external the missing-profile reason names the node file, the label and the docs page, not the installer", async () => {
-    const { api, backend } = setup({
-      mode: "enabled",
-      images: [IMAGE],
-      provider: "external",
-    });
+  test("a worker whose container waits to be created is the kubelet's to retry", async () => {
+    const { api, backend } = setup();
     const { intent } = intentFor();
     await backend.ensureExecution(intent);
-    const pod = api.objects.get(`${NS}/pods/${podName}`);
-    if (pod === undefined) throw new Error("the worker Pod was not created");
-    (pod.spec as { nodeName?: string }).nodeName = "node-7";
-    api.setPhase(NS, podName, "Pending", {
-      containerStatuses: [
-        {
-          name: "worker",
-          state: {
-            waiting: {
-              message: "cannot load seccomp profile",
-              reason: "CreateContainerError",
-            },
-          },
-        },
-      ],
-    });
-    const { terminationReason } = await backend.inspect(intent);
-    expect(terminationReason).toStartWith(
-      "CreateContainerError: node node-7 has no Codex sandbox seccomp profile (<kubelet>/seccomp/werft/codex-sandbox.json), codexSandbox.provider is external",
-    );
-    expect(terminationReason).toContain(
-      "node label werft.codex-seccomp-profile=installed",
-    );
-    expect(terminationReason).toContain("Prepare nodes for the Codex sandbox");
-    expect(terminationReason).not.toContain("DaemonSet");
-  });
-
-  test("a worker whose node lacks the Codex seccomp profile reads as dead, naming the profile and the installer", async () => {
-    const { api, backend } = setup({
-      mode: "enabled",
-      images: [IMAGE],
-      provider: "installer",
-    });
-    const { intent } = intentFor();
-    await backend.ensureExecution(intent);
-    const pod = api.objects.get(`${NS}/pods/${podName}`);
-    if (pod === undefined) throw new Error("the worker Pod was not created");
-    (pod.spec as { nodeName?: string }).nodeName = "node-7";
     const waiting = (reason: string, message: string) => ({
       containerStatuses: [
         { name: "worker", state: { waiting: { message, reason } } },
       ],
     });
-    api.setPhase(
-      NS,
-      podName,
-      "Pending",
-      waiting(
-        "CreateContainerError",
-        'failed to generate seccomp spec opts: cannot load seccomp profile "/var/lib/kubelet/seccomp/werft/codex-sandbox.json": open /var/lib/kubelet/seccomp/werft/codex-sandbox.json: no such file or directory',
-      ),
-    );
-    const observed = await backend.inspect(intent);
-    expect(observed.state).toBe("terminated");
-    expect(observed.exitCode).toBeUndefined();
-    expect(observed.terminationReason).toStartWith(
-      "CreateContainerError: node node-7 has no Codex sandbox seccomp profile (<kubelet>/seccomp/werft/codex-sandbox.json), which the chart's codex-seccomp installer DaemonSet writes",
-    );
-    expect(observed.terminationReason).toContain("cannot load seccomp profile");
-    expect(logReads(api)).toEqual([]);
-
-    // Any other wait is the kubelet's to retry, as before.
     for (const [reason, message] of [
       ["CreateContainerError", "failed to reserve container name"],
+      ["CreateContainerError", "cannot load seccomp profile"],
       ["CreateContainerConfigError", 'secret "nonce" not found'],
       ["ContainerCreating", ""],
     ] as const) {
@@ -914,215 +844,5 @@ describe("workspaces", () => {
     );
     await backend.ensureExecution(intentFor().intent);
     expect(await backend.listWorkspaces()).toEqual([]);
-  });
-});
-
-describe("a Codex worker with no sandbox provider", () => {
-  const CODEX = `registry.local:5000/codex@sha256:${"b".repeat(64)}`;
-  const backendFor = (
-    provider?: "installer" | "external" | "disabled",
-  ): KubernetesBackend =>
-    new KubernetesBackend(
-      {
-        ...testConfig(NS, INSTALLATION),
-        codexSandbox: {
-          mode: "enabled",
-          images: [CODEX],
-          ...(provider ? { provider } : {}),
-        },
-      },
-      new FakeKubernetes().asClient(),
-      testResolver,
-    );
-
-  test("is refused before its Pod exists, for a Codex image only", () => {
-    const disabled = backendFor("disabled");
-    expect(disabled.missingCodexSandbox(CODEX)).toContain(
-      "codexSandbox.provider is disabled",
-    );
-    expect(disabled.missingCodexSandbox(IMAGE)).toBeUndefined();
-    for (const provider of ["installer", "external", undefined] as const) {
-      expect(backendFor(provider).missingCodexSandbox(CODEX)).toBeUndefined();
-    }
-  });
-
-  test("names the node label when it waited for room in vain", () => {
-    expect(backendFor("external").capacityHint(CODEX)).toContain(
-      "werft.codex-seccomp-profile=installed",
-    );
-    expect(backendFor("external").capacityHint(IMAGE)).toBeUndefined();
-  });
-});
-
-describe("workersFreeingRoomFor", () => {
-  const CODEX = `registry.local:5000/codex@sha256:${"b".repeat(64)}`;
-  const LABELLED = { [CODEX_SECCOMP_NODE_LABEL.key]: "installed" };
-
-  function setupWith(
-    readsNodes?: boolean,
-    provider?: "installer" | "external" | "disabled",
-  ) {
-    const api = new FakeKubernetes();
-    const backend = new KubernetesBackend(
-      {
-        ...testConfig(NS, INSTALLATION),
-        codexSandbox: {
-          mode: "enabled",
-          images: [CODEX],
-          ...(provider ? { provider } : {}),
-        },
-        nodeSelector: { pool: "workers" },
-        ...(readsNodes === undefined ? {} : { readsNodes }),
-      },
-      api.asClient(),
-      testResolver,
-    );
-    return { api, backend };
-  }
-
-  function worker(executionId: string, image: string | null) {
-    return { executionId, generation: 1, image };
-  }
-
-  /** A worker Pod of this installation, placed on `nodeName` when given. */
-  async function placed(
-    api: FakeKubernetes,
-    ref: { executionId: string; generation: number },
-    nodeName?: string,
-  ) {
-    await api.create(NS, "pods", {
-      metadata: {
-        labels: selectorFor("worker", INSTALLATION),
-        name: podNameFor(ref, INSTALLATION),
-      },
-      spec: nodeName === undefined ? {} : { nodeName },
-    });
-  }
-
-  test("without Node reads, a sandbox Pod waits for a sandbox worker, any other for any worker", async () => {
-    for (const readsNodes of [undefined, false]) {
-      const { api, backend } = setupWith(readsNodes);
-      const workers = [
-        worker("e-codex", CODEX),
-        worker("e-plain", IMAGE),
-        worker("e-unknown", null),
-      ];
-      expect(
-        (await backend.workersFreeingRoomFor(CODEX, workers)).map(
-          (w) => w.executionId,
-        ),
-      ).toEqual(["e-codex", "e-unknown"]);
-      expect(await backend.workersFreeingRoomFor(IMAGE, workers)).toEqual(
-        workers,
-      );
-      expect(api.calls).toEqual([]);
-    }
-  });
-
-  test("the labelled-node rule holds under either provider that puts the profile on nodes; a disabled one is refused before it is asked", async () => {
-    for (const provider of ["installer", "external"] as const) {
-      const { api, backend } = setupWith(true, provider);
-      api.nodes.push(
-        { metadata: { labels: { ...LABELLED, pool: "workers" }, name: "n-a" } },
-        { metadata: { labels: { pool: "workers" }, name: "n-b" } },
-      );
-      const onLabelled = worker("e-on-a", IMAGE);
-      const elsewhere = worker("e-on-b", IMAGE);
-      await placed(api, onLabelled, "n-a");
-      await placed(api, elsewhere, "n-b");
-      expect(backend.missingCodexSandbox(CODEX)).toBeUndefined();
-      expect(
-        await backend.workersFreeingRoomFor(CODEX, [elsewhere, onLabelled]),
-      ).toEqual([onLabelled]);
-    }
-    // Never reaches the node list: the scheduler refuses the launch first.
-    const { backend } = setupWith(true, "disabled");
-    expect(backend.missingCodexSandbox(CODEX)).toContain(
-      "codexSandbox.provider is disabled",
-    );
-  });
-
-  test("with Node reads, a sandbox Pod waits for any worker on a labelled node, in order", async () => {
-    const { api, backend } = setupWith(true);
-    api.nodes.push(
-      { metadata: { labels: { ...LABELLED, pool: "workers" }, name: "n-a" } },
-      { metadata: { labels: { pool: "workers" }, name: "n-b" } },
-      // Labelled, but not one a worker Pod may land on.
-      { metadata: { labels: { ...LABELLED, pool: "other" }, name: "n-c" } },
-    );
-    const plainOnLabelled = worker("e-plain-a", IMAGE);
-    const codexOnLabelled = worker("e-codex-a", CODEX);
-    const plainElsewhere = worker("e-plain-b", IMAGE);
-    const plainOnOther = worker("e-plain-c", IMAGE);
-    const unplaced = worker("e-pending", IMAGE);
-    const gone = worker("e-gone", IMAGE);
-    await placed(api, plainOnLabelled, "n-a");
-    await placed(api, codexOnLabelled, "n-a");
-    await placed(api, plainElsewhere, "n-b");
-    await placed(api, plainOnOther, "n-c");
-    await placed(api, unplaced);
-    api.calls.length = 0;
-
-    const freeing = await backend.workersFreeingRoomFor(CODEX, [
-      plainElsewhere,
-      plainOnLabelled,
-      unplaced,
-      gone,
-      plainOnOther,
-      codexOnLabelled,
-    ]);
-
-    expect(freeing).toEqual([plainOnLabelled, codexOnLabelled]);
-    // One read of each, the Nodes by the worker's selector and the label.
-    expect(api.calls).toEqual([
-      {
-        body: { ...LABELLED, pool: "workers" },
-        kind: "nodes",
-        verb: "list",
-      },
-      { kind: "pods", verb: "list" },
-    ]);
-  });
-
-  test("with Node reads, a selector asking for another profile label value frees no worker", async () => {
-    const api = new FakeKubernetes();
-    const backend = new KubernetesBackend(
-      {
-        ...testConfig(NS, INSTALLATION),
-        codexSandbox: { mode: "enabled", images: [CODEX] },
-        nodeSelector: { [CODEX_SECCOMP_NODE_LABEL.key]: "disabled" },
-        readsNodes: true,
-      },
-      api.asClient(),
-      testResolver,
-    );
-    api.nodes.push({ metadata: { labels: LABELLED, name: "n-a" } });
-    const plain = worker("e-plain", IMAGE);
-    await placed(api, plain, "n-a");
-    api.calls.length = 0;
-
-    expect(await backend.workersFreeingRoomFor(CODEX, [plain])).toEqual([]);
-    expect(api.calls).toEqual([]);
-  });
-
-  test("with Node reads, any other Pod still waits for any worker, and reads nothing", async () => {
-    const { api, backend } = setupWith(true);
-    const workers = [worker("e-plain", IMAGE), worker("e-codex", CODEX)];
-    expect(await backend.workersFreeingRoomFor(IMAGE, workers)).toEqual(
-      workers,
-    );
-    expect(api.calls).toEqual([]);
-  });
-
-  test("a Node read that fails is thrown, not read as no room", async () => {
-    const { api, backend } = setupWith(true);
-    api.failures.push({
-      error: new KubernetesApiError(403, "GET", "/api/v1/nodes", "forbidden"),
-      kind: "nodes",
-      verb: "list",
-    });
-    expect(
-      backend.workersFreeingRoomFor(CODEX, [worker("e-plain", IMAGE)]),
-    ).rejects.toThrow("forbidden");
   });
 });

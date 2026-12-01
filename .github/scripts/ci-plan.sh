@@ -105,8 +105,6 @@ is_helm_path() {
     deploy/helm/* | scripts/fetch-pinned.ts | .github/scripts/chart-* | \
       packages/runtime-core/src/image-runtime.ts | packages/runtime-core/src/checkpoint-manifest.ts | \
       packages/runtime-core/src/commit-attribution.ts | \
-      packages/adapters/execution/kubernetes/src/codex-seccomp.ts | \
-      packages/adapters/execution/local-docker/src/codex-sandbox-seccomp.json | \
       infra/localstack/init/* | deploy/kind/deps.yaml) return 0 ;;
     *) return 1 ;;
   esac
