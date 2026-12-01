@@ -451,9 +451,51 @@ export async function a2Statements(
   await path("lockChannelSessions", () =>
     db.transaction((tx) => lockChannelSessions(tx, place)),
   );
+  // What a narrow leaves on the rows it reads: a row it locks or writes
+  // takes a new xmax, a row it only reads keeps its own; and the share row.
+  const narrowState = async (link: string, session: string) =>
+    rowsOf<{ what: string; mark: string }>(
+      await db.execute(sql`
+        SELECT 'link' AS what, l.xmax::text AS mark FROM session_links l
+          WHERE l.id = ${link}::uuid
+        UNION ALL
+        SELECT 'binding', b.xmax::text FROM surface_bindings b
+          JOIN session_links l ON l.surface_binding_id = b.id
+          WHERE l.id = ${link}::uuid
+        UNION ALL
+        SELECT 'session', s.xmax::text FROM sessions s
+          WHERE s.id = ${session}::uuid
+        UNION ALL
+        SELECT 'share', coalesce(sh.scope, '-') || ':'
+            || coalesce((sh.updated_by IS NULL)::text, '-') || ':'
+            || coalesce(sh.revision::text, '-')
+          FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id
+          WHERE s.id = ${session}::uuid`),
+    );
+  const narrowedRows = async (
+    link: string,
+    session: string,
+    before: { what: string; mark: string }[],
+  ) =>
+    (await narrowState(link, session))
+      .map(({ what, mark }) =>
+        what === "share"
+          ? `share:${mark}`
+          : `${what}:${before.find((row) => row.what === what)?.mark === mark ? "kept" : "marked"}`,
+      )
+      .sort()
+      .join();
+  const narrowBefore = await narrowState(channelLink, inChannel);
   await path("narrowLinkedSession", () =>
     db.transaction((tx) => narrowLinkedSession(tx, channelLink, inChannel)),
   );
+  const narrowRows = await narrowedRows(channelLink, inChannel, narrowBefore);
+  if (
+    narrowRows !==
+    "binding:kept,link:kept,session:kept,share:private_channel:true:2"
+  ) {
+    throw new Error(`the narrow left ${narrowRows}`);
+  }
   await path("lockStopScope", () =>
     db.transaction((tx) => lockStopScope(tx, place, { kinds: true })),
   );
@@ -1419,6 +1461,26 @@ export async function a2Statements(
       ].join()
   ) {
     throw new Error("the public channel's session was not widened back");
+  }
+  // A narrow of a session with no share row yet writes one.
+  const fresh = await standalone();
+  await db.delete(sessionShares).where(eq(sessionShares.sessionId, fresh));
+  const freshLink = await linkOf(
+    fresh,
+    channelBinding,
+    "C0A2STMT",
+    "600.990201",
+  );
+  const freshBefore = await narrowState(freshLink, fresh);
+  await path("narrowLinkedSession (no share row)", () =>
+    db.transaction((tx) => narrowLinkedSession(tx, freshLink, fresh)),
+  );
+  const freshRows = await narrowedRows(freshLink, fresh, freshBefore);
+  if (
+    freshRows !==
+    "binding:kept,link:kept,session:marked,share:private_channel:true:1"
+  ) {
+    throw new Error(`the narrow of no share left ${freshRows}`);
   }
   return out;
 }

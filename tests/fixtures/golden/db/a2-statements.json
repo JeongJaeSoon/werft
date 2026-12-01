@@ -413,5 +413,9 @@
     "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) VALUES ($1::uuid, $2, $3::uuid, $4, NULL, clock_timestamp(), 1) ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope = $5 RETURNING session_id",
     "insert into \"receipts\" (\"id\", \"owner_id\", \"operation\", \"target_ref\", \"status\", \"result\", \"error\", \"created_at\", \"updated_at\", \"actor\", \"request_id\") values ($1, $2, $3, $4, $5, $6, default, default, default, default, default)",
     "SELECT pg_notify('session_events', $1)"
+  ],
+  "narrowLinkedSession (no share row)": [
+    "INSERT INTO session_shares (session_id, owner_id, workspace_id, scope, updated_by, updated_at, revision) SELECT s.id, s.owner_id, s.workspace_id, 'private_channel', NULL, clock_timestamp(), 1 FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id JOIN sessions s ON s.id = l.session_id WHERE l.id = $1::uuid AND b.surface_kind = 'private_channel' AND s.workspace_id IS NOT NULL ON CONFLICT (session_id) DO UPDATE SET scope = EXCLUDED.scope, updated_by = NULL, updated_at = EXCLUDED.updated_at, revision = session_shares.revision + 1 WHERE session_shares.scope NOT IN ('private', 'private_channel') RETURNING session_id",
+    "SELECT pg_notify('session_events', $1)"
   ]
 }
