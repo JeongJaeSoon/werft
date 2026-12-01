@@ -736,7 +736,7 @@ export function createSkillGitSync(
         case "name_taken":
           throw new SessionServiceError(
             "ALREADY_EXISTS",
-            `"${request.name}" already has versions, or a repository skill "${request.name}:${request.name}" holds the name the engine calls it by; a source is fixed by the first registration, so register it under another name`,
+            `"${request.name}" already has versions, or a repository skill "${request.name}:${request.name}" holds the name the engine calls it by, or these files are already a version of another workspace skill; a source is fixed by the first registration, so register it under another name`,
             undefined,
             { reason_code: "source_mismatch" },
           );
