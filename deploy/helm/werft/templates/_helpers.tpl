@@ -363,6 +363,7 @@ scheduler would refuse.
 {{- if not (kindIs "slice" $workers) -}}
 {{- fail "images.workers must be a list of {repository, digest, runtime, releasedAt, retracted?}" -}}
 {{- end -}}
+{{- include "ap.noCodexWorkers" $workers -}}
 {{- with .Values.images -}}
 {{- if or .worker.digest .worker.runtime .workerPrevious.digest .workerPrevious.runtime -}}
 {{- fail "images.workers replaces images.worker and images.workerPrevious: leave their digest and runtime empty, or set images.workers: [] to deploy images.worker alone (a packaged chart lists its images in images.workers)" -}}
@@ -429,6 +430,22 @@ scheduler would refuse.
 {{- toJson $entries -}}
 {{- end -}}
 
+{{/*
+Fails on every Codex entry of images.workers at once, retracted or not: one
+fix for all of them, where the entry checks would stop at the first.
+*/}}
+{{- define "ap.noCodexWorkers" -}}
+{{- $codex := list -}}
+{{- range $index, $entry := . -}}
+{{- if and (kindIs "map" $entry) (kindIs "map" $entry.runtime) (eq (toString $entry.runtime.engine) "codex") -}}
+{{- $codex = append $codex (printf "images.workers[%d]" $index) -}}
+{{- end -}}
+{{- end -}}
+{{- if $codex -}}
+{{- fail (printf "images.workers lists Codex images, which no control host installs any more (%s): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files/release-images.json" (join ", " $codex)) -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The same rules as parseImageRuntime, which every reader starts with. */}}
 {{- define "ap.checkRuntime" -}}
 {{- $name := .name -}}
@@ -443,11 +460,11 @@ scheduler would refuse.
 {{- end -}}
 {{- end -}}
 {{- if eq (toString (index $runtime "engine")) "codex" -}}
-{{- $fix := "delete that entry, retracted or not; a list left with no Claude image needs the target release's Claude image in its place" -}}
+{{- $fix := "delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files/release-images.json" -}}
 {{- if eq $name "images.worker.runtime" -}}
-{{- $fix = "put the target release's Claude image in images.worker, its digest and the runtime images.yml recorded" -}}
+{{- $fix = "set images.worker to the target release's Claude image from its files/release-images.json, repository, digest and runtime together; where an earlier values file set images.worker.runtime, pass images.worker.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
 {{- else if eq $name "images.workerPrevious.runtime" -}}
-{{- $fix = "empty images.workerPrevious.digest and images.workerPrevious.runtime together, or put a Claude image there" -}}
+{{- $fix = "set images.workerPrevious to a Claude image, repository, digest and runtime together, or empty it (digest: \"\", runtime: null); where an earlier values file set images.workerPrevious.runtime, pass images.workerPrevious.runtime: null in a file between it and the new image, so its keys do not merge in" -}}
 {{- end -}}
 {{- fail (printf "%s.engine is codex, which no control host installs any more: %s" $name $fix) -}}
 {{- end -}}
@@ -504,6 +521,7 @@ is not retracted.
 */}}
 {{- define "ap.conversationRuntimeImage" -}}
 {{- if .Values.images.workers -}}
+{{- include "ap.noCodexWorkers" .Values.images.workers -}}
 {{- $image := "" -}}
 {{- range $index, $entry := .Values.images.workers -}}
 {{- if and (not $image) (kindIs "map" $entry) (kindIs "map" $entry.runtime) (eq $entry.runtime.engine "claude") (not (eq $entry.retracted true)) -}}

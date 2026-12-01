@@ -1249,7 +1249,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set-json",
       'images.worker.runtime={"engine":"codex","sdkVersion":"1","cliVersion":"1"}',
     ],
-    /images\.worker\.runtime\.engine is codex, which no control host installs any more: put the target release's Claude image in images\.worker, its digest and the runtime images\.yml recorded/,
+    /images\.worker\.runtime\.engine is codex, which no control host installs any more: set images\.worker to the target release's Claude image from its files\/release-images\.json, repository, digest and runtime together; where an earlier values file set images\.worker\.runtime, pass images\.worker\.runtime: null in a file between it and the new image/,
   ],
   [
     "a Codex image as images.workerPrevious",
@@ -1263,7 +1263,7 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       "--set",
       `images.workerPrevious.digest=sha256:${"e".repeat(64)}`,
     ],
-    /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: empty images\.workerPrevious\.digest and images\.workerPrevious\.runtime together, or put a Claude image there/,
+    /images\.workerPrevious\.runtime\.engine is codex, which no control host installs any more: set images\.workerPrevious to a Claude image, repository, digest and runtime together, or empty it \(digest: "", runtime: null\); where an earlier values file set images\.workerPrevious\.runtime, pass images\.workerPrevious\.runtime: null in a file between it and the new image/,
   ],
   ...[false, true].map((retracted): [string, string[], RegExp] => [
     `a${retracted ? " retracted" : ""} Codex image listed beside Claude's`,
@@ -1272,8 +1272,41 @@ const MUST_FAIL: [string, string[], RegExp][] = [
       ciDigests,
       ...listInstead([listedWorker(), { ...CODEX_LISTED, retracted }]),
     ],
-    /images\.workers\[1\]\.runtime\.engine is codex, which no control host installs any more: delete that entry, retracted or not; a list left with no Claude image needs the target release's Claude image in its place/,
+    /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[1\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
   ]),
+  // Every Codex entry in one message: deleting only the first would stop at
+  // the next.
+  [
+    "two Codex images listed beside Claude's",
+    [
+      "-f",
+      ciDigests,
+      ...listInstead([
+        listedWorker(),
+        CODEX_LISTED,
+        {
+          ...CODEX_LISTED,
+          digest: `sha256:${"f".repeat(64)}`,
+          releasedAt: "2026-11-01T00:00:00Z",
+          retracted: true,
+        },
+      ]),
+    ],
+    /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[1\], images\.workers\[2\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
+  ],
+  // With the Codex image gone only a retracted Claude one is left, which the
+  // conversation runtime cannot run on: the message asks for an unretracted one.
+  [
+    "the conversation runtime on a Codex image beside a retracted Claude one",
+    [
+      "-f",
+      ciDigests,
+      "--set",
+      "conversationRuntime.enabled=true",
+      ...listInstead([CODEX_LISTED, listedWorker({ retracted: true })]),
+    ],
+    /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[0\]\): delete every Codex entry, retracted or not; if no unretracted Claude image is left, add the target release's Claude image from its files\/release-images\.json/,
+  ],
   [
     "the conversation runtime with no Claude image listed",
     [
@@ -3012,7 +3045,10 @@ errors.push(
       ],
       packaged,
     );
-    return !ok && /images\.workers\[1\]\.runtime\.engine is codex/.test(out)
+    return !ok &&
+      /images\.workers lists Codex images, which no control host installs any more \(images\.workers\[1\]\)/.test(
+        out,
+      )
       ? []
       : ["package, a Codex image listed: the render did not refuse it"];
   })(),
