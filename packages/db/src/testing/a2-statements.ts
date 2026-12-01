@@ -15,17 +15,23 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
   conversationIdSchema,
+  type JudgmentRule,
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
 import type { PendingConversationRoute } from "@werft-ai/platform";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
+import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
+import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
+import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
 import {
   adoptSessionParent,
   fillSessionParents,
 } from "../conversations/session-parents.ts";
+import { takeSlackTurnInput } from "../conversations/slack-turn-inputs.ts";
 import { syncHandOffClosing } from "../conversations/standalone-tasks.ts";
 import {
   lockSessionForSources,
@@ -57,7 +63,10 @@ import {
   lockChannelSessions,
   narrowLinkedSession,
 } from "../sessions/private-channel-scope.ts";
+import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { createPostgresTaskCloses } from "../sessions/task-close.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";
 import { createPostgresConversationTasks } from "../surface/conversation-tasks.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
@@ -602,5 +611,277 @@ export async function a2Statements(
     if (taken.map((c) => c.slackTs).join() !== "600.960002")
       throw new Error("the press took another card");
   });
+  // Turn cards of that thread: one whose turn has a request a person can
+  // still answer, one whose turn has none. A sent one with nothing to wait on
+  // is due to be drawn again; a pending one with nothing to wait on closes.
+  const turnCard = async (sequence: number, sent: string | null) => {
+    const id = randomUUID();
+    await db.execute(sql`
+      INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+        installation_id, kind, channel_id, thread_ts, session_id,
+        session_link_id, body, dedupe_key, status, slack_ts)
+      SELECT ${id}::uuid, l.workspace_id, l.agent_id, a.id,
+        l.installation_id, 'input_notice', l.channel_id, l.thread_id,
+        l.session_id, l.id, '{"text":"card","blocks":[]}'::jsonb,
+        'turn:' || l.id || ':' || ${sequence}::text || ':' || ${id}::text,
+        ${sent === null ? "pending" : "sent"}, ${sent}
+      FROM session_links l
+      JOIN slack_installations i ON i.id = l.installation_id
+      JOIN slack_apps a ON a.app_id = i.app_id
+      WHERE l.id = ${answeredLink}::uuid`);
+    return id;
+  };
+  // Turn 1's attempt, and a request of it parked for a person.
+  await db.execute(sql`
+    INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+      execution_generation, auth_revision, state, lease_expires_at, ended_at)
+    VALUES ('a2-attempt', ${answered}::uuid, 'a2-execution', 1, 1, 0, 'ended',
+      now(), now())`);
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at, parked_at)
+    VALUES (${randomUUID()}, ${answered}::uuid, ${asked?.id}, 'a2-attempt',
+      'permission', '{"kind":"permission","tool":"Bash","input":{}}'::jsonb,
+      'a2-input', now() + interval '1 hour', now())`);
+  const sentWaiting = await turnCard(1, "600.960003");
+  const sentIdle = await turnCard(9, "600.960004");
+  await path("cards.markDue", () => cards.markDue());
+  const settles = rowsOf<{ id: string; settle_state: string | null }>(
+    await db.execute(sql`
+      SELECT id, settle_state FROM slack_outbox
+      WHERE id IN (${sentWaiting}::uuid, ${sentIdle}::uuid) ORDER BY slack_ts`),
+  ).map((row) => row.settle_state);
+  if (settles.join() !== ",due") {
+    throw new Error("the settle pass marked a card whose turn still waits");
+  }
+  const pendingWaiting = await turnCard(1, null);
+  const pendingIdle = await turnCard(9, null);
+  let closedRows: { id: string }[] = [];
+  await path("outbox.closeUnaddressed", async () => {
+    closedRows = await outbox.closeUnaddressed();
+  });
+  const closedIds = new Set(closedRows.map((row) => row.id));
+  const pendingStatuses = rowsOf<{ status: string }>(
+    await db.execute(sql`
+      SELECT status FROM slack_outbox
+      WHERE id IN (${pendingWaiting}::uuid, ${pendingIdle}::uuid)
+      ORDER BY id = ${pendingIdle}::uuid`),
+  ).map((row) => row.status);
+  if (
+    !closedIds.has(pendingIdle) ||
+    closedIds.has(pendingWaiting) ||
+    pendingStatuses.join() !== "pending,failed"
+  ) {
+    throw new Error("the outbox closed a card whose turn still waits");
+  }
+
+  // What the conversation side reads of a session: a DM's context, a
+  // reply's judgment, the tasks a read tool lists, a deleted source's
+  // checks, the thread's work, and a turn's input. A path is checked by what
+  // it returns too, so a moved read that comes back empty fails here.
+  await db.execute(sql`
+    UPDATE agents SET conversation_rollout = 'on' WHERE id = ${agentId}::uuid`);
+  const topicId = randomUUID() as ConversationTopicId;
+  await db.execute(sql`
+    INSERT INTO conversation_topics (id, workspace_id, agent_id,
+      conversation_id, conversation_kind, slack_team_id, slack_channel_id,
+      slack_thread_ts)
+    VALUES (${topicId}::uuid, ${ws}::uuid, ${agentId}::uuid, ${dm}::uuid,
+      'dm', ${TEAM}, ${DM_CHANNEL}, '600.970001')`);
+  // The thread's work: a session linked before its replies came.
+  const working = await standalone();
+  await linkOf(working, dmBinding, DM_CHANNEL, "600.970001");
+  let inputs = 0;
+  const replyIn = async (ts: string) => {
+    const id = randomUUID() as ConversationInputId;
+    inputs += 1;
+    await db.execute(sql`
+      INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+        seq, slack_team_id, slack_channel_id, slack_ts, requester_kind,
+        requester_id, body, received_at, buffer_expires_at)
+      VALUES (${id}::uuid, ${ws}::uuid, ${agentId}::uuid, ${topicId}::uuid,
+        ${inputs}, ${TEAM}, ${DM_CHANNEL}, ${ts}, 'slack_user', 'U0A2STMT',
+        'a reply', now() + interval '1 minute', now() + interval '10 minutes')`);
+    return id;
+  };
+  // The agent's mention in that thread, of the session the DM parents.
+  await db
+    .update(sessions)
+    .set({ parentConversationId: dm })
+    .where(eq(sessions.id, working));
+  await db.execute(sql`
+    INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+      channel_id, ts, kind, session_id)
+    VALUES (${ws}::uuid, ${agentId}::uuid, ${TEAM}, ${DM_CHANNEL},
+      '600.970001', 'mention', ${working}::uuid)`);
+  let context: Awaited<
+    ReturnType<ReturnType<typeof createPostgresContextFragmentSource>["read"]>
+  > = { fragments: [], unreadable: 0 };
+  await path("contexts.read (the DM)", async () => {
+    context = await createPostgresContextFragmentSource(db).read({
+      kind: "dm",
+      workspaceId: ws,
+      agentId,
+      personUserId: person,
+    });
+  });
+  const engaged = context.fragments.flatMap((f) =>
+    f.kind === "engagement" && f.target.kind === "session"
+      ? [f.target.sessionId]
+      : [],
+  );
+  if (engaged.join() !== working) {
+    throw new Error("the DM's context did not take the session's mention");
+  }
+  const rule: JudgmentRule = { decision: "reply", reason: "default_reply" };
+  const reply = { workspaceId: ws, agentId, teamId: TEAM, topicId, rule };
+  const inSession = await replyIn("600.970002");
+  await path("requestReplyJudgment (in a session)", () =>
+    db.transaction((tx) =>
+      requestReplyJudgment(tx, {
+        ...reply,
+        channelId: DM_CHANNEL,
+        ts: "600.970002",
+        inputId: inSession,
+        sessionId: working,
+      }),
+    ),
+  );
+  const [judged] = rowsOf<{ grade: string; work_session_id: string | null }>(
+    await db.execute(sql`
+      SELECT grade, work_session_id FROM conversation_judgments
+      WHERE input_id = ${inSession}::uuid`),
+  );
+  if (judged?.grade !== "m1_to_task" || judged.work_session_id !== working) {
+    throw new Error("the reply's judgment did not wait on its open session");
+  }
+  // A task of the DM's person, shared with the workspace, its title cut
+  // from its first message.
+  const task = await standalone();
+  await db
+    .update(sessionShares)
+    .set({ scope: "workspace" })
+    .where(eq(sessionShares.sessionId, task));
+  await db
+    .update(sessions)
+    .set({ title: "the task", titleSource: "derived" })
+    .where(eq(sessions.id, task));
+  await db.insert(turns).values({
+    sessionId: task,
+    sequence: 1,
+    message: "the task",
+    status: "completed",
+    sources: {
+      direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.970004" }],
+      inherited: [],
+    },
+  });
+  let listed: {
+    sessionId: string;
+    title: string | null;
+    titleSources: unknown[];
+  }[] = [];
+  await path("readTools.openTasks (the DM's person)", async () => {
+    listed = await createPostgresConversationReadToolStore(db).openTasks({
+      turn: {
+        workspaceId: ws,
+        agentId,
+        conversationId: dm,
+        slackInstallationId: installationId,
+        place: { kind: "dm", personUserId: person },
+        requester: { kind: "user", id: person },
+        thread: { channelId: DM_CHANNEL },
+      } as never,
+      viewer: null,
+      limit: 10,
+    });
+  });
+  if (
+    listed
+      .map((t) => `${t.sessionId} ${t.title} ${t.titleSources.length}`)
+      .join() !== `${task} the task 1`
+  ) {
+    throw new Error("the read tool did not list the person's task");
+  }
+  // An overflowed set whose earlier turn's source was deleted: found only
+  // through the turns before it.
+  const overflowed = await standalone();
+  await db.insert(turns).values({
+    sessionId: overflowed,
+    sequence: 1,
+    message: "before",
+    status: "completed",
+    sources: {
+      direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.970006" }],
+      inherited: [],
+    },
+  });
+  await db.execute(sql`
+    INSERT INTO deleted_sources (workspace_id, team_id, channel_id, ts,
+      deleted_at)
+    VALUES (${ws}::uuid, ${TEAM}, ${DM_CHANNEL}, '600.970006', now())`);
+  let deleted: { ts?: string } | null = null;
+  await path("lockedDeletedSource (an overflowed set)", async () => {
+    deleted = await db.transaction((tx) =>
+      lockedDeletedSource(tx, {
+        workspaceId: ws,
+        sessionId: overflowed,
+        sources: {
+          direct: [{ team_id: TEAM, channel_id: DM_CHANNEL, ts: "600.970007" }],
+          inherited: [],
+          overflow: true,
+        },
+        throughTurn: 1,
+      }),
+    );
+  });
+  if ((deleted as { ts?: string } | null)?.ts !== "600.970006") {
+    throw new Error("the overflowed set missed its earlier turn's delete");
+  }
+  // A place no turn holds: the check reads, and stops nothing.
+  await path("stopSessionsOnDeletedSource (no session holds it)", () =>
+    stopSessionsOnDeletedSource(db, {
+      workspaceId: ws,
+      teamId: TEAM,
+      channelId: DM_CHANNEL,
+      ts: "600.970009",
+    }),
+  );
+  // A reply held for the thread's work, recorded with no session: its work
+  // is the session the thread's link named when it was held.
+  const heldReply = await replyIn("600.970003");
+  await db.transaction((tx) =>
+    requestReplyJudgment(tx, {
+      ...reply,
+      channelId: DM_CHANNEL,
+      ts: "600.970003",
+      inputId: heldReply,
+      sessionId: null,
+      heldAs: "m1_to_task",
+    }),
+  );
+  let heldWork: { sessionId: string | null } | null = null;
+  await path("boundReplies.heldWorkSession", async () => {
+    heldWork = await createPostgresBoundReplyStore(db).heldWorkSession({
+      agentId,
+      teamId: TEAM,
+      channelId: DM_CHANNEL,
+      ts: "600.970003",
+    } as never);
+  });
+  if (
+    (heldWork as { sessionId: string | null } | null)?.sessionId !== working
+  ) {
+    throw new Error("the held reply's work is not the thread's session");
+  }
+  // A turn the session does not have: the take reads it and stops there.
+  await path("takeSlackTurnInput (no such turn)", () =>
+    db.transaction((tx) =>
+      takeSlackTurnInput(tx, { workspaceId: ws, agentId, teamId: TEAM }, {
+        topicId,
+        turn: { sessionId: kept, sequence: 9 },
+      } as never),
+    ),
+  );
   return out;
 }

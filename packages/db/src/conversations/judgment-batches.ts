@@ -46,7 +46,7 @@ const countsAgainstM1Cap = sql`(b.state = 'judging' OR (b.state IN ('judged', 'f
  * batch or in one past the cap, and not held for a reply's own judgment.
  */
 const takeable = (at: SQL) =>
-  sql`i.buffer_expires_at IS NOT NULL AND i.buffer_expires_at > ${at} AND (i.judgment_batch_id IS NULL OR b.state = 'rate_limited') AND NOT ${heldForReply}`;
+  sql`i.buffer_expires_at IS NOT NULL AND i.buffer_expires_at > ${at} AND (i.judgment_batch_id IS NULL OR b.state = 'rate_limited') AND NOT ${heldForReply()}`;
 
 type ChannelColumns = { agentId: SQL; teamId: SQL; channelId: SQL };
 

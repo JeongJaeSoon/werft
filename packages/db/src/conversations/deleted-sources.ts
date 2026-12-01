@@ -5,7 +5,14 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { sourcesColumn } from "../sessions/index.ts";
+import {
+  fromFirstSourcedTurn,
+  type SessionRowName,
+  sourcedTurnsOf,
+  sourcesColumn,
+  sourcesThroughTurn,
+  workspaceOfSession,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   lockSlackChannelMarks,
@@ -42,12 +49,10 @@ export async function lockedDeletedSource(
   const set = sourceSetOf(input.sources);
   const keys: SourceKey[] = [...set.direct, ...set.inherited];
   if (set.overflow && input.sessionId !== null) {
-    const earlier = rowsOf<{ sources: unknown }>(
-      await tx.execute(sql`
-        SELECT sources FROM turns
-        WHERE session_id = ${input.sessionId}::uuid AND sources IS NOT NULL
-          AND (${input.throughTurn}::int IS NULL
-            OR sequence <= ${input.throughTurn}::int)`),
+    const earlier = await sourcesThroughTurn(
+      tx,
+      input.sessionId,
+      input.throughTurn,
     );
     for (const row of earlier) keys.push(...sourceSetOf(row.sources).direct);
   }
@@ -421,17 +426,16 @@ export async function lockedReadChanges(
  * holds the place its input took as its Slack alias. `session` names the
  * sessions row's id column.
  */
-export function sessionHoldsSource(session: SQL, place: SourcePlace): SQL {
+export function sessionHoldsSource(session: "s.id", place: SourcePlace): SQL {
   const holdsInput = (part: "direct" | "inherited") =>
     sql`st.sources @> jsonb_build_object('${sql.raw(part)}', jsonb_build_array(jsonb_build_object('input_id', ci.id::text)))`;
   return sql`EXISTS (
-    SELECT 1 FROM turns st
-    WHERE st.session_id = ${session} AND st.sources IS NOT NULL
+    ${sourcedTurnsOf(session)}
       AND (${sourcesHoldPlace(sourcesColumn("st.sources"), place)}
         OR EXISTS (
           SELECT 1 FROM conversation_inputs ci
           WHERE ci.workspace_id = (
-              SELECT ss.workspace_id FROM sessions ss WHERE ss.id = ${session})
+              ${workspaceOfSession(session)})
             AND ci.slack_team_id = ${place.teamId}
             AND ci.slack_channel_id = ${place.channelId}
             AND ci.slack_ts = ${place.ts}
@@ -475,24 +479,23 @@ export function directSourceDeletedAt(sources: SQL, workspaceId: SQL): SQL {
  * instruction a derived or generated title was cut or made from; null when
  * none was. `session` names a sessions row as the query calls it.
  */
-export function firstTurnDeletedAt(session: string): SQL {
+export function firstTurnDeletedAt(session: SessionRowName): SQL {
   const s = sql.raw(session);
   return sql`(SELECT ${directSourceDeletedAt(sql.raw("tt.sources"), sql`${s}.workspace_id`)}
-    FROM turns tt WHERE tt.session_id = ${s}.id AND tt.sequence = 1
-      AND tt.sources IS NOT NULL)`;
+    ${fromFirstSourcedTurn(session)})`;
 }
 
 /**
  * firstTurnDeletedAt for a derived or generated title; null for a title a
  * person gave.
  */
-export function titleDeletedAt(session: string): SQL {
+export function titleDeletedAt(session: SessionRowName): SQL {
   const s = sql.raw(session);
   return sql`(CASE WHEN ${s}.title_source IN ('derived', 'generated')
     THEN ${firstTurnDeletedAt(session)} END)`;
 }
 
 /** The session's title as a reader is served it: none once withheld. */
-export function servedTitle(session: string): SQL {
+export function servedTitle(session: SessionRowName): SQL {
   return sql`(CASE WHEN ${titleDeletedAt(session)} IS NULL THEN ${sql.raw(session)}.title END)`;
 }

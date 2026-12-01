@@ -48,7 +48,7 @@ export async function stopSessionsOnDeletedSource(
       WHERE s.workspace_id = ${source.workspaceId}::uuid
         AND s.source_deleted_at IS NULL
         AND s.admission_state NOT IN ('closing', 'closed')
-        AND ${sessionHoldsSource(sql.raw("s.id"), source)}
+        AND ${sessionHoldsSource("s.id", source)}
       ORDER BY s.id`),
   );
   const stopped: string[] = [];
