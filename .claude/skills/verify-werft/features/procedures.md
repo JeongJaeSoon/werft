@@ -728,7 +728,7 @@ node "$B" "$RUN" click 로그아웃
 node "$B" "$RUN" open /
 ```
 
-기대: revoke 200 receipt_id, key me 401, logout 204, cookie me 401. 브라우저는 `/login?redirect=%2F`. 종료는 `down.sh "$RUN"`이며 다른 project를 내리지 않는다.
+기대: revoke 200 receipt_id, key me 401, logout 204, cookie me 401. 브라우저는 `/login?redirect=%2F`. 종료는 [SKILL.md Cleanup](../SKILL.md#cleanup)의 한 줄이며 다른 project를 내리지 않는다.
 
 ## P-SLACK-SETUP — mock Slack 별도 run
 

@@ -17,6 +17,12 @@
 # exists when Docker's pools cannot fit that.
 set -euo pipefail
 
+# shellcheck disable=SC1091
+. "$(dirname "$0")/protected.sh"
+for arg in "$@"; do
+  ! verify_protected "$arg" || { echo "up.sh: '$arg' is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
+done
+
 demo=${VERIFY_DEMO_ACCOUNTS:-0}
 # The demo data ends with six sessions holding a worker and stops a seventh;
 # with fewer slots its seed waits on a queued session until it times out.
@@ -38,6 +44,9 @@ esac
 for name in ${VERIFY_STATE_VARS:-}; do
   case "$name" in
     *[!A-Z0-9_]* | [0-9]*) echo "up.sh: VERIFY_STATE_VARS takes variable names (got '$name')" >&2; exit 1 ;;
+    # These are written after the run's own lines and would point the run at
+    # another stack.
+    COMPOSE_PROJECT_NAME | COMPOSE_FILE | EXECUTION_INSTALLATION_ID) echo "up.sh: VERIFY_STATE_VARS cannot set $name: up.sh names the run's stack" >&2; exit 1 ;;
   esac
   [ -n "${!name:-}" ] || { echo "up.sh: VERIFY_STATE_VARS names $name, which is not set" >&2; exit 1; }
   case "${!name}" in

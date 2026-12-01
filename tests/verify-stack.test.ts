@@ -445,10 +445,10 @@ describe("verify-werft run-urls.mjs and lib.sh's ap_urls", () => {
   // Names of values the run's state carries that must never reach state.json:
   // the setup link's token, Keycloak's overlay values, the master key.
   const secretState = {
-    VERIFY_SETUP_TOKEN: "setup-value-0a1b2c",
-    KEYCLOAK_WERFT_CLIENT_SECRET: "client-value-3d4e5f",
-    KEYCLOAK_WERFT_USER_PASSWORD: "user-value-6a7b8c",
-    PLATFORM_SECRET_KEY: "master-value-9d0e1f",
+    VERIFY_SETUP_TOKEN: "[REDACTED]",
+    KEYCLOAK_WERFT_CLIENT_SECRET: "[REDACTED]",
+    KEYCLOAK_WERFT_USER_PASSWORD: "[REDACTED]",
+    PLATFORM_SECRET_KEY: "[REDACTED]",
   };
   const knownSecretNames =
     /token|secret|password|passwd|(^|[_-])key([_-]|$)|cookie|credential/i;
@@ -645,5 +645,240 @@ esac
     );
     const urls = await Bun.file(join(runDir, "state.json")).json();
     expect(urls.api_url).toBe("http://127.0.0.1:33190");
+  });
+});
+
+describe("verify scripts refuse the 4620 demo stack and werft-fresh", () => {
+  const demoId = "20261031-094644-90075";
+  const demo = `verify-ap-${demoId}`;
+  const otherId = "20261201-000000-1";
+  const staleProject = "verify-ap-20200101-000000-1";
+  const refusal = "is the 4620 demo stack or werft-fresh";
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "verify-protected-"));
+    await mkdir(join(dir, "bin"));
+    // Lists the demo and one stale run, each with a volume old enough for the
+    // janitor; every other call answers with nothing.
+    await writeFile(
+      join(dir, "bin", "docker"),
+      `#!/bin/sh
+echo "$*" >> "${dir}/docker-calls"
+case "$*" in
+  "ps -a --format "* | "volume ls --format "*) printf '%s %s\\n' ${demo} ${demo} ${staleProject} ${staleProject} ;;
+  "volume ls -q --filter label=com.docker.compose.project="*) all="$*"; echo "\${all##*=}_postgres-data" ;;
+  "volume inspect --format "*) echo 2020-01-01T00:00:00+09:00 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  async function exec(command: string[], env: Record<string, string> = {}) {
+    const handle = Bun.spawn(command, {
+      env: {
+        ...process.env,
+        PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`,
+        // A script that got past its refusal must not reach this machine's
+        // key files or start a browser.
+        HOME: dir,
+        CHROME: join(dir, "no-chrome"),
+        VERIFY_AP_ROOT: join(dir, "runs"),
+        VERIFY_STATE_VARS: "",
+        ...env,
+      },
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+    const [exitCode, stdout, stderr] = await Promise.all([
+      handle.exited,
+      new Response(handle.stdout).text(),
+      new Response(handle.stderr).text(),
+    ]);
+    const calls = (
+      await Bun.file(join(dir, "docker-calls"))
+        .text()
+        .catch(() => "")
+    )
+      .split("\n")
+      .filter(Boolean);
+    return { exitCode, stdout, stderr, calls };
+  }
+
+  async function runNaming(id: string, project: string, installation: string) {
+    const run = join(dir, "runs", id);
+    await mkdir(join(run, "evidence"), { recursive: true });
+    await writeFile(join(run, "ports.yml"), "services: {}\n");
+    await writeFile(
+      join(run, "state.env"),
+      [
+        `VERIFY_RUN=${run}`,
+        `VERIFY_REPO=${dir}`,
+        `export COMPOSE_PROJECT_NAME=${project}`,
+        `export EXECUTION_INSTALLATION_ID=${installation}`,
+        "VERIFY_API=http://127.0.0.1:1",
+        "",
+      ].join("\n"),
+    );
+    return run;
+  }
+
+  // Every way a run can point at one: the argument, with or without a state
+  // file, and another run whose state names it as project or installation.
+  async function protectedTargets() {
+    const own = `verify-ap-${otherId}`;
+    return [
+      demo,
+      demoId,
+      join(dir, "no-state", demoId),
+      "werft-fresh",
+      await runNaming(demoId, demo, demo),
+      await runNaming("20261201-000000-2", demo, own),
+      await runNaming("20261201-000000-3", own, demo),
+      await runNaming("20261201-000000-4", "werft-fresh", "werft-fresh"),
+    ];
+  }
+
+  test.each([
+    { script: "down.sh", before: [], after: [] },
+    { script: "rm-volumes.sh", before: [], after: [] },
+    { script: "rm-volumes.sh", before: ["--dry-run"], after: [] },
+    { script: "doctor.sh", before: [], after: [] },
+    { script: "keycloak-login.sh", before: [], after: [] },
+    { script: "keycloak-pkce.sh", before: [], after: ["provider"] },
+  ])(
+    "$script $before asks docker nothing",
+    async ({ script, before, after }) => {
+      for (const target of await protectedTargets()) {
+        const { exitCode, stderr, calls } = await exec([
+          "bash",
+          join(scripts, script),
+          ...before,
+          target,
+          ...after,
+        ]);
+
+        expect(exitCode).not.toBe(0);
+        expect(stderr).toContain(refusal);
+        expect(calls).toEqual([]);
+      }
+    },
+  );
+
+  test("lib.sh defines no helper and leaves none of the run in the shell", async () => {
+    for (const target of await protectedTargets()) {
+      const { stdout, stderr, calls } = await exec([
+        "bash",
+        "-c",
+        `. "$1/lib.sh" "$2"; echo "$? \${COMPOSE_PROJECT_NAME:-unset} \${EXECUTION_INSTALLATION_ID:-unset} $(type -t ap_compose || echo undefined)"`,
+        "bash",
+        scripts,
+        target,
+      ]);
+
+      expect(stdout).toBe("1 unset unset undefined\n");
+      expect(stderr).toContain(refusal);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test.each([
+    ["web-user.mjs", "bootstrap", "owner"],
+    ["browser.mjs", "start"],
+    ["browser.mjs", "stop"],
+    ["run-urls.mjs"],
+  ])("%s %s refuses a run whose state names one", async (script, ...args) => {
+    for (const [project, installation] of [
+      [demo, demo],
+      [`verify-ap-${otherId}`, demo],
+      ["werft-fresh", "werft-fresh"],
+    ] as const) {
+      const run = await runNaming(otherId, project, installation);
+      const { exitCode, stderr, calls } = await exec([
+        "node",
+        join(scripts, script),
+        run,
+        ...args.filter((arg) => typeof arg === "string"),
+      ]);
+
+      expect(exitCode).not.toBe(0);
+      expect(stderr).toContain(refusal);
+      expect(calls).toEqual([]);
+      expect((await readdir(run)).sort()).toEqual([
+        "evidence",
+        "ports.yml",
+        "state.env",
+      ]);
+    }
+  });
+
+  test("up.sh takes neither name as an argument", async () => {
+    for (const arg of [demo, demoId, "werft-fresh"]) {
+      const { exitCode, stderr, calls } = await exec([
+        "bash",
+        join(scripts, "up.sh"),
+        arg,
+      ]);
+
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain(refusal);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("up.sh does not let VERIFY_STATE_VARS point the run at another stack", async () => {
+    for (const name of [
+      "COMPOSE_PROJECT_NAME",
+      "COMPOSE_FILE",
+      "EXECUTION_INSTALLATION_ID",
+    ]) {
+      const { exitCode, stderr, calls } = await exec(
+        ["bash", join(scripts, "up.sh")],
+        { VERIFY_STATE_VARS: name, [name]: demo },
+      );
+
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain(`VERIFY_STATE_VARS cannot set ${name}`);
+      expect(calls).toEqual([]);
+      expect(await Bun.file(join(dir, "runs")).exists()).toBe(false);
+      expect(await readdir(dir)).toEqual(["bin"]);
+    }
+  });
+
+  test("janitor.sh --apply deletes a stale run and leaves a stopped demo", async () => {
+    const { exitCode, stdout, calls } = await exec([
+      "bash",
+      join(scripts, "janitor.sh"),
+      "--apply",
+    ]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain(
+      `skip  ${demo}  (the 4620 demo stack, never a target)`,
+    );
+    expect(calls.filter((call) => call.startsWith("volume rm"))).toEqual([
+      `volume rm ${staleProject}_postgres-data`,
+    ]);
+    expect(calls.filter((call) => call.includes(demoId))).toEqual([]);
+  });
+
+  test("teardown_guard refuses the demo even when run id, project and installation agree", async () => {
+    const guard = (id: string) =>
+      exec([
+        "bash",
+        "-c",
+        '. "$1/teardown-lib.sh" && teardown_guard "$2" "verify-ap-$2" "verify-ap-$2"',
+        "bash",
+        scripts,
+        id,
+      ]);
+
+    expect((await guard(otherId)).exitCode).toBe(0);
+    expect((await guard(demoId)).exitCode).toBe(1);
   });
 });

@@ -43,11 +43,12 @@ PR마다 등급 하나를 정한다. 검증 sticky comment(`<!-- test-results --
 ## 원칙
 
 - **자기 스택만.** `up.sh`가 새 compose project(`verify-ap-<run id>`)와 installation id를 만들고, 모든 단계가 그 project에만 compose를 건다. 기본 project `werft`이나 다른 사람의 스택은 몰지도 내리지도 않는다.
+- **보호 대상.** 4620 데모 스택(`verify-ap-20261031-094644-90075`)과 `werft-fresh`는 인자로 주든 run 상태가 가리키든 verify 스크립트가 거절한다(`protected.sh`, `.mjs` helper는 `run-state.mjs`). `janitor.sh`는 멈춰 있는 4620도 건너뛰고, `up.sh`는 `VERIFY_STATE_VARS`에 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 받지 않는다. 직접 친 `docker compose`는 아무도 거절하지 않는다.
 - **실제 모델 없이.** 항상 `--fake-model`이다. 세션은 프롬프트에 적은 GATE-SPEC 대본대로 돈다(`docs/quickstart.md` § 스크립트된 프롬프트). 실제 Claude(`local.sh up` 옵션 없음)는 유료라 이 스킬은 쓰지 않는다.
 - **비밀값을 출력하지 않는다.** API key는 변수에만 담고 길이만 보인다. 첫 owner 설정 링크의 token은 이 run의 빈 스택이 낸 일회용 값이고 `state.env`(700 디렉터리)에만 있다.
 - **자격 값을 명령에 쓰지 않는다.** 명령 텍스트에 비밀번호 JSON 리터럴이 있으면 agent-guard PreToolUse hook이 "secret-like value detected in shell command"로 그 호출을 거부한다. bootstrap·login·초대 수락·웹 key 발급은 `web-user.mjs`가 run 디렉터리의 값으로 보내고, 화면 로그인·수락은 `browser.mjs`가 같은 값을 칸에 넣는다.
-- **프로세스는 PID·project로.** `pkill`·`killall`·이름 패턴 종료는 쓰지 않는다. 내릴 때는 `down.sh`가 이 run의 project와 installation label만 지운다.
-- **run은 항상 이름으로.** 같은 머신의 여러 세션이 같은 root에 run을 만든다. 그래서 "마지막 run" 같은 기본값은 없다. `up.sh`가 출력한 run id를 기록해 두고 `lib.sh`·`doctor.sh`·`down.sh`에 매번 넘긴다. 인자 없이 부르면 사용법과 살아 있는 run 목록만 출력하고 exit 2로 끝난다(아무것도 내리지 않는다). 목록의 다른 run은 다른 세션의 것이니 넘기지 않는다.
+- **프로세스는 PID·project로.** `pkill`·`killall`·이름 패턴 종료는 쓰지 않는다. 내릴 때는 [Cleanup](#cleanup)의 한 줄에 이 run의 project 이름만 적는다.
+- **run은 항상 이름으로.** 같은 머신의 여러 세션이 같은 root에 run을 만든다. 그래서 "마지막 run" 같은 기본값은 없다. `up.sh`가 출력한 run id를 기록해 두고 `lib.sh`·`doctor.sh`에 매번 넘기고, 내릴 때 project 이름에 쓴다. 인자 없이 부르면 사용법과 살아 있는 run 목록만 출력하고 exit 2로 끝난다(아무것도 내리지 않는다). 목록의 다른 run은 다른 세션의 것이니 넘기지 않는다.
 
 ## 상태 파일
 
@@ -56,7 +57,7 @@ Claude Code의 Bash 호출은 매번 새 셸이다. 그래서 `up.sh`가 run 디
 - run 디렉터리: `${VERIFY_AP_ROOT:-$TMPDIR/verify-werft}/<run id>/`
 - `state.env`: `COMPOSE_PROJECT_NAME`, `EXECUTION_INSTALLATION_ID`, `COMPOSE_FILE`(compose.yaml + 이 run의 ports overlay), `API_IMAGE`·`WORKER_IMAGE`·`EGRESS_PROXY_IMAGE`(run별 태그), `VERIFY_API`, `VERIFY_SETUP_TOKEN`(데모 run에는 없다)
 - `state.json`: 비밀이 없는 주소. `project`, `web_url`(콘솔, API와 같은 origin), `api_url`, `ports`(서비스별 `{"<컨테이너 포트>": <호스트 포트>}`, 예: `api`의 `3000`, `postgres`의 `5432`). `scripts/verify/run-urls.mjs`가 이 run의 `docker compose ps`에서 읽어 쓰고, 같은 값으로 `state.env`의 `VERIFY_API`도 고친다. `up.sh`가 끝날 때 한 번, 그 뒤에는 `ap_compose up`·`restart`·`start`가 끝날 때마다 다시 쓴다(서비스를 다시 만들거나 재시작하면 ephemeral 포트가 바뀐다). 토큰·비밀번호·key는 넣지 않는다. 비밀 이름(`token`·`secret`·`password`·`key`·`cookie`·`credential`)의 칸이나 `state.env`의 그런 값이 들어가면 쓰지 않고 exit 1이다(`tests/verify-stack.test.ts`). agent는 `state.env`를 열지 않고(agent-guard가 `*.env` 읽기를 막는다) `ap_urls`로 이 값을 본다
-- `users/<who>`(이메일·무작위 비밀번호), `users/<who>.invite`(초대 token), `keys/<who>`(웹에서 발급한 key secret), `cookie.<who>`: `web-user.mjs`가 쓴다. 모두 0600이고 `rm-volumes.sh`가 지운다
+- `users/<who>`(이메일·무작위 비밀번호), `users/<who>.invite`(초대 token), `keys/<who>`(웹에서 발급한 key secret), `cookie.<who>`: `web-user.mjs`가 쓴다. 모두 0600이고 `rm-volumes.sh`(CI·사람용)가 지운다
 - `browser/`: `browser.mjs`의 Chrome profile과 `pid`. `stop`(또는 `down.sh`)이 그 PID만 끝내고 profile을 지운다
 - `evidence/`: 증거. 내린 뒤에도 남는다
 
@@ -80,12 +81,12 @@ scripts/verify/up.sh
 - Codex 엔진 run은 `SETTINGS_DOCUMENT=/settings/fake-model-codex.json up.sh infra/compose.codex-worker.yml`이다. overlay가 worker 이미지를 Codex 엔진으로 빌드하고 가짜 Responses API(`fake-responses`)를 띄운다. 설정 문서에는 연결 `fake-responses`(`openai_responses`, 모델 `gpt-5.5`) 하나만 있고 저장소는 없다. `SETTINGS_DOCUMENT`를 빼면 `--fake-model`이 Claude용 설정(연결 `fake-messages`)을 넣어, worker는 Codex인데 연결이 없는 스택이 된다(release가 `422 connection_unknown`). worker 이미지 하나는 엔진 하나라 Claude 세션과 Codex 세션은 다른 run에서 본다. 세션은 [sessions.md](features/sessions.md)의 Codex 절로 몬다.
 - 실제 Keycloak을 로그인 공급자로 둔 run은 `scripts/verify/keycloak-up.sh`다(`up.sh`를 직접 부르지 않는다). 래퍼가 빈 loopback 포트 둘을 골라 콘솔을 그 포트에 고정하고(`VERIFY_CONSOLE_PORT`: 공급자가 브라우저를 `CONSOLE_ORIGIN`으로 돌려보내므로 뜨기 전에 주소가 정해져 있어야 한다), realm의 client secret과 사용자 비밀번호를 `openssl rand`로 만들어 `infra/compose.keycloak.yml`을 겹친다. overlay가 요구하는 값은 `VERIFY_STATE_VARS`로 `state.env`에 적혀 `lib.sh`·`down.sh`의 compose 호출이 그대로 돈다. 값은 `browser.mjs … type-state <칸> <이름>`이 칸에 넣는다. 절차는 [keycloak-login.md](features/keycloak-login.md)다.
 - Orca 프로그램 안에서 돌면 무거운 작업 잠금으로 감싼다: `orch heavy <program> -- scripts/verify/up.sh`. 내릴 때도 같다.
-- 하는 일: run 디렉터리와 `ports.yml`(postgres·localstack·fake-git·api 포트를 `127.0.0.1::<port>` ephemeral로)을 만들고 `COMPOSE_PROJECT_NAME=verify-ap-… EXECUTION_INSTALLATION_ID=… COMPOSE_FILE=compose.yaml:ports.yml LOCAL_DEMO_ACCOUNTS=0 scripts/local.sh up --fake-model`을 돌린다(데모 계정 없이: 기능 절차가 bootstrap부터 한다). 끝나면 `docker compose port api 3000`으로 API 주소를, `setup-link` 명령으로 받은 첫 owner 설정 링크의 `#setup=` 뒤를 `state.env`에 적고 run 디렉터리를 stdout에, `run id: …`를 stderr에 출력한다. run id는 시작할 때도 stderr에 한 번 나온다. **이 run id를 기록한다.** 이후 모든 단계와 내릴 때 이것을 넘긴다. 빌드가 중간에 실패해도 시작할 때 나온 run id로 `down.sh`를 돌린다.
+- 하는 일: run 디렉터리와 `ports.yml`(postgres·localstack·fake-git·api 포트를 `127.0.0.1::<port>` ephemeral로)을 만들고 `COMPOSE_PROJECT_NAME=verify-ap-… EXECUTION_INSTALLATION_ID=… COMPOSE_FILE=compose.yaml:ports.yml LOCAL_DEMO_ACCOUNTS=0 scripts/local.sh up --fake-model`을 돌린다(데모 계정 없이: 기능 절차가 bootstrap부터 한다). 끝나면 `docker compose port api 3000`으로 API 주소를, `setup-link` 명령으로 받은 첫 owner 설정 링크의 `#setup=` 뒤를 `state.env`에 적고 run 디렉터리를 stdout에, `run id: …`를 stderr에 출력한다. run id는 시작할 때도 stderr에 한 번 나온다. **이 run id를 기록한다.** 이후 모든 단계와 내릴 때 이것을 넘긴다. 빌드가 중간에 실패하면 `up.sh`가 스스로 `down.sh`를 부른다. 그때도 시작할 때 나온 run id로 [Cleanup](#cleanup)의 한 줄을 친다.
 - 설정 문서의 키(`"stored": true`: fake model 연결, fake MCP bearer, 가짜 GitHub App 키)는 데모 계정이 없는 run에서 비어 있다. 세션을 몰기 전에 `web-user.mjs … bootstrap owner`·`login owner` 뒤 `ap_store_keys`(lib.sh)로 owner cookie를 stdin에 실어 `scripts/local.sh store-keys`를 돌린다. 이것을 빼면 release·세션이 `stored: <ref> is not set`으로 실패한다. `VERIFY_DEMO_ACCOUNTS=1` run은 `local.sh`가 데모 owner로 이미 넣는다.
-- worker 슬롯은 기본 3개, `VERIFY_DEMO_ACCOUNTS=1`이면 7개다. `up.sh`가 `state.env`에 `EXECUTION_SLOT_LIMIT`을 적어 scheduler가 그 수만큼만 worker를 띄운다. 데모 데이터는 worker를 쥔 채 끝나는 세션 6개(idle 2, 승인 뒤 idle 1, 권한 요청 1, 질문 1, 실행 중 1)에 terminate할 세션 하나를 더 몬다. 그보다 슬롯이 적으면 시드가 queued 세션을 기다리다 `timed out waiting for <session> to go idle`로 실패한다. 다른 값이 필요하면 `VERIFY_SLOT_LIMIT=5 up.sh`처럼 준다. 이 값이 언제나 우선한다(10000 미만의 양의 정수만). worker마다 `ap-net-*` 네트워크가 하나씩 생기므로 스택 하나가 쓰는 네트워크는 compose 기본 네트워크를 더해 최대 슬롯 + 1개다. 슬롯은 worker 컨테이너가 사라졌다고 scheduler가 확인할 때까지 풀리지 않는다(`slot_released_at`). 입력이 없는 worker도 `WORKER_IDLE_TIMEOUT_SEC`(1800초) 동안 슬롯을 쥔다. 그래서 세션이 슬롯보다 많으면 나머지는 queued로 기다리고, 앞 세션을 pause하거나 terminate하면 다음 pass에서 뜬다.
-- 주소 풀 확인: Docker 네트워크 하나가 기본 주소 풀에서 항목 하나를 가져간다. 풀은 머신마다 다르므로 `docker info --format '{{json .DefaultAddressPools}}'`로 본다(풀 하나의 항목 수는 2^(Size − base prefix)). 데몬이 풀을 보고하지 않으면 Docker 내장 기본값(172.17–31.0.0/16 각 1개, 192.168.0.0/16의 /20 16개)으로 센다. `up.sh`는 run 디렉터리를 만들기 전에 `scripts/verify/address-pool.sh <슬롯 + 1>`로 남은 풀을 읽기만 해서 센다. 모자라면 아무것도 만들지 않고 exit 1이다. Docker를 읽지 못해도(daemon 무응답 등) 아무것도 만들지 않고 exit 1이며, 이때는 `check that Docker answers`라고 따로 안내한다. 부족 메시지는 `address-pool.sh: Docker's address pools are short: 7 free of 30, 41 needed` 다음에 쥐고 있는 풀 항목 수를 compose project(scheduler가 만든 네트워크는 installation id)별로 적는다(보통 네트워크 하나가 한 항목). 이때는 자기가 띄운 스택을 `down.sh`로 내리거나 `VERIFY_SLOT_LIMIT`를 줄인다. 남의 스택은 지우지 않는다. 확인과 실제 생성 사이에 다른 스택이 풀을 가져갈 수는 있다.
+- worker 슬롯은 기본 3개, `VERIFY_DEMO_ACCOUNTS=1`이면 7개다. `up.sh`가 `state.env`에 `EXECUTION_SLOT_LIMIT`을 적어 scheduler가 그 수만큼만 worker를 띄운다. 데모 데이터는 worker를 쥔 채 끝나는 세션 6개(idle 2, 승인 뒤 idle 1, 권한 요청 1, 질문 1, 실행 중 1)에 terminate할 세션 하나를 더 몬다. 그보다 슬롯이 적으면 시드가 queued 세션을 기다리다 `timed out waiting for <session> to go idle`로 실패한다. 다른 값이 필요하면 `VERIFY_SLOT_LIMIT=5 up.sh`처럼 준다. 이 값이 언제나 우선한다(10000 미만의 양의 정수만). worker마다 `werft-net-*` 네트워크가 하나씩 생기므로 스택 하나가 쓰는 네트워크는 compose 기본 네트워크를 더해 최대 슬롯 + 1개다. 슬롯은 worker 컨테이너가 사라졌다고 scheduler가 확인할 때까지 풀리지 않는다(`slot_released_at`). 입력이 없는 worker도 `WORKER_IDLE_TIMEOUT_SEC`(1800초) 동안 슬롯을 쥔다. 그래서 세션이 슬롯보다 많으면 나머지는 queued로 기다리고, 앞 세션을 pause하거나 terminate하면 다음 pass에서 뜬다.
+- 주소 풀 확인: Docker 네트워크 하나가 기본 주소 풀에서 항목 하나를 가져간다. 풀은 머신마다 다르므로 `docker info --format '{{json .DefaultAddressPools}}'`로 본다(풀 하나의 항목 수는 2^(Size − base prefix)). 데몬이 풀을 보고하지 않으면 Docker 내장 기본값(172.17–31.0.0/16 각 1개, 192.168.0.0/16의 /20 16개)으로 센다. `up.sh`는 run 디렉터리를 만들기 전에 `scripts/verify/address-pool.sh <슬롯 + 1>`로 남은 풀을 읽기만 해서 센다. 모자라면 아무것도 만들지 않고 exit 1이다. Docker를 읽지 못해도(daemon 무응답 등) 아무것도 만들지 않고 exit 1이며, 이때는 `check that Docker answers`라고 따로 안내한다. 부족 메시지는 `address-pool.sh: Docker's address pools are short: 7 free of 30, 41 needed` 다음에 쥐고 있는 풀 항목 수를 compose project(scheduler가 만든 네트워크는 installation id)별로 적는다(보통 네트워크 하나가 한 항목). 이때는 자기가 띄운 스택을 [Cleanup](#cleanup)대로 내리거나 `VERIFY_SLOT_LIMIT`를 줄인다. 남의 스택은 지우지 않는다. 확인과 실제 생성 사이에 다른 스택이 풀을 가져갈 수는 있다.
 - 준비 표시: stderr 끝에 `{"status":"ready","checks":{"database":"ok","schema":"ok","config":"ok"}}`. 로그는 `evidence/up.log`.
-- 이미지 태그도 run마다 따로 둔다(`werft-*:verify-ap-…`, `tests/e2e/run.sh`와 같은 방식). 기본 `:dev` 태그를 덮어쓰면 다른 스택의 scheduler가 이 checkout의 worker를 띄우게 된다. `down.sh`가 이 태그만 지운다.
+- 이미지 태그도 run마다 따로 둔다(`werft-*:verify-ap-…`, `tests/e2e/run.sh`와 같은 방식). 기본 `:dev` 태그를 덮어쓰면 다른 스택의 scheduler가 이 checkout의 worker를 띄우게 된다. `down.sh`(CI·사람용)가 이 태그만 지운다.
   - 공용 태그로 바꾸지 않는 이유: 빌드 캐시는 태그가 아니라 레이어 내용으로 맞춰지므로 새 태그로 빌드해도 같은 소스의 레이어를 재사용한다. 반면 scheduler가 `WORKER_IMAGE`로 worker를 띄우므로 공용 태그는 한 run의 빌드가 다른 run의 worker를 바꾼다. 비용은 태그가 남는 것이었고 `down.sh`가 푼다.
   - compose가 `image:` 없이 빌드하는 서비스의 이미지(`<project>-migrate`·`-fake-git`·`-gitea`, 태그 `latest`)도 이 project 이름이 붙는다. `down.sh`는 위 세 태그와 이 셋을 정확한 이름으로만 지운다.
 - 시간: 첫 빌드는 5–10분. 이 checkout에서 이미지를 매번 다시 빌드한다. bash 도구의 timeout을 15분으로 주거나 background로 돌린다.
@@ -97,7 +98,7 @@ scripts/verify/up.sh
 scripts/verify/doctor.sh <run id>
 ```
 
-run, project, 이미지를 빌드한 소스(`up.sh` 때의 HEAD + 커밋하지 않은 변경 digest, `scripts/verify/tree-id.sh`)와 지금 checkout, API 주소, 서비스별 상태, `/readyz`를 보여 준다. ready가 아니거나 `up.sh` 뒤 HEAD나 커밋하지 않은 변경(`.claude/`·`scripts/verify/` 밖)이 바뀌었으면 exit 1(바뀐 코드는 `down.sh` 뒤 `up.sh`로 다시 빌드한다). 이상해 보이면 먼저 이것을 돌린다. `api`·`scheduler`·`reconciler`·`postgres`·`localstack`·`fake-git`·`egress-proxy`·`fake-messages`·`fake-mcp`가 모두 `running`(healthcheck가 있으면 `healthy`)이 아니면 exit 1이다. doctor는 돌린 그 순간의 상태만 본다. doctor가 보는 서비스 중 restart 정책이 있는 것(`egress-proxy`·`scheduler`·`reconciler`·`slack`)은 모두 healthcheck가 있어서, 재시작을 되풀이하면 `restarting`일 때도 막 다시 떠 `starting`일 때도 exit 1이다. 다만 healthcheck를 통과한 뒤 다시 죽기 전에 돌리면 `healthy`라 exit 0이다. 의심되면 `ap_compose ps`의 상태 열(Up 시간)을 잠시 간격을 두고 두 번 보고 그 서비스의 로그를 본다. 이 run의 compose가 켜진 profile로 정의하는 `fake-responses`(Codex 엔진 run), `slack`(기본 run), `mock-slack`(mock Slack run)도 같은 조건으로 본다. `infra/compose.dev.yml` overlay run은 `slack`을 꺼 두므로 doctor가 `slack`을 점검하지 않는다. `slack`의 healthy는 pass loop가 돌고 있다는 뜻일 뿐, Slack에 닿는다는 뜻은 아니다. mock Slack run에서는 이렇다. `/fake/answers`로 500을 주면 전송이 `uncertain`으로 남는다. `/fake/rate-limits`로 429를 주면 이벤트가 `ratelimited`로 다시 시도된다. 두 경우 모두 `slack`은 healthy이고 doctor는 exit 0이다. `mock-slack`을 멈추거나(`stop`) `docker pause`하면 이벤트가 `unreachable`·`timeout`으로 다시 시도되고 `slack`은 healthy다. 이때 doctor는 `mock-slack`이 running이 아니라서 exit 1이다. 응답 실패는 `slack` 로그(`Slack send not delivered`, `Slack event failed`)에서 본다. `/readyz`는 database·schema·config만 보므로 scheduler가 죽어도 ready다. `up.sh` 직후에는 scheduler와 `slack`이 잠시(`slack`은 길면 30초) `starting`일 수 있으니 잠시 뒤 다시 돌린다(`migrate`·`worker`는 한 번 돌고 끝나 목록에 없다).
+run, project, 이미지를 빌드한 소스(`up.sh` 때의 HEAD + 커밋하지 않은 변경 digest, `scripts/verify/tree-id.sh`)와 지금 checkout, API 주소, 서비스별 상태, `/readyz`를 보여 준다. ready가 아니거나 `up.sh` 뒤 HEAD나 커밋하지 않은 변경(`.claude/`·`scripts/verify/` 밖)이 바뀌었으면 exit 1(바뀐 코드는 [Cleanup](#cleanup) 뒤 `up.sh`로 다시 빌드한다). 이상해 보이면 먼저 이것을 돌린다. `api`·`scheduler`·`reconciler`·`postgres`·`localstack`·`fake-git`·`egress-proxy`·`fake-messages`·`fake-mcp`가 모두 `running`(healthcheck가 있으면 `healthy`)이 아니면 exit 1이다. doctor는 돌린 그 순간의 상태만 본다. doctor가 보는 서비스 중 restart 정책이 있는 것(`egress-proxy`·`scheduler`·`reconciler`·`slack`)은 모두 healthcheck가 있어서, 재시작을 되풀이하면 `restarting`일 때도 막 다시 떠 `starting`일 때도 exit 1이다. 다만 healthcheck를 통과한 뒤 다시 죽기 전에 돌리면 `healthy`라 exit 0이다. 의심되면 `ap_compose ps`의 상태 열(Up 시간)을 잠시 간격을 두고 두 번 보고 그 서비스의 로그를 본다. 이 run의 compose가 켜진 profile로 정의하는 `fake-responses`(Codex 엔진 run), `slack`(기본 run), `mock-slack`(mock Slack run)도 같은 조건으로 본다. `infra/compose.dev.yml` overlay run은 `slack`을 꺼 두므로 doctor가 `slack`을 점검하지 않는다. `slack`의 healthy는 pass loop가 돌고 있다는 뜻일 뿐, Slack에 닿는다는 뜻은 아니다. mock Slack run에서는 이렇다. `/fake/answers`로 500을 주면 전송이 `uncertain`으로 남는다. `/fake/rate-limits`로 429를 주면 이벤트가 `ratelimited`로 다시 시도된다. 두 경우 모두 `slack`은 healthy이고 doctor는 exit 0이다. `mock-slack`을 멈추거나(`stop`) `docker pause`하면 이벤트가 `unreachable`·`timeout`으로 다시 시도되고 `slack`은 healthy다. 이때 doctor는 `mock-slack`이 running이 아니라서 exit 1이다. 응답 실패는 `slack` 로그(`Slack send not delivered`, `Slack event failed`)에서 본다. `/readyz`는 database·schema·config만 보므로 scheduler가 죽어도 ready다. `up.sh` 직후에는 scheduler와 `slack`이 잠시(`slack`은 길면 30초) `starting`일 수 있으니 잠시 뒤 다시 돌린다(`migrate`·`worker`는 한 번 돌고 끝나 목록에 없다).
 
 ## 동시 부하 측정 전
 
@@ -152,6 +153,36 @@ total=$(docker info --format '{{.MemTotal}}') && usage=$(docker stats --no-strea
 
 ## Cleanup
 
+에이전트는 이번에 자기가 띄운 run만, project 이름을 그대로 적은 한 줄로 내린다. repo root에서 `<run id>`를 `up.sh`가 출력한 값으로 바꿔 친다.
+
+```sh
+docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model.yml --profile apps --profile fake-model down --volumes
+```
+
+- 이 줄은 컨테이너, 그 익명 volume, compose의 네트워크와 이름 있는 volume(`postgres-data`·`local-s3-data`·`fake-github-key`)을 지운다.
+- 4620 데모 스택과 `werft-fresh`는 어떤 꼴로도 내리지 않는다. 이 줄은 스크립트의 거절을 거치지 않으므로 치기 전에 run id를 기록한 값과 맞춰 본다.
+- overlay를 더해 띄운 run은 그 파일을 `-f`로 더 적는다(예: `-f infra/compose.mock-slack.yml`). Keycloak overlay는 필수 값이 없으면 compose가 거절하므로 적지 않는다. 그러면 `keycloak` 컨테이너가 남으니 아래대로 보고한다.
+- `browser.mjs`를 켰으면 `node scripts/verify/browser.mjs <run id> stop`으로 먼저 끈다.
+- 에이전트는 `down.sh`·`rm-volumes.sh`·`janitor.sh --apply`로 정리하지 않고, `docker volume rm`·prune·이미지 삭제도 하지 않는다.
+- 이 줄이 권한이나 guard에 거절되면 다시 치거나 고쳐 치지 않고, 친 명령과 거절 문구를 보고한다.
+
+### 이 한 줄로 지워지지 않는 것
+
+scheduler가 띄운 worker 컨테이너(와 그 익명 volume), `werft-net-*` 네트워크, `werft-ws-` 작업공간 volume은 compose 자원이 아니라 남는다. 내린 뒤 이 run의 label로 확인한다.
+
+```sh
+docker ps -a --filter label=com.docker.compose.project=verify-ap-<run id>
+docker ps -a --filter label=werft.installation=verify-ap-<run id>
+docker network ls --filter label=com.docker.compose.project=verify-ap-<run id>
+docker network ls --filter label=werft.installation=verify-ap-<run id>
+docker volume ls --filter label=com.docker.compose.project=verify-ap-<run id>
+docker volume ls --filter label=werft.installation=verify-ap-<run id>
+```
+
+남은 것이 있으면 지우지 말고 이름을 보고한다. 남은 것은 Assistant의 7일 미사용 정리가 맡는다. 이미지(`werft-*:verify-ap-…` 등)와 run 디렉터리(cookie·`users/`·`keys/` 포함)도 남고, run 목록에는 컨테이너 0개로 계속 보인다.
+
+### down.sh·rm-volumes.sh (CI와 사람용)
+
 ```sh
 scripts/verify/down.sh <run id>         # 컨테이너·익명 volume·네트워크·이미지. 이름 있는 volume은 남긴다
 scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 volume을 정확한 이름으로 rm
@@ -161,14 +192,14 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 
 - `down.sh`는 이름 있는 volume을 지우지 않는다(`down -v`도 `docker volume rm`도 없다). 그것은 `rm-volumes.sh`가 따로 맡는다.
 - 지우는 단계 가운데 가장 먼저 `state.env`의 `COMPOSE_FILE`(overlay 포함)로 `docker compose --profile apps --profile fake-model rm -s -f -v`를 돌린다. 컨테이너를 세워 지우면서 그 익명 volume(끝난 `worker`의 `/workspace`, `local-s3-init` 이미지의 `VOLUME`)도 함께 지운다. `-v` 없는 `down`이 먼저 컨테이너를 지우면 익명 volume만 남는다.
-- 4620 데모 project(`verify-ap-20261031-094644-90075`)는 인자나 state 파일 어느 쪽이 가리키든 docker 명령을 하나도 돌리지 않고 exit 1이다.
+- 보호 대상(4620 데모 스택, `werft-fresh`)이면 인자나 state 파일 어느 쪽이 가리키든 docker 명령을 하나도 돌리지 않고 exit 1이다.
 - `scripts/local.sh down --keep-volumes`를 같은 env로 돌린다(installation label이 붙은 worker 컨테이너·네트워크는 지우고 volume은 남긴다).
 - 이어서 `--profile apps --profile fake-model`과 `-f compose.yaml -f ports.yml -f infra/compose.fake-model.yml`로 `down --remove-orphans --rmi local`(`-v` 없음. compose가 이름 붙인 `<project>-migrate` 이미지까지)을 한 번 더 한다. profile이나 fake-model overlay가 빠지면 api·scheduler·reconciler와 `fake-messages`, `<project>_default` 네트워크가 남는 일이 있었다.
 - 지우기 전에 대상(컨테이너 수, 네트워크, 볼륨, 이미지)을 출력하고 `evidence/teardown-targets.txt`에 남긴다. 대상은 label 값이나 태그가 이 run과 정확히 같은 것뿐이다. 접두어·glob은 쓰지 않는다. 장기 실행 스택의 project 이름도 `verify-ap-`로 시작하기 때문이다. `COMPOSE_PROJECT_NAME`과 installation id가 `verify-ap-<run id>`와 정확히 같지 않으면 `down.sh`는 아무것도 지우지 않고 exit 1이다.
 - 컴포즈가 모르는 것도 지운다. `werft-net-*-exec-*` 네트워크는 installation label로 지운다. worker의 익명 볼륨(`local.sh`가 worker를 `rm -f`로 지워 남는다)은 컨테이너의 마운트에서 미리 읽어 `teardown-targets.txt`에 남겨 둔다. 이미지는 `docker image rm`을 `-f` 없이 쓰므로 다른 곳에서 쓰는 이미지는 실패하고 건너뛴다. 레이어를 공유하는 다른 태그는 남는다.
 - `up.sh`가 스택을 못 띄우고 실패하면 같은 `down.sh`로 그 run의 컨테이너·네트워크를 정리한다(`evidence/up.log`는 남는다). 이름 있는 volume은 남으므로 이어서 `rm-volumes.sh <run id>`를 돌린다.
 - 마지막에 `docker ps -a --filter label=com.docker.compose.project=<project>`와 installation label로 남은 컨테이너, 같은 두 label로 남은 네트워크, label이나 남은 컨테이너의 mount로 찾을 수 있는 volume 목록, 이 run의 이미지 태그를 보여 주고 `evidence/leftovers.txt`에 쓴다. 컨테이너·네트워크가 남았으면 exit 1.
-- `ports.yml`과 run 목록의 항목은 `rm-volumes.sh`가 끝날 때까지 남는다. 스택을 `docker compose -p <project> down`으로 직접 내리지 않는다. scheduler가 만든 worker 컨테이너와 `ap-net-*` 네트워크는 compose label이 없어 그대로 남고, 네트워크마다 Docker 주소 풀 하나를 계속 쥔다.
+- `ports.yml`과 run 목록의 항목은 `rm-volumes.sh`가 끝날 때까지 남는다. compose의 `down`은 compose label이 없는 worker 컨테이너와 `werft-net-*` 네트워크를 남기고, 네트워크마다 Docker 주소 풀 하나를 계속 쥔다. `down.sh`는 이것을 따로 지운다.
 - 처음에 `browser/pid`가 있으면 `browser.mjs stop`으로 그 Chrome만 끝낸다.
 - `down.sh`가 실패하면(Docker daemon 응답 없음 등) `ports.yml`을 남기고 exit 1이다. Docker를 살린 뒤 `down.sh <run id>`를 다시 돌린다. 실패한 시도 뒤에도 매번 `down.sh`를 돌린다.
 
@@ -176,7 +207,7 @@ scripts/verify/rm-volumes.sh [--dry-run] <run id>   # 별도 단계: 이 run의 
 
 - `down.sh` 뒤에 돌린다. 컨테이너가 아직 떠 있으면 아무것도 지우지 않고 exit 1이다.
 - 같은 가드(`COMPOSE_PROJECT_NAME`·installation id가 `verify-ap-<run id>`와 정확히 같음)를 통과해야 한다.
-- 대상은 `evidence/teardown-targets.txt`의 volume과 label이 붙은 volume 중 이름이 `verify-ap-<run id>_`(compose volume) 또는 `werft-ws-verify-ap-<run id>-`(이 설치의 세션 작업공간)로 시작하는 것뿐이다. 끝의 `_`·`-`까지 맞추므로 run id가 다른 run id의 접두사여도 겹치지 않는다. 하나씩 `docker volume rm <정확한 이름>`을 한다. `-f`, glob, prune은 쓰지 않는다. 작업공간 volume은 그것을 쓰는 컨테이너가 하나라도 있으면(멈춘 컨테이너 포함) `left (a container still uses it): …`로 출력하고 남긴다. 그 확인이 실패한 volume도 남기고, 나머지 이름은 계속 처리한 뒤 exit 1로 끝낸다. 접두사는 `werft-ws-`로 고정이다(`up.sh`가 `EXECUTION_VOLUME_NAME_PREFIX`를 바꾸지 않는다). 후보가 이 run의 label과 targets 파일로 먼저 좁혀지므로, 손으로 띄운 다른 설치(`verify-ap-<run id>-x`)의 volume은 후보에 들지 않는다. 그 밖의 이름은 `left (…)`로 출력하고 지우지 않는다. worker의 익명 volume(이름이 64자리 16진수)은 이름도 compose label도 없으므로, `down.sh`가 지우기 전에 run의 label이 붙은 컨테이너의 mount에서 읽어 `teardown-targets.txt`에 적어 둔 것만 후보다. 후보여도 volume이 있고, 쓰는 컨테이너가 없고, 익명 표시(`com.docker.volume.anonymous`) 하나만 label로 갖고 있을 때(compose project·installation 같은 다른 label이 하나라도 있으면 남긴다)만 지운다. 하나라도 어긋나면 `left (…)`로 남긴다. 4620 데모 project(`verify-ap-20261031-094644-90075`)는 state 파일이 무엇을 가리키든 run으로 받지 않고 exit 1이다. 먼저 `rm-volumes.sh --dry-run <run id>`로 지울 목록(`would remove: …`)만 보고, 아무것도 지우지 않은 채 exit 0으로 끝낼 수 있다.
+- 대상은 `evidence/teardown-targets.txt`의 volume과 label이 붙은 volume 중 이름이 `verify-ap-<run id>_`(compose volume) 또는 `werft-ws-verify-ap-<run id>-`(이 설치의 세션 작업공간)로 시작하는 것뿐이다. 끝의 `_`·`-`까지 맞추므로 run id가 다른 run id의 접두사여도 겹치지 않는다. 하나씩 `docker volume rm <정확한 이름>`을 한다. `-f`, glob, prune은 쓰지 않는다. 작업공간 volume은 그것을 쓰는 컨테이너가 하나라도 있으면(멈춘 컨테이너 포함) `left (a container still uses it): …`로 출력하고 남긴다. 그 확인이 실패한 volume도 남기고, 나머지 이름은 계속 처리한 뒤 exit 1로 끝낸다. 접두사는 `werft-ws-`로 고정이다(`up.sh`가 `EXECUTION_VOLUME_NAME_PREFIX`를 바꾸지 않는다). 후보가 이 run의 label과 targets 파일로 먼저 좁혀지므로, 손으로 띄운 다른 설치(`verify-ap-<run id>-x`)의 volume은 후보에 들지 않는다. 그 밖의 이름은 `left (…)`로 출력하고 지우지 않는다. worker의 익명 volume(이름이 64자리 16진수)은 이름도 compose label도 없으므로, `down.sh`가 지우기 전에 run의 label이 붙은 컨테이너의 mount에서 읽어 `teardown-targets.txt`에 적어 둔 것만 후보다. 후보여도 volume이 있고, 쓰는 컨테이너가 없고, 익명 표시(`com.docker.volume.anonymous`) 하나만 label로 갖고 있을 때(compose project·installation 같은 다른 label이 하나라도 있으면 남긴다)만 지운다. 하나라도 어긋나면 `left (…)`로 남긴다. 보호 대상(4620 데모 스택, `werft-fresh`)은 state 파일이 무엇을 가리키든 run으로 받지 않고 exit 1이다. 먼저 `rm-volumes.sh --dry-run <run id>`로 지울 목록(`would remove: …`)만 보고, 아무것도 지우지 않은 채 exit 0으로 끝낼 수 있다.
 - 출력은 `evidence/rm-volumes.txt`에 남는다. 다 지워졌으면 `ports.yml`, cookie, `users/`·`keys/`를 지운다. 하나라도 실패하면 `ports.yml`을 남기고 exit 1이다. 성공하면 run은 목록에서 사라지므로 `left (…)`로 출력된 volume은 이 스킬이 더 추적하지 않는다. 그 이름은 `evidence/teardown-targets.txt`에만 남는다. `janitor.sh --apply`는 별도 도구라 오래된 run의 volume을 정확한 이름으로 `docker volume rm` 한다.
 - `lib.sh`와 `down.sh`는 run 상태(`state.env`, `verify-ap-*` project)를 읽지 못하면 아무 helper도 정의하지 않거나 아무것도 지우지 않고 멈춘다. 기본 project나 다른 세션의 run으로 넘어가지 않게 하려는 것이다.
 - 예전 판의 스킬은 공유 `latest` 파일을 따라가 인자 없는 `down.sh`가 다른 세션의 스택을 volume까지 지웠다. 지금 스크립트는 `latest`를 쓰지도 읽지도 않는다. root에 남은 `latest` 파일은 예전 판이 쓴 것이다.
@@ -189,8 +220,9 @@ scripts/verify/janitor.sh --hours 6 --exclude <run id>
 scripts/verify/janitor.sh --apply         # 목록에 나온 것만 지운다
 ```
 
+- 에이전트는 `--apply`를 쓰지 않는다. 사람이 쓰는 도구다.
 - 대상: 가장 새 자원(컨테이너·이미지·네트워크·볼륨)이 `--hours`(기본 24)보다 오래됐고 실행 중인 컨테이너가 없는 `verify-ap-<날짜>-<시각>-<pid>` project. 이미지·볼륨·네트워크를 project별로 출력한다.
-- 제외 판별: 실행 중인 컨테이너가 있으면 건너뛴다(쓰는 중인 스택). `werft.keep` label이 붙은 컨테이너·볼륨·네트워크가 있어도 건너뛴다. 그 밖에는 `--exclude <run id>`(여러 번 가능)로 이름을 준다. 완전히 멈춘 장기 실행 스택은 오래된 run과 구별되지 않으므로 `--apply` 전에 드라이런 목록을 읽고 제외한다.
+- 제외 판별: 4620 데모 스택은 멈춰 있어도 언제나 건너뛴다. 실행 중인 컨테이너가 있으면 건너뛴다(쓰는 중인 스택). `werft.keep` label이 붙은 컨테이너·볼륨·네트워크가 있어도 건너뛴다. 그 밖에는 `--exclude <run id>`(여러 번 가능)로 이름을 준다. 완전히 멈춘 장기 실행 스택은 오래된 run과 구별되지 않으므로 `--apply` 전에 드라이런 목록을 읽고 제외한다.
 - 컨테이너가 이미 사라진 project의 익명 볼륨은 소유자를 알 수 없어 목록에 없다. 이것이 `down.sh`가 컨테이너를 지우기 전에 볼륨을 수집하는 이유다.
 - 삭제는 `down.sh`와 같은 정확한 이름 삭제이고 `-f`가 없다. 시험: `bash scripts/verify/teardown.test.sh`(가짜 `docker`, 실제 Docker를 건드리지 않는다).
 
@@ -203,7 +235,7 @@ scripts/verify/janitor.sh --apply         # 목록에 나온 것만 지운다
 - `__Host-` cookie는 `Secure`라 curl이 http에서 저장하지 않는다. `ap_web`이 `Set-Cookie`에서 직접 꺼내 보낸다.
 - key·cookie·OAuth `state`/`code`·config 값은 명령줄 인자에 두지 않는다. `ps`로 같은 머신의 누구나 본다. curl은 `ap_curl`·`ap_get`·`ap_post`·`ap_web`으로만 부르고(헤더와 본문이 `<(…)`로 간다), 컨테이너 안 스크립트에는 stdin으로 넘긴다. `VAR=값 ap_web …`처럼 앞에 붙인 대입은 curl의 환경으로 export되니 쓰지 않는다. `<(…)`를 배열에 담아 두면 curl이 돌기 전에 닫힌다(exit 26).
 - 로그인은 실패가 쌓이면 잠긴다(429 `RATE_LIMITED`, `Retry-After`). 틀린 비밀번호 시험은 한두 번만.
-- bootstrap은 사용자가 0명일 때 한 번만 된다. 쓴 링크는 바로 무효라 두 번째는 401이다. 처음부터 다시 하려면 `down.sh` 뒤 `up.sh`.
+- bootstrap은 사용자가 0명일 때 한 번만 된다. 쓴 링크는 바로 무효라 두 번째는 401이다. 처음부터 다시 하려면 [Cleanup](#cleanup) 뒤 `up.sh`.
 - macOS에는 `timeout`이 없다. 필요하면 `perl -e 'alarm N; exec @ARGV' <cmd>`.
 
 ## 유지

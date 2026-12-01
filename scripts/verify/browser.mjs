@@ -69,6 +69,8 @@ const root =
 const run = realpathSync(
   runArg.includes("/") ? runArg : join(root, runArg.replace(/^verify-ap-/, "")),
 );
+// Before any command: this refuses a protected run.
+const state = parseRunState(readFileSync(join(run, "state.env"), "utf8"));
 const dir = join(run, "browser");
 const profile = join(dir, "profile");
 const pidFile = join(dir, "pid");
@@ -162,7 +164,6 @@ if (cmd === "stop") {
   process.exit(0);
 }
 
-const state = parseRunState(readFileSync(join(run, "state.env"), "utf8"));
 // state.json (run-urls.mjs) follows a port that moved when a service was
 // recreated; a run from before it has only state.env's VERIFY_API.
 const urlsFile = join(run, "state.json");
