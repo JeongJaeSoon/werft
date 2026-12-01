@@ -5,3 +5,8 @@ verify_protected() {
   case "${1:-}" in *20261031-094644-90075* | *werft-fresh*) return 0 ;; esac
   return 1
 }
+
+# The Docker endpoint the environment points the CLI at.
+verify_protected_docker() {
+  verify_protected "${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
+}

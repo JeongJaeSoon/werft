@@ -36,6 +36,7 @@ case "$hours" in '' | 0* | *[!0-9]*) echo "janitor.sh: --hours must be a positiv
 
 # shellcheck disable=SC1091
 . "$(dirname "$0")/teardown-lib.sh"
+! verify_protected_docker || { echo "janitor.sh: DOCKER_CONTEXT or DOCKER_HOST is the 4620 demo stack or werft-fresh; nothing was listed" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "janitor.sh: Docker does not answer; nothing was listed" >&2; exit 1; }
 
 # RFC 3339 → seconds; empty when unreadable. Containers, images and networks

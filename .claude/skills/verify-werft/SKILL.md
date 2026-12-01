@@ -43,12 +43,12 @@ PR마다 등급 하나를 정한다. 검증 sticky comment(`<!-- test-results --
 ## 원칙
 
 - **자기 스택만.** `up.sh`가 새 compose project(`verify-ap-<run id>`)와 installation id를 만들고, 모든 단계가 그 project에만 compose를 건다. 기본 project `werft`이나 다른 사람의 스택은 몰지도 내리지도 않는다.
-- **보호 대상.** 4620 데모 스택(`verify-ap-20261031-094644-90075`)과 `werft-fresh`는 인자로 주든 run 상태가 가리키든 verify 스크립트가 거절한다(`protected.sh`, `.mjs` helper는 `run-state.mjs`). `janitor.sh`는 멈춰 있는 4620도 건너뛰고, `up.sh`는 `VERIFY_STATE_VARS`에 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 받지 않는다. 직접 친 `docker compose`는 아무도 거절하지 않는다.
+- **보호 대상.** 4620 데모 스택(`verify-ap-20261031-094644-90075`)과 `werft-fresh`는 인자로 주든, run 상태가 가리키든, `DOCKER_CONTEXT`·`DOCKER_HOST`에 적든 verify 스크립트가 거절한다(`protected.sh`, `.mjs` helper는 `run-state.mjs`). `ap_compose`의 인자도 같다. 이름으로 거르므로 주소(URL)로 직접 여는 것은 막지 않는다. `janitor.sh`는 멈춰 있는 4620도 건너뛰고, `up.sh`는 `VERIFY_STATE_VARS`에 `COMPOSE_PROJECT_NAME`·`COMPOSE_FILE`·`EXECUTION_INSTALLATION_ID`를 받지 않는다. 직접 친 `docker compose`는 아무도 거절하지 않는다.
 - **실제 모델 없이.** 항상 `--fake-model`이다. 세션은 프롬프트에 적은 GATE-SPEC 대본대로 돈다(`docs/quickstart.md` § 스크립트된 프롬프트). 실제 Claude(`local.sh up` 옵션 없음)는 유료라 이 스킬은 쓰지 않는다.
 - **비밀값을 출력하지 않는다.** API key는 변수에만 담고 길이만 보인다. 첫 owner 설정 링크의 token은 이 run의 빈 스택이 낸 일회용 값이고 `state.env`(700 디렉터리)에만 있다.
 - **자격 값을 명령에 쓰지 않는다.** 명령 텍스트에 비밀번호 JSON 리터럴이 있으면 agent-guard PreToolUse hook이 "secret-like value detected in shell command"로 그 호출을 거부한다. bootstrap·login·초대 수락·웹 key 발급은 `web-user.mjs`가 run 디렉터리의 값으로 보내고, 화면 로그인·수락은 `browser.mjs`가 같은 값을 칸에 넣는다.
 - **프로세스는 PID·project로.** `pkill`·`killall`·이름 패턴 종료는 쓰지 않는다. 내릴 때는 [Cleanup](#cleanup)의 한 줄에 이 run의 project 이름만 적는다.
-- **run은 항상 이름으로.** 같은 머신의 여러 세션이 같은 root에 run을 만든다. 그래서 "마지막 run" 같은 기본값은 없다. `up.sh`가 출력한 run id를 기록해 두고 `lib.sh`·`doctor.sh`에 매번 넘기고, 내릴 때 project 이름에 쓴다. 인자 없이 부르면 사용법과 살아 있는 run 목록만 출력하고 exit 2로 끝난다(아무것도 내리지 않는다). 목록의 다른 run은 다른 세션의 것이니 넘기지 않는다.
+- **run은 항상 이름으로.** 같은 머신의 여러 세션이 같은 root에 run을 만든다. 그래서 "마지막 run" 같은 기본값은 없다. `up.sh`가 출력한 run id를 기록해 두고 `lib.sh`·`doctor.sh`에 매번 넘기고, 내릴 때 project 이름에 쓴다. 인자 없이 부르면 사용법과 살아 있는 run 목록만 출력하고 실패로 끝난다(`lib.sh`는 1, `doctor.sh`는 2. 아무것도 내리지 않는다). 목록의 다른 run은 다른 세션의 것이니 넘기지 않는다.
 
 ## 상태 파일
 
@@ -177,7 +177,11 @@ docker network ls --filter label=com.docker.compose.project=verify-ap-<run id>
 docker network ls --filter label=werft.installation=verify-ap-<run id>
 docker volume ls --filter label=com.docker.compose.project=verify-ap-<run id>
 docker volume ls --filter label=werft.installation=verify-ap-<run id>
+docker image ls --filter 'reference=*:verify-ap-<run id>'
+docker image ls --filter 'reference=verify-ap-<run id>-*'
 ```
+
+worker의 익명 volume은 label이 없어 위 목록에 안 나온다. 남은 worker 컨테이너가 있으면 `docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' <컨테이너>`로 그 이름도 적는다.
 
 남은 것이 있으면 지우지 말고 이름을 보고한다. 남은 것은 Assistant의 7일 미사용 정리가 맡는다. 이미지(`werft-*:verify-ap-…` 등)와 run 디렉터리(cookie·`users/`·`keys/` 포함)도 남고, run 목록에는 컨테이너 0개로 계속 보인다.
 

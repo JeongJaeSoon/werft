@@ -22,6 +22,7 @@ set -euo pipefail
 for arg in "$@"; do
   ! verify_protected "$arg" || { echo "up.sh: '$arg' is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
 done
+! verify_protected_docker || { echo "up.sh: DOCKER_CONTEXT or DOCKER_HOST is the 4620 demo stack or werft-fresh; nothing was started" >&2; exit 1; }
 
 demo=${VERIFY_DEMO_ACCOUNTS:-0}
 # The demo data ends with six sessions holding a worker and stops a seventh;

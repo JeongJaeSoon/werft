@@ -26,8 +26,15 @@ API=$VERIFY_API
 # (`ap_compose restart api | tail`) the function runs in a subshell: the files
 # follow, this shell's $API does not, hence the notice.
 ap_compose() {
+  local word
+  for word in "$@"; do
+    if verify_protected "$word" || verify_protected_docker; then
+      _verify_refuse "$word ${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
+      return 1
+    fi
+  done
   (cd "$VERIFY_REPO" && docker compose --profile apps --profile fake-model "$@")
-  local compose_rc=$? api_before=${API:-} word moved=
+  local compose_rc=$? api_before=${API:-} moved=
   # The subcommand may follow global options (--parallel 2 restart api); the
   # words after exec, run or logs are that command's own.
   for word in "$@"; do

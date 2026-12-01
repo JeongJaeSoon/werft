@@ -22,6 +22,7 @@ verify_list_runs() {
   # find, not a glob: lib.sh is also sourced from zsh, where an unmatched glob is an error.
   find "$verify_root" -mindepth 2 -maxdepth 2 -name state.env 2>/dev/null | sort | while read -r state; do
     project=$(sed -n 's/^export COMPOSE_PROJECT_NAME=//p' "$state")
+    ! verify_protected "$project" || continue
     up=$(docker ps -q --filter "label=com.docker.compose.project=$project" 2>/dev/null | wc -l | tr -d ' ')
     [ "$up" != 0 ] || [ -f "$(dirname "$state")/ports.yml" ] || continue
     echo "  $(basename "$(dirname "$state")")  $project  $up"
@@ -30,8 +31,8 @@ verify_list_runs() {
 
 VERIFY_RUN_DIR=
 # The argument first: a run with no state file makes this ask Docker.
-if verify_protected "${1:-}"; then
-  _verify_refuse "$1"
+if verify_protected "${1:-}" || verify_protected_docker; then
+  _verify_refuse "${1:-} ${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
   return 1
 fi
 case "${1:-}" in
@@ -47,9 +48,12 @@ if [ -z "$VERIFY_RUN_DIR" ] || [ ! -f "$VERIFY_RUN_DIR/state.env" ]; then
   VERIFY_RUN_DIR=
   return 2
 fi
-# Another run directory whose state names one. Read, never sourced here, so a
-# refused run leaves nothing of it in the caller's shell.
-if verify_protected "$(grep -E '^(export )?(COMPOSE_PROJECT_NAME|EXECUTION_INSTALLATION_ID)=' "$VERIFY_RUN_DIR/state.env")"; then
+# Another run directory whose state names one. Judged on the values a shell
+# reads, in a subshell, so a refused run leaves nothing in the caller's shell.
+if (
+  . "$VERIFY_RUN_DIR/state.env" >/dev/null 2>&1
+  verify_protected "${COMPOSE_PROJECT_NAME:-} ${EXECUTION_INSTALLATION_ID:-}"
+); then
   _verify_refuse "$VERIFY_RUN_DIR"
   return 1
 fi

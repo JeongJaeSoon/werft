@@ -69,8 +69,13 @@ const root =
 const run = realpathSync(
   runArg.includes("/") ? runArg : join(root, runArg.replace(/^verify-ap-/, "")),
 );
-// Before any command: this refuses a protected run.
-const state = parseRunState(readFileSync(join(run, "state.env"), "utf8"));
+// Before any command: this refuses a protected run. `stop` still ends the
+// Chrome of a run whose state file is gone.
+const stateFile = join(run, "state.env");
+const state =
+  cmd === "stop" && !existsSync(stateFile)
+    ? {}
+    : parseRunState(readFileSync(stateFile, "utf8"));
 const dir = join(run, "browser");
 const profile = join(dir, "profile");
 const pidFile = join(dir, "pid");

@@ -741,6 +741,12 @@ esac
       await runNaming("20261201-000000-2", demo, own),
       await runNaming("20261201-000000-3", own, demo),
       await runNaming("20261201-000000-4", "werft-fresh", "werft-fresh"),
+      // Quoting the file's text does not hide what a shell reads from it.
+      await runNaming(
+        "20261201-000000-5",
+        "verify-ap-20261031-094644-'90075'",
+        own,
+      ),
     ];
   }
 
@@ -880,5 +886,104 @@ esac
 
     expect((await guard(otherId)).exitCode).toBe(0);
     expect((await guard(demoId)).exitCode).toBe(1);
+  });
+
+  test("run-urls.mjs judges the state a shell reads, whatever its quoting", async () => {
+    const run = await runNaming(
+      otherId,
+      "verify-ap-20261031-094644-'90075'",
+      `verify-ap-${otherId}`,
+    );
+    const { exitCode, stderr, calls } = await exec([
+      "node",
+      join(scripts, "run-urls.mjs"),
+      run,
+    ]);
+
+    expect(exitCode).not.toBe(0);
+    expect(stderr).toContain(refusal);
+    expect(calls).toEqual([]);
+  });
+
+  test("ap_compose in an ordinary run takes neither name", async () => {
+    const own = `verify-ap-${otherId}`;
+    const run = await runNaming(otherId, own, own);
+    const compose = (...args: string[]) =>
+      exec([
+        "bash",
+        "-c",
+        '. "$1/lib.sh" "$2" && shift 2 && ap_compose "$@"',
+        "bash",
+        scripts,
+        run,
+        ...args,
+      ]);
+
+    for (const name of [demo, "werft-fresh"]) {
+      const { exitCode, stderr, calls } = await compose(
+        "-p",
+        name,
+        "down",
+        "--volumes",
+      );
+      expect(exitCode).toBe(1);
+      expect(stderr).toContain(refusal);
+      expect(calls).toEqual([]);
+    }
+    expect((await compose("ps")).calls).toEqual([
+      "compose --profile apps --profile fake-model ps",
+    ]);
+  });
+
+  test.each(["DOCKER_CONTEXT", "DOCKER_HOST"])(
+    "no script runs against a %s that names one",
+    async (variable) => {
+      const own = `verify-ap-${otherId}`;
+      const run = await runNaming(otherId, own, own);
+      for (const command of [
+        ["bash", join(scripts, "up.sh")],
+        ["bash", join(scripts, "janitor.sh"), "--apply"],
+        ["bash", join(scripts, "down.sh"), run],
+        ["bash", join(scripts, "rm-volumes.sh"), run],
+        ["node", join(scripts, "web-user.mjs"), run, "bootstrap", "owner"],
+        ["node", join(scripts, "run-urls.mjs"), run],
+      ]) {
+        const { exitCode, stderr, calls } = await exec(command, {
+          [variable]: "werft-fresh",
+        });
+        expect(exitCode).not.toBe(0);
+        expect(stderr).toContain(refusal);
+        expect(calls).toEqual([]);
+      }
+    },
+  );
+
+  test("the run list asks docker nothing about the demo", async () => {
+    await runNaming(demoId, demo, demo);
+    await runNaming(otherId, `verify-ap-${otherId}`, `verify-ap-${otherId}`);
+    const { exitCode, stderr, calls } = await exec([
+      "bash",
+      join(scripts, "down.sh"),
+    ]);
+
+    expect(exitCode).toBe(2);
+    expect(stderr).toContain(otherId);
+    expect(stderr).not.toContain(demoId);
+    expect(calls.some((call) => call.includes(otherId))).toBe(true);
+    expect(calls.filter((call) => call.includes(demoId))).toEqual([]);
+  });
+
+  test("browser.mjs stop still answers for a run whose state file is gone", async () => {
+    const run = join(dir, "runs", otherId);
+    await mkdir(run, { recursive: true });
+    const { exitCode, stdout } = await exec([
+      "node",
+      join(scripts, "browser.mjs"),
+      run,
+      "stop",
+    ]);
+
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("no browser recorded for this run");
   });
 });
