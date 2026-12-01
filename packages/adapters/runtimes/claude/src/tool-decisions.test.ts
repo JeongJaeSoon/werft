@@ -155,6 +155,14 @@ describe("tool decisions the adapter reports", () => {
     expect(observed).toEqual([]);
   });
 
+  test("a trusted tool a same-name ask rule sends to a person is left to the approval report", async () => {
+    const { observed, hook, ask } = rig(configOf({ trustedTools: [PUSH] }));
+    await hook("PreToolUse", PUSH, { branch: "x" }, "toolu_1");
+    await ask(PUSH, { branch: "x" }, "toolu_1");
+    await hook("PostToolUse", PUSH, { branch: "x" }, "toolu_1");
+    expect(observed).toEqual([]);
+  });
+
   test("a call that never passed the gate is not credited by a stray result", async () => {
     const { observed, hook } = rig(configOf());
     await hook("PostToolUse", "Bash", { command: "ls" }, "toolu_ghost");

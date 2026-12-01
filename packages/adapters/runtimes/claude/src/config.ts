@@ -111,8 +111,9 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   permissionMode?: PermissionMode;
   /**
    * `mcp__<server>__<tool>` names of a platform server's tools the server
-   * judges itself. The run hands them to the engine as exact allow rules (in
-   * every mode but plan), so the permission stage lets them pass after the
+   * judges itself. The run hands each name that reads as one exact tool in
+   * the engine's rule syntax to the engine as an allow rule (in every mode
+   * but plan), so the permission stage lets them pass after the
    * allowlist check and the checkpoint admission, and a same-name deny or ask
    * rule still wins. Not part of the checkpoint fingerprint: whether the
    * engine asks changes no tool surface.

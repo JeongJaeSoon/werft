@@ -506,8 +506,8 @@ export function buildSdkOptions(
           sessionStoreFlush: "eager" as const,
         }),
     settings,
-    // A key of its own, beside the mode's settings: auto and plan modes
-    // build theirs without permission rules, and a deny must hold in them too.
+    // A key of its own, beside the mode's settings: plan mode builds its
+    // settings without permission rules, and a deny must hold there too.
     ...(disallowed.length === 0 ? {} : { disallowedTools: disallowed }),
     settingSources: config.settingSources ?? ["project"],
     strictMcpConfig: true,
