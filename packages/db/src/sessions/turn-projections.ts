@@ -237,12 +237,33 @@ export const fromTurns = (as: "ot" | "t") => sql`FROM ${turns} ${sql.raw(as)}`;
 /** Turn `turnId` joined to the outer statement under `as`. */
 export const joinTurn = (
   kind: "JOIN" | "LEFT JOIN",
-  as: "it" | "tt",
-  turnId: "pi.turn_id" | "r.turn_id",
+  as: "it" | "tt" | "t",
+  turnId: "pi.turn_id" | "r.turn_id" | "i.turn_id",
 ) => {
   const at = sql.raw(as);
   return sql`${sql.raw(kind)} turns ${at} ON ${at}.id = ${sql.raw(turnId)}`;
 };
+
+/** Whether the outer statement's `session` has a turn in one of `statuses`. */
+export const sessionTurnIn = (
+  session: '"sessions"."id"',
+  statuses: readonly string[],
+) =>
+  sql<boolean>`EXISTS (SELECT 1 FROM turns t WHERE t.session_id = ${sql.raw(session)} AND t.status IN (${sqlLiterals(statuses)}))`;
+
+/**
+ * The turns of `place`'s workspace that name message `ts` of its channel as
+ * a direct source, as `st`: a query the caller puts in EXISTS.
+ */
+export const turnsNamingSource = (
+  place: { workspaceId: string; teamId: string; channelId: string },
+  ts: "m.ts",
+) =>
+  sql`SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
+                WHERE ss.workspace_id = ${place.workspaceId}::uuid
+                  AND st.sources @> jsonb_build_object('direct', jsonb_build_array(
+                    jsonb_build_object('team_id', ${place.teamId}::text,
+                      'channel_id', ${place.channelId}::text, 'ts', ${sql.raw(ts)})))`;
 
 /**
  * The turns of the session `session` names that list sources, as `st`: a
