@@ -560,7 +560,8 @@ integration("account recovery on PostgreSQL", () => {
     const link = await issueSetupToken(new DatabaseIdentityStore(db));
     if (link === null) throw new Error("no link issued");
 
-    // Each restore sees the other half still disabled.
+    // The membership restore makes a live admin row, so it holds the account
+    // row and waits for the account restore to commit.
     const account = await pool.connect();
     const membership = await pool.connect();
     try {
@@ -569,11 +570,13 @@ integration("account recovery on PostgreSQL", () => {
       await account.query("UPDATE users SET disabled_at = NULL WHERE id = $1", [
         ownerId,
       ]);
-      await membership.query(
+      const restoring = membership.query(
         "UPDATE memberships SET disabled_at = NULL WHERE user_id = $1",
         [ownerId],
       );
+      await Bun.sleep(300);
       await account.query("COMMIT");
+      await restoring;
       await membership.query("COMMIT");
     } finally {
       account.release();

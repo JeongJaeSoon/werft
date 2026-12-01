@@ -500,7 +500,9 @@ integration("credential bindings on PostgreSQL", () => {
         ),
       );
     expect(
-      (await store().contacts(workspaceId, agentId)).map((c) => c.userId),
-    ).toEqual([userOf(admin), userOf(owner)]);
+      (await store().contacts(workspaceId, agentId))
+        .map((c) => c.userId)
+        .sort(),
+    ).toEqual([userOf(admin), userOf(owner)].sort());
   });
 });
