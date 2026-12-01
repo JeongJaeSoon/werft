@@ -10,6 +10,7 @@ import {
 import type {
   SkillListingEntry,
   SkillRepository,
+  SkillRepositoryPendingVersion,
   SkillRepositoryStore,
   SkillRepositoryTrigger,
 } from "../ports/skill-repository-store.ts";
@@ -231,7 +232,7 @@ type Row = SkillRepository & {
       skillName?: string | null;
       currentVersionId?: string | null;
       passedTreeSha?: string | null;
-      notice?: StoredSkill["notice"];
+      pendingVersion?: StoredSkill["pendingVersion"];
       lastCheck?: StoredSkill["lastCheck"];
     }
   >;
@@ -292,7 +293,7 @@ function memoryStore() {
           currentVersionId: skill.currentVersionId ?? null,
           lastCheck: skill.lastCheck ?? null,
           passedTreeSha: skill.passedTreeSha ?? null,
-          notice: skill.notice ?? null,
+          pendingVersion: skill.pendingVersion ?? null,
           nameOwner:
             skill.skillName != null && skill.skillName === skill.name
               ? ("github" as const)
@@ -489,27 +490,13 @@ function memoryStore() {
       sourceChecks.push(input.sourceCheck);
       return true;
     },
-    async acknowledge(input) {
-      const row = rows.get(input.id);
-      if (!row) return { outcome: "not_found" };
-      if (row.removedAt !== null) return { outcome: "removed" };
-      const skill = row.skills.find((one) => one.id === input.skillId);
-      if (!skill) return { outcome: "not_found" };
-      const notice = skill.notice ?? null;
-      if (notice === null) return { outcome: "no_notice" };
-      if (notice.to.versionId !== input.versionId)
-        return { outcome: "changed" };
-      if (notice.acknowledgedAt !== null) return { outcome: "unchanged" };
-      skill.notice = {
-        ...notice,
-        acknowledgedAt: new Date("2026-11-28T01:00:00.000Z"),
-        acknowledgedBy: USER,
-      };
-      receipts.push({
-        operation: "acknowledge_skill_repository_notice",
-        id: input.receiptId,
-      });
-      return { outcome: "acknowledged", receiptId: input.receiptId };
+    async repositoryOf(_workspaceId, name) {
+      for (const row of rows.values())
+        if (
+          row.skills.some((skill) => (skill.skillName ?? skill.name) === name)
+        )
+          return row.id;
+      return null;
     },
     async usage(_workspaceId, id) {
       const row = rows.get(id);
@@ -1736,16 +1723,6 @@ describe("a check of a repository whose skills are switched on", () => {
     expect(skipped).toEqual([]);
   });
 
-  test("a notice an earlier host left behind the current version reads the tree again", async () => {
-    const { service, rows, registered, skipped, id } = await following();
-    const [skill] = rows.get(id)?.skills ?? [];
-    if (!skill) throw new Error("no skill");
-    skill.notice = { ...notice, to: { ...notice.to, versionId: V5 } };
-    await service.checkNow(caller(), id);
-    expect(registered.map((input) => input.slug)).toEqual(["pdf"]);
-    expect(skipped).toEqual([]);
-  });
-
   test("a check whose lease passed to another while it skipped is not reported as checked, and logs nothing", async () => {
     const { service, store, rows, skipped, id } = await following();
     const skills = store.skills.bind(store);
@@ -1788,64 +1765,79 @@ describe("a check of a repository whose skills are switched on", () => {
 
   const V3 = "019a0000-0000-7000-8000-0000000000e3";
   const V5 = "019a0000-0000-7000-8000-0000000000e5";
-  const notice = {
-    at: new Date("2026-11-28T00:00:00.000Z"),
-    from: { versionId: V3, version: 3, commit: COMMIT_A },
-    to: { versionId: V5, version: 5, commit: COMMIT_B },
-    findings: [
-      {
-        rule: "new_url",
-        paths: ["skills/pdf/SKILL.md"],
-        samples: ["a.example"],
-      },
-    ],
-    acknowledgedAt: null,
-    acknowledgedBy: null,
-  };
-
-  test("a notice shows the versions it spans and GitHub's comparison, and counts until it is acknowledged once", async () => {
-    const { service, rows, receipts, id } = await following();
-    const [skill] = rows.get(id)?.skills ?? [];
-    if (!skill) throw new Error("no skill");
-    skill.notice = notice;
-    const read = await service.get(caller(), id);
-    expect(read.skills[0]?.notice).toEqual({
-      at: "2026-11-28T00:00:00.000Z",
-      from: { version_id: V3, version: 3, commit: COMMIT_A },
-      to: { version_id: V5, version: 5, commit: COMMIT_B },
-      findings: notice.findings,
-      compare_url: `https://github.com/anthropics/skills/compare/${COMMIT_A}...${COMMIT_B}`,
-      acknowledged_at: null,
-      acknowledged_by: null,
-    });
-    expect(read.repository.attention_count).toBe(1);
-    expect((await service.list(caller())).items[0]?.attention_count).toBe(1);
-
-    // Read at a version the notice has moved on from: not acknowledged.
-    expect(
-      await refusal(service.acknowledge(caller(), id, skill.id, V3)),
-    ).toEqual(["REVISION_CONFLICT", "notice_changed"]);
-    const written = receipts.length;
-    const acknowledged = await service.acknowledge(caller(), id, skill.id, V5);
-    expect(acknowledged.receipt_id).toEqual(expect.any(String));
-    expect(receipts.slice(written)).toEqual([
-      {
-        operation: "acknowledge_skill_repository_notice",
-        id: acknowledged.receipt_id ?? "",
-      },
-    ]);
-    expect(acknowledged.repository.attention_count).toBe(0);
-    expect(acknowledged.skills[0]?.notice?.acknowledged_by).toBe(USER);
-    expect(
-      (await service.acknowledge(caller(), id, skill.id, V5)).receipt_id,
-    ).toBeNull();
-    expect(receipts).toHaveLength(written + 1);
-    expect(
-      await refusal(service.acknowledge(caller("member"), id, skill.id, V5)),
-    ).toEqual(["FORBIDDEN", "role"]);
+  const waiting = (
+    refusal: SkillRepositoryPendingVersion["refusal"] = null,
+  ): SkillRepositoryPendingVersion => ({
+    versionId: V5,
+    version: 5,
+    commit: COMMIT_B,
+    baseline: { versionId: V3, version: 3, commit: COMMIT_A },
+    gate: {
+      digest: "d".repeat(64),
+      baselineId: V3,
+      generation: 1,
+      grantId: "grant",
+      treeSha: "t".repeat(40),
+      commit: COMMIT_B,
+      at: new Date("2026-11-28T00:00:00.000Z"),
+      warnings: [],
+      notices: [
+        {
+          rule: "new_url",
+          paths: ["skills/pdf/SKILL.md"],
+          samples: ["a.example"],
+        },
+      ],
+    },
+    refusal,
   });
 
-  test("a held-back update and a skill with no version count, acknowledged or not; a skill switched off does not", async () => {
+  test("a waiting version shows what the gate found, GitHub's comparison and why an approval would be refused; it is no attention", async () => {
+    const { service, rows, id } = await following();
+    const [skill] = rows.get(id)?.skills ?? [];
+    if (!skill) throw new Error("no skill");
+    skill.pendingVersion = waiting("baseline_changed");
+    const read = await service.get(caller(), id);
+    expect(read.skills[0]?.notice).toBeNull();
+    expect(read.skills[0]?.pending_version).toEqual({
+      version_id: V5,
+      version: 5,
+      commit: COMMIT_B,
+      baseline: { version_id: V3, version: 3, commit: COMMIT_A },
+      compare_url: `https://github.com/anthropics/skills/compare/${COMMIT_A}...${COMMIT_B}`,
+      checked_at: "2026-11-28T00:00:00.000Z",
+      warnings: [],
+      notices: [
+        {
+          rule: "new_url",
+          paths: ["skills/pdf/SKILL.md"],
+          samples: ["a.example"],
+        },
+      ],
+      refusal: "baseline_changed",
+    });
+    // The update waits; the version in use stays.
+    expect(read.skills[0]?.status).toBe("on");
+    expect(read.repository.attention_count).toBe(0);
+  });
+
+  test("a first version waiting is awaiting approval and asks for no attention; with none waiting, the skill without a version does", async () => {
+    const { service, rows, id } = await following();
+    const [skill] = rows.get(id)?.skills ?? [];
+    if (!skill) throw new Error("no skill");
+    skill.currentVersionId = null;
+    skill.pendingVersion = { ...waiting(), baseline: null };
+    const first = await service.get(caller(), id);
+    expect(first.skills[0]?.status).toBe("awaiting_approval");
+    expect(first.skills[0]?.pending_version?.compare_url).toBeNull();
+    expect(first.repository.attention_count).toBe(0);
+    skill.pendingVersion = null;
+    const none = await service.get(caller(), id);
+    expect(none.skills[0]?.status).toBe("failed");
+    expect(none.repository.attention_count).toBe(1);
+  });
+
+  test("a held-back update and a skill with no version count; a skill switched off does not", async () => {
     const { service, state, bundle, rows, id } = await following();
     changed(state);
     bundle.answer = () => ({ outcome: "blocked", blocks: [] }) as never;
@@ -1867,32 +1859,37 @@ describe("a check of a repository whose skills are switched on", () => {
     expect((await service.get(caller(), id)).repository.attention_count).toBe(
       1,
     );
-
-    skill.notice = {
-      ...notice,
-      acknowledgedAt: new Date(0),
-      acknowledgedBy: USER,
-    };
-    expect((await service.get(caller(), id)).repository.attention_count).toBe(
-      1,
-    );
     const off = await service.setSwitch(caller(), id, skill.id, false);
     expect(off.repository.attention_count).toBe(0);
   });
 
-  test("a skill with no notice, and a removed repository, refuse an acknowledgement", async () => {
-    const { service, rows, id } = await following();
-    const [skill] = rows.get(id)?.skills ?? [];
-    if (!skill) throw new Error("no skill");
-    expect(
-      await refusal(service.acknowledge(caller(), id, skill.id, V5)),
-    ).toEqual(["BAD_REQUEST", "no_notice"]);
-    skill.notice = notice;
+  test("an approval reads GitHub once more: public under the same owner is readable, anything else is not", async () => {
+    const { service, state, id } = await following();
+    expect(await service.readableForApproval(WORKSPACE, "nobody")).toBe(
+      "not_repository",
+    );
+    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+      "readable",
+    );
+    expect(state.calls).toEqual(["repositoryById"]);
+    state.repository = NOT_PUBLIC;
+    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+      "unreadable",
+    );
+    state.repository = { ...REPOSITORY, ownerId: 71 };
+    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+      "unreadable",
+    );
+    state.repository = REPOSITORY;
+    state.fail = new GitHubAppCheckError("github_unreachable");
+    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+      "unreadable",
+    );
+    state.fail = null;
     await service.remove(caller(), id);
-    expect(
-      await refusal(service.acknowledge(caller(), id, skill.id, V5)),
-    ).toEqual(["BAD_REQUEST", "repository_removed"]);
-    expect((await service.list(caller())).items[0]?.attention_count).toBe(0);
+    expect(await service.readableForApproval(WORKSPACE, "pdf")).toBe(
+      "unreadable",
+    );
   });
 
   test("who uses the repository's skills is read by its managers", async () => {

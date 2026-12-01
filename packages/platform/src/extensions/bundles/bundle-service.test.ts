@@ -34,9 +34,6 @@ const principal = (ownerId: string) => ({ ownerId });
 function fakeStore() {
   const rows: ExtensionBundle[] = [];
   const store: ExtensionBundleStore = {
-    async restepNotice() {
-      return false;
-    },
     async find(workspaceId, id) {
       return (
         rows.find((r) => r.workspaceId === workspaceId && r.id === id) ?? null
@@ -78,6 +75,8 @@ function fakeStore() {
         version: input.skill === true ? 1 : null,
         archivedAt: null,
         current: false,
+        gate: null,
+        gateAutoApproved: false,
       };
       rows.push(bundle);
       return { outcome: "registered", bundle, receiptId: input.receiptId };
@@ -250,6 +249,18 @@ describe("read", () => {
     );
   });
 
+  test("a version whose name changed since it was stored still reads under the slug it was stored with", async () => {
+    const { service, rows } = setup();
+    const result = await register(service, clean());
+    if (result.outcome !== "registered") throw new Error(result.outcome);
+    const [row] = rows;
+    if (row === undefined) throw new Error("no row");
+    row.name = "renamed";
+    expect((await service.read(WS_A, result.bundle.digest))?.digest).toBe(
+      result.bundle.digest,
+    );
+  });
+
   test("a missing object fails closed", async () => {
     const { service, objects } = setup();
     const result = await register(service, clean());
@@ -271,6 +282,48 @@ describe("read", () => {
     await expect(service.read(WS_A, result.bundle.digest)).rejects.toThrow(
       BundleIntegrityError,
     );
+  });
+});
+
+describe("review", () => {
+  test("an approval asks GitHub first: a repository it no longer answers for is refused before anything is written; a rejection is not asked", async () => {
+    const { store, rows } = fakeStore();
+    const reviewed: string[] = [];
+    let access: "readable" | "unreadable" | "not_repository" = "unreadable";
+    const asked: string[] = [];
+    const service = createExtensionBundleService({
+      store: {
+        ...store,
+        async review(input) {
+          reviewed.push(input.review);
+          return { outcome: "not_found" };
+        },
+      },
+      objects: createMemoryCheckpointObjectStore(),
+      hosts: plainTextHostExtractor,
+      repositoryAccess: async (_workspaceId, name) => {
+        asked.push(name);
+        return access;
+      },
+    });
+    const result = await register(service, clean());
+    if (result.outcome !== "registered") throw new Error(result.outcome);
+    const review = (decision: "approved" | "rejected") =>
+      service.review({
+        principal: principal(WS_A),
+        bundleId: result.bundle.id,
+        review: decision,
+      });
+    expect(await review("approved")).toEqual({
+      outcome: "repository_unreadable",
+    });
+    expect(reviewed).toEqual([]);
+    await review("rejected");
+    expect(reviewed).toEqual(["rejected"]);
+    for (access of ["readable", "not_repository"] as const)
+      await review("approved");
+    expect(reviewed).toEqual(["rejected", "approved", "approved"]);
+    expect(asked).toEqual(Array(3).fill(rows[0]?.name));
   });
 });
 
@@ -421,16 +474,36 @@ describe("a version of a registered repository's skill", () => {
     await check();
     expect(state.runs).toBe(2);
     expect(seen[1]?.git?.repository?.gate).not.toBeNull();
+    // Approved by the gate alone on an earlier host and no longer current:
+    // judged again, for it waits for a manager once more.
+    row.review = "approved";
+    row.gateAutoApproved = true;
+    await check();
+    expect(state.runs).toBe(3);
+    expect(seen.at(-1)?.git?.repository?.gate).not.toBeNull();
+    row.gateAutoApproved = false;
+    row.reviewedBy = "u1";
+    row.gate = {
+      digest: row.digest,
+      baselineId: null,
+      generation: 1,
+      grantId: WS_B,
+      treeSha: "c".repeat(40),
+      commit: "a".repeat(40),
+      at: new Date(0),
+      warnings: [],
+      notices: [],
+    };
     for (const review of ["approved", "rejected"] as const) {
       row.review = review;
       await check();
-      expect(state.runs).toBe(2);
+      expect(state.runs).toBe(3);
       expect(seen.at(-1)?.git?.repository?.gate).toBeNull();
     }
     row.review = "pending";
     row.archivedAt = new Date(0);
     await check();
-    expect(state.runs).toBe(2);
+    expect(state.runs).toBe(3);
     expect(seen.at(-1)?.git?.repository?.gate).toBeNull();
   });
 
