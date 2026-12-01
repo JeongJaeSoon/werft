@@ -39,8 +39,14 @@ const writeState = (state: State) =>
   writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
 
 const engine = engineFromEnv();
+// No recovery scope: no stage recovers a session, and from stage 2 the old
+// release reads the first owner as an admin, whom it grants none.
 const api = new Api(
-  await e2eStack({ needsMessages: false, connectionId: engine.connectionId }),
+  await e2eStack({
+    needsMessages: false,
+    connectionId: engine.connectionId,
+    recover: false,
+  }),
 );
 const TIMEOUT = 600_000;
 
