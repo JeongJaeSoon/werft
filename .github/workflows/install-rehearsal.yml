@@ -148,12 +148,12 @@ jobs:
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
             echo "EGRESS_AUTHORIZER_TOKEN=$(openssl rand -hex 24)"
             echo "PLATFORM_SECRET_KEY=$(openssl rand -hex 32)"
-            echo "ANTHROPIC_API_KEY=rehearsal-not-a-key"
             echo "PLATFORM_SETTINGS_DOCUMENT=$(dirname "$TEST_OPS_ENV_FILE")/settings.json"
           } >>"$TEST_OPS_ENV_FILE"
           # The settings the published release reads: this job runs the
           # release's own commit, so the schema is that release's, not the
-          # branch's that runs the workflow.
+          # branch's that runs the workflow. No model key goes in: the docs
+          # leave it to the console after the install, and readyz needs none.
           cat >"$(dirname "$TEST_OPS_ENV_FILE")/settings.json" <<'JSON'
           {
             "version": 1,
@@ -161,7 +161,7 @@ jobs:
               "anthropic": {
                 "kind": "anthropic",
                 "endpoint": "https://api.anthropic.com",
-                "auth": { "kind": "api_key", "value_env": "ANTHROPIC_API_KEY" },
+                "auth": { "kind": "api_key", "stored": true },
                 "models": ["claude-sonnet-5"]
               }
             },
