@@ -12,7 +12,7 @@ API キーは `/v1` のセッション API を呼ぶ Bearer トークンであ�
 | `sessions:read` | セッション·ターン·イベント·使用量·receipt の読み取り |
 | `sessions:write` | セッションの作成、メッセージの送信、push リクエスト |
 | `sessions:control` | interrupt, pause, resume, close, terminate |
-| `sessions:approve` | 権限リクエストと質問への回答(ログインした人だけ。workspace のキーでは答えられない)、PR の作成とコメント |
+| `sessions:approve` | 権限リクエストと質問への回答(workspace のキーでは答えられない)、PR の作成とコメント |
 | `sessions:recover` | 復旧判断。`write` や `control` には含まれない |
 
 scope のないリクエストは、本文を読む前に 403 `FORBIDDEN` になる。`sessions:approve` は個人キーにもエージェントキーにも発行時に含められる。ただし、権限リクエストと質問には workspace のキーで答えられない（403 `FORBIDDEN`、`reason_code: role`）。Web コンソールか Slack でログインした人が答え、開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。

@@ -10,7 +10,7 @@ You use Werft through the TypeScript SDK `@werft-ai/sdk`. The SDK connects to a 
 | Item | Description |
 | --- | --- |
 | Server address | The URL of the Werft server, for example `https://werft.example.com`. The development server is `http://127.0.0.1:3000` |
-| API key | A key that starts with `csp_`. Creating a session needs `sessions:read` and `sessions:write`; closing a session also needs `sessions:control`. A signed-in person, not a workspace key, answers permission requests |
+| API key | A key that starts with `csp_`. Creating a session needs `sessions:read` and `sessions:write`; closing a session also needs `sessions:control`. A workspace key cannot answer permission requests |
 | Node 20.3 or later, or Bun | The runtime the SDK runs on |
 
 <Callout type="info">
