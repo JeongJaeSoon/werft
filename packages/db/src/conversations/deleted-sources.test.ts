@@ -46,8 +46,8 @@ test("each source's mark lock is taken in one order, whatever order the set name
           at("T0A", "C0B", "600.000003"),
         ],
         inherited: [
-          at("T0A", "C0A", "600.000004"),
-          at("T0A", "C0A", "600.000002"),
+          at("T0A", "C0A", "999999999.000002"),
+          at("T0A", "C0A", "1000000000.000002"),
           at("T0B", "C0A", "600.000001"),
         ],
       },
@@ -63,8 +63,8 @@ test("each source's mark lock is taken in one order, whatever order the set name
     .filter(({ query }) => query.replace(/\s+/g, " ").trim() === MARK_LOCK)
     .map(({ params }) => params.join("|"));
   expect(locked).toEqual([
-    `${workspaceId}|T0A|C0A|600.000002`,
-    `${workspaceId}|T0A|C0A|600.000004`,
+    `${workspaceId}|T0A|C0A|1000000000.000002`,
+    `${workspaceId}|T0A|C0A|999999999.000002`,
     `${workspaceId}|T0A|C0B|600.000003`,
     `${workspaceId}|T0B|C0A|600.000001`,
   ]);
