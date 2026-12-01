@@ -1,6 +1,6 @@
 # Slack 대화: 부르면 답하기(rollout on)
 
-대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 에이전트가 요청자 없이 그 글의 스레드에 답한다.
+대화 스위치가 `on`인 에이전트는, binding이 `mode:"on"`이고 듣기가 `off`가 아닌 채널에서 열린 작업이 없는 스레드의 멘션과, DM binding이 `mode:"on"`일 때 열린 작업이 없는 DM 스레드의 글에 대화 턴(M2)으로 답한다. 열린 작업의 스레드에 온 멘션과 DM 글은 그 작업의 입력이 된다. 턴이 도는 동안 스레드에 상태 표시(`processing`)를 걸었다 되돌리고(`active`), 턴이 답을 맡는 결정(답하기, 새 작업, 넘기기)을 내리면 받은 글에 👀를 단다. 결정은 넷이다: 답하기, 새 작업 열기(진행 메시지 하나 + 완료 답글 하나), 열린 작업으로 넘기기(새 스레드에는 안내 한 줄), 답하지 않기. 답, 진행 메시지, 작업 보고는 모두 스레드 안에 간다. `mode:"on"`·듣기 `free` 채널의 멘션 없는 맨 위 글은 M1 버퍼에 들어가 판단을 받고, `speak`이면 요청자 없는 대화 턴이 그 글의 스레드에서 돈다. 그 턴은 답하거나(`reply`) 답하지 않기(`no_reply`)만 고를 수 있다.
 
 ## Sub-features
 
@@ -18,7 +18,7 @@
 
 ## How to get to it (user POV)
 
-owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글은 M1이 먼저 판단한다. 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
+owner가 에이전트 상세의 Slack 탭에서 채널을 켜고(`mode:"on"`), 대화 스위치를 `끔` → `조용히 듣기` → `부르면 답하기`로 올린다(`on`은 `shadow`를 거쳐서만 오른다). 그 뒤 듣기가 `off`가 아닌 켜진 채널에서 에이전트를 멘션하거나, DM binding이 `off`가 아닐 때 DM에 글을 쓰면 대화 턴이 돈다(DM binding이 없으면 첫 DM이 켜진 binding을 만든다). 턴이 답을 맡으면(답하기, 새 작업, 넘기기) 그 글에 👀가 달리고 같은 스레드에 답이나 안내가 온다. 답하지 않기로 하면 👀도 글도 없다. 듣기 `off` 채널의 멘션에는 하루 한 번 안내만 온다. 열린 작업의 스레드에서는 멘션과 DM 글을 그 작업이 받는다. 채널 스레드의 멘션 없는 답글이 어떻게 되는지는 채널의 듣기와 스레드의 일에 달렸다(`inbound-handling.ts`의 표: 듣기 `off`면 버리고, 열린 작업이면 M1을 거쳐 작업으로, 그 밖에는 M1 또는 버림). 일을 맡기면 스레드에 진행 메시지 하나가 생겨 고쳐지고, 끝나면 완료 답글이 하나 붙는다.
 
 ## Driving it with lib.sh
 
@@ -289,7 +289,7 @@ z1_thread "$MAIN" $((S + 27)); z1_thread "$MAIN" $((S + 28))
 ap_compose start conversation-runtime
 ```
 
-기대: 내리기 전 두 턴은 `running`·queue `queued`, 상태 `processing`. 내리면 `{"rollout":"shadow",…}`, receipt `on→shadow`·`reason` `rollout_lowered`·`cancelled_turns` 2·`buffered_dropped` 0. 두 턴은 `no_decision`·`status_reset` t이고, 턴마다의 끝은 queue의 `outcome`에 `rollout_lowered`로 남는다(이 run에서는 이 질의를 돌리지 않았다: 문서를 고칠 때 더한 줄). 두 스레드에 outbox 줄 0, mock 글 0, 👀 0이고, 상태는 `["processing","active"]`로 되돌아간다. 지금 main에서 취소는 사람에게 침묵이다. 취소된 턴의 스레드에 안내 한 줄이 들어가면 이 기대(글 0)를 그 한 줄로 바꾼다.
+기대: 내리기 전 두 턴은 `running`·queue `queued`, 상태 `processing`. 내리면 `{"rollout":"shadow",…}`, receipt `on→shadow`·`reason` `rollout_lowered`·`cancelled_turns` 2·`buffered_dropped` 0. 두 턴은 `no_decision`·`status_reset` t이고, 턴마다의 끝은 queue의 `outcome`에 `rollout_lowered`로 남는다(이 run에서는 이 질의를 돌리지 않았다: 문서를 고칠 때 더한 줄). 두 스레드에 outbox 줄 0, mock 글 0, 👀 0이고, 상태는 `["processing","active"]`로 되돌아간다. 지금 main에서 취소는 사람에게 침묵이고, 코드가 `rollout_lowered`로 끝난 턴의 다시 하기·실패 문구를 일부러 내지 않는다. 그래서 지금은 두 스레드에 글이 하나라도 있으면 실패다. 취소된 턴의 스레드에 안내 한 줄을 더하는 변경이 병합된 뒤에만 이 기대(글 0)를 그 한 줄로 바꾼다.
 
 ### P-Z1-AGG — 스레드 밖 글과 상태 되돌리기 집계
 
