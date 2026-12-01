@@ -222,6 +222,15 @@ const TABLE: [
   ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "ooxoxx"],
   ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "ooxoxx"],
   ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "ooxoxx"],
+  // A private channel is that agent's admins' call alone: a workspace owner
+  // or admin who does not administer the agent is refused.
+  ["비공개 채널 승인·거절", "binding.approve", onAgentA, "xxxoxx"],
+  [
+    "다른 에이전트의 비공개 채널 승인 (에이전트 admin)",
+    "binding.approve",
+    { kind: "agent", id: AGENT_B },
+    "xxxxxx",
+  ],
   ["그 에이전트의 사용량 읽기", "usage.agent_read", onAgentA, "ooxoxx"],
   ["그 에이전트의 M1 판단 기록 읽기", "judgment.read", onAgentA, "ooxoxx"],
   [
@@ -287,6 +296,7 @@ describe("design 4.1 role table", () => {
       "agent.admin.manage",
       "agent.usage.manage",
       "binding.manage",
+      "binding.approve",
       "api_key.manage",
       "achievement.review",
     ] as const) {
@@ -294,6 +304,36 @@ describe("design 4.1 role table", () => {
       expect(
         await allowed("agent_admin", action, { kind: "agent", id: AGENT_B }),
       ).toBe(false);
+    }
+  });
+
+  test("a workspace owner or admin approves a private channel only as one of the agent's admins", async () => {
+    for (const role of ["owner", "admin"] as const) {
+      const policy = createAuthorizationPolicy({
+        identity: {
+          reread: async (s) => ({ status: "ok", principal: s.principal }),
+        },
+        agents: {
+          ...agents,
+          isAdmin: async (_workspaceId, agentId, userId) =>
+            agentId === AGENT_A && userId === USERS[role],
+        },
+      });
+      const caller = callerFor(user(role, USERS[role]), { kind: "web" }, "r");
+      const decide = async (agentId: string) =>
+        authorizationDecisionSchema.parse(
+          await policy.authorize({
+            subject: caller.subject,
+            action: "binding.approve",
+            resource: { kind: "agent", id: agentId, owner_scope: WORKSPACE },
+            request_id: caller.requestId,
+          }),
+        );
+      expect(await decide(AGENT_A)).toMatchObject({ outcome: "allow" });
+      expect(await decide(AGENT_B)).toMatchObject({
+        outcome: "deny",
+        reason_code: "role",
+      });
     }
   });
 

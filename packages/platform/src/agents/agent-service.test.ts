@@ -568,6 +568,48 @@ describe("agent service", () => {
     expect(made.effective_tools.tools).toEqual(["Read", "Grep", "Agent"]);
   });
 
+  test("a release on an openai_responses connection is refused, though the image ships codex", async () => {
+    const memory = memoryStore();
+    const codex = testConnection({
+      provider: {
+        kind: "openai_responses",
+        endpoint: "https://api.openai.invalid",
+        auth: {
+          kind: "api_key",
+          value: "catalog-provider-key",
+          ref: { stored: "connection:codex" },
+        },
+      },
+      models: ["claude-sonnet-5"],
+    });
+    const service = createAgentService({
+      authorization: createAuthorizationPolicy(),
+      store: memory.store,
+      catalog: {
+        ...catalogOf(),
+        connections: { ...catalogOf().connections, codex },
+      },
+      credentials: { unboundRefs: async () => [] },
+      runtimes: { ...TEST_RUNTIMES, codex_app_server: "0.167.0" },
+    });
+    expect(
+      await service
+        .createRelease(owner, AGENT, { ...release, connection_id: "codex" })
+        .catch((error: unknown) => error),
+    ).toMatchObject({
+      code: "UNSUPPORTED_CAPABILITY",
+      message:
+        "Connection codex is an openai_responses connection: a release on codex_app_server is no longer accepted",
+      details: { reason_code: "runtime_unsupported" },
+    });
+    expect(memory.releases.size).toBe(0);
+    // The same service still releases on the litellm connection.
+    expect(
+      (await service.createRelease(owner, AGENT, release)).release
+        .connection_id,
+    ).toBe("conn-1");
+  });
+
   test("a card on a model the connection does not offer makes no release", async () => {
     expect(
       await serviceOver(memoryStore().store, {

@@ -684,6 +684,23 @@ describe("DELETE /v1/agents/{id}/admins/{kind}/{subject_id}", () => {
       ).toBe(status);
     }
   });
+
+  test("the agent's last admin is 409 LAST_AGENT_ADMIN", async () => {
+    const last = await call(
+      app(
+        {},
+        {
+          removeAgentAdmin: async () => {
+            throw new SessionServiceError("LAST_AGENT_ADMIN", "last admin");
+          },
+        },
+      ),
+      "DELETE",
+      `/v1/agents/${AGENT}/admins/users/${USER}`,
+    );
+    expect(last.status).toBe(409);
+    expect((await errorOf(last)).code).toBe("LAST_AGENT_ADMIN");
+  });
 });
 
 describe("GET /v1/administered-agents", () => {

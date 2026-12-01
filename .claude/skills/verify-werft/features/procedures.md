@@ -1064,7 +1064,7 @@ RPUB=$(a0_mock /fake/channels "$(jq -nc --arg app "$APP" '{app_id:$app, channels
 ap_as owner
 ap_web PUT "/v1/agents/$AID/slack-bindings" "{\"channel_id\":\"$RPUB\",\"mode\":\"on\",\"home\":true,\"listen\":\"free\"}"
 node "$B" "$RUN" open "/agents/$AID?tab=slack"
-node "$B" "$RUN" click '[aria-label="조용히 듣기 (shadow)"]'     # 1. 웹에서 shadow로
+node "$B" "$RUN" click '[aria-label="대화 방식"] [data-slot="segmented-control-item"]:nth-child(2)'     # 1. 웹에서 shadow로("조용히 듣기")
 seen() { # <seq>: 그 글이 버퍼에 있나(held), 끝난 판단이 있나(judged). ts는 slack-event.ts가 순번에 주는 값
   local ts="$((1792800000 + $1)).000001"
   a0_sql "select count(*) as held from conversation_inputs where agent_id='$AID' and slack_team_id='T0MOCK' and slack_channel_id='$RPUB' and slack_ts='$ts' and buffer_expires_at is not null"
@@ -1077,7 +1077,7 @@ a0_sql "select conversation_rollout from agents where id='$AID'"; a0_sql "$rcpt"
 ap_web POST "/v1/agents/$AID/slack/notice/revoke" '{}'           # 1b. 지운 route
 ap_web POST "/v1/agents/$AID/slack/notice/approve" '{"notice_version":1,"locale":"ko"}'
 a0_sql "select conversation_rollout from agents where id='$AID'"; a0_sql "$rcpt"; seen $((S + 2))
-node "$B" "$RUN" click '[aria-label="조용히 듣기 (shadow)"]'     # 2. 웹에서 off로
+node "$B" "$RUN" click '[aria-label="대화 방식"] [data-slot="segmented-control-item"]:nth-child(1)'     # 2. 웹에서 off로("끔")
 a0_sql "select conversation_rollout from agents where id='$AID'"
 a0_event "$AID" plain "$RPUB" $((S + 3)); a0_settle
 a0_sql "select count(buffer_expires_at) as buffered from conversation_inputs where agent_id='$AID'"; seen $((S + 3))
@@ -1090,7 +1090,7 @@ seen $((S + 4))
 a0_sql "select actor, result from receipts where operation='set_conversation_rollout' order by created_at"
 ```
 
-기대: 탭의 승인·스위치 자리에는 "대화 스위치" 구역 하나만 있고(채널 구역은 그대로) 고지·승인 버튼·잠금 안내가 없다. 스위치는 처음부터 켤 수 있다. 1 뒤 slack 로그 `Slack message held for the judgment`(`rollout:"shadow"`)가 있고, `seen`은 held 1이거나 held 0에 끝난 판단 한 줄이다(M1이 먼저 가져감). 둘 다 없으면 실패다. 2 뒤 스위치는 `off`, buffered 0이고, `seen $((S + 3))`은 held 0에 판단 없음이다(`off`에서는 담지도 판단하지도 않는다). 3의 `on`은 `{"outcome":"refused",…,"reason_code":"rollout_on_unavailable"}` exit 4, `shadow`·`off`는 `{"outcome":"changed",…}` exit 0이고 off의 `buffered_dropped`는 그 `off` 트랜잭션이 지운 행 수다. M1보다 먼저 내렸으면 1이고 그 뒤 `seen $((S + 4))`는 held 0에 판단 없음이다. 명령 전에 M1이 가져갔으면 0이고, `seen`에 끝난 판단 한 줄이 있어야 한다. 같은 값을 다시 주면 `unchanged`이고 receipt는 늘지 않는다. receipt의 `result.by`는 웹이 `web`(actor는 그 사용자), 명령이 `operator_cli`(actor 없음)다. 워크스페이스 owner·admin이 아닌 사람은 에이전트 관리자여도 화면에 스위치가 없고("워크스페이스 owner·admin만 바꿀 수 있습니다."), API는 403 `workspace_admin_required`다. 1b의 revoke와 approve는 둘 다 404 `NOT_FOUND`다(route가 없다). 앞뒤의 스위치와 receipt가 같다: 스위치 `shadow`, 이 에이전트를 가리키는 `set_conversation_rollout` 한 줄 그대로, `approve_slack_notice`·`revoke_slack_notice`는 없음. 뒤의 `seen $((S + 2))`도 held 1이거나 끝난 판단 한 줄이다. 앞에서 held였던 글이 뒤에서 판단 없이 사라지면 실패다.
+기대: 탭의 승인·스위치 자리에는 "대화 스위치" 구역 하나만 있고(채널 구역은 그대로) 고지·승인 버튼·잠금 안내가 없다. 스위치는 처음부터 켤 수 있다. 1 뒤 slack 로그 `Slack message held for the judgment`(`rollout:"shadow"`)가 있고, `seen`은 held 1이거나 held 0에 끝난 판단 한 줄이다(M1이 먼저 가져감). 둘 다 없으면 실패다. 2 뒤 스위치는 `off`, buffered 0이고, `seen $((S + 3))`은 held 0에 판단 없음이다(`off`에서는 담지도 판단하지도 않는다). 3의 `on`은 `off`에서 물었으므로 `{"outcome":"refused",…,"reason_code":"rollout_on_requires_shadow"}` exit 4, `shadow`·`off`는 `{"outcome":"changed",…}` exit 0이고 off의 `buffered_dropped`는 그 `off` 트랜잭션이 지운 행 수다. M1보다 먼저 내렸으면 1이고 그 뒤 `seen $((S + 4))`는 held 0에 판단 없음이다. 명령 전에 M1이 가져갔으면 0이고, `seen`에 끝난 판단 한 줄이 있어야 한다. 같은 값을 다시 주면 `unchanged`이고 receipt는 늘지 않는다. receipt의 `result.by`는 웹이 `web`(actor는 그 사용자), 명령이 `operator_cli`(actor 없음)다. 워크스페이스 owner·admin이 아닌 사람은 에이전트 관리자여도 화면에 스위치가 없고("워크스페이스 owner·admin만 바꿀 수 있습니다."), API는 403 `workspace_admin_required`다. 1b의 revoke와 approve는 둘 다 404 `NOT_FOUND`다(route가 없다). 앞뒤의 스위치와 receipt가 같다: 스위치 `shadow`, 이 에이전트를 가리키는 `set_conversation_rollout` 한 줄 그대로, `approve_slack_notice`·`revoke_slack_notice`는 없음. 뒤의 `seen $((S + 2))`도 held 1이거나 끝난 판단 한 줄이다. 앞에서 held였던 글이 뒤에서 판단 없이 사라지면 실패다.
 
 담긴 글은 15–20초 뒤 M1이 판단해 버퍼에서 뺀다(팀 한도가 없는 run에서는 `budget_refused`로 기록한다). 그래서 1의 확인은 글을 보낸 바로 뒤에 하고, 3의 `off` 명령도 글 바로 뒤에 준다. 늦으면 M1이 먼저 가져가 0이 된다. 그때는 `seen`의 판단으로 확인한다.
 
@@ -1240,7 +1240,7 @@ a0_sql "select count(*) as approvals from slack_notice_approvals"
 a0_sql "select operation, actor->'principal'->>'kind' as actor, result from receipts where operation in ('approve_slack_notice','set_conversation_rollout') order by created_at"
 ```
 
-기대: GET은 `{"rollout":"off","can_approve":true}` 그대로다(다른 칸이 없다). approve는 404 `NOT_FOUND`(route가 없다). `on`은 `rollout_on_unavailable` exit=4이고 스위치는 `off` 그대로다. 승인 없이 웹으로 올리면 `{"rollout":"shadow","can_approve":true}`이고 스위치는 `shadow`다. 승인 행은 0. receipt는 `set_conversation_rollout` 하나이고 actor는 `user`다(`by:"web"`, `before:"off"`, `after:"shadow"`, `reason:null`). `approve_slack_notice` receipt는 없다. 화면의 스위치, 에이전트 관리자의 403, 명령으로 올리고 내리기는 P-A0-ROLLOUT이 본다.
+기대: GET은 `{"rollout":"off","can_approve":true}` 그대로다(다른 칸이 없다). approve는 404 `NOT_FOUND`(route가 없다). `on`은 `off`에서 물었으므로 `rollout_on_requires_shadow` exit=4이고 스위치는 `off` 그대로다. 승인 없이 웹으로 올리면 `{"rollout":"shadow","can_approve":true}`이고 스위치는 `shadow`다. 승인 행은 0. receipt는 `set_conversation_rollout` 하나이고 actor는 `user`다(`by:"web"`, `before:"off"`, `after:"shadow"`, `reason:null`). `approve_slack_notice` receipt는 없다. 화면의 스위치, 에이전트 관리자의 403, 명령으로 올리고 내리기는 P-A0-ROLLOUT이 본다.
 
 ## P-A1-JUDGE — 멘션 없는 글의 판단 한 번(조건 2·3)
 

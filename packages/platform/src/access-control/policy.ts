@@ -466,7 +466,9 @@ export const MANAGEMENT_ROLES: Partial<
   "variable.workspace.manage": ["owner", "admin"],
   "variable.agent.manage": ["owner", "admin"],
   "binding.manage": ["owner", "admin"],
-  "binding.approve": ["owner", "admin"],
+  // No role approves: only the agent's own admins (AGENT_ADMIN_ACTIONS) do,
+  // owners and admins included only when they administer the agent.
+  "binding.approve": [],
   "session.audit_read": ["owner", "admin"],
   "session.admin_list": ["owner", "admin"],
   "usage.installation_read": ["owner", "admin"],
@@ -499,6 +501,7 @@ export const AGENT_ADMIN_ACTIONS: ReadonlySet<AuthorizationAction> = new Set([
   "credential.bind",
   "variable.agent.manage",
   "binding.manage",
+  "binding.approve",
   "usage.agent_read",
   "usage.people_read",
   "judgment.read",

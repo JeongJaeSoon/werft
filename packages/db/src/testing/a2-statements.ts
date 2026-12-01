@@ -451,5 +451,65 @@ export async function a2Statements(
   await path("markCutTurnsTold", () =>
     db.transaction((tx) => markCutTurnsTold(tx, kept)),
   );
+
+  // A thread owed an answer, then a follow-up: what the turn said, and what
+  // the engine said after it, are read only once a row is owed.
+  await db.execute(sql`
+    INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+      client_id, redirect_url)
+    VALUES (gen_random_uuid(), ${ws}::uuid, 'agent', ${agentId}::uuid,
+      'created', 'A0A2STMT', '1.a2stmt',
+      'https://example.invalid/slack/callback')`);
+  const answered = await standalone();
+  const answeredLink = await linkOf(
+    answered,
+    channelBinding,
+    "C0A2STMT",
+    "600.950001",
+  );
+  await db.execute(sql`
+    UPDATE session_links SET report_mode = 'per_step'
+    WHERE id = ${answeredLink}::uuid`);
+  const [asked] = await db
+    .insert(turns)
+    .values({
+      sessionId: answered,
+      sequence: 1,
+      message: "asked",
+      status: "completed",
+      attemptId: "a2-attempt",
+      endedAt: new Date(),
+    })
+    .returning({ id: turns.id });
+  for (const [type, payload, neutral, at] of [
+    ["assistant", { text: "done" }, null, 1],
+    ["assistant", { text: "and more" }, { after_turn: true }, 2],
+    ["result", { subtype: "success" }, { after_turn: true }, 3],
+  ] as const) {
+    await db.execute(sql`
+      INSERT INTO events (session_id, type, payload, neutral, turn_id,
+        attempt_id, source_sequence)
+      VALUES (${answered}::uuid, ${type}, ${JSON.stringify(payload)}::jsonb,
+        ${neutral === null ? null : JSON.stringify(neutral)}::jsonb,
+        ${asked?.id}, 'a2-attempt', ${at})`);
+  }
+  await path("outbox.unansweredTurns (what the turn said)", () =>
+    outbox.unansweredTurns(10),
+  );
+  // Its reply went up to the whole thread: the follow-up is owed next.
+  await db.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status)
+    SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+      l.installation_id, 'reply', l.channel_id, l.thread_id, l.session_id,
+      l.id, '{"text":"done"}'::jsonb, 'reply:' || l.id || ':1', 'sent'
+    FROM session_links l
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE l.id = ${answeredLink}::uuid`);
+  await path("outbox.afterTurnReplies (what was said after)", () =>
+    outbox.afterTurnReplies(10, null as never),
+  );
   return out;
 }

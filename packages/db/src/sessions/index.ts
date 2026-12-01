@@ -2,7 +2,11 @@ export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
-export { markCutTurnsTold, stopJoiningSession } from "./emergency-stop.ts";
+export {
+  endUnstartedAgentTurns,
+  markCutTurnsTold,
+  stopJoiningSession,
+} from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
@@ -23,6 +27,7 @@ export {
   moveChannelSessionScope,
   narrowLinkedSession,
 } from "./private-channel-scope.ts";
+export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
@@ -75,6 +80,38 @@ export {
 export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export {
+  type AfterTurnResultAlias,
+  afterTurnEvents,
+  afterTurnResultOf,
+  afterTurnResultSays,
+  afterTurnResults,
+  answersSaid,
+  budgetRefusalOfTurn,
+  capacityWaitMark,
+  closedReasonMark,
+  firstAnswerableTurn,
+  firstAnswerableTurnRow,
+  firstTurnActor,
+  firstTurnFrom,
+  firstTurnStartedAt,
+  lastTurnSequence,
+  laterTurnEnded,
+  laterTurnLeft,
+  type PassedTurnAlias,
+  previousAfterTurnResult,
+  releaseOfSession,
+  requestsAskedIn,
+  sessionAwaitsRecovery,
+  sessionClosed,
+  sessionIsTask,
+  sessionLimitOfTurn,
+  sessionOpen,
+  sessionPaused,
+  turnCompleted,
+  unfinishedTurnMark,
+  type WaitingTurnAlias,
+} from "./turn-projections.ts";
 export {
   inputTurnOfSession,
   latestTurnSources,

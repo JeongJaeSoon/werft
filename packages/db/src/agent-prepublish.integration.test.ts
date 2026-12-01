@@ -42,6 +42,7 @@ import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "./sessions/postgres-unit-of-work.ts";
+import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {
   releaseSpecColumns,
@@ -513,13 +514,17 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
     // No longer an admin: no new turn, no answer, no resume, though the
     // session is theirs.
-    await admins().remove({
-      actor: acting(w.owner),
-      receiptId: randomUUID(),
-      agentId: w.agentId,
-      subject: { kind: "user", id: idOf(w.directAdmin) },
-      managerRoles: MANAGERS,
-    });
+    // The agent keeps an admin row, one no live person stands behind.
+    await emptyAdminTeam(db, w.ws, w.agentId);
+    expect(
+      await admins().remove({
+        actor: acting(w.owner),
+        receiptId: randomUUID(),
+        agentId: w.agentId,
+        subject: { kind: "user", id: idOf(w.directAdmin) },
+        managerRoles: MANAGERS,
+      }),
+    ).toMatchObject({ outcome: "removed" });
     expect((await send()).outcome).toBe("preview_refused");
     expect((await answer()).outcome).toBe("role");
     const resumed = await createPostgresSessionControl(db).resumeAtomic({
@@ -556,13 +561,17 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       await createPostgresPullRequests(db).previewAgent(w.ws, sessionId),
     ).toBe(w.agentId);
 
-    await admins().remove({
-      actor: acting(w.owner),
-      receiptId: randomUUID(),
-      agentId: w.agentId,
-      subject: { kind: "user", id: idOf(w.directAdmin) },
-      managerRoles: MANAGERS,
-    });
+    // The agent keeps an admin row, one no live person stands behind.
+    await emptyAdminTeam(db, w.ws, w.agentId);
+    expect(
+      await admins().remove({
+        actor: acting(w.owner),
+        receiptId: randomUUID(),
+        agentId: w.agentId,
+        subject: { kind: "user", id: idOf(w.directAdmin) },
+        managerRoles: MANAGERS,
+      }),
+    ).toMatchObject({ outcome: "removed" });
     const sent = await uow().appendInputAtomic({
       principal: w.directAdmin,
       sessionId,

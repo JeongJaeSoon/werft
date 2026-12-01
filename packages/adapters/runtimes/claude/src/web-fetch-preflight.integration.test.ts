@@ -12,7 +12,11 @@ import {
 } from "@werft-ai/testkit/workspace";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import { InputStream } from "./run.ts";
-import { buildSdkOptions, WEB_FETCH_PREFLIGHT_REASON } from "./runtime.ts";
+import {
+  buildSdkOptions,
+  WEB_FETCH_PREFLIGHT_REASON,
+  writeEngineSettings,
+} from "./runtime.ts";
 
 /**
  * The engine's WebFetch host check (`skipWebFetchPreflight`) against the
@@ -154,7 +158,18 @@ async function run(skipWebFetchPreflight: boolean) {
   };
   const input = new InputStream();
   const consume = (async () => {
-    for await (const message of query({ prompt: input, options })) {
+    for await (const message of query({
+      prompt: input,
+      // A file, as `start` gives the engine: inline, the rules outgrow one
+      // argument on Linux.
+      options: {
+        ...options,
+        settings: writeEngineSettings(
+          config,
+          options.settings as Record<string, unknown>,
+        ),
+      },
+    })) {
       if (message.type === "result") input.finish();
     }
   })();

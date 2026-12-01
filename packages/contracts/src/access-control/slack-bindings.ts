@@ -93,7 +93,8 @@ export const putSlackBindingResponseSchema = z
   .strict();
 
 /**
- * An owner's or admin's decision on a private channel waiting for approval.
+ * The decision of one of the agent's admins on a private channel waiting for
+ * approval.
  * `revision` is the binding's revision as the caller read it: a decision on
  * a binding that changed since answers 409, and the same decision again
  * after it landed answers the binding it left.

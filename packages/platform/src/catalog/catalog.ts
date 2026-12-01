@@ -900,6 +900,16 @@ export function runtimeKindOfProvider(kind: ProviderKind): RuntimeKind {
 }
 
 /**
+ * The Codex engine is leaving Werft. Through the console, the API and a
+ * settings document, no `openai_responses` connection is created, imported,
+ * given a key or models, or enabled again, and no new release is made on
+ * `codex_app_server`. Stored connections and releases keep the reading they
+ * have, so their sessions still run, and a connection may still be disabled.
+ */
+export const CODEX_PROVIDER_KIND = "openai_responses" satisfies ProviderKind;
+export const CODEX_RUNTIME_KIND = "codex_app_server" satisfies RuntimeKind;
+
+/**
  * Why a session on `model` over `connectionId` cannot run here, or null when
  * it can: the connection is disabled or gone, or the model left its list
  * with no successor to move to.

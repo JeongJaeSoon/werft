@@ -61,13 +61,17 @@ afterEach(async () => {
 });
 
 const text = (value: string) => new TextEncoder().encode(value);
-const files = (name: string, body: string): BundleInputFile[] => [
+const files = (
+  name: string,
+  body: string,
+  description = `Use for ${name}`,
+): BundleInputFile[] => [
   {
     path: `skills/${name}/SKILL.md`,
     kind: "file",
     mode: 0o644,
     bytes: text(
-      `---\nname: ${name}\ndescription: Use for ${name}\n---\n${body}\n`,
+      `---\nname: ${name}\ndescription: ${description}\n---\n${body}\n`,
     ),
   },
 ];
@@ -245,13 +249,16 @@ async function switchedOn() {
       grantId?: string;
       path?: string;
       checkedAt?: Date;
+      description?: string;
+      skillId?: string;
+      name?: string;
     } = {},
   ) =>
     service.register({
       principal: { ownerId: ws.workspaceId },
-      slug: "pdf",
-      files: files("pdf", body),
-      label: "pdf",
+      slug: over.name ?? "pdf",
+      files: files(over.name ?? "pdf", body, over.description),
+      label: over.name ?? "pdf",
       source: "github",
       skill: true,
       git: {
@@ -265,7 +272,7 @@ async function switchedOn() {
         checkedAt: over.checkedAt ?? AT,
         repository: {
           skillRepositoryId: ws.id,
-          skillId,
+          skillId: over.skillId ?? skillId,
           generation: over.generation ?? 1,
           leaseToken: over.leaseToken ?? begun.token,
           grantId: over.grantId ?? on.receiptId,
@@ -1352,6 +1359,223 @@ describe("a listing that reads another name for a directory switched on", () => 
   });
 });
 
+describe("a skill moved to another directory of its repository", () => {
+  const listing = (
+    ws: Awaited<ReturnType<typeof switchedOn>>,
+    paths: string[],
+    names: Record<string, string> = {},
+  ) =>
+    ws.repositories.record({
+      workspaceId: ws.workspaceId,
+      id: ws.id,
+      token: ws.token,
+      generation: 1,
+      sync: {
+        at: AT,
+        trigger: { kind: "daily", userId: null },
+        commit: COMMIT_B,
+        result: "listed",
+        issues: [],
+      },
+      read: {
+        commit: COMMIT_B,
+        license: "Apache-2.0",
+        entries: paths.map((path) =>
+          entry(path, { name: names[path] ?? "pdf" }),
+        ),
+      },
+    });
+
+  /** skills/pdf with a version an agent requires, then moved to skills/pdf-moved. */
+  async function moved() {
+    const ws = await switchedOn();
+    const first = await ws.check("First.");
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    await fixtureRelease(db, ws.workspaceId);
+    const [agent] = await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(eq(agents.workspaceId, ws.workspaceId));
+    if (!agent) throw new Error("no fixture agent");
+    const attached = await ws.store.recordAttachment({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: first.bundle.id,
+      scope: "agent",
+      agentId: agent.id,
+      mode: "required",
+      kind: "attach",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(attached.outcome).toBe("recorded");
+    expect(await listing(ws, ["skills/pdf-moved"])).toBe(true);
+    const attachments = () =>
+      ws.store.listAttachments({
+        workspaceId: ws.workspaceId,
+        agentId: agent.id,
+      });
+    return { ...ws, first: first.bundle, agentId: agent.id, attachments };
+  }
+
+  test("the directory it left lets go of the name: the new one is switched on, the old one goes off, and no agent keeps it", async () => {
+    const ws = await moved();
+    expect(await ws.skill()).toMatchObject({ present: false, enabled: true });
+    // Listed as free to switch on, not as a name conflict: the console
+    // locks a conflict's switch.
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      present: true,
+      enabled: false,
+      name: "pdf",
+      nameOwner: null,
+    });
+
+    const on = await ws.turn(true, "skills/pdf-moved");
+    // The attachment named the skill: left, it would have followed the name
+    // to the new directory.
+    expect(
+      (await ws.attachments()).map((row) => [row.name, row.availability]),
+    ).toEqual([]);
+    expect(on).toMatchObject({
+      outcome: "updated",
+      detached: [{ agentId: ws.agentId, mode: "required" }],
+    });
+    // Gone from the source, not a conflict: the name went with it.
+    expect(await ws.skill()).toMatchObject({
+      present: false,
+      enabled: false,
+      grantId: null,
+      nameOwner: null,
+      nameShared: false,
+    });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      enabled: true,
+      skillName: "pdf",
+      currentVersionId: ws.first.id,
+    });
+    expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
+      new Map([["pdf", "ok"]]),
+    );
+    expect((await ws.receiptsOf()).at(-1)).toMatchObject({
+      operation: "set_skill_repository_switch",
+      result: {
+        action: "on",
+        path: "skills/pdf-moved",
+        name: "pdf",
+        moved_from: { skill_id: ws.skillId, path: "skills/pdf" },
+        detached: { required: [ws.agentId], optional: [] },
+      },
+    });
+
+    // The new directory's check writes to the same skill: the content moved
+    // unchanged, so it is the version the skill has.
+    if (on.outcome !== "updated") throw new Error(on.outcome);
+    const newId = (await ws.skill("skills/pdf-moved")).id;
+    const checked = await ws.check("First.", {
+      path: "skills/pdf-moved",
+      skillId: newId,
+      grantId: on.receiptId,
+    });
+    expect(checked.outcome).toBe("already_registered");
+    expect((await ws.skill("skills/pdf-moved")).lastCheck).toMatchObject({
+      result: "passed",
+      versionId: ws.first.id,
+    });
+  });
+
+  test("while both directories are listed, the name stays with the one that holds it", async () => {
+    const ws = await moved();
+    expect(await listing(ws, ["skills/pdf", "skills/pdf-moved"])).toBe(true);
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      nameOwner: "github",
+    });
+    expect(await ws.turn(true, "skills/pdf-moved")).toEqual({
+      outcome: "name_conflict",
+      owner: "github",
+    });
+    expect(await ws.attachments()).toHaveLength(1);
+  });
+
+  test("a notice not yet acknowledged moves with the skill to its new directory", async () => {
+    const ws = await switchedOn();
+    const first = await ws.check("First.");
+    const second = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    if (first.outcome !== "registered" || second.outcome !== "registered") {
+      throw new Error(`${first.outcome} ${second.outcome}`);
+    }
+    expect((await ws.skill()).notice?.findings.map((f) => f.rule)).toEqual([
+      "description_changed",
+    ]);
+    expect(await listing(ws, ["skills/pdf-moved"])).toBe(true);
+    expect((await ws.turn(true, "skills/pdf-moved")).outcome).toBe("updated");
+    expect(
+      (await ws.skill("skills/pdf-moved")).notice?.findings.map((f) => f.rule),
+    ).toEqual(["description_changed"]);
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("a directory that is another skill does not take the name of one gone", async () => {
+    const ws = await switchedOn();
+    const first = await ws.check("First.");
+    if (first.outcome !== "registered") throw new Error(first.outcome);
+    expect(
+      await listing(ws, ["skills/pdf", "skills/docx"], {
+        "skills/docx": "docx",
+      }),
+    ).toBe(true);
+    const docx = await ws.turn(true, "skills/docx");
+    if (docx.outcome !== "updated") throw new Error(docx.outcome);
+    const registered = await ws.check("Docx.", {
+      name: "docx",
+      path: "skills/docx",
+      skillId: (await ws.skill("skills/docx")).id,
+      grantId: docx.receiptId,
+    });
+    expect(registered.outcome).toBe("registered");
+    expect((await ws.turn(false, "skills/docx")).outcome).toBe("updated");
+    // Upstream, skills/docx now reads pdf and skills/pdf is gone.
+    expect(await listing(ws, ["skills/docx"])).toBe(true);
+    expect(await ws.skill("skills/docx")).toMatchObject({
+      enabled: false,
+      name: "pdf",
+      skillName: "docx",
+      nameOwner: "github",
+    });
+    expect(await ws.turn(true, "skills/docx")).toEqual({
+      outcome: "name_conflict",
+      owner: "github",
+    });
+  });
+
+  test("moved back, the name stays where it went until the directory it came back to is switched on", async () => {
+    const ws = await moved();
+    expect((await ws.turn(true, "skills/pdf-moved")).outcome).toBe("updated");
+    expect(await listing(ws, ["skills/pdf"])).toBe(true);
+    expect(await ws.skill()).toMatchObject({
+      present: true,
+      enabled: false,
+      nameOwner: null,
+    });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      present: false,
+      enabled: true,
+      skillName: "pdf",
+    });
+    expect(await ws.turn(true)).toMatchObject({
+      outcome: "updated",
+      detached: [],
+    });
+    expect(await ws.skill()).toMatchObject({ enabled: true, skillName: "pdf" });
+    expect(await ws.skill("skills/pdf-moved")).toMatchObject({
+      enabled: false,
+      skillName: null,
+    });
+  });
+});
+
 describe("an update's notice", () => {
   const COMMIT_C = "d".repeat(40);
   const COMMIT_D = "e".repeat(40);
@@ -1892,6 +2116,1225 @@ describe("an update's notice", () => {
       operation: "acknowledge_skill_repository_notice",
       result: { range: "v1...v4", rules: ["new_url"] },
     });
+  });
+
+  test("a version a manager rejects below the current one is taken out of the notice, and the version after it is measured again from the approved one before it", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    // The description changes and a URL goes, then both come back as they
+    // were: measured against version 2, version 3 changed both.
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const rulesOf = async () =>
+      (await ws.skill()).notice?.findings.map((finding) => finding.rule);
+    expect(await rulesOf()).toEqual(["description_changed", "new_url"]);
+    const rejected = await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect(rejected.outcome).toBe("reviewed");
+    // Against version 1 the description is the same; the URL is new.
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id },
+      findings: [
+        {
+          rule: "new_url",
+          paths: ["skills/pdf/SKILL.md"],
+          samples: ["a.example"],
+        },
+      ],
+    });
+  });
+
+  test("a version a manager rejects below the current one leaves no notice when the version after it, measured again, changed nothing a manager should know", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect((await ws.skill()).notice?.findings.map((f) => f.rule)).toEqual([
+      "description_changed",
+    ]);
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toBeNull();
+    expect(
+      (await ws.versions()).map((row) => [row.version, row.current]),
+    ).toEqual([
+      [1, false],
+      [2, false],
+      [3, true],
+    ]);
+  });
+
+  test("a URL a rejected version brought and the version after it kept is still told, from the approved version before", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("First.\nSee https://a.example/x.\nMore.", {
+      commit: COMMIT_C,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
+  test("a rejection whose measuring failed measures again when it is sent again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const get = ws.objects.get;
+    ws.objects.get = async () => {
+      ws.objects.get = get;
+      throw new Error("object store down");
+    };
+    const reject = () =>
+      ws.service.review({
+        principal: ws.owner.caller,
+        bundleId: two.bundle.id,
+        review: "rejected",
+      });
+    await expect(reject()).rejects.toThrow("object store down");
+    expect((await ws.skill()).notice?.findings.map((f) => f.rule)).toEqual([
+      "description_changed",
+    ]);
+    expect((await reject()).outcome).toBe("unchanged");
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("a measure planned before a later review changed the versions writes nothing", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    // Version 3 is rejected too before the planned measure is written.
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    const notice = (await ws.skill()).notice;
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: planned.remeasure,
+        rules: ["description_changed"],
+        findings: [
+          {
+            rule: "description_changed",
+            paths: ["skills/pdf/SKILL.md"],
+            samples: [],
+          },
+        ],
+      }),
+    ).toBe(false);
+    expect((await ws.skill()).notice).toEqual(notice);
+  });
+
+  test("a second rejection takes out the step of a first one whose measure it made void", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    // Version 3 is rejected before version 2's measure is written, which
+    // makes that measure void.
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    // Against version 1, version 4 has the same description, and version 2's
+    // changed one is told no more.
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("a rule measured again after the notice was acknowledged opens it again; one it told keeps it acknowledged", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.\nSee https://a.example/x.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    // The manager acknowledges before the measure is written.
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const url = {
+      rule: "new_url",
+      paths: ["skills/pdf/SKILL.md"],
+      samples: ["a.example"],
+    };
+    const restep = (findings: (typeof url)[]) =>
+      ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: planned.remeasure as NonNullable<typeof planned.remeasure>,
+        rules: [
+          "large_change",
+          "scripts_added",
+          "description_changed",
+          "new_url",
+        ],
+        findings,
+      });
+    expect(await restep([url])).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      acknowledgedAt: expect.any(Date),
+    });
+    const large = { rule: "large_change", paths: [], samples: [] };
+    expect(await restep([url, large as typeof url])).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+      findings: expect.arrayContaining([
+        expect.objectContaining({ rule: "large_change" }),
+      ]),
+    });
+  });
+
+  test("an archived version is not the one a rejection measures again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error(`${one.outcome} ${two.outcome} ${three.outcome}`);
+    }
+    expect(
+      (
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: three.bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome,
+    ).toBe("archived");
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: four.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBe(two.bundle.id);
+    const rejected = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    expect(rejected).toMatchObject({ outcome: "reviewed" });
+    expect(rejected).not.toHaveProperty("remeasure");
+  });
+
+  test("a notice opened again ends at the current version, which a manager can acknowledge", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.\nSee https://a.example/x.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    const remeasure = planned.remeasure;
+    expect(await acknowledge(ws, three.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    // A version with nothing to tell lands before the measure is written.
+    const four = await ws.check("Third.\nSee https://a.example/x.\nMore.", {
+      commit: COMMIT_D,
+      description: "Use for something else",
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure,
+        rules: ["large_change"],
+        findings: [{ rule: "large_change", paths: [], samples: [] }],
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: four.bundle.id },
+      acknowledgedAt: null,
+    });
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+  });
+
+  test("a rule measured again with no notice open opens one, from the approved version before", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    const remeasure = planned.remeasure;
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure,
+        rules: ["large_change"],
+        findings: [{ rule: "large_change", paths: [], samples: [] }],
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: null,
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("a measure whose next version was archived meanwhile measures nothing, and the rejected version's warning goes", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice?.findings.map((f) => f.rule)).toEqual([
+      "new_url",
+    ]);
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect(
+      (
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: three.bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome,
+    ).toBe("archived");
+    // Measured again from the version after the archived one.
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [{ rule: "large_change", paths: [], samples: [] }],
+      }),
+    ).toEqual({
+      remeasure: expect.objectContaining({
+        next: expect.objectContaining({ id: four.bundle.id }),
+        baseline: expect.objectContaining({ id: one.bundle.id }),
+      }),
+    });
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("a measure the current version went back below waits past its end, and is told when the content comes forward again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    // Upstream goes back to the first version before the measure is written.
+    expect((await ws.check("First.", { commit: COMMIT_D })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [{ rule: "large_change", paths: [], samples: [] }],
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).notice).toBeNull();
+    expect((await ws.check("Third.", { commit: "e".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("a warning the measure found gone stays gone when the content it measured comes forward again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect((await ws.check("First.", { commit: COMMIT_D })).outcome).toBe(
+      "already_registered",
+    );
+    // Against version 1, version 3 has the same description.
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [],
+      }),
+    ).toBe(true);
+    expect((await ws.check("Third.", { commit: "e".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).currentVersionId).toBe(three.bundle.id);
+    expect((await ws.skill()).notice).toBeNull();
+  });
+
+  test("rejecting the current version moves the notice's end to the one current then, which a manager can acknowledge", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check(
+      "First.\nSee https://a.example/x.\nSee https://b.example/y.",
+      { commit: COMMIT_C },
+    );
+    const four = await ws.check(
+      "First.\nSee https://a.example/x.\nSee https://b.example/y.\nMore.",
+      { commit: COMMIT_D },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    // Upstream goes back to version 3, and a manager rejects it.
+    expect(
+      (
+        await ws.check(
+          "First.\nSee https://a.example/x.\nSee https://b.example/y.",
+          { commit: "e".repeat(40) },
+        )
+      ).outcome,
+    ).toBe("already_registered");
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBe(two.bundle.id);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: two.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+    expect(await acknowledge(ws, two.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+  });
+
+  test("a measure made void still moves the notice's end off the rejected version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    const three = await ws.check(
+      "First.\nSee https://a.example/x.\nSee https://b.example/y.",
+      { commit: COMMIT_C },
+    );
+    const four = await ws.check(
+      "First.\nSee https://a.example/x.\nSee https://b.example/y.\nMore.",
+      { commit: COMMIT_D },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect(
+      (
+        await ws.check(
+          "First.\nSee https://a.example/x.\nSee https://b.example/y.",
+          { commit: "e".repeat(40) },
+        )
+      ).outcome,
+    ).toBe("already_registered");
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: three.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect(firstPlan.remeasure.next.id).toBe(four.bundle.id);
+    expect(
+      (
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: four.bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        })
+      ).outcome,
+    ).toBe("archived");
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [],
+      }),
+    ).toBe(false);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: two.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+    expect(await acknowledge(ws, two.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+  });
+
+  test("an acknowledged notice whose end moves keeps the findings the manager acknowledged", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error("not registered");
+    }
+    expect(await acknowledge(ws, two.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: expect.any(Date),
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
+  test("with no current version left, a notice's steps wait for approved content coming forward again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error("not registered");
+    }
+    expect((await ws.check("First.", { commit: COMMIT_C })).outcome).toBe(
+      "already_registered",
+    );
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: one.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [],
+      }),
+    ).toBe(false);
+    expect(
+      (await ws.check("First.\nSee https://a.example/x.", { commit: COMMIT_D }))
+        .outcome,
+    ).toBe("already_registered");
+    expect((await ws.skill()).currentVersionId).toBe(two.bundle.id);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: two.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
+  test("a check of the rejected version with no current version left keeps the approved one's warning", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error("not registered");
+    }
+    expect((await ws.check("First.", { commit: COMMIT_C })).outcome).toBe(
+      "already_registered",
+    );
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: one.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    // The rejected version, still upstream, is checked again.
+    expect((await ws.check("First.", { commit: COMMIT_D })).outcome).toBe(
+      "withheld",
+    );
+    expect(
+      (
+        await ws.check("First.\nSee https://a.example/x.", {
+          commit: "e".repeat(40),
+        })
+      ).outcome,
+    ).toBe("already_registered");
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: two.bundle.id },
+      findings: [{ rule: "new_url", samples: ["a.example"] }],
+    });
+  });
+
+  test("a baseline archived while the versions are read is measured again from the one before it", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSecond.", { commit: COMMIT_B });
+    const three = await ws.check(`First.\nSecond.\n${lines("a")}`, {
+      commit: COMMIT_C,
+    });
+    const four = await ws.check(
+      `First.\nSecond.\n${lines("a")}\n${lines("b")}`,
+      { commit: COMMIT_D },
+    );
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Version 2, the baseline, is archived while the rejection reads.
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      ws.objects.get = get;
+      await ws.store.archive({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId: two.bundle.id,
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("a measure whose current version is rejected while it reads still writes, its end at its start until the content comes forward again", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSecond.", { commit: COMMIT_B });
+    const three = await ws.check(`First.\nSecond.\n${lines("a")}`, {
+      commit: COMMIT_C,
+    });
+    const fourBody = `First.\nSecond.\n${lines("a")}\n${lines("b")}`;
+    const four = await ws.check(fourBody, { commit: COMMIT_D });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Upstream goes back to the first version.
+    expect((await ws.check("First.", { commit: "e".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    // The current version is rejected while the rejection of version 3 reads.
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      ws.objects.get = get;
+      await ws.store.review({
+        receiptId: randomUUID(),
+        workspaceId: ws.workspaceId,
+        bundleId: one.bundle.id,
+        review: "rejected",
+        principal: ws.owner.caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBeNull();
+    expect((await ws.check(fourBody, { commit: "f".repeat(40) })).outcome).toBe(
+      "already_registered",
+    );
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.bundle.id },
+      to: { versionId: four.bundle.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("a baseline archived on every read still leaves the warning when the rounds run out", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const small = ["First.", "Second.", "Third.", "Fourth.", "Fifth."];
+
+    const bodies = [
+      ...small.map((_, i) => small.slice(0, i + 1).join("\n")),
+      `${small.join("\n")}\n${lines("a")}`,
+      `${small.join("\n")}\n${lines("a")}\n${lines("b")}`,
+    ];
+    const checked = [];
+    for (const [i, body] of bodies.entries()) {
+      const result = await ws.check(body, { commit: `${i + 1}`.repeat(40) });
+      if (result.outcome !== "registered") throw new Error("not registered");
+      checked.push(result.bundle);
+    }
+    const [, two, three, four, five, six, seven] = checked;
+    if (!two || !three || !four || !five || !six || !seven) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Each read of version 7 sees the baseline of its round archived.
+    const archives = [five, four, three, two];
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      const next = String(args[0]).includes(seven.digest)
+        ? archives.shift()
+        : undefined;
+      if (next) {
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: next.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        });
+      }
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: six.id,
+      review: "rejected",
+    });
+    expect(archives).toEqual([]);
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: seven.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("a last round whose every baseline was archived while it read still opens the warning, from the baseline it measured", async () => {
+    const ws = await switchedOn();
+    const lines = (tag: string) =>
+      Array.from({ length: 160 }, (_, i) => `${tag} line ${i}.`).join("\n");
+    const small = ["First.", "Second.", "Third.", "Fourth.", "Fifth."];
+    const bodies = [
+      ...small.map((_, i) => small.slice(0, i + 1).join("\n")),
+      `${small.join("\n")}\n${lines("a")}`,
+      `${small.join("\n")}\n${lines("a")}\n${lines("b")}`,
+    ];
+    const checked = [];
+    for (const [i, body] of bodies.entries()) {
+      const result = await ws.check(body, { commit: `${i + 1}`.repeat(40) });
+      if (result.outcome !== "registered") throw new Error("not registered");
+      checked.push(result.bundle);
+    }
+    const [one, two, three, four, five, six, seven] = checked;
+    if (!one || !two || !three || !four || !five || !six || !seven) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toBeNull();
+    // Five archives: each read of version 7 sees its round's baseline go,
+    // the last one every approved version before it.
+    const archives = [[five], [four], [three], [two, one]];
+    const get = ws.objects.get;
+    ws.objects.get = async (...args) => {
+      const round = String(args[0]).includes(seven.digest)
+        ? archives.shift()
+        : undefined;
+      for (const bundle of round ?? []) {
+        await ws.store.archive({
+          receiptId: randomUUID(),
+          workspaceId: ws.workspaceId,
+          bundleId: bundle.id,
+          principal: ws.owner.caller,
+          managerRoles: EXTENSION_MANAGER_ROLES,
+        });
+      }
+      return get(...args);
+    };
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: six.id,
+      review: "rejected",
+    });
+    expect(archives).toEqual([]);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: two.id },
+      to: { versionId: seven.id },
+      findings: [{ rule: "large_change" }],
+    });
+  });
+
+  test("an acknowledged notice whose end was rejected, measured again with nothing new, stays acknowledged through the next version", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("First.\nSee https://a.example/x.", {
+      commit: COMMIT_B,
+    });
+    if (one.outcome !== "registered" || two.outcome !== "registered") {
+      throw new Error("not registered");
+    }
+    expect(await acknowledge(ws, two.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const three = await ws.check("Third.\nSee https://a.example/x.", {
+      commit: COMMIT_C,
+    });
+    if (three.outcome !== "registered") throw new Error(three.outcome);
+    // Against version 1, version 3 brings the URL version 2 did.
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: two.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).notice).toMatchObject({
+      to: { versionId: three.bundle.id },
+      acknowledgedAt: expect.any(Date),
+    });
+    const four = await ws.check("Fourth.\nSee https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toMatchObject({
+      acknowledgedAt: expect.any(Date),
+    });
+  });
+
+  test("a rule measured from before the notice's start widens it there and opens it again", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", { commit: COMMIT_B });
+    const three = await ws.check("Third.", { commit: COMMIT_C });
+    const four = await ws.check("Third.\nSee https://a.example/x.", {
+      commit: COMMIT_D,
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: three.bundle.id },
+      to: { versionId: four.bundle.id },
+    });
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [{ rule: "large_change", paths: [], samples: [] }],
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      from: { versionId: one.bundle.id },
+      to: { versionId: four.bundle.id },
+      acknowledgedAt: null,
+      findings: expect.arrayContaining([
+        expect.objectContaining({ rule: "large_change" }),
+      ]),
+    });
+  });
+
+  test("a rule the acknowledged notice told keeps it acknowledged after the step that told it is gone", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    const four = await ws.check("Fourth.", {
+      commit: COMMIT_D,
+      description: "Use for something else",
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered" ||
+      four.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    expect(await acknowledge(ws, four.bundle.id)).toMatchObject({
+      outcome: "acknowledged",
+    });
+    // Measured again with nothing to tell, version 2's step goes.
+    const firstPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (firstPlan.outcome !== "reviewed" || !firstPlan.remeasure) {
+      throw new Error(`no plan: ${firstPlan.outcome}`);
+    }
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: firstPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [],
+      }),
+    ).toBe(true);
+    const secondPlan = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: three.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (secondPlan.outcome !== "reviewed" || !secondPlan.remeasure) {
+      throw new Error(`no plan: ${secondPlan.outcome}`);
+    }
+    expect(
+      await ws.store.restepNotice({
+        workspaceId: ws.workspaceId,
+        remeasure: secondPlan.remeasure,
+        rules: ["large_change", "description_changed"],
+        findings: [
+          {
+            rule: "description_changed",
+            paths: ["skills/pdf/SKILL.md"],
+            samples: [],
+          },
+        ],
+      }),
+    ).toBe(true);
+    expect((await ws.skill()).notice).toMatchObject({
+      acknowledgedAt: expect.any(Date),
+    });
+  });
+
+  test("rejecting the current version with no version after it takes out the step of an earlier rejection too", async () => {
+    const ws = await switchedOn();
+    const one = await ws.check("First.");
+    const two = await ws.check("Second.", {
+      commit: COMMIT_B,
+      description: "Use for something else",
+    });
+    const three = await ws.check("Third.", {
+      commit: COMMIT_C,
+      description: "Use for something else",
+    });
+    if (
+      one.outcome !== "registered" ||
+      two.outcome !== "registered" ||
+      three.outcome !== "registered"
+    ) {
+      throw new Error("not registered");
+    }
+    const planned = await ws.store.review({
+      receiptId: randomUUID(),
+      workspaceId: ws.workspaceId,
+      bundleId: two.bundle.id,
+      review: "rejected",
+      principal: ws.owner.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    });
+    if (planned.outcome !== "reviewed" || !planned.remeasure) {
+      throw new Error(`no plan: ${planned.outcome}`);
+    }
+    const remeasure = planned.remeasure;
+    expect(remeasure.next.id).toBe(three.bundle.id);
+    // Version 3, current, is rejected before version 2's measure is written.
+    await ws.service.review({
+      principal: ws.owner.caller,
+      bundleId: three.bundle.id,
+      review: "rejected",
+    });
+    expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
+    // A version with version 1's description tells nothing version 2 did.
+    const four = await ws.check("Fourth.", { commit: COMMIT_D });
+    if (four.outcome !== "registered") throw new Error(four.outcome);
+    expect((await ws.skill()).notice).toBeNull();
   });
 
   test("a rejection that lands while the next version is judged leaves that version to be judged again, and its notice holds none of the rejected one's findings", async () => {

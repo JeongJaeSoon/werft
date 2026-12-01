@@ -34,6 +34,9 @@ const principal = (ownerId: string) => ({ ownerId });
 function fakeStore() {
   const rows: ExtensionBundle[] = [];
   const store: ExtensionBundleStore = {
+    async restepNotice() {
+      return false;
+    },
     async find(workspaceId, id) {
       return (
         rows.find((r) => r.workspaceId === workspaceId && r.id === id) ?? null

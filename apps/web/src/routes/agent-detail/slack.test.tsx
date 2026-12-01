@@ -843,7 +843,7 @@ describe("Slack management", () => {
         }),
     });
     await screen.findByRole("table", { name: "연결된 채널" });
-    await screen.findByText("조용히 듣기 (shadow)");
+    await screen.findByRole("button", { name: "조용히 듣기", pressed: true });
     expect(document.body.textContent).not.toContain(
       "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.",
     );
@@ -882,7 +882,7 @@ describe("Slack management", () => {
     const hint = "듣기 설정은 에이전트의 대화 스위치를 켠 뒤부터 적용됩니다.";
     await waitFor(() => expect(document.body.textContent).toContain(hint));
     await user.click(
-      await screen.findByRole("switch", { name: "조용히 듣기 (shadow)" }),
+      await screen.findByRole("button", { name: "조용히 듣기" }),
     );
     await waitFor(() => expect(document.body.textContent).not.toContain(hint));
   });
@@ -3693,12 +3693,11 @@ describe("Slack private channel states", () => {
     membership: { state: "awaiting_invite", error: null },
     revision: 4,
   };
-  const withoutApprove = () => {
-    const base = me();
-    return {
-      ...base,
-      permissions: base.permissions.filter((p) => p !== "binding.approve"),
-    };
+  // The default viewer administers the agent as its managing team's lead;
+  // this one is a workspace owner in no team and on no admin row.
+  const notAdmin = {
+    "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
   };
 
   test("shows a channel waiting for approval and approves it with the revision it read", async () => {
@@ -3741,18 +3740,51 @@ describe("Slack private channel states", () => {
     ).toBeNull();
   });
 
-  test("offers no approve button to a role that may not approve", async () => {
+  test("offers no approve button to a workspace owner who is not one of the agent's admins", async () => {
     renderAt(DETAIL, {
       ...routes(APP, true),
-      "GET /v1/auth/me": () => json(200, withoutApprove()),
+      ...notAdmin,
       [`GET ${PATH}/slack-bindings`]: () =>
         json(200, { items: [BINDING, pending] }),
     });
     const list = await screen.findByRole("table", { name: "연결된 채널" });
     await within(list).findByText("승인 대기");
+    // An owner still manages the channel; only the approval is the admins'.
+    expect(within(list).getAllByRole("switch")).toHaveLength(2);
     expect(
       within(list).queryByRole("button", { name: /^채널 승인/ }),
     ).toBeNull();
+  });
+
+  test("offers the approve button to a member of a team that administers the agent", async () => {
+    const LENT = "00000000-0000-4000-8000-0000000000e9";
+    renderAt(DETAIL, {
+      ...routes(APP, true),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () =>
+        json(200, {
+          items: [{ id: LENT, name: "approvers", role: "member" }],
+          next_cursor: null,
+        }),
+      [`GET ${PATH}/admins`]: () =>
+        json(200, {
+          users: [],
+          teams: [
+            {
+              team_id: LENT,
+              name: "approvers",
+              created_by: USER_ID,
+              created_at: "2026-10-11T00:00:00.000Z",
+            },
+          ],
+        }),
+      [`GET ${PATH}/slack-bindings`]: () =>
+        json(200, { items: [BINDING, pending] }),
+    });
+    const list = await screen.findByRole("table", { name: "연결된 채널" });
+    expect(
+      await within(list).findByRole("button", { name: /^채널 승인/ }),
+    ).toBeDefined();
   });
 
   test("announces a conflict and shows the row as the server has it now", async () => {

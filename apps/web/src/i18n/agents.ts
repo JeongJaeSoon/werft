@@ -415,6 +415,8 @@ export const agentsKo = {
   "agentAdmins.person": "사람",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
+  "agentAdmins.lastAdmin":
+    "에이전트에는 관리자가 한 명 이상 있어야 합니다. 마지막 관리자를 빼려면 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
   "agentAdmins.removeFor": "{name}을(를) 관리자에서 빼기",
   "agentAdmins.removeTitle": "{name}을(를) 관리자에서 뺄까요?",
   "agentAdmins.removeConsequence":
@@ -930,6 +932,8 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.person": "Person",
   "agentAdmins.team": "Team",
   "agentAdmins.remove": "Remove",
+  "agentAdmins.lastAdmin":
+    "An agent needs at least one admin. To remove the last one, add another person or team as an admin first.",
   "agentAdmins.removeFor": "Remove {name} as an admin",
   "agentAdmins.removeTitle": "Remove {name} as an admin?",
   "agentAdmins.removeConsequence":
@@ -1430,6 +1434,8 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.person": "人",
   "agentAdmins.team": "チーム",
   "agentAdmins.remove": "外す",
+  "agentAdmins.lastAdmin":
+    "エージェントには管理者が 1 人以上必要です。最後の管理者を外すには、先に別の人かチームを管理者に追加してください。",
   "agentAdmins.removeFor": "{name}を管理者から外す",
   "agentAdmins.removeTitle": "{name}を管理者から外しますか？",
   "agentAdmins.removeConsequence":

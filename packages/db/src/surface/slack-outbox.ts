@@ -1,17 +1,12 @@
 import { randomUUID } from "node:crypto";
 import {
-  AFTER_TURN_FIELD,
-  BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
-  BUDGET_OWNER_KIND_VALUES,
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
   pendingQuestionSchema,
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   rememberRuleSchema,
-  SESSION_REFUSED_LIMIT_VALUES,
   type SessionEventPayload,
-  type SessionRefusedLimit,
   SLACK_DM_THREAD_REQUIRED_CODE,
   SLACK_NOTICE_VERSIONS,
   SLACK_USER_CHANNEL_CODE,
@@ -50,7 +45,6 @@ import {
   SURFACE_RATE_LIMITED_CODE,
   SURFACE_REACTION_MAX_ATTEMPTS,
   sourceSetOf,
-  WORKER_OWNERSHIP_LOST_REASON,
 } from "@werft-ai/platform";
 import {
   and,
@@ -81,7 +75,6 @@ import type { Database } from "../queries.ts";
 import {
   agents,
   attempts,
-  events,
   executions,
   linkedAccounts,
   pendingRequests,
@@ -101,9 +94,41 @@ import {
   actionableNow,
   actionableOfTurn,
   actionableRequest,
+  afterTurnEvents,
+  afterTurnResultOf,
+  afterTurnResultSays,
+  afterTurnResults,
+  answersSaid,
+  budgetRefusalOfTurn,
   CLOSE,
+  capacityWaitMark,
+  closedReasonMark,
   createPostgresPendingRequests,
+  expression,
+  firstAnswerableTurn,
+  firstAnswerableTurnRow,
+  firstTurnActor,
+  firstTurnFrom,
+  firstTurnStartedAt,
+  lastTurnSequence,
+  laterTurnEnded,
+  laterTurnLeft,
+  type PassedTurnAlias,
+  previousAfterTurnResult,
+  releaseOfSession,
+  requestsAskedIn,
+  sessionAlias,
+  sessionAwaitsRecovery,
+  sessionClosed,
+  sessionIsTask,
+  sessionLimitOfTurn,
   sessionNeedsInput,
+  sessionOpen,
+  sessionPaused,
+  startFreshOffered,
+  turnCompleted,
+  unfinishedTurnMark,
+  type WaitingTurnAlias,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -138,10 +163,6 @@ import {
 
 const t = slackOutbox;
 
-// The newest events of one after-turn answer a follow-up reads: what counts
-// is the text after its last tool call, so a longer run loses only its start.
-const AFTER_TURN_EVENTS_READ = 500;
-
 /** An outbox row that names a Slack user as its channel (slackOutboxChannelRefused). */
 export class SlackOutboxUserChannelError extends Error {
   readonly code = SLACK_USER_CHANNEL_CODE;
@@ -174,20 +195,12 @@ const ENDED_WITH_POST_TURNS = sqlLiterals(ENDED_WITH_POST);
 // The reply goes once nothing is left to run and it is the last to end.
 // A later outcome_unknown does not hold it: recovery may yet cancel that
 // turn, and this one would then be the last.
-const completedWaits = (turn: SQL, link: SQL) => sql`(
-  ${turn}.status = 'completed' AND ${reportsWorkOnly(link)} AND EXISTS (
-    SELECT 1 FROM turns wt
-    WHERE wt.session_id = ${turn}.session_id
-      AND wt.sequence > ${turn}.sequence
-      AND wt.status NOT IN (${STOPPED_TURNS}, 'outcome_unknown')))`;
+const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnLeft(turn)})`;
 // One the work went on past for good: a later turn completed or failed, so
 // it never owes its reply. Those stay ended, so this holds once true.
-const completedPassed = (turn: SQL, link: SQL) => sql`(
-  ${turn}.status = 'completed' AND ${reportsWorkOnly(link)} AND EXISTS (
-    SELECT 1 FROM turns pt
-    WHERE pt.session_id = ${turn}.session_id
-      AND pt.sequence > ${turn}.sequence
-      AND pt.status IN ('completed', 'failed')))`;
+const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
+  ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn)})`;
 
 const entry = {
   workspaceId: t.workspaceId,
@@ -232,73 +245,12 @@ const owesInstruction = (turn: SQL, link: SQL, settled = false) => sql`(
   )
 )`;
 
-// The refusal recordBudgetAccountRefusal kept on a failed turn, and whether
-// it is the session's first while the limit holds: no refusal told before
-// it (on an earlier turn that ended with a post, so not completed, stopped
-// or turnless) after the last completed turn ended, in the same UTC month.
-// Found by the turn's attempt, the one its refused call ran in, so the
-// partial (session, attempt) index bounds the read to that attempt.
-const budgetRefusalOfTurn = sql<NonNullable<
-  SurfaceUnansweredTurn["budgetRefusal"]
-> | null>`(
-  CASE WHEN ${turns.status} <> 'completed' THEN (
-    SELECT jsonb_build_object(
-      'owner', r.payload->>'budget_owner',
-      'first', NOT EXISTS (
-        SELECT 1 FROM events p
-        WHERE p.session_id = r.session_id
-          AND p.type = 'error'
-          AND p.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
-          AND p.payload ? 'budget_owner'
-          AND p.id < r.id
-          AND EXISTS (
-            SELECT 1 FROM ${turns} pt
-            WHERE pt.id = p.turn_id
-              AND pt.sequence < ${turns.sequence}
-              AND pt.status IN ('failed', 'outcome_unknown'))
-          AND p.created_at >= date_trunc('month', r.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-          AND p.created_at > coalesce((
-            SELECT max(ct.ended_at) FROM ${turns} ct
-            WHERE ct.session_id = r.session_id
-              AND ct.status = 'completed'
-              AND ct.sequence < ${turns.sequence}), '-infinity')))
-    FROM events r
-    WHERE r.session_id = ${turns.sessionId}
-      AND r.attempt_id = ${turns.attemptId}
-      AND r.turn_id = ${turns.id}
-      AND r.type = 'error'
-      AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
-      AND r.payload->>'budget_owner' IN (${sqlLiterals(BUDGET_OWNER_KIND_VALUES)})
-    ORDER BY r.id
-    LIMIT 1)
-  END
-)`;
-
-// The session's own limit recordSessionLimitRefusal kept on a failed turn
-// (one per turn), by the turn's attempt as budgetRefusalOfTurn reads its own.
-// Not on one of unknown outcome: raising the limit does not decide it.
-const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
-  CASE WHEN ${turns.status} = 'failed' THEN (
-    SELECT r.payload->>'session_limit'
-    FROM events r
-    WHERE r.session_id = ${turns.sessionId}
-      AND r.attempt_id = ${turns.attemptId}
-      AND r.turn_id = ${turns.id}
-      AND r.type = 'error'
-      AND r.payload->>'code' = ${BUDGET_ACCOUNT_REFUSED_EVENT_CODE}
-      AND r.payload->>'session_limit' IN (${sqlLiterals(SESSION_REFUSED_LIMIT_VALUES)})
-    ORDER BY r.id
-    LIMIT 1)
-  END
-)`;
-
 // The thread's language: that of whoever started the session, its first
 // turn's actor, else the person whose message opened the link.
 const starterLocale = sql<UserLocale | null>`(
   SELECT su.locale FROM users su
   WHERE su.id = coalesce(
-    (SELECT st.actor_id FROM turns st
-     WHERE st.session_id = ${sessionLinks.sessionId} AND st.sequence = 1),
+    ${firstTurnActor(expression(sql`"session_links"."session_id"`))},
     ${sessionLinks.createdBy}
   )
 )`;
@@ -326,7 +278,7 @@ export function noticeLocale(
 // response language, else, following the user, the thread's. What the work
 // itself says in its thread reads it, and so do the turn's notices.
 const workLocale = noticeLocale(
-  sql`(SELECT ws.agent_release_id FROM sessions ws WHERE ws.id = ${sessionLinks.sessionId})`,
+  releaseOfSession(expression(sql`"session_links"."session_id"`)),
   starterLocale,
 );
 
@@ -426,98 +378,6 @@ const rateBlocks = (row: SQL) => sql`
         ELSE 'channel:' || ${row}.channel_id END,
       CASE WHEN ${row}.kind = 'progress' THEN 'chat.update' END)
     AND b.blocked_until > now()`;
-
-// What String.prototype.trim removes, as finalReplyText trims.
-const JS_WHITESPACE = String.fromCharCode(
-  9,
-  10,
-  11,
-  12,
-  13,
-  32,
-  160,
-  5760,
-  8192,
-  8193,
-  8194,
-  8195,
-  8196,
-  8197,
-  8198,
-  8199,
-  8200,
-  8201,
-  8202,
-  8232,
-  8233,
-  8239,
-  8287,
-  12288,
-  65279,
-);
-// Field `key` of event `x` as a reader reads it (withStoredNeutralFields):
-// the payload's own when it has one, else the one stored beside it.
-const readField = (x: SQL, key: "text" | "tool_call") =>
-  sql`coalesce(${x}.payload -> ${sql.raw(`'${key}'`)}, ${x}.neutral -> ${sql.raw(`'${key}'`)})`;
-// Event `x` is a tool call as eventToolCall reads one.
-const isToolCall = (x: SQL) => {
-  const call = readField(x, "tool_call");
-  // Never NULL: a field it lacks makes it no tool call, as in TS.
-  return sql`coalesce(jsonb_typeof(${x}.payload) = 'object'
-    AND jsonb_typeof(${call}) = 'object'
-    AND jsonb_typeof(${call} -> 'id') = 'string'
-    AND ${call} ->> 'id' <> ''
-    AND jsonb_typeof(${call} -> 'name') = 'string'
-    AND ${call} -> 'input' IS NOT NULL, false)`;
-};
-// After-turn result `e` has something to say: as finalReplyText reads its
-// events, text after the last tool call since the turn's previous such
-// result.
-const afterTurnSays = (e: SQL) => {
-  const w = sql.raw("w");
-  const z = sql.raw("z");
-  const text = readField(w, "text");
-  return sql`EXISTS (
-    SELECT 1 FROM events w
-    WHERE w.session_id = ${e}.session_id
-      AND w.id < ${e}.id
-      AND w.turn_id = ${e}.turn_id
-      AND w.attempt_id = ${e}.attempt_id
-      AND (w.neutral ->> 'after_turn') IS NOT NULL
-      AND w.type IN ('assistant', 'tool_use')
-      AND w.payload ->> 'parent_tool_use_id' IS NULL
-      AND jsonb_typeof(w.payload) = 'object'
-      AND jsonb_typeof(${text}) = 'string'
-      AND btrim(${text} #>> '{}', ${JS_WHITESPACE}) <> ''
-      AND NOT ${isToolCall(w)}
-      -- Within the last AFTER_TURN_EVENTS_READ events, all a reply reads.
-      AND (
-        SELECT count(*) FROM (
-          SELECT 1 FROM events c
-          WHERE c.session_id = ${e}.session_id
-            AND c.id > w.id
-            AND c.id < ${e}.id
-            AND c.turn_id = ${e}.turn_id
-            AND c.attempt_id = ${e}.attempt_id
-            AND (c.neutral ->> 'after_turn') IS NOT NULL
-            AND c.type IN ('assistant', 'tool_use')
-            AND c.payload ->> 'parent_tool_use_id' IS NULL
-          LIMIT ${AFTER_TURN_EVENTS_READ}
-        ) later
-      ) < ${AFTER_TURN_EVENTS_READ}
-      AND NOT EXISTS (
-        SELECT 1 FROM events z
-        WHERE z.session_id = ${e}.session_id
-          AND z.id > w.id
-          AND z.id < ${e}.id
-          AND z.turn_id = ${e}.turn_id
-          AND z.attempt_id = ${e}.attempt_id
-          AND (z.neutral ->> 'after_turn') IS NOT NULL
-          AND (z.type = 'result'
-            OR (z.type IN ('assistant', 'tool_use')
-              AND z.payload ->> 'parent_tool_use_id' IS NULL
-              AND ${isToolCall(z)}))))`;
-};
 
 // The AI line of row `row`: null unless its agent's conversation
 // rollout is `on`. Its name is that of whoever sent the turn the row's key
@@ -1276,7 +1136,7 @@ export function createPostgresSlackOutboxStore(
                    WHERE o.dedupe_key = (CASE WHEN t.status = 'completed' THEN 'reply' ELSE 'failure' END)
                      || ':' || l2.id || ':' || t.sequence
                  ))
-                 OR ${completedPassed(sql.raw("t"), sql.raw("l2"))}
+                 OR ${completedPassed("t", sql.raw("l2"))}
                )),
             (SELECT max(t.sequence) FROM ${turns} t WHERE t.session_id = l2.session_id),
             0
@@ -1339,7 +1199,7 @@ export function createPostgresSlackOutboxStore(
                           THEN 'reply' ELSE 'failure' END)
                         || ':' || l2.id || ':' || t.sequence
                     )))
-                  AND NOT ${completedPassed(sql.raw("t"), sql.raw("l2"))}
+                  AND NOT ${completedPassed("t", sql.raw("l2"))}
               )
               -- A progress message that went up says the work closed
               -- first, even one its link stopped keeping: the link takes no
@@ -1669,11 +1529,8 @@ export function createPostgresSlackOutboxStore(
           sources: turns.sources,
           status: turns.status,
           terminalReason: turns.terminalReason,
-          sessionPaused: sql<boolean>`${sessions.admissionState} = 'paused'`,
-          // startFreshPlan's revoke and source checks and noCommittedCheckpoint
-          // in recovery-control.ts, spelled in SQL; a closed session takes no
-          // decision.
-          startFreshOffered: sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`,
+          sessionPaused,
+          startFreshOffered,
           attemptId: turns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
@@ -1724,7 +1581,7 @@ export function createPostgresSlackOutboxStore(
                       || ':' || ol.id || ':' || ot.sequence
                   )
                   AND NOT ${owesInstruction(sql.raw("ot"), sql.raw("ol"), true)}
-                  AND NOT ${completedWaits(sql.raw("ot"), sql.raw("ol"))}
+                  AND NOT ${completedWaits("ot", sql.raw("ol"))}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open
@@ -1747,7 +1604,7 @@ export function createPostgresSlackOutboxStore(
               WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${turns.sequence}
             )`,
             sql`NOT ${owesInstruction(sql.raw('"turns"'), sql.raw('"session_links"'), true)}`,
-            sql`NOT ${completedWaits(sql.raw('"turns"'), sql.raw('"session_links"'))}`,
+            sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
           ),
         )
         // Not by turns.id, which walks every turn in the table; within a
@@ -1764,38 +1621,10 @@ export function createPostgresSlackOutboxStore(
       const said =
         completed.length === 0
           ? []
-          : await db
-              .select({
-                turnId: events.turnId,
-                type: events.type,
-                payload: events.payload,
-                neutral: events.neutral,
-                runtimeKind: sql<RuntimeKind | null>`${sessions.runtimeSpec} -> 'runtime' ->> 'kind'`,
-              })
-              .from(events)
-              .innerJoin(sessions, eq(sessions.id, events.sessionId))
-              .innerJoin(
-                turns,
-                and(
-                  eq(turns.id, events.turnId),
-                  eq(turns.attemptId, events.attemptId),
-                ),
-              )
-              .where(
-                and(
-                  inArray(
-                    events.turnId,
-                    completed.map((row) => row.turnRowId),
-                  ),
-                  inArray(events.type, ["assistant", "tool_use"]),
-                  // Subagent output is the subagent's, not the turn's answer.
-                  sql`${events.payload}->>'parent_tool_use_id' IS NULL`,
-                  // Nor is what the engine said after the turn ended: the
-                  // turn's answer is what it had said by then.
-                  sql`${events.neutral}->>${AFTER_TURN_FIELD} IS NULL`,
-                ),
-              )
-              .orderBy(asc(events.turnId), asc(events.sourceSequence));
+          : await answersSaid(
+              db,
+              completed.map((row) => row.turnRowId),
+            );
       return rows.map(
         ({
           turnRowId,
@@ -1851,8 +1680,7 @@ export function createPostgresSlackOutboxStore(
           l.installation_id, l.channel_id, l.thread_id AS thread_ts,
           (SELECT su.locale FROM users su
            WHERE su.id = coalesce(
-             (SELECT st.actor_id FROM turns st
-              WHERE st.session_id = l.session_id AND st.sequence = 1),
+             ${firstTurnActor(expression(sql`l.session_id`))},
              l.created_by)) AS locale,
           tt.id AS turn_row_id, tt.sequence AS turn_id, tt.sources,
           tt.attempt_id, la.external_user_id AS requester_slack_user_id,
@@ -1865,22 +1693,10 @@ export function createPostgresSlackOutboxStore(
         JOIN slack_apps a ON a.app_id = i.app_id
         -- Per live link, from the index of after-turn results alone.
         CROSS JOIN LATERAL (
-          SELECT e.id, e.turn_id, e.source_sequence, (
-              SELECT max(p.id) FROM events p
-              WHERE p.session_id = e.session_id
-                AND p.type = 'result'
-                AND (p.neutral ->> 'after_turn') IS NOT NULL
-                AND p.turn_id = e.turn_id
-                AND p.attempt_id = e.attempt_id
-                AND p.id < e.id
-            ) AS previous_id
-          FROM events e
-          JOIN turns et ON et.id = e.turn_id AND et.attempt_id = e.attempt_id
-          WHERE e.session_id = l.session_id
-            AND e.type = 'result'
-            AND (e.neutral ->> 'after_turn') IS NOT NULL
-            AND e.source_sequence IS NOT NULL
-            AND e.id > ${after ?? "0"}::bigint
+          SELECT e.id, e.turn_id, e.source_sequence,
+            ${previousAfterTurnResult("e")} AS previous_id
+          ${afterTurnResults("e", "et")}
+          WHERE ${afterTurnResultOf("e", expression(sql`l.session_id`), after ?? "0")}
             -- A turn from before the thread is not the thread's to answer,
             -- nor an answer from after it closed.
             AND et.created_at >= l.created_at
@@ -1908,7 +1724,7 @@ export function createPostgresSlackOutboxStore(
               WHERE f.dedupe_key = 'after_turn:' || l.id || ':' || et.sequence
                 || ':' || e.source_sequence)
             -- One with nothing to say leaves no row: never a candidate.
-            AND ${afterTurnSays(sql.raw("e"))}
+            AND ${afterTurnResultSays("e")}
           ORDER BY e.id
           LIMIT ${limit}
         ) r
@@ -1945,19 +1761,13 @@ export function createPostgresSlackOutboxStore(
           payload: unknown;
           neutral: Record<string, unknown> | null;
         }>(
-          await db.execute(sql`
-            SELECT e.type, e.payload, e.neutral FROM events e
-            WHERE e.session_id = ${row.session_id}::uuid
-              AND e.id < ${row.result_id}::bigint
-              AND e.id > ${row.previous_id ?? 0}::bigint
-              AND e.turn_id = ${row.turn_row_id}
-              AND e.attempt_id = ${row.attempt_id}
-              AND (e.neutral ->> 'after_turn') IS NOT NULL
-              AND e.type IN ('assistant', 'tool_use')
-              -- Subagent output is the subagent's, not the engine's answer.
-              AND e.payload ->> 'parent_tool_use_id' IS NULL
-            ORDER BY e.id DESC
-            LIMIT ${AFTER_TURN_EVENTS_READ}`),
+          await afterTurnEvents(db, {
+            sessionId: row.session_id,
+            resultId: row.result_id,
+            previousId: row.previous_id,
+            turnRowId: row.turn_row_id,
+            attemptId: row.attempt_id,
+          }),
         ).reverse();
         replies.push({
           sessionLinkId: row.session_link_id,
@@ -2046,6 +1856,7 @@ export function createPostgresSlackOutboxStore(
     async progressDue(limit, waitedMs) {
       // The keys the adapter's slackProgressDedupeKey makes, spelled in SQL:
       // progress:<link>:<update>:<state>, under progress key progress:<link>.
+      const session = expression(sql`session_links.session_id`);
       const rows = rowsOf<{
         session_link_id: string;
         session_id: string;
@@ -2073,52 +1884,27 @@ export function createPostgresSlackOutboxStore(
               session_links.channel_id,
               session_links.thread_id AS thread_ts,
               ${workLocale} AS locale,
-              (SELECT extract(epoch FROM st.created_at)::float8 FROM turns st
-               WHERE st.session_id = session_links.session_id AND st.sequence = 1) AS started_at,
-              sessions.task_closing IS NOT NULL AS task,
+              ${firstTurnStartedAt(session)} AS started_at,
+              ${sessionIsTask(sessionAlias("sessions"))} AS task,
               coalesce(
                 -- Closed: the message's last word, once it is up or on its
                 -- way. The link closes only after this row is in
                 -- (closeFinishedLinks), and takes no update after.
-                CASE WHEN sessions.admission_state = 'closed'
+                CASE WHEN ${sessionClosed(sessionAlias("sessions"))}
                   AND last.dedupe_key IS NOT NULL THEN 'closed:' || (
-                  SELECT coalesce(max(ct.sequence), 0) FROM turns ct
-                  WHERE ct.session_id = session_links.session_id
-                ) || CASE sessions.task_closed_reason
-                  WHEN 'cancelled' THEN ':cancelled'
-                  -- Abandoned by the system for want of a recovery decision:
-                  -- only that close keeps the workspace (close-control.ts), and
-                  -- the mark stays on the row whatever archival moves.
-                  WHEN 'abandoned' THEN CASE
-                    WHEN sessions.workspace_retained_until IS NOT NULL
-                    THEN ':undecided' ELSE ':abandoned' END ELSE '' END END,
+                  ${lastTurnSequence(session, "ct")}
+                )                   || ${closedReasonMark(sessionAlias("sessions"))} END,
                 -- A worker waiting for room, as the session's wait_reason reads it.
-                (SELECT 'capacity_wait:' || wl.execution_id || ':' || wl.generation
-                 FROM worker_launches wl
-                 JOIN executions e ON e.id = wl.execution_id
-                 WHERE wl.session_id = session_links.session_id
-                   AND wl.slot_released_at IS NULL
-                   AND wl.claimed_attempt_id IS NULL
-                   AND e.desired_state = 'running'
-                   AND wl.capacity_wait_since <= clock_timestamp() - make_interval(secs => ${waitedMs / 1_000})
-                 ORDER BY wl.capacity_wait_since
-                 LIMIT 1),
+                ${capacityWaitMark(session, waitedMs)},
                 -- Waiting on a person, as the session's public status reads
                 -- it: a parked request leaves no turn in flight. Numbered by
                 -- the lowest turn with a request still answerable, so a turn
                 -- queued behind it changes nothing.
                 CASE WHEN ${sessionNeedsInput(db)} THEN 'needs_input:' || (
-                  SELECT min(turns.sequence) FROM turns
-                  WHERE turns.session_id = session_links.session_id
-                    AND EXISTS (${actionableOfTurn(db)})
+                  ${firstAnswerableTurn(db, session)}
                 ) END,
                 -- A stored needs_input from before reads like running.
-                (SELECT CASE ot.status WHEN 'queued' THEN 'queued' ELSE 'running' END || ':' || ot.sequence
-                 FROM turns ot
-                 WHERE ot.session_id = session_links.session_id
-                   AND ot.status IN ('queued', 'running', 'needs_input')
-                 ORDER BY ot.sequence
-                 LIMIT 1),
+                ${unfinishedTurnMark(session)},
                 -- Nothing unfinished: only a message Slack holds is told so,
                 -- so a first post still waiting is not overtaken by it.
                 CASE WHEN EXISTS (
@@ -2127,8 +1913,7 @@ export function createPostgresSlackOutboxStore(
                     AND s.progress_key = 'progress:' || session_links.id
                     AND s.status = 'sent'
                 ) THEN 'idle:' || (
-                  SELECT coalesce(max(mt.sequence), 0) FROM turns mt
-                  WHERE mt.session_id = session_links.session_id
+                  ${lastTurnSequence(session, "mt")}
                 ) END
               ) AS state,
               last.dedupe_key AS last_key,
@@ -2196,6 +1981,7 @@ export function createPostgresSlackOutboxStore(
       // The keys the adapter's slackWorkReportDedupeKey makes, spelled in
       // SQL: work_start:<link>, needs_person:<link>:<report>:<turn>, and
       // for a wait on input :<round>, the requests the turn has asked.
+      const session = expression(sql`session_links.session_id`);
       const rows = rowsOf<{
         session_link_id: string;
         session_id: string;
@@ -2226,8 +2012,7 @@ export function createPostgresSlackOutboxStore(
               (SELECT la.external_user_id FROM linked_accounts la
                WHERE la.workspace_id = session_links.workspace_id
                  AND la.user_id = coalesce(
-                   (SELECT st.actor_id FROM turns st
-                    WHERE st.session_id = session_links.session_id AND st.sequence = 1),
+                   ${firstTurnActor(session)},
                    session_links.created_by)
                  AND la.provider = 'slack'
                  AND la.external_tenant = i.team_id
@@ -2246,11 +2031,7 @@ export function createPostgresSlackOutboxStore(
               -- before it (one open when the mode was set).
               SELECT 'started' AS report, NULL::int AS turn_id, NULL::int AS round
               FROM (
-                SELECT f.sequence FROM turns f
-                WHERE f.session_id = session_links.session_id
-                  AND f.created_at >= session_links.created_at
-                ORDER BY f.sequence
-                LIMIT 1
+                ${firstTurnFrom(session, expression(sql`session_links.created_at`))}
               ) f
               WHERE ${reportsStartOnly(sql.raw('"session_links"'))}
                 AND session_links.role = 'primary'
@@ -2265,15 +2046,9 @@ export function createPostgresSlackOutboxStore(
               -- link posts none. Numbered as the progress message's wait,
               -- so a turn queued behind it says nothing again; and by the
               -- requests that turn has asked, so its next question does.
-              SELECT 'needs_input', w.sequence, (
-                SELECT count(*)::int FROM pending_requests wq
-                JOIN turns wqt ON wqt.id = wq.turn_id
-                WHERE wqt.session_id = session_links.session_id
-                  AND wqt.sequence = w.sequence)
+              SELECT 'needs_input', w.sequence, ${requestsAskedIn(session, expression(sql`w.sequence`))}
               FROM (
-                SELECT min(turns.sequence) AS sequence FROM turns
-                WHERE turns.session_id = session_links.session_id
-                  AND EXISTS (${actionableOfTurn(db)})
+                ${firstAnswerableTurnRow(db, session)}
               ) w
               WHERE ${sessionNeedsInput(db)}
                 AND NOT ${postsPrompts(sql.raw('"session_links"'))}
@@ -2282,15 +2057,14 @@ export function createPostgresSlackOutboxStore(
               -- Once per turn: nothing in the schema marks a second hold on
               -- the same turn apart from the first.
               SELECT 'recovery', (
-                SELECT coalesce(max(rt.sequence), 0) FROM turns rt
-                WHERE rt.session_id = session_links.session_id), NULL::int
-              WHERE sessions.admission_state = 'recovery_required'
+                ${lastTurnSequence(session, "rt")}), NULL::int
+              WHERE ${sessionAwaitsRecovery(sessionAlias("sessions"))}
             ) r
             WHERE session_links.session_id IS NOT NULL
               AND session_links.revoked_at IS NULL
               AND NOT session_links.muted
               AND session_links.closed_at IS NULL
-              AND sessions.admission_state <> 'closed'
+              AND ${sessionOpen(sessionAlias("sessions"))}
               AND i.status <> 'revoked'
               AND ${reportsWorkOnly(sql.raw('"session_links"'))}
           ) due

@@ -201,7 +201,15 @@ export type SetSkillRepositoryRefResult =
   | Refused;
 
 export type SetSkillRepositorySwitchResult =
-  | { outcome: "updated"; receiptId: string }
+  | {
+      outcome: "updated";
+      receiptId: string;
+      /**
+       * Turning it on moved the skill here from a directory gone from the
+       * repository: the agents it was taken from, required or optional.
+       */
+      detached: { agentId: string; mode: "required" | "optional" }[];
+    }
   | { outcome: "unchanged" }
   /** No such repository or directory; `removed`: the repository is removed. */
   | { outcome: "not_found" | "removed" }

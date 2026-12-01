@@ -11,7 +11,11 @@ import type {
   ResumeSessionInput,
   ResumeSessionResult,
 } from "@werft-ai/platform";
-import { publicStatus, receiptActorOf } from "@werft-ai/platform";
+import {
+  publicStatus,
+  receiptActorOf,
+  WORKER_OWNERSHIP_LOST_REASON,
+} from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { lockPreviewFeed, lockRequester } from "../access-control/index.ts";
@@ -641,6 +645,15 @@ export async function startFreshAvailable(
   if (session.podId !== null && session.executionId === null) return false;
   return "rerun" in (await startFreshPlan(tx, session, null));
 }
+
+/**
+ * Whether a notice of the outer statement's `turns` row offers start_fresh:
+ * startFreshPlan's revoke and source checks and noCommittedCheckpoint, for
+ * an unknown turn of its `sessions` row, spelled in SQL; a closed session
+ * takes no decision. The plan refuses more than this reads (a workspace
+ * being reclaimed, a live execution, pins, the session's admission).
+ */
+export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN ('completed', 'failed', 'interrupted') AND ran.delivery_started_at IS NOT NULL AND ran.terminal_reason IS DISTINCT FROM ${WORKER_OWNERSHIP_LOST_REASON}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
 /**
  * An unknown turn start_fresh runs again: it ends cancelled and its input
