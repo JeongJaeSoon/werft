@@ -945,7 +945,14 @@ esac
   test("lib.sh keeps the caller's variables and takes any key owner", async () => {
     const own = `verify-ap-${otherId}`;
     const run = await runNaming(otherId, own, own);
-    const { stdout, stderr } = await exec([
+    // ap_key runs the run's checkout's local.sh; this one says what it got.
+    await mkdir(join(dir, "scripts"));
+    await writeFile(
+      join(dir, "scripts", "local.sh"),
+      '#!/bin/sh\necho "local.sh $*"\n',
+      { mode: 0o755 },
+    );
+    const { exitCode, stdout, stderr } = await exec([
       "bash",
       "-c",
       '. "$1/lib.sh" "$2" && word=before && ap_compose ps && echo "$word" && ap_key werft-fresh-probe',
@@ -954,7 +961,8 @@ esac
       run,
     ]);
 
-    expect(stdout).toBe("before\n");
+    expect(exitCode).toBe(0);
+    expect(stdout).toBe("before\nlocal.sh key werft-fresh-probe\n");
     expect(stderr).not.toContain(refusal);
   });
 
@@ -1064,5 +1072,22 @@ esac
 
     expect(exitCode).toBe(0);
     expect(stdout).toContain("no browser recorded for this run");
+  });
+
+  test("browser.mjs stop refuses a protected run whose state file is gone", async () => {
+    for (const name of [demoId, "werft-fresh"]) {
+      const run = join(dir, "runs", name);
+      await mkdir(join(run, "browser", "profile"), { recursive: true });
+      const { exitCode, stderr } = await exec([
+        "node",
+        join(scripts, "browser.mjs"),
+        run,
+        "stop",
+      ]);
+
+      expect(exitCode).not.toBe(0);
+      expect(stderr).toContain(refusal);
+      expect(await readdir(join(run, "browser"))).toEqual(["profile"]);
+    }
   });
 });

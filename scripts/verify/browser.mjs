@@ -49,7 +49,7 @@ import {
   globToRegExp,
   NETWORK_ENABLE,
 } from "./response-capture.mjs";
-import { parseRunState } from "./run-state.mjs";
+import { parseRunState, refuseProtected } from "./run-state.mjs";
 
 const CHROME =
   process.env.CHROME ??
@@ -72,10 +72,10 @@ const run = realpathSync(
 // Before any command: this refuses a protected run. `stop` still ends the
 // Chrome of a run whose state file is gone.
 const stateFile = join(run, "state.env");
-const state =
-  cmd === "stop" && !existsSync(stateFile)
-    ? {}
-    : parseRunState(readFileSync(stateFile, "utf8"));
+const stateGone = cmd === "stop" && !existsSync(stateFile);
+// With no state to read, the run directory is what names the run.
+if (stateGone) refuseProtected({ COMPOSE_PROJECT_NAME: run });
+const state = stateGone ? {} : parseRunState(readFileSync(stateFile, "utf8"));
 const dir = join(run, "browser");
 const profile = join(dir, "profile");
 const pidFile = join(dir, "pid");
