@@ -77,13 +77,11 @@ import {
   linkedAccounts,
   pushRequests,
   sessionLinks,
-  sessions,
   slackApps,
   slackInstallations,
   slackOutbox,
   slackOutboxRateBlocks,
   surfaceBindings,
-  turns,
   users,
 } from "../schema.ts";
 import {
@@ -138,6 +136,7 @@ import {
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  waitingTurnColumns,
   workerLaunchesJoined,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -253,16 +252,23 @@ const fenced = (fence: SurfaceOutboxFence) =>
 // `instruction` row yet, or, `settled`, none past its sends: an answer waits
 // for it, a backoff included, so it never goes first. A platform turn has no
 // channel; NULL here would make `NOT owesInstruction` drop its answer.
-const owesInstruction = (turn: SQL, link: SQL, settled = false) => sql`(
-  coalesce(${turn}.channel IN ('web', 'api'), false)
-  AND ${turn}.created_at >= ${link}.created_at
+const owesInstruction = (
+  alias: WaitingTurnAlias,
+  link: SQL,
+  settled = false,
+) => {
+  const turn = waitingTurnColumns(alias);
+  return sql`(
+  coalesce(${turn.channel} IN ('web', 'api'), false)
+  AND ${turn.createdAt} >= ${link}.created_at
   AND ${mirrorsInstructions(link)}
   AND NOT EXISTS (
     SELECT 1 FROM slack_outbox oi
-    WHERE oi.dedupe_key = 'instruction:' || ${link}.id || ':' || ${turn}.sequence
+    WHERE oi.dedupe_key = 'instruction:' || ${link}.id || ':' || ${turn.sequence}
       ${settled ? sql`AND oi.status NOT IN ('pending', 'sending')` : sql``}
   )
 )`;
+};
 
 // The thread's language: that of whoever started the session, its first
 // turn's actor, else the person whose message opened the link.
@@ -1243,7 +1249,7 @@ export function createPostgresSlackOutboxStore(
                 WHERE ot.session_id = l2.session_id
                   AND ot.sequence > l2.answered_through
                   AND ot.status NOT IN (${STOPPED_TURNS})
-                  AND ${owesInstruction(sql.raw("ot"), sql.raw("l2"))}
+                  AND ${owesInstruction("ot", sql.raw("l2"))}
               ) END)
             ${only}
           ORDER BY l2.created_at
@@ -1326,7 +1332,7 @@ export function createPostgresSlackOutboxStore(
                 WHERE ot.session_id = ol.session_id
                   AND ot.sequence > ol.answered_through
                   AND ot.status NOT IN (${STOPPED_TURNS})
-                  AND ${owesInstruction(sql.raw("ot"), sql.raw("ol"))}
+                  AND ${owesInstruction("ot", sql.raw("ol"))}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
               ) open
@@ -1335,7 +1341,7 @@ export function createPostgresSlackOutboxStore(
                 AND ${mirrorsInstructions(sql.raw("ol"))}
                 AND ol.closed_at IS NULL
             ))`,
-            sql`${owesInstruction(sql.raw('"turns"'), sql.raw('"session_links"'))}`,
+            sql`${owesInstruction('"turns"', sql.raw('"session_links"'))}`,
           ),
         )
         .orderBy(
@@ -1608,7 +1614,7 @@ export function createPostgresSlackOutboxStore(
                         ELSE 'failure' END)
                       || ':' || ol.id || ':' || ot.sequence
                   )
-                  AND NOT ${owesInstruction(sql.raw("ot"), sql.raw("ol"), true)}
+                  AND NOT ${owesInstruction("ot", sql.raw("ol"), true)}
                   AND NOT ${completedWaits("ot", sql.raw("ol"))}
                 ORDER BY ot.sequence
                 LIMIT ${limit}
@@ -1631,7 +1637,7 @@ export function createPostgresSlackOutboxStore(
               SELECT 1 FROM ${t} o
               WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${joinedTurns.sequence}
             )`,
-            sql`NOT ${owesInstruction(sql.raw('"turns"'), sql.raw('"session_links"'), true)}`,
+            sql`NOT ${owesInstruction('"turns"', sql.raw('"session_links"'), true)}`,
             sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
           ),
         )

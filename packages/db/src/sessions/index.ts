@@ -132,6 +132,7 @@ export {
   turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  waitingTurnColumns,
   workerLaunchesJoined,
 } from "./turn-projections.ts";
 export {

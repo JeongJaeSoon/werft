@@ -46,6 +46,16 @@ export const turnCompleted = (turn: WaitingTurnAlias | PassedTurnAlias) =>
  * Whether a later turn of `turn`'s session, not stopped, is still to end or
  * ended. A later outcome_unknown does not count: recovery may yet cancel it.
  */
+/** The columns of `turn`'s row another domain's statement compares. */
+export const waitingTurnColumns = (turn: WaitingTurnAlias) => {
+  const at = sql.raw(turn);
+  return {
+    channel: sql`${at}.channel`,
+    createdAt: sql`${at}.created_at`,
+    sequence: sql`${at}.sequence`,
+  };
+};
+
 export const laterTurnLeft = (turn: WaitingTurnAlias) => {
   const at = sql.raw(turn);
   return sql`EXISTS (

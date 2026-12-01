@@ -616,8 +616,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/surface/slack-outbox.ts -> linked_accounts",
     "packages/db/src/surface/slack-outbox.ts -> push_intents",
     "packages/db/src/surface/slack-outbox.ts -> push_requests",
-    "packages/db/src/surface/slack-outbox.ts -> sessions",
-    "packages/db/src/surface/slack-outbox.ts -> turns",
     "packages/db/src/surface/slack-outbox.ts -> users",
     "packages/db/src/surface/slack-source-marks.ts -> (unknown table)",
     "packages/db/src/surface/slack-source-marks.ts -> channel_summary_line_sources",
