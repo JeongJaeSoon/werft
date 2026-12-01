@@ -3767,12 +3767,12 @@ describe("an update's notice", () => {
       review: "rejected",
     });
     expect(rejections).toEqual([]);
-    // The last round measured from version 2; the notice starts at the
-    // baseline left when it writes.
+    // The last round measured from version 2 (323 changed lines; 324 from
+    // version 1); the notice starts at the baseline left when it writes.
     expect((await ws.skill()).notice).toMatchObject({
       from: { versionId: one.id },
       to: { versionId: seven.id },
-      findings: [{ rule: "large_change" }],
+      findings: [{ rule: "large_change", samples: ["323"] }],
     });
   });
 
