@@ -69,5 +69,6 @@ export {
   type InstalledEngine,
   type ModelMove,
   placementRefusal,
+  storedRuntimeRuns,
 } from "./placement.ts";
 export type { ToolCatalogs } from "./tool-names.ts";

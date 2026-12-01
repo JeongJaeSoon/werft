@@ -82,7 +82,6 @@ import type {
   SessionAttributionRecord,
   SessionAttributionStore,
 } from "../action/ports/session-attribution.ts";
-import { storedRuntimeRuns } from "../agents/release-run.ts";
 import {
   type ClaimedMcpServer,
   type ConnectionNetwork,
@@ -100,6 +99,7 @@ import {
   type SessionCatalog,
   type SessionGitHubMcp,
   type SessionWorkspaceMcp,
+  storedRuntimeRuns,
   trustedGitHubTools,
   WERFT_MCP_ENDPOINT,
   werftMcpBinding,

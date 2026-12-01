@@ -152,6 +152,21 @@ export type PlacementRefusal =
   | "runtime_unshipped"
   | "repository_moved";
 
+/**
+ * Whether a stored release's runtime snapshot names one of `kinds`, read as
+ * the raw stored value: a release a removed runtime ran (Codex) does not,
+ * whatever connection holds its id now. A snapshot without a runtime runs as
+ * before.
+ */
+export function storedRuntimeRuns(
+  snapshot: Readonly<Record<string, unknown>>,
+  kinds: readonly string[],
+): boolean {
+  if (snapshot.runtime === undefined) return true;
+  const kind = (snapshot.runtime as { kind?: unknown } | null)?.kind;
+  return typeof kind === "string" && kinds.includes(kind);
+}
+
 export function runtimeShipped(
   runnable: Pick<ClaimCatalog, "runtimeVersions" | "runtimeKinds">,
   runtime: RuntimeAtVersion,

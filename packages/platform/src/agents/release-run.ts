@@ -72,21 +72,6 @@ export function releaseRunOf(
   };
 }
 
-/**
- * Whether a stored release's runtime snapshot names one of `kinds`, read as
- * the raw stored value: a release a removed runtime ran (Codex) does not,
- * whatever connection holds its id now. A snapshot without a runtime runs as
- * before.
- */
-export function storedRuntimeRuns(
-  snapshot: Readonly<Record<string, unknown>>,
-  kinds: readonly string[],
-): boolean {
-  if (snapshot.runtime === undefined) return true;
-  const kind = (snapshot.runtime as { kind?: unknown } | null)?.kind;
-  return typeof kind === "string" && kinds.includes(kind);
-}
-
 /** The catalog's tools and, where the runtime has one, its subagent tool. */
 function withSubagentTool(kind: RuntimeKind, tools: string[]): string[] {
   const subagent = RUNTIME_SUBAGENT_TOOL[kind];

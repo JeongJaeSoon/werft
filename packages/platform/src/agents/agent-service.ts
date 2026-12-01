@@ -65,6 +65,7 @@ import {
   repositoryInCeiling,
   type SessionCatalog,
   type SessionCatalogView,
+  storedRuntimeRuns,
 } from "../catalog/index.ts";
 import {
   checkAgentExtensions,
@@ -93,11 +94,7 @@ import {
   type ReleaseInstructionsSource,
   snapshotReleaseInstructions,
 } from "./release-instructions.ts";
-import {
-  type InstalledRuntimes,
-  releaseRunOf,
-  storedRuntimeRuns,
-} from "./release-run.ts";
+import { type InstalledRuntimes, releaseRunOf } from "./release-run.ts";
 import { buildSpecSource, releaseSpecRecord } from "./release-spec.ts";
 
 /**
