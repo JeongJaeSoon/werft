@@ -974,16 +974,31 @@ integration("login provider admin store", () => {
 
   test("a waiting secret is never tested on a provider that is off", async () => {
     const provider = await configured();
+    // One that would pass but for the provider being off.
+    await db.transaction((tx) =>
+      writeSecretInTx(
+        tx,
+        KEY,
+        {
+          workspaceId,
+          owner: loginProviderSecretOwner(provider.id),
+          purpose: LOGIN_CLIENT_SECRET_NEXT_PURPOSE,
+        },
+        SECOND_SECRET,
+        ownerId,
+      ),
+    );
     expect(
       await admin.recordTest({
         sessionId,
         id: provider.id,
         configRevision: provider.configRevision,
         slot: "next",
-        clientSecret: FIRST_SECRET,
+        clientSecret: SECOND_SECRET,
         audit: audit(),
       }),
     ).toEqual({ outcome: "stale" });
+    expect((await current(provider.id)).testedAt).toBeNull();
   });
 
   test("turning a provider off ends its sessions, drops a waiting secret and says how many sessions ended", async () => {
