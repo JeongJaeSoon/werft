@@ -234,7 +234,10 @@ export const ADMIN_SUBJECT_INACTIVE_REASON_VALUES = [
   "team_no_active_member",
 ] as const;
 
-/** The workspace's agents no one administers now, the longest without first. */
+/**
+ * The workspace's agents no one administers now, earliest `ownerless_since`
+ * first and those not yet marked last.
+ */
 export const listOwnerlessAgentsResponseSchema = z
   .object({
     items: z

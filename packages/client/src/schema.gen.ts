@@ -51445,7 +51445,7 @@ export interface operations {
             /**
              * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, or the team is deleted or has no enabled member: naming them would still leave the agent with no one to approve for it. `details.reason_code` says which.
              *     - `AGENT_NOT_OWNERLESS`: The agent is archived, or someone administers it again. Read the list of agents no one administers again.
-             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent: three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.
+             *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.
              */
             409: {
                 headers: {

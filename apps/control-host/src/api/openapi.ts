@@ -9068,7 +9068,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errorNotes: {
       REVISION_CONFLICT:
-        "Here no revision is sent: three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.",
+        "The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.",
     },
     idempotent: false,
   },

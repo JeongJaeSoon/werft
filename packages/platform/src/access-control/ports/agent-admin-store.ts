@@ -107,8 +107,9 @@ export interface AgentAdminStore {
     managerRoles: readonly WorkspaceRole[];
   }): Promise<SetManagingTeamResult>;
   /**
-   * The workspace's agents no one live administers now (`ownerless`), the
-   * longest without first, at most `limit`, and how many there are.
+   * The workspace's agents no one live administers now (`ownerless`),
+   * earliest `ownerless_since` first and those not yet marked last, at most
+   * `limit`, and how many there are.
    */
   listOwnerless(
     workspaceId: string,
