@@ -217,7 +217,7 @@ export function createAgentAdminService(deps: {
     /**
      * Names a person or a team admin of an agent no one administers. Refused
      * for a disabled person, a deleted team, or a team the naming found no
-     * active member in (one who joins meanwhile is not counted).
+     * active member in (one who joins meanwhile may be missed).
      */
     async assignOwnerlessAgentAdmin(
       caller: Caller,

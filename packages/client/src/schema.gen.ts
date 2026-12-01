@@ -51052,7 +51052,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, the team is deleted, or the naming found no enabled member in the team (one who joins while it is named is not counted: ask again). `details.reason_code` says which.
+             * @description - `ADMIN_SUBJECT_INACTIVE`: The person is disabled, the team is deleted, or the naming found no enabled member in the team (a member who joins while it is named may be missed: ask again). `details.reason_code` says which.
              *     - `AGENT_NOT_OWNERLESS`: Someone administers the agent again, or its row is archived without being deleted. Read the list of agents no one administers again.
              *     - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. The session wording above does not apply: this request takes no revision, so do not add `expected_revision`. Three times over, the naming read 20 of the team's members and, once it had locked them, none was still an active member of the team. Send the same request again.
              */
