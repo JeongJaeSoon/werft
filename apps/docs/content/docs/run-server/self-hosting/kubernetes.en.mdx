@@ -135,7 +135,7 @@ To have the chart do it, set `worker.prePull.enabled: true` in your installation
 kubectl -n werft rollout status ds/werft-worker-prepull --timeout=600s
 ```
 
-A chart without this value (0.4.0 and earlier) ignores it in your values. With such a chart, pull on the nodes yourself. The first command below prints this chart's worker image references (Claude worker, Codex worker), one per line. On every node that runs workers, put the Claude worker reference in place of `<worker-image>` and pull it.
+A chart without this value (0.4.0 and earlier) ignores it in your values. With such a chart, pull on the nodes yourself. The first command below prints this chart's worker image references (Claude worker, Codex worker), one per line. On every node that runs workers, put the reference for the engine your agents use in place of `<worker-image>` and pull it.
 
 ```bash
 helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
