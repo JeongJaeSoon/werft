@@ -2290,6 +2290,13 @@
       "when": 1796140670094,
       "tag": "0417_merge_owner_into_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 418,
+      "version": "7",
+      "when": 1796151719177,
+      "tag": "0418_pending_allow_subject",
+      "breakpoints": true
     }
   ]
 }

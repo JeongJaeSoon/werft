@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CALLER_LIMIT_DIMENSION_VALUES } from "../access-control/agent-caller-limits.ts";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import {
   mcpServerIdSchema,
@@ -1282,6 +1283,35 @@ export const sessionAllowResponseSchema = z
   .object({ allowed: z.boolean() })
   .strict();
 
+// Whether an allow a person gave still stands for one more call, from a
+// worker that holds the allows itself: `session` for a session allow it
+// keeps, `grant` for the allow a parked request left for the call its
+// resumed turn makes again. The giver is judged again as they stand now. A
+// turn's requester whose caller limits now leave out something the session
+// loads gets `caller_limited`, with the words an input refused for that
+// gets: the call is refused, not put to a person.
+export const allowCheckRequestSchema = workerScopeSchema
+  .extend({
+    turn_id: turnIdSchema,
+    allow: z.enum(["session", "grant"]),
+    request_id: requestIdSchema,
+    tool_call_id: z.string().min(1).max(512),
+    input_hash: sha256HexSchema,
+  })
+  .strict();
+export const allowCheckResponseSchema = z
+  .object({
+    allowed: z.boolean(),
+    caller_limited: z
+      .object({
+        dimension: z.enum(CALLER_LIMIT_DIMENSION_VALUES),
+        message: z.string().min(1).max(512),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 // What the worker runs, so the server can say whether the committed
 // checkpoint can be resumed by it (runtime-core RuntimeFingerprint).
 export const runtimeFingerprintSchema = z
@@ -1567,6 +1597,8 @@ export type RepositoryPinsResponse = z.infer<
 >;
 export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
 export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
+export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
+export type AllowCheckResponse = z.infer<typeof allowCheckResponseSchema>;
 export type RestorePlanRequest = z.infer<typeof restorePlanRequestSchema>;
 export type RestorePlanWire = z.infer<typeof restorePlanSchema>;
 export type RestorePlanResponse = z.infer<typeof restorePlanResponseSchema>;
@@ -1698,6 +1730,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-allow": {
     request: sessionAllowRequestSchema,
     response: sessionAllowResponseSchema,
+  },
+  "/allow-check": {
+    request: allowCheckRequestSchema,
+    response: allowCheckResponseSchema,
   },
   "/register-pending": {
     request: registerPendingRequestSchema,

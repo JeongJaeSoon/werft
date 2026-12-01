@@ -2876,6 +2876,12 @@ export const pendingRequests = pgTable(
     // for every other answer, and for allows given before the column, which then
     // cover nothing.
     sessionAllowSubject: jsonb("session_allow_subject"),
+    // The authorization subject of whoever allowed this permission request,
+    // for the session or not. A parked allow's grant is judged again on it
+    // before the call it allows runs. Null for a deny or a question, and for
+    // allows given before the column, whose grants then allow nothing: the
+    // call is asked again.
+    allowSubject: jsonb("allow_subject"),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     // answered | expired | cancelled from the worker; lost when the
     // execution went away before it said.

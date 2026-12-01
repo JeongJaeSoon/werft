@@ -502,6 +502,43 @@ export function inputRefusal(
   return callerLimitRefusal(sender, narrowReach(reach, pinned));
 }
 
+/**
+ * What an input from this caller would be refused for now (`inputRefusal`),
+ * read without locks: their caller limits as the rules stand, over what the
+ * session loads after its pinned limit took its part. Asked before an allow
+ * already given covers another call, so a narrowed limit counts from that
+ * call and not only from the next input. Null when nothing is refused.
+ */
+export async function callerRefusalNow(
+  tx: Database,
+  session: Parameters<typeof sessionReach>[1] & {
+    workspaceId: string | null;
+    callerLimit: unknown;
+  },
+  caller: { userId: string | null; channelId: string | null },
+): Promise<CallerLimitDimension | null> {
+  if (session.workspaceId === null || session.agentReleaseId === null) {
+    return null;
+  }
+  const release = await releaseFacts(tx, session.agentReleaseId);
+  if (release === null) return null;
+  const limit = await callerLimitOf(
+    tx,
+    {
+      workspaceId: session.workspaceId,
+      agentId: release.agentId,
+      userId: caller.userId,
+      channelId: caller.channelId,
+    },
+    false,
+  );
+  if (limit === null) return null;
+  const reach = await sessionReach(tx, session);
+  return reach === null
+    ? null
+    : inputRefusal(limit, reach, pinnedLimitOf(session.callerLimit));
+}
+
 export async function recordCallerLimited(
   tx: Database,
   input: {

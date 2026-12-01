@@ -8,6 +8,7 @@ import {
   surfaceKindSchema,
 } from "@werft-ai/contracts";
 import type {
+  CallerLimitDimension,
   InvalidateApprovalCheckpointInput,
   InvalidateApprovalCheckpointResult,
   ParkDeclinedInput,
@@ -25,7 +26,9 @@ import type {
 } from "@werft-ai/platform";
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import {
+  callerRefusalNow,
   requestPlace,
   sessionAllowCovers,
   turnPlace,
@@ -38,8 +41,10 @@ import {
   approvalCheckpoints,
   approvalCheckpointVoids,
   pendingRequests,
+  permissionGrants,
   receipts,
   sessions,
+  turnContinuations,
   turns,
 } from "../schema.ts";
 import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
@@ -403,6 +408,7 @@ export function createPostgresWorkerPendingStore(
 
     sessionAllowAtomic(input: SessionAllowInput): Promise<SessionAllowResult> {
       const { fence } = input;
+      const grant = input.allow === "grant";
       return db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
@@ -410,8 +416,11 @@ export function createPostgresWorkerPendingStore(
           .select({
             kind: pendingRequests.kind,
             answer: pendingRequests.answer,
-            subject: pendingRequests.sessionAllowSubject,
+            subject: grant
+              ? pendingRequests.allowSubject
+              : pendingRequests.sessionAllowSubject,
             settled: pendingRequests.settledOutcome,
+            settledAt: pendingRequests.settledAt,
           })
           .from(pendingRequests)
           .where(
@@ -422,16 +431,27 @@ export function createPostgresWorkerPendingStore(
           )
           .limit(1);
         const answer = postSessionAnswerRequestSchema.safeParse(row?.answer);
+        const asked = await turnPlace(
+          tx,
+          async () => [],
+          fence.sessionId,
+          fence.attemptId,
+          input.turnId,
+        );
         const allows =
           row !== undefined &&
           row.kind === "permission" &&
           row.subject !== null &&
-          // The worker said the run never took it: it allowed nothing.
-          (row.settled === null || row.settled === "answered") &&
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
-          answer.data.remember === "session" &&
+          (grant
+            ? // Left for this very turn, handed to this attempt and not spent.
+              row.settledAt === null &&
+              (await grantUnspent(tx, fence, input.grantRequestId, input.turnId))
+            : // The worker said the run never took it: it allowed nothing.
+              (row.settled === null || row.settled === "answered") &&
+              answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
               tx,
@@ -440,19 +460,19 @@ export function createPostgresWorkerPendingStore(
               fence.sessionId,
               input.grantRequestId,
             ),
-            await turnPlace(
-              tx,
-              async () => [],
-              fence.sessionId,
-              fence.attemptId,
-              input.turnId,
-            ),
+            asked,
           );
+        if (!allows) return { outcome: "ok", grant: null };
+        const limited = await turnCallerRefusal(
+          tx,
+          fence.sessionId,
+          input.turnId,
+          asked?.requesterUserId ?? null,
+        );
         return {
           outcome: "ok",
-          grant: allows
-            ? { ownerScope: fenced.session.ownerId, subject: row.subject }
-            : null,
+          grant: { ownerScope: fenced.session.ownerId, subject: row.subject },
+          ...(limited === null ? {} : { callerLimited: limited }),
         };
       });
     },
@@ -811,4 +831,73 @@ export function createPostgresWorkerPendingStore(
       return draining !== undefined;
     },
   };
+}
+
+// The grant a parked allow left for turn `turnId`, carried by this attempt's
+// claim and not spent yet.
+async function grantUnspent(
+  tx: Database,
+  fence: WorkerFence,
+  requestId: string,
+  turnId: string,
+): Promise<boolean> {
+  const sequence = parseTurnSequence(turnId);
+  if (sequence === null) return false;
+  const [row] = await tx
+    .select({ requestId: permissionGrants.requestId })
+    .from(permissionGrants)
+    .innerJoin(turns, eq(turns.id, permissionGrants.turnId))
+    .where(
+      and(
+        eq(permissionGrants.requestId, requestId),
+        eq(permissionGrants.sessionId, fence.sessionId),
+        eq(permissionGrants.attemptId, fence.attemptId),
+        isNull(permissionGrants.consumedAt),
+        eq(turns.sequence, sequence),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+const parkedTurn = alias(turns, "parked_turn");
+
+// What the caller limits refuse the requester of turn `turnId` now, on the
+// channel that turn came from; a turn carrying a parked one on has the
+// parked turn's.
+async function turnCallerRefusal(
+  tx: Database,
+  sessionId: string,
+  turnId: string,
+  requesterUserId: string | null,
+): Promise<CallerLimitDimension | null> {
+  const sequence = parseTurnSequence(turnId);
+  if (sequence === null) return null;
+  const [session] = await tx
+    .select({
+      workspaceId: sessions.workspaceId,
+      agentReleaseId: sessions.agentReleaseId,
+      repositoryId: sessions.repositoryId,
+      attachedRepositoryIds: sessions.attachedRepositoryIds,
+      mcpStart: sessions.mcpStart,
+      workspaceMcpStart: sessions.workspaceMcpStart,
+      githubPolicySource: sessions.githubPolicySource,
+      githubPolicyStart: sessions.githubPolicyStart,
+      callerLimit: sessions.callerLimit,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (session === undefined) return null;
+  const [turn] = await tx
+    .select({ own: turns.callerChannel, carried: parkedTurn.callerChannel })
+    .from(turns)
+    .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
+    .leftJoin(parkedTurn, eq(parkedTurn.id, turnContinuations.parkedTurnId))
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
+    .limit(1);
+  return callerRefusalNow(tx, session, {
+    userId: requesterUserId,
+    channelId: turn?.own ?? turn?.carried ?? null,
+  });
 }

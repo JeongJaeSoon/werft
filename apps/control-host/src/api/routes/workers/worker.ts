@@ -134,6 +134,9 @@ export function registerWorkerRoutes(
   call("/session-allow", (principal, body) =>
     gateway.sessionAllow(principal, body),
   );
+  call("/allow-check", (principal, body) =>
+    gateway.allowCheck(principal, body),
+  );
   call("/invalidate-approval-checkpoint", (principal, body) =>
     gateway.invalidateApprovalCheckpoint(principal, body),
   );

@@ -37,8 +37,8 @@ import {
   type RestorePlanRequest,
   type RestorePlanResponse,
   type RuntimeConfig,
-  type SessionAllowRequest,
-  type SessionAllowResponse,
+  type AllowCheckRequest,
+  type AllowCheckResponse,
   type SessionEventPayload,
   type SessionRuntime,
   type WorkerEvent,
@@ -131,15 +131,20 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   readonly delivered: ParkedDelivery[] = [];
   /** Handed to the claim as its `grants`; absent while empty. */
   grants: PermissionGrant[] = [];
-  /** Every session-allow check, as sent. */
-  readonly sessionAllowChecks: SessionAllowRequest[] = [];
-  /** What `/session-allow` answers for each check. */
-  /** Throws what it returns before `sessionAllowed` is asked. */
-  sessionAllowFailure: (request: SessionAllowRequest) => Error | undefined =
-    () => undefined;
-  sessionAllowed: (request: SessionAllowRequest) => boolean = () => true;
-  /** How long each session-allow check takes to answer. */
-  sessionAllowDelayMs = 0;
+  /** Every allow check, session allows and grants alike, as sent. */
+  readonly allowChecks: AllowCheckRequest[] = [];
+  /** Throws what it returns before `allowed` is asked. */
+  allowCheckFailure: (request: AllowCheckRequest) => Error | undefined = () =>
+    undefined;
+  /** What `/allow-check` answers for each check. */
+  allowed: (request: AllowCheckRequest) => boolean = () => true;
+  /** Set, the check answers a caller limit's refusal for this dimension. */
+  callerLimited: (
+    request: AllowCheckRequest,
+  ) => "repository" | "credential" | "mcp_server" | "tool" | undefined = () =>
+    undefined;
+  /** How long each allow check takes to answer. */
+  allowCheckDelay: (request: AllowCheckRequest) => number = () => 0;
   /** How each registered request ended, as the worker reported it. */
   readonly settled: PendingSettlement[] = [];
   credential: string | undefined;
@@ -540,19 +545,26 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
     };
   }
 
-  async sessionAllow(
-    request: SessionAllowRequest,
-  ): Promise<SessionAllowResponse> {
-    this.calls.push("sessionAllow");
-    this.sessionAllowChecks.push(request);
-    if (this.sessionAllowDelayMs > 0) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, this.sessionAllowDelayMs),
-      );
+  async allowCheck(request: AllowCheckRequest): Promise<AllowCheckResponse> {
+    this.calls.push("allowCheck");
+    this.allowChecks.push(request);
+    const delay = this.allowCheckDelay(request);
+    if (delay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
-    const failure = this.sessionAllowFailure(request);
+    const failure = this.allowCheckFailure(request);
     if (failure !== undefined) throw failure;
-    return { allowed: this.sessionAllowed(request) };
+    const dimension = this.callerLimited(request);
+    if (dimension !== undefined) {
+      return {
+        allowed: false,
+        caller_limited: {
+          dimension,
+          message: `A limit set on the people who use this agent does not allow this ${dimension.replace("_", " ")}`,
+        },
+      };
+    }
+    return { allowed: this.allowed(request) };
   }
 
   async registerPending(
