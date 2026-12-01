@@ -156,7 +156,11 @@ describe("the claim carries the bundles the session row pinned", () => {
   });
 
   test("a repository skill's <source>:<name> rides to a worker that announced qualified_extension_names", async () => {
-    const pdf = { name: "skills:pdf", digest: "ef".repeat(32), scope: "agent" } as const;
+    const pdf = {
+      name: "skills:pdf",
+      digest: "ef".repeat(32),
+      scope: "agent",
+    } as const;
     const asked: unknown[] = [];
     const response = await gatewayOver({
       claimAtomic: async (input) => {

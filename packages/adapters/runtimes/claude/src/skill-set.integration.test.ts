@@ -249,8 +249,12 @@ describe("two versions from one repository share a plugin name", () => {
     const last = JSON.stringify(server.requests.at(-1)?.body.messages);
     expect(last).toContain("Launching skill: skills:pdf");
     expect(last).toContain("Launching skill: skills:docx");
-    expect(last).toContain(`Base directory for this skill: ${join(pdf, "skills", "pdf")}`);
-    expect(last).toContain(`Base directory for this skill: ${join(docx, "skills", "docx")}`);
+    expect(last).toContain(
+      `Base directory for this skill: ${join(pdf, "skills", "pdf")}`,
+    );
+    expect(last).toContain(
+      `Base directory for this skill: ${join(docx, "skills", "docx")}`,
+    );
     expect(last).toContain("body-of-bundle-pdf");
     expect(last).toContain("body-of-bundle-docx");
   }, 60_000);
