@@ -942,6 +942,22 @@ esac
     ]);
   });
 
+  test("lib.sh keeps the caller's variables and takes any key owner", async () => {
+    const own = `verify-ap-${otherId}`;
+    const run = await runNaming(otherId, own, own);
+    const { stdout, stderr } = await exec([
+      "bash",
+      "-c",
+      '. "$1/lib.sh" "$2" && word=before && ap_compose ps && echo "$word" && ap_key werft-fresh-probe',
+      "bash",
+      scripts,
+      run,
+    ]);
+
+    expect(stdout).toBe("before\n");
+    expect(stderr).not.toContain(refusal);
+  });
+
   // Every lib.sh helper that reaches Docker, against what the shell exports
   // after sourcing.
   test.each([
@@ -955,6 +971,7 @@ esac
     await writeFile(join(run, "cookie.owner"), "cookie");
     for (const exported of [
       `COMPOSE_PROJECT_NAME=${demo}`,
+      `EXECUTION_INSTALLATION_ID=${demo}`,
       "DOCKER_CONTEXT=werft-fresh",
     ]) {
       const { exitCode, stderr, calls } = await exec([

@@ -24,7 +24,7 @@ API=$VERIFY_API
 # an export after sourcing would take over the run's project or endpoint.
 _ap_refused() {
   local word
-  for word in "${COMPOSE_PROJECT_NAME:-}" "$@"; do
+  for word in "${COMPOSE_PROJECT_NAME:-}" "${EXECUTION_INSTALLATION_ID:-}" "$@"; do
     if verify_protected "$word" || verify_protected_docker; then
       _verify_refuse "$word ${DOCKER_CONTEXT:-} ${DOCKER_HOST:-}"
       return 0
@@ -41,7 +41,7 @@ _ap_refused() {
 ap_compose() {
   ! _ap_refused "$@" || return 1
   (cd "$VERIFY_REPO" && docker compose --profile apps --profile fake-model "$@")
-  local compose_rc=$? api_before=${API:-} moved=
+  local compose_rc=$? api_before=${API:-} word moved=
   # The subcommand may follow global options (--parallel 2 restart api); the
   # words after exec, run or logs are that command's own.
   for word in "$@"; do
@@ -69,7 +69,8 @@ ap_urls() {
 }
 
 # Issue an API key; prints it (stdout) once. key id goes to stderr.
-ap_key() { ! _ap_refused "$@" || return 1; (cd "$VERIFY_REPO" && scripts/local.sh key "$@"); }
+# Its arguments name the key's owner and scopes, never a Docker target.
+ap_key() { ! _ap_refused || return 1; (cd "$VERIFY_REPO" && scripts/local.sh key "$@"); }
 ap_revoke() { ap_compose exec -T api bun run apps/control-host/src/api/keys.ts revoke "$1"; }
 # The settings' `"stored": true` keys (fake model, fake MCP, fake GitHub App)
 # start unset; the owner web-user.mjs logged in stores them, cookie on stdin.
