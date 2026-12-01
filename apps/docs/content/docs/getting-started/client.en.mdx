@@ -96,7 +96,7 @@ The error codes are listed per operation in the [HTTP API reference](/reference/
 | `sessions.pushRequests.create` · `list` · `get` · `openPullRequest` · `commentPullRequest` | Push and PRs | [Request](/approvals/request) |
 | `receipts.get`, `auth.me`, `limits.get`, `root.get` | Receipts, who you are, limits, status | [receipt](/approvals/receipt) |
 
-`await` on `sessions.list` or `turns.list` gives the first page, and `for await` gives every item. Field names are snake_case, as in the HTTP API. APIs that only a web login can call, such as managing agents, members and keys, are not wrapped. `limits.get` is readable only by a logged-in workspace owner, so with an API key it returns 403.
+`await` on `sessions.list` or `turns.list` gives the first page, and `for await` gives every item. Field names are snake_case, as in the HTTP API. APIs that only a web login can call, such as managing agents, members and keys, are not wrapped. `limits.get` is readable only by a logged-in workspace admin, so with an API key it returns 403.
 
 ## Examples in the repository
 

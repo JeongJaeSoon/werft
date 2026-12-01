@@ -91,7 +91,7 @@ helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSIO
 
 ## 확인
 
-[Kubernetes 설치의 4. 설치와 rollout](/run-server/self-hosting/kubernetes#4-설치와-rollout)의 rollout 확인과 [확인](/run-server/self-hosting/kubernetes#확인)의 ready·docs 확인을 그대로 돌린다. ready 본문의 database·schema·config가 ok이고 `/readyz`와 `/docs`가 200이면 된다. 첫 owner와 key는 [첫 owner와 key](/run-server/self-hosting/users-and-keys)를 따른다.
+[Kubernetes 설치의 4. 설치와 rollout](/run-server/self-hosting/kubernetes#4-설치와-rollout)의 rollout 확인과 [확인](/run-server/self-hosting/kubernetes#확인)의 ready·docs 확인을 그대로 돌린다. ready 본문의 database·schema·config가 ok이고 `/readyz`와 `/docs`가 200이면 된다. 첫 admin과 key는 [첫 admin과 key](/run-server/self-hosting/users-and-keys)를 따른다.
 
 이 확인은 빈 시험 설치의 준비 상태다. 운영 DB의 백업·복원이나 운영 bucket의 보호 계약을 증명하지 않는다.
 
@@ -104,7 +104,7 @@ bucket만 비면 api는 다음에 시작할 때 DB에 남은 미수거 checkpoin
 - 잃은 checkpoint가 복원 지점이던 세션은 닫힌 것을 빼고 `recovery_required`가 된다.
 - `kubectl -n werft logs deploy/werft-api`에 `The object store came back empty`로 시작하는 경고 한 줄이 세션 수와 id를 남긴다.
 - `/readyz`는 200 그대로이고, 본문의 `detail.checkpoints_forgotten_on_boot`에 그 세션 수를 적는다.
-- 콘솔은 owner·admin에게 모든 화면 맨 위에 "시험 설치: 다시 켜서 세션 N개의 맥락을 잃었습니다"를 보인다. 그중 한 사람이 **닫기**를 누르면 모두에게서 사라지고 `/readyz`의 수에서도 빠진다. 세션은 `recovery_required`에 그대로 남는다.
+- 콘솔은 admin에게 모든 화면 맨 위에 "시험 설치: 다시 켜서 세션 N개의 맥락을 잃었습니다"를 보인다. 그중 한 사람이 **닫기**를 누르면 모두에게서 사라지고 `/readyz`의 수에서도 빠진다. 세션은 `recovery_required`에 그대로 남는다.
 
 노드를 다시 켜면 api도 함께 다시 시작하므로 따로 할 일이 없다. LocalStack Pod만 다시 떴다면 api는 그대로 떠 있어 정리하지 않는다. 그때는 바로 api를 다시 시작한다.
 

@@ -12,7 +12,7 @@ description: "@werft-ai/sdk がリトライ、エラー、イベントストリ�
 - SDK はレスポンス本文を API の契約で検査しません。そのため、サーバーがレスポンスに新しいフィールドを加えても SDK は失敗しません。レスポンスを検査するのは `@werft-ai/client` の `validate` です([セッションブロックの組み込み](/ui/session-blocks))。
 - `sessions.list` と `turns.list` は、`await` すると最初のページ、`for await` するとすべての項目を返します。`page.nextPage()` は最後のページで `null` です。
 - pause・resume・terminate・close の `expected_revision` は呼び出し側が渡します。SDK が代わりに読んで埋めることはなく、`REVISION_CONFLICT` でも自動では再送しません。
-- `limits.get`(`GET /v1/limits`)は、ログインした workspace owner だけが読めます。API キーで呼ぶと 403 です。
+- `limits.get`(`GET /v1/limits`)は、ログインした workspace admin だけが読めます。API キーで呼ぶと 403 です。
 
 ## リトライと Idempotency-Key
 
