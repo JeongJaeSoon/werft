@@ -29,10 +29,6 @@ export {
 } from "./private-channel-scope.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
-  CLOSED_WORK_ADMISSION_STATES,
-  sessionWorkClosed,
-} from "./session-work.ts";
-export {
   holdIncompatibleBeforeLaunch,
   RESTORE_FAILURES_CLEARED,
   restoreRetryDue,
@@ -75,6 +71,18 @@ export {
   turnInputHanded,
   turnSince,
 } from "./session-parent-commands.ts";
+export {
+  fromSessions,
+  joinSession,
+  parentConversationOf,
+  sessionsJoined,
+  taskCloseReason,
+  titleSources,
+} from "./session-projections.ts";
+export {
+  CLOSED_WORK_ADMISSION_STATES,
+  sessionWorkClosed,
+} from "./session-work.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
 export {
   lastTurnOf,
@@ -86,23 +94,31 @@ export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
 export {
   type AfterTurnResultAlias,
+  actorOfTurn,
   afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
+  answerableTurnAt,
+  answerSurfaceOf,
   answersSaid,
+  attemptsJoined,
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
+  executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,
   firstTurnFrom,
   firstTurnStartedAt,
+  fromTurns,
+  joinTurn,
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
   type PassedTurnAlias,
+  pendingRequestsJoined,
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
@@ -113,8 +129,10 @@ export {
   sessionOpen,
   sessionPaused,
   turnCompleted,
+  turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  workerLaunchesJoined,
 } from "./turn-projections.ts";
 export {
   inputTurnOfSession,

@@ -14,7 +14,6 @@ import type {
   TaskCloses,
 } from "@werft-ai/platform";
 import { and, desc, eq, isNull, sql } from "drizzle-orm";
-import { sessionWorkClosed } from "./session-work.ts";
 import type { Database } from "../queries.ts";
 import { events, sessions } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -25,6 +24,7 @@ import {
   PULL_REQUEST_EVENT,
   taskClosePayloadHash,
 } from "./close-control.ts";
+import { sessionWorkClosed } from "./session-work.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A session that moves between the read and the close is read again.

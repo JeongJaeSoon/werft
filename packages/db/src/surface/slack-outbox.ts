@@ -77,10 +77,7 @@ import {
 import type { Database } from "../queries.ts";
 import {
   agents,
-  attempts,
-  executions,
   linkedAccounts,
-  pendingRequests,
   pushRequests,
   sessionLinks,
   sessions,
@@ -91,32 +88,40 @@ import {
   surfaceBindings,
   turns,
   users,
-  workerLaunches,
 } from "../schema.ts";
 import {
   actionableNow,
-  actionableOfTurn,
   actionableRequest,
+  actorOfTurn,
   afterTurnEvents,
   afterTurnResultOf,
   afterTurnResultSays,
   afterTurnResults,
+  answerableTurnAt,
+  answerSurfaceOf,
   answersSaid,
+  attemptsJoined,
   budgetRefusalOfTurn,
-  CLOSE,
   capacityWaitMark,
   closedReasonMark,
   createPostgresPendingRequests,
+  executionsJoined,
   expression,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
   firstTurnActor,
   firstTurnFrom,
   firstTurnStartedAt,
+  fromSessions,
+  fromTurns,
+  joinSession,
+  joinTurn,
   lastTurnSequence,
   laterTurnEnded,
   laterTurnLeft,
   type PassedTurnAlias,
+  parentConversationOf,
+  pendingRequestsJoined,
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
@@ -128,10 +133,15 @@ import {
   sessionNeedsInput,
   sessionOpen,
   sessionPaused,
+  sessionsJoined,
   startFreshOffered,
+  taskCloseReason,
+  titleSources,
   turnCompleted,
+  turnsJoined,
   unfinishedTurnMark,
   type WaitingTurnAlias,
+  workerLaunchesJoined,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -188,6 +198,15 @@ export class SlackOutboxDmThreadError extends Error {
 
 // A turn stopped before it had anything to post.
 const STOPPED_TURNS = sqlLiterals(["interrupted", "cancelled"]);
+
+// The sessions domain's tables a builder statement here joins, and their
+// columns.
+const joinedSessions = sessionsJoined();
+const joinedTurns = turnsJoined();
+const joinedRequests = pendingRequestsJoined();
+const joinedAttempts = attemptsJoined();
+const joinedLaunches = workerLaunchesJoined();
+const joinedExecutions = executionsJoined();
 // A turn that ended with something to post: its reply, its failure, or an
 // outcome an operator may yet confirm.
 const ENDED_WITH_POST = ["completed", "failed", "outcome_unknown"];
@@ -327,10 +346,12 @@ const channelNotWaiting = (row: SQL) => sql`(
 // a backoff after any of it changed.
 const addressed = (
   db: Database,
-  row: SQL,
+  alias: "c" | '"slack_outbox"',
   noticeVersions: readonly SlackNoticeVersionEntry[],
-) => sql`(
-  ${requestWaits(db, row)}
+) => {
+  const row = outboxRow(alias);
+  return sql`(
+  ${requestWaits(db, alias)}
   AND EXISTS (
     SELECT 1 FROM slack_installations i
     WHERE i.id = ${row}.installation_id AND i.status <> 'revoked'
@@ -357,6 +378,7 @@ const addressed = (
       AND ${linkTakes(row)}
   )))
 )`;
+};
 
 // Binding `b` (its install `bi`) is one an emergency stop of row `row`'s
 // channel covers: its agent's in the channel in any install of the row's
@@ -388,35 +410,36 @@ const rateBlocks = (row: SQL) => sql`
 // intent made is that turn's sender's: its `requested_by` is the session's
 // creator. A row of any other key, or a sender who is no user, has the line
 // alone.
-const aiLabelOf = (row: SQL) => sql`(
+const aiLabelOf = (alias: "o" | "st") => {
+  const row = outboxRow(alias);
+  return sql`(
   SELECT json_build_object('requestedBy', (
     SELECT u.display_name FROM users u WHERE u.id = CASE
       WHEN ${row}.dedupe_key LIKE 'reply:%' OR ${row}.dedupe_key LIKE 'failure:%'
         OR ${row}.dedupe_key LIKE 'prompt:%'
         OR ${row}.dedupe_key LIKE 'after_turn:%' THEN (
-        SELECT rt.actor_id FROM turns rt
-        WHERE rt.session_id = ${row}.session_id
-          AND rt.sequence = ${row}.sources_turn)
+        ${actorOfTurn(expression(sql`${row}.session_id`), expression(sql`${row}.sources_turn`))})
       WHEN ${row}.dedupe_key LIKE 'push:%' OR ${row}.dedupe_key LIKE 'action:%' THEN (
         SELECT CASE WHEN pi.id IS NULL
             THEN (p.requested_by ->> 'actor_user_id')::uuid
             ELSE it.actor_id END
         FROM push_requests p
         LEFT JOIN push_intents pi ON pi.push_request_id = p.id
-        LEFT JOIN turns it ON it.id = pi.turn_id
+        ${joinTurn("LEFT JOIN", "it", expression(sql`pi.turn_id`))}
         WHERE p.session_id = ${row}.session_id
           AND p.id::text = split_part(${row}.dedupe_key, ':',
             CASE WHEN ${row}.dedupe_key LIKE 'push:%' THEN 3 ELSE 2 END)
         ORDER BY pi.turn_id LIMIT 1)
       WHEN ${row}.dedupe_key LIKE 'intent:%' THEN (
         SELECT it.actor_id FROM push_intents pi
-        JOIN turns it ON it.id = pi.turn_id
+        ${joinTurn("JOIN", "it", expression(sql`pi.turn_id`))}
         WHERE pi.session_id = ${row}.session_id
           AND pi.id::text = split_part(${row}.dedupe_key, ':', 2))
     END))
   FROM agents a
   WHERE a.id = ${row}.agent_id AND a.conversation_rollout = 'on'
 )`;
+};
 
 // A closed link takes no new row but the notice that one of its own rows
 // went uncertain: its last report must not vanish unconfirmed. The share
@@ -502,10 +525,24 @@ const linkTakes = (row: SQL) => sql`(
   END
 )`;
 
+/** The name an outbox row goes by in the statement that reads it. */
+type OutboxAlias = "o" | "st" | "c" | '"slack_outbox"';
+
+const outboxRow = (alias: OutboxAlias) =>
+  alias === "o"
+    ? sql.raw("o")
+    : alias === "st"
+      ? sql.raw("st")
+      : alias === "c"
+        ? sql.raw("c")
+        : sql.raw('"slack_outbox"');
+
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
-const requestWaits = (db: Database, row: SQL) => sql`(
+const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
+  const row = outboxRow(alias);
+  return sql`(
   CASE WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'prompt:%' THEN EXISTS (
     ${actionableRequest(db, promptRequestId(row, "prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' AND ${row}.dedupe_key LIKE 'push:%' THEN EXISTS (
@@ -514,12 +551,10 @@ const requestWaits = (db: Database, row: SQL) => sql`(
       AND p.session_id = ${row}.session_id
       AND p.state = 'requested'
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
-    SELECT 1 FROM ${turns}
-    WHERE ${turns.sessionId} = ${row}.session_id
-      AND ${turns.sequence} = split_part(${row}.dedupe_key, ':', 3)::int
-      AND EXISTS (${actionableOfTurn(db)})
+    ${answerableTurnAt(db, expression(sql`${row}.session_id`), expression(sql`split_part(${row}.dedupe_key, ':', 3)::int`))}
   ) ELSE true END
 )`;
+};
 
 /** A question request's card, or none when its stored questions are bad. */
 // A stored offer that does not parse is no offer: the card then has no
@@ -631,17 +666,7 @@ async function promptCardOf(
       requestId,
     );
     if (display === null) return null;
-    const [facts] = await db
-      .select({ surface: pendingRequests.answerSurface })
-      .from(pendingRequests)
-      .where(
-        and(
-          eq(pendingRequests.requestId, requestId),
-          eq(pendingRequests.sessionId, row.sessionId),
-        ),
-      )
-      .limit(1);
-    const surface = facts?.surface ?? null;
+    const surface = await answerSurfaceOf(db, requestId, row.sessionId);
     decidedVia =
       surface === null ? null : surface === "slack" ? "slack" : "web";
   }
@@ -709,7 +734,7 @@ const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
       'teamId', COALESCE(cv.team_id, si.team_id),
       'channelId', cv.channel_id
     )
-    FROM sessions s
+    ${fromSessions("s")}
     JOIN conversations cv ON cv.id = s.parent_conversation_id
     JOIN slack_installations si ON si.id = ${installationId}
     WHERE s.id = ${sessionId}
@@ -739,7 +764,7 @@ function createPostgresSlackCardSettleStore(
     markDue() {
       return markDueWhere(
         sql`o.settle_state IS NULL AND ${SHOWS_CHOICE}
-          AND NOT ${requestWaits(db, sql.raw("o"))}`,
+          AND NOT ${requestWaits(db, "o")}`,
       );
     },
 
@@ -860,7 +885,7 @@ function createPostgresSlackCardSettleStore(
             st.dedupe_key, st.body, st.settle_rendered, st.settle_uncertain_rev,
             st.settle_uncertain_latest_at IS NOT NULL AS uncertain,
             pick.inherited, st.settle_attempts,
-            ${aiLabelOf(sql.raw("st"))} AS ai_label,
+            ${aiLabelOf("st")} AS ai_label,
             ${conversationScopeOf(sql`st.session_id`, sql`st.installation_id`)} AS conversation_scope`),
       );
       return rows.map(
@@ -891,7 +916,7 @@ function createPostgresSlackCardSettleStore(
     async card(claim) {
       const [row] = await db
         .select({
-          ownerId: sessions.ownerId,
+          ownerId: joinedSessions.ownerId,
           workspaceId: slackOutbox.workspaceId,
           teamId: slackInstallations.teamId,
           dedupeKey: slackOutbox.dedupeKey,
@@ -899,7 +924,10 @@ function createPostgresSlackCardSettleStore(
           sessionId: slackOutbox.sessionId,
         })
         .from(slackOutbox)
-        .innerJoin(sessions, eq(sessions.id, slackOutbox.sessionId))
+        .innerJoin(
+          joinedSessions.table,
+          eq(joinedSessions.id, slackOutbox.sessionId),
+        )
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, slackOutbox.installationId),
@@ -912,7 +940,7 @@ function createPostgresSlackCardSettleStore(
 
     async turnWaits(claim) {
       const [row] = await rowsOf<Raw>(
-        await db.execute(sql`SELECT ${requestWaits(db, sql.raw("o"))} AS waits
+        await db.execute(sql`SELECT ${requestWaits(db, "o")} AS waits
           FROM slack_outbox o WHERE o.id = ${claim.id}`),
       );
       return Boolean(row?.waits);
@@ -1163,7 +1191,7 @@ export function createPostgresSlackOutboxStore(
           WITH o AS (SELECT ${agentId}::uuid AS agent_id,
             ${sessionId}::uuid AS session_id, ${turnId}::int AS sources_turn,
             'failure:' AS dedupe_key)
-          SELECT ${aiLabelOf(sql.raw("o"))} AS ai_label FROM o`),
+          SELECT ${aiLabelOf("o")} AS ai_label FROM o`),
       );
       return row?.ai_label ?? null;
     },
@@ -1175,7 +1203,7 @@ export function createPostgresSlackOutboxStore(
         UPDATE session_links l SET answered_through = m.mark
         FROM (
           SELECT l2.id, coalesce(
-            (SELECT min(t.sequence) - 1 FROM ${turns} t
+            (SELECT min(t.sequence) - 1 ${fromTurns("t")}
              WHERE t.session_id = l2.session_id
                AND t.sequence > l2.answered_through
                AND NOT (
@@ -1191,7 +1219,7 @@ export function createPostgresSlackOutboxStore(
                  ))
                  OR ${completedPassed("t", sql.raw("l2"))}
                )),
-            (SELECT max(t.sequence) FROM ${turns} t WHERE t.session_id = l2.session_id),
+            (SELECT max(t.sequence) ${fromTurns("t")} WHERE t.session_id = l2.session_id),
             0
           ) AS mark
           FROM session_links l2
@@ -1220,18 +1248,9 @@ export function createPostgresSlackOutboxStore(
       // came in before the lock.
       const closable = (only: SQL) => sql`
           -- A task's own close reason first: the same four a link takes.
-          SELECT l2.id, CASE WHEN s.task_closed_reason IS NOT NULL
-            THEN s.task_closed_reason
-          WHEN EXISTS (
-            SELECT 1 FROM idempotency_keys k
-            JOIN receipts r ON r.id = k.receipt_id
-            WHERE k.principal = s.owner_id::text
-              AND k.operation = ${CLOSE}
-              AND k.resource = s.id::text
-              AND r.status IN ('accepted', 'succeeded')
-          ) THEN 'completed' ELSE 'abandoned' END AS reason
+          SELECT l2.id, ${taskCloseReason(sessionAlias("s"))} AS reason
           FROM session_links l2
-          JOIN ${sessions} s ON s.id = l2.session_id
+          ${joinSession("s", expression(sql`l2.session_id`), true)}
           WHERE s.admission_state = 'closed'
             AND l2.closed_at IS NULL
             AND l2.revoked_at IS NULL
@@ -1241,7 +1260,7 @@ export function createPostgresSlackOutboxStore(
                 -- advanceAnswered, an outcome_unknown turn with its failure
                 -- row counts as in: the session is closed, so nobody will
                 -- confirm it now.
-                SELECT 1 FROM ${turns} t
+                SELECT 1 ${fromTurns("t")}
                 WHERE t.session_id = l2.session_id
                   AND t.sequence > l2.answered_through
                   AND t.status NOT IN (${STOPPED_TURNS})
@@ -1273,7 +1292,7 @@ export function createPostgresSlackOutboxStore(
                   AND p.dedupe_key LIKE 'progress:%:closed:%'
               ))
               ELSE NOT EXISTS (
-                SELECT 1 FROM ${turns} ot
+                SELECT 1 ${fromTurns("ot")}
                 WHERE ot.session_id = l2.session_id
                   AND ot.sequence > l2.answered_through
                   AND ot.status NOT IN (${STOPPED_TURNS})
@@ -1309,17 +1328,17 @@ export function createPostgresSlackOutboxStore(
       const rows = await db
         .select({
           sessionLinkId: sessionLinks.id,
-          sessionId: turns.sessionId,
+          sessionId: joinedTurns.sessionId,
           workspaceId: sessionLinks.workspaceId,
           agentId: sessionLinks.agentId,
           slackAppId: slackApps.id,
           installationId: sessionLinks.installationId,
           channelId: sessionLinks.channelId,
           threadTs: sessionLinks.threadId,
-          turnId: turns.sequence,
-          sources: turns.sources,
-          channel: turns.channel,
-          message: turns.message,
+          turnId: joinedTurns.sequence,
+          sources: joinedTurns.sources,
+          channel: joinedTurns.channel,
+          message: joinedTurns.message,
           senderName: users.displayName,
           senderSlackUserId: linkedAccounts.externalUserId,
           locale: starterLocale,
@@ -1330,13 +1349,16 @@ export function createPostgresSlackOutboxStore(
           eq(slackInstallations.id, sessionLinks.installationId),
         )
         .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .innerJoin(turns, eq(turns.sessionId, sessionLinks.sessionId))
-        .leftJoin(users, eq(users.id, turns.actorId))
+        .innerJoin(
+          joinedTurns.table,
+          eq(joinedTurns.sessionId, sessionLinks.sessionId),
+        )
+        .leftJoin(users, eq(users.id, joinedTurns.actorId))
         .leftJoin(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
-            eq(linkedAccounts.userId, turns.actorId),
+            eq(linkedAccounts.userId, joinedTurns.actorId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
             eq(linkedAccounts.status, "active"),
@@ -1350,10 +1372,10 @@ export function createPostgresSlackOutboxStore(
             isNull(sessionLinks.closedAt),
             ne(slackInstallations.status, "revoked"),
             // By a range per link, as unansweredTurns finds its turns.
-            sql`${turns.id} = ANY (ARRAY(
+            sql`${joinedTurns.id} = ANY (ARRAY(
               SELECT open.id FROM session_links ol
               CROSS JOIN LATERAL (
-                SELECT ot.id FROM ${turns} ot
+                SELECT ot.id ${fromTurns("ot")}
                 WHERE ot.session_id = ol.session_id
                   AND ot.sequence > ol.answered_through
                   AND ot.status NOT IN (${STOPPED_TURNS})
@@ -1370,9 +1392,9 @@ export function createPostgresSlackOutboxStore(
           ),
         )
         .orderBy(
-          asc(turns.createdAt),
-          asc(turns.sessionId),
-          asc(turns.sequence),
+          asc(joinedTurns.createdAt),
+          asc(joinedTurns.sessionId),
+          asc(joinedTurns.sequence),
         )
         .limit(limit);
       return rows.flatMap(
@@ -1566,45 +1588,51 @@ export function createPostgresSlackOutboxStore(
 
     async unansweredTurns(limit) {
       // The keys platform's slackTurnDedupeKey makes, spelled in SQL.
-      const prefix = sql`CASE WHEN ${turns.status} = 'completed' THEN 'reply' ELSE 'failure' END`;
+      const prefix = sql`CASE WHEN ${joinedTurns.status} = 'completed' THEN 'reply' ELSE 'failure' END`;
       const rows = await db
         .select({
           sessionLinkId: sessionLinks.id,
-          sessionId: sessions.id,
+          sessionId: joinedSessions.id,
           workspaceId: sessionLinks.workspaceId,
           agentId: sessionLinks.agentId,
           slackAppId: slackApps.id,
           installationId: sessionLinks.installationId,
           channelId: sessionLinks.channelId,
           threadTs: sessionLinks.threadId,
-          turnRowId: turns.id,
-          turnId: turns.sequence,
-          sources: turns.sources,
-          status: turns.status,
-          terminalReason: turns.terminalReason,
+          turnRowId: joinedTurns.id,
+          turnId: joinedTurns.sequence,
+          sources: joinedTurns.sources,
+          status: joinedTurns.status,
+          terminalReason: joinedTurns.terminalReason,
           sessionPaused,
           startFreshOffered,
-          attemptId: turns.attemptId,
+          attemptId: joinedTurns.attemptId,
           requesterSlackUserId: linkedAccounts.externalUserId,
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
         })
         .from(sessionLinks)
-        .innerJoin(sessions, eq(sessions.id, sessionLinks.sessionId))
+        .innerJoin(
+          joinedSessions.table,
+          eq(joinedSessions.id, sessionLinks.sessionId),
+        )
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, sessionLinks.installationId),
         )
         .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .innerJoin(turns, eq(turns.sessionId, sessionLinks.sessionId))
+        .innerJoin(
+          joinedTurns.table,
+          eq(joinedTurns.sessionId, sessionLinks.sessionId),
+        )
         .leftJoin(
           linkedAccounts,
           and(
             eq(linkedAccounts.workspaceId, sessionLinks.workspaceId),
             eq(
               linkedAccounts.userId,
-              sql`coalesce(${turns.actorId}, ${sessionLinks.createdBy})`,
+              sql`coalesce(${joinedTurns.actorId}, ${sessionLinks.createdBy})`,
             ),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, slackInstallations.teamId),
@@ -1619,10 +1647,10 @@ export function createPostgresSlackOutboxStore(
             // into a scan of all turns), and a pass takes no more anyway.
             // Turns with nothing left to send are skipped before it, so the
             // ones behind a turn holding the mark are still reached.
-            sql`${turns.id} = ANY (ARRAY(
+            sql`${joinedTurns.id} = ANY (ARRAY(
               SELECT open.id FROM session_links ol
               CROSS JOIN LATERAL (
-                SELECT ot.id FROM ${turns} ot
+                SELECT ot.id ${fromTurns("ot")}
                 WHERE ot.session_id = ol.session_id
                   AND ot.sequence > ol.answered_through
                   AND ot.status IN (${ENDED_WITH_POST_TURNS})
@@ -1649,12 +1677,12 @@ export function createPostgresSlackOutboxStore(
             reportsTurns(sql.raw('"session_links"')),
             isNull(sessionLinks.closedAt),
             ne(slackInstallations.status, "revoked"),
-            inArray(turns.status, ENDED_WITH_POST),
+            inArray(joinedTurns.status, ENDED_WITH_POST),
             // A turn from before the thread is not the thread's to answer.
-            gte(turns.createdAt, sessionLinks.createdAt),
+            gte(joinedTurns.createdAt, sessionLinks.createdAt),
             sql`NOT EXISTS (
               SELECT 1 FROM ${t} o
-              WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${turns.sequence}
+              WHERE o.dedupe_key = ${prefix} || ':' || ${sessionLinks.id} || ':' || ${joinedTurns.sequence}
             )`,
             sql`NOT ${owesInstruction(sql.raw('"turns"'), sql.raw('"session_links"'), true)}`,
             sql`NOT ${completedWaits('"turns"', sql.raw('"session_links"'))}`,
@@ -1663,9 +1691,9 @@ export function createPostgresSlackOutboxStore(
         // Not by turns.id, which walks every turn in the table; within a
         // thread, its own order.
         .orderBy(
-          asc(turns.createdAt),
-          asc(turns.sessionId),
-          asc(turns.sequence),
+          asc(joinedTurns.createdAt),
+          asc(joinedTurns.sessionId),
+          asc(joinedTurns.sequence),
         )
         .limit(limit);
       const completed = rows.filter(
@@ -1741,7 +1769,7 @@ export function createPostgresSlackOutboxStore(
           r.previous_id,
           s.runtime_spec -> 'runtime' ->> 'kind' AS runtime_kind
         FROM session_links l
-        JOIN sessions s ON s.id = l.session_id
+        ${joinSession("s", expression(sql`l.session_id`))}
         JOIN slack_installations i ON i.id = l.installation_id
         JOIN slack_apps a ON a.app_id = i.app_id
         -- Per live link, from the index of after-turn results alone.
@@ -1781,7 +1809,7 @@ export function createPostgresSlackOutboxStore(
           ORDER BY e.id
           LIMIT ${limit}
         ) r
-        JOIN turns tt ON tt.id = r.turn_id
+        ${joinTurn("JOIN", "tt", expression(sql`r.turn_id`))}
         -- Whoever sent the turn, and no one for a turn no person sent (a
         -- Slack bot's, an agent's): not the one who opened the thread.
         LEFT JOIN linked_accounts la
@@ -1857,11 +1885,11 @@ export function createPostgresSlackOutboxStore(
 
     async capacityWaits(limit, waitedMs) {
       // The key the adapter's slackCapacityWaitDedupeKey makes, spelled in SQL.
-      const key = sql`'capacity_wait:' || ${sessionLinks.id} || ':' || ${workerLaunches.executionId} || ':' || ${workerLaunches.generation}`;
+      const key = sql`'capacity_wait:' || ${sessionLinks.id} || ':' || ${joinedLaunches.executionId} || ':' || ${joinedLaunches.generation}`;
       return db
         .select({
           sessionLinkId: sessionLinks.id,
-          sessionId: sessions.id,
+          sessionId: joinedSessions.id,
           workspaceId: sessionLinks.workspaceId,
           agentId: sessionLinks.agentId,
           slackAppId: slackApps.id,
@@ -1869,13 +1897,19 @@ export function createPostgresSlackOutboxStore(
           channelId: sessionLinks.channelId,
           threadTs: sessionLinks.threadId,
           locale: starterLocale,
-          executionId: workerLaunches.executionId,
-          generation: workerLaunches.generation,
+          executionId: joinedLaunches.executionId,
+          generation: joinedLaunches.generation,
         })
-        .from(workerLaunches)
-        .innerJoin(executions, eq(executions.id, workerLaunches.executionId))
-        .innerJoin(sessions, eq(sessions.id, workerLaunches.sessionId))
-        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, sessions.id))
+        .from(joinedLaunches.table)
+        .innerJoin(
+          joinedExecutions.table,
+          eq(joinedExecutions.id, joinedLaunches.executionId),
+        )
+        .innerJoin(
+          joinedSessions.table,
+          eq(joinedSessions.id, joinedLaunches.sessionId),
+        )
+        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, joinedSessions.id))
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, sessionLinks.installationId),
@@ -1883,12 +1917,12 @@ export function createPostgresSlackOutboxStore(
         .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
         .where(
           and(
-            isNull(workerLaunches.slotReleasedAt),
+            isNull(joinedLaunches.slotReleasedAt),
             // Claimed before the pass cleared the wait: it runs already.
-            isNull(workerLaunches.claimedAttemptId),
-            eq(executions.desiredState, "running"),
+            isNull(joinedLaunches.claimedAttemptId),
+            eq(joinedExecutions.desiredState, "running"),
             lte(
-              workerLaunches.capacityWaitSince,
+              joinedLaunches.capacityWaitSince,
               sql`clock_timestamp() - make_interval(secs => ${waitedMs / 1_000})`,
             ),
             // The threads that hear of a turn's failure hear of its wait.
@@ -1902,7 +1936,7 @@ export function createPostgresSlackOutboxStore(
             sql`NOT EXISTS (SELECT 1 FROM ${t} o WHERE o.dedupe_key = ${key})`,
           ),
         )
-        .orderBy(asc(workerLaunches.capacityWaitSince))
+        .orderBy(asc(joinedLaunches.capacityWaitSince))
         .limit(limit);
     },
 
@@ -1973,7 +2007,7 @@ export function createPostgresSlackOutboxStore(
               coalesce(last.updates, 0) AS updates,
               ${keepsProgressMessage(sql.raw('"session_links"'))} AS keeps
             FROM session_links
-            JOIN sessions ON sessions.id = session_links.session_id
+            ${joinSession("sessions", expression(sql`session_links.session_id`))}
             JOIN slack_installations i ON i.id = session_links.installation_id
             JOIN slack_apps a ON a.app_id = i.app_id
             LEFT JOIN LATERAL (
@@ -2075,7 +2109,7 @@ export function createPostgresSlackOutboxStore(
               r.turn_id,
               r.round
             FROM session_links
-            JOIN sessions ON sessions.id = session_links.session_id
+            ${joinSession("sessions", expression(sql`session_links.session_id`))}
             JOIN slack_installations i ON i.id = session_links.installation_id
             JOIN slack_apps a ON a.app_id = i.app_id
             CROSS JOIN LATERAL (
@@ -2153,7 +2187,7 @@ export function createPostgresSlackOutboxStore(
     async unpromptedRequests(limit) {
       const target = {
         sessionLinkId: sessionLinks.id,
-        sessionId: sessions.id,
+        sessionId: joinedSessions.id,
         workspaceId: sessionLinks.workspaceId,
         agentId: sessionLinks.agentId,
         slackAppId: slackApps.id,
@@ -2162,7 +2196,7 @@ export function createPostgresSlackOutboxStore(
         threadTs: sessionLinks.threadId,
         locale: starterLocale,
         conversationScope: conversationScopeOf(
-          sql`${sessions.id}`,
+          sql`${joinedSessions.id}`,
           sql`${sessionLinks.installationId}`,
         ),
       };
@@ -2188,34 +2222,40 @@ export function createPostgresSlackOutboxStore(
         .select({
           ...target,
           requesterSlackUserId: linkedAccounts.externalUserId,
-          requestId: pendingRequests.requestId,
-          sources: turns.sources,
-          sourcesTurn: turns.sequence,
-          payload: pendingRequests.payload,
-          expiresAt: pendingRequests.expiresAt,
+          requestId: joinedRequests.requestId,
+          sources: joinedTurns.sources,
+          sourcesTurn: joinedTurns.sequence,
+          payload: joinedRequests.payload,
+          expiresAt: joinedRequests.expiresAt,
         })
-        .from(pendingRequests)
-        .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
-        .innerJoin(attempts, eq(attempts.id, pendingRequests.attemptId))
-        .innerJoin(turns, eq(turns.id, pendingRequests.turnId))
-        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, sessions.id))
+        .from(joinedRequests.table)
+        .innerJoin(
+          joinedSessions.table,
+          eq(joinedSessions.id, joinedRequests.sessionId),
+        )
+        .innerJoin(
+          joinedAttempts.table,
+          eq(joinedAttempts.id, joinedRequests.attemptId),
+        )
+        .innerJoin(joinedTurns.table, eq(joinedTurns.id, joinedRequests.turnId))
+        .innerJoin(sessionLinks, eq(sessionLinks.sessionId, joinedSessions.id))
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, sessionLinks.installationId),
         )
         .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
-        .leftJoin(linkedAccounts, requester(sql`${turns.actorId}`))
+        .leftJoin(linkedAccounts, requester(sql`${joinedTurns.actorId}`))
         .where(
           and(
             actionableNow(),
             live,
             sql`NOT EXISTS (
               SELECT 1 FROM ${t} o
-              WHERE o.dedupe_key = 'prompt:' || ${sessionLinks.id} || ':' || ${pendingRequests.requestId}
+              WHERE o.dedupe_key = 'prompt:' || ${sessionLinks.id} || ':' || ${joinedRequests.requestId}
             )`,
           ),
         )
-        .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId))
+        .orderBy(asc(joinedRequests.createdAt), asc(joinedRequests.requestId))
         .limit(limit);
       const waiting = await db
         .select({
@@ -2346,7 +2386,7 @@ export function createPostgresSlackOutboxStore(
       if (!UUID.test(input.sessionId)) return null;
       const [row] = await db
         .select({
-          ownerId: sessions.ownerId,
+          ownerId: joinedSessions.ownerId,
           workspaceId: t.workspaceId,
           teamId: slackInstallations.teamId,
           dedupeKey: t.dedupeKey,
@@ -2357,7 +2397,7 @@ export function createPostgresSlackOutboxStore(
           ),
         })
         .from(t)
-        .innerJoin(sessions, eq(sessions.id, t.sessionId))
+        .innerJoin(joinedSessions.table, eq(joinedSessions.id, t.sessionId))
         .innerJoin(
           slackInstallations,
           eq(slackInstallations.id, t.installationId),
@@ -2532,7 +2572,7 @@ export function createPostgresSlackOutboxStore(
               // A model notice an earlier release wrote to a person is never
               // sent; it is left pending rather than closed.
               sql`NOT (${t.kind} = 'model_notice' AND ${t.channelId} ~ '^[UW]')`,
-              sql`NOT ${addressed(tx, sql.raw('"slack_outbox"'), noticeVersions)}`,
+              sql`NOT ${addressed(tx, '"slack_outbox"', noticeVersions)}`,
             ),
           )
           .returning({
@@ -2637,7 +2677,7 @@ export function createPostgresSlackOutboxStore(
                   AND coalesce(si.team_id, si.id::text) = (
                     SELECT coalesce(ci.team_id, ci.id::text)
                     FROM slack_installations ci WHERE ci.id = c.installation_id)))
-              AND ${addressed(db, sql.raw("c"), noticeVersions)}
+              AND ${addressed(db, "c", noticeVersions)}
               -- Held while its channel is not one the agent reads.
               AND (c.kind <> 'channel_notice'
                 OR ${channelNoticeListening(sql.raw("c"), noticeVersions)})
@@ -2677,8 +2717,7 @@ export function createPostgresSlackOutboxStore(
             FROM conversations cv
             JOIN slack_installations si ON si.id = ${t.installationId}
             WHERE cv.id = COALESCE(
-              (SELECT s.parent_conversation_id FROM sessions s
-               WHERE s.id = ${t.sessionId}),
+              ${parentConversationOf(expression(sql`"session_id"`))},
               (SELECT ct.conversation_id FROM conversation_turns ct
                WHERE ct.id = ${t.conversationTurnId}))
           )`,
@@ -2911,20 +2950,10 @@ export function createPostgresSlackOutboxStore(
         // A title cut or made from the session's first message: that
         // message's direct sources. Their marks are taken with the row's, in
         // one order, so the title read below sees a delete under way.
-        const [title] =
+        const title =
           row.sessionId === null
-            ? []
-            : rowsOf<{ sources: StoredSourceSet }>(
-                await tx.execute(sql`
-                  SELECT jsonb_build_object(
-                    'direct', tt.sources -> 'direct', 'inherited', '[]'::jsonb
-                  ) AS sources
-                  FROM sessions s
-                  JOIN turns tt ON tt.session_id = s.id AND tt.sequence = 1
-                  WHERE s.id = ${row.sessionId}
-                    AND s.title_source IN ('derived', 'generated')
-                    AND jsonb_typeof(tt.sources -> 'direct') = 'array'`),
-              );
+            ? undefined
+            : await titleSources(tx, row.sessionId);
         if (title !== undefined) {
           await lockedDeletedSource(tx, {
             ...row,
@@ -3023,7 +3052,7 @@ export function createPostgresSlackOutboxStore(
             SELECT json_build_object(
               'agentName', a.name,
               'taskTitle', (
-                SELECT ${servedTitle("s")} FROM sessions s
+                SELECT ${servedTitle("s")} ${fromSessions("s")}
                 WHERE s.id = ${row.sessionId}::uuid AND (
                   ${row.sessionLinkId}::uuid IS NOT NULL OR EXISTS (
                     SELECT 1 FROM session_links l
@@ -3031,7 +3060,7 @@ export function createPostgresSlackOutboxStore(
                   )
                 )
               )
-            ) AS posted_as, ${aiLabelOf(sql.raw("o"))} AS ai_label
+            ) AS posted_as, ${aiLabelOf("o")} AS ai_label
             FROM agents a, slack_outbox o
             WHERE a.id = ${row.agentId}::uuid AND o.id = ${fence.id}::uuid`),
         );
