@@ -126,7 +126,7 @@ function OwnerlessAgents() {
               </Badge>
             }
             description={`${agent.slug} · ${
-              // The pass marks it within seconds; until then there is no date.
+              // A later reconciler pass marks it; until then there is no date.
               agent.ownerless_since
                 ? t("ownerlessAgents.since", {
                     at: formatTimestamp(agent.ownerless_since, locale),

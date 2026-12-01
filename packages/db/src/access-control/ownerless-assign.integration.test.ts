@@ -106,16 +106,17 @@ integration(
       return { ws, owner, agentId, teamId, memberId: idOf(member) };
     }
 
-    // Until some lock request is waiting: the naming is queued behind the
-    // held write.
+    // Until a session of this database waits on a lock: the naming is queued
+    // behind the held write. False if it never was.
     async function untilQueued() {
       for (let i = 0; i < 200; i++) {
         const { rows } = await pool.query(
-          "SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')",
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
         );
-        if ((rows[0]?.n ?? 0) > 0) return;
+        if ((rows[0]?.n ?? 0) > 0) return true;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
+      return false;
     }
 
     const assign = (
@@ -176,8 +177,9 @@ integration(
         );
         const receiptId = randomUUID();
         const naming = assign(r.owner, r.agentId, r.teamId, receiptId);
-        await untilQueued();
+        const queued = await untilQueued();
         await held.query("COMMIT");
+        expect(queued).toBe(true);
         expect(await naming).toEqual({
           outcome: "subject_inactive",
           reason: "team_archived",
@@ -210,8 +212,9 @@ integration(
           }
           const receiptId = randomUUID();
           const naming = assign(r.owner, r.agentId, r.teamId, receiptId);
-          await untilQueued();
+          const queued = await untilQueued();
           await held.query("COMMIT");
+          expect(queued).toBe(true);
           expect(await naming).toEqual({
             outcome: "subject_inactive",
             reason: "team_no_active_member",

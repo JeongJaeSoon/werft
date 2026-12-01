@@ -537,6 +537,7 @@ async function assignOwnerless(
         subject.kind === "team"
           ? await liveTeamMemberIds(tx, workspaceId, subjectId)
           : [];
+      const sampled = new Set(members);
       const people = await lockPeople(
         tx,
         workspaceId,
@@ -595,7 +596,7 @@ async function assignOwnerless(
         // Live as read under the people locks above; someone added since
         // was not locked and does not count.
         const live = people
-          .filter((p) => p.live && members.includes(p.userId))
+          .filter((p) => p.live && sampled.has(p.userId))
           .map((p) => p.userId);
         // Share-locked, so a removal waits for this write instead of
         // emptying the team under it.
@@ -651,7 +652,12 @@ async function assignOwnerless(
   }
 }
 
-/** The team's live members, unlocked: who the naming must lock first. */
+// One live member is enough to name a team; a few more keep a suspension of
+// one of them from refusing the naming, and the cap keeps a large team from
+// locking every member (or passing a bind parameter per member).
+const TEAM_MEMBERS_LOCKED = 20;
+
+/** Some of the team's live members, unlocked: who the naming locks first. */
 async function liveTeamMemberIds(
   tx: Database,
   workspaceId: string,
@@ -684,7 +690,9 @@ async function liveTeamMemberIds(
         eq(memberTeamMembers.teamId, teamId),
         isNull(memberTeamMembers.removedAt),
       ),
-    );
+    )
+    .orderBy(asc(memberTeamMembers.userId))
+    .limit(TEAM_MEMBERS_LOCKED);
   return rows.map((row) => row.userId);
 }
 
