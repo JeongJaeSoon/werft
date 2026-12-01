@@ -108,6 +108,8 @@ export function memberActions(
     change_role: {
       admin: changeTo("admin"),
       member: changeTo("member"),
+      // For a console loaded before the upgrade; it grants nothing.
+      owner: { allowed: false, reason: "owner_protected" },
     },
     disable: memberVerdict(actor, target, { kind: "disable" }),
     enable: memberVerdict(actor, target, { kind: "enable" }),

@@ -329,6 +329,8 @@ fi
 
 Job 로그의 실제 verdict와 rollout, ready 응답을 남긴다. 기존 세션 재개와 checkpoint context는 별도 확인한다. 지표 이름 변경이 있으면 [수집기와 규칙](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)을 갱신한다.
 
+업그레이드 뒤 열려 있던 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 앞선 버전의 화면 그대로다.
+
 ## 자주 막히는 곳
 
 workerPrevious가 현재 배포 이미지가 아니면 승인으로 넘길 수 없는 refused다. helm get values의 revision을 빼면 실패한 upgrade의 후보 값이 나올 수 있다. lookup 없는 helm template이나 client dry-run은 실제 upgrade 검사를 대신하지 않는다.
