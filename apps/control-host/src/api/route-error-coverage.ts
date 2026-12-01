@@ -312,7 +312,6 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/workspace/skill-repositories/{id}/check",
     "PUT /v1/workspace/skill-repositories/{id}/ref",
     "PUT /v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",
-    "POST /v1/workspace/skill-repositories/{id}/skills/{skill_id}/acknowledge",
     "GET /v1/workspace/skill-repositories/{id}/usage",
   ],
   "routes/access-control/env-variables.test.ts": [

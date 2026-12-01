@@ -437,7 +437,12 @@ function ReviewActions({
   // whose last read failed, says nothing.
   const listed = skills.data?.items.find((item) => item.name === name);
   const repositoryId = listed?.git?.skill_repository_id ?? null;
-  const approvable = skills.isSuccess && listed !== undefined;
+  // A repository's version is approved only while it waits: a rejected or
+  // approved one is never the latest pending.
+  const approvable =
+    skills.isSuccess &&
+    listed !== undefined &&
+    (repositoryId === null || state === "pending");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [confirming, setConfirming] = useState(false);
   // The button just used goes once the re-read shows the decision; focus

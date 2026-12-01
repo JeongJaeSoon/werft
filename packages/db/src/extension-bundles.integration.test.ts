@@ -771,6 +771,63 @@ integration("extension bundles on PostgreSQL", () => {
     );
   });
 
+  test("a GitHub version approved with no one behind it is refused, as an earlier host writes one", async () => {
+    const workspaceId = await workspace();
+    const hex = () => randomUUID().replaceAll("-", "").repeat(2);
+    const base = {
+      workspaceId,
+      name: "acme",
+      label: "x",
+      source: "github",
+      sizeBytes: 1,
+      manifest: {},
+      git: {
+        location: {
+          repositoryId: 7,
+          path: "skills/acme",
+          ref: "main",
+          commit: "a".repeat(40),
+        },
+      },
+    };
+    let version = 0;
+    const insert = (over: Record<string, unknown>) =>
+      db.insert(extensionBundles).values({
+        ...base,
+        id: randomUUID(),
+        digest: hex(),
+        version: ++version,
+        ...over,
+      } as typeof extensionBundles.$inferInsert);
+    const approveRow = (id: string, over: Record<string, unknown> = {}) =>
+      db
+        .update(extensionBundles)
+        .set({ review: "approved", reviewedAt: new Date(), ...over })
+        .where(eq(extensionBundles.id, id));
+    expect(
+      await refusal(insert({ review: "approved", reviewedAt: new Date() })),
+    ).toBe("extension_bundles_git_approval_check");
+    const waiting = randomUUID();
+    expect(await refusal(insert({ id: waiting }))).toBe("accepted");
+    expect(await refusal(approveRow(waiting))).toBe(
+      "extension_bundles_git_approval_check",
+    );
+    // What the release's migration marked, and what a manager approves, pass.
+    expect(
+      await refusal(
+        insert({
+          review: "approved",
+          reviewedAt: new Date(),
+          gateAutoApproved: true,
+        }),
+      ),
+    ).toBe("accepted");
+    const owner = await person(workspaceId, "owner");
+    expect(
+      await refusal(approveRow(waiting, { reviewedBy: owner.actor?.userId })),
+    ).toBe("accepted");
+  });
+
   describe("skills", () => {
     const skillFiles = (name: string, body = "Do it.\n") => [
       file(

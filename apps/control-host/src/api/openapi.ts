@@ -1300,6 +1300,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
       present: true,
       enabled: false,
       current_version_id: null,
+      pending_version: null,
       notice: null,
       last_check: null,
       tree_sha: "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",

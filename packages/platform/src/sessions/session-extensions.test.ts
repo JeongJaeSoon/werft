@@ -670,3 +670,65 @@ describe("the session view shows what the engine runs", () => {
     expect((await service.getSession(caller, SESSION)).runtime).toBeNull();
   });
 });
+
+describe("a registered repository's version at a new session's start", () => {
+  const start = (attachment: ExtensionAttachment) =>
+    resolveSessionExtensions(extensionDeps([attachment]), {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      runtimeKind: "claude_agent_sdk",
+      tools: ["Read", "Skill"],
+    });
+  const ofRepository = (
+    one: ExtensionBundle,
+    pinnedBeforeApproval = false,
+  ): ExtensionAttachment => ({
+    ...attach(one, "required"),
+    ofRepository: true,
+    pinnedBeforeApproval,
+  });
+  const gate = {
+    digest: "aa".repeat(32),
+    baselineId: null,
+    generation: 1,
+    grantId: "grant",
+    treeSha: "c".repeat(40),
+    commit: "a".repeat(40),
+    at: new Date(0),
+    warnings: [],
+    notices: [],
+  };
+  // Approved by an earlier host's gate alone, and since replaced as current.
+  const earlier = {
+    ...bundle(5, "pdf"),
+    reviewedBy: null,
+    gateAutoApproved: true,
+  };
+
+  test("a pin made before managers approved keeps its version after another is approved", async () => {
+    expect(await start(ofRepository(earlier, true))).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: earlier.id, name: "pdf" }],
+    });
+  });
+
+  test("without that mark, the same version refuses a required start", async () => {
+    const refused = await start(ofRepository(earlier));
+    expect(refused.ok === false && refused.refusal.code).toBe(
+      "bundle_not_approved",
+    );
+  });
+
+  test("a version a manager approved after the gate passed it runs; one still waiting does not", async () => {
+    const approved = { ...bundle(6, "pdf"), gate };
+    expect(await start(ofRepository(approved))).toMatchObject({
+      ok: true,
+      extensions: [{ bundleId: approved.id }],
+    });
+    const waiting = { ...bundle(7, "pdf", { review: "pending" }), gate };
+    const refused = await start(ofRepository(waiting, true));
+    expect(refused.ok === false && refused.refusal.code).toBe(
+      "bundle_not_approved",
+    );
+  });
+});

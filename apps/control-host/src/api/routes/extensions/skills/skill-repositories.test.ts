@@ -576,12 +576,6 @@ describe("the generation a write was read at", () => {
     ["checkNow", "POST", `${one}/check`, undefined],
     ["setRef", "PUT", `${one}/ref`, { ref: "v2" }],
     ["setSwitch", "PUT", `${one}/skills/${SKILL}/switch`, { enabled: true }],
-    [
-      "acknowledge",
-      "POST",
-      `${one}/skills/${SKILL}/acknowledge`,
-      { version_id: "019a0000-0000-7000-8000-00000000e0a1" },
-    ],
   ] as const;
 
   test("reaches the service as the If-Match header, or as nothing", async () => {
@@ -591,7 +585,6 @@ describe("the generation a write was read at", () => {
         [name]: async (...args: unknown[]) => {
           seen.push(args.at(-1));
           if (name === "checkNow") return { outcome: "checked", ...DETAIL };
-          if (name === "acknowledge") return { ...DETAIL, receipt_id: ID };
           return { ...DETAIL, receipt_id: ID, check: null };
         },
       } as Partial<SkillRepositoryService>;

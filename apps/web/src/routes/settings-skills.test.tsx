@@ -1343,7 +1343,7 @@ describe("저장소 스킬", () => {
     ).toBe(true);
   });
 
-  test("버전 화면은 승인 없이 거절만 두고, 사람이 승인하지 않는다고 말한다", async () => {
+  test("승인된 버전 화면은 거절만 두고, 자동 검사가 알린 변화는 저장소 화면에서 본다고 말한다", async () => {
     const current = version(1, {
       name: "triage",
       source: "github",
@@ -1358,7 +1358,7 @@ describe("저장소 스킬", () => {
     });
     expect(
       await screen.findByText(
-        "저장소 스킬의 버전은 사람이 승인하지 않습니다. 원본이 바뀌어 자동 검사를 통과하면 새 버전이 생깁니다.",
+        "저장소 스킬의 버전입니다. 자동 검사가 알린 변화는 저장소 화면의 승인 대기에서 봅니다.",
       ),
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
@@ -1534,27 +1534,36 @@ describe("저장소 스킬", () => {
     expect(screen.getByRole("button", { name: "거절" })).toBeDefined();
   });
 
-  test("대기 중인 저장소 스킬 버전에도 승인 단추가 없다", async () => {
+  test("대기 중인 저장소 스킬 버전은 승인할 수 있고, 기준이 바뀌어 거부되면 지금 확인을 권한다", async () => {
     const waiting = version(2, {
       name: "triage",
       source: "github",
       review: "pending",
       git: repositorySkill().versions[0]?.git ?? null,
     });
-    renderAt(`/settings/workspace/skills/triage/versions/${waiting.id}`, {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...listed(repositorySkill()),
-      [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
-        json(200, filesOf(waiting)),
-    });
-    expect(await screen.findByRole("button", { name: "거절" })).toBeDefined();
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/저장소 스킬의 버전은 사람이 승인하지 않습니다/) ===
-          null,
-      ).toBe(false),
+    const { api } = renderAt(
+      `/settings/workspace/skills/triage/versions/${waiting.id}`,
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...listed(repositorySkill()),
+        [`GET /v1/workspace/skills/versions/${waiting.id}/files`]: () =>
+          json(200, filesOf(waiting)),
+        [`POST /v1/workspace/skills/versions/${waiting.id}/review`]: () =>
+          apiError(409, "REVISION_CONFLICT", "baseline moved", false, {
+            reason_code: "baseline_changed",
+          }),
+      },
     );
-    expect(screen.queryByRole("button", { name: "승인" }) === null).toBe(true);
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "승인" }));
+    expect(
+      await screen.findByText(
+        "자동 검사의 기준이던 승인 버전이 그사이 바뀌었습니다. 지금 확인을 눌러 새 기준으로 다시 검사한 뒤 승인합니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      api.calls.filter(({ method }) => method === "POST").map((c) => c.path),
+    ).toEqual([`/v1/workspace/skills/versions/${waiting.id}/review`]);
   });
 });
 
