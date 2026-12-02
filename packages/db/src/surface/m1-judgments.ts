@@ -39,6 +39,7 @@ import {
   threadWorkAdmission,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
+import { fromSessions, joinTurn } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 const secs = (ms: number) => sql`make_interval(secs => ${ms / 1000})`;
@@ -531,7 +532,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
                         AND m.channel_id = i.slack_channel_id
                         AND m.ts = i.slack_ts) AS edit_mark
                   FROM conversation_inputs i
-                  LEFT JOIN turns t ON t.id = i.turn_id
+                  ${joinTurn("LEFT JOIN", "t", "i.turn_id")}
                   WHERE i.id = ${inputId}::uuid`),
               );
         if (
@@ -596,7 +597,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
       const [row] = rowsOf<{ admission: string | null }>(
         await db.execute(sql`
           SELECT CASE WHEN j.work_session_id IS NOT NULL THEN (
-              SELECT s.admission_state FROM sessions s
+              SELECT s.admission_state ${fromSessions("s")}
               WHERE s.id = j.work_session_id)
             ELSE ${threadWorkAdmission(
               sql`j.agent_id`,

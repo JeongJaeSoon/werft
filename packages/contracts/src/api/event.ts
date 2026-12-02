@@ -91,6 +91,7 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "approval_checkpoint_failed",
   "repository_restore_failed",
   "catalog_mcp_skipped",
+  "no_approver",
   // Written by a worker, not the control plane: background work it stopped
   // before an idle exit, by command name (stoppedBackgroundCommands).
   "background_tasks_stopped",
@@ -134,6 +135,27 @@ export const catalogMcpSkippedEventDataSchema = z
     type: z.literal("system"),
     subtype: z.literal("catalog_mcp_skipped"),
     server: z.string().min(1).max(32),
+  })
+  .strict();
+/** Where a request was asked, which decides who may answer it. */
+export const APPROVAL_PLACE_VALUES = [
+  "public_channel",
+  "private_channel",
+  "dm",
+  "console",
+  "api",
+  "scheduled",
+] as const;
+export const approvalPlaceSchema = z.enum(APPROVAL_PLACE_VALUES);
+export type ApprovalPlace = z.infer<typeof approvalPlaceSchema>;
+// A request refused at once because no one may answer it where it was asked.
+// Written once per request, however often its registration comes again.
+export const noApproverEventDataSchema = z
+  .object({
+    type: z.literal("system"),
+    subtype: z.literal("no_approver"),
+    request_id: requestIdSchema,
+    place: approvalPlaceSchema,
   })
   .strict();
 // `parked` when a park commits, `expired` when a parked group's last

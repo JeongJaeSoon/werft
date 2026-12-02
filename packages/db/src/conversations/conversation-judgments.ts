@@ -11,15 +11,19 @@ import {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { rowsOf } from "../statement-rows.ts";
+import { sessionAdmission } from "../sessions/index.ts";
 import { sessionWorkClosed } from "./session-work.ts";
 
 /**
  * Whether a buffered row (alias `i`) is held for a reply's judgment, not
  * for a batch: a thread the agent took part in with no session (`m1_engaged`).
+ * A function declaration, so a module this one's imports load first can
+ * call it before this one has run.
  */
-export const heldForReply = sql`EXISTS (
+export function heldForReply(): SQL {
+  return sql`EXISTS (
   SELECT 1 FROM conversation_judgments j WHERE j.input_id = i.id)`;
+}
 
 /**
  * The `m1_engaged` judgments of a channel in M1's window that count against
@@ -82,11 +86,8 @@ export async function requestReplyJudgment(
   let workSessionId = input.workSessionId ?? null;
   if (input.sessionId !== null) {
     workSessionId = input.sessionId;
-    const [session] = rowsOf<{ admission_state: string }>(
-      await tx.execute(sql`
-        SELECT admission_state FROM sessions WHERE id = ${input.sessionId}::uuid`),
-    );
-    grade = sessionWorkClosed(session?.admission_state) ? "m1" : "m1_to_task";
+    const admission = await sessionAdmission(tx, input.sessionId);
+    grade = sessionWorkClosed(admission) ? "m1" : "m1_to_task";
   }
   await tx.execute(sql`
     INSERT INTO conversation_judgments (

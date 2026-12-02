@@ -65,14 +65,6 @@ export const standaloneSession = (
   AND NOT ${session}.preview
   AND ${notEnded(session)}`);
 
-/** The sessions columns a caller reads of a linked session beside its link. */
-export const parentOfSession = {
-  table: sql`${sessions}`,
-  id: sql<string>`${sessions.id}`,
-  createdByUserId: sql<string | null>`${sessions.createdByUserId}`,
-  parentConversationId: sql`${sessions.parentConversationId}`,
-};
-
 /**
  * Makes the conversation the session's parent while it has none: `set`
  * then, `kept` when it already was, `other` when another conversation is

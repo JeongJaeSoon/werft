@@ -107,7 +107,7 @@ On a server that cannot have XFS (a container-based server, an isolated VM), ins
 - `preflight` and `deploy` skip the quota probe. The `preflight: passed` line shows `no workspace quota (test mode, not for production)`.
 - With no kernel quota, each worker measures its own workspace, at most once a minute. A turn that passes `EXECUTION_WORKSPACE_QUOTA_MB` (default 4096) or `EXECUTION_WORKSPACE_QUOTA_INODES` (default 1,000,000) is stopped, whatever the console's workspace size setting (`WORKSPACE_ENFORCE`) says. The session stays: remove files and send the request again. Between two measurements a workspace can briefly pass the limit.
 - `/readyz` stays 200, and its body has `detail.no_disk_quota` set to `true`.
-- The console shows owners and admins "Test mode: no disk quota, not for production" on the General screen of workspace settings. It cannot be closed.
+- The console shows admins "Test mode: no disk quota, not for production" on the General screen of workspace settings. It cannot be closed.
 - The api logs a warning at startup, and the scheduler on every pass.
 
 `off` is accepted only with the LocalStack store. With `TEST_OPS_OBJECT_STORE=s3`, `preflight` stops with `off is for the LocalStack store only`.
@@ -127,7 +127,7 @@ The quota check (skipped in test mode) and service health must succeed. Add the 
 <a id="확인" />
 ## Verify
 
-Check `scripts/test-ops.sh status`, the ready response body and 200, and docs 200. Verify authentication under [First owner and keys](/run-server/self-hosting/users-and-keys). This trial does not prove production AWS S3 permissions or restoration with data.
+Check `scripts/test-ops.sh status`, the ready response body and 200, and docs 200. Verify authentication under [First admin and keys](/run-server/self-hosting/users-and-keys). This trial does not prove production AWS S3 permissions or restoration with data.
 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
@@ -148,11 +148,11 @@ An upgrade that recreates the LocalStack container may lose objects. Postpone th
 
 LocalStack loses its in-memory objects whenever its container restarts (a host reboot, a Docker restart, a recreated container). The bucket is made again on every start, but empty. The API of this trial installation does not refuse to start in that state: it gives up the uncollected checkpoints the database still has and starts. After an unplanned reboot there is nothing to do, and `reset` is not the answer.
 
-- The owner, keys, settings and the session list stay.
+- The admin account, keys, settings and the session list stay.
 - Sessions whose restore point was one of those checkpoints, closed ones aside, move to `recovery_required`. Decide whether each goes on without its earlier context (`start_fresh`) or is closed (`close`); see the recovery decision in the [API guide](/reference/api-guide).
 - One warning line in the API log, starting with `The object store came back empty`, names the number of sessions and their ids.
 - `/readyz` still answers 200, and `detail.checkpoints_forgotten_on_boot` in its body carries that number of sessions.
-- The console shows owners and admins "Test installation: a restart lost the context of N sessions" at the top of every page. When one of them presses **Close**, it goes for all of them and `/readyz` stops counting those sessions. The sessions stay in `recovery_required`.
+- The console shows admins "Test installation: a restart lost the context of N sessions" at the top of every page. When one of them presses **Close**, it goes for all of them and `/readyz` stops counting those sessions. The sessions stay in `recovery_required`.
 
 Do not restart the LocalStack container on its own. The API cleans up only when it starts, not while it runs. If a new checkpoint is written in between, the bucket is no longer empty, so the next start cleans up nothing either, and the sessions that lost their objects fail when they restore. If that happened, restart the whole installation at once with `scripts/test-ops.sh stop` and then `start`.
 

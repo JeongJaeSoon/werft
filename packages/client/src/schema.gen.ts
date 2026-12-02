@@ -8089,6 +8089,16 @@ export interface components {
                             /** @enum {string} */
                             reason: "self_protected" | "last_admin" | "member_disabled" | "account_disabled" | "unchanged";
                         };
+                        /**
+                         * @deprecated
+                         * @description Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.
+                         */
+                        owner?: {
+                            /** @constant */
+                            allowed: false;
+                            /** @enum {string} */
+                            reason: "owner_protected" | "self_protected";
+                        };
                     };
                     disable: {
                         /** @constant */

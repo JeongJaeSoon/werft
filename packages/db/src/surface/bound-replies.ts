@@ -20,7 +20,13 @@ import {
   threadWorkSession,
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
-import { CLOSE, lastTurnOf, stoppedWork } from "../sessions/index.ts";
+import {
+  CLOSE,
+  fromSessions,
+  lastTurnOf,
+  sessionAdmission,
+  stoppedWork,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { emergencyStopHolds } from "./emergency-stop-hold.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
@@ -100,11 +106,8 @@ export function createPostgresBoundReplyStore(
     options.bufferLimit ?? (async () => JUDGMENT_BUFFER_LIMIT_PER_CHANNEL);
   return {
     async work(sessionId) {
-      const [session] = rowsOf<{ admission_state: string }>(
-        await db.execute(sql`
-          SELECT admission_state FROM sessions WHERE id = ${sessionId}::uuid`),
-      );
-      return sessionWorkClosed(session?.admission_state) ? "closed" : "open";
+      const admission = await sessionAdmission(db, sessionId);
+      return sessionWorkClosed(admission) ? "closed" : "open";
     },
 
     async stoppedWork(sessionId) {
@@ -181,7 +184,7 @@ export function createPostgresBoundReplyStore(
                 AND r.status = 'accepted'
                 AND r.target_ref->>'session_id' = s.id::text
               ORDER BY r.created_at DESC LIMIT 1) END AS receipt_id
-          FROM sessions s WHERE s.id = ${sessionId}::uuid`),
+          ${fromSessions("s")} WHERE s.id = ${sessionId}::uuid`),
       );
       if (!sessionWorkClosed(session?.admission_state)) return null;
       if (session?.admission_state !== "closing")

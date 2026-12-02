@@ -3,7 +3,7 @@ title: "SSO プロバイダーごとの値と理由コード"
 description: "プロバイダーごとの入力値と画面の理由コードを調べます"
 pageId: "P36"
 docType: "レファレンス"
-audience: "設置 owner"
+audience: "設置 admin"
 outcome: "プロバイダーごとの入力値と画面の理由コードを調べます"
 ---
 
@@ -149,7 +149,7 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 <a id="테스트-로그인의-이유-코드" />
 ## テストログインの理由コード
 
-テストログインが失敗すると、結果の画面の**理由コード**に表示されます。実際のログインでは理由を画面に表示しません。検証での拒否は `401`、`provider_` で始まる IdP との通信・応答の問題は `503` です。owner が同じアカウントでテストして理由を探します。
+テストログインが失敗すると、結果の画面の**理由コード**に表示されます。実際のログインでは理由を画面に表示しません。検証での拒否は `401`、`provider_` で始まる IdP との通信・応答の問題は `503` です。admin が同じアカウントでテストして理由を探します。
 
 | 理由コード | 原因 | 対処 |
 | --- | --- | --- |
@@ -205,9 +205,9 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `409 REVISION_CONFLICT` | `last_provider` | パスワードログインが閉じている間に、オンの最後のプロバイダーをオフにしようとしました |
 | `409 REVISION_CONFLICT` | `no_provider` | オンのプロバイダーなしでパスワードログインを閉じようとしました |
 | `409 REVISION_CONFLICT` | `no_emergency_admin` | 緊急管理者がいないか、パスワードでログインできないのに閉じようとしました |
-| `409 REVISION_CONFLICT` | `locks_out_actor` | 閉じるか緊急管理者を変えると、リクエストした owner が入り直せなくなります |
-| `409 REVISION_CONFLICT` | `not_eligible` | 緊急管理者に選んだ人が有効な owner ではないか、パスワードがありません |
-| `409 REVISION_CONFLICT` | `emergency_admin` | 緊急管理者を無効化するか、owner でなくすか、そのパスワードを解除しようとしました |
+| `409 REVISION_CONFLICT` | `locks_out_actor` | 閉じるか緊急管理者を変えると、リクエストした admin が入り直せなくなります |
+| `409 REVISION_CONFLICT` | `not_eligible` | 緊急管理者に選んだ人が有効な admin ではないか、パスワードがありません |
+| `409 REVISION_CONFLICT` | `emergency_admin` | 緊急管理者を無効化するか、admin でなくすか、そのパスワードを解除しようとしました |
 | `409 REVISION_CONFLICT` | `last_login_method` | 使える最後のログイン方法を解除しようとしました |
 | `409 REVISION_CONFLICT` | `password_login_closed` | パスワードログインが閉じている間に、緊急管理者以外の人宛てに再設定リンクを発行しようとしました |
 | `403` | `password_login_closed` | パスワードログインが閉じている間に、招待をパスワードで承諾しようとしました |

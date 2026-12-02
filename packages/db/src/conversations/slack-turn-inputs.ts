@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { turnRequester } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { endCarriedEvent } from "../surface/index.ts";
 import { requestReplyJudgment } from "./conversation-judgments.ts";
@@ -132,18 +133,11 @@ export async function takeSlackTurnInput(
   if (rowsOf(topic).length === 0) {
     throw new Error(`topic ${input.topicId} is no topic of the event's agent`);
   }
-  const [turn] = rowsOf<{
-    id: string;
-    requester_kind: string | null;
-    requester_id: string | null;
-  }>(
-    await tx.execute(sql`
-      SELECT t.id, t.requester_kind, t.requester_id
-      FROM turns t JOIN sessions s ON s.id = t.session_id
-      WHERE t.session_id = ${input.turn.sessionId}::uuid
-        AND t.sequence = ${input.turn.sequence}
-        AND s.workspace_id = ${place.workspaceId}::uuid`),
-  );
+  const turn = await turnRequester(tx, {
+    sessionId: input.turn.sessionId,
+    sequence: input.turn.sequence,
+    workspaceId: place.workspaceId,
+  });
   if (turn === undefined) {
     throw new Error(
       `turn ${input.turn.sequence} of session ${input.turn.sessionId} is missing`,

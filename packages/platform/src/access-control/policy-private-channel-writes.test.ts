@@ -679,7 +679,7 @@ describe("approving after the requester left the private channel", () => {
       });
       expect(stored[0]).toMatchObject({
         answer: { remember: "session" },
-        sessionAllowSubject: requester.subject,
+        answererSubject: requester.subject,
       });
       // One the list did not offer is refused as its role.
       expect(
