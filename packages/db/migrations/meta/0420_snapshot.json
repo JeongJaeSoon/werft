@@ -1,6 +1,6 @@
 {
-  "id": "a6f44aca-5f7d-4b76-8e49-b78c781437ce",
-  "prevId": "0b368875-1002-44a1-a795-5c29bc6cc8fc",
+  "id": "f0f00462-71eb-411b-9f6f-ad692484e569",
+  "prevId": "e8b93e98-e2e4-485e-8599-d844b5fdc854",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13249,6 +13249,53 @@
       },
       "isRLSEnabled": false
     },
+    "public.no_approver_notices": {
+      "name": "no_approver_notices",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "noted_at": {
+          "name": "noted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "no_approver_notices_session_id_sessions_id_fk": {
+          "name": "no_approver_notices_session_id_sessions_id_fk",
+          "tableFrom": "no_approver_notices",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "no_approver_notices_session_id_request_id_pk": {
+          "name": "no_approver_notices_session_id_request_id_pk",
+          "columns": ["session_id", "request_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.outcome_refresh_quotas": {
       "name": "outcome_refresh_quotas",
       "schema": "",
@@ -13527,6 +13574,12 @@
         },
         "session_allow_subject": {
           "name": "session_allow_subject",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "allow_subject": {
+          "name": "allow_subject",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
