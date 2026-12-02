@@ -215,6 +215,8 @@ const OUTCOMES = {
   cost_of_merged_sessions_usd: "120.000000",
   // Not cost_usd / merged_pr_count: the screen shows the API's figure.
   cost_per_merged_pr_usd: "17.140000",
+  conversation_cost_usd: "0.000000",
+  conversation_cost_complete: true,
 };
 
 const usageRoutes = {

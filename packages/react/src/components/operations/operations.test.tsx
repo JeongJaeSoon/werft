@@ -1529,6 +1529,8 @@ describe("UsageCostTable", () => {
       cost_of_merged_sessions_usd: "6.000000",
       // Not cost_usd / merged_pr_count: the screen shows the API's figure.
       cost_per_merged_pr_usd: "2.500000",
+      conversation_cost_usd: "0.500000",
+      conversation_cost_complete: true,
     };
     const rows = (view: ReturnType<typeof withPlatform>) =>
       view
