@@ -221,7 +221,7 @@ export async function agentSummaries(
             eq(sessions.ownerId, workspaceId),
             inArray(agentReleases.agentId, found),
             sessionVisibleTo(db, viewer),
-            parkedGroupWaits(sql`${sessions.id}`),
+            parkedGroupWaits(sql`"sessions"."id"`),
           ),
         )
         .groupBy(agentReleases.agentId)
