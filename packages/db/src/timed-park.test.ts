@@ -18,13 +18,17 @@ import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresWorkerUnitOfWork,
+  expireParkedGroups,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   approvalCheckpoints,
+  installationConfig,
   pendingRequests,
+  permissionGrants,
   receipts,
   sessions,
+  turnContinuations,
   turns,
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
@@ -585,6 +589,134 @@ describe("the receipt of the input whose turn parks", () => {
     expect(await inputReceipt(turn.sessionId)).toEqual({
       status: "succeeded",
       error: null,
+    });
+  });
+});
+
+describe("a timed park nobody answers before it expires", () => {
+  const EXPIRY_PASS = { limit: 100, dryRun: false };
+
+  // The clock's park, finalized: the worker gone, the session paused for
+  // input with the request parked.
+  async function parkedByClock() {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await parkDueRequests(db, PASS);
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: turn.executionId,
+      now: new Date(),
+    });
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+    return { ...turn, requestId, turnRowId: (await row(requestId)).turnId };
+  }
+
+  async function lapse(requestId: string) {
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(pendingRequests.requestId, requestId));
+  }
+
+  async function saveTimedParks(value: boolean) {
+    await db
+      .insert(installationConfig)
+      .values({ key: "timed_park_enabled", value })
+      .onConflictDoUpdate({ target: installationConfig.key, set: { value } });
+  }
+
+  async function continuationsOf(parkedTurnRowId: number) {
+    return db
+      .select({ message: turns.message, status: turns.status })
+      .from(turnContinuations)
+      .innerJoin(turns, eq(turns.id, turnContinuations.turnId))
+      .where(eq(turnContinuations.parkedTurnId, parkedTurnRowId));
+  }
+
+  test("on: carries the turn on with the denial, the pause lifts, and no grant is made", async () => {
+    await saveTimedParks(true);
+    const parked = await parkedByClock();
+    await lapse(parked.requestId);
+
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([
+      parked.sessionId,
+    ]);
+
+    expect((await row(parked.requestId)).settledOutcome).toBe("expired");
+    const carried = await continuationsOf(parked.turnRowId);
+    expect(carried).toHaveLength(1);
+    expect(carried[0]?.status).toBe("queued");
+    expect(carried[0]?.message).toContain(
+      "Bash call: nobody answered before it expired, so it is denied.",
+    );
+    expect(await admission(parked.sessionId)).toEqual({
+      admission: "resuming",
+      pauseReason: null,
+    });
+    expect(
+      await db
+        .select()
+        .from(permissionGrants)
+        .where(eq(permissionGrants.sessionId, parked.sessionId)),
+    ).toEqual([]);
+  });
+
+  for (const saved of [null, false] as const) {
+    test(`off (${saved === null ? "nothing saved" : "saved false"}): an all-expired system park stays paused for a person's resume, as before`, async () => {
+      // The park opened while timed parks were on; they are off by its expiry.
+      const parked = await parkedByClock();
+      if (saved !== null) await saveTimedParks(saved);
+      await lapse(parked.requestId);
+
+      expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([
+        parked.sessionId,
+      ]);
+
+      expect((await row(parked.requestId)).settledOutcome).toBe("expired");
+      expect(await continuationsOf(parked.turnRowId)).toEqual([]);
+      expect(await admission(parked.sessionId)).toEqual({
+        admission: "paused",
+        pauseReason: "awaiting_input",
+      });
+    });
+  }
+
+  test("on: a park a person took over stays paused when its requests expire", async () => {
+    await saveTimedParks(true);
+    const parked = await parkedByClock();
+    const [before] = await db
+      .select({ revision: sessions.revision })
+      .from(sessions)
+      .where(eq(sessions.id, parked.sessionId));
+    if (!before) throw new Error("no session");
+    const taken = await createPostgresSessionControl(db).pauseAtomic({
+      principal: OWNER,
+      sessionId: parked.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      expectedRevision: before.revision,
+      reason: "mine now",
+      now: new Date(),
+    });
+    expect(taken.outcome).toBe("accepted");
+    expect(await admission(parked.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: null,
+    });
+    await lapse(parked.requestId);
+
+    expect(await expireParkedGroups(db, EXPIRY_PASS)).toEqual([
+      parked.sessionId,
+    ]);
+
+    expect((await row(parked.requestId)).settledOutcome).toBe("expired");
+    expect(await continuationsOf(parked.turnRowId)).toEqual([]);
+    expect(await admission(parked.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: null,
     });
   });
 });
