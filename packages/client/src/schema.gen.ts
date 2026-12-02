@@ -1691,7 +1691,7 @@ export interface paths {
         };
         /**
          * Estimated cost of a session and whether every turn reported it
-         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.
+         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -11152,6 +11152,10 @@ export interface components {
             budget_exceeded: boolean;
             queued_input_count: number;
             queued_input_limit: number;
+            opening_turn: {
+                cost_usd: string;
+                complete: boolean;
+            } | null;
         };
         ListSessionOutputsResponse: {
             /** Format: uuid */
@@ -27749,7 +27753,11 @@ export interface operations {
                      *       },
                      *       "budget_exceeded": false,
                      *       "queued_input_count": 1,
-                     *       "queued_input_limit": 20
+                     *       "queued_input_limit": 20,
+                     *       "opening_turn": {
+                     *         "cost_usd": "0.0124",
+                     *         "complete": true
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["SessionUsageResponse"];
