@@ -31,13 +31,12 @@ import {
   agentReleases,
   agents,
   agentVersions,
-  attempts,
   receipts,
   retiredCatalogMcp,
   sessions,
   turns,
 } from "../schema.ts";
-import { holdAttemptFence } from "../sessions/index.ts";
+import { attemptStartedAt, holdAttemptFence } from "../sessions/index.ts";
 import {
   githubPolicyColumns,
   githubPolicyOfRow,
@@ -380,12 +379,7 @@ async function refusalsSince(
       .limit(1);
     if (turn?.startedAt) return turn.startedAt;
   }
-  const [attempt] = await tx
-    .select({ startedAt: attempts.startedAt })
-    .from(attempts)
-    .where(eq(attempts.id, attemptId))
-    .limit(1);
-  return attempt?.startedAt ?? null;
+  return attemptStartedAt(tx, attemptId);
 }
 
 /** The public id of the turn the attempt is running; null between turns. */
