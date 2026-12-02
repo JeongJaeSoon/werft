@@ -2335,11 +2335,25 @@ const app = createApiApp({
       limiter: createSlackEventsLimiter(),
       logger,
     });
-    // Signature checked, then 202: nothing acts on a delivery yet.
-    if (skillBundles !== undefined) {
+    // Signature checked, then 202; a push wakes the checks of the skill
+    // repositories it names.
+    if (skillRepositories !== undefined) {
       registerGitHubWebhookRoutes(router, {
         deliveries: createGitHubWebhookDeliveries({
           webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+          pushed: async ({ deliveryId, connectionIds, ...push }) => {
+            const woken = await skillRepositories.pushed({
+              ...push,
+              connectionIds,
+            });
+            logger.info("A GitHub push woke skill repository checks", {
+              delivery_id: deliveryId,
+              installation_id: push.installationId,
+              repository_id: push.repositoryId,
+              ref: push.ref,
+              woken,
+            });
+          },
         }),
         limiter: createSlackEventsLimiter(),
         logger,

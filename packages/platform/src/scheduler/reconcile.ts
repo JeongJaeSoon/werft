@@ -12,7 +12,11 @@ import {
   reensure,
   runsRetracted,
 } from "./launch.ts";
-import { DRAIN_FINALIZE_GRACE_MS } from "./options.ts";
+import {
+  DRAIN_FINALIZE_GRACE_MS,
+  type ProxyRefusal,
+  proxyRefusalText,
+} from "./options.ts";
 import {
   fieldsOf,
   messageOf,
@@ -34,9 +38,6 @@ import type {
 } from "./ports/scheduler-store.ts";
 import { replace, teardown } from "./replace.ts";
 
-const GATEWAY_PORT_DOC =
-  "https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/upgrade-compose/#the-release-that-moves-the-worker-gateway-to-port-3200";
-
 // The worker's error line for a claim answered with a 403 that is not the
 // gateway's. What answered follows only from a worker that relays it; an
 // older one prints the status alone.
@@ -45,22 +46,25 @@ const CLAIM_REFUSED =
 const NOT_ALLOWLISTED = "egress denied: destination is not allowlisted";
 
 /**
- * What to tell the operator when a worker died before its claim because the
- * egress proxy turned its gateway call away. The gateway's own refusals carry
- * an error code, which the worker prints in place of the status, so a bare
- * 403 on the claim is the proxy's. The text is fixed: nothing is copied from
- * the tail, which may carry whatever the worker printed.
+ * Whether a worker died before its claim because the egress proxy turned its
+ * gateway call away. The gateway's own refusals carry an error code, which the
+ * worker prints in place of the status, so a bare 403 on the claim is the
+ * proxy's. Nothing is copied from the tail, which may carry whatever the
+ * worker printed.
  */
-function proxyRefusalOf(logTail: string | undefined): string | undefined {
+function proxyRefusalOf(logTail: string | undefined): ProxyRefusal | undefined {
   const refused = logTail?.match(CLAIM_REFUSED);
   if (!refused) return undefined;
   const said = refused[1];
   if (said !== undefined && !said.startsWith(NOT_ALLOWLISTED)) {
     // Another refusal of the proxy's (an address it never dials) or another
     // hop's answer: the allowlist is not the fix.
-    return `the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason. See ${GATEWAY_PORT_DOC}`;
+    return { kind: "unconfirmed" };
   }
-  return `the egress proxy refused the worker's bootstrap-claim (${said === undefined ? "HTTP 403" : "destination is not allowlisted"}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL. See ${GATEWAY_PORT_DOC}`;
+  return {
+    kind: "not_allowlisted",
+    said: said === undefined ? "HTTP 403" : "destination is not allowlisted",
+  };
 }
 
 // The worker's own line for a lease it lost (`apps/worker`, worker-host.ts).
@@ -373,7 +377,11 @@ async function reconcile(
       await reensure(ctx, execution, execution.pendingReplacement ?? "missing");
       return;
     }
-    const refusal = proxyRefusalOf(observed.logTail);
+    const refused = proxyRefusalOf(observed.logTail);
+    const refusal =
+      refused === undefined
+        ? undefined
+        : (ctx.options.proxyRefusalNotice ?? proxyRefusalText)(refused);
     const outcome = await launchFailed(
       ctx,
       execution,

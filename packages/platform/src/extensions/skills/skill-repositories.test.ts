@@ -253,6 +253,10 @@ function memoryStore() {
   /** What the next daily pass is handed. */
   const due: Array<{ workspaceId: string; id: string }> = [];
   const dueAsked: Array<{ before: Date; limit: number; claimMs: number }> = [];
+  /** What the next push's lookup is handed. */
+  const pushTargets: Array<{ workspaceId: string; id: SkillRepositoryId }> = [];
+  const pushAsked: Array<Parameters<SkillRepositoryStore["pushTargets"]>[0]> =
+    [];
   const view = (row: Row): SkillRepository => {
     const { holder: _holder, kept: _kept, skills, ...repository } = row;
     return {
@@ -587,6 +591,10 @@ function memoryStore() {
       dueAsked.push({ before, limit, claimMs });
       return due.splice(0);
     },
+    async pushTargets(input) {
+      pushAsked.push(input);
+      return pushTargets.splice(0);
+    },
   };
   return {
     store,
@@ -598,6 +606,8 @@ function memoryStore() {
     extended,
     due,
     dueAsked,
+    pushTargets,
+    pushAsked,
   };
 }
 
@@ -2158,6 +2168,94 @@ describe("a repository an installation of the App covers", () => {
     expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
       "unreadable",
     );
+  });
+
+  const PUSH = {
+    connectionIds: [CONNECTION],
+    installationId: 60,
+    repositoryId: 7,
+    ref: "refs/heads/main",
+  };
+
+  /** Until no check holds the repository: a push's checks run after it returns. */
+  async function settled(rows: ReturnType<typeof setup>["rows"], id: string) {
+    for (let i = 0; i < 200 && rows.get(id)?.holder !== null; i++) {
+      await Bun.sleep(1);
+    }
+    expect(rows.get(id)?.holder).toBeNull();
+  }
+
+  test("a push checks the repositories the store matched under the push trigger, and the version keeps it as a webhook's", async () => {
+    const { service, state, rows, registered, pushTargets, pushAsked, id } =
+      await installed();
+    const skillId = rows.get(id)?.skills[0]?.id ?? "";
+    await service.setSwitch(caller(), id, skillId, true);
+    registered.length = 0;
+    changed(state);
+    pushTargets.push({ workspaceId: WORKSPACE, id: id as SkillRepositoryId });
+    expect(await service.pushed(PUSH)).toBe(1);
+    expect(pushAsked).toEqual([PUSH]);
+    await settled(rows, id);
+    expect(rows.get(id)?.lastSync).toMatchObject({
+      trigger: { kind: "push", userId: null },
+      result: "listed",
+      commit: COMMIT_A,
+    });
+    expect(registered).toHaveLength(1);
+    expect(registered[0]?.git).toMatchObject({
+      trigger: { kind: "webhook", deliveryId: null, userId: null },
+      repository: { trigger: { kind: "push", userId: null } },
+    });
+  });
+
+  test("a push to a repository its installation no longer reads reads nothing: the check asks GitHub first", async () => {
+    const { service, state, rows, covering, pushTargets, id } =
+      await installed();
+    for (const after of [
+      null,
+      { ...COVERING, permissions: { metadata: "read" as const } },
+      { ...COVERING, suspendedAt: new Date(0) },
+    ]) {
+      covering[1234] = after;
+      pushTargets.push({ workspaceId: WORKSPACE, id: id as SkillRepositoryId });
+      expect(await service.pushed(PUSH)).toBe(1);
+      await settled(rows, id);
+      expect(rows.get(id)?.lastSync).toMatchObject({
+        trigger: { kind: "push" },
+        result: "access_lost",
+        commit: null,
+      });
+      expect(state.calls).toEqual([]);
+    }
+  });
+
+  test("pushes that arrive while a check runs fold into one more run", async () => {
+    const { service, state, rows, pushTargets, id } = await installed();
+    let release = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    for (let i = 0; i < 3; i++) {
+      pushTargets.push({ workspaceId: WORKSPACE, id: id as SkillRepositoryId });
+      expect(await service.pushed(PUSH)).toBe(1);
+    }
+    for (let i = 0; i < 200 && !state.calls.includes("tree a"); i++) {
+      await Bun.sleep(1);
+    }
+    state.gate = null;
+    release();
+    await settled(rows, id);
+    expect(state.calls.filter((call) => call.startsWith("tree"))).toEqual([
+      "tree a",
+      "tree a",
+    ]);
+  });
+
+  test("a push the store matched no repository for checks nothing", async () => {
+    const { service, state, pushAsked } = await installed();
+    expect(await service.pushed({ ...PUSH, ref: "refs/heads/other" })).toBe(0);
+    expect(pushAsked).toEqual([{ ...PUSH, ref: "refs/heads/other" }]);
+    expect(state.calls).toEqual([]);
   });
 });
 
