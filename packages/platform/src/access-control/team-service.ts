@@ -23,7 +23,11 @@ import type {
   TeamStore,
 } from "./ports/team-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
-import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
+import {
+  MANAGING_TEAM_EMPTIED,
+  NOT_FOUND,
+  SessionServiceError,
+} from "./service-errors.ts";
 
 // Teams. Every route asks the policy for `team.manage` on the workspace (owner,
 // admin), and the store re-reads that role under a share lock in the
@@ -133,6 +137,8 @@ export function createTeamService(deps: {
         throw OUTRANKED();
       case "member_disabled":
         throw MEMBER_DISABLED();
+      case "managing_team_emptied":
+        throw MANAGING_TEAM_EMPTIED(result.agentIds);
       case "unchanged":
         return { team: teamView(result.team), receipt_id: null };
       default:
@@ -293,6 +299,9 @@ export function createTeamService(deps: {
           throw OUTRANKED();
         case "member_disabled":
           throw MEMBER_DISABLED();
+        // A role change never empties a team: every role counts.
+        case "managing_team_emptied":
+          throw MANAGING_TEAM_EMPTIED(result.agentIds);
         case "unchanged":
           return { team: teamView(result.team), receipt_id: null };
         default:

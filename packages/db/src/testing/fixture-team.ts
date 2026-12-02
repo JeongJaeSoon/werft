@@ -50,6 +50,22 @@ export async function joinFixtureTeam(
     .onConflictDoNothing();
 }
 
+/**
+ * Marks the workspace's fixture team as the holding team of migration 0243:
+ * its members stay inside every agent it manages but administer none (only
+ * its leads would), for a test about someone inside an agent who is not its
+ * admin. Workspace-wide sessions of its agents reach every member.
+ */
+export async function holdFixtureTeam(
+  db: Database,
+  workspaceId: string,
+): Promise<void> {
+  await db
+    .update(memberTeams)
+    .set({ holdsUnassigned: true })
+    .where(eq(memberTeams.id, await fixtureTeam(db, workspaceId)));
+}
+
 interface Queryable {
   query(
     text: string,

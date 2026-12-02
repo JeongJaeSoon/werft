@@ -65,7 +65,7 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
   LAST_ADMIN:
     "워크스페이스에는 어드민이 한 명 이상 있어야 합니다 — 다른 사람을 먼저 어드민으로 바꾸세요.",
   LAST_AGENT_ADMIN:
-    "에이전트에는 관리자가 한 명 이상 있어야 합니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+    "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 구성원을 남기거나 먼저 추가하세요.",
   ADMIN_SUBJECT_INACTIVE:
     "비활성 사람이나 활성 구성원이 없는 팀은 관리자로 정할 수 없습니다 — 활성 구성원이나 그런 사람이 있는 팀을 고르세요.",
   AGENT_NOT_OWNERLESS:
@@ -238,7 +238,7 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
   LAST_ADMIN:
     "A workspace needs at least one admin — make someone else an admin first.",
   LAST_AGENT_ADMIN:
-    "An agent needs at least one admin — add another person or team as an admin first.",
+    "This change would leave an agent with no admin — keep an active member in its responsible team, or add one first.",
   ADMIN_SUBJECT_INACTIVE:
     "A disabled person or a team with no active member can't be the admin — pick an active member or a team that has one.",
   AGENT_NOT_OWNERLESS:
@@ -429,7 +429,7 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
   LAST_ADMIN:
     "ワークスペースにはアドミンが 1 人以上必要です — 先に他の人をアドミンにしてください。",
   LAST_AGENT_ADMIN:
-    "エージェントには管理者が 1 人以上必要です — 先に別の人かチームを管理者に追加してください。",
+    "この変更では管理者のいないエージェントが生じます — 担当チームに有効なメンバーを残すか、先に追加してください。",
   ADMIN_SUBJECT_INACTIVE:
     "無効な人や有効なメンバーのいないチームは管理者にできません — 有効なメンバーか、そういう人がいるチームを選んでください。",
   AGENT_NOT_OWNERLESS:

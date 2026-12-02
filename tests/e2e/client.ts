@@ -240,6 +240,11 @@ export async function e2eStack({
       "/v1/teams",
       { name: `e2e-${crypto.randomUUID().slice(0, 8)}` },
     );
+    // An agent's managing team needs an active member.
+    const me = await web<{ user: { id: string } }>(200, "GET", "/v1/auth/me");
+    await web(200, "POST", `/v1/teams/${team.id}/members`, {
+      user_id: me.user.id,
+    });
     return web<{
       agent: { id: string; activation_revision: number };
       versions: { id: string }[];

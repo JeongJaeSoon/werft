@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type SkillRepositoryId,
   scopesForRole,
   skillRepositoryGenerationSchema,
   type WorkspaceRole,
@@ -1040,7 +1041,21 @@ describe("the source name a registration takes", () => {
         github: { repositoryId: 9, repository: "acme/skills", ownerId: 71 },
         read,
       }),
-    ).toEqual({ outcome: "source_name_taken" });
+    ).toEqual({
+      outcome: "source_name_taken",
+      holders: [
+        {
+          id: one.first.repository.id as SkillRepositoryId,
+          repository: "anthropics/skills",
+          sourceName: "skills",
+        },
+        {
+          id: second.repository.id as SkillRepositoryId,
+          repository: "acme/skills",
+          sourceName: "acme-skills",
+        },
+      ],
+    });
     expect(await store.list(one.workspaceId)).toHaveLength(2);
 
     await store.remove(one.managed(one.id));
@@ -1102,4 +1117,55 @@ describe("what the tables refuse", () => {
       ),
     ).toContain("skill_repositories_workspace_repository_uniq");
   });
+});
+
+describe("a registration whose source names overlap others' by key", () => {
+  const read = {
+    discovery: "folders" as const,
+    plugins: [],
+    commit: COMMIT_A,
+    license: null,
+    entries: [entry("skills/pdf")],
+  };
+
+  test.each([
+    [
+      "cut to 63, the same",
+      // The first keeps the hyphen its cut ended on; its key does not.
+      [`one/${"a".repeat(62)}-tail`, `two/acme-${"a".repeat(70)}`],
+      `acme/${"a".repeat(62)}`,
+    ],
+    ["lowered, the same", ["one/tools", "two/ACME-Tools"], "ACME/Tools"],
+    [
+      "NFC and NFD of one name",
+      ["one/caf\u{e9}", "two/acme-caf\u{e9}"],
+      "acme/cafe\u{301}",
+    ],
+  ])(
+    "%s: refused with nothing written, naming the repositories that hold them",
+    async (_case, holders, repository) => {
+      const one = await registered();
+      const held = [];
+      for (const [at, name] of holders.entries()) {
+        const result = await one.register({
+          github: { repositoryId: 20 + at, repository: name, ownerId: 80 },
+          read,
+        });
+        if (result.outcome !== "registered") throw new Error(result.outcome);
+        held.push({
+          id: result.repository.id as SkillRepositoryId,
+          repository: name,
+          sourceName: result.repository.sourceName,
+        });
+      }
+      const before = await db.select().from(skillRepositories);
+      expect(
+        await one.register({
+          github: { repositoryId: 30, repository, ownerId: 81 },
+          read,
+        }),
+      ).toEqual({ outcome: "source_name_taken", holders: held });
+      expect(await db.select().from(skillRepositories)).toEqual(before);
+    },
+  );
 });

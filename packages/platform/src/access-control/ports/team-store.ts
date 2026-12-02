@@ -59,6 +59,8 @@ export type DeleteTeamResult =
   | { outcome: "manages_agents"; agentIds: string[] };
 
 /**
+ * `managing_team_emptied`: removing the person would leave these agents'
+ * managing team with no active member, so nothing is written.
  * `not_member`: the person is not a live member of the team's workspace.
  * `unchanged`: already in (add) or already out (remove); no receipt.
  * `member_disabled`: the person's membership or account is off, so a remove
@@ -66,6 +68,7 @@ export type DeleteTeamResult =
  */
 export type TeamMembershipResult =
   | { outcome: "added" | "removed" | "changed" | "unchanged"; team: Team }
+  | { outcome: "managing_team_emptied"; agentIds: string[] }
   | {
       outcome:
         | "not_found"

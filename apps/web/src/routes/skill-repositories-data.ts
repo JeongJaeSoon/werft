@@ -519,5 +519,33 @@ export function repositoryRefusalText(
   const issues = issueReasons(t, issuesOf(error)).map((issue) =>
     [issue.text, ...issue.details].join(" "),
   );
-  return [t(key), ...issues].join(" ");
+  // `source_name_taken` names the repositories that hold the names.
+  const holders = holdersOf(error);
+  return [
+    t(key),
+    ...issues,
+    ...(holders.length === 0
+      ? []
+      : [t("skills.repos.refused.source_name_holders", { holders })]),
+  ].join(" ");
+}
+
+function holdersOf(error: ApiError): string {
+  const holders = (error.details as { holders?: unknown } | null)?.holders;
+  if (!Array.isArray(holders)) return "";
+  return holders
+    .filter(
+      (one: unknown): one is { repository: string; source_name: string } => {
+        const fields = one as {
+          repository?: unknown;
+          source_name?: unknown;
+        } | null;
+        return (
+          typeof fields?.repository === "string" &&
+          typeof fields.source_name === "string"
+        );
+      },
+    )
+    .map((one) => `${one.repository} (${one.source_name})`)
+    .join(", ");
 }

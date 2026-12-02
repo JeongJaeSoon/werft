@@ -38,8 +38,9 @@ export function useAgentAccess(agent: Agent): AgentAccess {
 
 /**
  * The server's agent-admin rule read from what the viewer may read: an admin
- * row naming them, an admin team they are in, or the lead role in the
- * managing team.
+ * row naming them, an admin team they are in, or the managing team. The
+ * holding team's members are not admins there; the server refuses their
+ * writes, which the page shows as any refusal.
  */
 export function useAgentAdmin(
   agent: Agent,
@@ -59,7 +60,7 @@ export function useAgentAdmin(
     admins.data?.users.some((user) => user.user_id === me) ||
     (roles !== undefined &&
       admins.data?.teams.some((team) => roles.has(team.team_id))) ||
-    roles?.get(agent.managing_team_id) === "lead";
+    roles?.has(agent.managing_team_id);
   if (manages) return "admin";
   if (admins.isError || mine.isError) return "read";
   if (!admins.data || !mine.data) return "pending";

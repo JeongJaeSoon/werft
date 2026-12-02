@@ -27,7 +27,8 @@ export type AgentAdmins = {
 /**
  * `subject_not_found`: no live member or live team by that id in the agent's
  * workspace. `unchanged`: already an admin (add) or already not (remove).
- * `last_admin`: the removal would leave the agent with no admin row.
+ * `last_admin`: the removal would leave an agent of the holding team with no
+ * admin row; any other agent's admins are its managing team's members.
  */
 export type AgentAdminChangeResult =
   | { outcome: "added" | "removed" | "unchanged"; admins: AgentAdmins }
@@ -46,9 +47,12 @@ export type AgentAdminChangeResult =
  * `team_not_allowed`: anyone else naming a team they are not in.
  * `team_holding`: the team only holds agents that had none before teams were
  * required; no one names it as a destination.
+ * `team_empty`: the team has no active member, so the agent would have no
+ * admin through it.
  */
 export type SetManagingTeamResult =
   | { outcome: "set" | "unchanged"; agent: Agent }
+  | { outcome: "team_empty"; agentIds: string[] }
   | {
       outcome:
         | "not_found"

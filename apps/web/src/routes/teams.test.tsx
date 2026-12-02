@@ -2398,8 +2398,8 @@ describe("에이전트 관리자", () => {
     expect(dialog.textContent).not.toContain("나 자신을 빼면");
   });
 
-  test("관리자가 하나뿐이면 빼기 버튼이 꺼지고, 왜 꺼졌는지 버튼에 이어진 말로 보인다", async () => {
-    const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+  test("관리자 행이 하나뿐이어도 뺄 수 있다: 담당 팀 구성원이 관리자로 남는다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
       [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, admins()),
@@ -2407,12 +2407,8 @@ describe("에이전트 관리자", () => {
     const remove = (await screen.findByRole("button", {
       name: "Mate을(를) 관리자에서 빼기",
     })) as HTMLButtonElement;
-    expect(remove.disabled).toBe(true);
-    const describedBy = remove.getAttribute("aria-describedby") ?? "";
-    expect(document.getElementById(describedBy)?.textContent).toBe(
-      "에이전트에는 관리자가 한 명 이상 있어야 합니다. 마지막 관리자를 빼려면 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
-    );
-    expect(api.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(remove.disabled).toBe(false);
+    expect(remove.getAttribute("aria-describedby")).toBeNull();
   });
 
   test("둘이면 둘 다 뺄 수 있고 안내가 없다", async () => {
@@ -2429,10 +2425,9 @@ describe("에이전트 관리자", () => {
       expect(remove.disabled).toBe(false);
       expect(remove.getAttribute("aria-describedby")).toBeNull();
     }
-    expect(screen.queryByText(/관리자가 한 명 이상/)).toBeNull();
   });
 
-  test("다른 곳에서 먼저 빠져 서버가 마지막 관리자(409 LAST_AGENT_ADMIN)로 거절하면 그 이유를 보이고 목록을 다시 읽는다", async () => {
+  test("서버가 관리자가 남지 않는다(409 LAST_AGENT_ADMIN)고 거절하면 그 이유를 보이고 목록을 다시 읽는다", async () => {
     // The team leaves elsewhere after the first read.
     let reads = 0;
     renderAt(`/agents/${AGENT_ID}?tab=admins`, {
@@ -2454,14 +2449,11 @@ describe("에이전트 관리자", () => {
     await user.click(within(dialog).getByRole("button", { name: "빼기" }));
     expect(
       await screen.findByText(
-        "마지막 에이전트 관리자는 뺄 수 없습니다 — 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
+        "이 변경으로 관리자가 없는 에이전트가 생깁니다 — 담당 팀에 활성 구성원을 남기거나 먼저 추가하세요.",
       ),
     ).toBeDefined();
-    await screen.findByText(/관리자가 한 명 이상/);
-    const remove = screen.getByRole("button", {
-      name: "Mate을(를) 관리자에서 빼기",
-    }) as HTMLButtonElement;
-    expect(remove.disabled).toBe(true);
+    // The list is read again, as it stands after the other change.
+    await waitFor(() => expect(reads).toBeGreaterThanOrEqual(2));
   });
 
   test("관리 목록 상한은 서버의 상한과 같다", () => {

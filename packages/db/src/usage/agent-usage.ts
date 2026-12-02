@@ -9,6 +9,7 @@ import {
   type UsageFacts,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { adminByManagingRole } from "../access-control/index.ts";
 import { lockPeople, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -97,7 +98,7 @@ export async function usageOf(
     directAdmin: false,
     usageTeams: [],
     adminTeams: [],
-    managingLead: null,
+    managingAdmin: null,
     managingMember: null,
   };
   if (agentKey || scope === "workspace" || who.userId === null) {
@@ -141,22 +142,22 @@ export async function usageOf(
   const teamIds = [
     ...new Set([...targets, ...lent, agent.managingTeamId]),
   ].sort();
-  const live = new Set(
-    (
-      await run(
-        tx
-          .select({ id: memberTeams.id })
-          .from(memberTeams)
-          .where(
-            and(
-              eq(memberTeams.workspaceId, workspaceId),
-              inArray(memberTeams.id, teamIds),
-              isNull(memberTeams.archivedAt),
-            ),
-          )
-          .orderBy(asc(memberTeams.id)),
+  const liveRows = await run(
+    tx
+      .select({ id: memberTeams.id, holds: memberTeams.holdsUnassigned })
+      .from(memberTeams)
+      .where(
+        and(
+          eq(memberTeams.workspaceId, workspaceId),
+          inArray(memberTeams.id, teamIds),
+          isNull(memberTeams.archivedAt),
+        ),
       )
-    ).map((row) => row.id),
+      .orderBy(asc(memberTeams.id)),
+  );
+  const live = new Set(liveRows.map((row) => row.id));
+  const holding = liveRows.some(
+    (row) => row.id === agent.managingTeamId && row.holds,
   );
   if (lock && lent.some((id) => live.has(id))) {
     await tx
@@ -201,7 +202,9 @@ export async function usageOf(
   const managing = agent.managingTeamId;
   if (live.has(managing) && roleIn.has(managing)) {
     if (published) facts.managingMember = managing;
-    if (roleIn.get(managing) === "lead") facts.managingLead = managing;
+    if (adminByManagingRole(roleIn.get(managing) ?? "", holding)) {
+      facts.managingAdmin = managing;
+    }
   }
   return decideUsage(facts);
 }
@@ -295,6 +298,7 @@ export async function lockEditRight(
       .where(eq(agents.id, agentId));
     managingTeam = row?.teamId ?? null;
   }
+  let managingHolds = false;
   const readTeams = [
     ...new Set([
       ...added,
@@ -306,7 +310,11 @@ export async function lockEditRight(
   const roleIn = new Map<string, string>();
   if (readTeams.length > 0) {
     const teams = await tx
-      .select({ id: memberTeams.id, archivedAt: memberTeams.archivedAt })
+      .select({
+        id: memberTeams.id,
+        archivedAt: memberTeams.archivedAt,
+        holds: memberTeams.holdsUnassigned,
+      })
       .from(memberTeams)
       .where(
         and(
@@ -318,6 +326,7 @@ export async function lockEditRight(
       .for("share");
     for (const team of teams) {
       if (team.archivedAt === null) liveTeams.add(team.id);
+      if (team.id === managingTeam) managingHolds = team.holds;
     }
     if (!manager) {
       if (adminTeams.length > 0) {
@@ -353,7 +362,8 @@ export async function lockEditRight(
       adminTeams.some((id) => liveTeams.has(id) && roleIn.has(id)) ||
       (managingTeam !== null &&
         liveTeams.has(managingTeam) &&
-        roleIn.get(managingTeam) === "lead");
+        roleIn.has(managingTeam) &&
+        adminByManagingRole(roleIn.get(managingTeam) ?? "", managingHolds));
     if (!administers) return null;
   }
   return { liveTeams, roleIn };

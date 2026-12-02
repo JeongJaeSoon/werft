@@ -259,3 +259,100 @@ describe("two versions from one repository share a plugin name", () => {
     expect(last).toContain("body-of-bundle-docx");
   }, 60_000);
 });
+
+describe("plugin names a repository source may give the engine", () => {
+  function plugin(
+    home: string,
+    dir: string,
+    name: string,
+    skill: string,
+  ): string {
+    const path = join(home, dir);
+    mkdirSync(join(path, ".claude-plugin"), { recursive: true });
+    writeFileSync(
+      join(path, ".claude-plugin", "plugin.json"),
+      JSON.stringify({ name }),
+    );
+    mkdirSync(join(path, "skills", skill), { recursive: true });
+    writeFileSync(
+      join(path, "skills", skill, "SKILL.md"),
+      `---\nname: ${skill}\ndescription: "plugin-name-probe-${dir}"\n---\nbody-of-${dir}\n`,
+    );
+    return path;
+  }
+
+  /** Calls each name in turn, then ends; returns what the model was last sent. */
+  async function callEach(
+    config: ClaudeRuntimeConfig,
+    plugins: string[],
+    names: string[],
+  ): Promise<{ asked: string; last: string }> {
+    let step = 0;
+    server = startFakeAnthropicServer(() => {
+      const name = names[step];
+      step += 1;
+      return name === undefined
+        ? textReply("done")
+        : toolReply("Skill", { skill: name });
+    });
+    const run = start(
+      {
+        ...config,
+        identities: {
+          plugins: Object.fromEntries(
+            plugins.map((path, at) => [path, `digest-${at}`]),
+          ),
+        },
+        plugins: plugins.map((path) => ({ type: "local" as const, path })),
+      },
+      server.url,
+    );
+    const frames = consume(run);
+    await run.ready();
+    run.send({ message: "use them", uuid: crypto.randomUUID() });
+    await frames;
+    return {
+      asked: JSON.stringify(server.requests),
+      last: JSON.stringify(server.requests.at(-1)?.body.messages),
+    };
+  }
+
+  test("a source and one told apart by a hash tail both launch their own skill of one name", async () => {
+    const { config } = await session();
+    const plain = plugin(config.home, "bundle-plain", "x", "x");
+    const hashed = plugin(config.home, "bundle-hashed", "x-1a2b3c4d", "x");
+    const { asked, last } = await callEach(
+      config,
+      [plain, hashed],
+      ["x:x", "x-1a2b3c4d:x"],
+    );
+    expect(asked).toContain("plugin-name-probe-bundle-plain");
+    expect(asked).toContain("plugin-name-probe-bundle-hashed");
+    expect(last).toContain("Launching skill: x:x");
+    expect(last).toContain("Launching skill: x-1a2b3c4d:x");
+    expect(last).toContain(
+      `Base directory for this skill: ${join(plain, "skills", "x")}`,
+    );
+    expect(last).toContain(
+      `Base directory for this skill: ${join(hashed, "skills", "x")}`,
+    );
+    expect(last).toContain("body-of-bundle-plain");
+    expect(last).toContain("body-of-bundle-hashed");
+  }, 60_000);
+
+  test("the longest name, a 63-character source and a 64-character skill, is listed and launches", async () => {
+    const { config } = await session();
+    const source = `s${"o".repeat(61)}e`;
+    const skill = `k${"i".repeat(62)}l`;
+    const name = `${source}:${skill}`;
+    expect(name).toHaveLength(128);
+    const longest = plugin(config.home, "bundle-longest", source, skill);
+    const { asked, last } = await callEach(config, [longest], [name]);
+    expect(asked).toContain("plugin-name-probe-bundle-longest");
+    expect(last).toContain(`Launching skill: ${name}`);
+    expect(last).toContain(
+      `Base directory for this skill: ${join(longest, "skills", skill)}`,
+    );
+    expect(last).toContain("body-of-bundle-longest");
+  }, 60_000);
+});
