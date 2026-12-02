@@ -751,6 +751,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         running_count: 0,
         parked_wait_count: 0,
         slack_action: null,
+        pending_channel_count: 0,
         engine: null,
         channels: [],
       },
@@ -771,6 +772,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         running_count: 0,
         parked_wait_count: 0,
         slack_action: null,
+        pending_channel_count: 0,
         engine: "claude_agent_sdk",
         channels: [],
       },
@@ -946,11 +948,12 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       "active",
       await app(deletedInstalled, { state: "deleted", botTokenRef: null }),
     );
-    // A private channel waits for an agent admin's approval.
+    // A private channel waiting for approval is no step: the summary counts
+    // it apart, for those who may approve it.
     const waiting = await newId();
     await app(waiting);
     await privateChannel(waiting, await installed(waiting));
-    // The home step comes before a channel waiting for approval.
+    // The home step shows, whatever channel waits.
     const waitingHomeless = await newId();
     await app(waitingHomeless);
     await privateChannel(waitingHomeless, await identity(waitingHomeless));
@@ -999,7 +1002,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       "events_unverified",
       "home_unset",
       null,
-      "channel_pending",
+      null,
       "home_unset",
       null,
     ]);

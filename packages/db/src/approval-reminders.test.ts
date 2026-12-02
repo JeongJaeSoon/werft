@@ -539,6 +539,29 @@ describe("the agent's summary for the admin home", () => {
   });
 });
 
+describe("who sees the admin home's parked count", () => {
+  test("the agent's admins who may approve: a member who administers it and an admin who does, not an admin who administers no agent", async () => {
+    const w = await world({ channel: "web", thread: false });
+    const seen = async (userId: string) =>
+      (
+        await agentSummaries(db, w.workspaceId, [w.agentId], {
+          userId,
+          apiKeyId: null,
+        })
+      ).get(w.agentId)?.parked_wait_count;
+    // w.admin is a member and the agent's admin; w.owner a workspace admin
+    // who administers no agent until made its admin below.
+    expect(await seen(w.admin)).toBe(1);
+    expect(await seen(w.owner)).toBe(0);
+    await db.insert(agentAdmins).values({
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      userId: w.owner,
+    });
+    expect(await seen(w.owner)).toBe(1);
+  });
+});
+
 describe("slack_outbox_channel_check", () => {
   test("an approval wait's DM may name a Slack user as its channel; no other kind may", async () => {
     const w = await world({ channel: "web", thread: false });

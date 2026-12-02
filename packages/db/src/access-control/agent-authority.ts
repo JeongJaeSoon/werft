@@ -5,15 +5,13 @@ import type { Database } from "../queries.ts";
 import {
   agentReleases,
   agents,
-  memberships,
   sessionLinks,
   sessions,
   surfaceBindings,
-  users,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { usageOf as usageDecisionOf } from "../usage/index.ts";
-import { administers, insideAgent } from "./administers.ts";
+import { agentsAdministeredBy, insideAgent } from "./administers.ts";
 
 export function createDatabaseAgentAuthority(db: Database): AgentAuthority {
   return {
@@ -109,28 +107,13 @@ export function createDatabaseAgentAuthority(db: Database): AgentAuthority {
       if (![workspaceId, agentId, userId].every((v) => UUID.test(v))) {
         return false;
       }
-      const [row] = await db
-        .select({ userId: memberships.userId })
-        .from(memberships)
-        .innerJoin(
-          users,
-          and(eq(users.id, memberships.userId), isNull(users.disabledAt)),
-        )
-        .where(
-          and(
-            eq(memberships.workspaceId, workspaceId),
-            eq(memberships.userId, userId.toLowerCase()),
-            isNull(memberships.disabledAt),
-            administers(
-              db,
-              workspaceId,
-              userId.toLowerCase(),
-              agentId.toLowerCase(),
-            ),
-          ),
-        )
-        .limit(1);
-      return row !== undefined;
+      const admin = await agentsAdministeredBy(
+        db,
+        workspaceId,
+        userId.toLowerCase(),
+        [agentId.toLowerCase()],
+      );
+      return admin.size > 0;
     },
 
     async usageOf(workspaceId, agentId, who) {

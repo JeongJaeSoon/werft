@@ -293,6 +293,7 @@ describe("에이전트 목록", () => {
       needs_input_count: 0,
       parked_wait_count: 0,
       slack_action: null,
+      pending_channel_count: 0,
     };
     const agents = [
       {
@@ -387,6 +388,7 @@ describe("에이전트 목록", () => {
       running_count: 0,
       parked_wait_count: 0,
       slack_action: null,
+      pending_channel_count: 0,
       engine: "codex_app_server",
       channels: [],
     };
@@ -808,6 +810,7 @@ describe("에이전트 목록 탭과 검색", () => {
         needs_input_count: 0,
         parked_wait_count: 0,
         slack_action: null,
+        pending_channel_count: 0,
         running_count,
         engine: "claude_agent_sdk" as const,
         channels,
@@ -1121,18 +1124,22 @@ describe("에이전트 목록 페이지", () => {
 describe("Slack 조치 링크", () => {
   beforeEach(() => localStorage.clear());
 
+  // Each step, then channels waiting for the reader's approval, apart from a
+  // step or alone.
   const ACTIONS = [
-    ["events_failed", "이벤트 주소 등록 실패"],
-    ["events_unverified", "이벤트 주소 확인 대기"],
-    ["install", "앱 설치 대기"],
-    ["reinstall", "다시 설치 필요"],
-    ["home_unset", "홈 채널 지정 필요"],
-    [null, null],
+    ["events_failed", 0, "이벤트 주소 등록 실패"],
+    ["events_unverified", 0, "이벤트 주소 확인 대기"],
+    ["install", 0, "앱 설치 대기"],
+    ["reinstall", 0, "다시 설치 필요"],
+    ["home_unset", 0, "홈 채널 지정 필요"],
+    [null, 0, null],
+    ["home_unset", 2, "홈 채널 지정 필요, 채널 승인 대기"],
+    [null, 1, "채널 승인 대기"],
   ] as const;
 
   function listed() {
     const base = agentServer().detail().agent;
-    return ACTIONS.map(([action], n) => ({
+    return ACTIONS.map(([action, pending], n) => ({
       ...base,
       id: `5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8${n}`,
       slug: `agent-${n}`,
@@ -1154,6 +1161,7 @@ describe("Slack 조치 링크", () => {
         running_count: 0,
         parked_wait_count: 0,
         slack_action: action,
+        pending_channel_count: pending,
         engine: null,
         channels: [],
       },
@@ -1175,7 +1183,7 @@ describe("Slack 조치 링크", () => {
     });
     await screen.findByRole("link", { name: "에이전트 0" });
     // The warning mark's note holds the reason in words.
-    ACTIONS.forEach(([, reason], n) => {
+    ACTIONS.forEach(([, , reason], n) => {
       const link = slackLinkOf(`에이전트 ${n}`);
       if (reason === null) {
         expect(link === null).toBe(true);

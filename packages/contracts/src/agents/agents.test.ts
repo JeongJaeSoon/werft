@@ -984,6 +984,7 @@ describe("agent list summary", () => {
     running_count: 2,
     parked_wait_count: 0,
     slack_action: "home_unset" as const,
+    pending_channel_count: 0,
     engine: "pi_coding_agent" as const,
     channels: ["slack" as const, "github" as const],
   };

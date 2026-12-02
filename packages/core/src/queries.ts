@@ -547,9 +547,10 @@ export function agentPagesQuery(
 }
 
 /**
- * The agents whose Slack tab asks a person for something, or with sessions
- * parked waiting on approval, from the first page of the list; `more` says
- * the list went on past it.
+ * The agents whose Slack tab asks a person for something, has private
+ * channels the caller may approve waiting, or has sessions parked waiting on
+ * an approval the caller may give, from the first page of the list; `more`
+ * says the list went on past it.
  */
 export function agentSlackActionsQuery(client: ApiClient) {
   return queryOptions({
@@ -566,6 +567,7 @@ export function agentSlackActionsQuery(client: ApiClient) {
         items: page.items.filter(
           (agent) =>
             agent.summary?.slack_action ||
+            (agent.summary?.pending_channel_count ?? 0) > 0 ||
             (agent.summary?.parked_wait_count ?? 0) > 0,
         ),
         more: page.next_cursor !== null,
