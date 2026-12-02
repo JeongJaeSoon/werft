@@ -3400,6 +3400,7 @@ describe("compose layers", () => {
   };
   // The secrets whose core defaults serve the local stack only.
   const TEST_OPS_SECRETS = {
+    POSTGRES_APP_PASSWORD: "q".repeat(32),
     POSTGRES_PASSWORD: "test-ops-postgres-placeholder",
     EGRESS_AUTHORIZER_TOKEN: "test-ops-authorizer-placeholder",
   };
@@ -3986,12 +3987,21 @@ describe("compose layers", () => {
             name,
             image: expected[name],
           });
+        // The superuser's password is migrate's alone; every app connects
+        // as werft_app, with its own.
         const databaseUrl = service.environment?.DATABASE_URL;
         if (databaseUrl)
-          expect(databaseUrl).toContain(
-            `:${TEST_OPS_SECRETS.POSTGRES_PASSWORD}@`,
-          );
+          expect({ name, databaseUrl }).toEqual({
+            name,
+            databaseUrl:
+              name === "migrate"
+                ? `postgresql://postgres:${TEST_OPS_SECRETS.POSTGRES_PASSWORD}@postgres:5432/sessions`
+                : `postgresql://werft_app:${TEST_OPS_SECRETS.POSTGRES_APP_PASSWORD}@postgres:5432/sessions`,
+          });
       }
+      expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
+        TEST_OPS_SECRETS.POSTGRES_APP_PASSWORD,
+      );
       expect(services.scheduler?.environment?.WORKER_IMAGE).toBe(
         APP_IMAGES.WORKER_IMAGE,
       );
@@ -4024,6 +4034,40 @@ describe("compose layers", () => {
       );
       expect(services.api?.volumes ?? []).toEqual([]);
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test(
+    "no app of the local stack is handed the superuser either: each connects as werft_app, which migrate prepares right after it migrates",
+    () => {
+      const { exitCode, stderr, model } = render(LOCAL_LAYERS);
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+      const services = model?.services ?? {};
+      const app = "postgresql://werft_app:dev-app@postgres:5432/sessions";
+      expect(
+        Object.fromEntries(
+          Object.entries(services).flatMap(([name, service]) =>
+            service.environment?.DATABASE_URL
+              ? [[name, service.environment.DATABASE_URL]]
+              : [],
+          ),
+        ),
+      ).toEqual({
+        migrate: "postgresql://postgres:dev@postgres:5432/sessions",
+        api: app,
+        scheduler: app,
+        reconciler: app,
+        maintenance: app,
+        slack: app,
+      });
+      expect(services.migrate?.environment).toMatchObject({
+        POSTGRES_APP_USER: "werft_app",
+        POSTGRES_APP_PASSWORD: "dev-app",
+      });
+      expect((services.migrate?.command ?? []).join("\n")).toMatch(
+        /db:migrate\n\s*bun run --cwd packages\/db db:app-role\n/,
+      );
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

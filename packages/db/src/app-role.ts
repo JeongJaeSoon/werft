@@ -1,0 +1,153 @@
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
+import { createLogger } from "@werft-ai/observability";
+import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
+
+/**
+ * The role a Compose installation's apps connect as. The migrating role
+ * owns the tables and, on Compose, is the server's superuser; this one can
+ * read and write rows and nothing more, so a statement that reaches the
+ * database through an app cannot read the server's files, make a role, or
+ * change the schema. Run after every migrate: a table a migration added is
+ * granted here, and the password is set to the one given.
+ */
+export class AppRoleError extends Error {
+  override readonly name = "AppRoleError";
+}
+
+export interface AppRoleSession {
+  query(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
+export interface AppRoleOptions {
+  readonly role: string;
+  readonly password: string;
+  /** The password the migrating role connected with, where there is one. */
+  readonly migratingPassword?: string;
+}
+
+const ROLE_NAME = /^[a-z_][a-z0-9_]*$/;
+/** RFC 3986 unreserved: what a Compose-built DATABASE_URL carries unescaped. */
+const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
+const SCRAM_ITERATIONS = 4096;
+const LOCK_KEY = "db:app-role";
+
+/**
+ * What PostgreSQL stores for a SCRAM-SHA-256 password. Made here so the
+ * password is in no statement, and so in no server log.
+ */
+export function scramVerifier(
+  password: string,
+  salt: Buffer = randomBytes(16),
+): string {
+  const salted = pbkdf2Sync(password, salt, SCRAM_ITERATIONS, 32, "sha256");
+  const keyed = (text: string) =>
+    createHmac("sha256", salted).update(text).digest();
+  const stored = createHash("sha256").update(keyed("Client Key")).digest();
+  return `SCRAM-SHA-256$${SCRAM_ITERATIONS}:${salt.toString("base64")}$${stored.toString("base64")}:${keyed("Server Key").toString("base64")}`;
+}
+
+// Functions are granted whole: every one in public is the platform's own,
+// and one a migration keeps from PUBLIC is still the apps' to call.
+const grants = (role: string): readonly string[] => [
+  // PostgreSQL 15 and later create no database that lets every role make
+  // objects in public; one first made before that still does.
+  "REVOKE CREATE ON SCHEMA public FROM PUBLIC",
+  `GRANT USAGE ON SCHEMA public, drizzle TO ${role}`,
+  `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`,
+  `GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${role}`,
+  `GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${role}`,
+  `GRANT SELECT ON drizzle.__drizzle_migrations TO ${role}`,
+  `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`,
+  `ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO ${role}`,
+];
+
+export async function ensureAppRole(
+  db: AppRoleSession,
+  options: AppRoleOptions,
+): Promise<void> {
+  const { role, password } = options;
+  if (!ROLE_NAME.test(role))
+    throw new AppRoleError(
+      "POSTGRES_APP_USER must be a lower-case role name (letters, digits and _)",
+    );
+  if (!URL_SAFE.test(password))
+    throw new AppRoleError(
+      "POSTGRES_APP_PASSWORD may hold only letters, digits and . _ ~ - (it goes into DATABASE_URL unescaped)",
+    );
+  if (password === options.migratingPassword)
+    throw new AppRoleError(
+      "POSTGRES_APP_PASSWORD must differ from the migrating role's password: an app that holds that one can connect as the migrating role",
+    );
+  await db.query("BEGIN");
+  try {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [LOCK_KEY]);
+    const { rows } = await db.query(
+      "SELECT current_user::text AS migrating, EXISTS (SELECT FROM pg_roles WHERE rolname = $1) AS exists",
+      [role],
+    );
+    const found = rows[0] as { migrating: string; exists: boolean };
+    if (found.migrating === role)
+      throw new AppRoleError(
+        `role ${role} is the migrating role; the apps' role must be another`,
+      );
+    if (!found.exists) await db.query(`CREATE ROLE ${role}`);
+    await db.query(
+      `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${scramVerifier(password)}'`,
+    );
+    // An attribute is reset above; a membership is the other way to more
+    // than the grants below, and is left for whoever gave it to take back.
+    const held = await db.query(
+      "SELECT of.rolname::text AS name FROM pg_auth_members m JOIN pg_roles of ON of.oid = m.roleid JOIN pg_roles member ON member.oid = m.member WHERE member.rolname = $1 ORDER BY 1",
+      [role],
+    );
+    if (held.rows.length > 0)
+      throw new AppRoleError(
+        `role ${role} is a member of ${(held.rows as { name: string }[]).map(({ name }) => name).join(", ")}; revoke that before the apps connect as it`,
+      );
+    for (const statement of grants(role)) await db.query(statement);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK").catch(() => {});
+    throw error;
+  }
+}
+
+const APP_ROLE_POOL_TIMEOUTS: PoolTimeouts = {
+  connectMs: 5_000,
+  statementMs: 60_000,
+  queryMs: 90_000,
+};
+
+if (import.meta.main) {
+  const required = (name: string): string => {
+    const value = process.env[name];
+    if (!value)
+      throw new Error(`${name} is required to prepare the apps' database role`);
+    return value;
+  };
+  const databaseUrl = required("DATABASE_URL");
+  const role = required("POSTGRES_APP_USER");
+  const password = required("POSTGRES_APP_PASSWORD");
+  const logger = createLogger();
+  const pool = createEnforcedPool(
+    databaseUrl,
+    logger,
+    "app-role",
+    APP_ROLE_POOL_TIMEOUTS,
+  );
+  try {
+    const client = await pool.connect();
+    try {
+      await ensureAppRole(client, {
+        role,
+        password,
+        migratingPassword: decodeURIComponent(new URL(databaseUrl).password),
+      });
+    } finally {
+      client.release();
+    }
+    logger.info("db.app_role.ready", { role });
+  } finally {
+    await pool.end();
+  }
+}

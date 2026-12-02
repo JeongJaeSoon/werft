@@ -430,6 +430,7 @@ exit 1
             WORKER_IMAGE: pinned("worker"),
             EGRESS_PROXY_IMAGE: pinned("egress-proxy"),
             POSTGRES_PASSWORD: "x",
+            POSTGRES_APP_PASSWORD: "y",
             PLATFORM_SETTINGS_DOCUMENT: join(work, "settings.json"),
             EGRESS_AUTHORIZER_TOKEN: "x",
             PLATFORM_SECRET_KEY: "x",
