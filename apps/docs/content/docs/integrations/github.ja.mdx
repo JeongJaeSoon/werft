@@ -67,7 +67,7 @@ GitHub タブを一度も保存していないエージェントは、リリー�
 <a id="git-스킬-webhook" />
 ### Git スキルの webhook
 
-push webhook は署名を検証したうえで `202` で受け取るだけで、このイベントで新しいバージョンを探すスキルはない。スキルリポジトリは一日一回の確認とリポジトリ画面の **今すぐ確認** で新しいバージョンを探す。
+push webhook は署名を検証したうえで `202` で受け取る。App のインストールで読むスキルリポジトリは、追っているブランチやタグに push が来ると数秒のうちに確認を始めて新しいバージョンを探し、見つけたバージョンはほかの確認と同じく検査を通ったあと管理者の承認を待つ。確認は webhook の内容を信用せず、App のインストールがそのリポジトリをまだ覆っているか(停止されておらず contents 権限があるか)を先に GitHub に問い直す。確認が動いている間に来た push は次の確認一回にまとめる。公開リポジトリ(`access` が `public`)、オンのスキルがないリポジトリ、削除したリポジトリ、App のインストールから外れた(`access_lost`)か所有者が変わった(`owner_changed`)リポジトリは push で起こさない。これらと webhook のないインストールは、一日一回の確認とリポジトリ画面の **今すぐ確認** で新しいバージョンを探す。
 
 GitHub がインターネットから届くこの API の `https` アドレスは、admin が **設定 > 連携 > GitHub** の「Webhook の入口アドレス」に保存する(`PUT /v1/github-webhook-settings`、監査記録 `update_github_webhook_settings`)。query・fragment・アカウント情報は入れられず、パスの prefix は残る。webhook のアドレスは `<保存したアドレス>/v1/github/webhook` で、この値はインストール全体で一つである。空にすると webhook はない。`GITHUB_WEBHOOK_BASE_URL` は、保存した値がないときに最初の起動で一度だけ移す最初の既定値としてだけ使う([アップグレード](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-github-webhook-입구-주소))。
 

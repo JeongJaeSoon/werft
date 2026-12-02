@@ -458,4 +458,16 @@ export interface SkillRepositoryStore {
     limit: number,
     claimMs: number,
   ): Promise<Array<{ workspaceId: string; id: string }>>;
+  /**
+   * The repositories a push wakes: active, read through `installation` of one
+   * of `connectionIds` with that installation and repository id, following
+   * a branch or tag the push's `ref` names, with a skill switched on, and
+   * not last stopped by `access_lost` or `owner_changed`.
+   */
+  pushTargets(input: {
+    connectionIds: readonly string[];
+    installationId: number;
+    repositoryId: number;
+    ref: string;
+  }): Promise<Array<{ workspaceId: string; id: SkillRepositoryId }>>;
 }
