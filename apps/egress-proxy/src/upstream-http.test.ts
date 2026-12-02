@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type Server, type Socket } from "node:net";
+import { join } from "node:path";
 import {
   failedBeforeRequest,
   upstreamExchange,
@@ -69,6 +70,16 @@ function call(port: number, init: { method?: string; body?: string } = {}) {
 }
 
 describe("upstreamExchange", () => {
+  test("is the platform's client, copied byte for byte", async () => {
+    expect(
+      await Bun.file(join(import.meta.dir, "upstream-http.ts")).text(),
+    ).toBe(
+      await Bun.file(
+        join(import.meta.dir, "../../../packages/system/src/upstream-http.ts"),
+      ).text(),
+    );
+  });
+
   test("writes one framed request and reads a sized body", async () => {
     const up = await raw((socket) =>
       socket.end("HTTP/1.1 200 OK\r\ncontent-length: 5\r\nx-a: 1\r\n\r\nhello"),
@@ -275,7 +286,7 @@ describe("what is asked once the connection stands", () => {
       connections += 1;
       socket.on("error", () => {});
       socket.on("data", (chunk) => {
-        bytes += chunk.byteLength;
+        bytes += Buffer.byteLength(chunk);
         socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
       });
     });
@@ -320,20 +331,20 @@ describe("what is asked once the connection stands", () => {
   test("it is asked with the connection up and no byte written, and the request goes out once it passes", async () => {
     const up = await counting();
     let pass: () => void = () => {};
-    let seenAtAsk: { connections: number; bytes: number } | null = null;
+    const seenAtAsk: { connections: number; bytes: number }[] = [];
     const exchange = asked(up.port, async () => {
       await until(() => up.connections() === 1);
-      seenAtAsk = { connections: up.connections(), bytes: up.bytes() };
+      seenAtAsk.push({ connections: up.connections(), bytes: up.bytes() });
       await new Promise<void>((resolve) => {
         pass = resolve;
       });
     });
-    await until(() => seenAtAsk !== null);
+    await until(() => seenAtAsk.length === 1);
     await Bun.sleep(30);
     expect(up.bytes()).toBe(0);
     pass();
     expect(await (await exchange).text()).toBe("ok");
-    expect(seenAtAsk).toEqual({ connections: 1, bytes: 0 });
+    expect(seenAtAsk).toEqual([{ connections: 1, bytes: 0 }]);
     expect(up.bytes()).toBeGreaterThan(0);
   });
 

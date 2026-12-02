@@ -2,17 +2,23 @@ import { connect as netConnect, type Socket } from "node:net";
 import { connect as tlsConnect } from "node:tls";
 
 /**
- * One HTTP/1.1 exchange with a credential route's upstream, over a socket
- * this code opened to the address the policy judged.
+ * One HTTP/1.1 exchange over a socket this code opened to the address its
+ * caller judged: a credential route's upstream for the egress proxy, an
+ * endpoint registered as private for the control host.
  *
  * Dialled by address, the certificate still has to be checked against the
- * catalog's name before request bytes are written. `node:tls` verifies the
- * explicit `servername` during the handshake and provides that ordering.
+ * name before request bytes are written. `node:tls` verifies the explicit
+ * `servername` during the handshake and provides that ordering.
  *
  * Deliberately minimal: one request per connection (`connection: close`),
  * the request body sent with a length — whole, or streamed at a length
  * known up front (the object store route's uploads) — no
  * `Expect: 100-continue`, no pooling.
+ *
+ * No imports but Node's, so the egress proxy, whose image installs nothing,
+ * runs the same client: apps/egress-proxy/src/upstream-http.ts is a
+ * byte-for-byte copy of packages/system/src/upstream-http.ts, and
+ * apps/egress-proxy/src/upstream-http.test.ts fails when the two differ.
  */
 
 /** A response head bigger than this is refused. */

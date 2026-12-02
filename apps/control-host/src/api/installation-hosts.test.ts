@@ -15,6 +15,7 @@ import {
   reportingHostNames,
 } from "./installation-hosts.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
+import { recordedExchange } from "./oidc/test-support/recorded-exchange.ts";
 import { proxyAddressesDirect } from "./proxy-addresses.ts";
 
 const COMPOSE = new URL("../../../../infra/compose.core.yml", import.meta.url);
@@ -861,6 +862,7 @@ describe("Werft's own components are never a private upstream", () => {
             sent.push(String(target));
             return new Response("{}", { status: 200 });
           }) as unknown as typeof fetch,
+          exchange: recordedExchange(sent),
         }),
       );
       const error = await outbound({ url, method: "GET" }).catch(
@@ -1617,6 +1619,7 @@ describe("a component on a network its name does not answer for", () => {
           sent.push(String(target));
           return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch,
+        exchange: recordedExchange(sent),
       }),
     );
     const refused = async (url: string) => {
@@ -1736,6 +1739,7 @@ describe("a component on a network its name does not answer for", () => {
           sent.push(String(target));
           return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch,
+        exchange: recordedExchange(sent),
       }),
     );
     const refused = async (url: string) => {
@@ -1823,6 +1827,7 @@ describe("a component on a network its name does not answer for", () => {
             sent.push(String(target));
             return new Response("{}", { status: 200 });
           }) as unknown as typeof fetch,
+          exchange: recordedExchange(sent),
         }),
       )({ url: "http://mcp.corp:8080/mcp", method: "POST" }).catch(
         (thrown: unknown) => thrown,
@@ -2492,6 +2497,7 @@ describe("an address a proxy took since its last report", () => {
           sent.push(String(target));
           return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch,
+        exchange: recordedExchange(sent),
       }),
     );
     const error = await outbound({ url: THERE, method: "POST" }).catch(
