@@ -242,9 +242,8 @@ describe("the agent workspace MCP servers API", () => {
         })
       ).status,
     ).toBe(404);
-    const tooMany = Array.from(
-      { length: WORKSPACE_MCP_SERVERS_MAX + 1 },
-      () => crypto.randomUUID(),
+    const tooMany = Array.from({ length: WORKSPACE_MCP_SERVERS_MAX + 1 }, () =>
+      crypto.randomUUID(),
     );
     for (const bad of [
       {},

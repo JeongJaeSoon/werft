@@ -11,7 +11,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -140,18 +140,16 @@ integration("workspace MCP servers in the claim and the egress", () => {
       connectedByUserId: adminId,
       connectedAt: new Date(),
     });
-    if (options.on !== false) {
-      const more: string[] = [];
-      for (let i = 0; i < (options.more ?? 0); i++) {
-        more.push(await server(workspaceId, `more${i}`, ["read"]));
-      }
-      // Straight into the table: the API saves no more than
-      // AGENT_WORKSPACE_MCP_SERVERS_MAX yet.
+    for (let i = 0; i < (options.more ?? 0); i++) {
+      await server(workspaceId, `more${i}`, ["read"]);
+    }
+    if (options.on === false) {
       await db.insert(agentWorkspaceMcpServers).values(
-        [tracker, wiki, ...more].map((serverId) => ({
+        [tracker, wiki].map((serverId) => ({
           agentId,
           workspaceId,
           serverId,
+          enabled: false,
         })),
       );
     }
@@ -391,7 +389,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         }
       }, 60_000);
 
-      test("a session with as many as the API saves is claimed by either worker", async () => {
+      test("a session with as many as an older worker takes is claimed by either worker", async () => {
         for (const workspaceMcpWide of [false, true]) {
           const { sessionId } = await setup({
             more: AGENT_WORKSPACE_MCP_SERVERS_MAX - 2,
@@ -549,7 +547,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
     });
 
     test("a server turned off, a reauth, a narrowed tool list and a delete each show at once", async () => {
-      const { sessionId, agentId, tracker } = await setup();
+      const { sessionId, workspaceId, agentId, tracker } = await setup();
       await db
         .update(workspaceMcpServers)
         .set({ tools: [{ name: "search", description: null }] })
@@ -583,13 +581,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
       });
 
       await db
-        .delete(agentWorkspaceMcpServers)
-        .where(
-          and(
-            eq(agentWorkspaceMcpServers.agentId, agentId),
-            eq(agentWorkspaceMcpServers.serverId, tracker),
-          ),
-        );
+        .insert(agentWorkspaceMcpServers)
+        .values({ agentId, workspaceId, serverId: tracker, enabled: false });
       expect((await stateOf(sessionId, "tracker"))?.available).toBe(false);
 
       await db

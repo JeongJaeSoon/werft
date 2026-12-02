@@ -148,10 +148,7 @@ export function AgentWorkspaceMcp({
   };
 
   return (
-    <Section
-      title={title}
-      description={t("agentWorkspaceMcp.description")}
-    >
+    <Section title={title} description={t("agentWorkspaceMcp.description")}>
       <div className={SECTION_BODY}>
         {result}
         {items.length === 0 ? (
