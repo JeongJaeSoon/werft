@@ -1754,6 +1754,39 @@ describe("the daily pass", () => {
     ).toEqual(manual);
     expect(await due()).toEqual([]);
   });
+
+  test("does not take twice, within the hold its check took again, a repository it took for a kept trigger", async () => {
+    const ws = await switchedOn();
+    expect(
+      await ws.repositories.begin(
+        ws.workspaceId,
+        ws.id,
+        { kind: "manual", userId: ws.owner.userId },
+        60_000,
+      ),
+    ).toEqual({ outcome: "queued" });
+    const day = 864e5;
+    await db
+      .update(skillRepositories)
+      .set({
+        lastCheckedAt: new Date(AT.getTime() + 2 * day),
+        checkingUntil: new Date(Date.now() - 60_000),
+      })
+      .where(eq(skillRepositories.id, ws.id));
+    const due = () =>
+      ws.repositories.due(new Date(AT.getTime() + day), 10, 60_000);
+    expect(await due()).toEqual([{ workspaceId: ws.workspaceId, id: ws.id }]);
+    const held = await ws.repositories.begin(
+      ws.workspaceId,
+      ws.id,
+      { kind: "daily", userId: null },
+      60_000,
+    );
+    expect(held.outcome).toBe("started");
+    // Passes every ten minutes, and other replicas', while the check holds it.
+    expect(await due()).toEqual([]);
+    expect(await due()).toEqual([]);
+  });
 });
 
 describe("a listing that reads another name for a directory switched on", () => {

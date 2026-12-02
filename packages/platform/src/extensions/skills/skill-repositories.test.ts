@@ -2512,6 +2512,29 @@ describe("a public repository an installation of the App comes to cover", () => 
     expect(receipts.at(-1)?.operation).toBe("update_skill_repository_access");
   });
 
+  test("answers once its own check with the installation ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, rows, failures, id } = await covered();
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    const moving = service.setAccess(caller(), id);
+    while (!state.calls.includes("tree a")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), id)).outcome).toBe("queued");
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    expect((await moving).check).toBe("checked");
+    while (state.calls.filter((call) => call === "tree a").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (rows.get(id)?.holder !== null) await Bun.sleep(1);
+    expect(failures).toEqual([]);
+  });
+
   test("is refused for a member, with no installation to read with, and under another owner", async () => {
     const { service, state, covering, rows, id } = await covered();
     expect((await refusal(service.setAccess(caller("member"), id)))[0]).toBe(
