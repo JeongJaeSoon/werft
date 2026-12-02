@@ -161,6 +161,7 @@ export {
   type WaitingTurnAlias,
   waitingTurnColumns,
   workerLaunchesJoined,
+  workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {
   inputTurnOfSession,

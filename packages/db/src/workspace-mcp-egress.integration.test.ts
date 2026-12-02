@@ -14,6 +14,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import {
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
@@ -838,6 +839,38 @@ integration("workspace MCP servers in the claim and the egress", () => {
         expect(await placeOf(sessionId)).toBe("internal");
       });
 
+      test("a channel told not shared is asked again: shared since with no event, or Slack not answering, it is no longer internal", async () => {
+        const { sessionId, workspaceId, agentId, releaseId } = await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        const bindings = createPostgresSurfaceBindingStore(db);
+        const at = (secondsAgo: number) =>
+          new Date(Date.now() - secondsAgo * 1000);
+        const channel = await slack.binding("public_channel", "C5", {
+          shared: false,
+          at: at(60),
+        });
+        await slack.link(sessionId, releaseId, channel, "C5");
+        expect(await placeOf(sessionId)).toBe("internal");
+        // An ask Slack did not answer: what was told before it is not known now.
+        await bindings.unconfirmExternalShared(agentId, "C5", at(50));
+        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        expect(
+          await bindings.recordExternalShared(agentId, "C5", false, at(40)),
+        ).toBe(true);
+        expect(await placeOf(sessionId)).toBe("internal");
+        // An answer newer than the ask that failed stays.
+        await bindings.unconfirmExternalShared(agentId, "C5", at(45));
+        expect(await placeOf(sessionId)).toBe("internal");
+        // The next input's ask finds it shared, no channel_shared having come.
+        expect(
+          await bindings.recordExternalShared(agentId, "C5", true, at(30)),
+        ).toBe(true);
+        expect(await placeOf(sessionId)).toBe("external");
+        // A failed ask never undoes a share.
+        await bindings.unconfirmExternalShared(agentId, "C5", at(0));
+        expect(await placeOf(sessionId)).toBe("external");
+      });
+
       test("a parent conversation's channel counts through the agent's binding of it, and is unconfirmed without one", async () => {
         const { sessionId, workspaceId, agentId } = await setup();
         const slack = await slackOf(workspaceId, agentId);
@@ -908,6 +941,25 @@ integration("workspace MCP servers in the claim and the egress", () => {
           },
         });
         expect(await kindOf()).toBe("guest");
+        // One that names no turn to follow, or a turn that kept no
+        // requester, is not known to be anyone's: refused, not allowed.
+        const push = {
+          method: "push_decision",
+          push_request_id: randomUUID(),
+          decision: "approve",
+        };
+        await running(push);
+        expect(await kindOf()).toBe("unknown");
+        await running({
+          ...push,
+          root: {
+            requester_kind: null,
+            requester_id: null,
+            requester_auth: null,
+            via: [],
+          },
+        });
+        expect(await kindOf()).toBe("unknown");
         // A console login is no Slack person.
         await running({ method: "web_session", web_session_id: randomUUID() });
         expect(await kindOf()).toBeNull();

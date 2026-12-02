@@ -91,7 +91,9 @@
       "workPausedAwaitingInput": "This task paused while waiting for an answer. It continues once the request is answered in its session on the web. A mention won't resume it.",
       "workPausedEmergencyStop": "This task was paused when an admin stopped the agent in this channel. It continues once it's resumed from its session on the web. A mention won't resume it.",
       "workStarted": "Started working on this",
-      "workStopped": "This task is stopped. To continue, mention me or resume it on the web."
+      "workStopped": "This task is stopped. To continue, mention me or resume it on the web.",
+      "workspaceToolsRequester": "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
+      "workspaceToolsSharedChannel": "This channel is shared with another organization, so tools connected to the workspace were not used"
     },
     "ja": {
       "agentInactive": "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
@@ -184,7 +186,9 @@
       "workPausedAwaitingInput": "この作業は回答を待ったまま一時停止しました。Webのセッションでリクエストに答えると続きます。メンションでは再開できません。",
       "workPausedEmergencyStop": "管理者がこのチャンネルのエージェントを停止したときに、この作業も一時停止しました。Webのセッションで再開すると続きます。メンションでは再開できません。",
       "workStarted": "作業を始めました",
-      "workStopped": "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。"
+      "workStopped": "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
+      "workspaceToolsRequester": "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
+      "workspaceToolsSharedChannel": "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした"
     },
     "ko": {
       "agentInactive": "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
@@ -277,7 +281,9 @@
       "workPausedAwaitingInput": "이 작업은 답을 기다리다 일시 정지됐어요. 웹의 세션에서 요청에 답하면 이어져요. 멘션으로는 풀리지 않아요.",
       "workPausedEmergencyStop": "관리자가 이 채널의 에이전트를 멈췄을 때 이 작업도 일시 정지됐어요. 웹의 세션에서 다시 시작해야 이어져요. 멘션으로는 풀리지 않아요.",
       "workStarted": "작업을 시작했어요",
-      "workStopped": "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요."
+      "workStopped": "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요.",
+      "workspaceToolsRequester": "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
+      "workspaceToolsSharedChannel": "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요"
     }
   },
   "notices": [

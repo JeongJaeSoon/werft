@@ -9,6 +9,7 @@ import {
   type SlackMessageRef,
   type SlackNotice,
   type SlackNoticeMessage,
+  type SlackUserKind,
   type SurfaceChannelKind,
   slackNoticeFor,
   slackScopeSegmentSchema,
@@ -62,7 +63,7 @@ import {
   unaskedTurnText,
 } from "@werft-ai/platform";
 import { z } from "zod";
-import type { SlackAudience } from "./slack-audience.ts";
+import { observeChannelSharing, type SlackAudience } from "./slack-audience.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -71,6 +72,7 @@ import {
 import {
   authorizeSlackInput,
   type SlackInput,
+  slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
@@ -338,6 +340,8 @@ type BatchPost = {
   requester: CarriedPost["requester"];
   /** Its inbox row; null for the claim's own. */
   inboundEventId: string | null;
+  /** Who its author is to the workspace; absent for a reply M1 kept quiet. */
+  kind?: SlackUserKind;
 };
 
 /** The replies one turn takes: the lead's is the turn's own post. */
@@ -434,6 +438,7 @@ export type SlackSessionHandlerDeps = {
     | "findPendingApproval"
     | "findLiveSlackChannel"
     | "requireApproval"
+    | "unconfirmExternalShared"
   >;
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppStore, "getSettings">;
@@ -509,7 +514,7 @@ export function createSlackSessionHandler(
   const sharingOf =
     (claim: SurfaceInboundClaim, channelId: string) =>
     async (agentId: string) =>
-      deps.audience.channelSharing({
+      observeChannelSharing(deps, {
         agentId,
         channelId,
         botToken: await deps.botToken(claim.workspaceId, claim.slackAppId),
@@ -892,14 +897,17 @@ export function createSlackSessionHandler(
           kind: "slack_user",
           id: post.slackUserId,
         };
+        let kind: SlackUserKind | undefined;
         if (post.route !== "quiet") {
+          const user = await deps.slack.userInfo(botToken, post.slackUserId);
+          kind = slackUserKindOf(user, claim.teamId);
           const decided = await authorizeSlackInput(deps, {
             event: {
               appId: claim.appId,
               teamId: claim.teamId,
               agentId: claim.agentId,
             },
-            user: await deps.slack.userInfo(botToken, post.slackUserId),
+            user,
             action: "session.submit",
             channel: { id: event.channel, dm: false },
             resource: { kind: "session_link", id: linkId },
@@ -934,6 +942,7 @@ export function createSlackSessionHandler(
           role: requester.kind === "user" ? "request" : "context",
           requester,
           inboundEventId: post.inboundEventId,
+          ...(kind === undefined ? {} : { kind }),
           raw: post.raw,
         });
       }
@@ -2711,7 +2720,10 @@ export function createSlackSessionHandler(
       );
       return;
     }
-    const caller = slackCallerOf(decision, requestId);
+    const caller = slackBatchCallerOf(
+      slackCallerOf(decision, requestId),
+      (batch?.posts ?? []).map((post) => post.kind),
+    );
     // A stop word alone in a thread its open work is bound to, by its
     // requester or anyone the session lets control it: the work stops and
     // the message is no input. Anyone else's goes on as input.

@@ -31,9 +31,10 @@ const SUBJECT = "workspace";
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,
  * or for a push decision the requester of the turn it follows. Null when the
- * requester is no Slack person; `unknown` when the turn did not keep it.
+ * requester is no Slack person; `unknown` when the turn did not keep it,
+ * and for a push decision that names no turn's requester to follow.
  */
-function requesterSlackKindOf(
+export function requesterSlackKindOf(
   value: unknown,
 ): SlackUserKind | "unknown" | null {
   const parsed = requesterAuthSchema.safeParse(value);
@@ -42,7 +43,7 @@ function requesterSlackKindOf(
   if (parsed.data.method === "push_decision") {
     const root = parsed.data.root?.requester_auth;
     return root === undefined || root === null
-      ? null
+      ? "unknown"
       : requesterSlackKindOf(root);
   }
   return parsed.data.method === "slack_link"
