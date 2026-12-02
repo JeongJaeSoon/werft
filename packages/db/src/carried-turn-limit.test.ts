@@ -325,7 +325,11 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
     const asking = await askingSession();
     await asking.park();
     await asking.limit(["Bash"]);
-    await asking.answer();
+    // The answer is taken, and its response says the turn did not go on.
+    expect(await asking.answer()).toMatchObject({
+      resumed: false,
+      refused: { reason_code: "caller_limited", dimension: "tool" },
+    });
     expect(await turnCount(asking.sessionId)).toBe(1);
     await expectAnswerRefused(asking);
     // A new input from the same person is refused for the same thing.
@@ -348,7 +352,9 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
     const asking = await askingSession();
     await asking.park();
     await asking.limit(["Bash"], "C0OTHER");
-    await asking.answer();
+    const answered = await asking.answer();
+    expect(answered.resumed).toBe(true);
+    expect(answered.refused).toBeUndefined();
     expect(await turnCount(asking.sessionId)).toBe(2);
     expect(await grantCount(asking.requestId)).toBe(1);
   });
@@ -415,7 +421,12 @@ describe("a resume carries a parked turn on", () => {
     test(`from a person's ${from === "paused" ? "pause" : "stop"}: no turn under the limit, the session still resumes`, async () => {
       const asking = await askingSession();
       await asking.limit(["Bash"]);
-      expect((await resume(asking, from)).outcome).toBe("accepted");
+      expect(await resume(asking, from)).toMatchObject({
+        outcome: "accepted",
+        response: {
+          refused: { reason_code: "caller_limited", dimension: "tool" },
+        },
+      });
       expect(await turnCount(asking.sessionId)).toBe(1);
       await expectAnswerRefused(asking);
     });
@@ -423,7 +434,11 @@ describe("a resume carries a parked turn on", () => {
     test(`from a person's ${from === "paused" ? "pause" : "stop"}: the turn goes on without one`, async () => {
       const asking = await askingSession();
       await asking.limit(["Write"]);
-      expect((await resume(asking, from)).outcome).toBe("accepted");
+      const resumed = await resume(asking, from);
+      expect(resumed.outcome).toBe("accepted");
+      expect(
+        resumed.outcome === "accepted" ? resumed.response.refused : null,
+      ).toBeUndefined();
       expect(await turnCount(asking.sessionId)).toBe(2);
       expect(await grantCount(asking.requestId)).toBe(1);
     });
@@ -767,7 +782,12 @@ describe("start_fresh on an unknown turn", () => {
   test("does not run the input again under the limit; its receipt is an input refusal", async () => {
     const asking = await unknownTurn();
     await asking.limit(["Bash"]);
-    expect((await startFresh(asking)).outcome).toBe("accepted");
+    expect(await startFresh(asking)).toMatchObject({
+      outcome: "accepted",
+      response: {
+        refused: { reason_code: "caller_limited", dimension: "tool" },
+      },
+    });
     expect(await turnCount(asking.sessionId)).toBe(1);
     await expectReceiptRefused(await inputReceipt(asking.sessionId));
     await expectRecorded(asking);
@@ -775,7 +795,11 @@ describe("start_fresh on an unknown turn", () => {
 
   test("runs it again as before without one", async () => {
     const asking = await unknownTurn();
-    expect((await startFresh(asking)).outcome).toBe("accepted");
+    const decided = await startFresh(asking);
+    expect(decided.outcome).toBe("accepted");
+    expect(
+      decided.outcome === "accepted" ? decided.response.refused : null,
+    ).toBeUndefined();
     expect(await turnCount(asking.sessionId)).toBe(2);
   });
 });

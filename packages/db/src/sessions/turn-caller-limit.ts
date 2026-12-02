@@ -98,6 +98,11 @@ export async function carriedTurnRefusal(
   return dimension;
 }
 
+/** What a command's response says of a turn a caller limit held back. */
+export function callerLimitedRefusal(dimension: CallerLimitDimension) {
+  return { reason_code: "caller_limited" as const, dimension };
+}
+
 /** The error a receipt settles with when a caller limit refused its turn. */
 export function callerLimitedReceiptError(dimension: CallerLimitDimension) {
   return { code: "FORBIDDEN", message: callerLimitedMessage(dimension) };

@@ -1235,6 +1235,30 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "refused": {
+            "description": "Present when this answer closed its parked turn's group but the turn did not go on: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since it parked refuses its requester something the session loads (`dimension`), as it would refuse an input of theirs now, whoever answered. The answer is taken; the group's requests end `cancelled` and their answers' receipts fail with that refusal. Absent on a replay.",
+            "type": "object",
+            "properties": {
+              "reason_code": {
+                "type": "string",
+                "const": "caller_limited"
+              },
+              "dimension": {
+                "type": "string",
+                "enum": [
+                  "repository",
+                  "credential",
+                  "mcp_server",
+                  "tool"
+                ]
+              }
+            },
+            "required": [
+              "reason_code",
+              "dimension"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -14553,6 +14577,102 @@
               "failed",
               "unknown"
             ]
+          }
+        },
+        "required": [
+          "receipt_id",
+          "receipt_status"
+        ],
+        "additionalProperties": false
+      },
+      "ResumeSessionResponse": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "receipt_status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "succeeded",
+              "failed",
+              "unknown"
+            ]
+          },
+          "refused": {
+            "description": "Present when the session's parked turn did not go on: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since it parked refuses its requester something the session loads (`dimension`), as it would refuse an input of theirs now. The resume still took effect; the turn's requests end `cancelled` and their answers' receipts fail with that refusal. Absent on a replay.",
+            "type": "object",
+            "properties": {
+              "reason_code": {
+                "type": "string",
+                "const": "caller_limited"
+              },
+              "dimension": {
+                "type": "string",
+                "enum": [
+                  "repository",
+                  "credential",
+                  "mcp_server",
+                  "tool"
+                ]
+              }
+            },
+            "required": [
+              "reason_code",
+              "dimension"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "receipt_id",
+          "receipt_status"
+        ],
+        "additionalProperties": false
+      },
+      "RecoveryDecisionResponse": {
+        "type": "object",
+        "properties": {
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "receipt_status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "succeeded",
+              "failed",
+              "unknown"
+            ]
+          },
+          "refused": {
+            "description": "Present when `start_fresh` did not run an unknown turn's input again: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since refuses its requester something the session loads (`dimension`), as it would refuse that input now. The decision still took effect; the input's receipt fails with that refusal. Absent on a replay.",
+            "type": "object",
+            "properties": {
+              "reason_code": {
+                "type": "string",
+                "const": "caller_limited"
+              },
+              "dimension": {
+                "type": "string",
+                "enum": [
+                  "repository",
+                  "credential",
+                  "mcp_server",
+                  "tool"
+                ]
+              }
+            },
+            "required": [
+              "reason_code",
+              "dimension"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -71642,7 +71762,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReceiptAcceptedResponse"
+                  "$ref": "#/components/schemas/RecoveryDecisionResponse"
                 }
               }
             }
@@ -81696,7 +81816,7 @@
                   "receipt_status": "accepted"
                 },
                 "schema": {
-                  "$ref": "#/components/schemas/ReceiptAcceptedResponse"
+                  "$ref": "#/components/schemas/ResumeSessionResponse"
                 }
               }
             }
@@ -82123,7 +82243,7 @@
                   "receipt_status": "succeeded"
                 },
                 "schema": {
-                  "$ref": "#/components/schemas/ReceiptAcceptedResponse"
+                  "$ref": "#/components/schemas/RecoveryDecisionResponse"
                 }
               }
             }

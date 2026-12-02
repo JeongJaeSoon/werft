@@ -6,6 +6,7 @@ import type {
   ResumeReceiptResult,
 } from "@werft-ai/contracts";
 import type {
+  CallerLimitDimension,
   RecoveryDecisionInput,
   RecoveryDecisionResult,
   ResumeSessionInput,
@@ -69,6 +70,7 @@ import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import {
   callerLimitedReceiptError,
+  callerLimitedRefusal,
   carriedTurnRefusal,
 } from "./turn-caller-limit.ts";
 
@@ -356,6 +358,7 @@ export function decideRecoveryAtomic(
 
     let targetTurnRowId: number | null = null;
     let reset: ContextReset | null = null;
+    let refused: CallerLimitDimension | undefined;
     if (decision.decision === "start_fresh") {
       const started = await startFresh(
         tx,
@@ -366,6 +369,7 @@ export function decideRecoveryAtomic(
       );
       if (started.outcome !== "reset") return started;
       reset = started.reset;
+      refused = started.refused;
       // The checkpoint a parked turn would resume from is retired with the
       // rest.
       await cancelParkedRequests(tx, { sessionId }, now);
@@ -492,7 +496,15 @@ export function decideRecoveryAtomic(
       result,
       now,
     });
-    return { outcome: "accepted", response };
+    return {
+      outcome: "accepted",
+      response: {
+        ...response,
+        ...(refused === undefined
+          ? {}
+          : { refused: callerLimitedRefusal(refused) }),
+      },
+    };
   });
 }
 
@@ -664,7 +676,7 @@ export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcom
  * receipt fails, and a new queued turn at the end of the queue carries the
  * same input, from the same requester and sources. What the first run did
  * outside is not undone. A caller limit that would refuse that input now
- * leaves no new turn, and the receipt fails with its refusal; null then.
+ * leaves no new turn, and the receipt fails with its refusal.
  */
 async function rerunUnknownTurn(
   tx: Database,
@@ -672,7 +684,7 @@ async function rerunUnknownTurn(
   sequence: number,
   reason: string,
   now: Date,
-): Promise<number | null> {
+): Promise<number | { refused: CallerLimitDimension }> {
   const [old] = await tx
     .select()
     .from(turns)
@@ -715,7 +727,7 @@ async function rerunUnknownTurn(
       updatedAt: now,
     })
     .where(unknownInputReceiptOf(sessionId, sequence));
-  if (limited !== null) return null;
+  if (limited !== null) return { refused: limited };
   const [turn] = await tx
     .insert(turns)
     .values({
@@ -758,13 +770,18 @@ async function startFresh(
   targetTurnId: string | null,
   reason: string,
   now: Date,
-): Promise<{ outcome: "reset"; reset: ContextReset } | StartFreshRefusal> {
+): Promise<
+  | { outcome: "reset"; reset: ContextReset; refused?: CallerLimitDimension }
+  | StartFreshRefusal
+> {
   const plan = await startFreshPlan(tx, session, targetTurnId);
   if ("refused" in plan) return plan.refused;
   // Read before the reruns: the unknown turns ran, and their context goes too.
   const { lastRanTurn } = await contextCoverage(tx, session);
+  let refused: CallerLimitDimension | undefined;
   for (const sequence of plan.rerun) {
-    await rerunUnknownTurn(tx, session.id, sequence, reason, now);
+    const rerun = await rerunUnknownTurn(tx, session.id, sequence, reason, now);
+    if (typeof rerun !== "number") refused ??= rerun.refused;
   }
   const gaveUp = Math.max(
     lastRanTurn ?? session.contextResetTurnSequence ?? 0,
@@ -810,7 +827,11 @@ async function startFresh(
     turnRowId: null,
     now,
   });
-  return { outcome: "reset", reset };
+  return {
+    outcome: "reset",
+    reset,
+    ...(refused === undefined ? {} : { refused }),
+  };
 }
 
 /**
@@ -1192,6 +1213,10 @@ export function resumeAtomic(
       at: await dbNow(tx),
     });
     if (parked.outcome === "pending_requests_open") return parked;
+    const refused =
+      parked.refused === undefined
+        ? {}
+        : { refused: callerLimitedRefusal(parked.refused) };
 
     const queued = await queuedTurnCount(tx, sessionId);
     await tx
@@ -1233,6 +1258,6 @@ export function resumeAtomic(
       result,
       now,
     });
-    return { outcome: "accepted", response };
+    return { outcome: "accepted", response: { ...response, ...refused } };
   });
 }
