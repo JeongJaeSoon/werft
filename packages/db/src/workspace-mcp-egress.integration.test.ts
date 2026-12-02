@@ -758,6 +758,12 @@ integration("workspace MCP servers in the claim and the egress", () => {
         ) => {
           thread += 1;
           const ts = `${1000 + thread}.000100`;
+          // A session has one open link at a time; the earlier ones closed
+          // still count where its answers went.
+          await pool.query(
+            "UPDATE session_links SET closed_at = now() WHERE session_id = $1 AND closed_at IS NULL",
+            [sessionId],
+          );
           await pool.query(
             `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id,
              surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id,
@@ -836,8 +842,8 @@ integration("workspace MCP servers in the claim and the egress", () => {
         const { sessionId, workspaceId, agentId } = await setup();
         const slack = await slackOf(workspaceId, agentId);
         await pool.query(
-          "INSERT INTO channel_contexts (workspace_id, team_id, channel_id) VALUES ($1, 'T1', 'C9')",
-          [workspaceId],
+          "INSERT INTO channel_contexts (id, workspace_id, team_id, channel_id) VALUES ($1, $2, 'T1', 'C9')",
+          [randomUUID(), workspaceId],
         );
         const conversationId = randomUUID();
         await db.insert(conversations).values({
