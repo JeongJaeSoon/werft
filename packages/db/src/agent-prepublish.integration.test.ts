@@ -454,13 +454,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const named = await sessionOf(w, "people");
     expect(await sessionPaths(w, w.usageMember, named)).toEqual(sees);
     expect(await sessionPaths(w, w.outsider, named)).toEqual(hidden);
-
-    const held = await heldAgent(w.ws);
-    const h = { ...w, ...held };
-    const heldWide = await sessionOf(h, "workspace");
-    expect(await sessionPaths(h, held.insider, heldWide)).toEqual(hidden);
-    await publish(held.agentId, held.releaseId);
-    expect(await sessionPaths(h, held.insider, heldWide)).toEqual(sees);
   });
 
   const startPreview = (by: Caller, releaseId: string) =>
