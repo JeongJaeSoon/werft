@@ -8,15 +8,17 @@ import { typescriptFiles } from "./typescript-files.ts";
 const root = join(import.meta.dir, "..");
 
 /**
- * Where a key can be read: code that draws text. The contracts give only
- * their surface code, which turns events into keys. Server code is out: a
- * permission or event name there can spell a key without showing it.
+ * Where a key can be read: code that draws text, a directory or one file.
+ * The contracts give only the code that turns events into keys: surface/
+ * and the action view model in shared/. Server code is out: a permission or
+ * event name there can spell a key without showing it.
  */
 const READERS = [
   "apps/web/src",
   "packages/react/src",
   "packages/ui/src",
   "packages/contracts/src/surface",
+  "packages/contracts/src/shared/present-action.ts",
 ];
 
 /** Inside the readers, files that draw nothing a user sees. */
@@ -133,8 +135,10 @@ function matcher(built: string): RegExp {
 
 async function readerFiles(): Promise<string[]> {
   const found = await Promise.all(
-    READERS.map((directory) =>
-      typescriptFiles(join(root, directory), () => true),
+    READERS.map((reader) =>
+      reader.endsWith(".ts")
+        ? [join(root, reader)]
+        : typescriptFiles(join(root, reader), () => true),
     ),
   );
   return found
