@@ -227,7 +227,7 @@ async function workspace() {
     bundle: ExtensionBundle,
     over: {
       scope?: "agent" | "workspace";
-      mode?: "required" | "optional" | "forbidden";
+      mode?: "required" | "forbidden";
       kind?: "attach" | "detach";
       follow?: boolean;
     } = {},
@@ -238,7 +238,7 @@ async function workspace() {
       bundleId: bundle.id,
       scope: over.scope ?? "agent",
       ...(over.scope === "workspace" ? {} : { agentId: agent.id }),
-      mode: over.mode ?? "optional",
+      mode: over.mode ?? "required",
       kind: over.kind ?? "attach",
       ...(over.follow ? { follow: true } : {}),
       principal: owner,
@@ -325,9 +325,8 @@ describe("attaching a repository skill", () => {
 
     await ws.setEnabled("skills:pdf", false);
     for (const over of [
-      { mode: "optional" as const },
       { mode: "required" as const },
-      { mode: "optional" as const, follow: true },
+      { mode: "required" as const, follow: true },
     ]) {
       expect(await ws.attach(pdf, over)).toEqual({
         outcome: "unavailable",
@@ -339,7 +338,7 @@ describe("attaching a repository skill", () => {
         .select({ mode: extensionAttachments.mode })
         .from(extensionAttachments)
         .where(eq(extensionAttachments.workspaceId, ws.workspaceId));
-    expect(await modes()).toEqual([{ mode: "optional" }]);
+    expect(await modes()).toEqual([{ mode: "required" }]);
     expect((await ws.attach(pdf, { mode: "forbidden" })).outcome).toBe(
       "recorded",
     );
@@ -364,7 +363,7 @@ describe("attaching a repository skill", () => {
     const pdf = await ws.version("skills:pdf");
     const notes = await ws.version("notes");
     await ws.fromRepository("skills:pdf", true);
-    for (const mode of ["required", "optional", "forbidden"] as const) {
+    for (const mode of ["required", "forbidden"] as const) {
       expect(await ws.attach(pdf, { scope: "workspace", mode })).toEqual({
         outcome: "repository_skill_workspace",
       });
@@ -488,7 +487,7 @@ describe("a GitHub version whose source was removed", () => {
       );
   }
 
-  test("a new session that turns it on by its bundle id is refused not_optional", async () => {
+  test("a new session starts without it", async () => {
     const ws = await workspace();
     const deploy = await ws.version("deploy");
     expect((await ws.attach(deploy)).outcome).toBe("recorded");
@@ -501,15 +500,11 @@ describe("a GitHub version whose source was removed", () => {
       {
         workspaceId: ws.workspaceId,
         agentId: ws.agentId,
-        selection: { enable: [deploy.id] },
         runtimeKind: "claude_agent_sdk",
         tools: ["Skill"],
       },
     );
-    expect(resolved).toMatchObject({
-      ok: false,
-      refusal: { code: "not_optional", name: "deploy" },
-    });
+    expect(resolved).toEqual({ ok: true, extensions: [] });
   });
 
   test("a new attachment or follow of it is refused as archived, and an upload may not take its name", async () => {
@@ -517,7 +512,7 @@ describe("a GitHub version whose source was removed", () => {
     const deploy = await ws.version("deploy");
     await removedByPath(ws, deploy);
     for (const over of [
-      { mode: "optional" as const },
+      { mode: "required" as const },
       { mode: "required" as const, follow: true },
     ]) {
       expect(await ws.attach(deploy, over)).toEqual({ outcome: "archived" });

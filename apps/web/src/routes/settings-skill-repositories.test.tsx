@@ -1415,7 +1415,7 @@ describe("스킬 스위치", () => {
             },
             {
               agent_id: "00000000-0000-4000-8000-0000000000a2",
-              mode: "optional",
+              mode: "required",
             },
           ],
         });

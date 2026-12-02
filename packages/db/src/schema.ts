@@ -8123,7 +8123,7 @@ export const extensionAttachments = pgTable(
     ),
     check(
       "extension_attachments_mode_check",
-      sql`${table.mode} IN ('required', 'optional', 'forbidden')`,
+      sql`${table.mode} IN ('required', 'forbidden')`,
     ),
     check(
       "extension_attachments_follows_check",

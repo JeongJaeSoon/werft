@@ -269,9 +269,9 @@ export type SetSkillRepositorySwitchResult =
       receiptId: string;
       /**
        * Turning it on moved the skill here from a directory gone from the
-       * repository: the agents it was taken from, required or optional.
+       * repository: the agents it was taken from.
        */
-      detached: { agentId: string; mode: "required" | "optional" }[];
+      detached: { agentId: string; mode: "required" }[];
     }
   | { outcome: "unchanged" }
   /** No such repository or directory; `removed`: the repository is removed. */
