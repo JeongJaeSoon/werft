@@ -33,7 +33,7 @@ Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効�
 
 ## 接続ごとのセッション設定
 
-createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery parameterがあってもtimeoutはコードの値が優先されます。
+createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery parameterがあってもtimeoutはコードの値が優先されます。`connectionString`パラメータの中に書いた値も同じです。読み取り専用プールの読み取り専用設定も、その中の`options`では解除されません。
 
 | 設定 | api・job | migrate | 意味 |
 |---|---|---|---|
