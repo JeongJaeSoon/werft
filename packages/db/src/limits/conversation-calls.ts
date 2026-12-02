@@ -1685,3 +1685,22 @@ export function createPostgresConversationCalls(
     },
   };
 }
+
+/**
+ * Each call under way for one of the conversation turns is regranted no
+ * more: its grant ends now.
+ */
+export async function expireTurnCalls(
+  tx: Database,
+  turnIds: readonly string[],
+): Promise<void> {
+  if (turnIds.length === 0) return;
+  const ids = sql.join(
+    turnIds.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  await tx.execute(sql`
+    UPDATE conversation_calls
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE conversation_turn_id IN (${ids}) AND state = 'in_flight'`);
+}

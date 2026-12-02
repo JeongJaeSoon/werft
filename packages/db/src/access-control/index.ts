@@ -9,6 +9,7 @@ export { reachesBeforePublishNow } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
 export { callerRefusalNow } from "./agent-caller-limits.ts";
 export {
+  agentIdentityOfInstall,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
