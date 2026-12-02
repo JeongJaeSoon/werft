@@ -12825,6 +12825,8 @@ export interface components {
                     /** @description The skill's current version: what a following attachment uses in a new session. */
                     current: boolean;
                 }[];
+                /** @description The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived. */
+                attachable_version_ids: string[];
                 workspace_attachment: {
                     /** @description The version named; for a following attachment the current version, null while there is none. */
                     version_id: string | null;
@@ -13041,6 +13043,14 @@ export interface components {
                     commit: string | null;
                     /** @description The approved version its automatic check measured it from; null for a first version. */
                     baseline: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
                         /** Format: uuid */
                         version_id: string;
                         version: number;
@@ -13358,6 +13368,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -13664,6 +13682,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -13898,6 +13924,14 @@ export interface components {
                     commit: string | null;
                     /** @description The approved version its automatic check measured it from; null for a first version. */
                     baseline: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
                         /** Format: uuid */
                         version_id: string;
                         version: number;
@@ -14147,6 +14181,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -14380,6 +14422,14 @@ export interface components {
                     commit: string | null;
                     /** @description The approved version its automatic check measured it from; null for a first version. */
                     baseline: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
                         /** Format: uuid */
                         version_id: string;
                         version: number;
@@ -38420,6 +38470,9 @@ export interface operations {
                      *               "archived_at": null,
                      *               "current": true
                      *             }
+                     *           ],
+                     *           "attachable_version_ids": [
+                     *             "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
                      *           ],
                      *           "workspace_attachment": {
                      *             "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",

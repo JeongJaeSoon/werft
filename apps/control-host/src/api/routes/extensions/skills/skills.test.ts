@@ -139,6 +139,7 @@ describe("workspace skills", () => {
               git: null,
               pending_count: 1,
               versions: [VERSION],
+              attachable_version_ids: [VERSION.id],
               workspace_attachment: null,
             },
           ],

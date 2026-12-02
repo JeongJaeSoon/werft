@@ -14,6 +14,7 @@ const skills = (pending: number) => ({
           git: null,
           pending_count: pending,
           versions: [],
+          attachable_version_ids: [],
           workspace_attachment: null,
         },
       ],

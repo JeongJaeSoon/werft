@@ -372,6 +372,7 @@ function pendingView(
   return {
     ...point(pending),
     baseline: pending.baseline === null ? null : point(pending.baseline),
+    current: pending.current === null ? null : point(pending.current),
     compare_url: compareUrl(
       repository.repository,
       pending.baseline?.commit ?? null,

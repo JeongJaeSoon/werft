@@ -336,6 +336,10 @@ export const skillsKo = {
   "skills.repos.approval.first":
     "첫 버전입니다. 승인하면 이 스킬의 현재 버전이 됩니다.",
   "skills.repos.approval.since": "승인된 v{version}에서 바뀐 내용입니다.",
+  "skills.repos.approval.whole":
+    "이 버전보다 앞선 승인 버전이 없어 자동 검사는 내용 전체를 봤습니다.",
+  "skills.repos.approval.replaces":
+    "승인하면 지금 에이전트가 받는 v{version} 대신 이 버전이 현재 버전이 됩니다.",
   "skills.repos.approval.noFindings":
     "자동 검사가 알릴 변화를 찾지 못했습니다.",
   "skills.repos.approval.compare": "GitHub에서 바뀐 내용 보기",
@@ -884,6 +888,10 @@ export const skillsEn = {
   "skills.repos.approval.first":
     "The first version. Approved, it becomes this skill's current version.",
   "skills.repos.approval.since": "Changes since the approved v{version}.",
+  "skills.repos.approval.whole":
+    "No approved version comes before this one, so the automatic check read all of its content.",
+  "skills.repos.approval.replaces":
+    "Approved, it becomes the current version in place of v{version}, the one agents get now.",
   "skills.repos.approval.noFindings":
     "The automatic check found no change to point out.",
   "skills.repos.approval.compare": "See the changes on GitHub",
@@ -1436,6 +1444,10 @@ export const skillsJa = {
   "skills.repos.approval.first":
     "最初のバージョンです。承認すると、このスキルの現在のバージョンになります。",
   "skills.repos.approval.since": "承認済みの v{version} からの変更です。",
+  "skills.repos.approval.whole":
+    "このバージョンより前に承認済みのバージョンがないため、自動検査は内容全体を確認しました。",
+  "skills.repos.approval.replaces":
+    "承認すると、いまエージェントが受け取っている v{version} に代わって、このバージョンが現在のバージョンになります。",
   "skills.repos.approval.noFindings":
     "自動検査が知らせる変化は見つかりませんでした。",
   "skills.repos.approval.compare": "GitHub で変更を見る",

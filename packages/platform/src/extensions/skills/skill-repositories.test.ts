@@ -1917,6 +1917,7 @@ describe("a check of a repository whose skills are switched on", () => {
     version: 5,
     commit: COMMIT_B,
     baseline: { versionId: V3, version: 3, commit: COMMIT_A },
+    current: { versionId: V3, version: 3, commit: COMMIT_A },
     gate: {
       digest: "d".repeat(64),
       baselineId: V3,
@@ -1949,6 +1950,7 @@ describe("a check of a repository whose skills are switched on", () => {
       version: 5,
       commit: COMMIT_B,
       baseline: { version_id: V3, version: 3, commit: COMMIT_A },
+      current: { version_id: V3, version: 3, commit: COMMIT_A },
       compare_url: `https://github.com/anthropics/skills/compare/${COMMIT_A}...${COMMIT_B}`,
       checked_at: "2026-11-28T00:00:00.000Z",
       warnings: [],
@@ -1971,7 +1973,7 @@ describe("a check of a repository whose skills are switched on", () => {
     const [skill] = rows.get(id)?.skills ?? [];
     if (!skill) throw new Error("no skill");
     skill.currentVersionId = null;
-    skill.pendingVersion = { ...waiting(), baseline: null };
+    skill.pendingVersion = { ...waiting(), baseline: null, current: null };
     const first = await service.get(caller(), id);
     expect(first.skills[0]?.status).toBe("awaiting_approval");
     expect(first.skills[0]?.pending_version?.compare_url).toBeNull();

@@ -306,6 +306,10 @@ export const skillRepositoryPendingVersionSchema = z
       description:
         "The approved version its automatic check measured it from; null for a first version.",
     }),
+    current: skillRepositoryNoticePointSchema.nullable().meta({
+      description:
+        "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none.",
+    }),
     compare_url: z.string().nullable().meta({
       description:
         "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",

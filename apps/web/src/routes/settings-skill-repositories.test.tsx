@@ -272,6 +272,7 @@ const librarySkill = (name: string, versionId = VERSION_ID): Skill => ({
   source: "github",
   git: null,
   pending_count: 0,
+  attachable_version_ids: [versionId],
   versions: [
     {
       id: versionId,
@@ -3927,6 +3928,23 @@ describe("쓰는 곳", () => {
     );
   });
 
+  test("현재 버전이 없어도 그 스킬이 지정된 에이전트가 있으면 끄기 전에 묻는다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([XLSX])),
+      ...usage(
+        { agents: 1, sessions: 0 },
+        { skill_id: skillId(4), agents: 1, sessions: 0 },
+      ),
+    });
+    await screen.findByText("지정된 에이전트 1개 · 끝나지 않은 세션 0개");
+    const user = await setupUser();
+    await user.click(await toggle("xlsx"));
+    expect((await dialog()).textContent).toContain(
+      "지금 이 스킬이 지정된 에이전트는 1개이고",
+    );
+  });
+
   test("제거 대화상자는 저장소의 스킬을 쓰는 에이전트와 세션 수를 보인다", async () => {
     renderAt(PAGE, {
       ...asOwner,
@@ -4018,6 +4036,7 @@ function pendingVersion(
     version: 4,
     commit: sha("b"),
     baseline: { version_id: VERSION_ID, version: 3, commit: sha("a") },
+    current: { version_id: VERSION_ID, version: 3, commit: sha("a") },
     compare_url: `https://github.com/anthropics/skills/compare/${sha("a")}...${sha("b")}`,
     checked_at: AT,
     warnings: [],
@@ -4130,6 +4149,7 @@ describe("승인 대기", () => {
             waiting(1, "pdf", {
               version: 1,
               baseline: null,
+              current: null,
               compare_url: null,
               notices: [],
             }),
@@ -4143,6 +4163,58 @@ describe("승인 대기", () => {
     expect(
       screen.getByText("자동 검사가 알릴 변화를 찾지 못했습니다."),
     ).toBeDefined();
+  });
+
+  test("현재 버전보다 낮은 판이 다시 승인 대기에 오르면, 첫 버전이라 하지 않고 지금 받는 버전을 대신한다고 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            waiting(1, "pdf", {
+              version: 2,
+              baseline: null,
+              current: { version_id: VERSION_ID, version: 3, commit: sha("a") },
+              compare_url: null,
+            }),
+          ]),
+        ),
+    });
+    const section = (
+      await screen.findByRole("heading", { name: "승인 대기" })
+    ).closest("section") as HTMLElement;
+    const list = within(section).getByRole("list", { name: "승인 대기" });
+    const replaces =
+      "승인하면 지금 에이전트가 받는 v3 대신 이 버전이 현재 버전이 됩니다.";
+    expect(within(list).getByText("pdf v2 승인 대기")).toBeDefined();
+    expect(within(list).queryByText(/첫 버전입니다/) === null).toBe(true);
+    expect(
+      within(list).getByText(
+        "이 버전보다 앞선 승인 버전이 없어 자동 검사는 내용 전체를 봤습니다.",
+      ),
+    ).toBeDefined();
+    expect(within(list).getByText(replaces)).toBeDefined();
+    const user = await setupUser();
+    await user.click(
+      within(list).getByRole("button", { name: "pdf v2 검토하고 승인" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "pdf v2을(를) 승인할까요?",
+    });
+    expect(within(dialog).getByText(replaces)).toBeDefined();
+  });
+
+  test("기준 판이 현재 버전이면 대신한다는 말 없이 바뀐 내용만 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () => json(200, detail([waiting(1, "pdf")])),
+    });
+    const list = await screen.findByRole("list", { name: "승인 대기" });
+    expect(
+      within(list).getByText("승인된 v3에서 바뀐 내용입니다."),
+    ).toBeDefined();
+    expect(within(list).queryByText(/대신 이 버전이/) === null).toBe(true);
   });
 
   test("라이선스만 바뀐 판은 카드와 승인 다이얼로그에 라이선스 변경을 보인다", async () => {

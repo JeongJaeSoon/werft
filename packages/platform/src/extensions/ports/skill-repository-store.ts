@@ -64,6 +64,8 @@ export type SkillRepositoryVersionPoint = {
  */
 export type SkillRepositoryPendingVersion = SkillRepositoryVersionPoint & {
   baseline: SkillRepositoryVersionPoint | null;
+  /** The usable current version, which approving this one replaces. */
+  current: SkillRepositoryVersionPoint | null;
   gate: RepositoryGateRecord | null;
   /** Why an approval would be refused now; null: it would be taken. */
   refusal:

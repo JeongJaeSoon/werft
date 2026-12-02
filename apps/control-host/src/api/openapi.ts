@@ -6571,6 +6571,7 @@ export const API_ROUTE_DECLARATIONS = [
             git: null,
             pending_count: 0,
             versions: [EXAMPLE_SKILL_VERSION],
+            attachable_version_ids: [EXAMPLE_SKILL_VERSION_ID],
             workspace_attachment: {
               version_id: EXAMPLE_SKILL_VERSION_ID,
               follows: true,

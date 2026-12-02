@@ -315,6 +315,10 @@ export const skillSchema = z
     versions: z.array(skillVersionSchema).meta({
       description: "Every version of the name, oldest first.",
     }),
+    attachable_version_ids: z.array(skillVersionIdSchema).meta({
+      description:
+        "The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived.",
+    }),
     workspace_attachment: skillWorkspaceAttachmentSchema.nullable(),
   })
   .strict();

@@ -81,12 +81,16 @@ function gitSource(over: Partial<SkillGitSource> = {}): SkillGitSource {
 }
 
 function skill(over: Partial<Skill> = {}): Skill {
+  const versions = over.versions ?? [version(1)];
   return {
     name: "release-notes",
     source: "upload",
     git: null,
     pending_count: 0,
-    versions: [version(1)],
+    versions,
+    attachable_version_ids: versions
+      .filter((item) => item.review === "approved" && item.archived_at === null)
+      .map((item) => item.id),
     workspace_attachment: null,
     ...over,
   };
@@ -772,6 +776,39 @@ describe("에이전트 접근 탭의 스킬", () => {
       await within(section).findByLabelText("스킬", { selector: "select" }),
     ).toBeDefined();
   }, 20000);
+
+  test("승인됐어도 서버가 내주지 않는 판은 지정할 버전에 없고, 금지에는 있다", async () => {
+    renderAt(`/agents/${AGENT_ID}?tab=access`, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      ...listed(
+        skill({
+          versions: [version(1), version(2)],
+          attachable_version_ids: [versionId(1)],
+        }),
+      ),
+      [`GET /v1/agents/${AGENT_ID}/skills`]: () => json(200, { items: [] }),
+    });
+    const user = await setupUser();
+    const section = (
+      await screen.findByRole("heading", { name: "스킬" })
+    ).closest("section") as HTMLElement;
+    await user.selectOptions(
+      await within(section).findByLabelText("스킬", { selector: "select" }),
+      "release-notes",
+    );
+    const versions = within(section).getByLabelText("버전", {
+      selector: "select",
+    });
+    const values = () =>
+      [...(versions as HTMLSelectElement).options].map((o) => o.value);
+    expect(values()).toEqual([versionId(1)]);
+    await user.selectOptions(
+      within(section).getByLabelText("모드", { selector: "select" }),
+      "forbidden",
+    );
+    expect(values()).toEqual([versionId(2), versionId(1)]);
+  });
 
   test("워크스페이스가 준 스킬은 바꿀 수 없고, 승인된 버전을 골라 이 에이전트에 지정한다", async () => {
     // The attached list answers what the write left.

@@ -42,6 +42,7 @@ import type {
 } from "../ports/extension-bundle-store.ts";
 import type { SkillGitSource as GitSourceRow } from "../ports/skill-git-source-store.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
+import { repositoryVersionUsable } from "./repository-version-usable.ts";
 import {
   checkBaseline,
   checkSkillVersion,
@@ -419,6 +420,15 @@ export function createSkillService(deps: SkillServiceDeps) {
                 (row) => row.review === "pending" && row.archivedAt === null,
               ).length,
               versions: versions.sort(byVersion).map(skillVersionViewOf),
+              // What the store's attach takes (`recordAttachment`).
+              attachable_version_ids: versions
+                .filter(
+                  (row) =>
+                    row.archivedAt === null &&
+                    row.review === "approved" &&
+                    (!ofRepositories.has(name) || repositoryVersionUsable(row)),
+                )
+                .map((row) => row.id),
               workspace_attachment:
                 attached === undefined
                   ? null

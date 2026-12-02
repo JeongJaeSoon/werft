@@ -35645,6 +35645,15 @@
                   },
                   "description": "Every version of the name, oldest first."
                 },
+                "attachable_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "description": "The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived."
+                },
                 "workspace_attachment": {
                   "anyOf": [
                     {
@@ -35694,6 +35703,7 @@
                 "git",
                 "pending_count",
                 "versions",
+                "attachable_version_ids",
                 "workspace_attachment"
               ],
               "additionalProperties": false
@@ -36641,6 +36651,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -36750,6 +36796,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -37986,6 +38033,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -38095,6 +38178,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -39327,6 +39411,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -39436,6 +39556,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -40376,6 +40497,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -40485,6 +40642,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -41445,6 +41603,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -41554,6 +41748,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -42512,6 +42707,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -42621,6 +42852,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -95667,6 +95899,9 @@
                           "archived_at": null,
                           "current": true
                         }
+                      ],
+                      "attachable_version_ids": [
+                        "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
                       ],
                       "workspace_attachment": {
                         "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
