@@ -7,10 +7,6 @@ import type {
   M1SummaryOutcome,
 } from "@werft-ai/contracts";
 import { startPolling } from "../polling.ts";
-import type {
-  ChannelSummaryWriteResult,
-  NewChannelSummaryLine,
-} from "../ports/channel-summary-store.ts";
 import {
   type JudgmentBatch,
   type JudgmentBatchJudge,
@@ -27,6 +23,10 @@ import {
   m1NotCalled,
   summaryTextFits,
 } from "./m1-judge.ts";
+import type {
+  ChannelSummaryWriteResult,
+  NewChannelSummaryLine,
+} from "./ports/channel-summary-store.ts";
 import type { SummaryFolder } from "./summary-folds.ts";
 
 /** The channel a judgment is in. */

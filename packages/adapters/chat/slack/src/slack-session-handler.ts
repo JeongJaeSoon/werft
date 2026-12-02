@@ -484,7 +484,7 @@ export type SlackSessionHandlerDeps = {
   /** `threadReplies`: the replies a stop left unheard, read again. */
   slack: SlackBotApi & SlackThreadApi;
   /** Whether a channel's posts and a person's may be held at all. */
-  audience: Pick<SlackAudience, "unheardReason">;
+  audience: Pick<SlackAudience, "unheardReason" | "channelSharing">;
   /** The app's bot token from the secret store; null when it has none. */
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   notices: SlackNoticeSink;
@@ -505,6 +505,15 @@ export function createSlackSessionHandler(
   deps: SlackSessionHandlerDeps,
 ): SlackInboundHandler {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
+  // An input's channel, as `authorizeSlackInput` asks it of Slack.
+  const sharingOf =
+    (claim: SurfaceInboundClaim, channelId: string) =>
+    async (agentId: string) =>
+      deps.audience.channelSharing({
+        agentId,
+        channelId,
+        botToken: await deps.botToken(claim.workspaceId, claim.slackAppId),
+      });
 
   // `carried`: the replies a bound thread's head took as one turn, this
   // event the lead of them under the head's claim.
@@ -896,6 +905,7 @@ export function createSlackSessionHandler(
             resource: { kind: "session_link", id: linkId },
             requestId: newRequestId(),
             connectUrl: deps.connectUrl,
+            observeSharing: sharingOf(claim, event.channel),
           });
           // A decision that failed is no refusal: nothing is taken together,
           // and each reply is decided again on its own.
@@ -1539,6 +1549,7 @@ export function createSlackSessionHandler(
             resource,
             requestId: newRequestId(),
             connectUrl: deps.connectUrl,
+            observeSharing: sharingOf(claim, event.channel),
           });
           // A decision that failed is no refusal: that post goes on its own,
           // to be decided again.
@@ -2606,6 +2617,7 @@ export function createSlackSessionHandler(
       resource,
       requestId,
       connectUrl: deps.connectUrl,
+      observeSharing: sharingOf(claim, event.channel),
     });
     if (decision.status === "dropped") {
       // Queued while the channel was in use, taken after the bot left: the

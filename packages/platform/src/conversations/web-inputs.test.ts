@@ -9,8 +9,8 @@ import type {
   ResendMirrorRequest,
   TakeWebInputRequest,
   TakeWebInputResult,
-} from "../ports/conversation-input-store.ts";
-import type { ConversationKey } from "../ports/conversation-store.ts";
+} from "./ports/conversation-input-store.ts";
+import type { ConversationKey } from "./ports/conversation-store.ts";
 import {
   type ConversationPostGrant,
   createWebInputService,
