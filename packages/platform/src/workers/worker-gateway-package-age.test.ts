@@ -2,11 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { SessionCatalog } from "../catalog/catalog.ts";
 import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import { createWorkerGateway } from "./worker-gateway.ts";
+import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
 
 const catalog: SessionCatalog = { connections: {}, repositories: {} };
 
-function gateway(packagesMinReleaseAgeDays?: number) {
+function gateway(
+  packagesMinReleaseAgeDays?: number,
+  packagesEnabled?: (sessionId: string) => Promise<boolean>,
+) {
   const work = {
     authorizeEgressAtomic: async () => ({
       outcome: "ok",
@@ -28,6 +31,7 @@ function gateway(packagesMinReleaseAgeDays?: number) {
     ...(packagesMinReleaseAgeDays === undefined
       ? {}
       : { packagesMinReleaseAgeDays }),
+    ...(packagesEnabled === undefined ? {} : { packagesEnabled }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -57,5 +61,32 @@ describe("a public registry's grant and the wait on new releases", () => {
       });
       expect(grant).not.toHaveProperty("min_release_age_days");
     }
+  });
+});
+
+describe("a public registry and the agent's switch", () => {
+  test("is refused with packages_off while the session's agent has it off, asked again on every request", async () => {
+    const asked: string[] = [];
+    let on = false;
+    const gw = gateway(7, async (sessionId) => {
+      asked.push(sessionId);
+      return on;
+    });
+    for (const registry of ["npm", "rubygems", "go", "gosum"] as const) {
+      const refused = await gw
+        .authorizePackagesEgress({ token: "wek", registry })
+        .catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(WorkerGatewayError);
+      expect(refused).toMatchObject({
+        status: 403,
+        code: "FORBIDDEN",
+        reasonCode: "packages_off",
+      });
+    }
+    on = true;
+    expect(
+      await gw.authorizePackagesEgress({ token: "wek", registry: "npm" }),
+    ).toMatchObject({ session_id: "sess-age", min_release_age_days: 7 });
+    expect(asked).toEqual(Array(5).fill("sess-age"));
   });
 });

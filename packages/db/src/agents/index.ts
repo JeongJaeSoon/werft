@@ -15,6 +15,10 @@ export {
 } from "./conversation-gate.ts";
 export { agentNamesOf, agentsManagedBy } from "./managing-team-agents.ts";
 export { agentMemoryAccessOf } from "./memory-access.ts";
-export { agentIdOfRelease, agentNameOfRelease } from "./release-agent-name.ts";
+export {
+  agentIdOfRelease,
+  agentNameOfRelease,
+  packagesEnabledOfRelease,
+} from "./release-agent-name.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";
 export { unarchivedAgents } from "./unarchived-agents.ts";

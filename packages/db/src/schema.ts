@@ -4718,6 +4718,12 @@ export const agents = pgTable(
       .default([]),
     /** Read at every GitHub token request, so turning it off is immediate. */
     githubEnabled: boolean("github_enabled").notNull().default(true),
+    /**
+     * Whether the agent's sessions reach the public package registries
+     * (npm, RubyGems, Go). Read at every registry request, so turning it off
+     * is immediate. Agents from before the switch kept theirs on.
+     */
+    packagesEnabled: boolean("packages_enabled").notNull().default(false),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
     /**
      * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and

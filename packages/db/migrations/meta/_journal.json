@@ -2395,6 +2395,13 @@
       "when": 1796275743382,
       "tag": "0434_memory_harvest_refusals",
       "breakpoints": true
+    },
+    {
+      "idx": 435,
+      "version": "7",
+      "when": 1796284352188,
+      "tag": "0435_agent_packages_enabled",
+      "breakpoints": true
     }
   ]
 }

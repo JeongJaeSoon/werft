@@ -92,6 +92,7 @@ export function agentServer({
   const versions: AgentVersion[] = [version(1, card)];
   let name = "결제 담당";
   let description = initialDescription;
+  let packagesEnabled = false;
   let team: TeamView = TEAM;
   const releases: AgentRelease[] = [];
   const bindings: CredentialBindingView[] = [];
@@ -199,6 +200,7 @@ export function agentServer({
         active_release_id: active,
         activation_revision: revision,
         auto_model_migration: true,
+        packages_enabled: packagesEnabled,
         model_migration_failure: null,
         ownerless: ownerlessSince !== undefined,
         ownerless_since: ownerlessSince ?? null,
@@ -338,8 +340,12 @@ export function agentServer({
         card?: AgentCard;
         connection_id?: string;
         activate?: boolean;
+        packages_enabled?: boolean;
       };
       if (body.name !== undefined) name = body.name;
+      if (body.packages_enabled !== undefined) {
+        packagesEnabled = body.packages_enabled;
+      }
       if (body.description !== undefined) description = body.description;
       const card = body.card;
       let fresh = false;
