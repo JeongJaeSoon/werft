@@ -1,4 +1,10 @@
 export {
+  channelBindingKind,
+  lockChannelKind,
+  lockChannelSessions,
+  moveChannelSessionScope,
+} from "./channel-scope.ts";
+export {
   type ChannelWorkPlace,
   cancelChannelPosts,
   enqueueEmergencyStopNotice,

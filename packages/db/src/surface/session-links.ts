@@ -9,13 +9,12 @@ import { lockSessionForControl, UUID } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
-  lockChannelKind,
-  narrowLinkedSession,
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { lockChannelKind, narrowLinkedSession } from "./channel-scope.ts";
 import {
   markCutTurnsTold,
   slackSessionStopParticipation,

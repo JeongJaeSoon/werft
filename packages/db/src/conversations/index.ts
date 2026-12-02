@@ -18,6 +18,7 @@ export {
   m1ChannelCap,
 } from "./conversation-judgments.ts";
 export {
+  channelConversationIdOf,
   conversationKindOf,
   createPostgresConversationStore,
 } from "./conversation-store.ts";

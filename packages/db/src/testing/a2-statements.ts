@@ -19,7 +19,11 @@ import {
   TASK_CLOSING_DEFAULT,
   TASK_LIMITS_DEFAULT,
 } from "@werft-ai/contracts";
-import type { PendingConversationRoute } from "@werft-ai/platform";
+import type {
+  ChannelScopeChange,
+  ChannelScopePlan,
+  PendingConversationRoute,
+} from "@werft-ai/platform";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { endUnstartedAgentTurns } from "../conversations/channel-turn-stops.ts";
@@ -52,17 +56,19 @@ import {
 } from "../schema.ts";
 import { CLOSE } from "../sessions/drain.ts";
 import { stopJoiningSession } from "../sessions/emergency-stop.ts";
+import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
+import { createPostgresTaskCloses } from "../sessions/task-close.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import {
   channelBindingKind,
   channelSessionPlaces,
   channelSessions,
   lockChannelSessions,
+  moveChannelSessionScope,
   narrowLinkedSession,
-} from "../sessions/private-channel-scope.ts";
-import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
-import { createPostgresTaskCloses } from "../sessions/task-close.ts";
-import { rowsOf } from "../statement-rows.ts";
-import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
+  readChannelScopePlan,
+} from "../surface/channel-scope.ts";
 import {
   cancelChannelPosts,
   enqueueEmergencyStopNotice,
@@ -79,6 +85,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./spec-pins.ts";
@@ -214,7 +221,7 @@ export async function a2Statements(
   };
   // An open thread of the session, as a mention or a bind leaves it.
   const linkOf = async (
-    sessionId: string,
+    sessionId: string | null,
     bindingId: string,
     channelId: string,
     ts: string,
@@ -422,7 +429,11 @@ export async function a2Statements(
   const inChannel = await standalone();
   await db
     .update(sessionShares)
-    .set({ scope: "workspace" })
+    .set({
+      scope: "workspace",
+      updatedBy: person,
+      updatedAt: new Date("2026-01-01T00:00:00Z"),
+    })
     .where(eq(sessionShares.sessionId, inChannel));
   const channelLink = await linkOf(
     inChannel,
@@ -445,9 +456,88 @@ export async function a2Statements(
   await path("lockChannelSessions", () =>
     db.transaction((tx) => lockChannelSessions(tx, place)),
   );
-  await path("narrowLinkedSession", () =>
-    db.transaction((tx) => narrowLinkedSession(tx, channelLink, inChannel)),
+  // What a transaction still open did to each row a narrow reads, read in it
+  // before it commits: a row it wrote is a version an open transaction made,
+  // a row it only locked names an open transaction as its locker, and any
+  // other row it left alone. The database has one connection, so an open
+  // transaction is this one or one of its savepoints. The probe's statement
+  // is dropped from a path's list.
+  const narrowProbe = async (tx: Database, link: string, session: string) =>
+    rowsOf<{ what: string; mark: string }>(
+      await tx.execute(sql`
+        WITH me AS (SELECT txid_current() / 4294967296 * 4294967296 AS epoch,
+          'a2-probe' AS probe),
+        rows AS (
+          SELECT 'link' AS what, l.xmin, l.xmax FROM session_links l
+            WHERE l.id = ${link}::uuid
+          UNION ALL
+          SELECT 'binding', b.xmin, b.xmax FROM surface_bindings b
+            JOIN session_links l ON l.surface_binding_id = b.id
+            WHERE l.id = ${link}::uuid
+          UNION ALL
+          SELECT 'session', s.xmin, s.xmax FROM sessions s
+            WHERE s.id = ${session}::uuid
+          UNION ALL
+          SELECT 'share', sh.xmin, sh.xmax FROM session_shares sh
+            WHERE sh.session_id = ${session}::uuid)
+        SELECT what, CASE
+            WHEN pg_xact_status((epoch + xmin::text::bigint)::text::xid8)
+              = 'in progress' THEN 'written'
+            WHEN xmax::text <> '0' AND pg_xact_status(
+              (epoch + xmax::text::bigint)::text::xid8) = 'in progress'
+              THEN 'locked'
+            ELSE 'left' END AS mark
+        FROM rows, me`),
+    )
+      .map(({ what, mark }) => `${what}:${mark}`)
+      .sort()
+      .join();
+  // The share row's values: scope, whether a person is named, revision, and
+  // when it was written.
+  const shareOf = async (session: string) =>
+    rowsOf<{ scope: string; by: boolean; revision: number; at: string }>(
+      await db.execute(sql`
+        SELECT scope, updated_by IS NOT NULL AS by, revision,
+          updated_at::text AS at
+        FROM session_shares WHERE session_id = ${session}::uuid`),
+    )[0];
+  const narrowPath = async (
+    name: string,
+    link: string,
+    session: string,
+  ): Promise<string> => {
+    let probed = "";
+    await path(name, () =>
+      db.transaction(async (tx) => {
+        await narrowLinkedSession(tx, link, session);
+        probed = await narrowProbe(tx, link, session);
+      }),
+    );
+    out[name] = (out[name] ?? []).filter(
+      (text) => !text.includes("'a2-probe'"),
+    );
+    return probed;
+  };
+  const shareBefore = await shareOf(inChannel);
+  const narrowRows = await narrowPath(
+    "narrowLinkedSession",
+    channelLink,
+    inChannel,
   );
+  const shareAfter = await shareOf(inChannel);
+  if (
+    narrowRows !== "binding:left,link:left,session:left,share:written" ||
+    shareBefore?.scope !== "workspace" ||
+    !shareBefore.by ||
+    shareAfter?.scope !== "private_channel" ||
+    shareAfter.by ||
+    shareAfter.revision !== shareBefore.revision + 1 ||
+    shareAfter.at === shareBefore.at
+  ) {
+    throw new Error(
+      `the narrow left ${narrowRows} ${JSON.stringify([shareBefore, shareAfter])}`,
+    );
+  }
   await path("lockStopScope", () =>
     db.transaction((tx) => lockStopScope(tx, place, { kinds: true })),
   );
@@ -1324,6 +1414,252 @@ export async function a2Statements(
     notice.installation !== installationId
   ) {
     throw new Error("the stop's line was not queued for the channel");
+  }
+  // A channel's sessions follow its kind: a workspace session of the private
+  // channel narrows to it with its receipt, and widens back once the channel
+  // is public.
+  const scoped = await standalone();
+  await db
+    .update(sessionShares)
+    .set({ scope: "workspace" })
+    .where(eq(sessionShares.sessionId, scoped));
+  await linkOf(scoped, channelBinding, "C0A2STMT", "600.990101");
+  const scopeChange: ChannelScopeChange = {
+    ref: { run_id: "a2-scope" },
+    reason: "operator_private_channel_migration",
+    by: "operator_cli",
+    noInstall: () => false,
+    peopleLosing: null,
+  };
+  let readPlan: ChannelScopePlan | undefined;
+  await path("readChannelScopePlan", async () => {
+    readPlan = (await readChannelScopePlan(db, place, "private_channel")).plan;
+  });
+  let narrowedPlan: ChannelScopePlan | undefined;
+  await path("moveChannelSessionScope (to private_channel)", async () => {
+    narrowedPlan = await db.transaction((tx) =>
+      moveChannelSessionScope(
+        tx,
+        place,
+        "private_channel",
+        undefined,
+        scopeChange,
+      ),
+    );
+  });
+  const scopeRows = async () =>
+    rowsOf<{ what: string }>(
+      await db.execute(sql`
+        SELECT 'share:' || coalesce(sh.scope, 'workspace') || ':'
+            || (s.parent_conversation_id IS NOT NULL) AS what
+          FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id
+          WHERE s.id = ${scoped}::uuid
+        UNION ALL
+        SELECT 'receipt:' || (result ->> 'previous_scope') || '>'
+            || (result ->> 'scope') || ':' || (result ->> 'run_id')
+          FROM receipts
+          WHERE operation = 'share_session'
+            AND target_ref ->> 'session_id' = ${scoped}
+        ORDER BY 1`),
+    ).map((row) => row.what);
+  const scopedMove = (plan: ChannelScopePlan | undefined) =>
+    JSON.stringify(plan?.moves.filter((move) => move.sessionId === scoped));
+  if (
+    scopedMove(readPlan) !==
+      JSON.stringify([
+        { sessionId: scoped, from: "workspace", to: "private_channel" },
+      ]) ||
+    scopedMove(narrowedPlan) !== scopedMove(readPlan) ||
+    (await scopeRows()).join() !==
+      [
+        "receipt:workspace>private_channel:a2-scope",
+        "share:private_channel:true",
+      ].join()
+  ) {
+    throw new Error("the private channel's session was not narrowed to it");
+  }
+  let widenedPlan: ChannelScopePlan | undefined;
+  await path("moveChannelSessionScope (to public_channel)", async () => {
+    widenedPlan = await db.transaction((tx) =>
+      moveChannelSessionScope(
+        tx,
+        place,
+        "public_channel",
+        undefined,
+        scopeChange,
+      ),
+    );
+  });
+  if (
+    scopedMove(widenedPlan) !==
+      JSON.stringify([
+        { sessionId: scoped, from: "private_channel", to: "workspace" },
+      ]) ||
+    (await scopeRows()).join() !==
+      [
+        "receipt:private_channel>workspace:a2-scope",
+        "receipt:workspace>private_channel:a2-scope",
+        "share:workspace:true",
+      ].join()
+  ) {
+    throw new Error("the public channel's session was not widened back");
+  }
+  // A narrow of a session with no share row yet writes one.
+  const fresh = await standalone();
+  await db.delete(sessionShares).where(eq(sessionShares.sessionId, fresh));
+  const freshLink = await linkOf(
+    fresh,
+    channelBinding,
+    "C0A2STMT",
+    "600.990201",
+  );
+  const freshRows = await narrowPath(
+    "narrowLinkedSession (no share row)",
+    freshLink,
+    fresh,
+  );
+  const freshShare = await shareOf(fresh);
+  if (
+    freshRows !== "binding:left,link:left,session:locked,share:written" ||
+    freshShare?.scope !== "private_channel" ||
+    freshShare.by ||
+    freshShare.revision !== 1
+  ) {
+    throw new Error(
+      `the narrow of no share left ${freshRows} ${JSON.stringify(freshShare)}`,
+    );
+  }
+  // A session attached to a private channel's empty link, as a mention's
+  // made session is: the whole attach transaction is recorded, and the same
+  // scene run again inside an open transaction shows what it wrote and
+  // locked before it commits.
+  const links = createPostgresSessionLinkStore(db);
+  // The channel's stop lifted: an attach under a stop is another path.
+  await db.execute(sql`
+    UPDATE surface_bindings SET emergency_stopped_at = NULL,
+      emergency_stopped_by = NULL, emergency_stop_reason = NULL
+    WHERE external_surface_id = 'C0A2STMT'`);
+  const attachScene = async (ts: string, shared: boolean) => {
+    const session = await standalone();
+    if (shared) {
+      await db
+        .update(sessionShares)
+        .set({
+          scope: "workspace",
+          updatedBy: person,
+          updatedAt: new Date("2026-01-01T00:00:00Z"),
+        })
+        .where(eq(sessionShares.sessionId, session));
+    } else {
+      await db
+        .delete(sessionShares)
+        .where(eq(sessionShares.sessionId, session));
+    }
+    const link = await linkOf(null, channelBinding, "C0A2STMT", ts);
+    return { session, link };
+  };
+  for (const [name, shared, ts, expected] of [
+    [
+      "sessionLinks.attachSession (private channel)",
+      true,
+      "600.990301",
+      "binding:left,link:written,session:locked,share:written",
+    ],
+    [
+      "sessionLinks.attachSession (private channel, no share row)",
+      false,
+      "600.990401",
+      "binding:left,link:written,session:locked,share:written",
+    ],
+  ] as const) {
+    const recorded = await attachScene(ts, shared);
+    await path(name, () =>
+      links.attachSession(recorded.link, recorded.session),
+    );
+    const recordedShare = await shareOf(recorded.session);
+    const probed = await attachScene(`${ts}1`, shared);
+    let attached = "";
+    await db.transaction(async (tx) => {
+      await createPostgresSessionLinkStore(tx).attachSession(
+        probed.link,
+        probed.session,
+      );
+      attached = await narrowProbe(tx, probed.link, probed.session);
+    });
+    const probedShare = await shareOf(probed.session);
+    if (
+      attached !== expected ||
+      recordedShare?.scope !== "private_channel" ||
+      recordedShare.by ||
+      recordedShare.revision !== (shared ? 2 : 1) ||
+      probedShare?.scope !== "private_channel"
+    ) {
+      throw new Error(
+        `${name} left ${attached} ${JSON.stringify([recordedShare, probedShare])}`,
+      );
+    }
+  }
+  // A claim of thread statuses takes only the rows it picked: a link whose
+  // status has nothing new to send is left unclaimed beside one that has.
+  const statusOf = async (sessionId: string, ts: string, dirty: boolean) => {
+    const link = await linkOf(sessionId, channelBinding, "C0A2STMT", ts);
+    await db.execute(sql`
+      INSERT INTO slack_thread_status (session_link_id, dirty_rev, sent_rev)
+      VALUES (${link}::uuid, ${dirty ? 2 : 1}, 1)
+      ON CONFLICT (session_link_id) DO UPDATE SET
+        dirty_rev = EXCLUDED.dirty_rev, sent_rev = EXCLUDED.sent_rev,
+        claim_token = NULL, lease_expires_at = NULL, next_at = NULL,
+        inflight_at = NULL, uncertain_latest_at = NULL,
+        disabled_reason = NULL, disabled_at = NULL`);
+    return link;
+  };
+  const dirtyLink = await statusOf(await standalone(), "600.990501", true);
+  const cleanLink = await statusOf(await standalone(), "600.990601", false);
+  const claimedLinks = (
+    await statuses.claim({ limit: 100, leaseMs: 60_000, graceMs: 0 })
+  ).map((claim) => claim.sessionLinkId);
+  const [cleanRow] = rowsOf<{ claimed: boolean }>(
+    await db.execute(sql`
+      SELECT claim_token IS NOT NULL AS claimed FROM slack_thread_status
+      WHERE session_link_id = ${cleanLink}::uuid`),
+  );
+  if (
+    !claimedLinks.includes(dirtyLink) ||
+    claimedLinks.includes(cleanLink) ||
+    cleanRow?.claimed !== false
+  ) {
+    throw new Error("a claim of thread statuses took a row it did not pick");
+  }
+  // A paused session with a thread in a stopped channel: its stopped work
+  // says the stop holds it, and once the channel is on again it does not.
+  const pausedHere = await standalone();
+  await linkOf(pausedHere, channelBinding, "C0A2STMT", "600.990701");
+  await db
+    .update(sessions)
+    .set({ admissionState: "paused", pausedAt: new Date() })
+    .where(eq(sessions.id, pausedHere));
+  const stopChannel = (stopped: boolean) =>
+    db
+      .update(surfaceBindings)
+      .set(
+        stopped
+          ? {
+              mode: "off",
+              emergencyStoppedAt: new Date(),
+              emergencyStopReason: "a leak suspected",
+            }
+          : { emergencyStoppedAt: null, emergencyStopReason: null },
+      )
+      .where(eq(surfaceBindings.id, channelBinding));
+  await stopChannel(true);
+  const heldByStop = await replies.stoppedWork(pausedHere);
+  await stopChannel(false);
+  const heldAfter = await replies.stoppedWork(pausedHere);
+  if (
+    heldByStop?.emergencyStopHolds !== true ||
+    heldAfter?.emergencyStopHolds !== false
+  ) {
+    throw new Error("a paused session's work missed its channel's stop");
   }
   return out;
 }
