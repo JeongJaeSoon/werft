@@ -1,5 +1,6 @@
 export {
   enqueueActionNotice,
+  enqueueCallerLimitedNotice,
   enqueueEndedIntentNotices,
   enqueueNoApproverNotice,
   noApproverNoticeDedupeKey,

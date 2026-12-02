@@ -6,6 +6,7 @@ import {
 import { and, eq } from "drizzle-orm";
 import {
   callerRefusalNow,
+  enqueueCallerLimitedNotice,
   recordCallerLimited,
   turnRowPlace,
 } from "../access-control/index.ts";
@@ -40,7 +41,11 @@ export async function carriedTurnRefusal(
   requestId: string,
 ): Promise<CallerLimitDimension | null> {
   const [from] = await tx
-    .select({ sequence: turns.sequence, channel: turns.channel })
+    .select({
+      sequence: turns.sequence,
+      channel: turns.channel,
+      requesterAuth: turns.requesterAuth,
+    })
     .from(turns)
     .where(and(eq(turns.id, fromTurnRowId), eq(turns.sessionId, sessionId)))
     .limit(1);
@@ -84,7 +89,18 @@ export async function carriedTurnRefusal(
       sessionId,
     });
   }
+  await enqueueCallerLimitedNotice(tx, {
+    sessionId,
+    requesterAuth: from.requesterAuth,
+    dimension,
+    onceKey: `${sessionId}:${fromTurnRowId}:${requestId}`,
+  });
   return dimension;
+}
+
+/** What a command's response says of a turn a caller limit held back. */
+export function callerLimitedRefusal(dimension: CallerLimitDimension) {
+  return { reason_code: "caller_limited" as const, dimension };
 }
 
 /** The error a receipt settles with when a caller limit refused its turn. */

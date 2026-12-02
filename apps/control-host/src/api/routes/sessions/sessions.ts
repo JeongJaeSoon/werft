@@ -1,5 +1,4 @@
 import {
-  controlAcceptedResponseSchema,
   countSessionsQuerySchema,
   countSessionsResponseSchema,
   createSessionRequestSchema,
@@ -13,7 +12,9 @@ import {
   postSessionMessageRequestSchema,
   postSessionMessageResponseSchema,
   recoveryDecisionRequestSchema,
+  recoveryDecisionResponseSchema,
   resumeSessionRequestSchema,
+  resumeSessionResponseSchema,
   sessionIdParamsSchema,
   terminateSessionRequestSchema,
   terminateSessionResponseSchema,
@@ -126,7 +127,7 @@ export function registerSessionRoutes(
     router,
     "resumeSession",
     resumeSessionRequestSchema,
-    controlAcceptedResponseSchema,
+    resumeSessionResponseSchema,
     (caller, id, input) => service.resumeSession(caller, id, input),
   );
 
@@ -134,7 +135,7 @@ export function registerSessionRoutes(
     router,
     "decideSessionRecovery",
     recoveryDecisionRequestSchema,
-    controlAcceptedResponseSchema,
+    recoveryDecisionResponseSchema,
     (caller, id, input) => service.decideRecovery(caller, id, input),
   );
 

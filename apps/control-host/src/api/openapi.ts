@@ -290,6 +290,7 @@ import {
   receiptSchema,
   recheckSlackAppEventsResponseSchema,
   recoveryDecisionRequestSchema,
+  recoveryDecisionResponseSchema,
   registerGitHubSkillRequestSchema,
   registerSkillRepositoryRequestSchema,
   registerSkillRepositoryResponseSchema,
@@ -303,6 +304,7 @@ import {
   resolveSlackBindingRequestSchema,
   resolveSlackBindingResponseSchema,
   resumeSessionRequestSchema,
+  resumeSessionResponseSchema,
   retryGitHubWebhookUpdatesRequestSchema,
   retryGitHubWebhookUpdatesResponseSchema,
   retrySlackEventsUpdatesRequestSchema,
@@ -649,6 +651,8 @@ const responseComponents = {
     putAgentGitHubRepositoryAccessResponseSchema,
   AgentGitHubActivityResponse: agentGitHubActivityResponseSchema,
   ReceiptAcceptedResponse: receiptAcceptedResponseSchema,
+  ResumeSessionResponse: resumeSessionResponseSchema,
+  RecoveryDecisionResponse: recoveryDecisionResponseSchema,
   TerminateSessionResponse: terminateSessionResponseSchema,
   Receipt: receiptSchema,
   ReceiptRead: getReceiptResponseSchema,
@@ -4434,7 +4438,7 @@ export const API_ROUTE_DECLARATIONS = [
       "Admins only, whatever the session's share. The decision's `reason` is the justification, recorded with the decision. Otherwise as `POST /v1/sessions/{id}/recovery-decisions`.",
     auth: "session",
     body: "RecoveryDecisionRequest",
-    success: { status: 202, schema: "ReceiptAcceptedResponse" },
+    success: { status: 202, schema: "RecoveryDecisionResponse" },
     errors: [...CONFLICTS, 403, 413, 422, 503],
     errorCodes: {
       409: [
@@ -5614,7 +5618,7 @@ export const API_ROUTE_DECLARATIONS = [
     requestExample: { expected_revision: 8 },
     success: {
       status: 202,
-      schema: "ReceiptAcceptedResponse",
+      schema: "ResumeSessionResponse",
       description:
         "The resume is stored: `accepted` while a worker restores a paused session, `succeeded` when it took effect in the request.",
       example: ACCEPTED_RECEIPT,
@@ -5678,7 +5682,7 @@ export const API_ROUTE_DECLARATIONS = [
     },
     success: {
       status: 202,
-      schema: "ReceiptAcceptedResponse",
+      schema: "RecoveryDecisionResponse",
       description: "The decision is applied; the receipt is `succeeded`.",
       example: { receipt_id: EXAMPLE_RECEIPT_ID, receipt_status: "succeeded" },
     },

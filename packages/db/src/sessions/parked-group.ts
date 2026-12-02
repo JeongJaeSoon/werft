@@ -6,7 +6,7 @@ import {
   type PostSessionAnswerRequest,
   type ReceiptActor,
 } from "@werft-ai/contracts";
-import type { WorkerFence } from "@werft-ai/platform";
+import type { CallerLimitDimension, WorkerFence } from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -63,7 +63,13 @@ export type ParkedGroupCaller =
   | "close";
 
 export type ParkedGroupResult =
-  | { outcome: "ok"; resumed: boolean; waitingFor: number }
+  | {
+      outcome: "ok";
+      resumed: boolean;
+      waitingFor: number;
+      // What a caller limit refused a turn this call would have carried on.
+      refused?: CallerLimitDimension;
+    }
   | { outcome: "pending_requests_open"; waitingFor: number };
 
 // A turn already carried on, or whose requests a close cancelled, is no
@@ -210,11 +216,13 @@ export async function closeParkedGroup(
   if (input.by === "resume") {
     if (waitingFor > 0) return { outcome: "pending_requests_open", waitingFor };
     let resumed = false;
+    let refused: CallerLimitDimension | undefined;
     for (const group of groups) {
       const carried = await continueParkedTurn(tx, session, group, input.at);
-      resumed ||= carried === "continued";
+      if (carried === "continued") resumed = true;
+      else refused ??= carried.refused;
     }
-    return { outcome: "ok", resumed, waitingFor: 0 };
+    return { outcome: "ok", resumed, waitingFor: 0, ...refusal(refused) };
   }
   const parkedBySystem =
     session.admissionState === "paused" &&
@@ -227,6 +235,7 @@ export async function closeParkedGroup(
   }
   let continued = 0;
   let refused = 0;
+  let refusedBy: CallerLimitDimension | undefined;
   let lastAnswered: GroupRow | undefined;
   for (const [index, group] of groups.entries()) {
     const answered = group.rows
@@ -236,17 +245,22 @@ export async function closeParkedGroup(
     // A pause holds an all-expired group for a person's resume; a drain
     // park has no pause to resume, so it carries on with the denials.
     if (answered.length === 0 && parkedBySystem) continue;
-    if (
-      (await continueParkedTurn(tx, session, group, input.at)) === "refused"
-    ) {
+    const carried = await continueParkedTurn(tx, session, group, input.at);
+    if (carried !== "continued") {
       refused += 1;
+      refusedBy ??= carried.refused;
       continue;
     }
     continued += 1;
     lastAnswered = answered.at(-1) ?? lastAnswered;
   }
   if (!parkedBySystem) {
-    return { outcome: "ok", resumed: continued > 0, waitingFor };
+    return {
+      outcome: "ok",
+      resumed: continued > 0,
+      waitingFor,
+      ...refusal(refusedBy),
+    };
   }
   // The pause lifts only once no group it holds is left, and only for a
   // turn to carry on: one carried earlier may be waiting on a group that a
@@ -255,7 +269,7 @@ export async function closeParkedGroup(
     continued + refused < groups.length ||
     (continued === 0 && !(await continuationQueued(tx, session.id)))
   ) {
-    return { outcome: "ok", resumed: false, waitingFor };
+    return { outcome: "ok", resumed: false, waitingFor, ...refusal(refusedBy) };
   }
   await moveToResuming(tx, session, {
     now: input.at,
@@ -264,7 +278,11 @@ export async function closeParkedGroup(
       (lastAnswered?.answeredBy as ReceiptActor | null | undefined) ??
       null,
   });
-  return { outcome: "ok", resumed: true, waitingFor };
+  return { outcome: "ok", resumed: true, waitingFor, ...refusal(refusedBy) };
+}
+
+function refusal(dimension: CallerLimitDimension | undefined) {
+  return dimension === undefined ? {} : { refused: dimension };
 }
 
 async function continuationQueued(
@@ -285,7 +303,7 @@ async function continueParkedTurn(
   session: SessionRow,
   group: { turnRowId: number; rows: GroupRow[] },
   at: Date,
-): Promise<"continued" | "refused"> {
+): Promise<"continued" | { refused: CallerLimitDimension }> {
   await expireLapsedParked(tx, {
     sessionId: session.id,
     turnRowId: group.turnRowId,
@@ -321,7 +339,7 @@ async function continueParkedTurn(
       at,
       callerLimitedReceiptError(limited),
     );
-    return "refused";
+    return { refused: limited };
   }
   // A turn counts when it ran or still will: one cancelled or failed before
   // it started (a revoked continuation, a launch given up on) left nothing,

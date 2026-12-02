@@ -2,6 +2,7 @@ import { z } from "zod";
 import { receiptActorSchema } from "../access-control/authorization.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import { requestIdSchema } from "../shared/index.ts";
+import { carriedTurnRefusalSchema } from "./control.ts";
 import type { PendingQuestion } from "./pending.ts";
 import { receiptAcceptedResponseSchema } from "./receipt.ts";
 
@@ -245,6 +246,10 @@ export const postSessionAnswerResponseSchema =
     waiting_for: z.number().int().nonnegative().optional().meta({
       description:
         "How many requests of the same group are still neither answered nor expired. A parked turn resumes when this reaches 0.",
+    }),
+    refused: carriedTurnRefusalSchema.optional().meta({
+      description:
+        "Present when this answer closed its parked turn's group but a caller limit set since refuses the turn's requester (`dimension`), as it would an input of theirs now: the turn did not go on and the group's requests end `cancelled`. Absent on a replay.",
     }),
   });
 

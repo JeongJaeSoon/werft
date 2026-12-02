@@ -36,6 +36,7 @@ import { awaitingInputAt } from "./pending-status.ts";
 import { recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import { dropTimedParks } from "./timed-park.ts";
+import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 
 export const RESUME = "resume";
 
@@ -319,7 +320,15 @@ async function resumePaused(
     now,
     afterEpoch: session.leaseEpoch + 1,
   });
-  return { outcome: "accepted", response };
+  return {
+    outcome: "accepted",
+    response: {
+      ...response,
+      ...(parked.refused === undefined
+        ? {}
+        : { refused: callerLimitedRefusal(parked.refused) }),
+    },
+  };
 }
 
 /**

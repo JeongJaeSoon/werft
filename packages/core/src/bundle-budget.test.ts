@@ -78,7 +78,8 @@ const BUDGET_BYTES: Record<string, number> = {
   // changes, put ./forms 27 bytes over 160, so it moves to 161. Reading a
   // skill repository through the App's installation and its access route,
   // merged with main's changes, put ./schemas 67 bytes over 163, so it moves
-  // to 164.
+  // to 164. The carried turn's caller-limit refusal on the answer, resume and
+  // recovery decision responses add to it under that.
   "./schemas": 164 * 1024,
   "./forms": 161 * 1024,
 };

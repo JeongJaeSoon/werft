@@ -3551,6 +3551,72 @@ describe("a session waiting on a recovery decision", () => {
     expect(await screen.findByText(SENT)).toBeTruthy();
   });
 
+  test("start_fresh whose rerun a caller limit refused says it was taken and the turn did not go on", async () => {
+    const user = await setupUser();
+    let session = gap;
+    render({
+      session: () => session,
+      turns: [ran],
+      decided: () => {
+        session = {
+          ...gap,
+          admission_state: "active",
+          status: "idle",
+          revision: 6,
+          attention: null,
+        } as SessionDetail;
+        return json(202, {
+          receipt_id: RECEIPT_ID,
+          receipt_status: "succeeded",
+          refused: { reason_code: "caller_limited", dimension: "tool" },
+        });
+      },
+    });
+    await user.click(await screen.findByRole("button", FRESH));
+    expect(
+      await screen.findByText(
+        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(SENT)).toBeNull();
+  });
+
+  test("an abandon whose resume a caller limit held back says so", async () => {
+    const user = await setupUser();
+    let session = waiting;
+    render({
+      session: () => session,
+      decided: () => {
+        session = {
+          ...waiting,
+          admission_state: "stopped",
+          status: "stopped",
+          revision: 6,
+        } as SessionDetail;
+        return accepted();
+      },
+      resumed: () => {
+        session = {
+          ...waiting,
+          admission_state: "active",
+          status: "idle",
+          revision: 7,
+        } as SessionDetail;
+        return json(202, {
+          receipt_id: RECEIPT_ID,
+          receipt_status: "accepted",
+          refused: { reason_code: "caller_limited", dimension: "mcp_server" },
+        });
+      },
+    });
+    await user.click(await screen.findByRole("button", ABANDON));
+    expect(
+      await screen.findByText(
+        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다",
+      ),
+    ).toBeTruthy();
+  });
+
   test("a double press makes one decision", async () => {
     const user = await setupUser();
     let session = gap;
@@ -3632,6 +3698,36 @@ describe("session runtime", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toBe("답을 보냈습니다."),
     );
+  });
+
+  test("an answer taken whose parked turn a caller limit held back says both, after the card leaves", async () => {
+    const user = await setupUser();
+    let open = [{ ...pending.items[0], expires_at: LATER }];
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: open }),
+      [`POST /v1/sessions/${SESSION_ID}/answers`]: () => {
+        open = [];
+        return json(202, {
+          receipt_id: RECEIPT_ID,
+          receipt_status: "accepted",
+          resumed: false,
+          waiting_for: 0,
+          refused: { reason_code: "caller_limited", dimension: "tool" },
+        });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "승인" }));
+    const said =
+      "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다";
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("article", { name: "권한 요청: Bash" }),
+      ).toBeNull(),
+    );
+    expect((await screen.findByText(said)).tagName).toBe("OUTPUT");
+    expect(screen.queryByText("답을 보냈습니다.")).toBeNull();
   });
 
   async function answerTheOnlyRequest(
@@ -4011,6 +4107,34 @@ describe("session runtime", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toBe("일시 정지"),
     );
+  });
+
+  test("a resume taken whose parked turn a caller limit held back says both", async () => {
+    const user = await setupUser();
+    let state = {
+      ...detail,
+      admission_state: "paused",
+      status: "idle",
+      current_turn_id: null,
+    };
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, state),
+      [`POST /v1/sessions/${SESSION_ID}/resume`]: () => {
+        state = { ...state, admission_state: "resuming" };
+        return json(202, {
+          receipt_id: RECEIPT_ID,
+          receipt_status: "accepted",
+          refused: { reason_code: "caller_limited", dimension: "repository" },
+        });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "다시 시작" }));
+    expect(
+      await screen.findByText(
+        "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. 이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다",
+      ),
+    ).toBeTruthy();
   });
 
   test("a running command keeps its button focused and takes no second press", async () => {

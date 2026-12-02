@@ -22,8 +22,10 @@ import type {
   PostSessionMessageResponse,
   ReceiptRead,
   RecoveryDecisionRequest,
+  RecoveryDecisionResponse,
   RepositoryCeiling,
   ResumeSessionRequest,
+  ResumeSessionResponse,
   SessionCredentialUnboundDetails,
   SessionDetail,
   SessionExtension,
@@ -858,7 +860,7 @@ export function createSessionService(deps: {
 
   function recoveryDecided(
     result: RecoveryDecisionResult,
-  ): ControlAcceptedResponse {
+  ): RecoveryDecisionResponse {
     switch (result.outcome) {
       case "conflict":
         return idempotencyConflict();
@@ -1664,7 +1666,7 @@ export function createSessionService(deps: {
         // An owner deciding for a session outside its share.
         justification?: string;
       },
-    ): Promise<ControlAcceptedResponse> {
+    ): Promise<RecoveryDecisionResponse> {
       // Giving up the unknown turn or the lost context is also the call of
       // whoever may write to the session (a private channel's only while a
       // member); confirming an outcome, closing and retrying a restore stay
@@ -1697,7 +1699,7 @@ export function createSessionService(deps: {
       actor: Caller,
       sessionId: string,
       input: { idempotencyKey: string; body: ResumeSessionRequest },
-    ): Promise<ControlAcceptedResponse> {
+    ): Promise<ResumeSessionResponse> {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,

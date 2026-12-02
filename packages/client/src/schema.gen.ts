@@ -6004,6 +6004,13 @@ export interface components {
             resumed?: boolean;
             /** @description How many requests of the same group are still neither answered nor expired. A parked turn resumes when this reaches 0. */
             waiting_for?: number;
+            /** @description Present when this answer closed its parked turn's group but a caller limit set since refuses the turn's requester (`dimension`), as it would an input of theirs now: the turn did not go on and the group's requests end `cancelled`. Absent on a replay. */
+            refused?: {
+                /** @constant */
+                reason_code: "caller_limited";
+                /** @enum {string} */
+                dimension: "repository" | "credential" | "mcp_server" | "tool";
+            };
         };
         InterruptSessionRequest: {
             target_turn_id: string;
@@ -8909,6 +8916,32 @@ export interface components {
             receipt_id: string;
             /** @enum {string} */
             receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
+        };
+        ResumeSessionResponse: {
+            /** Format: uuid */
+            receipt_id: string;
+            /** @enum {string} */
+            receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
+            /** @description Present when a caller limit set since the session parked refuses its parked turn's requester (`dimension`), as it would an input of theirs now: the resume took effect, the turn did not go on. Absent on a replay. */
+            refused?: {
+                /** @constant */
+                reason_code: "caller_limited";
+                /** @enum {string} */
+                dimension: "repository" | "credential" | "mcp_server" | "tool";
+            };
+        };
+        RecoveryDecisionResponse: {
+            /** Format: uuid */
+            receipt_id: string;
+            /** @enum {string} */
+            receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
+            /** @description Present when `start_fresh` did not run the unknown turn's input again: a caller limit set since refuses its requester (`dimension`), as it would that input now. Absent on a replay. */
+            refused?: {
+                /** @constant */
+                reason_code: "caller_limited";
+                /** @enum {string} */
+                dimension: "repository" | "credential" | "mcp_server" | "tool";
+            };
         };
         TerminateSessionResponse: {
             /** Format: uuid */
@@ -27653,7 +27686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptAcceptedResponse"];
+                    "application/json": components["schemas"]["RecoveryDecisionResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
@@ -32400,7 +32433,7 @@ export interface operations {
                      *       "receipt_status": "accepted"
                      *     }
                      */
-                    "application/json": components["schemas"]["ReceiptAcceptedResponse"];
+                    "application/json": components["schemas"]["ResumeSessionResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
@@ -32596,7 +32629,7 @@ export interface operations {
                      *       "receipt_status": "succeeded"
                      *     }
                      */
-                    "application/json": components["schemas"]["ReceiptAcceptedResponse"];
+                    "application/json": components["schemas"]["RecoveryDecisionResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */

@@ -22,6 +22,8 @@ import {
   type PostSessionAnswerResponse,
   type PostSessionMessageResponse,
   type ReceiptAcceptedResponse,
+  type RecoveryDecisionResponse,
+  type ResumeSessionResponse,
   type SessionEventPayload,
   type TerminateSessionResponse,
 } from "@werft-ai/contracts";
@@ -338,7 +340,7 @@ export function useSessionControl(id: string) {
   const { client } = useWerft();
   const queryClient = useQueryClient();
   return useMutation<
-    ReceiptAcceptedResponse | TerminateSessionResponse,
+    ReceiptAcceptedResponse | ResumeSessionResponse | TerminateSessionResponse,
     ApiError,
     SessionControl
   >({
@@ -373,7 +375,7 @@ export function useSessionControl(id: string) {
               params,
               body: command.body,
             }),
-          ) as Promise<ReceiptAcceptedResponse>;
+          ) as Promise<ResumeSessionResponse>;
       }
     },
     // A terminate closes the open requests too.
@@ -405,7 +407,11 @@ const resumeKeys = new WeakMap<MutationFunctionContext, string>();
 export function useRecoveryDecision(id: string) {
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  return useMutation<ReceiptAcceptedResponse, ApiError, RecoveryChoice>({
+  return useMutation<
+    RecoveryDecisionResponse | ResumeSessionResponse,
+    ApiError,
+    RecoveryChoice
+  >({
     onMutate: (choice, context) => {
       newCommand(choice, context);
       resumeKeys.set(context, crypto.randomUUID());
@@ -423,7 +429,7 @@ export function useRecoveryDecision(id: string) {
               reason,
             },
           }),
-        )) as ReceiptAcceptedResponse;
+        )) as RecoveryDecisionResponse;
       }
       await unwrap(
         client.POST("/v1/sessions/{id}/recovery-decisions", {
@@ -461,7 +467,7 @@ export function useRecoveryDecision(id: string) {
           },
           body: { expected_revision: stopped.revision },
         }),
-      )) as ReceiptAcceptedResponse;
+      )) as ResumeSessionResponse;
     },
     // A refused resume still follows an abandon that took effect.
     onSettled: () =>
