@@ -293,6 +293,10 @@ services:
       # The scheduler's, read only to say so: readiness and the console show
       # an installation whose worker workspaces have no kernel quota.
       EXECUTION_WORKSPACE_QUOTA: ${EXECUTION_WORKSPACE_QUOTA:-off}
+      # The scheduler's, the same anchors: a push that adds the address
+      # workers reach the credential routes at is refused.
+      EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
+      EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
       # The egress proxy's credential lists, the same defaults: the console
       # warns when a connection's endpoint is on neither. Only a warning;
       # the proxy is what refuses.

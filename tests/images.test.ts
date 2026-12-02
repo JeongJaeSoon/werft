@@ -3233,6 +3233,28 @@ describe("the conversation runtime in compose", () => {
   });
 });
 
+describe("the worker proxy address in compose", () => {
+  // The api refuses a push that adds the address workers reach the proxy's
+  // credential routes at, so it must read the scheduler's, not a copy.
+  test("the api's is the scheduler's, set or not", () => {
+    const services = servicesOf(CORE) as Record<
+      string,
+      { environment?: Record<string, unknown> }
+    >;
+    for (const name of [
+      "EXECUTION_EGRESS_PROXY_URL",
+      "EXECUTION_EGRESS_CREDENTIAL_PORT",
+    ]) {
+      const scheduler = services.scheduler?.environment?.[name];
+      expect([name, scheduler]).toEqual([name, expect.any(String)]);
+      expect([name, services.api?.environment?.[name]]).toEqual([
+        name,
+        scheduler,
+      ]);
+    }
+  });
+});
+
 describe("compose publishes nothing beyond loopback and runs pinned images", () => {
   const services = localStack();
   const restore = composeServices("infra/compose.restore.yml");

@@ -375,7 +375,10 @@ import {
   createPackageHoldHandler,
   routePackageHolds,
 } from "./package-holds.ts";
-import { packagesMinReleaseAgeDaysFromEnv } from "./packages-config.ts";
+import {
+  internalRouteOriginFromEnv,
+  packagesMinReleaseAgeDaysFromEnv,
+} from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -562,9 +565,16 @@ const secretKey = loadSecretKey(process.env);
 // error, not a warning, unless the operator said there is none.
 const checkpointStorage = checkpointStorageConfigFromEnv(process.env);
 const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
+const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
 const installationProfile = installationProfileFromEnv(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
 const startupWait = createStartupWait({ logger });
+if (internalRouteOrigin === null) {
+  logger.warn(
+    "EXECUTION_EGRESS_PROXY_URL is not set for the API; a push is refused for adding any packages route path, on whatever host",
+    {},
+  );
+}
 if (noDiskQuota) {
   logger.warn(noDiskQuotaWarning(installationProfile), {
     profile: installationProfile,
@@ -1739,7 +1749,10 @@ const pushExecutor = createPushExecutor({
   catalog,
   gate: github,
   bundles: checkpoints.pushSource,
-  pusher: wireGitPusher({ maxGitMemoryBytes: checkpointGitMemoryBytes }),
+  pusher: wireGitPusher({
+    maxGitMemoryBytes: checkpointGitMemoryBytes,
+    internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
+  }),
   attributions: commitAttributions,
   logger,
 }).start();

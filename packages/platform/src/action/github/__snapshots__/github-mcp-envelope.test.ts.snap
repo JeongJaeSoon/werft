@@ -825,7 +825,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
     "_meta": {
       "class": "push",
     },
-    "description": "Read where one push stands: the intent (\`intent_status\`, \`intent_refusal\`), the push request (\`push_state\`) and its pull request stage (\`pull_request_stage\`, \`pull_request_error\`, \`pull_request\`). Give \`push_request_id\` or \`push_intent_id\`, never both; both ids answer the same push once the intent became a push request. \`intent_refusal\` \`turn_ended_without_checkpoint\` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with \`git switch -c <branch> <repository_id>/<branch>\` is not refused.",
+    "description": "Read where one push stands: the intent (\`intent_status\`, \`intent_refusal\`), the push request (\`push_state\`, and for a \`failed\` one \`push_error\`: its \`refusal\` and a \`message\` saying what to do, with the \`files\` that add the installation's internal registry address for \`internal_registry_address\`) and its pull request stage (\`pull_request_stage\`, \`pull_request_error\`, \`pull_request\`). Give \`push_request_id\` or \`push_intent_id\`, never both; both ids answer the same push once the intent became a push request. \`intent_refusal\` \`turn_ended_without_checkpoint\` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with \`git switch -c <branch> <repository_id>/<branch>\` is not refused.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "additionalProperties": false,
@@ -953,6 +953,67 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                     },
                   ],
                 },
+                "push_error": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "files": {
+                          "items": {
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
+                        "message": {
+                          "type": "string",
+                        },
+                        "refusal": {
+                          "enum": [
+                            "missing_scope",
+                            "unverified_principal",
+                            "not_found",
+                            "no_repository",
+                            "no_checkpoint",
+                            "checkpoint_unavailable",
+                            "request_open",
+                            "already_resolved",
+                            "already_decided",
+                            "checkpoint_moved",
+                            "commit_mismatch",
+                            "catalog_changed",
+                            "target_refused",
+                            "default_branch",
+                            "non_fast_forward",
+                            "no_push_credential",
+                            "lease_expired",
+                            "push_failed",
+                            "github_settings_unsupported",
+                            "github_refused",
+                            "repository_not_allowed",
+                            "unrelated_history",
+                            "attribution_mismatch",
+                            "uncommitted_changes",
+                            "self_approval",
+                            "approval_required",
+                            "push_approval_removed",
+                            "pinned_source_invalid",
+                            "preview_role",
+                            "internal_registry_address",
+                          ],
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "refusal",
+                        "message",
+                      ],
+                      "type": "object",
+                    },
+                    {
+                      "type": "null",
+                    },
+                  ],
+                },
                 "push_intent_id": {
                   "anyOf": [
                     {
@@ -1008,6 +1069,7 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                 "intent_refusal",
                 "push_request_id",
                 "push_state",
+                "push_error",
                 "repository_id",
                 "target_branch",
                 "pull_request_scheduled",

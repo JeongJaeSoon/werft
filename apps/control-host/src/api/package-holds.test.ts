@@ -7,7 +7,10 @@ import {
   type PackageHoldReport,
   routePackageHolds,
 } from "./package-holds.ts";
-import { packagesMinReleaseAgeDaysFromEnv } from "./packages-config.ts";
+import {
+  internalRouteOriginFromEnv,
+  packagesMinReleaseAgeDaysFromEnv,
+} from "./packages-config.ts";
 
 const PROXY_BEARER = "h".repeat(40);
 const BODY = {
@@ -97,6 +100,37 @@ describe("the package hold report", () => {
     expect(await (await route(new Request("http://a/authorize"))).text()).toBe(
       "rest",
     );
+  });
+});
+
+describe("internalRouteOriginFromEnv", () => {
+  test("is the credential URL the scheduler hands workers, or null when the API is not given it", () => {
+    expect(internalRouteOriginFromEnv({})).toBeNull();
+    expect(
+      internalRouteOriginFromEnv({
+        EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+      }),
+    ).toBe("http://egress-proxy:3129");
+    expect(
+      internalRouteOriginFromEnv({
+        EXECUTION_EGRESS_PROXY_URL: "http://werft-egress-proxy:3128",
+        EXECUTION_EGRESS_CREDENTIAL_PORT: "4129",
+      }),
+    ).toBe("http://werft-egress-proxy:4129");
+  });
+
+  test("a value the scheduler would refuse stops the start", () => {
+    expect(() =>
+      internalRouteOriginFromEnv({
+        EXECUTION_EGRESS_PROXY_URL: "http://10.0.0.1:3128",
+      }),
+    ).toThrow("EXECUTION_EGRESS_PROXY_URL");
+    expect(() =>
+      internalRouteOriginFromEnv({
+        EXECUTION_EGRESS_PROXY_URL: "http://egress-proxy:3128",
+        EXECUTION_EGRESS_CREDENTIAL_PORT: "70000",
+      }),
+    ).toThrow("EXECUTION_EGRESS_CREDENTIAL_PORT");
   });
 });
 

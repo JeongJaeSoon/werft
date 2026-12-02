@@ -3785,6 +3785,35 @@ function checkNoClusterScopedByDefault(): string[] {
 }
 errors.push(...checkNoClusterScopedByDefault());
 
+// The api refuses a push that adds the address workers reach the proxy's
+// credential routes at, so it must hold the one the scheduler hands them.
+function checkWorkerProxyAddressShared(
+  label: string,
+  manifests: Manifest[],
+): string[] {
+  const valuesOf = (component: string) => {
+    const workload = manifests.find(
+      (m) => m.kind === "Deployment" && componentOf(m) === component,
+    );
+    const env: EnvVar[] =
+      workload === undefined
+        ? []
+        : (podSpecOf(workload).containers[0].env ?? []);
+    return [
+      "EXECUTION_EGRESS_PROXY_URL",
+      "EXECUTION_EGRESS_CREDENTIAL_PORT",
+    ].map((name) => env.find((v) => v.name === name)?.value ?? null);
+  };
+  const api = valuesOf("api");
+  const scheduler = valuesOf("scheduler");
+  return scheduler.includes(null) ||
+    JSON.stringify(api) !== JSON.stringify(scheduler)
+    ? [
+        `${label}: the api's worker proxy address ${JSON.stringify(api)} is not the scheduler's ${JSON.stringify(scheduler)}`,
+      ]
+    : [];
+}
+
 const runtimeOn = render([
   "-f",
   ciDigests,
@@ -3793,6 +3822,7 @@ const runtimeOn = render([
 ]);
 errors.push(
   ...checkConversationRuntime("default", render(["-f", ciDigests]), false),
+  ...checkWorkerProxyAddressShared("default", render(["-f", ciDigests])),
   ...checkConversationRuntime("conversation runtime on", runtimeOn, true),
   ...check("conversation runtime on", runtimeOn, true),
 );

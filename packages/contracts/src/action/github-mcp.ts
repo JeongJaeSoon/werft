@@ -25,6 +25,7 @@ import {
   pullRequestStageSchema,
   pushIntentRefusalSchema,
   pushIntentStatusSchema,
+  pushRefusalSchema,
   pushRequestIdSchema,
   pushRequestSchema,
   pushRequestStateSchema,
@@ -57,6 +58,15 @@ export const pushRequestSnapshotSchema = z
     intent_refusal: pushIntentRefusalSchema.nullable(),
     push_request_id: pushRequestIdSchema.nullable(),
     push_state: pushRequestStateSchema.nullable(),
+    // Why a `failed` push did not go, and what to do; null otherwise.
+    push_error: z
+      .object({
+        refusal: pushRefusalSchema,
+        message: z.string(),
+        files: z.array(z.string()).optional(),
+      })
+      .strict()
+      .nullable(),
     repository_id: z.string(),
     target_branch: z.string(),
     pull_request_scheduled: z.boolean(),
@@ -527,7 +537,7 @@ export const GITHUB_MCP_TOOLS = {
     // A read of the push the model asked for; its class is the push's.
     actionClass: "push",
     description:
-      "Read where one push stands: the intent (`intent_status`, `intent_refusal`), the push request (`push_state`) and its pull request stage (`pull_request_stage`, `pull_request_error`, `pull_request`). Give `push_request_id` or `push_intent_id`, never both; both ids answer the same push once the intent became a push request. `intent_refusal` `turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused.",
+      "Read where one push stands: the intent (`intent_status`, `intent_refusal`), the push request (`push_state`, and for a `failed` one `push_error`: its `refusal` and a `message` saying what to do, with the `files` that add the installation's internal registry address for `internal_registry_address`) and its pull request stage (`pull_request_stage`, `pull_request_error`, `pull_request`). Give `push_request_id` or `push_intent_id`, never both; both ids answer the same push once the intent became a push request. `intent_refusal` `turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused.",
     refusals: [
       ...COMMON_REFUSALS,
       "missing_scope",

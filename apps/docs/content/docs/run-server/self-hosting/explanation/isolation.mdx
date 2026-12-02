@@ -39,6 +39,8 @@ worker 컨테이너는 scheduler가 execution마다 만드는 **전용 네트워
 
 Bun(`User-Agent`가 `Bun/`으로 시작)에게 주는 문서에서는 `https://registry.npmjs.org/`를 가리키는 `dist.tarball` 칸도 뺀다. Bun은 문서에 적힌 주소에서 바로 받기 때문이다. 칸이 없으면 Bun은 설정된 레지스트리, 곧 이 route에서 받으므로 받기도 위와 같은 확인을 거친다. npm에게 주는 문서와 다른 host를 가리키는 주소는 그대로다. 새로 더한 패키지의 `bun.lock` 줄은 주소 칸이 `""`로 남는다. 다만 `bun add`나 lock을 고치는 `bun install`은 lock에 이미 있는 줄을 route 주소(`http://<proxy>:3129/packages/npm/…`)로 다시 적는다. 이는 worker의 레지스트리 설정에서 오는 Bun의 동작이다. 그래서 세션에서는 `bun install --frozen-lockfile`로 설치하고, `bun add` 뒤에는 커밋하기 전에 `bun.lock`에 route 주소가 없는지 확인한다.
 
+작업 세션의 push(`request_push`)는 더해진 줄에 이 route 주소(worker가 받는 credential route 주소 뒤의 `/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum>/`, userinfo가 붙은 꼴도 포함)가 있으면 `internal_registry_address`로 거절된다. 이 주소는 설치 밖에서는 뜻이 없고 lock 파일에 남기 쉽기 때문이다. 원격에 이미 있던 줄과 지운 줄은 보지 않는다. 에이전트는 `get_push_request`의 `push_error`에서 이유와 파일 경로(줄 내용은 없음)를 읽는다. 다른 거절도 `push_error`에 이유가 실린다. 관리자가 따로 등록한 원격 MCP 서버(예: 자체 GitHub 토큰을 쓰는 GitHub MCP)로 쓰는 내용은 proxy가 본문을 보지 않으므로 이 확인을 거치지 않는다.
+
 proxy 로그의 `Credential route` 줄에 `purpose: packages`, `registry`, `session_id`, `attempt_id`, upstream host와 status가 남는다. 따라간 redirect는 `Credential route redirect followed`(`to_host`·`to_port`), 거절한 redirect는 `Credential route redirect refused` 또는 `Credential route denied`로 남는다.
 
 ### provider 키와 저장소 자격 증명

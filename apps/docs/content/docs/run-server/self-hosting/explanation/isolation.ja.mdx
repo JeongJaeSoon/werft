@@ -48,6 +48,8 @@ worker コンテナは scheduler が execution ごとに作る**専用ネット�
 
 Bun（`User-Agent` が `Bun/` で始まる）に渡す文書からは、`https://registry.npmjs.org/` を指す `dist.tarball` 項目も除きます。Bun は文書にある場所から直接取得するためです。項目がなければ Bun は設定された registry、つまりこの route から取得するので、取得も上と同じ確認を通ります。npm に渡す文書と、別の host を指す場所はそのままです。新しく追加したパッケージの `bun.lock` 行は場所が `""` のままです。ただし `bun add` や lock を変える `bun install` は、lock にすでにある行を route の場所（`http://<proxy>:3129/packages/npm/…`）に書き換えます。これは worker の registry 設定による Bun の動作です。そのためセッションでは `bun install --frozen-lockfile` でインストールし、`bun add` の後はコミット前に `bun.lock` に route の場所がないか確認します。
 
+セッションの push（`request_push`）は、追加する行にこの route の場所（worker が受け取る credential route の場所の後に `/packages/<npm|github-npm|rubygems|github-rubygems|go|gosum>/`、userinfo 付きも含む）があると `internal_registry_address` で拒否されます。この場所はインストール外では意味がなく、lock ファイルに残りやすいためです。リモートにすでにある行と削除した行は見ません。エージェントは `get_push_request` の `push_error` で理由とファイルパス（行の内容は含まない）を読みます。他の拒否も `push_error` に理由が入ります。管理者が別に登録したリモート MCP サーバー（独自の GitHub トークンを使う GitHub MCP など）で書く内容は、proxy が本文を見ないためこの確認を通りません。
+
 proxy ログの `Credential route` 行には `purpose: packages`、`registry`、`session_id`、`attempt_id`、upstream host と status が残ります。追跡した redirect は `Credential route redirect followed`（`to_host`・`to_port`）、拒否した redirect は `Credential route redirect refused` または `Credential route denied` で記録します。
 
 <a id="provider-키와-저장소-자격-증명" />
