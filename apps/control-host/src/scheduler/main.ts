@@ -13,6 +13,7 @@ import { installationConfigOf } from "../wiring/installation-config.ts";
 import { schedulerBackendFor } from "./backend.ts";
 import { schedulerConfigFromEnv, stopDeadlineMsOf } from "./config.ts";
 import { latchOnConnectionLoss } from "./connection-latch.ts";
+import { proxyRefusalNotice } from "./proxy-refusal.ts";
 import { QUOTA_PREFLIGHT_MARKER_ENV } from "./quota-preflight.ts";
 
 /**
@@ -78,6 +79,7 @@ export async function main(
           installedDescriptors.find((descriptor) => descriptor.kind === kind)
             ?.checkpointEngine,
         logger,
+        proxyRefusalNotice,
         resources: config.resources,
         workerLimits: installationConfig.workerLimits,
         slotLimit: config.slotLimit,
