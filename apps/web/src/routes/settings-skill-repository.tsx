@@ -76,6 +76,7 @@ import {
   ACCESS_LABEL,
   APPROVAL_REFUSAL,
   awaitingApproval,
+  checkOfOtherVersion,
   discoveryText,
   gateRuleText,
   issueReasons,
@@ -2000,7 +2001,7 @@ function SkillRow({
   // say; bringing it back starts every one off.
   const reasons = removed ? [] : skillReasons(t, skill);
   const warnings =
-    !removed && skill.enabled && skill.last_check
+    !removed && skill.enabled && skill.last_check && !checkOfOtherVersion(skill)
       ? skill.last_check.warnings
       : [];
   const locked = removed || switchLocked(skill);
