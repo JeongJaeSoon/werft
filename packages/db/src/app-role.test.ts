@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { AppRoleError, ensureAppRole, scramVerifier } from "./app-role.ts";
@@ -42,6 +43,16 @@ const stored = (db: PGlite, role = ROLE) =>
   ).then((row) => row?.secret ?? null);
 
 describe("the role the apps connect as", () => {
+  test("its file stands on pg and Node's own modules alone: compose runs it inside the image of the release before, which has no other file of this one", async () => {
+    const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
+    expect(
+      new Bun.Transpiler({ loader: "ts" })
+        .scanImports(source)
+        .map(({ path }) => path)
+        .sort(),
+    ).toEqual(["node:crypto", "pg"]);
+  });
+
   test("it may log in and holds no attribute past that; its password is stored as the verifier made here, never as text", async () => {
     const db = await database();
     await ensureAppRole(db, { role: ROLE, password: PASSWORD });

@@ -124,7 +124,7 @@ services:
       - |
         set -e
         bun run --cwd packages/db db:migrate
-        bun run --cwd packages/db db:app-role
+        bun run packages/db/src/app-role.ts
         bun run apps/control-host/src/wiring/installation-config-carry.ts
         # The first deploy of an empty installation only; the console keeps
         # the settings after.
@@ -139,7 +139,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
       # The role the apps connect as (x-app-database-url). Migrate, as the
       # role that owns the tables, makes it and grants it rows and nothing
-      # else, after every migration (packages/db/src/app-role.ts).
+      # else, after every migration.
       POSTGRES_APP_USER: werft_app
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
@@ -157,6 +157,11 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
+    volumes:
+      # From the checkout, over the image's own copy: an upgrade applies this
+      # file first and the images role by role, so the role step must run in
+      # the control-host image of the release before, which has no such file.
+      - ../packages/db/src/app-role.ts:/app/packages/db/src/app-role.ts:ro
     depends_on:
       postgres:
         condition: service_healthy

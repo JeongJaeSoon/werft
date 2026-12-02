@@ -4078,9 +4078,22 @@ describe("compose layers", () => {
         POSTGRES_APP_USER: "werft_app",
         POSTGRES_APP_PASSWORD: "dev-app",
       });
+      // The role step is a file of the checkout, mounted over the image's
+      // own: the control-host image of the release before has none.
       expect((services.migrate?.command ?? []).join("\n")).toMatch(
-        /db:migrate\n\s*bun run --cwd packages\/db db:app-role\n/,
+        /db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
       );
+      expect(
+        services.migrate?.volumes?.map((volume) => ({
+          source: volume.source,
+          target: volume.target,
+          read_only: volume.read_only,
+        })),
+      ).toContainEqual({
+        source: join(root, "packages/db/src/app-role.ts"),
+        target: "/app/packages/db/src/app-role.ts",
+        read_only: true,
+      });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

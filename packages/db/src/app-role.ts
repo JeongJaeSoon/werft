@@ -1,6 +1,10 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import { createLogger } from "@werft-ai/observability";
-import { createEnforcedPool, type PoolTimeouts } from "./pool.ts";
+import { Client } from "pg";
+
+// Compose mounts this file from the checkout into the migrate container, so
+// that an upgrade's compose file prepares the role even while the container
+// still runs the image of the release before it. It therefore imports only
+// what every such image has: pg and Node's own modules.
 
 /**
  * The role a Compose installation's apps connect as. The migrating role
@@ -112,12 +116,6 @@ export async function ensureAppRole(
   }
 }
 
-const APP_ROLE_POOL_TIMEOUTS: PoolTimeouts = {
-  connectMs: 5_000,
-  statementMs: 60_000,
-  queryMs: 90_000,
-};
-
 if (import.meta.main) {
   const required = (name: string): string => {
     const value = process.env[name];
@@ -128,26 +126,35 @@ if (import.meta.main) {
   const databaseUrl = required("DATABASE_URL");
   const role = required("POSTGRES_APP_USER");
   const password = required("POSTGRES_APP_PASSWORD");
-  const logger = createLogger();
-  const pool = createEnforcedPool(
-    databaseUrl,
-    logger,
-    "app-role",
-    APP_ROLE_POOL_TIMEOUTS,
-  );
+  const url = new URL(databaseUrl);
+  // pg reads the URL's parameters last, over the limits set below.
+  if (url.search !== "")
+    throw new Error(
+      "DATABASE_URL must carry no parameters to prepare the apps' database role",
+    );
+  const client = new Client({
+    connectionString: databaseUrl,
+    application_name: "werft:app-role",
+    connectionTimeoutMillis: 5_000,
+    statement_timeout: 60_000,
+    query_timeout: 90_000,
+  });
+  await client.connect();
   try {
-    const client = await pool.connect();
-    try {
-      await ensureAppRole(client, {
-        role,
-        password,
-        migratingPassword: decodeURIComponent(new URL(databaseUrl).password),
-      });
-    } finally {
-      client.release();
-    }
-    logger.info("db.app_role.ready", { role });
+    await ensureAppRole(client, {
+      role,
+      password,
+      migratingPassword: decodeURIComponent(url.password),
+    });
   } finally {
-    await pool.end();
+    await client.end();
   }
+  console.log(
+    JSON.stringify({
+      level: "info",
+      message: "db.app_role.ready",
+      timestamp: new Date().toISOString(),
+      fields: { role },
+    }),
+  );
 }
