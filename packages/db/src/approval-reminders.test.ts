@@ -747,6 +747,13 @@ describe("a parked group that lapses with no answer", () => {
     );
     // Once: a second pass finds nothing left to expire.
     expect(await expireParkedGroups(db, PASS)).toEqual([]);
+    // The group waits no more, yet its expiry's line still goes.
+    await createPostgresSlackOutboxStore(db).closeUnaddressed();
+    expect(
+      (await w.rows())
+        .filter((row) => row.dedupeKey.includes(":expired:"))
+        .map((row) => [row.status, row.errorCode]),
+    ).toEqual([["pending", null]]);
   });
 
   test("a DM session's requester is told in its thread to carry on there", async () => {
@@ -766,6 +773,12 @@ describe("a parked group that lapses with no answer", () => {
         TEXT.approvalWaitContinueThread,
       ),
     );
+    await createPostgresSlackOutboxStore(db).closeUnaddressed();
+    expect(
+      (await w.rows())
+        .filter((row) => row.dedupeKey.includes(":expired:"))
+        .map((row) => [row.status, row.errorCode]),
+    ).toEqual([["pending", null]]);
   });
 
   test("off: the group holds for a person's resume and no one is told", async () => {
