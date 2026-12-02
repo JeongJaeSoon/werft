@@ -1,7 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { lookupEveryTimeStream } from "@werft-ai/db/pool";
 import { Client } from "pg";
-import type { PassLoopLogger } from "./loop.ts";
+import type { PassLoopLogger, PassWakeup } from "./loop.ts";
+
+// How long a worker's container takes to end after its release commits: with
+// the wakeup's gathering on top, past the p90 measured on Compose. The wake at
+// once catches a quick exit, this one the rest, and the interval anything slower.
+export const RELEASED_SETTLE_MS = 500;
+
+/** The scheduler's answer to a notice on its wake channel. */
+export function wakeSchedulerOn(
+  wakeup: Pick<PassWakeup, "wake">,
+): (payload: string) => void {
+  return (payload) => {
+    wakeup.wake();
+    if (payload === "released") wakeup.wake(RELEASED_SETTLE_MS);
+  };
+}
 
 export interface PassWakeListenerOptions {
   channel: string;

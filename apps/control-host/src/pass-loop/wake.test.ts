@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import type { Client } from "pg";
-import { PassWakeListener } from "./wake.ts";
+import {
+  PassWakeListener,
+  RELEASED_SETTLE_MS,
+  wakeSchedulerOn,
+} from "./wake.ts";
 
 const CHANNEL = "test_wake";
 
@@ -143,5 +147,21 @@ describe("PassWakeListener", () => {
     await instance.close();
     await Bun.sleep(50);
     expect(instance.listening).toBe(false);
+  });
+});
+
+describe("the scheduler's answer to a wake notice", () => {
+  function wakes(payload: string) {
+    const delays: number[] = [];
+    wakeSchedulerOn({ wake: (afterMs = 0) => delays.push(afterMs) })(payload);
+    return delays;
+  }
+
+  test("input in line wakes a pass at once", () => {
+    expect(wakes("queued")).toEqual([0]);
+  });
+
+  test("a worker's release wakes a pass at once and one more once its container has likely ended", () => {
+    expect(wakes("released")).toEqual([0, RELEASED_SETTLE_MS]);
   });
 });
