@@ -876,50 +876,58 @@ describe("홈 요약", () => {
     // The server counts waiting channels only for whoever may approve them;
     // home asks it for anyone who manages an agent, by role or as its admin.
     test.each([
-      ["소유자(admin, 에이전트 관리자)", "admin", [], 1, true],
-      ["관리하는 에이전트가 없는 admin", "admin", [], 0, false],
       [
-        "에이전트 관리자인 구성원",
+        "소유자(admin이자 에이전트 관리자)는 승인 대기 행을 본다",
+        "admin",
+        [],
+        1,
+        true,
+      ],
+      [
+        "관리하는 에이전트가 없는 admin은 서버가 0을 주어 승인 대기 행이 없다",
+        "admin",
+        [],
+        0,
+        false,
+      ],
+      [
+        "에이전트 관리자인 구성원은 지금 할 일을 불러 승인 대기 행을 본다",
         "member",
         [agentServer().detail().agent],
         1,
         true,
       ],
-    ] as const)(
-      "%s: 승인 대기 행 %p건이면 보인다 %p",
-      async (_reader, role, administered, waiting, shown) => {
-        const { api } = renderAt("/", {
-          ...homeRoutes(),
-          "GET /v1/auth/me": () => json(200, me(undefined, role)),
-          "GET /v1/administered-agents": () =>
-            json(200, { items: administered }),
-          "GET /v1/agents": listed([[null, waiting]]),
-        });
-        await screen.findByRole("region", { name: "한눈에 보기" });
-        await waitFor(() =>
-          expect(
-            api.calls.some(
-              (call) =>
-                call.path === "/v1/agents" && call.search.includes("summary"),
-            ),
-          ).toBe(true),
-        );
-        const todo = shown
-          ? await screen.findByRole("region", { name: "지금 할 일" })
-          : screen.queryByRole("region", { name: "지금 할 일" });
-        expect(todo === null ? [] : todoRows(todo)).toEqual(
-          shown
-            ? [
-                {
-                  title: "Slack 채널 승인 대기",
-                  note: "에이전트 0 · 승인 전에는 그 채널에서 답하지 않습니다.",
-                  fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
-                },
-              ]
-            : [],
-        );
-      },
-    );
+    ] as const)("%s", async (_reader, role, administered, waiting, shown) => {
+      const { api } = renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/auth/me": () => json(200, me(undefined, role)),
+        "GET /v1/administered-agents": () => json(200, { items: administered }),
+        "GET /v1/agents": listed([[null, waiting]]),
+      });
+      await screen.findByRole("region", { name: "한눈에 보기" });
+      await waitFor(() =>
+        expect(
+          api.calls.some(
+            (call) =>
+              call.path === "/v1/agents" && call.search.includes("summary"),
+          ),
+        ).toBe(true),
+      );
+      const todo = shown
+        ? await screen.findByRole("region", { name: "지금 할 일" })
+        : screen.queryByRole("region", { name: "지금 할 일" });
+      expect(todo === null ? [] : todoRows(todo)).toEqual(
+        shown
+          ? [
+              {
+                title: "Slack 채널 승인 대기",
+                note: "에이전트 0 · 승인 전에는 그 채널에서 답하지 않습니다.",
+                fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+              },
+            ]
+          : [],
+      );
+    });
 
     test("목록 뒤에 더 있으면 건수는 읽은 만큼 이상이라고 한다", async () => {
       renderAt("/", {
