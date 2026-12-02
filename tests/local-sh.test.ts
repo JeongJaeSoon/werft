@@ -1048,6 +1048,7 @@ case "$*" in
   "ps -aq --filter label="*) [ -e "${dir}/worker-gone" ] || echo "worker-1" ;;
   "rm "*) touch "${dir}/worker-gone" ;;
   "network ls -q --filter label="*) echo "net-1" ;;
+  "image ls -q werft-control-host:"*|"image ls -q werft-worker:"*|"image ls -q "*"-fake-git:latest") echo "img-1" ;;
   "volume ls -q --filter label="*) [ -e "${dir}/ws-gone" ] || echo "ws-1" ;;
   "volume rm ws-1") touch "${dir}/ws-gone" ;;
   "network ls --filter label=werft.installation="*)
@@ -1113,6 +1114,13 @@ esac
     expect(calls.filter((call) => call.includes("--rmi"))).toEqual([]);
     expect(calls).toContain("rm -f worker-1");
     expect(calls).toContain("network rm net-1");
+    // The run's images go by the names teardown_images lists (the stand-in
+    // knows three of the seven), each without -f.
+    expect(calls.filter((call) => call.startsWith("image rm"))).toEqual([
+      `image rm werft-control-host:${project}`,
+      `image rm werft-worker:${project}`,
+      `image rm ${project}-fake-git:latest`,
+    ]);
     // Anonymous volumes go with their containers (compose rm -v above); no
     // volume is removed by name here.
     expect(calls.filter((call) => call.startsWith("volume rm"))).toEqual([]);
