@@ -1445,7 +1445,7 @@ describe("the repositories a push wakes", () => {
         .update(skillRepositories)
         .set(values)
         .where(eq(skillRepositories.id, all.id));
-    return { ...all, push, set };
+    return { ...all, id: all.id as SkillRepositoryId, push, set };
   }
 
   test("an installation repository with a skill switched on, pushed to on the branch or tag it follows", async () => {

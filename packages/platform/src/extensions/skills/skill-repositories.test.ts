@@ -2192,7 +2192,7 @@ describe("a repository an installation of the App covers", () => {
     await service.setSwitch(caller(), id, skillId, true);
     registered.length = 0;
     changed(state);
-    pushTargets.push({ workspaceId: WORKSPACE, id });
+    pushTargets.push({ workspaceId: WORKSPACE, id: id as SkillRepositoryId });
     expect(await service.pushed(PUSH)).toBe(1);
     expect(pushAsked).toEqual([PUSH]);
     await settled(rows, id);
@@ -2217,7 +2217,7 @@ describe("a repository an installation of the App covers", () => {
       { ...COVERING, suspendedAt: new Date(0) },
     ]) {
       covering[1234] = after;
-      pushTargets.push({ workspaceId: WORKSPACE, id });
+      pushTargets.push({ workspaceId: WORKSPACE, id: id as SkillRepositoryId });
       expect(await service.pushed(PUSH)).toBe(1);
       await settled(rows, id);
       expect(rows.get(id)?.lastSync).toMatchObject({
@@ -2236,7 +2236,7 @@ describe("a repository an installation of the App covers", () => {
       release = resolve;
     });
     for (let i = 0; i < 3; i++) {
-      pushTargets.push({ workspaceId: WORKSPACE, id });
+      pushTargets.push({ workspaceId: WORKSPACE, id: id as SkillRepositoryId });
       expect(await service.pushed(PUSH)).toBe(1);
     }
     for (let i = 0; i < 200 && !state.calls.includes("tree a"); i++) {
