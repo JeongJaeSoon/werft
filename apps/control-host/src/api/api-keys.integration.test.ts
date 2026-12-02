@@ -387,7 +387,8 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
     const owners = await agentWithRelease(
       cookies.owner,
       "finance",
-      await team("finance"),
+      // Someone the key checks never name: the team's members administer it.
+      await team("finance", await addUser("keeper@example.com", "member")),
     );
     agentIds.mine = mine.agentId;
     agentIds.owners = owners.agentId;

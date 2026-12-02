@@ -513,7 +513,11 @@ function MemberTable({
   });
 
   const setAccess = useMutation<
-    { member: MemberView; receipt_id: string | null },
+    {
+      member: MemberView;
+      receipt_id: string | null;
+      agents_left_without_admin: readonly { id: string; name: string }[];
+    },
     ApiError,
     { member: MemberRow; enable: boolean }
   >({
@@ -531,6 +535,22 @@ function MemberTable({
     onSuccess: async (result) => {
       setConfirming(null);
       const name = result.member.display_name;
+      const orphaned = result.agents_left_without_admin;
+      if (orphaned.length > 0) {
+        // Never refused: the person is cut off, and these agents now wait for
+        // a new member of their team. Stays until read.
+        notify(
+          t("members.disabledLeftWithoutAdmin", {
+            name,
+            agents: orphaned.map((agent) => agent.name).join(", "),
+          }),
+          { persistent: true },
+        );
+        await queryClient.invalidateQueries({
+          queryKey: queryKeysOf(client).members,
+        });
+        return;
+      }
       await settle(
         result.member.disabled_at === null
           ? t("members.enabled", { name })

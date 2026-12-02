@@ -28,6 +28,7 @@ import {
   agents,
   agentVersions,
   memberships,
+  memberTeamMembers,
   memberTeams,
   receipts,
   users,
@@ -162,6 +163,13 @@ integration("an agent moves to the next model of its series", () => {
       id: teamId,
       workspaceId: caller.ownerId,
       name: `team-${teamId.slice(0, 8)}`,
+    });
+    // An agent's managing team keeps an active member.
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: caller.ownerId,
+      teamId,
+      userId: caller.actor?.userId ?? "",
     });
     const made = await service(BASE).createAgent(caller, {
       slug: `agent-${randomUUID().slice(0, 8)}`,

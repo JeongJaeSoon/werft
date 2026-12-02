@@ -70,6 +70,10 @@ export function registerMemberRoutes(
       return jsonWithSchema(context, setAccessResponseSchema, {
         member: change.member,
         receipt_id: change.receiptId,
+        agents_left_without_admin:
+          change.effects?.disabled === true
+            ? change.effects.agentsLeftWithoutAdmin
+            : [],
       });
     });
   }

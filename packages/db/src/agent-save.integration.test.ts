@@ -32,6 +32,7 @@ import {
   agents,
   agentVersions,
   memberships,
+  memberTeamMembers,
   memberTeams,
   receipts,
   users,
@@ -153,6 +154,13 @@ integration("a card save releases (Z1) on PostgreSQL", () => {
       id: teamId,
       workspaceId: caller.ownerId,
       name: `team-${teamId.slice(0, 8)}`,
+    });
+    // An agent's managing team keeps an active member.
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: caller.ownerId,
+      teamId,
+      userId: caller.actor?.userId ?? "",
     });
     return service().createAgent(caller, {
       slug: `agent-${randomUUID().slice(0, 8)}`,

@@ -39,7 +39,10 @@ function backfillSql(): string {
   return text.slice(start, end + "END $$;".length);
 }
 
-describe("every agent keeps an admin row", () => {
+// Since the managing-team rule, only an agent of the holding team (migration
+// 0243) keeps an admin row: any other agent's admins are its managing team's
+// members. The agents below are the holding team's unless a test says not.
+describe("an agent of the holding team keeps an admin row", () => {
   let client: PGlite;
   let db: Database;
   let workspaceId: string;
@@ -87,21 +90,24 @@ describe("every agent keeps an admin row", () => {
   }
   const idOf = (caller: Caller) => caller.actor?.userId ?? "";
 
-  async function team(): Promise<string> {
+  async function team(holdsUnassigned = false): Promise<string> {
     const id = randomUUID();
-    await db.insert(memberTeams).values({ id, workspaceId, name: id });
+    await db
+      .insert(memberTeams)
+      .values({ id, workspaceId, name: id, holdsUnassigned });
     return id;
   }
 
   async function agent(
     admins: { users?: Caller[]; teams?: string[] } = {},
     createdBy: Caller | null = null,
+    held = true,
   ): Promise<string> {
     const id = randomUUID();
     const values = {
       id,
       workspaceId,
-      managingTeamId: await team(),
+      managingTeamId: await team(held),
       slug: `a-${id.slice(0, 8)}`,
       name: "agent",
       createdBy: createdBy ? idOf(createdBy) : null,
@@ -316,6 +322,37 @@ describe("every agent keeps an admin row", () => {
       outcome: "removed",
     });
     expect(await rowsOf(byPerson)).toEqual({ users: [], teams: [teamId] });
+  });
+
+  test("any other agent's admin rows may all go, in the database and through the store", async () => {
+    const owner = await person("admin");
+    const only = await person();
+    const bySql = await agent({ users: [only] }, null, false);
+    await client.query("DELETE FROM agent_admins WHERE agent_id = $1", [bySql]);
+    expect(await rowsOf(bySql)).toEqual({ users: [], teams: [] });
+
+    const teamId = await team();
+    const byStore = await agent(
+      { users: [only], teams: [teamId] },
+      null,
+      false,
+    );
+    const store = createPostgresAgentAdminStore(db);
+    for (const subject of [
+      { kind: "user" as const, id: idOf(only) },
+      { kind: "team" as const, id: teamId },
+    ]) {
+      expect(
+        await store.remove({
+          actor: { principal: owner, workspaceId, userId: idOf(owner) },
+          receiptId: randomUUID(),
+          agentId: byStore,
+          subject,
+          managerRoles: ["admin", "admin"],
+        }),
+      ).toMatchObject({ outcome: "removed" });
+    }
+    expect(await rowsOf(byStore)).toEqual({ users: [], teams: [] });
   });
 
   test("the store refuses the last admin on its own, with the database trigger off", async () => {

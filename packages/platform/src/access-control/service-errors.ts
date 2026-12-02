@@ -63,11 +63,26 @@ export const TEAM_NOT_ALLOWED = () =>
     { reason_code: "team_not_allowed" },
   );
 
-/** Every agent keeps at least one admin, a person or a team. */
+/** An agent of the holding team keeps at least one admin row, a person or a team. */
 export const LAST_AGENT_ADMIN = () =>
   new SessionServiceError(
     "LAST_AGENT_ADMIN",
     "This is the agent's last admin; add another person or team first",
+  );
+
+/**
+ * The change would leave these agents' managing team with no active member,
+ * and so the agents with no admin through it. A new agent has no id yet: its
+ * list is empty.
+ */
+export const MANAGING_TEAM_EMPTIED = (agentIds: readonly string[]) =>
+  new SessionServiceError(
+    "LAST_AGENT_ADMIN",
+    agentIds.length === 0
+      ? "The managing team has no active member; add one first"
+      : "No active member would be left in the managing team of these agents; add one first",
+    undefined,
+    { agent_ids: [...agentIds] },
   );
 
 /** A disabled person, a deleted team, or a team the naming found no active member in. */

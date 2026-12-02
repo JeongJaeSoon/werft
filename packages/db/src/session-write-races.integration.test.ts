@@ -40,7 +40,11 @@ import {
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
+import {
+  fixtureTeam,
+  holdFixtureTeam,
+  joinFixtureTeam,
+} from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import {
   fixtureRelease,
@@ -112,6 +116,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     const id = randomUUID();
     const slug = `ws-${id.slice(0, 8)}`;
     await db.insert(workspaces).values({ id, slug, name: slug });
+    // Inside every test agent without administering it: these tests are about
+    // who answers by role.
+    await holdFixtureTeam(db, id);
     return id;
   }
 
@@ -731,6 +738,86 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
         outcome: "role",
       });
       expect(await answeredAt(left)).toBeNull();
+    });
+
+    test("a plain member of the agent's managing team answers from Slack, a card's allow or a question's modal, until they leave the team; no one outside it does", async () => {
+      const { ws, owner, agentId, sessionId } = await answerable();
+      const helper = await person(ws);
+      const keeper = await person(ws);
+      const outsider = await person(ws);
+      // A team of their own, not the holding fixture team: its members
+      // administer the agent.
+      const teamId = await team(owner, [helper, keeper]);
+      await db
+        .update(agents)
+        .set({ managingTeamId: teamId })
+        .where(eq(agents.id, agentId));
+      const fromSlack = (await slackLink(helper)).caller;
+      const outsiderFromSlack = (await slackLink(outsider)).caller;
+      type Answer = Parameters<
+        ReturnType<typeof pending>["answerAtomic"]
+      >[0]["answer"];
+      const pressed = (by: Caller, answer: Answer) =>
+        pending().answerAtomic({
+          principal: by,
+          sessionId,
+          idempotencyKey: randomUUID(),
+          payloadHash: "answer",
+          answer,
+          approval: { surface: "slack", decisionId: randomUUID() },
+        });
+      const allow = (requestId: string): Answer => ({
+        request_id: requestId,
+        kind: "permission",
+        decision: "allow",
+      });
+
+      const card = await waitingRequest(sessionId);
+      expect(await pressed(fromSlack, allow(card))).toMatchObject({
+        outcome: "accepted",
+      });
+
+      const modal = await waitingRequest(sessionId);
+      await db
+        .update(pendingRequests)
+        .set({
+          kind: "question",
+          payload: {
+            kind: "question",
+            questions: [
+              {
+                question_id: "q0",
+                prompt: "Which environment?",
+                options: [
+                  { option_id: "q0o0", label: "staging" },
+                  { option_id: "q0o1", label: "production" },
+                ],
+                multi_select: false,
+                allow_free_text: false,
+              },
+            ],
+          },
+        })
+        .where(eq(pendingRequests.requestId, modal));
+      expect(
+        await pressed(fromSlack, {
+          request_id: modal,
+          kind: "question",
+          answers: [{ question_id: "q0", selected_option_ids: ["q0o1"] }],
+        }),
+      ).toMatchObject({ outcome: "accepted" });
+
+      const refused = await waitingRequest(sessionId);
+      expect(await pressed(outsiderFromSlack, allow(refused))).toEqual({
+        outcome: "role",
+      });
+      expect(await answeredAt(refused)).toBeNull();
+
+      await teamMember(owner, teamId, helper, false);
+      expect(await pressed(fromSlack, allow(refused))).toEqual({
+        outcome: "role",
+      });
+      expect(await answeredAt(refused)).toBeNull();
     });
 
     test("a workspace admin demoted after the decision answers nothing", async () => {

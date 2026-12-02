@@ -285,7 +285,7 @@ Bring the skills in a public GitHub repository into the workspace and give them 
 | 400 `ref_not_found` | The repository has no such ref |
 | 400 `listing_refused` | The whole listing could not be read: more than 200 skill directories, a tree GitHub cut short, a marketplace file that cannot be followed, and the like. `details.issues` says why (`marketplace_too_large`, `marketplace_invalid`, `path_outside_repository`, `too_many_skills`, `listing_too_large`, …) |
 | 409 `repository_already_registered` | The workspace already follows the repository. Change its ref on that repository's page |
-| 409 `source_name_taken` | Other repositories of the workspace already hold both this repository's name and `<owner>-<name>` as source names |
+| 409 `source_name_taken` | Other repositories of the workspace, removed ones included, already hold both this repository's name and `<owner>-<name>` as source names. Names that differ only in case, Unicode normalization (NFC), characters outside `a-z0-9`, or past 63 characters count as the same. `details.holders` names those repositories |
 | 502 `GITHUB_UNAVAILABLE` | GitHub could not be reached, or it refused the App |
 
 Reference: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository), [`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch), [`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion), [`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment), [`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository)

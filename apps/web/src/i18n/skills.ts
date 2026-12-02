@@ -78,6 +78,7 @@ export const skillsKo = {
     "이 워크스페이스가 이미 따라가는 저장소입니다. ref를 바꾸려면 그 저장소 화면에서 바꿉니다.",
   "skills.repos.refused.source_name_taken":
     "워크스페이스의 다른 저장소들이 이 저장소의 이름과 '<owner>-<이름>'을 모두 스킬 이름 앞에 쓰고 있어 따라갈 수 없습니다.",
+  "skills.repos.refused.source_name_holders": "이름을 쥔 저장소: {holders}.",
   "skills.repos.refused.skill_listing_refused":
     "목록 검사가 이 디렉터리를 거절해서 켤 수 없습니다. 이유는 표에 보입니다.",
   "skills.repos.refused.skill_missing":
@@ -678,6 +679,8 @@ export const skillsEn = {
     "The workspace already follows that repository. To change its ref, change it on the repository's page.",
   "skills.repos.refused.source_name_taken":
     "Other repositories of the workspace already put both this repository's name and '<owner>-<name>' before their skill names, so it cannot be followed.",
+  "skills.repos.refused.source_name_holders":
+    "Repositories holding them: {holders}.",
   "skills.repos.refused.skill_listing_refused":
     "The listing check refuses this directory, so it cannot be switched on. The table shows why.",
   "skills.repos.refused.skill_missing":
@@ -1282,6 +1285,8 @@ export const skillsJa = {
     "このワークスペースがすでに追従しているリポジトリです。ref を変えるには、そのリポジトリの画面で変更します。",
   "skills.repos.refused.source_name_taken":
     "ワークスペースの別のリポジトリが、このリポジトリの名前と '<owner>-<名前>' の両方をスキル名の前にすでに使っているため、追従できません。",
+  "skills.repos.refused.source_name_holders":
+    "その名前を持つリポジトリ: {holders}。",
   "skills.repos.refused.skill_listing_refused":
     "一覧の検査がこのディレクトリを拒否したため、オンにできません。理由は表に表示されます。",
   "skills.repos.refused.skill_missing":

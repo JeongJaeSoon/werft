@@ -460,7 +460,11 @@ describe("구성원 화면", () => {
       ...noInvites,
       [`POST /v1/members/${OTHER_ID}/disable`]: () => {
         current = { ...teammate, disabled_at: "2026-10-11T00:00:00.000Z" };
-        return json(200, { member: current, receipt_id: null });
+        return json(200, {
+          member: current,
+          receipt_id: null,
+          agents_left_without_admin: [],
+        });
       },
     });
     const user = await setupUser();
@@ -484,6 +488,41 @@ describe("구성원 화면", () => {
     );
   });
 
+  test("비활성화는 거절되지 않고, 관리자가 남지 않은 에이전트를 알림에 남긴다", async () => {
+    let current = teammate;
+    renderAt("/members", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner, current], next_cursor: null })),
+      ...noInvites,
+      [`POST /v1/members/${OTHER_ID}/disable`]: () => {
+        current = { ...teammate, disabled_at: "2026-10-11T00:00:00.000Z" };
+        return json(200, {
+          member: current,
+          receipt_id: RECEIPT_ID,
+          agents_left_without_admin: [
+            { id: crypto.randomUUID(), name: "재무 분석가" },
+            { id: crypto.randomUUID(), name: "영업 도우미" },
+          ],
+        });
+      },
+    });
+    const user = await setupUser();
+    await choose(user, "Mate", "비활성화");
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "비활성화" }));
+    expect(
+      await screen.findByText(
+        "Mate 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: 재무 분석가, 영업 도우미. 담당 팀에 활성 구성원을 추가하세요.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(
+        rowOf("Mate").querySelector("[data-slot=status-text]")?.textContent,
+      ).toBe("정지됨"),
+    );
+  });
+
   test("재활성", async () => {
     let current = gone;
     renderAt("/members", {
@@ -493,7 +532,11 @@ describe("구성원 화면", () => {
       ...noInvites,
       [`POST /v1/members/${GONE_ID}/enable`]: () => {
         current = { ...gone, disabled_at: null };
-        return json(200, { member: current, receipt_id: RECEIPT_ID });
+        return json(200, {
+          member: current,
+          receipt_id: RECEIPT_ID,
+          agents_left_without_admin: [],
+        });
       },
     });
     const user = await setupUser();
@@ -1112,7 +1155,11 @@ describe("구성원 페이지와 서버 검색", () => {
           disabled_at: "2026-10-11T00:00:00.000Z",
         } as MemberView;
         hold = true;
-        return json(200, { member: rows[0], receipt_id: null });
+        return json(200, {
+          member: rows[0],
+          receipt_id: null,
+          agents_left_without_admin: [],
+        });
       },
     });
     const user = await setupUser();
@@ -1152,7 +1199,11 @@ describe("구성원 페이지와 서버 검색", () => {
           disabled_at: "2026-10-11T00:00:00.000Z",
         } as MemberView;
         failing = true;
-        return json(200, { member: rows[0], receipt_id: null });
+        return json(200, {
+          member: rows[0],
+          receipt_id: null,
+          agents_left_without_admin: [],
+        });
       },
     });
     const user = await setupUser();

@@ -35,6 +35,7 @@ import {
   agents,
   apiKeys,
   memberships,
+  memberTeamMembers,
   memberTeams,
   receipts,
   secretValues,
@@ -130,6 +131,10 @@ integration("deleting an agent on PostgreSQL", () => {
     await db
       .insert(memberTeams)
       .values({ id: teamId, workspaceId, name: `team-${teamId.slice(0, 8)}` });
+    // An agent's managing team keeps an active member.
+    await db
+      .insert(memberTeamMembers)
+      .values({ id: randomUUID(), workspaceId, teamId, userId });
     return { workspaceId, userId, owner, teamId };
   }
 

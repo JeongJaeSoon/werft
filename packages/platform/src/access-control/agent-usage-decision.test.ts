@@ -9,7 +9,7 @@ const none: UsageFacts = {
   directAdmin: false,
   usageTeams: [],
   adminTeams: [],
-  managingLead: null,
+  managingAdmin: null,
   managingMember: null,
 };
 
@@ -59,7 +59,7 @@ describe("decideUsage", () => {
       teamId: "t1",
     });
     expect(
-      decideUsage({ ...none, managingLead: "m", managingMember: "m" }),
+      decideUsage({ ...none, managingAdmin: "m", managingMember: "m" }),
     ).toEqual({ allowed: true, basis: "agent_admin", teamId: "m" });
     expect(decideUsage({ ...none, managingMember: "m" })).toEqual({
       allowed: true,

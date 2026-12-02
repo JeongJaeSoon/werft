@@ -20,7 +20,7 @@ export const teamsKo = {
   "teams.memberCount": "구성원 {count}명",
   "teams.mine.title": "내가 속한 팀",
   "teams.mine.intro":
-    "오너나 어드민이 넣은 팀입니다. 팀이 담당 팀인 에이전트는 팀 관리자가 관리하고 구성원은 설정을 보고 사용합니다. 팀이 에이전트 관리자로 지정되면 구성원 모두가 그 에이전트를 관리합니다.",
+    "오너나 어드민이 넣은 팀입니다. 팀이 담당 팀이거나 에이전트 관리자로 지정된 에이전트는 구성원 모두가 관리합니다.",
   "teams.mine.empty": "아직 속한 팀이 없습니다.",
   "teams.rename": "팀 이름 바꾸기",
   "teams.renameDescription":
@@ -62,7 +62,7 @@ export const teamsKo = {
   "teams.removeMemberFor": "{name}님을 팀에서 제외",
   "teams.removeMemberTitle": "{name}님을 다음 팀에서 제외할까요? {team}",
   "teams.removeMemberConsequence":
-    "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다.",
+    "워크스페이스에는 그대로 남지만, 이 팀을 통해 관리하던 에이전트는 더 관리하지 못합니다. 다시 추가하면 돌아옵니다. 담당 팀의 마지막 활성 구성원은 뺄 수 없습니다.",
   "teams.column.teamRole": "팀 역할",
   "teams.role.lead": "팀 관리자",
   "teams.role.member": "구성원",
@@ -71,7 +71,7 @@ export const teamsKo = {
   "teams.filter.empty": "팀 역할이 {role}인 구성원이 없습니다.",
   "teams.promoteTitle": "{name}님을 팀 관리자로 바꿀까요?",
   "teams.promoteConsequence":
-    "팀 관리자는 이 팀이 담당 팀인 에이전트를 모두 관리합니다. 바꾸면 바로 적용됩니다.",
+    "이 팀의 팀 관리자로 표시됩니다. 이 팀이 담당 팀인 에이전트는 역할과 상관없이 구성원 모두가 관리합니다. 바꾸면 바로 적용됩니다.",
   "teams.promoteConfirm": "팀 관리자로 바꾸기",
   "teams.roleChanged":
     "{name}님의 팀 역할을 바꿨습니다. 지금 역할은 {role}입니다.",
@@ -106,7 +106,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.memberCount": "Members: {count}",
   "teams.mine.title": "Your teams",
   "teams.mine.intro":
-    "These are the teams an owner or admin added you to. An agent a team manages is managed by the team's leads, and its members see the agent's settings and use it. When a team is assigned as an agent admin, all its members can manage that agent.",
+    "These are the teams an owner or admin added you to. All members of a team manage the agents it is the responsible team of, and the agents it is assigned as an admin of.",
   "teams.mine.empty": "You are not in any team yet.",
   "teams.rename": "Rename team",
   "teams.renameDescription":
@@ -148,7 +148,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberFor": "Remove {name} from the team",
   "teams.removeMemberTitle": "Remove {name} from team {team}?",
   "teams.removeMemberConsequence":
-    "They stay in the workspace but lose the ability to manage agents through this team. Adding them again restores that access.",
+    "They stay in the workspace but lose the ability to manage agents through this team. Adding them again restores that access. A responsible team's last active member can't be removed.",
   "teams.column.teamRole": "Team role",
   "teams.role.lead": "Team lead",
   "teams.role.member": "Member",
@@ -157,7 +157,7 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.filter.empty": "No members have the {role} team role.",
   "teams.promoteTitle": "Make {name} a team lead?",
   "teams.promoteConsequence":
-    "A team lead manages every agent this team is the responsible team of. The change applies right away.",
+    "They are shown as a lead of this team. Every member manages the agents this team is the responsible team of, whatever their role. The change applies right away.",
   "teams.promoteConfirm": "Make team lead",
   "teams.roleChanged": "Changed {name}'s team role. It is now {role}.",
   "teams.deleteManages":
@@ -191,7 +191,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.memberCount": "メンバー {count}人",
   "teams.mine.title": "所属チーム",
   "teams.mine.intro":
-    "オーナーまたはアドミンが追加したチームです。チームが担当チームのエージェントは、チーム管理者が管理し、メンバーは設定を見て利用します。チームがエージェントの管理者に指定されると、メンバー全員がそのエージェントを管理できます。",
+    "オーナーまたはアドミンが追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
   "teams.mine.empty": "所属しているチームはまだありません。",
   "teams.rename": "チーム名を変更",
   "teams.renameDescription":
@@ -233,7 +233,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.removeMemberFor": "{name}さんをチームから外す",
   "teams.removeMemberTitle": "{name}さんをチーム「{team}」から外しますか？",
   "teams.removeMemberConsequence":
-    "ワークスペースには残りますが、このチームを通じて管理していたエージェントは管理できなくなります。再び追加すると元に戻ります。",
+    "ワークスペースには残りますが、このチームを通じて管理していたエージェントは管理できなくなります。再び追加すると元に戻ります。担当チームの最後の有効なメンバーは外せません。",
   "teams.column.teamRole": "チームのロール",
   "teams.role.lead": "チーム管理者",
   "teams.role.member": "メンバー",
@@ -242,7 +242,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.filter.empty": "チームのロールが{role}のメンバーはいません。",
   "teams.promoteTitle": "{name}さんをチーム管理者にしますか？",
   "teams.promoteConsequence":
-    "チーム管理者は、このチームが担当チームのエージェントをすべて管理します。変更はすぐに反映されます。",
+    "このチームのチーム管理者として表示されます。このチームが担当チームのエージェントは、ロールに関係なくメンバー全員が管理します。変更はすぐに反映されます。",
   "teams.promoteConfirm": "チーム管理者にする",
   "teams.roleChanged":
     "{name}さんのチームのロールを変更しました。現在のロールは{role}です。",

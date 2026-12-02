@@ -314,7 +314,8 @@ integration("private agents on PostgreSQL", () => {
   }
 
   // An owner, a workspace admin, a member of the usage team, a member
-  // outside it, and a private agent that lists the team.
+  // outside it, and a private agent that lists the team, managed by a team of
+  // one other person.
   async function world() {
     const ws = await workspace();
     const owner = await person(ws, "admin");
@@ -322,6 +323,9 @@ integration("private agents on PostgreSQL", () => {
     const insider = await person(ws);
     const outsider = await person(ws);
     const { agentId, releaseId, managingTeamId } = await agentRelease(ws);
+    // Someone the tests never name keeps the managing team from emptying, so
+    // the insider may leave it.
+    await teamMember(owner, managingTeamId, await person(ws));
     const teamId = await team(owner, [insider]);
     expect(await setUsage(owner, agentId, "private", [teamId])).toMatchObject({
       outcome: "set",
@@ -352,7 +356,7 @@ integration("private agents on PostgreSQL", () => {
       expect(started).toEqual([]);
     });
 
-    test("a managing-team member's start and input keep the basis and the requester", async () => {
+    test("a managing-team member's start and input keep the basis, agent_admin, and the requester", async () => {
       const w = await world();
       const manager = await person(w.ws);
       await teamMember(w.owner, w.managingTeamId, manager);
@@ -360,8 +364,9 @@ integration("private agents on PostgreSQL", () => {
       expect(created).toMatchObject({ outcome: "accepted" });
       const sessionId =
         created.outcome === "accepted" ? created.response.session_id : "";
+      // A member of the managing team is the agent's admin.
       const expected = {
-        usageBasis: "manager",
+        usageBasis: "agent_admin",
         usageTeamId: w.managingTeamId,
         requesterKind: "user",
         requesterId: idOf(manager),
@@ -392,7 +397,7 @@ integration("private agents on PostgreSQL", () => {
         [w.wsAdmin, "workspace", null],
         [direct, "agent_admin", null],
         [lent, "agent_admin", lendingTeam],
-        [manager, "manager", w.managingTeamId],
+        [manager, "agent_admin", w.managingTeamId],
       ];
       for (const [who, basis, teamId] of cases) {
         const created = await create(who, w.releaseId);
