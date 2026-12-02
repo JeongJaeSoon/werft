@@ -2346,6 +2346,13 @@
       "when": 1796208123666,
       "tag": "0425_approval_dm_outbox",
       "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
+      "when": 1796231629558,
+      "tag": "0426_installation_inspected_addresses",
+      "breakpoints": true
     }
   ]
 }

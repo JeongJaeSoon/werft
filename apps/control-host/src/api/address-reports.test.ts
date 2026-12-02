@@ -417,3 +417,97 @@ describe("startAddressReports", () => {
     expect(interfaceAddresses()).toContain("127.0.0.1");
   });
 });
+
+describe("addresses read by asking what holds them", () => {
+  test("an awaited read is reported as this process's own are, one read at a time, and unchanged it is not sent again", async () => {
+    const reports: Report[] = [];
+    let reading = 0;
+    let most = 0;
+    let reads = 0;
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: () => undefined,
+      interfaces: async () => {
+        reads += 1;
+        reading += 1;
+        most = Math.max(most, reading);
+        await Bun.sleep(15);
+        reading -= 1;
+        return ["172.30.45.3", "172.30.0.11", "172.30.45.3"];
+      },
+      watchMs: 2,
+      repeatMs: 30_000,
+    });
+    cleanups.push(started.stop);
+    await until(() => reads >= 4);
+    expect(most).toBe(1);
+    expect(reports).toEqual([
+      {
+        instanceId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        addresses: ["172.30.0.11", "172.30.45.3"],
+      },
+    ]);
+  });
+
+  test("a read that fails is told once and asked again; nothing is reported in its place", async () => {
+    const reports: Report[] = [];
+    const failures: unknown[] = [];
+    let away = true;
+    let reads = 0;
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: (error) => failures.push(error),
+      interfaces: async () => {
+        reads += 1;
+        if (away) throw new Error("the daemon did not answer");
+        return ["172.30.0.11"];
+      },
+      watchMs: 2,
+    });
+    cleanups.push(started.stop);
+    await until(() => reads >= 4);
+    expect(reports).toEqual([]);
+    expect(failures).toHaveLength(1);
+    away = false;
+    await until(() => reports.length === 1);
+    expect(reports[0]?.addresses).toEqual(["172.30.0.11"]);
+  });
+
+  test("a read that answers after the stop is not reported: the stop's word is the last", async () => {
+    const reports: Report[] = [];
+    let held: Promise<string[]> | null = null;
+    let release: (addresses: string[]) => void = () => undefined;
+    let pending = 0;
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: () => undefined,
+      interfaces: () => {
+        if (held === null) return Promise.resolve(["172.30.0.11"]);
+        pending += 1;
+        return held;
+      },
+      watchMs: 2,
+    });
+    await until(() => reports.length === 1);
+    held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await until(() => pending === 1);
+    await started.stop();
+    release(["172.30.0.11", "10.244.46.11"]);
+    await Bun.sleep(30);
+    expect(
+      reports.map(({ addresses, stopped }) => [addresses, stopped]),
+    ).toEqual([
+      [["172.30.0.11"], undefined],
+      [["172.30.0.11"], true],
+    ]);
+    expect(pending).toBe(1);
+  });
+});
