@@ -19,7 +19,7 @@ import {
 } from "./pool.ts";
 
 const url =
-  "postgresql://user:[REDACTED]@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
+  "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
 
 describe("pool configuration", () => {
   test("keeps the URL's connection details but not its timeout overrides", () => {
@@ -37,7 +37,7 @@ describe("pool configuration", () => {
       port: 5433,
       database: "sessions",
       user: "user",
-      password: "[REDACTED]",
+      password: "secret",
       application_name: "api",
       connectionTimeoutMillis: 1_000,
       statement_timeout: 2_000,
