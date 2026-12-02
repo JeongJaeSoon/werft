@@ -47,6 +47,8 @@ function egress(
     failRecord?: boolean;
     // The connection moved before the call's receipt was written.
     moved?: boolean;
+    // The attempt was fenced out before the call's receipt was written.
+    fenced?: boolean;
     failCall?: boolean;
     listed?: "public" | "private" | null;
     gate?: PrivateUpstreamGate;
@@ -69,9 +71,10 @@ function egress(
     },
     async recordCall(record) {
       if (options.failCall) throw new Error("db down");
-      if (options.moved) return false;
+      if (options.fenced) return "fenced";
+      if (options.moved) return "reconnected";
       calls.push(record);
-      return true;
+      return "recorded";
     },
   };
   const errors: unknown[] = [];
@@ -168,6 +171,18 @@ describe("createWorkspaceMcpEgress", () => {
     expect(recorded.map((record) => record.result.reason)).toEqual([
       "credential_unavailable",
     ]);
+  });
+
+  test("a call whose attempt was fenced out before its receipt is refused as no longer the session's, with nothing written", async () => {
+    const { decide, recorded, calls } = egress({}, { fenced: true });
+    expect(await decide(fenced, call("search"))).toEqual({
+      kind: "refused",
+      status: 403,
+      code: "FORBIDDEN",
+      message: "The attempt this token belongs to no longer owns its session",
+    });
+    expect(calls).toEqual([]);
+    expect(recorded).toEqual([]);
   });
 
   test("a call whose receipt cannot be written is not sent", async () => {

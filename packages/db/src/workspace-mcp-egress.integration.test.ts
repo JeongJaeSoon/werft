@@ -11,7 +11,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -197,6 +197,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
     } = {},
   ) {
     const launch = options.again ?? (await launchSession(db, { sessionId }));
+    const attemptId = `att_${randomUUID()}`;
     const asked: Parameters<EgressIssue["bindingsOf"]>[0][] = [];
     const result = await createPostgresWorkerUnitOfWork(db).claimAtomic({
       ...(options.workspaceMcp === false
@@ -213,7 +214,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       nonceHash: hashWorkerToken(launch.nonce),
       executionId: launch.executionId,
       executionGeneration: launch.generation,
-      attemptId: `att_${randomUUID()}`,
+      attemptId,
       credentialHash: hashWorkerToken(`tok-${randomUUID()}`),
       credentialTtlMs: 60_000,
       egress: {
@@ -233,7 +234,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       leaseTtlMs: 60_000,
       now: new Date(),
     });
-    return { result, asked, launch };
+    return { result, asked, launch, attemptId };
   }
 
   const entry = (
@@ -670,6 +671,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
     test("a call is written as an accepted call_mcp receipt only while its connection is at the generation named", async () => {
       const { sessionId, workspaceId, agentId, releaseId, tracker } =
         await setup();
+      const { attemptId } = await claim(sessionId);
       const record = (generation: number) => ({
         id: randomUUID(),
         ownerId: workspaceId,
@@ -677,7 +679,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         turnId: null,
         actor: null,
         result: {
-          attempt_id: "att_x",
+          attempt_id: attemptId,
           agent_id: agentId,
           release_id: releaseId,
           server_id: "tracker",
@@ -687,7 +689,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         },
       });
       const sent = record(2);
-      expect(await store().recordCall(sent)).toBe(true);
+      expect(await store().recordCall(sent)).toBe("recorded");
       const [row] = await db
         .select()
         .from(receipts)
@@ -705,7 +707,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         .set({ generation: 3 })
         .where(eq(workspaceMcpConnections.serverId, tracker));
       const stale = record(2);
-      expect(await store().recordCall(stale)).toBe(false);
+      expect(await store().recordCall(stale)).toBe("reconnected");
       expect(
         await db.select().from(receipts).where(eq(receipts.id, stale.id)),
       ).toEqual([]);
@@ -714,7 +716,38 @@ integration("workspace MCP servers in the claim and the egress", () => {
         .update(workspaceMcpConnections)
         .set({ state: "none" })
         .where(eq(workspaceMcpConnections.serverId, tracker));
-      expect(await store().recordCall(record(3))).toBe(false);
+      expect(await store().recordCall(record(3))).toBe("reconnected");
+    });
+
+    test("a call of an attempt fenced out since it was judged writes nothing, whatever its connection", async () => {
+      const { sessionId, workspaceId, agentId, releaseId, tracker } =
+        await setup();
+      const { attemptId } = await claim(sessionId);
+      // What every fence does to the session: a new epoch.
+      await db
+        .update(sessions)
+        .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+        .where(eq(sessions.id, sessionId));
+      const sent = {
+        id: randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnId: null,
+        actor: null,
+        result: {
+          attempt_id: attemptId,
+          agent_id: agentId,
+          release_id: releaseId,
+          server_id: "tracker",
+          workspace_server_id: tracker,
+          connection_generation: 2,
+          tool: "search",
+        },
+      };
+      expect(await store().recordCall(sent)).toBe("fenced");
+      expect(
+        await db.select().from(receipts).where(eq(receipts.id, sent.id)),
+      ).toEqual([]);
     });
 
     describe("where the session's answers land, and who asked for the running turn", () => {
