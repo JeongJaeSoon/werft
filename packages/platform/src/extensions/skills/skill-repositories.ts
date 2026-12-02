@@ -181,11 +181,13 @@ function skillTrigger(
     kind:
       trigger.kind === "daily"
         ? "daily"
-        : trigger.kind === "enable"
-          ? first
-            ? "register"
-            : "resume"
-          : "manual",
+        : trigger.kind === "push"
+          ? "webhook"
+          : trigger.kind === "enable"
+            ? first
+              ? "register"
+              : "resume"
+            : "manual",
     deliveryId: null,
     userId: trigger.userId,
   };
@@ -979,6 +981,32 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         );
       }
       return due.length;
+    },
+
+    /**
+     * A push the webhook delivered, signed with the secret of one of
+     * `connectionIds`. Only which repositories to check is taken from it:
+     * each check asks GitHub again whether it may read, at the ref it
+     * follows, and pushes that arrive while one runs fold into one more run.
+     * Returns how many repositories it woke; their checks run after this.
+     */
+    async pushed(push: {
+      connectionIds: readonly string[];
+      installationId: number;
+      repositoryId: number;
+      ref: string;
+    }): Promise<number> {
+      const targets = await store.pushTargets(push);
+      for (const { workspaceId, id } of targets) {
+        void check(workspaceId, id, { kind: "push", userId: null }).catch(
+          (error) =>
+            deps.failed?.(error, {
+              workspace_id: workspaceId,
+              skill_repository_id: id,
+            }),
+        );
+      }
+      return targets.length;
     },
 
     /**

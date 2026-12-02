@@ -1417,3 +1417,103 @@ describe("a registration whose source names overlap others' by key", () => {
     },
   );
 });
+
+describe("the repositories a push wakes", () => {
+  /** Repository 7 read through installation 60, its one skill switched on. */
+  async function following() {
+    const all = await registered();
+    await db
+      .update(skillRepositories)
+      .set({ access: "installation", installationId: 60 })
+      .where(eq(skillRepositories.id, all.id));
+    await db
+      .update(skillRepositorySkills)
+      .set({ enabled: true, enableGrantId: randomUUID() })
+      .where(eq(skillRepositorySkills.skillRepositoryId, all.id));
+    const push = (
+      over: Partial<Parameters<SkillRepositoryStore["pushTargets"]>[0]> = {},
+    ) =>
+      store.pushTargets({
+        connectionIds: [all.connectionId],
+        installationId: 60,
+        repositoryId: 7,
+        ref: "refs/heads/main",
+        ...over,
+      });
+    const set = (values: Partial<typeof skillRepositories.$inferInsert>) =>
+      db
+        .update(skillRepositories)
+        .set(values)
+        .where(eq(skillRepositories.id, all.id));
+    return { ...all, push, set };
+  }
+
+  test("an installation repository with a skill switched on, pushed to on the branch or tag it follows", async () => {
+    const { workspaceId, id, push, set } = await following();
+    expect(await push()).toEqual([{ workspaceId, id }]);
+    await set({ ref: "v1" });
+    expect(await push({ ref: "refs/tags/v1" })).toEqual([{ workspaceId, id }]);
+    expect(await push()).toEqual([]);
+  });
+
+  test("not another connection's, installation's, repository's or ref's", async () => {
+    const { push } = await following();
+    expect(await push({ connectionIds: [] })).toEqual([]);
+    expect(await push({ connectionIds: [randomUUID()] })).toEqual([]);
+    expect(await push({ installationId: 61 })).toEqual([]);
+    expect(await push({ repositoryId: 8 })).toEqual([]);
+    expect(await push({ ref: "refs/heads/other" })).toEqual([]);
+    expect(await push({ ref: "refs/heads/mainline" })).toEqual([]);
+  });
+
+  test("not one read as public, removed, pinned to a commit, with every skill off, or last stopped by access_lost or owner_changed", async () => {
+    const { workspaceId, id, owner, push, set } = await following();
+    await set({ access: "public" });
+    expect(await push()).toEqual([]);
+    await set({ access: "installation" });
+
+    await set({ removedAt: AT, removedBy: owner.userId });
+    expect(await push()).toEqual([]);
+    await set({ removedAt: null, removedBy: null });
+
+    await set({ ref: COMMIT_B });
+    expect(await push({ ref: `refs/heads/${COMMIT_B}` })).toEqual([]);
+    await set({ ref: "main" });
+
+    await db
+      .update(skillRepositorySkills)
+      .set({ enabled: false, enableGrantId: null })
+      .where(eq(skillRepositorySkills.skillRepositoryId, id));
+    expect(await push()).toEqual([]);
+    await db
+      .update(skillRepositorySkills)
+      .set({ enabled: true, enableGrantId: randomUUID() })
+      .where(eq(skillRepositorySkills.skillRepositoryId, id));
+
+    for (const [result, woken] of [
+      ["access_lost", false],
+      ["owner_changed", false],
+      ["github_unavailable", true],
+      ["listed", true],
+    ] as const) {
+      await set({
+        lastSync: sql`jsonb_set(${skillRepositories.lastSync}, '{result}', to_jsonb(${result}::text))`,
+      });
+      expect(await push()).toEqual(woken ? [{ workspaceId, id }] : []);
+    }
+  });
+
+  test("two workspaces that follow one repository are each woken only through their own connection", async () => {
+    const one = await following();
+    const two = await following();
+    expect(await one.push()).toEqual([
+      { workspaceId: one.workspaceId, id: one.id },
+    ]);
+    const both = await one.push({
+      connectionIds: [one.connectionId, two.connectionId],
+    });
+    expect(new Set(both.map((row) => row.id))).toEqual(
+      new Set([one.id, two.id]),
+    );
+  });
+});
