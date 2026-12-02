@@ -325,6 +325,7 @@ const usage: SessionUsageResponse = {
   budget_exceeded: true,
   queued_input_count: 0,
   queued_input_limit: 10,
+  opening_turn: null,
 };
 
 const pending: ListPendingRequestsResponse = {
@@ -2830,6 +2831,144 @@ describe("session detail", () => {
       await screen.findByText(/비용을 보고하지 않고 끝난 턴이 있어/),
     ).toBeTruthy();
     expect(screen.queryByText(/진행 중인 턴이 있어/)).toBeNull();
+  });
+
+  // A pull request of the session, merged unless told otherwise.
+  const pullRequest = (n: number, state: "open" | "merged" = "merged") => ({
+    id: `019a0000-0000-7000-8000-0000000003${String(n).padStart(2, "0")}`,
+    type: "github_pull_request",
+    url: `https://github.com/acme/demo/pull/${n}`,
+    repository_id: "demo",
+    external_id: String(n),
+    state,
+    state_changed_at: AT,
+    merged_at: state === "merged" ? AT : null,
+    closed_at: state === "merged" ? AT : null,
+    state_checked_at: AT,
+    check_error: null,
+    metadata: {
+      title: `Change ${n}`,
+      head: `agent/${SESSION_ID}`,
+      base: "main",
+      adopted: false,
+      merge_commit_sha: null,
+      additions: null,
+      deletions: null,
+      changed_files: null,
+      commits: null,
+    },
+    created_at: AT,
+  });
+  const costOutcome = (
+    opening_turn: SessionUsageResponse["opening_turn"],
+    items: ReturnType<typeof pullRequest>[],
+  ) => ({
+    ...detailRoutes,
+    [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+      json(200, {
+        ...usage,
+        cost: {
+          ...usage.cost,
+          amount_usd: "1.25",
+          complete: true,
+          open_turn_count: 0,
+        },
+        opening_turn,
+      }),
+    [`GET /v1/sessions/${SESSION_ID}/outcomes`]: () => json(200, { items }),
+  });
+
+  test("the head adds the conversation turn that opened the session to its cost, against its merged pull requests", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      costOutcome({ cost_usd: "0.25", complete: true }, [
+        pullRequest(1),
+        pullRequest(2, "open"),
+      ]),
+    );
+    expect(
+      await screen.findByText("이 세션 $1.50 → 병합된 PR 1개"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("작업 $1.25 + 이 세션을 연 대화 $0.25"),
+    ).toBeTruthy();
+    expect(screen.queryByText("아직 확정되지 않은 비용입니다")).toBeNull();
+  });
+
+  test("a session with no merged pull request says it has none yet", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      costOutcome({ cost_usd: "0.25", complete: true }, [
+        pullRequest(2, "open"),
+      ]),
+    );
+    expect(
+      await screen.findByText("이 세션 $1.50 → 아직 병합된 PR이 없습니다"),
+    ).toBeTruthy();
+  });
+
+  test("a session no conversation opened shows its own cost alone", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, costOutcome(null, [pullRequest(1)]));
+    expect(
+      await screen.findByText("이 세션 $1.25 → 병합된 PR 1개"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이 세션을 연 대화/)).toBeNull();
+  });
+
+  test("an opening turn whose cost is still open says the cost is not final", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      costOutcome({ cost_usd: "0.25", complete: false }, [pullRequest(1)]),
+    );
+    expect(
+      await screen.findByText("이 세션 $1.50 → 병합된 PR 1개"),
+    ).toBeTruthy();
+    expect(screen.getByText("아직 확정되지 않은 비용입니다")).toBeTruthy();
+  });
+
+  test("an api from before the opening turn shows the session's own cost, never NaN", async () => {
+    // JSON drops the undefined field, as an api without it answers; the
+    // console only warns of the mismatch, as in production.
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      costOutcome(undefined as never, [pullRequest(1)]),
+      "ko",
+      "warn",
+    );
+    expect(
+      await screen.findByText("이 세션 $1.25 → 병합된 PR 1개"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이 세션을 연 대화/)).toBeNull();
+    expect(document.body.textContent).not.toContain("NaN");
+  });
+
+  test("a session without a repository has no merged pull request and is not asked for one", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...costOutcome(null, [pullRequest(1)]),
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, repository: null, repository_id: null }),
+    });
+    expect(
+      await screen.findByText("이 세션 $1.25 → 아직 병합된 PR이 없습니다"),
+    ).toBeTruthy();
+    expect(
+      api.calls.some(
+        (call) => call.path === `/v1/sessions/${SESSION_ID}/outcomes`,
+      ),
+    ).toBe(false);
+  });
+
+  test("without the session's outcomes, the head shows no cost against them", async () => {
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
+    await sessionProgress();
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) => call.path === `/v1/sessions/${SESSION_ID}/outcomes`,
+        ),
+      ).toBe(true),
+    );
+    expect(screen.queryByText(/^이 세션 /)).toBeNull();
   });
 
   test("someone else's private session reads as not found and asks nothing more", async () => {

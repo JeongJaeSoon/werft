@@ -65,6 +65,10 @@ export const sessionsKo = {
   "session.usage.unreported":
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
   "session.usage.budgetExceeded": "한도에 도달해 새 턴을 시작하지 않습니다.",
+  "session.costOutcome": "이 세션 {cost} → 병합된 PR {count}개",
+  "session.costOutcome.none": "이 세션 {cost} → 아직 병합된 PR이 없습니다",
+  "session.costOutcome.parts": "작업 {work} + 이 세션을 연 대화 {talk}",
+  "session.costOutcome.notFinal": "아직 확정되지 않은 비용입니다",
 
   "session.pending": "답변 대기 요청",
   "session.steps.title": "단계",
@@ -426,6 +430,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.usage.unreported":
     "A turn ended without reporting its cost, so the real total may be higher",
   "session.usage.budgetExceeded": "A limit was reached, so no new turn starts.",
+  "session.costOutcome": "This session {cost} → {count} merged pull requests",
+  "session.costOutcome.none":
+    "This session {cost} → no merged pull request yet",
+  "session.costOutcome.parts":
+    "Work {work} + the conversation that opened it {talk}",
+  "session.costOutcome.notFinal": "This cost is not final yet",
 
   "session.pending": "Requests waiting for an answer",
   "session.steps.title": "Steps",
@@ -796,6 +806,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "コストを報告せずに終了したターンがあるため、実際より少なく表示されている可能性があります",
   "session.usage.budgetExceeded":
     "上限に達したため、新しいターンは開始しません。",
+  "session.costOutcome": "このセッション {cost} → マージされたPR {count}件",
+  "session.costOutcome.none":
+    "このセッション {cost} → マージされたPRはまだありません",
+  "session.costOutcome.parts":
+    "作業 {work} + このセッションを開いた会話 {talk}",
+  "session.costOutcome.notFinal": "まだ確定していない費用です",
 
   "session.pending": "回答待ちのリクエスト",
   "session.steps.title": "ステップ",

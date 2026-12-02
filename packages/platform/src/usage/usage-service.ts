@@ -739,6 +739,13 @@ export function createUsageService(deps: {
         ),
         queued_input_count: usage.queuedInputCount,
         queued_input_limit: limits.queuedInputLimitPerSession,
+        opening_turn:
+          usage.openingTurn === null
+            ? null
+            : {
+                cost_usd: usage.openingTurn.costUsd,
+                complete: usage.openingTurn.incompleteCallCount === 0,
+              },
       };
     },
   };

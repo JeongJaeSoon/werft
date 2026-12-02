@@ -42,11 +42,13 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
+import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
   hashWorkerToken,
   WorkerGatewayError,
+  withSettingsNamedFor,
 } from "./worker-gateway.ts";
 
 const scope = {
@@ -1832,6 +1834,56 @@ describe("WorkerGateway", () => {
       },
     ]);
     expect(asked).toEqual([scope.session_id]);
+  });
+
+  test("bootstrapClaim names the project settings switch repository_instructions only for a worker that announced it", async () => {
+    const binding = testBinding({
+      spec: testSpecSource({ project_settings: { claude_md: true } }),
+      repository: {
+        id: "app",
+        url: "https://example.invalid/team/app.git",
+        branch: "main",
+      },
+    });
+    const claimWith = (capabilities?: { repository_instructions: true }) =>
+      createWorkerGateway({
+        work: work({
+          claimAtomic: async () => ({ outcome: "claimed", binding }),
+        }),
+        catalog: testCatalog(),
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      }).bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+          ...(capabilities === undefined ? {} : { capabilities }),
+        },
+      );
+    const older = await claimWith();
+    const newer = await claimWith({ repository_instructions: true });
+    expect(older.runtime_config.project_settings).toEqual({ claude_md: true });
+    expect(newer.runtime_config.project_settings).toEqual({
+      repository_instructions: true,
+    });
+    expect(bootstrapClaimResponseSchema.safeParse(older).success).toBe(true);
+    expect(bootstrapClaimResponseSchema.safeParse(newer).success).toBe(true);
+  });
+
+  test("withSettingsNamedFor renames only the switch, keeps its value, and leaves a config without one alone", () => {
+    const without = runtimeConfigOfSpec(testSpecSource({}), "egress", true);
+    const config = { ...without, project_settings: { claude_md: false } };
+    expect(withSettingsNamedFor(config, false)).toBe(config);
+    expect(withSettingsNamedFor(config, true)).toEqual({
+      ...without,
+      project_settings: { repository_instructions: false },
+    });
+    expect(withSettingsNamedFor(without, true)).toBe(without);
   });
 
   test("a session without a repository is claimed with no workspace repository token and no CLAUDE.md", async () => {
