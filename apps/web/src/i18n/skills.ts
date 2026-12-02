@@ -2,7 +2,7 @@ export const skillsKo = {
   "skills.nav": "스킬 라이브러리",
   "skills.title": "스킬 라이브러리",
   "skills.description":
-    "에이전트에 주는 스킬입니다. 새 버전은 등록한 사람이 아닌 다른 오너나 어드민이 내용을 보고 승인한 뒤에만 에이전트에 지정할 수 있습니다. 관리자가 한 명뿐인 워크스페이스에서는 그 사람이 승인합니다. 자동 연동을 켠 GitHub 스킬은 고정 규칙 검사를 통과한 버전이 사람의 승인 없이 승인됩니다.",
+    "에이전트에 주는 스킬입니다. 새 버전은 등록한 사람이 아닌 다른 오너나 어드민이 내용을 보고 승인한 뒤에만 에이전트에 지정할 수 있습니다. 관리자가 한 명뿐인 워크스페이스에서는 그 사람이 승인합니다.",
   "skills.readOnly":
     "보기만 할 수 있습니다. 등록과 승인은 오너와 어드민이 합니다.",
   "skills.empty": "등록한 스킬이 없습니다.",
@@ -421,8 +421,7 @@ export const skillsKo = {
   "skills.checks.description":
     "앞 승인 버전과 비교해 코드가 정해진 규칙으로 봅니다. 규칙은 우회될 수 있어, 걸린 것이 없어도 바뀐 줄을 읽어야 합니다.",
   "skills.checks.none": "걸린 규칙이 없습니다.",
-  "skills.checks.failed":
-    "규칙 {count}개에 걸렸습니다. 규칙에 걸린 버전은 자동 연동이 켜져 있어도 자동으로 승인되지 않고, 사람이 승인해야 합니다.",
+  "skills.checks.failed": "규칙 {count}개에 걸렸습니다.",
   "skills.checks.paths": "파일",
   "skills.checks.samples": "걸린 값",
   "skills.checks.lines": "바뀐 줄 {count}줄",
@@ -544,7 +543,7 @@ export const skillsEn = {
   "skills.nav": "Skill library",
   "skills.title": "Skill library",
   "skills.description":
-    "Skills you give agents. A new version can be attached only after an owner or admin other than the one who registered it reads and approves it. In a workspace with a single manager, that person approves. A GitHub skill with auto-sync on has the versions that pass the fixed-rule checks approved with no person's review.",
+    "Skills you give agents. A new version can be attached only after an owner or admin other than the one who registered it reads and approves it. In a workspace with a single manager, that person approves.",
   "skills.readOnly":
     "You can only view these. Owners and admins register and approve.",
   "skills.empty": "No skills are registered.",
@@ -968,8 +967,7 @@ export const skillsEn = {
   "skills.checks.description":
     "Code reads the change from the previous approved version against fixed rules. Rules can be evaded, so read the changed lines even when nothing is caught.",
   "skills.checks.none": "No rule caught anything.",
-  "skills.checks.failed":
-    "{count} rules caught this version. A version a rule catches is not approved automatically even with auto-sync on; a person has to approve it.",
+  "skills.checks.failed": "{count} rules caught this version.",
   "skills.checks.paths": "Files",
   "skills.checks.samples": "Caught",
   "skills.checks.lines": "{count} changed lines",
@@ -1094,7 +1092,7 @@ export const skillsJa = {
   "skills.nav": "スキルライブラリ",
   "skills.title": "スキルライブラリ",
   "skills.description":
-    "エージェントに渡すスキルです。新しいバージョンは、登録した人とは別のオーナーかアドミンが内容を確認して承認した後にのみエージェントに指定できます。管理者が 1 人だけのワークスペースでは、その人が承認します。自動連携をオンにした GitHub スキルは、固定ルール検査を通過したバージョンが人の承認なしで承認されます。",
+    "エージェントに渡すスキルです。新しいバージョンは、登録した人とは別のオーナーかアドミンが内容を確認して承認した後にのみエージェントに指定できます。管理者が 1 人だけのワークスペースでは、その人が承認します。",
   "skills.readOnly":
     "閲覧のみできます。登録と承認はオーナーとアドミンが行います。",
   "skills.empty": "登録したスキルはありません。",
@@ -1519,8 +1517,7 @@ export const skillsJa = {
   "skills.checks.description":
     "前の承認済みバージョンとの差分を、コードが決まったルールで調べます。ルールは回避できるため、何も検出されなくても変更行を読んでください。",
   "skills.checks.none": "検出されたルールはありません。",
-  "skills.checks.failed":
-    "{count}件のルールで検出されました。ルールで検出されたバージョンは、自動連携がオンでも自動では承認されず、人が承認する必要があります。",
+  "skills.checks.failed": "{count}件のルールで検出されました。",
   "skills.checks.paths": "ファイル",
   "skills.checks.samples": "検出した値",
   "skills.checks.lines": "変更行 {count}行",
