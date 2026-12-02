@@ -11,7 +11,6 @@ import type {
   ContextFragment,
   ContextFragmentSource,
 } from "../ports/context-fragment-source.ts";
-import type { ConversationKey } from "../ports/conversation-store.ts";
 import {
   CONTEXT_CAP_BYTES,
   fitContext,
@@ -19,6 +18,7 @@ import {
   renderContext,
   topicTurnContexts,
 } from "./context-assembler.ts";
+import type { ConversationKey } from "./ports/conversation-store.ts";
 
 const W = "00000000-0000-4000-8000-0000000000a1";
 const A = "00000000-0000-4000-8000-0000000000b1";

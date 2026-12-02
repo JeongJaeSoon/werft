@@ -391,6 +391,9 @@ export function createUsageService(deps: {
         closed_pr_count: record.closedPrCount,
         cost_of_merged_sessions_usd: record.costOfMergedSessionsUsd,
         cost_per_merged_pr_usd: record.costPerMergedPrUsd,
+        conversation_cost_usd: record.conversationCostUsd,
+        conversation_cost_complete:
+          record.conversationIncompleteCallCount === 0,
       });
       return {
         scope: query.scope,

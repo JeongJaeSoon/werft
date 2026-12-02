@@ -35,7 +35,7 @@ A notification on the scheduler's LISTEN connection (`werft:scheduler-listen`) s
 
 ## Session settings on every connection
 
-`createEnforcedPool` applies these settings when it opens a connection. The timeout values in code take precedence over query parameters with the same names in `DATABASE_URL`.
+`createEnforcedPool` applies these settings when it opens a connection. The timeout values in code take precedence over query parameters with the same names in `DATABASE_URL`. The same holds for values written inside a `connectionString` parameter, and `options` inside it does not lift a read-only pool's read-only setting.
 
 | Setting | api/job value | migrate value | Meaning |
 |---|---|---|---|

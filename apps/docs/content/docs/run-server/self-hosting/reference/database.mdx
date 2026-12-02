@@ -32,7 +32,7 @@ scheduler의 LISTEN 연결(`werft:scheduler-listen`)에 알림이 오면 다음 
 
 ## 연결마다 거는 세션 설정
 
-`createEnforcedPool`이 연결을 열 때 건다. `DATABASE_URL`에 같은 이름의 query parameter가 있어도 timeout은 코드 값이 이긴다.
+`createEnforcedPool`이 연결을 열 때 건다. `DATABASE_URL`에 같은 이름의 query parameter가 있어도 timeout은 코드 값이 이긴다. `connectionString` 매개변수 안에 적은 값도 같다. 읽기 전용 풀의 읽기 전용 설정도 그 안의 `options`로 풀리지 않는다.
 
 | 설정 | api·job 값 | migrate 값 | 뜻 |
 |---|---|---|---|
