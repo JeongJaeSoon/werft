@@ -4,8 +4,25 @@ import {
   pluginSlugOf,
   skillDirectoryOf,
   skillNameOf,
+  sourceKeyOf,
   sourceNamesFor,
 } from "./skill-names.ts";
+
+describe("the key two sources are compared by", () => {
+  test("NFC, lowered, each run outside a-z0-9 one hyphen, none at the ends, cut to 63", () => {
+    expect(sourceKeyOf("Skills")).toBe(sourceKeyOf("skills"));
+    expect<string>(sourceKeyOf("--Acme__Skills..v2--")).toBe("acme-skills-v2");
+    expect(sourceKeyOf("caf\u{e9}")).toBe(sourceKeyOf("cafe\u{301}"));
+    expect(sourceKeyOf("a".repeat(70))).toBe(sourceKeyOf("a".repeat(63)));
+    expect<string>(sourceKeyOf("a b+c")).toBe("a-b-c");
+  });
+
+  test("a source name cut on a hyphen keeps it, and its key does not, so both sides are compared by key", () => {
+    const [cut] = sourceNamesFor(`acme/${"a".repeat(62)}-tail`);
+    expect(cut).toBe(`${"a".repeat(62)}-`);
+    expect(sourceKeyOf(cut ?? "")).toBe(sourceKeyOf("a".repeat(62)));
+  });
+});
 
 describe("the source names a repository may take", () => {
   test("its name, then <owner>-<name>, lowered with dots and underscores as hyphens", () => {
