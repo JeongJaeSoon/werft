@@ -1,5 +1,6 @@
 import type {
   AdmissionState,
+  APPROVAL_PLACE_VALUES,
   SessionShareScope,
   SessionStatus,
   WorkspaceRole,
@@ -36,14 +37,6 @@ export type PrivateChannelPlace = {
 };
 
 /** Where a request was asked, which decides who may answer it. */
-export const APPROVAL_PLACE_VALUES = [
-  "public_channel",
-  "private_channel",
-  "dm",
-  "console",
-  "api",
-  "scheduled",
-] as const;
 export type ApprovalPlace = (typeof APPROVAL_PLACE_VALUES)[number];
 
 /** A tool permission or question request as the approver table reads it. */

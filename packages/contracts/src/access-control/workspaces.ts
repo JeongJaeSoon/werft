@@ -209,6 +209,20 @@ export const memberVerdictSchema = z.discriminatedUnion("allowed", [
   z.object({ allowed: z.literal(false), reason: memberRefusalSchema }).strict(),
 ]);
 
+/**
+ * The verdict on a role that no longer exists. A console tab loaded before the
+ * server was upgraded reads it for every member it edits, and fails without
+ * it. It can only refuse.
+ */
+const removedRoleVerdictSchema = z
+  .object({
+    allowed: z.literal(false),
+    // `self_protected` is what a replica of the previous release, still up
+    // during an upgrade, answers on the caller's own row.
+    reason: z.enum(["owner_protected", "self_protected"]),
+  })
+  .strict();
+
 /** What the caller may do to one member, worked out when the list was read. */
 export const memberActionsSchema = z
   .object({
@@ -216,6 +230,11 @@ export const memberActionsSchema = z
       .object({
         admin: memberVerdictSchema,
         member: memberVerdictSchema,
+        owner: removedRoleVerdictSchema.optional().meta({
+          deprecated: true,
+          description:
+            "Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.",
+        }),
       })
       .strict(),
     disable: memberVerdictSchema,

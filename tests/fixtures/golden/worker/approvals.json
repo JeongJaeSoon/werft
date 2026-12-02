@@ -205,7 +205,8 @@
       "announce": {
         "tool_use_id": "toolu_allow",
         "tool": "Bash"
-      }
+      },
+      "timed_park": true
     },
     {
       "session_id": "<session>",
@@ -226,7 +227,8 @@
       "announce": {
         "tool_use_id": "toolu_deny",
         "tool": "Bash"
-      }
+      },
+      "timed_park": true
     },
     {
       "session_id": "<session>",
@@ -260,7 +262,8 @@
       "announce": {
         "tool_use_id": "toolu_question",
         "tool": "AskUserQuestion"
-      }
+      },
+      "timed_park": true
     }
   ],
   "decisions": [

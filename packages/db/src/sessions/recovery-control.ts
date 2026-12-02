@@ -722,7 +722,8 @@ async function rerunUnknownTurn(
       requesterKind: old.requesterKind,
       requesterId: old.requesterId,
       requesterAuth: old.requesterAuth,
-      callerChannel: old.callerChannel,
+      // The Slack message is not carried, so its channel is kept here.
+      callerChannel: old.callerChannel ?? old.slackMessage?.channel_id ?? null,
       callerLimitDigest: old.callerLimitDigest,
       sources: old.sources,
       // What the first delivery put in front of the input is put there again.

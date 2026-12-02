@@ -31,6 +31,7 @@ import {
   events,
   pendingRequests,
   permissionGrants,
+  receipts,
   sessions,
   turnContinuations,
   turns,
@@ -38,6 +39,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
+import { openSystemPark } from "./sessions/pause-control.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import {
@@ -447,6 +449,50 @@ integration("crash park on an approval-wait checkpoint", () => {
       credential: { kind: "launch_nonce", nonce },
     });
     expect(claimed.restore?.manifest_ref).toBe(checkpoint.manifest_ref);
+  });
+
+  test("a worker killed while the platform's park of its wait is open still parks on the checkpoint, and the pause completes", async () => {
+    const { sessionId, worker } = await runningSession();
+    const requestId = await register(worker, {
+      checkpoint: checkpointOf(worker),
+    });
+    const pauseId = await db.transaction(async (tx) =>
+      openSystemPark(tx, await sessionRow(sessionId), new Date()),
+    );
+
+    await executionGone(worker);
+
+    expect(await turnRow(worker)).toMatchObject({
+      status: "interrupted",
+      terminalReason: "input_wait_parked",
+    });
+    expect((await request(requestId)).parkedAt).not.toBeNull();
+    expect(await sessionRow(sessionId)).toMatchObject({
+      admissionState: "paused",
+      pauseReason: "awaiting_input",
+      checkpointRevision: 0,
+    });
+    const [pause] = await db
+      .select({ status: receipts.status })
+      .from(receipts)
+      .where(eq(receipts.id, pauseId));
+    expect(pause?.status).toBe("succeeded");
+  });
+
+  test("a worker killed while a person's pause is open leaves the turn unknown, as before", async () => {
+    const { sessionId, worker } = await runningSession();
+    await register(worker, { checkpoint: checkpointOf(worker) });
+    await db
+      .update(sessions)
+      .set({ admissionState: "pausing", pauseReason: null })
+      .where(eq(sessions.id, sessionId));
+
+    await executionGone(worker);
+
+    expect((await turnRow(worker)).status).toBe("outcome_unknown");
+    expect((await sessionRow(sessionId)).admissionState).toBe(
+      "recovery_required",
+    );
   });
 
   test("the promotion queues an achievement judgment, as a finalize's checkpoint does", async () => {

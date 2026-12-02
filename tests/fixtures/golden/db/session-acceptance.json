@@ -64,7 +64,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,
@@ -209,7 +209,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,
@@ -256,7 +256,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,
@@ -478,7 +478,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,
@@ -643,7 +643,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,
@@ -695,7 +695,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,
@@ -1107,7 +1107,7 @@
           "linked_account_id": "<linked account>",
           "linked_account_revision": 1
         },
-        "caller_channel": null,
+        "caller_channel": "C0A1",
         "caller_limit_digest": null,
         "prepended_turn": null,
         "prepend_skip_reason": null,

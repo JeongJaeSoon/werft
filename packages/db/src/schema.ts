@@ -2876,6 +2876,12 @@ export const pendingRequests = pgTable(
     // for every other answer, and for allows given before the column, which then
     // cover nothing.
     sessionAllowSubject: jsonb("session_allow_subject"),
+    // The authorization subject of whoever allowed this permission request,
+    // for the session or not. A parked allow's grant is judged again on it
+    // before the call it allows runs. Null for a deny or a question, and for
+    // allows given before the column, whose grants then allow nothing: the
+    // call is asked again.
+    allowSubject: jsonb("allow_subject"),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     // answered | expired | cancelled from the worker; lost when the
     // execution went away before it said.
@@ -2893,6 +2899,9 @@ export const pendingRequests = pgTable(
     // When the worker should park the turn on this request. Null on rows
     // from before it and for a wait that never parks.
     parkAt: timestamp("park_at", { withTimezone: true }),
+    // The expiry the row takes when its turn parks, in place of the live one
+    // in expires_at. Null for a wait without a park time.
+    parkedExpiresAt: timestamp("parked_expires_at", { withTimezone: true }),
     // Written by the transaction that finalizes the parked turn with its
     // checkpoint. From then the row stays answerable whatever happens to
     // the attempt that asked, until it is answered, expires or is closed.
@@ -8766,6 +8775,25 @@ export const retiredAgentMcpSettings = pgTable("retired_agent_mcp_settings", {
     .notNull()
     .defaultNow(),
 });
+
+/**
+ * One row per request refused at once because no one may answer it where it
+ * was asked. Its notice to the people went out with the row, so the same
+ * request registered again tells no one twice.
+ */
+export const noApproverNotices = pgTable(
+  "no_approver_notices",
+  {
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    requestId: text("request_id").notNull(),
+    notedAt: timestamp("noted_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.requestId] })],
+);
 
 /**
  * The sessions whose event stream says their retired catalog server was left

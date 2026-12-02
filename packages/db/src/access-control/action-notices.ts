@@ -79,6 +79,48 @@ export async function enqueueEndedIntentNotices(
   }
 }
 
+/** The key of the line telling a thread that no one may answer a request. */
+export const noApproverNoticeDedupeKey = (linkId: string, requestId: string) =>
+  `no_approver:${linkId}:${requestId}`;
+
+/**
+ * Tells the session's thread, in the caller's transaction, that a request
+ * was refused because no one may answer it where it was asked. The caller
+ * gives the words and their language; a repeat writes nothing.
+ */
+export async function enqueueNoApproverNotice(
+  tx: Database,
+  input: {
+    sessionId: string;
+    requestId: string;
+    text: string;
+    locale: UserLocale;
+  },
+): Promise<"enqueued" | "duplicate" | "no_thread"> {
+  const link = await sessionNoticeThread(tx, input.sessionId);
+  if (!link) return "no_thread";
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      kind: "failure_notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: null,
+      sessionId: input.sessionId,
+      sessionLinkId: link.id,
+      body: { text: input.text, locale: input.locale },
+      dedupeKey: noApproverNoticeDedupeKey(link.id, input.requestId),
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  return row ? "enqueued" : "duplicate";
+}
+
 /**
  * The thread a session's notices go to: its primary live Slack link that
  * still reports turns, the oldest if there are several; undefined for a

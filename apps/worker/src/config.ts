@@ -71,6 +71,11 @@ export type WorkerTimeouts = {
    * in flight asks whether it has been interrupted.
    */
   answerPollIntervalMs: number;
+  /**
+   * How long a call an allow the worker holds would cover waits for
+   * `/allow-check` before it is asked of a person; 20 s when unset.
+   */
+  allowCheckHoldMs?: number;
   /** Give up claiming a session and exit cleanly. */
   claimTimeoutMs: number;
   /**

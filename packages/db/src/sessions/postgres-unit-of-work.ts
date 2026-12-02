@@ -357,8 +357,9 @@ function callerRecord(
   subject: AuthorizationSubject | undefined,
 ) {
   return {
-    callerChannel:
-      limit === null ? null : (subject?.surface.channel_id ?? null),
+    // Kept with or without a limit, so one set on the channel later still
+    // finds this turn's channel.
+    callerChannel: subject?.surface.channel_id ?? null,
     callerLimitDigest: limit === null ? null : callerLimitDigest(limit),
   };
 }
