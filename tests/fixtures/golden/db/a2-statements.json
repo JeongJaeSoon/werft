@@ -576,6 +576,7 @@
     "insert into \"queue_messages\" (\"id\", \"session_id\", \"turn_id\", \"kind\", \"payload\", \"visible_at\", \"claimed_by\", \"claim_token\", \"created_at\") values (default, $1, $2, $3, $4, default, default, default, default) returning \"id\"",
     "select \"id\", \"partition\", \"pod_id\" from \"sessions\" where \"sessions\".\"id\" = $1 limit $2 for update",
     "insert into \"unassigned_sessions\" (\"session_id\", \"signaled_at\", \"partition\") values ($1, default, $2) on conflict (\"session_id\") do nothing",
+    "SELECT pg_notify($1, $2)",
     "SELECT pg_notify('session_events', $1)",
     "insert into \"permission_grants\" (\"request_id\", \"session_id\", \"turn_id\", \"attempt_id\", \"consumed_at\") values ($1, $2, $3, default, default)"
   ],

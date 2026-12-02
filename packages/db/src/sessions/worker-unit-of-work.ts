@@ -244,6 +244,7 @@ import {
   RESUME_LAUNCH_LIMIT,
   resumeLaunchesSpent,
 } from "./resume-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
   recordEvent,
@@ -4376,6 +4377,9 @@ export function createPostgresWorkerUnitOfWork(
           "session",
         );
         await tx.delete(workers).where(eq(workers.podId, attempt.executionId));
+        // The scheduler reclaims the execution and its slot once it sees the
+        // worker gone, which follows this release closely.
+        await wakeScheduler(tx, "released");
         if (pause !== undefined) {
           // The pause's stop intent, after the epoch discard above: the
           // scheduler removes the execution, and confirmExecutionGone settles

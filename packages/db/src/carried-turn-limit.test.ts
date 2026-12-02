@@ -24,6 +24,7 @@ import { conversationSessionSourceParticipation } from "./conversations/index.ts
 import {
   createPostgresPendingRequests,
   createPostgresSessionControl,
+  SCHEDULER_WAKE_CHANNEL,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -89,6 +90,15 @@ const TIMED_PARK: TimedParkSettings = {
 const INPUT_REFUSAL = callerLimitedError("tool");
 
 let client: PGlite;
+
+/** Payloads heard on the scheduler's wake channel from now on. */
+async function schedulerWakes() {
+  const woken: string[] = [];
+  await client.listen(SCHEDULER_WAKE_CHANNEL, (payload) => {
+    woken.push(payload);
+  });
+  return woken;
+}
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
 
@@ -728,11 +738,15 @@ describe("a timed park, timed parks on", () => {
 
   test("without it, the answer carries it on and the session resumes", async () => {
     const asking = await timedParked();
+    const woken = await schedulerWakes();
     await asking.answer();
     expect(await turnCount(asking.sessionId)).toBe(2);
     expect((await sessionRow(asking.sessionId)).admissionState).toBe(
       "resuming",
     );
+    // Resuming waits on a worker, so the scheduler is woken to launch one.
+    await client.query("SELECT 1");
+    expect(woken).toContain("queued");
   });
 });
 
@@ -936,7 +950,10 @@ describe("start_fresh on an unknown turn", () => {
 
   test("runs it again as before without one", async () => {
     const asking = await unknownTurn();
+    const woken = await schedulerWakes();
     const decided = await startFresh(asking);
+    await client.query("SELECT 1");
+    expect(woken).toContain("queued");
     expect(decided.outcome).toBe("accepted");
     expect(
       decided.outcome === "accepted" ? decided.response.refused : null,
