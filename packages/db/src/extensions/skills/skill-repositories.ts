@@ -962,7 +962,10 @@ export function createPostgresSkillRepositoryStore(
             })
             .from(skillRepositories)
             .where(eq(skillRepositories.workspaceId, input.workspaceId))
-            .orderBy(asc(skillRepositories.createdAt), asc(skillRepositories.id));
+            .orderBy(
+              asc(skillRepositories.createdAt),
+              asc(skillRepositories.id),
+            );
           const holderOf = (name: string) =>
             held.find(
               (one) => sourceKeyOf(one.sourceName) === sourceKeyOf(name),

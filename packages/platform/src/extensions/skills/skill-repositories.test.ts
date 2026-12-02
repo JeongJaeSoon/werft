@@ -21,8 +21,8 @@ import type {
   GitHubSkillRepository,
   GitHubTreeEntry,
 } from "./skill-git-sync.ts";
-import { createSkillRepositoryService } from "./skill-repositories.ts";
 import { sourceKeyOf } from "./skill-names.ts";
+import { createSkillRepositoryService } from "./skill-repositories.ts";
 
 // The store's transactions, locks and receipts are in packages/db's
 // skill-repositories.test.ts; this file holds what the service

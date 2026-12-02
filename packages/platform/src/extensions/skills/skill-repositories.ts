@@ -1116,9 +1116,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
                 ? []
                 : [
                     result.holders
-                      .map(
-                        (one) => `${one.repository} (${one.sourceName})`,
-                      )
+                      .map((one) => `${one.repository} (${one.sourceName})`)
                       .join(", "),
                   ]),
             ].join(": "),
