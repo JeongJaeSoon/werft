@@ -436,6 +436,15 @@ export function createSkillGitSync(
     if (result.outcome === "rejected") {
       return record("rejected", commit, issuesOf(name, result.issues));
     }
+    if (result.outcome === "source_mismatch") {
+      return record("rejected", commit, [
+        {
+          path: "SKILL.md",
+          code: "name_taken",
+          message: `Another skill of the workspace holds "${name}" or the name the engine calls this content by`,
+        },
+      ]);
+    }
     // registered, already_registered and paused are recorded with the
     // version's own write; a source that went away, or a lease another
     // check took over, has nothing to record.
@@ -727,7 +736,7 @@ export function createSkillGitSync(
         case "name_taken":
           throw new SessionServiceError(
             "ALREADY_EXISTS",
-            `"${request.name}" already has versions; a source is fixed by the first registration, so register it under another name`,
+            `"${request.name}" already has versions, or a repository skill "${request.name}:${request.name}" holds the name the engine calls it by, or these files are already a version of another workspace skill; a source is fixed by the first registration, so register it under another name`,
             undefined,
             { reason_code: "source_mismatch" },
           );

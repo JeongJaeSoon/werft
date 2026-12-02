@@ -82,6 +82,10 @@ describe("reconciler run", () => {
         });
         return 2;
       },
+      parkDue: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 12 });
+        return ["session-p"];
+      },
       expireParked: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return ["session-f"];
@@ -159,6 +163,7 @@ describe("reconciler run", () => {
     expect(result.interrupts).toHaveLength(1);
     expect(result.interruptsOverdue).toBe(3);
     expect(result.terminationsOverdue).toBe(2);
+    expect(result.parkedDue).toEqual(["session-p"]);
     expect(result.parkedExpired).toEqual(["session-f"]);
     expect(result.decisionsExpired).toBe(5);
     expect(result.toolAuditsExpired).toBe(7);
@@ -223,6 +228,11 @@ describe("reconciler run", () => {
         level: "info",
         message: "Overdue terminate receipts marked unknown",
         fields: { dry_run: false, overdue_count: 2 },
+      }),
+      expect.objectContaining({
+        level: "info",
+        message: "Unanswered requests parked",
+        fields: { dry_run: false, session_ids: ["session-p"] },
       }),
       expect.objectContaining({
         level: "info",
@@ -370,6 +380,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return 0;
       },
+      parkDue: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return [];
+      },
       expireParked: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -454,6 +468,7 @@ describe("reconciler run", () => {
       true,
       true,
       true,
+      true,
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.tasksClosedIdle).toBeNull();
@@ -505,6 +520,7 @@ describe("reconciler run", () => {
         reconcileInterrupts: async () => [],
         expireInterrupts: async () => 0,
         expireTerminations: async () => 0,
+        parkDue: async () => [],
         expireParked: async () => [],
         announceInputReturns: async () => [],
         expireDecisions: async () => 0,
@@ -551,6 +567,68 @@ describe("reconciler run", () => {
     ]);
   });
 
+  test("a failed timed-park stage parks nothing and the stages after it still run", async () => {
+    const sink = new MemoryLogSink();
+    const later: string[] = [];
+    const result = await runReconciler({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      reconcile: async () => [],
+      reconcileLeases: async () => [],
+      reconcileInterrupts: async () => [],
+      expireInterrupts: async () => 0,
+      expireTerminations: async () => 0,
+      parkDue: async () => {
+        throw new Error("installation settings unreadable");
+      },
+      expireParked: async () => {
+        later.push("expireParked");
+        return [];
+      },
+      announceInputReturns: async () => {
+        later.push("announceInputReturns");
+        return [];
+      },
+      expireDecisions: async () => 0,
+      expireToolAudits: async () => 0,
+      deleteExpiredWebSessions: async () => 0,
+      purgeExpiredEnvStart: async () => 0,
+      purgeFailedSlackInboundPayloads: async () => 0,
+      purgeJudgmentBuffer: async () => ({
+        expired: 0,
+        unjudged: 0,
+        unlistened: 0,
+        batches: 0,
+      }),
+      purgeSlackSourceMarks: async () => ({ deleted: 0, edited: 0 }),
+      pruneChannelSummaryHistory: async () => ({
+        channels: 0,
+        versions: 0,
+        lines: 0,
+      }),
+      purgeSlackChannelMembers: async () => 0,
+      purgeAuthAttemptWindows: async () => 0,
+      syncHandOffClosing: async () => ({ filled: 0, cleared: 0 }),
+      closeIdleTasks: async () => 0,
+      reconcileOwnership: async () => ({ flagged: [], cleared: [] }),
+      projectToolCalls: async () => ({
+        eventsRead: 0,
+        batches: 0,
+        appliedThrough: 0,
+        caughtUp: true,
+        timedOut: 0,
+        heldByFillSeconds: null,
+      }),
+    });
+    expect(result.parkedDue).toEqual([]);
+    expect(later).toEqual(["expireParked", "announceInputReturns"]);
+    expect(sink.records.filter((record) => record.level === "warn")).toEqual([
+      expect.objectContaining({
+        message: "Unanswered requests not parked",
+        fields: { dry_run: false, error: "installation settings unreadable" },
+      }),
+    ]);
+  });
+
   test("refuses HEARTBEAT_TTL_SEC outright, and invalid batch or dry-run settings", async () => {
     const logger = new StructuredLogger({ sinks: [] });
     const reconcile = async () => [];
@@ -558,6 +636,7 @@ describe("reconciler run", () => {
     const reconcileInterrupts = async () => [];
     const expireInterrupts = async () => 0;
     const expireTerminations = async () => 0;
+    const parkDue = async () => [];
     const expireParked = async () => [];
     const announceInputReturns = async () => [];
     const expireDecisions = async () => 0;
@@ -607,6 +686,7 @@ describe("reconciler run", () => {
           reconcileInterrupts,
           expireInterrupts,
           expireTerminations,
+          parkDue,
           expireParked,
           announceInputReturns,
           expireDecisions,
@@ -636,6 +716,7 @@ describe("reconciler run", () => {
         reconcileInterrupts,
         expireInterrupts,
         expireTerminations,
+        parkDue,
         expireParked,
         announceInputReturns,
         expireDecisions,
@@ -663,6 +744,7 @@ describe("reconciler run", () => {
         reconcileInterrupts,
         expireInterrupts,
         expireTerminations,
+        parkDue,
         expireParked,
         announceInputReturns,
         expireDecisions,

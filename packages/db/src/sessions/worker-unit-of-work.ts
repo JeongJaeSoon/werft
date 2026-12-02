@@ -931,8 +931,10 @@ export async function advanceCheckpointPointer(
  * approval-wait checkpoint taken there still holds. Every condition below has
  * to hold, or the turn stays for the caller to record unknown as before:
  *
- * - the session takes work and the turn is its only one in flight, asked
- *   by an attempt the session still names, with no interrupt waiting on it;
+ * - the session takes work, or is pausing for the platform's own park of
+ *   this wait (which then completes), and the turn is its only one in
+ *   flight, asked by an attempt the session still names, with no interrupt
+ *   waiting on it;
  * - (i) the turn has open requests, (ii) every one of them is bound to the
  *   same checkpoint and none has expired;
  * - (iii) no answer reached the worker past the one it had applied when it
@@ -951,7 +953,10 @@ async function parkOnApprovalCheckpoint(
   input: { session: SessionRow; executionId: string; now: Date },
 ): Promise<boolean> {
   const { session, now } = input;
-  if (session.admissionState !== "active") return false;
+  const systemPark =
+    session.admissionState === "pausing" &&
+    session.pauseReason === "awaiting_input";
+  if (session.admissionState !== "active" && !systemPark) return false;
   const open = await tx
     .select({
       id: turns.id,
@@ -1992,6 +1997,10 @@ async function bindingOf(
   };
 }
 
+function pinsQualifiedName(session: Pick<SessionRow, "extensions">): boolean {
+  return pinnedExtensionsOf(session).some((pin) => pin.name.includes(":"));
+}
+
 // A row from before extensions holds null; one created with none holds `[]`.
 function pinnedExtensionsOf(
   session: Pick<SessionRow, "extensions">,
@@ -2553,6 +2562,12 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             return { outcome: "workspace_mcp_wide_unsupported" };
           }
+          if (
+            input.qualifiedExtensionNames !== true &&
+            pinsQualifiedName(bound.session)
+          ) {
+            return { outcome: "qualified_extension_names_unsupported" };
+          }
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
           // bump the revision and then fail on the way out, leaving a
@@ -2735,6 +2750,14 @@ export function createPostgresWorkerUnitOfWork(
           workspaceServers > AGENT_WORKSPACE_MCP_SERVERS_MAX
         ) {
           return { outcome: "workspace_mcp_wide_unsupported" };
+        }
+        // And for a repository skill's `<source>:<name>`, which an older
+        // worker's claim schema refuses.
+        if (
+          input.qualifiedExtensionNames !== true &&
+          pinsQualifiedName(locked)
+        ) {
+          return { outcome: "qualified_extension_names_unsupported" };
         }
 
         // Read once: the binding hands the worker exactly the restore the

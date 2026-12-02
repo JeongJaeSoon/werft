@@ -41,4 +41,16 @@ export const ACCEPTED: readonly {
     why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in admin; no worker route answers it and a worker never calls that one.",
     proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
   },
+  {
+    problem:
+      '/bootstrap-claim response $.runtime_config.extensions[].name: the receiver requires pattern "^[a-z0-9][a-z0-9-]{0,63}$"; the sender\'s is "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"',
+    why: "A name with a colon is a repository skill's `<source>:<name>`, pinned only by a session that a worker claims after announcing `qualified_extension_names`, which a baseline worker cannot send; the claim refuses any other worker before anything is bound or rotated. A restore config carries the same session's pins.",
+    proof: "packages/db/src/env-variables.integration.test.ts",
+  },
+  {
+    problem:
+      '/bootstrap-claim response $.restore_runtime_configs[].extensions[].name: the receiver requires pattern "^[a-z0-9][a-z0-9-]{0,63}$"; the sender\'s is "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"',
+    why: "A name with a colon is a repository skill's `<source>:<name>`, pinned only by a session that a worker claims after announcing `qualified_extension_names`, which a baseline worker cannot send; the claim refuses any other worker before anything is bound or rotated. A restore config carries the same session's pins.",
+    proof: "packages/db/src/env-variables.integration.test.ts",
+  },
 ];

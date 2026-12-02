@@ -232,6 +232,7 @@ integration("skill repositories against fake GitHub", () => {
     expect(registered.repository).toMatchObject({
       repository_id: repo.repositoryId,
       repository: `anthropics/${repo.name}`,
+      source_name: repo.name,
       ref: "main",
       access: "public",
       connection_id: connectionId,
@@ -816,7 +817,7 @@ integration("skill repositories against fake GitHub", () => {
       (
         await bundleStore.listAttachments({ workspaceId, agentId: agent.id })
       ).map((row) => [row.name, row.availability]);
-    expect(await offered()).toEqual([["pdf", "ok"]]);
+    expect(await offered()).toEqual([[`${repo.name}:pdf`, "ok"]]);
 
     const off = await turn(false);
     expect(off.check).toBeNull();
@@ -825,15 +826,15 @@ integration("skill repositories against fake GitHub", () => {
       status: "off",
       current_version_id: versionId,
     });
-    expect(await offered()).toEqual([["pdf", "hidden"]]);
+    expect(await offered()).toEqual([[`${repo.name}:pdf`, "hidden"]]);
     expect((await turn(true)).skills[0]).toMatchObject({ status: "on" });
-    expect(await offered()).toEqual([["pdf", "ok"]]);
+    expect(await offered()).toEqual([[`${repo.name}:pdf`, "ok"]]);
     // On again checked the same content: no second version.
     expect(await versions()).toHaveLength(1);
   });
 
   test("a skill switched on and required by an agent is in a new session; switched off, a new session starts without it, and the version a session pinned is still there to serve", async () => {
-    const { workspaceId, caller, turn, onApproved } = await following();
+    const { workspaceId, caller, repo, turn, onApproved } = await following();
     const versionId = await onApproved();
     await fixtureRelease(db, workspaceId);
     const [agent] = await db
@@ -872,7 +873,9 @@ integration("skill repositories against fake GitHub", () => {
     const started = await newSession();
     expect(started).toMatchObject({
       ok: true,
-      extensions: [{ bundleId: versionId, name: "pdf", scope: "agent" }],
+      extensions: [
+        { bundleId: versionId, name: `${repo.name}:pdf`, scope: "agent" },
+      ],
     });
     const pinned = started.ok ? started.extensions[0]?.digest : undefined;
     if (pinned === undefined) throw new Error("no pinned digest");

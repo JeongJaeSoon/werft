@@ -891,10 +891,18 @@ integration("user variables on PostgreSQL", () => {
     type Launch = Awaited<ReturnType<typeof launchSession>>;
     // A given launch is a worker retrying the claim it already made.
     // A worker that announced `user_env`, unless it says it did not.
-    async function claim(sessionId: string, again?: Launch, userEnv = true) {
+    async function claim(
+      sessionId: string,
+      again?: Launch,
+      userEnv = true,
+      qualifiedExtensionNames = true,
+    ) {
       const launch = again ?? (await launchSession(db, { sessionId }));
       return createPostgresWorkerUnitOfWork(db).claimAtomic({
         ...(userEnv ? { userEnv: true as const } : {}),
+        ...(qualifiedExtensionNames
+          ? { qualifiedExtensionNames: true as const }
+          : {}),
         settingsGeneration: Number.MAX_SAFE_INTEGER,
         unsettledRepositoryIds: new Set(),
         unsettledConnectionIds: new Set(),
@@ -920,6 +928,67 @@ integration("user variables on PostgreSQL", () => {
         now: new Date(),
       });
     }
+
+    describe("a pinned repository skill's <source>:<name>", () => {
+      const pin = (name: string) => ({
+        bundle_id: randomUUID(),
+        name,
+        digest: "ab".repeat(32),
+        scope: "agent" as const,
+      });
+      async function pinned(names: string[]): Promise<string> {
+        const workspaceId = await workspace();
+        const { releaseId } = await agentOn(workspaceId);
+        const sessionId = await accepted(workspaceId, releaseId, undefined);
+        await db
+          .update(sessions)
+          .set({ extensions: names.map(pin) })
+          .where(eq(sessions.id, sessionId));
+        return sessionId;
+      }
+      const rowOf = (sessionId: string) =>
+        db.select().from(sessions).where(eq(sessions.id, sessionId));
+
+      test("a worker that did not announce qualified_extension_names is told to wait and nothing is written; one that did claims it", async () => {
+        const sessionId = await pinned(["skills:pdf", "notes"]);
+        const launch = await launchSession(db, { sessionId });
+        const before = await rowOf(sessionId);
+        expect((await claim(sessionId, launch, true, false)).outcome).toBe(
+          "qualified_extension_names_unsupported",
+        );
+        const after = await rowOf(sessionId);
+        expect(after).toEqual(before);
+        expect(after[0]?.podId).toBeNull();
+        const claimed = await claim(sessionId, launch);
+        expect(claimed.outcome).toBe("claimed");
+        if (claimed.outcome === "claimed") {
+          expect(claimed.binding.extensions?.map((e) => e.name)).toEqual([
+            "skills:pdf",
+            "notes",
+          ]);
+        }
+      }, 60_000);
+
+      test("a session that pinned only bare names, as before the rename, is claimed by either worker", async () => {
+        for (const qualified of [false, true]) {
+          const sessionId = await pinned(["pdf"]);
+          const claimed = await claim(sessionId, undefined, true, qualified);
+          expect(claimed.outcome).toBe("claimed");
+        }
+      }, 60_000);
+
+      test("a retry by a worker without it is refused the same way, before anything rotates", async () => {
+        const sessionId = await pinned(["skills:pdf"]);
+        const launch = await launchSession(db, { sessionId });
+        expect((await claim(sessionId, launch)).outcome).toBe("claimed");
+        const before = await rowOf(sessionId);
+        expect((await claim(sessionId, launch, true, false)).outcome).toBe(
+          "qualified_extension_names_unsupported",
+        );
+        expect(await rowOf(sessionId)).toEqual(before);
+        expect((await claim(sessionId, launch)).outcome).toBe("replayed");
+      }, 60_000);
+    });
 
     test("a session with no snapshot claims as before", async () => {
       const workspaceId = await workspace();

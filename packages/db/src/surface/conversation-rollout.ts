@@ -11,10 +11,13 @@ import {
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
-import { dropUnlistenedBuffer, turnThreads } from "../conversations/index.ts";
+import {
+  dropUnlistenedBuffer,
+  endUnstartedAgentTurns,
+  turnThreads,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
-import { endUnstartedAgentTurns } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   createPostgresSlackOutboxStore,

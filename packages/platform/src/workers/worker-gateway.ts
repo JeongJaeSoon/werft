@@ -187,6 +187,7 @@ import {
 } from "../sessions/index.ts";
 import type {
   ApprovalCheckpointCommit,
+  TimedParkSettings,
   WorkerPendingStore,
 } from "../sessions/ports/pending-requests.ts";
 import type {
@@ -333,6 +334,12 @@ export type WorkerGatewayOptions = {
    * the next one; when it fails, the registration is a retryable 503.
    */
   pendingTtlMs?: number | (() => Promise<number>);
+  /**
+   * The installation's timed-park waits, or null while timed parks are off.
+   * Asked only for a registration from a worker that parks on a timer; a
+   * failed read registers it with the live wait alone, as when off.
+   */
+  timedPark?: () => Promise<TimedParkSettings | null>;
   /** Upper bound on nextInput long-polling. */
   maxWaitMs?: number;
   /** Once aborted, nextInput answers with what it has instead of waiting. */
@@ -2232,6 +2239,9 @@ export function createWorkerGateway(deps: {
         ...(request.capabilities?.workspace_mcp_wide === true
           ? { workspaceMcpWide: true as const }
           : {}),
+        ...(request.capabilities?.qualified_extension_names === true
+          ? { qualifiedExtensionNames: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2295,6 +2305,15 @@ export function createWorkerGateway(deps: {
             503,
             "BACKEND_UNAVAILABLE",
             "The session has more workspace MCP servers than this worker carries yet",
+            true,
+          );
+        // Retryable, nothing consumed, as above: the session waits for a
+        // worker that announces `qualified_extension_names`.
+        case "qualified_extension_names_unsupported":
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The session has a repository skill named <source>:<name> and this worker does not take such names yet",
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.
@@ -3273,6 +3292,10 @@ export function createWorkerGateway(deps: {
         (ms) => ({ ms }),
         (error: unknown) => ({ error }),
       );
+      const timedPark =
+        request.timed_park === true && deps.options.timedPark !== undefined
+          ? await deps.options.timedPark().catch(() => null)
+          : null;
       // Read before the transaction too: it may ask Slack who is in a
       // private channel. A replay keeps its row whatever this says now.
       const noApprover =
@@ -3301,6 +3324,7 @@ export function createWorkerGateway(deps: {
           ? {}
           : { checkpointFailure: request.checkpoint_failure }),
         ...(noApprover === null ? {} : { noApprover }),
+        ...(timedPark === null ? {} : { timedPark }),
       });
       if (result.outcome === "no_approver") {
         // Not retryable: the worker denies the call at once rather than

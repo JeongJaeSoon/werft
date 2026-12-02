@@ -163,6 +163,10 @@ export type ClaimInput = {
   // hold more than AGENT_WORKSPACE_MCP_SERVERS_MAX workspace servers is not
   // bound to one that did not: that worker's claim schema refuses them.
   workspaceMcpWide?: true;
+  // The worker announced `qualified_extension_names`. A session that pinned
+  // a repository skill's `<source>:<name>` is not bound to one that did not:
+  // that worker's claim schema refuses the name.
+  qualifiedExtensionNames?: true;
 };
 
 export type EgressPurpose =
@@ -301,6 +305,9 @@ export type ClaimResult =
   // The session has more workspace servers than this worker announced it
   // takes (`workspace_mcp_wide`). Nothing was bound and no token rotated.
   | { outcome: "workspace_mcp_wide_unsupported" }
+  // The session pinned a `<source>:<name>` extension and this worker did not
+  // announce `qualified_extension_names`. Nothing was bound and no token rotated.
+  | { outcome: "qualified_extension_names_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused

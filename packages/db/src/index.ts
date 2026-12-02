@@ -139,6 +139,11 @@ export { expireParkedGroups } from "./sessions/parked-group.ts";
 export * from "./sessions/pending-control.ts";
 export { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
+export {
+  parkDueRequests,
+  timedParkDecision,
+  timedParkTerms,
+} from "./sessions/timed-park.ts";
 
 /**
  * The acceptance of a session's input as the product runs it: with Slack's
@@ -149,7 +154,6 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
 
-export * from "./sessions/private-channel-scope.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
@@ -175,6 +179,7 @@ export { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.t
 export * from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/bound-replies.ts";
+export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-reactions.ts";
 export * from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";

@@ -136,6 +136,36 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(1).max(100_000),
     default: JUDGMENT_BUFFER_LIMIT_PER_CHANNEL,
   },
+  /**
+   * While timed parks are on, a permission or question unanswered this long
+   * parks its turn and frees the worker. A session's own
+   * `park_after_seconds` only shortens it; one no person asked parks at
+   * once. Not below `pending_request_ttl_sec`: such a request waits and
+   * expires as before.
+   */
+  pending_request_park_after_sec: {
+    schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
+    default: 300,
+  },
+  /**
+   * How long a request that may park takes answers, from when it was
+   * registered; a park does not extend it. A session's own
+   * `expire_after_seconds` only shortens it. Below
+   * `pending_request_ttl_sec`, requests wait and expire as before.
+   */
+  parked_request_ttl_sec: {
+    schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
+    default: 604_800,
+  },
+  /**
+   * Off, no request is given a park time and no pass parks one: every
+   * request waits on its worker for `pending_request_ttl_sec` and is then
+   * denied, as before timed parks.
+   */
+  timed_park_enabled: {
+    schema: z.boolean(),
+    default: false,
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -209,6 +239,11 @@ export const installationConfigEntriesSchema = z
     judgment_buffer_limit_per_channel: entrySchema(
       rule("judgment_buffer_limit_per_channel"),
     ),
+    pending_request_park_after_sec: entrySchema(
+      rule("pending_request_park_after_sec"),
+    ),
+    parked_request_ttl_sec: entrySchema(rule("parked_request_ttl_sec")),
+    timed_park_enabled: entrySchema(rule("timed_park_enabled")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -236,6 +271,11 @@ export const updateInstallationConfigRequestSchema = z
     judgment_buffer_limit_per_channel: rule(
       "judgment_buffer_limit_per_channel",
     ).optional(),
+    pending_request_park_after_sec: rule(
+      "pending_request_park_after_sec",
+    ).optional(),
+    parked_request_ttl_sec: rule("parked_request_ttl_sec").optional(),
+    timed_park_enabled: rule("timed_park_enabled").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

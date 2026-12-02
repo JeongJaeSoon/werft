@@ -250,6 +250,7 @@ export {
 export * from "./extensions/skills/skill-gate-runner.ts";
 export * from "./extensions/skills/skill-git-sync.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
+export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";
 export type { RepositorySkillGate } from "./extensions/skills/skill-repository-gate.ts";
 export {

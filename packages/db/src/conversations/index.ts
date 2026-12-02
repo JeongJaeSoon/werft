@@ -8,10 +8,17 @@ export {
   holdChannelSummary,
 } from "./channel-summaries.ts";
 export {
+  type ChannelTurnPlace,
+  channelConversationIds,
+  endUnstartedAgentTurns,
+  stopChannelConversationTurns,
+} from "./channel-turn-stops.ts";
+export {
   engagedJudgmentsInWindow,
   m1ChannelCap,
 } from "./conversation-judgments.ts";
 export {
+  channelConversationIdOf,
   conversationKindOf,
   createPostgresConversationStore,
 } from "./conversation-store.ts";

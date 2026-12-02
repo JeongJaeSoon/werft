@@ -21,6 +21,7 @@ import {
   conversations,
   conversationTopics,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import { dropUnlistenedBuffer } from "./judgment-buffer.ts";
 
 type ConversationRow = typeof conversations.$inferSelect;
@@ -302,3 +303,17 @@ export function createPostgresConversationStore(
 /** The kind (`channel` or `dm`) of the conversation `id` names. */
 export const conversationKindOf = (id: SQL) =>
   sql`(SELECT kc.kind FROM conversations kc WHERE kc.id = ${id})`;
+
+/** The id of the agent's conversation of a Slack channel, if it has one. */
+export async function channelConversationIdOf(
+  db: Database,
+  channel: { agentId: string; teamId: string; channelId: string },
+): Promise<string | null> {
+  const [row] = rowsOf<{ id: string }>(
+    await db.execute(sql`
+      SELECT id FROM conversations
+      WHERE agent_id = ${channel.agentId}::uuid AND kind = 'channel'
+        AND team_id = ${channel.teamId} AND channel_id = ${channel.channelId}`),
+  );
+  return row?.id ?? null;
+}

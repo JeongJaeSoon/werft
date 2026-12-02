@@ -27,6 +27,7 @@ import {
   sessionRuntimeSchema,
   terminalTurnStatusSchema,
 } from "../api/session.ts";
+import { REGISTERED_SKILL_NAME_PATTERN } from "../api/skill-name.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
@@ -148,6 +149,12 @@ export const workerCapabilitiesSchema = z
      * workspace servers.
      */
     workspace_mcp_wide: z.literal(true).optional(),
+    /**
+     * `runtime_config.extensions[].name` may be a repository skill's
+     * `<source>:<name>`. A worker without it is never handed a claim that
+     * pins such a name.
+     */
+    qualified_extension_names: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the built-in `werft` server. The
      * worker leaves that entry out of the checkpoint fingerprint, shows the
@@ -397,7 +404,9 @@ export const platformPromptSchema = z
 
 export const runtimeExtensionSchema = z
   .object({
-    name: z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
+    // The workspace's name for it, which only labels the bundle: the engine
+    // reads the plugin name the bundle's own manifest carries.
+    name: z.string().regex(REGISTERED_SKILL_NAME_PATTERN),
     digest: sha256HexSchema,
     scope: z.enum(["workspace", "agent", "session"]),
   })
@@ -959,6 +968,11 @@ export const registerPendingRequestSchema = workerScopeSchema
     // `approval_checkpoint_failed` event; a replay records nothing. Absent
     // when none was tried. Servers deploy first, as for `checkpoint`.
     checkpoint_failure: approvalCheckpointFailureSchema.optional(),
+    // This worker may decline a park `not_now`, so the server may give the
+    // request a park time. A server older than the field refuses the body
+    // (400); the worker sends it again without and parks only when asked,
+    // as before.
+    timed_park: z.literal(true).optional(),
   })
   .strict()
   .refine(
@@ -1138,12 +1152,16 @@ export const pendingControlResponseSchema = z.object({
 // callback or interrupted the turn: `answer_applied` when the wait the park
 // was for is already gone (an answer the same poll brought and the worker
 // applied, a request that expired, a turn that ended on its own),
-// `checkpoint_unavailable` when it could not leave a checkpoint to park on.
+// `checkpoint_unavailable` when it could not leave a checkpoint to park on,
+// `not_now` when what stops it passes on its own (a tool still running), so
+// a timed park is asked again a minute later. Only a worker whose
+// registrations a server took with `timed_park` sends `not_now`.
 // The server puts the session back to active only while the park is still
 // the open pause; a person's pause that took it over stands.
 export const PARK_DECLINED_REASON_VALUES = [
   "answer_applied",
   "checkpoint_unavailable",
+  "not_now",
 ] as const;
 export const parkDeclinedRequestSchema = workerScopeSchema
   .extend({

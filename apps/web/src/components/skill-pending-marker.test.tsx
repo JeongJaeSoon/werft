@@ -27,6 +27,7 @@ const repositories = (...counts: number[]) => ({
         id: `5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d7${at}`,
         repository_id: 4100 + at,
         repository: `acme/skills-${at}`,
+        source_name: `skills-${at}`,
         ref: "main",
         generation: 1,
         access: "public",
