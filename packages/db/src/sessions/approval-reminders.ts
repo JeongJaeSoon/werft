@@ -73,7 +73,9 @@ const inThread: AnswerMembershipCheck = {
 
 // A cold cached list counts its person in; the direct message then carries
 // the channels and Slack's own list decides before it goes.
-const unlessRefused = (members: AnswerMembershipCheck): AnswerMembershipCheck => ({
+const unlessRefused = (
+  members: AnswerMembershipCheck,
+): AnswerMembershipCheck => ({
   answerMembership: async (question) => {
     const answer = await members.answerMembership(question);
     return answer === "unconfirmed" ? "member" : answer;

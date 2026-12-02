@@ -900,7 +900,9 @@ describe("ApprovalInbox", () => {
             /^Paused while waiting for an answer. An answer by /,
           )
         ).textContent,
-      ).toMatch(/ carries it on; with none, it stays paused until someone resumes it.$/);
+      ).toMatch(
+        / carries it on; with none, it stays paused until someone resumes it.$/,
+      );
       expect(view.queryByText(/counts as declined/)).toBeNull();
       view.unmount();
       const lapsed = renderInbox({

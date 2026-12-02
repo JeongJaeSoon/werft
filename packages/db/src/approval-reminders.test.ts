@@ -21,8 +21,8 @@ import {
   agentAdmins,
   agentIdentities,
   agentReleases,
-  attempts,
   agentVersions,
+  attempts,
   conversations,
   installationConfig,
   linkedAccounts,
@@ -832,7 +832,6 @@ describe("what a parked request's listing says its lapse does (on_expiry)", () =
       "carry_on",
     ]);
   });
-
 });
 
 describe("whether the reconciler reminds at all", () => {

@@ -36,7 +36,12 @@ function setup(options: { botToken?: boolean } = {}) {
     botTokens: [CREDENTIAL],
   });
   const [inside, outside] = slack.seedChannels([
-    { name: "incident", isPrivate: true, members: [APP_ID], people: ["U0ADMIN"] },
+    {
+      name: "incident",
+      isPrivate: true,
+      members: [APP_ID],
+      people: ["U0ADMIN"],
+    },
     { name: "secret", isPrivate: true, members: [APP_ID], people: [] },
   ]);
   if (!inside || !outside) throw new Error("seed failed");

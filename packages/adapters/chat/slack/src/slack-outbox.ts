@@ -13,9 +13,8 @@ import {
   settleSlackCards,
 } from "./slack-card-settle.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
-import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
-import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
+import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
   enqueueSlackAfterTurnReplies,
   enqueueSlackCapacityWaits,
@@ -27,6 +26,7 @@ import {
   enqueueSlackWorkReports,
 } from "./slack-outbox-enqueue.ts";
 import { SLACK_OUTBOX_MESSAGES, sessionUrl } from "./slack-outbox-render.ts";
+import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 import {
   reconcileSlackThreadStatuses,
   writeSlackThreadStatuses,
@@ -216,8 +216,7 @@ export async function drainSlackOutbox(deps: {
     switch (input.row.kind) {
       case "approval_dm":
         return (
-          (await notMember(input)) ??
-          deps.delivery.notifiable.notify(input)
+          (await notMember(input)) ?? deps.delivery.notifiable.notify(input)
         );
       case "notice":
       case "failure_notice":

@@ -747,9 +747,7 @@ export function createPostgresPendingRequests(
         actionablePendingWhere(sessionId),
       );
       const timedParks = await timedParksOn(db);
-      return Promise.all(
-        rows.map((row) => listedRequest(db, row, timedParks)),
-      );
+      return Promise.all(rows.map((row) => listedRequest(db, row, timedParks)));
     },
 
     async listOpenAcross(ownerId, limit) {
