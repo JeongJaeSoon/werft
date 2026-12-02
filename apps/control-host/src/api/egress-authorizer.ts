@@ -47,6 +47,13 @@ export const EGRESS_USAGE_PATH = "/usage";
 // ledger before its usage is known; an open the
 // session's budget cannot hold is refused.
 export const EGRESS_EXCHANGES_PATH = "/exchanges";
+// Where the proxy asks for the installation's own hosts as they are now,
+// once its connection to a registered private upstream stands and before it
+// writes the request. No token goes with the question: the list is one for
+// every call, and a call whose one grant used its token up (a session title)
+// is asked about as any other. A `private` grant says `upstream.recheck`
+// where this route answers, and a proxy asks only of a grant that says so.
+export const EGRESS_PRIVATE_DENY_PATH = "/private-deny";
 // On an open, `title`: a session title call, which serves no turn and so is
 // held on the account of the session's first turn, whichever turn runs now.
 // A header, not the body: the open's body is strict, and an API before it
@@ -397,6 +404,12 @@ export function createEgressAuthorizer(deps: {
   /** Absent when the API runs without an object store: the route refuses. */
   objectStore?: ObjectRouteSigner;
   /**
+   * The installation's own hosts as they are now, null when they cannot
+   * all be told: what a private grant's deny list is made of. Absent, the
+   * route answers 404 as an older API does and no grant says to ask.
+   */
+  privateDeny?: () => Promise<readonly string[] | null>;
+  /**
    * The built-in `github` MCP server, reached by the proxy at
    * GITHUB_MCP_UPSTREAM_PATH with a grant this listener's gateway signed.
    */
@@ -471,7 +484,9 @@ export function createEgressAuthorizer(deps: {
       request.method !== "POST" ||
       (url.pathname !== EGRESS_AUTHORIZER_PATH &&
         url.pathname !== EGRESS_USAGE_PATH &&
-        (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined))
+        (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
+        (url.pathname !== EGRESS_PRIVATE_DENY_PATH ||
+          deps.privateDeny === undefined))
     ) {
       return problem(404, "NOT_FOUND", "Not found");
     }
@@ -494,6 +509,25 @@ export function createEgressAuthorizer(deps: {
       return problem(413, "PAYLOAD_TOO_LARGE", "Request body is too large");
     }
     const text = new TextDecoder().decode(bytes);
+    const { privateDeny } = deps;
+    if (
+      url.pathname === EGRESS_PRIVATE_DENY_PATH &&
+      privateDeny !== undefined
+    ) {
+      return answerWithin(
+        async () => {
+          const deny = await privateDeny();
+          // No list, no answer: the proxy then writes nothing.
+          return deny === null || deny.length === 0
+            ? undecided(
+                "The installation's own addresses could not be told; try again",
+                "private_deny_unavailable",
+              )
+            : { deny };
+        },
+        { purpose: "private_deny" },
+      );
+    }
     if (url.pathname === EGRESS_USAGE_PATH) {
       let report: z.infer<typeof usageReportSchema>;
       try {
@@ -926,6 +960,23 @@ export function createEgressAuthorizer(deps: {
     }
   }
 
+  /**
+   * A grant marked `private` as it goes to the proxy: with the word that
+   * the installation's hosts are told again when asked, where they are.
+   */
+  function rechecked(outcome: unknown): unknown {
+    if (deps.privateDeny === undefined) return outcome;
+    const upstream = (outcome as { upstream?: unknown } | null)?.upstream;
+    if (
+      typeof upstream !== "object" ||
+      upstream === null ||
+      (upstream as { allow?: unknown }).allow !== "private"
+    ) {
+      return outcome;
+    }
+    return { ...(outcome as object), upstream: { ...upstream, recheck: true } };
+  }
+
   async function answerWithin(
     work: () => Promise<unknown>,
     fields: Record<string, string | undefined>,
@@ -948,7 +999,9 @@ export function createEgressAuthorizer(deps: {
         return undecided("Authorization timed out");
       }
       deadline.finish();
-      return outcome instanceof Response ? outcome : Response.json(outcome);
+      return outcome instanceof Response
+        ? outcome
+        : Response.json(rechecked(outcome));
     } catch (error) {
       if (error instanceof WorkerGatewayError) {
         // The reason, never the token: a refused token is still a secret

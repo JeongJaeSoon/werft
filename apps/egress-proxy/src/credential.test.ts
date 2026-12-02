@@ -1208,6 +1208,9 @@ describe("startCredentialProxy", () => {
     usageAnswer: () => Response = () => Response.json({}),
     ledgerAnswer: () => Response | Promise<Response> = () =>
       Response.json({ state: "open" }, { status: 201 }),
+    // The installation's hosts as told on the route for them; an
+    // authorizer from before has none.
+    hostsAnswer: () => Response = () => new Response("no", { status: 404 }),
   ): {
     url: string;
     asked: Array<{ token: string; purpose: string; path?: string }>;
@@ -1231,6 +1234,9 @@ describe("startCredentialProxy", () => {
           request.headers.get("authorization") !== `Bearer ${AUTHORIZER_TOKEN}`
         ) {
           return new Response("no", { status: 401 });
+        }
+        if (new URL(request.url).pathname === "/private-deny") {
+          return hostsAnswer();
         }
         if (new URL(request.url).pathname === "/usage") {
           reported.push((await request.json()) as UsageReport);
@@ -4933,86 +4939,132 @@ describe("startCredentialProxy", () => {
         return named;
       }
 
-      describe("asked once more when the connection stands", () => {
+      describe("asked about once more when the connection stands", () => {
+        const granted = (port: number, mark: Record<string, unknown>) =>
+          grantOf(`http://${INSIDE}:${port}/base`, {
+            allow: "private",
+            deny: [],
+            ...mark,
+          });
+        /** A proxy whose authorizer tells its hosts as `hosts` answers. */
+        function asking(
+          grant: () => Record<string, unknown>,
+          hosts: () => Response,
+        ) {
+          const lines: string[] = [];
+          let told = 0;
+          const auth = authorizer(
+            () => Response.json(grant()),
+            undefined,
+            undefined,
+            () => {
+              told += 1;
+              return hosts();
+            },
+          );
+          const server = proxy(auth.url, 1, {
+            logger: createProxyLogger("warn", (line) => lines.push(line)),
+            resolve: async () => [lan ?? ""],
+            selfAddresses: () => [],
+            regrantIntervalMs: 60_000,
+          });
+          return { auth, server, lines, told: () => told };
+        }
+
         test.skipIf(lan === undefined)(
-          "an address the authorizer holds off only by then is refused with nothing written to it",
+          "an address the authorizer holds off only by then is refused with nothing written to it, and the token is not asked about twice",
           async () => {
             const up = inside();
-            let asks = 0;
-            const { server, lines } = marked(
-              () => {
-                asks += 1;
-                // A component takes the address after the grant: only the
-                // question asked at the connection hears of it.
-                return grantOf(`http://${INSIDE}:${up.port}/base`, {
-                  allow: "private",
-                  deny: asks === 1 ? [] : [lan ?? ""],
-                });
-              },
-              async () => [lan ?? ""],
-              { selfAddresses: () => [], regrantIntervalMs: 60_000 },
+            // A component takes the address after the grant: the grant's
+            // list does not hold it, the hosts as told at the connection do.
+            const { auth, server, lines, told } = asking(
+              () => granted(up.port, { recheck: true }),
+              () => Response.json({ deny: [lan ?? ""] }),
             );
             expect((await call(server.port, TOOLS_CALL)).status).toBe(403);
-            expect(asks).toBe(2);
             expect(up.seen).toEqual([]);
             expect(lines.join("\n")).toContain(
               `${lan} is the installation's own`,
             );
             // A model call the same.
-            asks = 0;
             expect((await messages(server.port)).status).toBe(403);
-            expect(asks).toBe(2);
             expect(up.seen).toEqual([]);
+            // One grant a call, as a token that buys one grant needs, and
+            // one question at each connection.
+            expect(auth.asked).toHaveLength(2);
+            expect(told()).toBe(2);
           },
         );
 
         test.skipIf(lan === undefined)(
-          "a call the lists still pass is sent, having asked once at its connection",
+          "a call the hosts as told then still pass is sent",
           async () => {
             const up = inside();
-            const { auth, server } = marked(
-              () => grantOf(`http://${INSIDE}:${up.port}/base`),
-              async () => [lan ?? ""],
-              { selfAddresses: () => [], regrantIntervalMs: 60_000 },
+            const { auth, server, told } = asking(
+              () => granted(up.port, { recheck: true }),
+              () => Response.json({ deny: ["postgres", "10.255.0.9"] }),
             );
             expect((await call(server.port, TOOLS_CALL)).status).toBe(200);
             expect(up.seen).toHaveLength(1);
-            // The grant, and the question at the connection: a renewal, so
-            // the call is not counted twice.
-            expect(
-              auth.asked.map((ask) => (ask as { regrant?: boolean }).regrant),
-            ).toEqual([undefined, true]);
+            expect(auth.asked).toHaveLength(1);
+            expect(told()).toBe(1);
           },
         );
 
         test.skipIf(lan === undefined)(
-          "while the authorizer gives no grant by then, nothing is written and the call is held to be tried again",
+          "while the authorizer cannot tell them, or tells what is no list, nothing is written and the call is held to be tried again",
           async () => {
-            const up = inside();
-            const lines: string[] = [];
-            let asks = 0;
-            const auth = authorizer(() => {
-              asks += 1;
-              return asks === 1
-                ? Response.json(grantOf(`http://${INSIDE}:${up.port}/base`))
-                : new Response("away", { status: 503 });
-            });
-            const server = proxy(auth.url, 1, {
-              logger: createProxyLogger("warn", (line) => lines.push(line)),
-              resolve: async () => [lan ?? ""],
-              selfAddresses: () => [],
-              regrantIntervalMs: 60_000,
-            });
-            const held = await call(server.port, TOOLS_CALL);
-            expect(held.status).toBe(503);
-            expect(held.headers.get("retry-after")).not.toBeNull();
-            expect(asks).toBe(2);
-            expect(up.seen).toEqual([]);
-            expect(lines.join("\n")).toContain(
-              "its grant could not be renewed at the connection",
-            );
+            for (const untold of [
+              () => new Response("away", { status: 503 }),
+              () => Response.json({ deny: [] }),
+              () => Response.json({ deny: "postgres" }),
+              () => Response.json({}),
+            ]) {
+              const up = inside();
+              const { server, lines, told } = asking(
+                () => granted(up.port, { recheck: true }),
+                untold,
+              );
+              const held = await call(server.port, TOOLS_CALL);
+              expect(held.status).toBe(503);
+              expect(held.headers.get("retry-after")).not.toBeNull();
+              expect(told()).toBe(1);
+              expect(up.seen).toEqual([]);
+              expect(lines.join("\n")).toContain(
+                "the installation's addresses could not be told at the connection",
+              );
+            }
           },
         );
+
+        test.skipIf(lan === undefined)(
+          "an authorizer from before, whose grant does not say it answers, is asked nothing more: the call goes as it did",
+          async () => {
+            const up = inside();
+            const { server, told } = asking(
+              () => granted(up.port, {}),
+              () => new Response("no", { status: 404 }),
+            );
+            expect((await call(server.port, TOOLS_CALL)).status).toBe(200);
+            expect(up.seen).toHaveLength(1);
+            expect(told()).toBe(0);
+          },
+        );
+
+        test("the word is read on a private grant alone", () => {
+          const said = (mark: Record<string, unknown>) =>
+            parseGrant(grantOf(`http://${INSIDE}:4000/base`, mark))?.recheck;
+          expect(said({ allow: "private", deny: [], recheck: true })).toBe(
+            true,
+          );
+          expect(said({ allow: "private", deny: [] })).toBeUndefined();
+          expect(
+            said({ allow: "private", deny: [], recheck: "true" }),
+          ).toBeUndefined();
+          // Under the public rules there is nothing it would be asked for.
+          expect(said({ deny: ["postgres"], recheck: true })).toBeUndefined();
+          expect(said({ recheck: true })).toBeUndefined();
+        });
       });
 
       test("with an API that sends no mark, nothing changes: the operator's list decides", async () => {

@@ -667,6 +667,13 @@ export type EgressGrant = {
    */
   deny?: readonly string[];
   /**
+   * On a `private` grant, the authorizer's word that it tells its own
+   * hosts again when asked: they are then asked for once the connection to
+   * the upstream stands, before the request is written. Absent from an
+   * authorizer before that, which is asked nothing more.
+   */
+  recheck?: true;
+  /**
    * The one request the grant covers (a session title call or a
    * conversation call), when it says.
    */
@@ -816,7 +823,7 @@ export function parseGrant(
     requestLimits?.maxRequestBytes !== undefined;
   if (!session && !judgment && !conversationCall) return null;
   if (typeof upstream !== "object" || upstream === null) return null;
-  const { url, headers, target, allow, deny } = upstream as Record<
+  const { url, headers, target, allow, deny, recheck } = upstream as Record<
     string,
     unknown
   >;
@@ -876,6 +883,9 @@ export function parseGrant(
     builtin,
     ...(allow === "public_https" || allow === "private" ? { allow } : {}),
     ...(denied === undefined ? {} : { deny: denied }),
+    ...(allow === "private" && recheck === true
+      ? { recheck: true as const }
+      : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
   };
 }
@@ -1501,6 +1511,7 @@ export function startCredentialProxy(
   });
   const usageUrl = new URL("/usage", options.authorizer.url);
   const exchangesUrl = new URL("/exchanges", options.authorizer.url);
+  const privateDenyUrl = new URL("/private-deny", options.authorizer.url);
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
   const maxBodyBytes =
@@ -1714,6 +1725,39 @@ export function startCredentialProxy(
       return { kind: "refused", status: 503 };
     }
     return { kind: "granted", grant };
+  }
+
+  /**
+   * The installation's own hosts as the authorizer tells them now, or null
+   * when it does not: asked once a connection to a registered private
+   * upstream stands. No token goes with it, so a call whose one grant used
+   * its token up (a session title) is asked about as any other.
+   */
+  async function deniedNow(): Promise<string[] | null> {
+    try {
+      const response = await fetch(privateDenyUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.authorizer.token}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+        redirect: "error",
+        signal: AbortSignal.timeout(
+          options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS,
+        ),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        return null;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      const deny = denyOf((body as { deny?: unknown } | null)?.deny);
+      // A list that names nothing is not one: the API always holds itself.
+      return deny === null || deny.length === 0 ? null : deny;
+    } catch {
+      return null;
+    }
   }
 
   // What one Messages call used goes to the API, which prices it and adds it
@@ -2410,8 +2454,8 @@ export function startCredentialProxy(
     // upstream: the body is waited for after the upstream is judged, and an
     // address any of them held off meanwhile is not dialled. `unsure`: the
     // newest of them got no answer, so its deny list may be behind.
-    // `again` asks the authorizer once more, now, and takes what it holds
-    // off; false when it gave no grant.
+    // `again` asks the authorizer for its hosts as they are now and takes
+    // what it holds off; false when it could not tell them.
     since?: {
       denied: () => readonly string[];
       unsure: () => boolean;
@@ -2548,14 +2592,15 @@ export function startCredentialProxy(
           return undecidedReply(route.purpose);
         }
         // A registered private upstream is asked about once more when the
-        // connection stands: an address a component took since the last
-        // grant is on no list this exchange holds, a connection waiting on
-        // an address no one held goes through the moment one takes it, and
-        // nothing has been written yet. No answer, nothing is written.
+        // connection stands, of an authorizer that says it answers: an
+        // address a component took since the last grant is on no list this
+        // exchange holds, a connection waiting on an address no one held
+        // goes through the moment one takes it, and nothing has been
+        // written yet. No answer, nothing is written.
         const refusal = at.refusal;
         const again = since?.again;
         const atConnection =
-          refusal === undefined || again === undefined
+          refusal === undefined || again === undefined || grant.recheck !== true
             ? undefined
             : async () => {
                 const renewed = await again();
@@ -2611,7 +2656,7 @@ export function startCredentialProxy(
       }
       if (error instanceof UnrenewedAtConnection) {
         logger.warn(
-          "Credential route held: its grant could not be renewed at the connection",
+          "Credential route held: the installation's addresses could not be told at the connection",
           { ...fields },
         );
         return undecidedReply(route.purpose);
@@ -3023,12 +3068,6 @@ export function startCredentialProxy(
       // an address does not let it back in.
       const deniedSince = new Set<string>();
       let unsure = false;
-      // The question as a grant is renewed with: read when asked, as an
-      // MCP call's is completed once its body is in.
-      const renewal = () =>
-        route.purpose === "mcp" || route.purpose === "packages"
-          ? { ...question, regrant: true }
-          : question;
       const watchGrant = (grant: EgressGrant) => {
         regrant = setTimeout(async () => {
           // From its start: a call that would connect while it is under way
@@ -3037,7 +3076,9 @@ export function startCredentialProxy(
           const again = await authorize(
             token,
             route.purpose,
-            renewal(),
+            route.purpose === "mcp" || route.purpose === "packages"
+              ? { ...question, regrant: true }
+              : question,
             exchangeId,
           );
           if (ended) return;
@@ -3259,15 +3300,9 @@ export function startCredentialProxy(
             denied: () => [...deniedSince],
             unsure: () => unsure,
             again: async () => {
-              const again = await authorize(
-                token,
-                route.purpose,
-                renewal(),
-                exchangeId,
-              );
-              if (ended || again.kind !== "granted") return false;
-              grantedAt = performance.now();
-              for (const host of again.grant.deny ?? []) deniedSince.add(host);
+              const now = await deniedNow();
+              if (ended || now === null) return false;
+              for (const host of now) deniedSince.add(host);
               return true;
             },
           },
@@ -3322,7 +3357,7 @@ class RefusedAtConnection extends Error {
   }
 }
 
-/** The authorizer gave no grant when asked at the connection. */
+/** The authorizer could not tell its hosts when asked at the connection. */
 class UnrenewedAtConnection extends Error {}
 
 /** A request body that sent nothing for as long as a request may be held. */
