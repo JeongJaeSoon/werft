@@ -45,7 +45,8 @@ export interface UsageOutcomesProps {
 
 /**
  * The period's task-session cost per outcome, as the API divides it: every
- * session's cost over the outcomes those sessions reached.
+ * session's cost and its opening turn's over the outcomes those sessions
+ * reached.
  */
 export function UsageOutcomes({
   data,
@@ -107,8 +108,11 @@ export function UsageOutcomes({
               {messages.basis(
                 format.count(data.session_count),
                 format.usd(data.cost_usd),
+                format.usd(data.conversation_cost_usd),
               )}
-              {data.cost_complete ? null : ` ${messages.incomplete}`}
+              {data.cost_complete && data.conversation_cost_complete
+                ? null
+                : ` ${messages.incomplete}`}
             </Text>
           ) : null}
         </div>

@@ -8,7 +8,7 @@ import type {
   ScopeKey,
 } from "@werft-ai/contracts";
 import type { SourceKey } from "../conversations/index.ts";
-import type { ConversationKey } from "./conversation-store.ts";
+import type { ConversationKey } from "../conversations/ports/conversation-store.ts";
 
 /**
  * A piece of context, tagged with the scope it was read under (taken from
