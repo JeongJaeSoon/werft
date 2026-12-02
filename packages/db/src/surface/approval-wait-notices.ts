@@ -1,27 +1,11 @@
 import { randomUUID } from "node:crypto";
-import {
-  type UserId,
-  type UserLocale,
-  DEFAULT_USER_LOCALE,
-} from "@werft-ai/contracts";
-import {
-  type ApprovalReminderRecipient,
-  type ApprovalReminderStage,
-  approvalWaitDedupeKey,
-} from "@werft-ai/platform";
+import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
+import { approvalWaitDedupeKey } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
+import { sessionNoticeThread, userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { slackApps, slackInstallations, slackOutbox, users } from "../schema.ts";
-import { sessionNoticeThread } from "./action-notices.ts";
-
-type ApprovalWaitRow = {
-  sessionId: string;
-  turnRowId: number;
-  stage: ApprovalReminderStage;
-  recipient: ApprovalReminderRecipient;
-  /** The words in each language; the row takes its reader's. */
-  text: (locale: UserLocale) => string;
-};
+import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
+import type { ApprovalWaitNotice } from "../sessions/index.ts";
 
 /**
  * The line in the session's thread that its parked turn waits on approval,
@@ -31,7 +15,7 @@ type ApprovalWaitRow = {
  */
 export async function enqueueApprovalWaitLine(
   tx: Database,
-  input: ApprovalWaitRow,
+  input: ApprovalWaitNotice,
 ): Promise<"enqueued" | "duplicate" | "no_thread"> {
   const link = await sessionNoticeThread(tx, input.sessionId);
   if (!link) return "no_thread";
@@ -70,7 +54,7 @@ export async function enqueueApprovalWaitLine(
  */
 export async function enqueueApprovalWaitDm(
   tx: Database,
-  input: ApprovalWaitRow & {
+  input: ApprovalWaitNotice & {
     workspaceId: string;
     agentId: string;
     subject: { installationId: string; slackUserId: string };
@@ -83,8 +67,8 @@ export async function enqueueApprovalWaitDm(
     .where(eq(slackInstallations.id, input.subject.installationId))
     .limit(1);
   if (!app) return "no_app";
-  const locale = (await readerLocale(tx, input.recipient.userId)) ??
-    DEFAULT_USER_LOCALE;
+  const locale =
+    (await userLocale(tx, input.recipient.userId)) ?? DEFAULT_USER_LOCALE;
   const [row] = await tx
     .insert(slackOutbox)
     .values({
@@ -113,16 +97,4 @@ export async function enqueueApprovalWaitDm(
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
   return row ? "enqueued" : "duplicate";
-}
-
-async function readerLocale(
-  tx: Database,
-  userId: UserId,
-): Promise<UserLocale | null> {
-  const [row] = await tx
-    .select({ locale: users.locale })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
-  return (row?.locale as UserLocale | null | undefined) ?? null;
 }

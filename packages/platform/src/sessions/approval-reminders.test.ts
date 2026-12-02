@@ -49,16 +49,27 @@ describe("reminderStage, every case", () => {
       [PARKED, "parked"],
       [PARKED + APPROVAL_REMINDER_FIRST_MS - 1, "parked"],
       [PARKED + APPROVAL_REMINDER_FIRST_MS, "first"],
-      [PARKED + APPROVAL_REMINDER_FIRST_MS + APPROVAL_REMINDER_EVERY_MS - 1, "first"],
-      [PARKED + APPROVAL_REMINDER_FIRST_MS + APPROVAL_REMINDER_EVERY_MS, "day_1"],
-      [PARKED + APPROVAL_REMINDER_FIRST_MS + 2 * APPROVAL_REMINDER_EVERY_MS, "day_2"],
+      [
+        PARKED + APPROVAL_REMINDER_FIRST_MS + APPROVAL_REMINDER_EVERY_MS - 1,
+        "first",
+      ],
+      [
+        PARKED + APPROVAL_REMINDER_FIRST_MS + APPROVAL_REMINDER_EVERY_MS,
+        "day_1",
+      ],
+      [
+        PARKED + APPROVAL_REMINDER_FIRST_MS + 2 * APPROVAL_REMINDER_EVERY_MS,
+        "day_2",
+      ],
       [EXPIRES - APPROVAL_REMINDER_LAST_MS - 1, "day_5"],
       [EXPIRES - APPROVAL_REMINDER_LAST_MS, "last"],
       [EXPIRES - 1, "last"],
       [EXPIRES, null],
       [EXPIRES + DAY, null],
     ];
-    expect(cases.map(([ms]) => at(ms))).toEqual(cases.map(([, stage]) => stage));
+    expect(cases.map(([ms]) => at(ms))).toEqual(
+      cases.map(([, stage]) => stage),
+    );
   });
 
   test("over the whole wait, minute by minute, stages only move on and each comes in order", () => {
@@ -250,9 +261,9 @@ describe("approversOf", () => {
 describe("approvalWaitDedupeKey", () => {
   test("one key per group, stage and person, and per thread for a thread's line", () => {
     const userId = parseUserId(ADMIN);
-    expect(approvalWaitDedupeKey({ turnRowId: 42, stage: "day_2", userId })).toBe(
-      `approval_wait:42:day_2:${ADMIN}`,
-    );
+    expect(
+      approvalWaitDedupeKey({ turnRowId: 42, stage: "day_2", userId }),
+    ).toBe(`approval_wait:42:day_2:${ADMIN}`);
     expect(
       approvalWaitDedupeKey({
         turnRowId: 42,
@@ -260,6 +271,8 @@ describe("approvalWaitDedupeKey", () => {
         userId,
         sessionLinkId: "019a0000-0000-7000-8000-0000000000e1",
       }),
-    ).toBe(`approval_wait:42:parked:${ADMIN}:019a0000-0000-7000-8000-0000000000e1`);
+    ).toBe(
+      `approval_wait:42:parked:${ADMIN}:019a0000-0000-7000-8000-0000000000e1`,
+    );
   });
 });

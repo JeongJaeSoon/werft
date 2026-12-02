@@ -1,5 +1,6 @@
 export { queueAchievementJudgment } from "./achievement-judgments.ts";
 export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
+export type { ApprovalWaitNotice } from "./approval-reminders.ts";
 export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
@@ -13,6 +14,7 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
 export {

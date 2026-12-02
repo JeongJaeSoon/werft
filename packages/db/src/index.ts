@@ -1,9 +1,9 @@
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import { remindParkedGroups as remindParkedGroupsWith } from "./sessions/approval-reminders.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
-import { remindParkedGroups as remindParkedGroupsWith } from "./sessions/approval-reminders.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
 import {
@@ -13,10 +13,14 @@ import {
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
+import {
+  enqueueApprovalWaitDm,
+  enqueueApprovalWaitLine,
+} from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
-import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 
 export * from "./access-control/agent-admins.ts";
 export * from "./access-control/agent-authority.ts";
@@ -173,6 +177,7 @@ export const remindParkedGroups = (
     db,
     {
       subjects: (input) => members.subject(input),
+      notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
       members: {
         async answerMembership(question) {
           const subject = await members.subject(question);

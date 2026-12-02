@@ -246,6 +246,11 @@ describe("reconciler run", () => {
       }),
       expect.objectContaining({
         level: "info",
+        message: "Parked approval waits reminded",
+        fields: { dry_run: false, session_ids: ["session-r"] },
+      }),
+      expect.objectContaining({
+        level: "info",
         message: "Ended input waits announced",
         fields: {
           dry_run: false,

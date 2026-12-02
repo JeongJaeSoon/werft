@@ -1,22 +1,22 @@
 import {
   parseSessionId,
-  SLACK_NOTICE_MESSAGES,
   type SessionId,
+  SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
+  type UserLocale,
 } from "@werft-ai/contracts";
 import {
   type AnswerMembershipCheck,
+  type ApprovalReminderRecipient,
   type ApprovalReminderStage,
   approversOf,
-  remindersDue,
   reminderRecipients,
+  remindersDue,
 } from "@werft-ai/platform";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   approverCandidates,
   createPostgresSessionShareStore,
-  enqueueApprovalWaitDm,
-  enqueueApprovalWaitLine,
   turnRowPlace,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -29,6 +29,36 @@ export type ApprovalWaitSubjects = (input: {
   agentId: string;
   userId: string;
 }) => Promise<{ installationId: string; slackUserId: string } | null>;
+
+/** One person told of one group's stage. */
+export type ApprovalWaitNotice = {
+  sessionId: string;
+  turnRowId: number;
+  stage: ApprovalReminderStage;
+  recipient: ApprovalReminderRecipient;
+  /** The words in each language; the row takes its reader's. */
+  text: (locale: UserLocale) => string;
+};
+
+/**
+ * Slack's part, in the pass's transaction: the line in the session's thread
+ * ("no_thread" when it has none to take it), and the direct message from the
+ * agent's app to the person's linked account.
+ */
+export type ApprovalWaitNotices = {
+  line(
+    tx: Database,
+    notice: ApprovalWaitNotice,
+  ): Promise<"enqueued" | "duplicate" | "no_thread">;
+  dm(
+    tx: Database,
+    notice: ApprovalWaitNotice & {
+      workspaceId: string;
+      agentId: string;
+      subject: { installationId: string; slackUserId: string };
+    },
+  ): Promise<"enqueued" | "duplicate" | "no_app">;
+};
 
 // The words of each stage. The day before expiry says what the others do
 // until its own line is decided.
@@ -65,7 +95,11 @@ const pausedOnIt = and(
  */
 export async function remindParkedGroups(
   db: Database,
-  deps: { members: AnswerMembershipCheck; subjects: ApprovalWaitSubjects },
+  deps: {
+    members: AnswerMembershipCheck;
+    subjects: ApprovalWaitSubjects;
+    notices: ApprovalWaitNotices;
+  },
   options: { limit: number; dryRun: boolean; enabled: boolean },
 ): Promise<SessionId[]> {
   if (!options.enabled) return [];
@@ -170,16 +204,16 @@ export async function remindParkedGroups(
           turnRowId,
           stage,
           recipient,
-          text: (locale: keyof typeof SLACK_NOTICE_MESSAGES) =>
+          text: (locale: UserLocale) =>
             SLACK_NOTICE_MESSAGES[locale][STAGE_MESSAGE(stage)],
         };
         if (recipient.as === "requester") {
-          const line = await enqueueApprovalWaitLine(tx, row);
+          const line = await deps.notices.line(tx, row);
           if (line === "enqueued") wrote = true;
           if (line !== "no_thread") continue;
         }
         if (!direct || subject === null) continue;
-        const dm = await enqueueApprovalWaitDm(tx, {
+        const dm = await deps.notices.dm(tx, {
           ...row,
           workspaceId,
           agentId,

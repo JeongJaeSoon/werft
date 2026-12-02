@@ -62,6 +62,41 @@
 | 사람이 연 pause 중 worker가 죽은 turn을 장애 park | 하지 않는다. 결과를 모르는 turn | `packages/db/src/crash-park.integration.test.ts`의 `a worker killed while a person's pause is open leaves the turn unknown, as before` |
 | 지나가는 막힘의 `not_now`를 끝없이 | 다섯 번 뒤 `checkpoint_unavailable` | `apps/worker/src/worker-host-park.test.ts`의 `is declined not_now to a server that took timed_park, five times, then for good` |
 
+#### park된 묶음의 알림
+
+시간 park로 멈춘 turn의 요청 묶음(`park_at`과 `parked_at`이 있고 답이 없는 요청)이 답을 기다리는 동안 reconciler pass(`remindParkedGroups`, `packages/db/src/sessions/approval-reminders.ts`)가 승인자에게 알린다. 설치 키 `timed_park_enabled`가 꺼져 있으면 읽지도 쓰지도 않는다. 단계는 park 확정 시각(`parked_at`)과 묶음의 가장 이른 만료(`expires_at`)로 정한다(`reminderStage`, `packages/platform/src/sessions/approval-reminders.ts`).
+
+| 단계 | 시작 | 받는 사람 |
+| --- | --- | --- |
+| `parked` | park 확정 | 요청자. 요청자를 두지 않는 자리(예약 실행)는 에이전트 관리자 |
+| `first` | park + 4시간 | 에이전트 관리자. 관리자를 두지 않는 자리(DM)는 요청자 |
+| `day_N` | park + 4시간 + N일 | 요청자와 에이전트 관리자 |
+| `last` | 만료 1일 전 | 요청자와 에이전트 관리자 |
+| 없음 | 만료, 또는 묶음이 더는 기다리지 않음 | 아무도 |
+
+- 단계는 앞으로만 간다. 남은 수명이 하루보다 짧으면 park 때부터 `last`다.
+- pass가 늦으면 지금 단계 하나만 보내고 건너뛴 단계는 보내지 않는다. `parked`는 아직 보내지 않았으면 함께 보낸다.
+- 받는 사람은 승인자 표(`approversOf`)가 그 자리에서 답할 수 있다고 한 사람 가운데 요청자와 그 에이전트의 관리자다. 둘 다 아닌 작업 공간 관리자는 받지 않는다. 요청자이면서 관리자인 사람은 요청자로 한 번 받는다.
+- 요청자는 세션의 Slack 스레드가 있으면 그 스레드에 한 줄을 받고, 없으면 연결된 Slack 계정으로 DM(`approval_dm`)을 받는다. 에이전트 관리자는 DM으로 받는다. 연결된 Slack 계정이 없는 사람에게는 Slack으로 보내지 않는다. 비공개 채널 자리의 DM은 채널 멤버 캐시가 멤버라고 확인한 사람에게만 간다.
+- 한 사람은 한 단계를 한 번만 받는다. dedupe 키는 `approval_wait:<turn 행 id>:<단계>:<사람>`이고, 스레드 줄은 `:<link id>`를 더한다.
+- 보내기 직전(outbox claim)에 묶음이 아직 열려 있는지(답 없는 park 요청이 남았는지)와 세션이 `paused(awaiting_input)`인지 다시 본다. DM은 받는 사람이 아직 그 작업 공간의 활성 사용자인지, 그 Slack 계정 연결이 살아 있는지, 요청자이거나 아직 에이전트 관리자인지도 본다. 하나라도 아니면 보내지 않고 `not_addressed`로 닫는다.
+- `approval_dm`은 Slack 사용자 id를 채널로 쓰는 유일한 kind다. 다른 kind는 DB(`slack_outbox_channel_check`)와 전달(`user_channel`)에서 거절된다.
+
+판정표 전체를 `packages/platform/src/sessions/approval-reminders.test.ts`의 `reminderStage, every case`와 `reminderRecipients, every place and stage`가 고정한다.
+
+막을 전이:
+
+| 막을 전이 | 답 | 시험 |
+| --- | --- | --- |
+| 같은 사람에게 같은 단계를 두 번 | 한 번만 보낸다 | `packages/db/src/approval-reminders.test.ts`의 `the park tells its requester, four hours on its agent's admin, each day after and the day before expiry both: each once, in a DM, to no one else` |
+| 놓친 단계를 몰아서 | 지금 단계와 park 줄만 보낸다 | 같은 파일의 `a pass after an outage sends the stage it finds and the park's line, not the stages it missed`, `packages/platform/src/sessions/approval-reminders.test.ts`의 `a late pass sends the stage it finds, not the ones it missed, and the park's line if it never went` |
+| 시간 park가 꺼진 동안 알림 | 읽지도 쓰지도 않는다 | `packages/db/src/approval-reminders.test.ts`의 `while timed parks are off nothing is read or written` |
+| park 시각이 없는 묶음에 알림 | 보내지 않는다 | 같은 파일의 `a group the clock did not park (no park time) is not reminded` |
+| 모든 요청에 답한 뒤 다음 단계 | 쓰지 않고, 아직 보내지 않은 행은 `not_addressed`로 닫는다 | 같은 파일의 `an answer to every request: no later stage is told, and a row not yet sent is closed unsent` |
+| 사람이 resume했거나 직접 pause한 세션에 알림 | 쓰지 않고, 아직 보내지 않은 행은 닫는다 | 같은 파일의 `a person who took the pause over (resumed, or paused it themselves) stops the reminders` |
+| 관리자 자리를 잃었거나 Slack 연결을 끊은 사람에게 이미 쓴 DM | 보내지 않는다 | 같은 파일의 `an admin who is the agent's admin no more, or unlinked the account, is not sent the DM written before` |
+| 다른 kind의 행이 Slack 사용자 id를 채널로 | 거절한다 | 같은 파일의 `an approval wait's DM may name a Slack user as its channel; no other kind may`, `packages/contracts/src/access-control/slack-outbox-channel.test.ts`의 `refuses a Slack user id as the channel, but for an approval wait's direct message` |
+
 요청을 만드는 것은 둘이다.
 
 - 질문 요청: 에이전트가 사람에게 묻는 질문.

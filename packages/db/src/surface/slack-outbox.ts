@@ -58,11 +58,11 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { approvalWaitRecipientHolds } from "../access-control/index.ts";
 import {
   createPostgresPushRequests,
   toolSummaryContext,
 } from "../action/push-requests.ts";
-import { administers } from "../access-control/index.ts";
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
@@ -118,6 +118,7 @@ import {
   laterTurnLeft,
   type PassedTurnAlias,
   parentConversationOf,
+  parkedGroupWaits,
   pendingRequestsJoined,
   previousAfterTurnResult,
   releaseOfSession,
@@ -551,30 +552,17 @@ const outboxRow = (alias: OutboxAlias) =>
 // private channel was read when it was written, from the cached list.
 const approvalWaits = (db: Database, row: SQL) => sql`(
   ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
-  AND EXISTS (
-    SELECT 1 FROM pending_requests pr
-    JOIN sessions s ON s.id = pr.session_id
-    WHERE pr.session_id = ${row}.session_id
-      AND pr.turn_id = split_part(${row}.dedupe_key, ':', 2)::bigint
-      AND pr.parked_at IS NOT NULL
-      AND pr.resolved_at IS NULL
-      AND s.admission_state = 'paused'
-      AND s.pause_reason = 'awaiting_input'
-  )
-  AND (${row}.kind <> 'approval_dm' OR EXISTS (
-    SELECT 1 FROM memberships m
-    JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL
-    JOIN linked_accounts la ON la.user_id = m.user_id
-      AND la.workspace_id = m.workspace_id
-      AND la.provider = 'slack'
-      AND la.status = 'active'
-      AND la.external_user_id = ${row}.channel_id
-    WHERE m.workspace_id = ${row}.workspace_id
-      AND m.user_id = split_part(${row}.dedupe_key, ':', 4)::uuid
-      AND m.disabled_at IS NULL
-      AND (${row}.body->>'approver_as' = 'requester'
-        OR ${administers(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`)})
-  ))
+  AND ${parkedGroupWaits(
+    sql`${row}.session_id`,
+    sql`split_part(${row}.dedupe_key, ':', 2)::bigint`,
+  )}
+  AND (${row}.kind <> 'approval_dm' OR ${approvalWaitRecipientHolds(db, {
+    workspaceId: sql`${row}.workspace_id`,
+    agentId: sql`${row}.agent_id`,
+    userId: sql`split_part(${row}.dedupe_key, ':', 4)::uuid`,
+    slackUserId: sql`${row}.channel_id`,
+    asRequester: sql`${row}.body->>'approver_as' = 'requester'`,
+  })})
 )`;
 
 // An input notice's request still waits on a person: a card's own request,

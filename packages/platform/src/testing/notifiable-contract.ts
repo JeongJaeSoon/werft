@@ -19,7 +19,13 @@ export function describeNotifiableContract<Row>(
 ) {
   describeDeliveryContract(
     "Notifiable",
-    ["notice", "failure_notice", "action_notice", "model_notice", "approval_dm"],
+    [
+      "notice",
+      "failure_notice",
+      "action_notice",
+      "model_notice",
+      "approval_dm",
+    ],
     async () => {
       const subject = await make();
       return { subject, deliver: (input) => subject.notifiable.notify(input) };
