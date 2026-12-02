@@ -53,17 +53,15 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
-import {
-  channelBindingKind,
-  lockChannelKind,
-  lockChannelSessions,
-  moveChannelSessionScope,
-} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   cancelChannelPosts,
+  channelBindingKind,
   enqueueEmergencyStopNotice,
+  lockChannelKind,
+  lockChannelSessions,
   lockStopScope,
+  moveChannelSessionScope,
   stopChannelWork,
 } from "../surface/index.ts";
 import { lockedAdministers } from "./agent-admins.ts";

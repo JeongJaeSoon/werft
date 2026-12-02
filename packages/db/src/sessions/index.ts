@@ -24,11 +24,11 @@ export {
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
-  channelBindingKind,
-  lockChannelKind,
-  lockChannelSessions,
-  moveChannelSessionScope,
-  narrowLinkedSession,
+  lockSessionsOf,
+  moveSessionShare,
+  narrowSessionToChannel,
+  type SessionScopeRow,
+  sessionScopes,
 } from "./private-channel-scope.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
