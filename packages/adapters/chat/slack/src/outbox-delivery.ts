@@ -18,6 +18,7 @@ import type {
   SurfaceOutboxSettle,
 } from "@werft-ai/platform";
 import {
+  APPROVAL_WAIT_DEDUPE_PREFIX,
   SURFACE_EDIT_RATE_LIMITED_CODE,
   SURFACE_PROGRESS_STOPPED_CODE,
   SURFACE_RATE_LIMITED_CODE,
@@ -428,7 +429,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       );
     };
     // Before the token and any Slack call: such a row never goes out.
-    if (slackOutboxChannelRefused(claim.channelId)) {
+    if (slackOutboxChannelRefused(claim)) {
       return { kind: "failed", code: SLACK_USER_CHANNEL_CODE };
     }
     // Nor does a row that would stand at the top of a DM, however written.
@@ -457,9 +458,13 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     if (claim.kind === "reaction") return react(botToken, claim, attempts);
 
     // A card's text is its own, escaped and linked already.
-    // A model notice links the session, where the fix is made.
+    // A model notice links the session, where the fix is made; an approval
+    // wait links it too, where the request is answered.
     const modelLink =
-      claim.kind === "model_notice" && claim.sessionId !== null
+      (claim.kind === "model_notice" ||
+        claim.kind === "approval_dm" ||
+        claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
+      claim.sessionId !== null
         ? sessionUrl(deps.consoleOrigin, claim.sessionId)
         : undefined;
     const body =

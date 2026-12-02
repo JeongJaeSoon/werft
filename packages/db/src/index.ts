@@ -1,6 +1,7 @@
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
+import { remindParkedGroups as remindParkedGroupsWith } from "./sessions/approval-reminders.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -12,9 +13,14 @@ import {
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
+import {
+  enqueueApprovalWaitDm,
+  enqueueApprovalWaitLine,
+} from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 
 export * from "./access-control/agent-admins.ts";
 export * from "./access-control/agent-authority.ts";
@@ -156,6 +162,40 @@ export {
   timedParkDecision,
   timedParkTerms,
 } from "./sessions/timed-park.ts";
+
+/**
+ * The approval wait reminders, with Slack's part: who a person is in the
+ * agent's live install, and a private channel's members as its cached list
+ * reads them, never asking Slack while the pass waits.
+ */
+export const remindParkedGroups = (
+  db: Database,
+  options: Parameters<typeof remindParkedGroupsWith>[2],
+) => {
+  const members = createChannelMemberStoreWith(db);
+  return remindParkedGroupsWith(
+    db,
+    {
+      subjects: (input) => members.subject(input),
+      notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
+      members: {
+        async answerMembership(question) {
+          const subject = await members.subject(question);
+          if (subject === null) return "unknowable";
+          const read = await members.cached(
+            subject.installationId,
+            question.channelId,
+          );
+          if (read.memberIds === null) return "unconfirmed";
+          return read.memberIds.includes(subject.slackUserId)
+            ? "member"
+            : "not_member";
+        },
+      },
+    },
+    options,
+  );
+};
 
 /*
  * The session runtime's factories as the product runs them: with Slack's

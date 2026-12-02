@@ -957,7 +957,8 @@ function ArrowLink({
 const TODO_LIMIT = 3;
 
 /**
- * What the agents' Slack tabs ask a person to do, each row opening that tab.
+ * What the agents' Slack tabs ask a person to do, each row opening that tab,
+ * and the agents' sessions parked waiting on approval.
  * Hidden when nothing is asked; the agents list shows every one.
  */
 function SlackTodo({
@@ -1008,12 +1009,40 @@ function SlackTodo({
         ) : null}
         {agents.slice(0, TODO_LIMIT).map((agent) => {
           const action = agent.summary?.slack_action;
+          const parked = agent.summary?.parked_wait_count ?? 0;
           const pending = (agent.summary?.pending_channel_count ?? 0) > 0;
           return (
             <Fragment key={agent.id}>
               {action ? <SlackTodoRow agent={agent} action={action} /> : null}
               {pending && action !== "channel_pending" ? (
                 <SlackTodoRow agent={agent} action="channel_pending" />
+              ) : null}
+              {parked > 0 ? (
+                <RowListItem>
+                  <RowLines>
+                    <Heading level={3} className="font-medium text-control">
+                      {t("home.todo.parked", { count: parked })}
+                    </Heading>
+                    <Text variant="meta" className="[overflow-wrap:anywhere]">
+                      {t("home.todo.note", {
+                        agent: agent.name,
+                        effect: t("home.todo.effect.parked"),
+                      })}
+                    </Text>
+                  </RowLines>
+                  <RowAction asChild>
+                    <Link
+                      to="/sessions"
+                      search={{ status: "needs_input" }}
+                      aria-label={t("home.todo.ctaName", {
+                        action: t("home.todo.cta.parked"),
+                        agent: agent.name,
+                      })}
+                    >
+                      {t("home.todo.cta.parked")}
+                    </Link>
+                  </RowAction>
+                </RowListItem>
               ) : null}
             </Fragment>
           );

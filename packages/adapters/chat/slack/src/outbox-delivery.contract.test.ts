@@ -44,6 +44,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
   reaction: { text: "" },
   conversation_reply: { text: "Done.", requested_by: "Ada" },
   emergency_stop_notice: { text: "관리자가 이 에이전트를 멈췄어요" },
+  approval_dm: { text: "This task is paused, waiting for approval." },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

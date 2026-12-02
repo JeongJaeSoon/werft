@@ -1,4 +1,5 @@
 import type { SlackSurfaceAction } from "../agents/surfaces.ts";
+import type { ApprovalPlace } from "../api/event.ts";
 import type { UserLocale } from "./auth.ts";
 import type {
   AuthorizationDecision,
@@ -189,6 +190,18 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
   noApproverChannel:
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
+  // A parked turn's approval wait: the line when it parks, the reminders
+  // its approvers get later and the one the day before it lapses, with
+  // where the work goes on after it (approvalWaitText). None names the
+  // agent or the product.
+  approvalWaitParked:
+    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요. 답이 없으면 {time}에 거절로 보고, 작업은 열려 있어 {continue}",
+  approvalWaitReminder:
+    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요. 답이 없으면 {time}에 거절로 보고, 작업은 열린 채로 남아요.",
+  approvalWaitLastDay:
+    "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}까지 답이 없으면 거절로 보고, 작업은 열려 있어 {continue}",
+  approvalWaitContinueThread: "같은 스레드에서 이어 말하면 이어 가요.",
+  approvalWaitContinueWeb: "웹의 세션에서 이어 말하면 이어 가요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -338,6 +351,14 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
       "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
+    approvalWaitParked:
+      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
+    approvalWaitReminder:
+      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。{time}までに回答がなければ拒否として扱い、作業は開いたままになります。",
+    approvalWaitLastDay:
+      "この作業は承認を待って停止しています。明日の{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
+    approvalWaitContinueThread: "同じスレッドで続けて話すと再開します。",
+    approvalWaitContinueWeb: "Webのセッションで続けて話すと再開します。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -476,6 +497,16 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:
       "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+    approvalWaitParked:
+      "This task paused while waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it counts as declined; the task stays open, and {continue}",
+    approvalWaitReminder:
+      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web. With no answer by {time}, it counts as declined, and the task stays open.",
+    approvalWaitLastDay:
+      "This task is paused, waiting for approval. With no answer by tomorrow, {time}, it counts as declined; the task stays open, and {continue}",
+    approvalWaitContinueThread:
+      "you can carry on by writing in the same thread.",
+    approvalWaitContinueWeb:
+      "you can carry on by writing in its session on the web.",
   },
 };
 
@@ -570,4 +601,49 @@ export function slackNoticeFor(
     };
   }
   return { message: key };
+}
+
+// Where a request asked in Slack was asked has a thread to go on in; one
+// asked on the web, through the API or by a schedule has its session.
+const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
+  "public_channel",
+  "private_channel",
+  "dm",
+]);
+
+/**
+ * A parked turn's approval wait line for its stage: when its group lapses,
+ * as a Slack date each reader sees in their own time zone, and where the
+ * work goes on after that, by where the request was asked.
+ */
+export function approvalWaitText(
+  locale: UserLocale,
+  input: {
+    stage: "parked" | "reminder" | "last";
+    expiresAt: Date;
+    place: ApprovalPlace;
+  },
+): string {
+  const messages = SLACK_NOTICE_MESSAGES[locale];
+  const seconds = Math.floor(input.expiresAt.getTime() / 1000);
+  const fallback = `${input.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const time = `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+  const text =
+    messages[
+      input.stage === "parked"
+        ? "approvalWaitParked"
+        : input.stage === "last"
+          ? "approvalWaitLastDay"
+          : "approvalWaitReminder"
+    ];
+  return text
+    .replaceAll("{time}", time)
+    .replaceAll(
+      "{continue}",
+      messages[
+        SLACK_PLACES.has(input.place)
+          ? "approvalWaitContinueThread"
+          : "approvalWaitContinueWeb"
+      ],
+    );
 }

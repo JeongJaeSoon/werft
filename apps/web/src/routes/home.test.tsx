@@ -724,6 +724,8 @@ describe("홈 요약", () => {
     const listed = (
       actions: readonly (Action | readonly [Action, number])[],
       next_cursor: string | null = null,
+      /** Each agent's sessions parked waiting on approval, by position. */
+      parked: readonly number[] = [],
     ) => {
       const base = agentServer().detail().agent;
       return () =>
@@ -752,6 +754,7 @@ describe("홈 요약", () => {
                 typeof entry === "string" || entry === null ? entry : entry[0],
               pending_channel_count:
                 typeof entry === "string" || entry === null ? 0 : entry[1],
+              parked_wait_count: parked[n] ?? 0,
               engine: null,
               channels: [],
             },
@@ -923,6 +926,88 @@ describe("홈 요약", () => {
                 title: "Slack 채널 승인 대기",
                 note: "에이전트 0 · 승인 전에는 그 채널에서 답하지 않습니다.",
                 fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+              },
+            ]
+          : [],
+      );
+    });
+
+    test("승인을 기다리며 멈춘 세션이 있는 에이전트는 그 건수와 답하면 이어진다는 행으로 보이고, 버튼은 답이 필요한 세션 목록으로 간다", async () => {
+      renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/agents": listed(["home_unset", null, null], null, [1, 0, 2]),
+      });
+      const todo = await screen.findByRole("region", { name: "지금 할 일" });
+      expect(todoRows(todo)).toEqual([
+        {
+          title: "Slack 홈 채널 지정 필요",
+          note: "에이전트 0 · 홈 채널을 고르면 채널을 연결할 수 있습니다",
+          fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+        },
+        {
+          title: "승인을 기다리며 멈춘 세션 1개",
+          note: "에이전트 0 · 답하면 이어서 하고, 답이 없으면 만료됩니다.",
+          fix: "/sessions?status=needs_input",
+        },
+        {
+          title: "승인을 기다리며 멈춘 세션 2개",
+          note: "에이전트 2 · 답하면 이어서 하고, 답이 없으면 만료됩니다.",
+          fix: "/sessions?status=needs_input",
+        },
+      ]);
+      expect(
+        within(todo).getByRole("link", { name: "요청 보기: 에이전트 2" }),
+      ).toBeTruthy();
+    });
+
+    // The server counts parked sessions only for the agent admins who may
+    // answer them; home shows the row wherever it gets a count.
+    test.each([
+      [
+        "소유자(admin이자 에이전트 관리자)는 멈춘 세션 행을 본다",
+        "admin",
+        [],
+        1,
+      ],
+      [
+        "관리하는 에이전트가 없는 admin은 서버가 0을 주어 멈춘 세션 행이 없다",
+        "admin",
+        [],
+        0,
+      ],
+      [
+        "에이전트 관리자인 구성원은 지금 할 일을 불러 멈춘 세션 행을 본다",
+        "member",
+        [agentServer().detail().agent],
+        1,
+      ],
+    ] as const)("%s", async (_reader, role, administered, parked) => {
+      const { api } = renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/auth/me": () => json(200, me(undefined, role)),
+        "GET /v1/administered-agents": () => json(200, { items: administered }),
+        "GET /v1/agents": listed([null], null, [parked]),
+      });
+      await screen.findByRole("region", { name: "한눈에 보기" });
+      await waitFor(() =>
+        expect(
+          api.calls.some(
+            (call) =>
+              call.path === "/v1/agents" && call.search.includes("summary"),
+          ),
+        ).toBe(true),
+      );
+      const todo =
+        parked > 0
+          ? await screen.findByRole("region", { name: "지금 할 일" })
+          : screen.queryByRole("region", { name: "지금 할 일" });
+      expect(todo === null ? [] : todoRows(todo)).toEqual(
+        parked > 0
+          ? [
+              {
+                title: "승인을 기다리며 멈춘 세션 1개",
+                note: "에이전트 0 · 답하면 이어서 하고, 답이 없으면 만료됩니다.",
+                fix: "/sessions?status=needs_input",
               },
             ]
           : [],

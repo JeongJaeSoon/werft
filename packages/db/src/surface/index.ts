@@ -1,4 +1,8 @@
 export {
+  enqueueApprovalWaitDm,
+  enqueueApprovalWaitLine,
+} from "./approval-wait-notices.ts";
+export {
   channelBindingKind,
   lockChannelKind,
   lockChannelSessions,

@@ -31,6 +31,8 @@ export type ReconcilerRun = {
   parkedDue: string[];
   // Sessions whose parked requests this pass expired.
   parkedExpired: string[];
+  // Sessions whose parked approval waits this pass told anyone of.
+  reminded: string[];
   inputReturns: AnnouncedInputReturn[];
   decisionsExpired: number;
   toolAuditsExpired: number;
@@ -131,6 +133,9 @@ export async function runReconciler(input: {
   // Parked requests past their deadline: settled expired, and their group
   // closed, before the pass below reports what ended.
   expireParked(options: { dryRun: boolean; limit: number }): Promise<string[]>;
+  // Parked turns still waiting: the line of the stage each is at, once per
+  // stage and person, after the pass above settled the ones that lapsed.
+  remindParked(options: { dryRun: boolean; limit: number }): Promise<string[]>;
   // Waits for input the stream still reports after they ended with nothing
   // written (expiry, a lost attempt). Last, so the lease pass above has
   // already fenced what it fences and this reports the result in one go.
@@ -282,6 +287,21 @@ export async function runReconciler(input: {
     dry_run: dryRun,
     session_ids: parkedExpired,
   });
+  // Nothing after it depends on this stage either: a failure tells no one
+  // this pass, and the next pass tells them of the stage it finds.
+  const reminded = await input
+    .remindParked({ dryRun, limit })
+    .catch((error: unknown) => {
+      input.logger.warn("Parked approval waits not reminded", {
+        dry_run: dryRun,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    });
+  input.logger.info("Parked approval waits reminded", {
+    dry_run: dryRun,
+    session_ids: reminded,
+  });
   const inputReturns = await input.announceInputReturns({ dryRun, limit });
   input.logger.info("Ended input waits announced", {
     dry_run: dryRun,
@@ -414,6 +434,7 @@ export async function runReconciler(input: {
     terminationsOverdue,
     parkedDue,
     parkedExpired,
+    reminded,
     inputReturns,
     decisionsExpired,
     toolAuditsExpired,

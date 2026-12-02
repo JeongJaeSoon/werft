@@ -98,6 +98,23 @@ describe("an outbox row whose channel is a Slack user id", () => {
   }
 });
 
+// The one opening: an approval wait's reminder to an approver with a linked
+// Slack account, which the store checks again just before the send.
+describe("an approval wait's direct message", () => {
+  for (const channelId of ["U0PERSON", "W0GRIDPERSON"]) {
+    test(`goes to the approver's Slack user id ${channelId}`, async () => {
+      const sent = await deliver({
+        ...rowOf("approval_dm", channelId),
+        threadTs: "",
+        sessionId: "session-1",
+        body: { text: "This task is paused.", approver_as: "requester" },
+      });
+      expect(sent.outcome.kind).toBe("sent");
+      expect(sent.posted).toEqual([channelId]);
+    });
+  }
+});
+
 describe("an outbox row whose channel is a conversation", () => {
   for (const channelId of ["C0PUBLIC", "G0PRIVATE", "D0DIRECT"]) {
     test(`a reply to ${channelId} is posted`, async () => {

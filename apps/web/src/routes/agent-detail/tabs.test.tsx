@@ -95,6 +95,7 @@ const listed = (
     pending_channel_count: 0,
     engine: null,
     channels: [],
+    parked_wait_count: 0,
     ...counts,
   },
 });

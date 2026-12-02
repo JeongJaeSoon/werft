@@ -344,6 +344,7 @@ describe("agent service", () => {
       admins: [],
       needs_input_count: 0,
       running_count: 0,
+      parked_wait_count: 0,
       slack_action: null,
       pending_channel_count: 0,
       engine: null,
