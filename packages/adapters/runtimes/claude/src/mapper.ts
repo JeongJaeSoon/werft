@@ -151,6 +151,11 @@ export function projectPublicEvents(
         type: "system",
         subtype:
           typeof message.subtype === "string" ? message.subtype : "unknown",
+        // What the engine is busy with, such as summarizing the conversation.
+        ...(message.subtype === "status" &&
+        (typeof message.status === "string" || message.status === null)
+          ? { status: message.status }
+          : {}),
       }),
     ];
   }

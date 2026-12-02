@@ -136,6 +136,12 @@ function normalize(value: unknown): unknown {
       return key === undefined ? node : field(key, node);
     }
     if (Array.isArray(node)) return node.map((child) => walk(child));
+    // Wall-clock durations: their keys are the contract, not their values.
+    if (key === "phases_ms" && node !== null && typeof node === "object") {
+      return Object.fromEntries(
+        Object.keys(node).map((name) => [name, "<ms>"]),
+      );
+    }
     if (node !== null && typeof node === "object") {
       return Object.fromEntries(
         Object.entries(node).map(([name, child]) => [name, walk(child, name)]),

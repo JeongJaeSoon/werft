@@ -68,7 +68,6 @@ import {
   githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
-  MCP_TOOL_PREFIX,
   type RuntimeKind,
   repositoryInstructionsOn,
   sanitizeToolDecision,
@@ -96,22 +95,15 @@ import {
   connectionModels,
   connectionOf,
   type EgressUpstream,
-  GITHUB_MCP_ENDPOINT,
-  githubMcpBinding,
   type InstalledEngine,
   providerUpstreamOf,
   repositoryBinding,
   repositoryUpstreamOf,
   runtimeConfigWithMcp,
   type SessionCatalog,
-  type SessionGitHubMcp,
-  type SessionWorkspaceMcp,
   storedRuntimeRuns,
   trustedGitHubTools,
-  WERFT_MCP_ENDPOINT,
-  werftMcpBinding,
   withoutDeniedTools,
-  workspaceMcpBinding,
 } from "../catalog/index.ts";
 import {
   type CheckpointRequestDecision,
@@ -203,12 +195,16 @@ import {
   legacyConfigsFromRow,
   servedLegacyConfig,
 } from "./legacy-runtime-configs.ts";
-import { createGitHubMcpEgress } from "./mcp-egress/github-mcp-egress.ts";
+import {
+  builtinMcpServers,
+  claimedFingerprintedMcp,
+  claimedMcpServers,
+  createMcpEgressRoute,
+} from "./mcp-egress/builtin-mcp-servers.ts";
 import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
-import { createWerftMcpEgress } from "./mcp-egress/werft-mcp-egress.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -1196,15 +1192,21 @@ export function createWorkerGateway(deps: {
             ? {}
             : { onReceiptError: deps.onMcpReceiptError }),
         });
-  const decideGitHubMcp =
-    deps.githubMcp === undefined ? null : createGitHubMcpEgress(deps.githubMcp);
-  const decideWerftMcp =
-    deps.werftMcp === undefined
-      ? null
-      : createWerftMcpEgress({ grantKey: deps.werftMcp.grantKey });
-  const werftTools = (deps.werftMcp?.tools ?? []).map(
-    (tool) => `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${tool}`,
-  );
+  const builtinMcp = builtinMcpServers({
+    ...(deps.githubMcp === undefined ? {} : { github: deps.githubMcp }),
+    ...(deps.werftMcp === undefined ? {} : { werft: deps.werftMcp }),
+  });
+  const decideMcpRoute = createMcpEgressRoute({
+    builtin: builtinMcp,
+    audit: {
+      ...(deps.mcp === undefined ? {} : { refusals: deps.mcp }),
+      ...(deps.onMcpReceiptError === undefined
+        ? {}
+        : { onReceiptError: deps.onMcpReceiptError }),
+    },
+    workspace: decideWorkspaceMcp,
+    retired: decideMcp,
+  });
   const decideGitHubPackages =
     deps.githubPackages === undefined
       ? null
@@ -1356,78 +1358,6 @@ export function createWorkerGateway(deps: {
       };
     }
     return runnableOf.input;
-  }
-
-  // The servers a claim named before the built-in `werft` server existed:
-  // the workspace servers the session started with, then the built-in
-  // `github` when the release carries GitHub settings. A retired catalog
-  // server is not claimed, and no restore config names it.
-  function claimedBeforeWerft(
-    session: {
-      workspaceMcp?: readonly SessionWorkspaceMcp[];
-      githubMcp?: SessionGitHubMcp | null;
-    },
-    // The claiming worker announced `platform_tool_trust`; for one that did
-    // not, the strict claim schema refuses the marks, so they are left off.
-    trust = false,
-  ): ClaimedMcpServer[] {
-    const { githubMcp } = session;
-    return [
-      ...(session.workspaceMcp ?? []).map((workspace) => ({
-        name: workspace.name,
-        endpoint: workspace.url,
-        binding: workspaceMcpBinding(workspace),
-        tools: workspace.tools,
-      })),
-      ...(githubMcp
-        ? [
-            {
-              name: GITHUB_MCP_SERVER,
-              endpoint: GITHUB_MCP_ENDPOINT,
-              binding: githubMcpBinding(githubMcp.releaseId),
-              tools: githubMcp.tools,
-              ...(trust
-                ? { trusted: trustedGitHubTools(githubMcp.tools) }
-                : {}),
-            },
-          ]
-        : []),
-    ];
-  }
-
-  // What a claim names: those servers, and for a worker that announced
-  // `werft_mcp` the built-in `werft`, last, so the MCP token stays held to
-  // the first entry's binding. No release, agent or workspace is read for
-  // it: every session such a worker claims has it. A workspace server
-  // registered as `werft` before the name was reserved is left out for
-  // every worker, since the name is the built-in server's.
-  //
-  // None of the built-in server's tools is in `tools`: they ride in
-  // `trusted`, and the worker leaves the entry out of the checkpoint
-  // fingerprint. So neither attaching the server nor its serving another
-  // tool stops a session's checkpoints from restoring, and a worker that
-  // did not announce it is claimed as before.
-  function claimedMcp(
-    session: Parameters<typeof claimedBeforeWerft>[0],
-    announced: { trust?: boolean; werft?: boolean } = {},
-  ): ClaimedMcpServer[] {
-    return [
-      ...claimedBeforeWerft(session, announced.trust === true).filter(
-        (server) => server.name !== WERFT_MCP_SERVER,
-      ),
-      ...(announced.werft === true
-        ? [
-            {
-              name: WERFT_MCP_SERVER,
-              endpoint: WERFT_MCP_ENDPOINT,
-              binding: werftMcpBinding(),
-              tools: [],
-              platform: true as const,
-              trusted: werftTools,
-            },
-          ]
-        : []),
-    ];
   }
 
   function withMcp(
@@ -1592,7 +1522,10 @@ export function createWorkerGateway(deps: {
     const provider = session.specDigest;
     const object_store = sessionObjectPrefix(session.id);
     // One token serves every server; it is held to the first one's binding.
-    const claimed = claimedMcp(session, { werft });
+    const claimed = claimedMcpServers(builtinMcp, session, {
+      trust: false,
+      werft,
+    });
     // The name check on writes keeps a workspace server off `github`, and
     // one named `werft` is left out of the claim; this is the last guard
     // should one be missed.
@@ -2438,10 +2371,11 @@ export function createWorkerGateway(deps: {
         default: {
           const binding = result.binding;
           const trust = request.capabilities?.platform_tool_trust === true;
-          const mcp = claimedMcp(binding, {
+          const worker = {
             trust,
             werft: request.capabilities?.werft_mcp === true,
-          });
+          };
+          const mcp = claimedMcpServers(builtinMcp, binding, worker);
           const current = specConfigOf(binding, providerToken);
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
@@ -2533,7 +2467,7 @@ export function createWorkerGateway(deps: {
                   binding,
                   current,
                   providerToken,
-                  claimedBeforeWerft(binding, trust),
+                  claimedFingerprintedMcp(builtinMcp, binding, worker),
                   mcpToken,
                 ),
                 extensions,
@@ -2703,31 +2637,17 @@ export function createWorkerGateway(deps: {
         token: request.token,
         purpose: "mcp",
       });
-      // A built-in server's name is its own: `werft` and `github` never go
-      // to a workspace server's decision. For any other name the workspace
-      // snapshot decides the route; a name it does not hold is never
-      // granted (`createMcpEgress`).
-      const builtin =
-        request.server === WERFT_MCP_SERVER
-          ? decideWerftMcp
-          : request.server === GITHUB_MCP_SERVER
-            ? decideGitHubMcp
-            : undefined;
-      let decision =
-        builtin !== undefined || decideWorkspaceMcp === null
-          ? null
-          : await decideWorkspaceMcp(result, request);
+      // A built-in server's name is its own: it never goes to a workspace
+      // server's decision, and a name neither holds is never granted
+      // (`createMcpEgressRoute`).
+      const decision = await decideMcpRoute(result, request);
       if (decision === null) {
-        const decide = builtin === undefined ? decideMcp : builtin;
-        if (decide === null) {
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "This gateway does not serve the MCP route",
-            true,
-          );
-        }
-        decision = await decide(result, request);
+        throw new WorkerGatewayError(
+          503,
+          "BACKEND_UNAVAILABLE",
+          "This gateway does not serve the MCP route",
+          true,
+        );
       }
       if (decision.kind === "unavailable") {
         throw new WorkerGatewayError(
