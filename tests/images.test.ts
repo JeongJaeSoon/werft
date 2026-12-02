@@ -267,23 +267,30 @@ describe("app Dockerfiles", () => {
 
   // A session has no pip and no route to PyPI: what skill scripts import
   // must already be in the image. image-smoke.sh imports them.
-  test("the worker carries the Python packages skill scripts import", () => {
-    const install = /apt-get install [^\n]*\\\n([^\n]*)/.exec(
-      shippedStage(basePins.worker.source),
-    );
-    for (const pkg of [
-      "python3-pypdf",
-      "python3-reportlab",
-      "poppler-utils",
-      "python3-openpyxl",
-      "python3-docx",
+  test("the worker carries the Python packages skill scripts import", async () => {
+    const shipped = shippedStage(basePins.worker.source);
+    expect(shipped).toMatch(/^ {4}python3 poppler-utils gpg \\$/m);
+    const pins = await Bun.file("apps/worker/python-requirements.txt").text();
+    for (const name of [
+      "defusedxml",
+      "lxml",
+      "openpyxl",
+      "pdf2image",
+      "pdfplumber",
+      "pillow",
+      "pypdf",
+      "pypdfium2",
+      "python-docx",
+      "python-pptx",
+      "reportlab",
     ])
-      expect(install?.[1]).toContain(pkg);
+      expect(pins).toContain(`\n${name}==`);
   });
 
-  // What Debian lacks comes as wheels pinned by sha256, installed in a stage
-  // of its own: pip never reaches the runtime stage.
-  test("the worker takes the wheels Debian lacks by hash, with no pip in the runtime", async () => {
+  // Every Python package is a wheel pinned by sha256, installed in a stage of
+  // its own: pip never reaches the runtime stage, and Debian's builds of the
+  // packages stay out of it.
+  test("the worker takes every Python package as a wheel pinned by hash, with no pip in the runtime", async () => {
     const source = basePins.worker.source;
     const stage =
       /^FROM \$\{BUN_IMAGE\} AS python-packages\n([\s\S]*?)\nFROM /m.exec(
@@ -292,16 +299,22 @@ describe("app Dockerfiles", () => {
     expect(stage).toContain("--require-hashes");
     expect(stage).toContain("--no-deps");
     expect(stage).toContain("--only-binary=:all:");
+    expect(stage).toContain("PYTHONPATH=/opt/python python3 -m pip check");
+    expect(stage).toContain("rm _*.pfb _*.afm co*_*.pfb co*_*.afm");
     const shipped = shippedStage(source);
-    expect(shipped).not.toMatch(/\bpython3-pip\b|\bpip install\b/);
+    expect(shipped).not.toMatch(/^[^#\n]*(\bpython3-|\bpip install\b)/m);
     expect(shipped).toContain("COPY --from=python-packages /opt/python ");
     const pins = (await Bun.file("apps/worker/python-requirements.txt").text())
       .split("\n")
       .filter((line) => line !== "" && !line.startsWith("#"));
     const names = pins.filter((line) => !line.startsWith(" "));
-    for (const name of ["pdfplumber", "python-pptx"])
-      expect(names.some((line) => line.startsWith(`${name}==`))).toBe(true);
-    for (const line of names) expect(line).toMatch(/^[a-z0-9.-]+==[^ ]+ \\$/);
+    const notices = (
+      await Bun.file("THIRD_PARTY_NOTICES.md").text()
+    ).toLowerCase();
+    for (const line of names) {
+      expect(line).toMatch(/^[a-z0-9.-]+==[^ ]+ \\$/);
+      expect(notices).toContain(`${line.slice(0, -2).replace("==", " ")}(`);
+    }
     for (const line of pins.filter((one) => one.startsWith(" ")))
       expect(line).toMatch(/^ {4}--hash=sha256:[0-9a-f]{64}( \\)?$/);
   });

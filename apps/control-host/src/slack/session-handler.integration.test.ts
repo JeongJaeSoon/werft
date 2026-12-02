@@ -4522,6 +4522,13 @@ describe.each(ENGINES)(
       });
       return turn;
     };
+    const openedBy = async (turnId: ConversationTurnId) =>
+      (
+        await db
+          .select({ sessionId: schema.conversationTurnSessions.sessionId })
+          .from(schema.conversationTurnSessions)
+          .where(eq(schema.conversationTurnSessions.turnId, turnId))
+      ).map((row): string => row.sessionId);
     const taskOfTurn = async (turnId: ConversationTurnId) => {
       const [row] = await db
         .select({
@@ -4581,6 +4588,8 @@ describe.each(ENGINES)(
       const [link, ...moreLinks] = await links();
       expect(moreLinks).toEqual([]);
       expect(link?.sessionId).toBe(session?.id);
+      // The turn keeps the session it opened, so its cost reads with it.
+      expect(await openedBy(turn.turn_id)).toEqual([session?.id ?? ""]);
       // The same turn's effect again: one row, one session, one link.
       expect(await endings()).toMatchObject({ ended: 0, spawned: 0 });
       expect(
@@ -4599,6 +4608,7 @@ describe.each(ENGINES)(
       ).toBe("none");
       expect(await sessionsOf(fixture)).toHaveLength(1);
       expect(await links()).toHaveLength(1);
+      expect(await openedBy(turn.turn_id)).toEqual([session?.id ?? ""]);
       // The model's words are never posted: the session speaks for itself.
       await sendOutbox();
       expect(
@@ -4680,6 +4690,8 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
+      // A turn whose task was not made keeps no session.
+      expect(await openedBy(fourth.turn_id)).toEqual([]);
       await sendOutbox();
       expect(postsIn("100.000400").map((post) => post.text)).toEqual([
         `${SLACK_NOTICE_MESSAGES.en.taskLimitConversation}\n\nAI agent · Werft`,
@@ -4897,6 +4909,7 @@ describe.each(ENGINES)(
       }
       const [made] = await sessionsOf(fixture);
       expect(await taskOfTurn(turn.turn_id)).toMatchObject({ effect: null });
+      expect(await openedBy(turn.turn_id)).toEqual([]);
       await db.delete(linkedAccounts);
       expect(await endings(new Date(Date.now() + 61 * 60_000))).toMatchObject({
         spawned: 1,
@@ -4907,6 +4920,8 @@ describe.each(ENGINES)(
         effect: "opened",
         nonce: null,
       });
+      // The run that found the session made before the crash keeps it too.
+      expect(await openedBy(turn.turn_id)).toEqual([made?.id ?? ""]);
       await sendOutbox();
       // Rollout on, the task's thread picks no mode: its one progress
       // message (v1-b/P3), and nothing says the attach failed.
