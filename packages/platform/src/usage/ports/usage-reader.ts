@@ -129,8 +129,14 @@ export type UsageOutcomeFiguresRecord = {
   mergedPrCount: number;
   closedPrCount: number;
   costOfMergedSessionsUsd: string;
-  /** Every session's cost over the merged count, to six places; null with none. */
+  /**
+   * Every session's cost and its opening turns' over the merged count, to
+   * six places; null with none.
+   */
   costPerMergedPrUsd: string | null;
+  /** The calls of the conversation turns that opened these sessions. */
+  conversationCostUsd: string;
+  conversationIncompleteCallCount: number;
 };
 
 /** Totals and per-agent groups from one statement, so they add up. */

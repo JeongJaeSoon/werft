@@ -9,8 +9,8 @@ import {
 import type {
   ConversationInputStore,
   WebInputReceipt,
-} from "../ports/conversation-input-store.ts";
-import type { ConversationStore } from "../ports/conversation-store.ts";
+} from "./ports/conversation-input-store.ts";
+import type { ConversationStore } from "./ports/conversation-store.ts";
 
 /**
  * The caller's `conversation.post` decision on this input. The service takes
