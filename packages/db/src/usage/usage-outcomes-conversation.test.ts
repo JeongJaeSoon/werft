@@ -35,6 +35,13 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
   };
   const day = "2026-10-20T09:00:00Z";
   const before = "2026-10-19T09:00:00Z";
+  // Sessions the session usage read is asked about.
+  const opened: Record<"merged" | "web" | "twin" | "open", string> = {
+    merged: "",
+    web: "",
+    twin: "",
+    open: "",
+  };
 
   async function session(agentId: string, createdAt: string, costUsd: number) {
     const releaseId = `rel-${randomUUID()}`;
@@ -126,6 +133,7 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
     }
     // A turn's task with a merged pull request.
     const merged = await session(agentA, day, 1);
+    opened.merged = merged;
     const one = await turn(agentA, [merged]);
     await call(one, agentA, "settled", 0.05);
     await call(one, agentA, "settled", 0.02);
@@ -143,15 +151,17 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
       stateChangedAt: new Date(day),
     });
     // Started from the web: no turn opened it.
-    await session(agentA, day, 2);
+    opened.web = await session(agentA, day, 2);
     // One turn, two sessions: its calls count once.
+    opened.twin = await session(agentA, day, 0.5);
     const both = await turn(agentA, [
-      await session(agentA, day, 0.5),
+      opened.twin,
       await session(agentA, day, 0.5),
     ]);
     await call(both, agentA, "settled", 0.1);
     // Agent B's turn still has a call in flight.
-    const open = await turn(agentB, [await session(agentB, day, 0.25)]);
+    opened.open = await session(agentB, day, 0.25);
+    const open = await turn(agentB, [opened.open]);
     await call(open, agentB, "reserved");
     // A turn whose session was created before the period.
     const early = await turn(agentA, [await session(agentA, before, 3)]);
@@ -216,5 +226,34 @@ describe("the conversation cost of the turns that opened an outcome's sessions",
       conversationIncompleteCallCount: 0,
       costPerMergedPrUsd: null,
     });
+  });
+
+  const opening = async (sessionId: string) =>
+    (await createPostgresUsageReader(db).sessionUsage(owner, sessionId))
+      ?.openingTurn;
+
+  test("a session's usage reads the settled calls of the turn that opened it", async () => {
+    expect(await opening(opened.merged)).toEqual({
+      costUsd: "0.070000",
+      incompleteCallCount: 0,
+    });
+  });
+
+  test("each session of a turn that opened two reads the whole turn", async () => {
+    expect(await opening(opened.twin)).toEqual({
+      costUsd: "0.100000",
+      incompleteCallCount: 0,
+    });
+  });
+
+  test("an opening turn with a call in flight reads as not final", async () => {
+    expect(await opening(opened.open)).toEqual({
+      costUsd: "0",
+      incompleteCallCount: 1,
+    });
+  });
+
+  test("a session no turn opened has no opening turn", async () => {
+    expect(await opening(opened.web)).toBeNull();
   });
 });
