@@ -7,7 +7,10 @@ export {
 } from "./action-notices.ts";
 export { reachesBeforePublishNow } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
-export { callerRefusalNow } from "./agent-caller-limits.ts";
+export {
+  callerRefusalNow,
+  recordCallerLimited,
+} from "./agent-caller-limits.ts";
 export {
   revokeInstallationIdentities,
   werftBotUserIds,
@@ -36,4 +39,5 @@ export {
   requestPlace,
   sessionVisibleTo,
   turnPlace,
+  turnRowPlace,
 } from "./session-shares.ts";

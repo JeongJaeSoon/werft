@@ -1,0 +1,189 @@
+import type { AuthorizationSubject } from "@werft-ai/contracts";
+import {
+  type CallerLimitDimension,
+  callerLimitedMessage,
+} from "@werft-ai/platform";
+import { and, eq } from "drizzle-orm";
+import {
+  callerRefusalNow,
+  recordCallerLimited,
+  turnRowPlace,
+} from "../access-control/index.ts";
+import { parseTurnSequence } from "../control-shared.ts";
+import type { Database } from "../queries.ts";
+import {
+  agentReleases,
+  sessions,
+  turnContinuations,
+  turns,
+} from "../schema.ts";
+
+// What the caller limits refuse the requester of turn `turnId` now, on the
+// channel that turn came from; a turn carrying a parked one on has the
+// parked turn's.
+export async function turnCallerRefusal(
+  tx: Database,
+  sessionId: string,
+  turnId: string,
+  requesterUserId: string | null,
+): Promise<CallerLimitDimension | null> {
+  return (await turnCaller(tx, sessionId, turnId, requesterUserId)).dimension;
+}
+
+/**
+ * What the caller limits refuse now of a turn the platform queues to carry
+ * stored turn `fromTurnRowId` on (a parked turn going on, a push's
+ * follow-up, an input run again): that turn's requester, on its channel, as
+ * an input of theirs would be refused now. A refusal is kept on record the
+ * way an input's is; `requestId` is what set the turn off.
+ */
+export async function carriedTurnRefusal(
+  tx: Database,
+  sessionId: string,
+  fromTurnRowId: number,
+  requestId: string,
+): Promise<CallerLimitDimension | null> {
+  const [from] = await tx
+    .select({ sequence: turns.sequence, channel: turns.channel })
+    .from(turns)
+    .where(and(eq(turns.id, fromTurnRowId), eq(turns.sessionId, sessionId)))
+    .limit(1);
+  if (from === undefined) return null;
+  const place = await turnRowPlace(tx, async () => [], fromTurnRowId);
+  const requesterUserId = place?.requesterUserId ?? null;
+  const found = await turnCaller(
+    tx,
+    sessionId,
+    String(from.sequence),
+    requesterUserId,
+  );
+  const { dimension, session, channelId } = found;
+  if (dimension === null || session === undefined) return dimension;
+  const [release] =
+    session.agentReleaseId === null
+      ? []
+      : await tx
+          .select({ agentId: agentReleases.agentId })
+          .from(agentReleases)
+          .where(eq(agentReleases.id, session.agentReleaseId))
+          .limit(1);
+  if (release !== undefined && session.agentReleaseId !== null) {
+    const kind = from.channel ?? session.channel ?? "api";
+    // The platform queues the turn, so no principal asked; the person it
+    // carries on for is the one limited.
+    const subject: AuthorizationSubject = {
+      principal: null,
+      ...(requesterUserId === null ? {} : { actor_user_id: requesterUserId }),
+      agent: { agent_id: release.agentId, release_id: session.agentReleaseId },
+      surface: {
+        kind,
+        ...(kind === "slack" && channelId !== null
+          ? { channel_id: channelId }
+          : {}),
+      },
+    };
+    await recordCallerLimited(tx, {
+      subject,
+      ownerId: session.ownerId,
+      requestId,
+      agentId: release.agentId,
+      releaseId: session.agentReleaseId,
+      sessionId,
+    });
+  }
+  return dimension;
+}
+
+/** The error a receipt settles with when a caller limit refused its turn. */
+export function callerLimitedReceiptError(dimension: CallerLimitDimension) {
+  return { code: "FORBIDDEN", message: callerLimitedMessage(dimension) };
+}
+
+async function turnCaller(
+  tx: Database,
+  sessionId: string,
+  turnId: string,
+  requesterUserId: string | null,
+) {
+  const sequence = parseTurnSequence(turnId);
+  if (sequence === null) {
+    return { dimension: null, session: undefined, channelId: null };
+  }
+  const [session] = await tx
+    .select({
+      ownerId: sessions.ownerId,
+      channel: sessions.channel,
+      workspaceId: sessions.workspaceId,
+      agentReleaseId: sessions.agentReleaseId,
+      repositoryId: sessions.repositoryId,
+      attachedRepositoryIds: sessions.attachedRepositoryIds,
+      mcpStart: sessions.mcpStart,
+      workspaceMcpStart: sessions.workspaceMcpStart,
+      githubPolicySource: sessions.githubPolicySource,
+      githubPolicyStart: sessions.githubPolicyStart,
+      callerLimit: sessions.callerLimit,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (session === undefined) {
+    return { dimension: null, session, channelId: null };
+  }
+  // Back along the parks a turn carries on to the input that came in; a
+  // turn kept before every turn kept its channel has it in its Slack message.
+  let channelId: string | null = null;
+  const seen = new Set<number>();
+  let [at] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
+    .limit(1);
+  while (at !== undefined && !seen.has(at.id)) {
+    seen.add(at.id);
+    const [turn] = await tx
+      .select({
+        own: turns.callerChannel,
+        slack: turns.slackMessage,
+        parked: turnContinuations.parkedTurnId,
+        auth: turns.requesterAuth,
+      })
+      .from(turns)
+      .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
+      .where(eq(turns.id, at.id))
+      .limit(1);
+    channelId = turn?.own ?? turn?.slack?.channel_id ?? null;
+    if (channelId !== null) break;
+    if (turn?.parked != null) {
+      at = { id: turn.parked };
+      continue;
+    }
+    // A push follow-up keeps the requester of the turn that pushed, so it
+    // is limited on that turn's channel too.
+    const carried = pushCarriedFrom(turn?.auth);
+    [at] =
+      carried === null
+        ? []
+        : await tx
+            .select({ id: turns.id })
+            .from(turns)
+            .where(
+              and(eq(turns.sessionId, sessionId), eq(turns.sequence, carried)),
+            )
+            .limit(1);
+  }
+  const dimension = await callerRefusalNow(tx, session, {
+    userId: requesterUserId,
+    channelId,
+  });
+  return { dimension, session, channelId };
+}
+
+function pushCarriedFrom(auth: unknown): number | null {
+  if (typeof auth !== "object" || auth === null) return null;
+  const { method, carried_from: from } = auth as {
+    method?: unknown;
+    carried_from?: { turn?: unknown } | null;
+  };
+  if (method !== "push_decision" || typeof from?.turn !== "string") return null;
+  return parseTurnSequence(from.turn);
+}

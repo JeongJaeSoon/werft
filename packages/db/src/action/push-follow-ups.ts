@@ -17,6 +17,7 @@ import {
   turns,
 } from "../schema.ts";
 import { enqueueWithin } from "../sessions/index.ts";
+import { carriedTurnRefusal } from "../sessions/turn-caller-limit.ts";
 
 export type PushFollowUpHold = "now" | "held" | "pull_request" | "queued";
 
@@ -123,6 +124,26 @@ export async function pushFollowUpRequester(
   };
 }
 
+/**
+ * What the caller limits refuse now of this push's follow-up: the requester
+ * of the turn whose intent made the push, as for the turn the follow-up
+ * carries on. Null when nothing refuses it, or no intent made the push.
+ */
+export async function pushFollowUpRefusal(
+  tx: Database,
+  sessionId: string,
+  pushRequestId: string,
+) {
+  const [asked] = await tx
+    .select({ turnId: pushIntents.turnId })
+    .from(pushIntents)
+    .where(eq(pushIntents.pushRequestId, pushRequestId))
+    .limit(1);
+  return asked === undefined
+    ? null
+    : carriedTurnRefusal(tx, sessionId, asked.turnId, pushRequestId);
+}
+
 async function pullRequestRecorded(
   tx: Database,
   sessionId: string,
@@ -227,7 +248,8 @@ export function holdPushFollowUp(
 /**
  * Called in the finalize transaction of any turn that did not park, under
  * the session lock: queues each held follow-up whose push's branch still has
- * no pull request, and drops the hold either way. A paused, closing or
+ * no pull request and that no caller limit refuses now, and drops the hold
+ * either way. A paused, closing or
  * recovering session keeps its holds for a later turn end.
  */
 export async function queuePushFollowUps(
@@ -250,7 +272,8 @@ export async function queuePushFollowUps(
   for (const hold of held) {
     if (
       (await pullRequestRecorded(tx, session.id, hold.pushRequestId)) ||
-      (await pushFollowUpQueued(tx, session.id, hold.pushRequestId))
+      (await pushFollowUpQueued(tx, session.id, hold.pushRequestId)) ||
+      (await pushFollowUpRefusal(tx, session.id, hold.pushRequestId)) !== null
     ) {
       continue;
     }
