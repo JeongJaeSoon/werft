@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  askWholePackument,
+  askWholeDocument,
   etagOf,
   heldReply,
   isBunClient,
@@ -143,11 +143,18 @@ describe("the rest of the wait", () => {
       range: "bytes=0-10",
       "npm-session": "s",
     });
-    askWholePackument(headers);
+    askWholeDocument("npm", headers);
     expect(Object.fromEntries(headers)).toEqual({
       accept: "application/json",
       "npm-session": "s",
     });
+    const info = new Headers({
+      accept: "*/*",
+      "if-none-match": '"abc"',
+      range: "bytes=22775-",
+    });
+    askWholeDocument("rubygems", info);
+    expect(Object.fromEntries(info)).toEqual({ accept: "*/*" });
   });
 
   test("a file date passes a download only when it is past the cutoff", () => {
@@ -162,6 +169,7 @@ describe("the rest of the wait", () => {
   test("release times are kept up to their limit, the oldest going first", () => {
     const times = new ReleaseTimes(3);
     times.remember(
+      "npm",
       "a",
       new Map([
         ["1", 1],
@@ -169,15 +177,18 @@ describe("the rest of the wait", () => {
       ]),
     );
     times.remember(
+      "npm",
       "b",
       new Map([
         ["1", 3],
         ["2", 4],
       ]),
     );
-    expect(times.get("a", "1")).toBeUndefined();
-    expect(times.get("a", "2")).toBe(2);
-    expect(times.get("b", "2")).toBe(4);
+    expect(times.get("npm", "a", "1")).toBeUndefined();
+    expect(times.get("npm", "a", "2")).toBe(2);
+    expect(times.get("npm", "b", "2")).toBe(4);
+    // The same name on another registry is another package.
+    expect(times.get("rubygems", "b", "2")).toBeUndefined();
   });
 
   test("the refusal names the release, its date and when it is taken", async () => {
@@ -186,6 +197,12 @@ describe("the rest of the wait", () => {
     expect(await reply.json()).toEqual({
       error: `p@2.0.0 was published ${ago(2)}; this installation takes a release once it is 7 days old (from ${new Date(NOW + 5 * DAY).toISOString()})`,
     });
+    const go = heldReply("example.com/m", "v1.2.0", NOW - 2 * DAY, 7, "go");
+    expect(go.status).toBe(403);
+    expect(go.headers.get("content-type")).toStartWith("text/plain");
+    expect(await go.text()).toBe(
+      `example.com/m@v1.2.0 was published ${ago(2)}; this installation takes a release once it is 7 days old (from ${new Date(NOW + 5 * DAY).toISOString()})\n`,
+    );
   });
 
   test("the validator follows the bytes", () => {
