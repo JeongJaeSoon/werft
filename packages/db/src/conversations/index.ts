@@ -20,6 +20,7 @@ export {
 } from "./conversation-judgments.ts";
 export {
   channelConversationIdOf,
+  conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
 } from "./conversation-store.ts";
@@ -75,6 +76,7 @@ export {
   standaloneTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
+export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
   newTurnSources,
   outboxSources,

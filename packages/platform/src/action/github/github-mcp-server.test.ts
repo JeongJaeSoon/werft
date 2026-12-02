@@ -435,6 +435,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         };
       },
       runningTurn: async () => control.runningTurn,
+      recordToolCall: async () => ({
+        outcome: "recorded",
+        receiptId: "receipt-call",
+      }),
     },
     services,
   });
@@ -1408,6 +1412,10 @@ describe("tools/call", () => {
           actor: creator,
         }),
         runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1468,6 +1476,10 @@ describe("tools/call", () => {
           actor: creator,
         }),
         runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1513,6 +1525,10 @@ describe("tools/call", () => {
           throw new Error("database unavailable");
         },
         runningTurn: async () => null,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services: () => ({}) as GitHubMcpServices,
     });

@@ -57,6 +57,25 @@ FROM deps AS pruned
 RUN --mount=type=bind,source=scripts/image-prune.sh,target=/tmp/image-prune.sh \
   sh /tmp/image-prune.sh --delete /app
 
+# The Python packages skill scripts import: wheels from PyPI, each pinned by
+# sha256 in python-requirements.txt, none from Debian, whose builds of them
+# carry many vulnerabilities with no fixed version. pip and the download stay
+# in this stage: a session has neither pip nor a route to PyPI. The reportlab
+# wheel's Monotype and Adobe Type 1 fonts are all rights reserved, so they are
+# removed (Debian's build leaves them out too); PDF's standard fonts need no
+# font file.
+FROM ${BUN_IMAGE} AS python-packages
+COPY apps/worker/python-requirements.txt /tmp/python-requirements.txt
+RUN apt-get update --error-on=any \
+  && apt-get install -y --no-install-recommends python3-pip \
+  && python3 -m pip install --no-cache-dir --no-deps --require-hashes \
+    --only-binary=:all: --break-system-packages --target /opt/python \
+    -r /tmp/python-requirements.txt \
+  && PYTHONPATH=/opt/python python3 -m pip check \
+  && rm -rf /opt/python/bin \
+  && cd /opt/python/reportlab/fonts \
+  && rm _*.pfb _*.afm co*_*.pfb co*_*.afm sy_*.pfb sy_*.afm z?_*.pfb z?_*.afm
+
 # Git LFS, for a session's LFS objects through the proxy's repository route.
 # Built here from upstream's release source rather than taken as its binary or
 # Debian's package: both link a golang.org/x/net the image scan fails on,
@@ -150,12 +169,22 @@ FROM ${BUN_IMAGE} AS runtime
 # launch, as a short-lived helper that puts the inode ceiling on the session
 # volume (xfs_io, xfs_quota; packages/adapters/execution/local-docker
 # workspace-inodes.ts), so the daemon needs no second image for it.
+# python3 and poppler-utils (pdftotext, pdftoppm): the interpreter and tools
+# public skill repositories' scripts (pdf, xlsx, docx, pptx) run; their Python
+# packages come from the python-packages stage. gpg: poppler's libgpgme takes
+# `gnupg | gpg`, and unnamed apt installs the whole gnupg set.
 # The upgrade: see ARG APT_UPGRADE_KEY.
 ARG APT_UPGRADE_KEY=
 RUN apt-get update --error-on=any \
   && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs \
   && apt-get install -y --no-install-recommends ca-certificates git tini xfsprogs \
+    python3 poppler-utils gpg \
   && rm -rf /var/lib/apt/lists/*
+# The import fails the build when the base's Python moves on from 3.13.
+COPY --from=python-packages /opt/python /usr/local/lib/python3.13/dist-packages
+# A shutil copy of a read-only skill file is writable (the module says why).
+COPY --chmod=0644 apps/worker/python/werft_skill_copies.py apps/worker/python/werft_skill_copies.pth /usr/local/lib/python3.13/dist-packages/
+RUN python3 -c "import pdfplumber, pptx, pypdf, reportlab, openpyxl, docx, defusedxml, lxml.etree, pdf2image"
 # The author and committer of Claude's commits when neither the repository nor
 # the session sets one; without it git refuses to commit and Claude asks the
 # user who they are. System scope, so a `git config` the session

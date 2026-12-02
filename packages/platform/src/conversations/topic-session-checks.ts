@@ -4,8 +4,8 @@ import {
   type ConversationTopicId,
   type ConversationTurnId,
 } from "@werft-ai/contracts";
-import type { ConversationReadToolStore } from "../ports/conversation-read-tool-store.ts";
 import type { TopicRef, TopicTurnContexts } from "./context-assembler.ts";
+import type { ConversationReadToolStore } from "./ports/conversation-read-tool-store.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
 
 type Seen = {

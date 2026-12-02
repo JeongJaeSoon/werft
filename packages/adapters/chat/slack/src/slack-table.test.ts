@@ -116,15 +116,34 @@ describe("slackReplyBlocks", () => {
     expect(text.split("\n")).toHaveLength(SLACK_TABLE_MAX.rows);
   });
 
-  test("is null when a text piece cannot be split safely", () => {
-    expect(
-      slackReplyBlocks({ text: `${"x".repeat(3_001)}\n\n${table(1, 2)}` }),
-    ).toBeNull();
-    expect(
-      slackReplyBlocks({
-        text: `\`\`\`\n${"code\n".repeat(700)}\`\`\`\n\n${table(1, 2)}`,
-      }),
-    ).toBeNull();
+  test("a line or code block past a section is cut around the table", () => {
+    for (const text of [
+      `${"x".repeat(3_001)}\n\n${table(1, 2)}`,
+      `\`\`\`\n${"code\n".repeat(700)}\`\`\`\n\n${table(1, 2)}`,
+    ]) {
+      const blocks = slackReplyBlocks({ text }) as {
+        type: string;
+        text?: { text: string; verbatim?: boolean };
+      }[];
+      expect(blocks.filter((block) => block.type === "table")).toHaveLength(1);
+      for (const block of blocks.filter((b) => b.type === "section")) {
+        expect(block.text?.verbatim).toBe(true);
+        const text = block.text?.text ?? "";
+        expect(text.length).toBeLessThanOrEqual(3_000);
+        expect(text.split("```").length % 2).toBe(1);
+      }
+    }
+  });
+
+  test("the text around a table reads no name as a link, and a bare URL stays one", () => {
+    const blocks = slackReplyBlocks({
+      text: `see #general https://example.com/a\n\n${table(1, 2)}`,
+    }) as { type: string; text?: { text: string; verbatim?: boolean } }[];
+    expect<unknown>(blocks[0]?.text).toEqual({
+      type: "mrkdwn",
+      text: "see #general <https://example.com/a>\n",
+      verbatim: true,
+    });
   });
 
   test("a first line of exactly the section limit leaves no empty section", () => {

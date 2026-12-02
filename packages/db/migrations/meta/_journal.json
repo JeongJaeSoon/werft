@@ -2350,6 +2350,20 @@
     {
       "idx": 426,
       "version": "7",
+      "when": 1796225763114,
+      "tag": "0426_conversation_turn_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 427,
+      "version": "7",
+      "when": 1796238868408,
+      "tag": "0427_drop_catalog_mcp",
+      "breakpoints": true
+    },
+    {
+      "idx": 426,
+      "version": "7",
       "when": 1796231629558,
       "tag": "0426_installation_inspected_addresses",
       "breakpoints": true
