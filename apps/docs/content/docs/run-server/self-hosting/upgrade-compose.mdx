@@ -117,7 +117,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 이 릴리스부터 Compose 설치의 앱(api·scheduler·reconciler·slack·maintenance)은 superuser(`POSTGRES_USER`)가 아니라 행 권한만 가진 role `werft_app`으로 DB에 붙는다([앱이 DB에 붙는 role](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). role은 migrate가 만든다. migration은 없다. Kubernetes(chart) 설치에는 바뀌는 것이 없다.
 
-**올리기 전에 env 파일에 `POSTGRES_APP_PASSWORD`를 더한다.** 영문, 숫자, `.` `_` `~` `-`만 쓰고 `POSTGRES_PASSWORD`와 다른 값으로 한다. 값이 없으면 `upgrade`는 compose의 `POSTGRES_APP_PASSWORD must be set for test-ops` 줄을 보이고 멈춘다.
+**올리기 전에 새 필수 값 `POSTGRES_APP_PASSWORD`를 정해 env 파일에 더한다.** 영문, 숫자, `.` `_` `~` `-`만 쓰고 `POSTGRES_PASSWORD`와 다른 값으로 한다. 값이 없으면 `upgrade`는 compose의 `POSTGRES_APP_PASSWORD must be set for test-ops` 줄을 보이고 멈춘다.
 
 ```bash
 printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env

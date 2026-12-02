@@ -132,7 +132,7 @@ An installation upgrading to `v0.6.5` follows, on top of these, the sections [Re
 
 From this release the apps of a Compose installation (api, scheduler, reconciler, slack, maintenance) connect to the database as `werft_app`, a role with rights on rows only, not as the superuser (`POSTGRES_USER`) ([The role the apps connect as](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Migrate creates the role. There is no migration. Nothing changes for a Kubernetes (chart) installation.
 
-**Add `POSTGRES_APP_PASSWORD` to the env file before the upgrade.** Use only letters, digits, `.`, `_`, `~` and `-`, and a value different from `POSTGRES_PASSWORD`. Without it, `upgrade` shows Compose's `POSTGRES_APP_PASSWORD must be set for test-ops` line and stops.
+**Before the upgrade, set the new required value `POSTGRES_APP_PASSWORD` in the env file.** Use only letters, digits, `.`, `_`, `~` and `-`, and a value different from `POSTGRES_PASSWORD`. Without it, `upgrade` shows Compose's `POSTGRES_APP_PASSWORD must be set for test-ops` line and stops.
 
 ```bash
 printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
