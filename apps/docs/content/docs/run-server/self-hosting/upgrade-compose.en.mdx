@@ -128,7 +128,7 @@ An installation upgrading to `v0.6.4` follows the sections below from the releas
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### Release that judges allows from parked turns again
 
-From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used. Close requests parked on `v0.6.4` before you upgrade by ending their sessions with **Terminate session**.
+From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used, and a parked turn whose requester the current caller limits refuse does not go on. A turn that carries a parked turn on and was already made on `v0.6.4` from an answer is not judged again, though, and while you upgrade, a previous worker that takes a carrying turn uses its allow without judging it again. So close requests parked on `v0.6.4` before you upgrade by ending their sessions with **Terminate session**.
 
 <a id="codex-엔진을-지운-릴리스" />
 ### Release that removes the Codex engine
