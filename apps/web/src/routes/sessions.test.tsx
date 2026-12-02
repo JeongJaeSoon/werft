@@ -2926,6 +2926,22 @@ describe("session detail", () => {
     expect(screen.getByText("아직 확정되지 않은 비용입니다")).toBeTruthy();
   });
 
+  test("an api from before the opening turn shows the session's own cost, never NaN", async () => {
+    // JSON drops the undefined field, as an api without it answers; the
+    // console only warns of the mismatch, as in production.
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      costOutcome(undefined as never, [pullRequest(1)]),
+      "ko",
+      "warn",
+    );
+    expect(
+      await screen.findByText("이 세션 $1.25 → 병합된 PR 1개"),
+    ).toBeTruthy();
+    expect(screen.queryByText(/이 세션을 연 대화/)).toBeNull();
+    expect(document.body.textContent).not.toContain("NaN");
+  });
+
   test("a session without a repository has no merged pull request and is not asked for one", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
       ...costOutcome(null, [pullRequest(1)]),
