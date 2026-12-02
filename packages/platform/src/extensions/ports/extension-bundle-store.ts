@@ -1,14 +1,9 @@
-import type {
-  SkillAvailability,
-  SkillCheckFinding,
-  WorkspaceRole,
-} from "@werft-ai/contracts";
+import type { SkillAvailability, WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { BundleManifest } from "../bundles/bundle-validator.ts";
 import type { ExtensionMode } from "../bundles/resolve.ts";
 import type {
   SkillGitLocation,
-  SkillGitSource,
   SkillSyncTrigger,
 } from "./skill-git-source-store.ts";
 import type {
@@ -50,43 +45,14 @@ export type RepositoryApprovalInput = {
 };
 
 /**
- * A GitHub version of a skill. With
- * `newSource` it is the first registration, by a person, and the source row
- * is written with it. Without, the principal is the sync: the version is
- * written under the source row's lock once its settings are read again, and
- * the outcome is recorded as the skill's last check.
+ * A GitHub version: one of a registered repository's skill, which that
+ * repository's check writes waiting for a manager, or not at all.
  */
 export type GitVersionInput = {
   location: SkillGitLocation;
   trigger: SkillSyncTrigger;
   checkedAt: Date;
-  newSource?: Pick<
-    SkillGitSource,
-    "connectionId" | "installationId" | "access" | "repositoryId" | "repository"
-  >;
-  /** The sync's lease token; a check that lost its lease writes nothing. */
-  leaseToken?: string;
-  /**
-   * Set for a source whose auto-approve was on when the check read it, with
-   * the source's `grantId` then. The version this content is (a new one,
-   * or one still `pending`) is approved only when sync and auto-approve
-   * are still on with that same grant (no off, pause or resume since),
-   * under the source row's lock.
-   */
-  auto?: {
-    grantId: string;
-    /**
-     * The fixed-rule checks of the tree against `baselineId`, the approved
-     * version before it when they ran (null: none). Any finding, or another
-     * approved version before it under the lock, leaves it `pending`.
-     */
-    checks: { baselineId: string | null; findings: SkillCheckFinding[] };
-  };
-  /**
-   * Set for a skill of a registered repository, never with `newSource` or
-   * `auto`: the version is written waiting for a manager, or not at all.
-   */
-  repository?: RepositoryApprovalInput;
+  repository: RepositoryApprovalInput;
 };
 
 /**
@@ -165,14 +131,16 @@ export type RegisterExtensionBundleResult =
   /** A bundle from before skills holds the name as its slug. */
   | { outcome: "actor_inactive" | "outranked" | "name_taken" }
   /**
-   * The name's source is the other one: an upload to a GitHub skill, a
-   * GitHub registration of a name that has versions, or a sync of a source
-   * that is gone.
+   * The name is a GitHub skill's (a registered repository's skill, or the
+   * name the engine calls one by), or the content is another name's version.
    */
   | { outcome: "source_mismatch" }
-  /** A version by any check but "지금 확인" while sync is paused. */
-  | { outcome: "paused" }
-  /** The sync's check whose lease another check took over. */
+  /**
+   * An upload of a name whose GitHub skill registered by path was removed:
+   * its versions stay archived and the name is not taken again.
+   */
+  | { outcome: "name_retired" }
+  /** The repository check's lease another check took over. */
   | { outcome: "lease_lost" }
   /**
    * A repository skill's version whose repository or switch is no longer

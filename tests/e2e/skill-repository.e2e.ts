@@ -271,6 +271,8 @@ describe("a skill repository over public HTTP", () => {
       expect(listed).toMatchObject({ enabled: false, skill_name: NAME });
       if (listed === undefined) throw new Error(`${SKILL} is not listed`);
       const switchPath = `${repository}/skills/${listed.id}/switch`;
+      // Adding a skill by its GitHub path is gone; a repository is the way.
+      await web(404, "POST", "/v1/workspace/skills/github", {});
 
       // 2. switch on: the gate passes a version, which waits for a
       // manager; approved, it becomes current.

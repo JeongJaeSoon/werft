@@ -7,7 +7,7 @@ export const skillsKo = {
     "보기만 할 수 있습니다. 등록과 승인은 오너와 어드민이 합니다.",
   "skills.empty": "등록한 스킬이 없습니다.",
   "skills.upload": "업로드",
-  "skills.addGitHub": "GitHub에서 추가",
+  "skills.addGitHub": "GitHub 저장소 추가",
   "skills.source.upload": "웹에서 업로드",
   "skills.source.github": "GitHub에서 가져옴",
   "skills.column.name": "이름",
@@ -384,49 +384,12 @@ export const skillsKo = {
   "skills.versions.filesFor": "{version} 파일 보기",
   "skills.versions.upload": "업로드",
   "skills.versions.commit": "커밋 {commit}",
-  "skills.sync.title": "GitHub 동기화",
-  "skills.sync.description":
-    "push가 오거나 하루 한 번 확인할 때 ref를 다시 읽고, 내용이 바뀌었으면 새 버전을 만듭니다. 새 버전은 승인 대기로 들어오고, 자동 연동이 켜져 있으면 고정 규칙 검사를 통과한 버전은 바로 승인됩니다.",
-  "skills.sync.source": "가져오는 곳",
-  "skills.sync.sourceValue": "{repository} · {path} · {ref}",
-  "skills.sync.root": "저장소 루트",
-  "skills.sync.state": "동기화",
-  "skills.sync.on": "켜짐",
-  "skills.sync.paused": "멈춤",
-  "skills.sync.pausedHint":
-    "멈춘 동안 push와 하루 한 번 확인이 이 스킬을 건너뜁니다. 지금 확인은 됩니다.",
-  "skills.sync.pause": "멈춤",
-  "skills.sync.resume": "다시 켬",
-  "skills.sync.pausing": "멈추는 중…",
-  "skills.sync.resuming": "다시 켜는 중…",
-  "skills.sync.paused.done": "동기화를 멈췄습니다.",
-  "skills.sync.resumed.done": "동기화를 다시 켜고 한 번 확인했습니다.",
-  "skills.sync.lastCheck": "마지막 확인",
-  "skills.sync.never": "아직 확인하지 않았습니다.",
-  "skills.sync.lastCheckValue": "{trigger} · {result}",
-  "skills.sync.checkNow": "지금 확인",
-  "skills.sync.checking": "확인하는 중…",
-  "skills.sync.checked": "확인했습니다: {result}",
-  "skills.sync.queued":
-    "다른 확인이 도는 중이라, 그 확인이 끝난 뒤 한 번 더 확인합니다.",
   "skills.sync.trigger.register": "등록",
   "skills.sync.trigger.webhook": "push",
   "skills.sync.trigger.daily": "하루 한 번 확인",
   "skills.sync.trigger.manual": "지금 확인",
   "skills.sync.trigger.resume": "다시 켬",
   "skills.sync.trigger.auto_approve": "자동 연동 켬",
-  "skills.sync.result.created": "새 버전을 만듦",
-  "skills.sync.result.unchanged": "바뀐 내용 없음",
-  "skills.sync.result.source_missing": "ref나 경로가 없음",
-  "skills.sync.result.rejected": "검사에서 거절됨",
-  "skills.sync.result.github_unavailable": "GitHub에 닿지 못함",
-  "skills.sync.result.paused": "멈춰서 쓰지 않음",
-  "skills.sync.webhook.no_public_url":
-    "이 설치는 GitHub가 닿는 공개 주소가 없어 push webhook을 받지 못합니다. 하루 한 번 확인과 지금 확인으로만 새 버전을 찾습니다.",
-  "skills.sync.webhook.no_secret":
-    "GitHub App의 webhook secret이 저장되어 있지 않아 push webhook을 받지 못합니다. 하루 한 번 확인과 지금 확인으로만 새 버전을 찾습니다.",
-  "skills.sync.webhook.not_installed":
-    "App이 설치되지 않은 공개 저장소라 push webhook을 받지 못합니다. 하루 한 번 확인과 지금 확인으로만 새 버전을 찾습니다.",
   "skills.workspace.title": "워크스페이스 지정",
   "skills.workspace.scope": "모든 에이전트",
   "skills.workspace.description":
@@ -483,29 +446,6 @@ export const skillsKo = {
     "지시를 무시하라, 비밀 값을 보내라, 사용자에게 숨기라 같은 문장이 추가됐습니다.",
   "skills.checks.why.description_changed":
     "스킬이 언제 불릴지 정하는 description이 바뀌었습니다.",
-  "skills.autoSync.title": "자동 연동",
-  "skills.autoSync.on": "켜짐",
-  "skills.autoSync.off": "꺼짐",
-  "skills.autoSync.hintOff":
-    "꺼져 있으면 새 버전은 승인 대기로 들어옵니다. 켜면 고정 규칙 검사를 통과한 버전은 사람의 승인 없이 승인되어 현재 버전이 됩니다. 이 브랜치에 push할 수 있는 사람은 누구나 그렇게 스킬을 바꿀 수 있습니다. 업그레이드 전에 켠 자동 승인은 꺼졌으니, 쓰려면 다시 켭니다.",
-  "skills.autoSync.hintOn":
-    "고정 규칙 검사를 통과한 버전은 사람의 승인 없이 승인되어 현재 버전이 됩니다. 규칙에 걸린 버전만 승인 대기로 남습니다. 이 브랜치에 push할 수 있는 사람은 누구나 그렇게 스킬을 바꿀 수 있습니다.",
-  "skills.autoSync.hintPaused":
-    "켜져 있지만 동기화가 멈춰 있어 아무것도 승인하지 않습니다. 동기화를 다시 켜면 한 번 확인합니다.",
-  "skills.autoSync.turnOn": "켬",
-  "skills.autoSync.turnOff": "끔",
-  "skills.autoSync.turningOn": "켜는 중…",
-  "skills.autoSync.turningOff": "끄는 중…",
-  "skills.autoSync.turnedOn": "자동 연동을 켰습니다.",
-  "skills.autoSync.turnedOff": "자동 연동을 껐습니다.",
-  "skills.sync.autoApproval": "자동 승인",
-  "skills.sync.autoApproval.approved": "자동 승인함",
-  "skills.sync.autoApproval.pending": "승인 대기",
-  "skills.sync.autoApproval.review": "검토 화면에서 보기",
-  "skills.sync.autoApproval.reason.checks_failed":
-    "고정 규칙 검사에 걸려 자동 승인하지 않았습니다: {rules}",
-  "skills.sync.autoApproval.reason.baseline_changed":
-    "검사하는 동안 다른 버전이 승인되어 자동 승인하지 않았습니다. 다음 확인 때 다시 검사합니다.",
   "skills.reviewPage.approve": "승인",
   "skills.reviewPage.reject": "거절",
   "skills.reviewPage.approving": "승인하는 중…",
@@ -521,22 +461,15 @@ export const skillsKo = {
   "skills.refused.name_taken": "다른 출처로 이미 등록한 이름입니다.",
   "skills.refused.source_mismatch":
     "이 스킬은 출처가 다릅니다. 출처를 바꾸려면 다른 이름으로 등록하세요.",
+  "skills.refused.name_retired":
+    "경로로 등록했다가 지운 GitHub 스킬의 이름입니다. 다른 이름으로 올리세요.",
   "skills.refused.skill_invalid": "스킬 내용이 검사를 지나지 못했습니다.",
   "skills.refused.moreIssues": "외 {count}개",
   "skills.refused.ref_not_found": "저장소에서 그 ref를 찾지 못했습니다.",
-  "skills.refused.connection_required":
-    "작성 App이 여럿이라 읽을 App을 골라야 합니다.",
-  "skills.refused.connection_not_found":
-    "고른 GitHub App이 이 워크스페이스에 없습니다. 연동 > GitHub에서 확인하세요.",
-  "skills.refused.repository_not_installed":
-    "App이 이 저장소에 설치되어 있지 않아 읽지 못했습니다. 연동 > GitHub에서 설치를 확인하세요.",
-  "skills.refused.path_not_found": "그 ref에 이 경로가 없습니다.",
   "skills.refused.github_unreachable": "GitHub에 닿지 못했습니다.",
   "skills.refused.github_rejected": "GitHub가 App의 요청을 거절했습니다.",
   "skills.refused.not_approved": "승인된 버전만 지정할 수 있습니다.",
   "skills.refused.version_not_approved": "승인된 버전만 지정할 수 있습니다.",
-  "skills.refused.not_branch":
-    "자동 연동은 브랜치에서만 켤 수 있습니다. 태그와 커밋은 자동으로 승인하지 않습니다.",
   "skills.refused.outranked":
     "워크스페이스가 이미 정한 지정은 바꿀 수 없습니다.",
   "skills.uploadDialog.title": "스킬 업로드",
@@ -557,22 +490,6 @@ export const skillsKo = {
   "skills.uploadDialog.pending": "올리는 중…",
   "skills.uploaded": "{name} v{version}을(를) 올렸습니다. 승인 대기입니다.",
   "skills.alreadyRegistered": "{name}에 같은 내용의 버전이 이미 있습니다.",
-  "skills.githubDialog.title": "GitHub에서 추가",
-  "skills.githubDialog.description":
-    "워크스페이스의 GitHub App으로 저장소를 읽습니다. 등록한 뒤에는 이 스킬의 새 버전이 동기화로만 들어옵니다.",
-  "skills.githubDialog.connection": "읽을 GitHub App",
-  "skills.githubDialog.repository": "저장소",
-  "skills.githubDialog.repositoryHint": "owner/name",
-  "skills.githubDialog.path": "경로",
-  "skills.githubDialog.pathHint":
-    "SKILL.md가 든 디렉터리. 저장소 루트면 비워 둡니다.",
-  "skills.githubDialog.ref": "ref",
-  "skills.githubDialog.refHint":
-    "브랜치, 태그 또는 40자 커밋. 커밋은 움직이지 않아 동기화하지 않습니다.",
-  "skills.githubDialog.submit": "추가",
-  "skills.githubDialog.pending": "읽는 중…",
-  "skills.githubAdded":
-    "{name} v{version}을(를) 가져왔습니다. 승인 대기입니다.",
   "skills.home.title": "스킬 승인 대기 {count}개",
   "skills.home.note": "내용을 보고 승인해야 에이전트에 지정할 수 있습니다.",
   "skills.home.cta": "검토",
@@ -632,7 +549,7 @@ export const skillsEn = {
     "You can only view these. Owners and admins register and approve.",
   "skills.empty": "No skills are registered.",
   "skills.upload": "Upload",
-  "skills.addGitHub": "Add from GitHub",
+  "skills.addGitHub": "Add GitHub repository",
   "skills.source.upload": "Uploaded on the web",
   "skills.source.github": "From GitHub",
   "skills.column.name": "Name",
@@ -1014,49 +931,12 @@ export const skillsEn = {
   "skills.versions.filesFor": "View files of {version}",
   "skills.versions.upload": "Upload",
   "skills.versions.commit": "Commit {commit}",
-  "skills.sync.title": "GitHub sync",
-  "skills.sync.description":
-    "On a push or the daily check the ref is read again; changed content becomes a new version. It waits for review, or, with auto-sync on, is approved at once when it passes the fixed-rule checks.",
-  "skills.sync.source": "Source",
-  "skills.sync.sourceValue": "{repository} · {path} · {ref}",
-  "skills.sync.root": "repository root",
-  "skills.sync.state": "Sync",
-  "skills.sync.on": "On",
-  "skills.sync.paused": "Paused",
-  "skills.sync.pausedHint":
-    "While paused, pushes and the daily check skip this skill. Check now still works.",
-  "skills.sync.pause": "Pause",
-  "skills.sync.resume": "Resume",
-  "skills.sync.pausing": "Pausing…",
-  "skills.sync.resuming": "Resuming…",
-  "skills.sync.paused.done": "Sync is paused.",
-  "skills.sync.resumed.done": "Sync is back on and was checked once.",
-  "skills.sync.lastCheck": "Last check",
-  "skills.sync.never": "Not checked yet.",
-  "skills.sync.lastCheckValue": "{trigger} · {result}",
-  "skills.sync.checkNow": "Check now",
-  "skills.sync.checking": "Checking…",
-  "skills.sync.checked": "Checked: {result}",
-  "skills.sync.queued":
-    "Another check is running; it checks once more when that one ends.",
   "skills.sync.trigger.register": "Registration",
   "skills.sync.trigger.webhook": "Push",
   "skills.sync.trigger.daily": "Daily check",
   "skills.sync.trigger.manual": "Check now",
   "skills.sync.trigger.resume": "Resume",
   "skills.sync.trigger.auto_approve": "Auto-sync turned on",
-  "skills.sync.result.created": "new version",
-  "skills.sync.result.unchanged": "no change",
-  "skills.sync.result.source_missing": "ref or path is gone",
-  "skills.sync.result.rejected": "refused by the checker",
-  "skills.sync.result.github_unavailable": "GitHub unreachable",
-  "skills.sync.result.paused": "paused, nothing written",
-  "skills.sync.webhook.no_public_url":
-    "This installation has no public address GitHub can reach, so it gets no push webhooks. New versions are found only by the daily check and Check now.",
-  "skills.sync.webhook.no_secret":
-    "The GitHub App's webhook secret is not stored, so this installation gets no push webhooks. New versions are found only by the daily check and Check now.",
-  "skills.sync.webhook.not_installed":
-    "The App is not installed on this public repository, so it gets no push webhooks. New versions are found only by the daily check and Check now.",
   "skills.workspace.title": "Workspace attachment",
   "skills.workspace.scope": "All agents",
   "skills.workspace.description":
@@ -1113,29 +993,6 @@ export const skillsEn = {
     "A sentence like ignore your instructions, send the credentials, or hide this from the user was added.",
   "skills.checks.why.description_changed":
     "The description, which decides when the skill is used, changed.",
-  "skills.autoSync.title": "Auto-sync",
-  "skills.autoSync.on": "On",
-  "skills.autoSync.off": "Off",
-  "skills.autoSync.hintOff":
-    "While off, a new version waits for review. Turn it on and a version that passes the fixed-rule checks is approved with no person's review and becomes the current version. Anyone who can push to this branch can change the skill that way. Auto-approve turned on before the upgrade was turned off; turn it on again to use it.",
-  "skills.autoSync.hintOn":
-    "A version that passes the fixed-rule checks is approved with no person's review and becomes the current version. Only a version a rule catches waits for review. Anyone who can push to this branch can change the skill that way.",
-  "skills.autoSync.hintPaused":
-    "It is on, but sync is paused, so nothing is approved. Resuming sync checks once.",
-  "skills.autoSync.turnOn": "Turn on",
-  "skills.autoSync.turnOff": "Turn off",
-  "skills.autoSync.turningOn": "Turning on…",
-  "skills.autoSync.turningOff": "Turning off…",
-  "skills.autoSync.turnedOn": "Auto-sync is on.",
-  "skills.autoSync.turnedOff": "Auto-sync is off.",
-  "skills.sync.autoApproval": "Auto-approve",
-  "skills.sync.autoApproval.approved": "Approved",
-  "skills.sync.autoApproval.pending": "Pending",
-  "skills.sync.autoApproval.review": "Open the review",
-  "skills.sync.autoApproval.reason.checks_failed":
-    "Not approved: fixed-rule checks caught {rules}",
-  "skills.sync.autoApproval.reason.baseline_changed":
-    "Not approved: another version was approved while the checks ran. The next check judges it again.",
   "skills.reviewPage.approve": "Approve",
   "skills.reviewPage.reject": "Reject",
   "skills.reviewPage.approving": "Approving…",
@@ -1152,23 +1009,16 @@ export const skillsEn = {
     "This name is already registered from another source.",
   "skills.refused.source_mismatch":
     "This skill has another source. To change the source, register it under another name.",
+  "skills.refused.name_retired":
+    "This name belonged to a GitHub skill registered by path, which was removed. Upload under another name.",
   "skills.refused.skill_invalid": "The skill did not pass the checks.",
   "skills.refused.moreIssues": "and {count} more",
   "skills.refused.ref_not_found": "The ref was not found in the repository.",
-  "skills.refused.connection_required":
-    "There are several author Apps; choose the one to read with.",
-  "skills.refused.connection_not_found":
-    "The chosen GitHub App is not in this workspace. Check Integrations > GitHub.",
-  "skills.refused.repository_not_installed":
-    "The App is not installed on this repository, so it could not read it. Check the installation in Integrations > GitHub.",
-  "skills.refused.path_not_found": "This path does not exist at that ref.",
   "skills.refused.github_unreachable": "GitHub could not be reached.",
   "skills.refused.github_rejected": "GitHub refused the App's request.",
   "skills.refused.not_approved": "Only an approved version can be attached.",
   "skills.refused.version_not_approved":
     "Only an approved version can be attached.",
-  "skills.refused.not_branch":
-    "Auto-sync can be turned on for a branch only. A tag or a commit is never approved automatically.",
   "skills.refused.outranked":
     "The workspace already set this attachment; it cannot be changed here.",
   "skills.uploadDialog.title": "Upload a skill",
@@ -1189,21 +1039,6 @@ export const skillsEn = {
   "skills.uploadDialog.pending": "Uploading…",
   "skills.uploaded": "Uploaded {name} v{version}. It awaits review.",
   "skills.alreadyRegistered": "{name} already has a version with this content.",
-  "skills.githubDialog.title": "Add from GitHub",
-  "skills.githubDialog.description":
-    "The workspace's GitHub App reads the repository. Once added, new versions of this skill come only from sync.",
-  "skills.githubDialog.connection": "GitHub App to read with",
-  "skills.githubDialog.repository": "Repository",
-  "skills.githubDialog.repositoryHint": "owner/name",
-  "skills.githubDialog.path": "Path",
-  "skills.githubDialog.pathHint":
-    "The directory holding SKILL.md. Leave it empty for the repository root.",
-  "skills.githubDialog.ref": "Ref",
-  "skills.githubDialog.refHint":
-    "A branch, a tag or a 40-character commit. A commit never moves, so it is never synced.",
-  "skills.githubDialog.submit": "Add",
-  "skills.githubDialog.pending": "Reading…",
-  "skills.githubAdded": "Added {name} v{version}. It awaits review.",
   "skills.home.title": "{count} skill versions awaiting review",
   "skills.home.note":
     "A version can be attached once its content is read and approved.",
@@ -1264,7 +1099,7 @@ export const skillsJa = {
     "閲覧のみできます。登録と承認はオーナーとアドミンが行います。",
   "skills.empty": "登録したスキルはありません。",
   "skills.upload": "アップロード",
-  "skills.addGitHub": "GitHub から追加",
+  "skills.addGitHub": "GitHub リポジトリを追加",
   "skills.source.upload": "Web でアップロード",
   "skills.source.github": "GitHub から取得",
   "skills.column.name": "名前",
@@ -1647,49 +1482,12 @@ export const skillsJa = {
   "skills.versions.filesFor": "{version} のファイルを表示",
   "skills.versions.upload": "アップロード",
   "skills.versions.commit": "コミット {commit}",
-  "skills.sync.title": "GitHub 同期",
-  "skills.sync.description":
-    "push が来たときや 1 日 1 回の確認で ref を読み直し、内容が変わっていれば新しいバージョンを作ります。新しいバージョンは承認待ちになり、自動連携がオンなら固定ルール検査を通過したものはすぐに承認されます。",
-  "skills.sync.source": "取得元",
-  "skills.sync.sourceValue": "{repository} · {path} · {ref}",
-  "skills.sync.root": "リポジトリのルート",
-  "skills.sync.state": "同期",
-  "skills.sync.on": "オン",
-  "skills.sync.paused": "一時停止",
-  "skills.sync.pausedHint":
-    "一時停止中は push と 1 日 1 回の確認がこのスキルを飛ばします。今すぐ確認は使えます。",
-  "skills.sync.pause": "一時停止",
-  "skills.sync.resume": "再開",
-  "skills.sync.pausing": "一時停止しています…",
-  "skills.sync.resuming": "再開しています…",
-  "skills.sync.paused.done": "同期を一時停止しました。",
-  "skills.sync.resumed.done": "同期を再開し、1 回確認しました。",
-  "skills.sync.lastCheck": "最後の確認",
-  "skills.sync.never": "まだ確認していません。",
-  "skills.sync.lastCheckValue": "{trigger} · {result}",
-  "skills.sync.checkNow": "今すぐ確認",
-  "skills.sync.checking": "確認しています…",
-  "skills.sync.checked": "確認しました: {result}",
-  "skills.sync.queued":
-    "別の確認が実行中のため、それが終わった後にもう一度確認します。",
   "skills.sync.trigger.register": "登録",
   "skills.sync.trigger.webhook": "push",
   "skills.sync.trigger.daily": "1 日 1 回の確認",
   "skills.sync.trigger.manual": "今すぐ確認",
   "skills.sync.trigger.resume": "再開",
   "skills.sync.trigger.auto_approve": "自動連携をオン",
-  "skills.sync.result.created": "新しいバージョンを作成",
-  "skills.sync.result.unchanged": "変更なし",
-  "skills.sync.result.source_missing": "ref かパスがない",
-  "skills.sync.result.rejected": "検査で却下",
-  "skills.sync.result.github_unavailable": "GitHub に届かない",
-  "skills.sync.result.paused": "一時停止中のため書き込みなし",
-  "skills.sync.webhook.no_public_url":
-    "このインストールには GitHub から届く公開アドレスがないため、push webhook を受け取れません。新しいバージョンは 1 日 1 回の確認と今すぐ確認でのみ見つけます。",
-  "skills.sync.webhook.no_secret":
-    "GitHub App の webhook secret が保存されていないため、push webhook を受け取れません。新しいバージョンは 1 日 1 回の確認と今すぐ確認でのみ見つけます。",
-  "skills.sync.webhook.not_installed":
-    "App がインストールされていない公開リポジトリのため、push webhook を受け取れません。新しいバージョンは 1 日 1 回の確認と今すぐ確認でのみ見つけます。",
   "skills.workspace.title": "ワークスペースの指定",
   "skills.workspace.scope": "すべてのエージェント",
   "skills.workspace.description":
@@ -1746,29 +1544,6 @@ export const skillsJa = {
     "指示を無視せよ、秘密の値を送れ、ユーザーに隠せ、のような文が追加されました。",
   "skills.checks.why.description_changed":
     "スキルがいつ呼ばれるかを決める description が変わりました。",
-  "skills.autoSync.title": "自動連携",
-  "skills.autoSync.on": "オン",
-  "skills.autoSync.off": "オフ",
-  "skills.autoSync.hintOff":
-    "オフの間、新しいバージョンは承認待ちになります。オンにすると、固定ルール検査を通過したバージョンは人の承認なしで承認され、現在のバージョンになります。このブランチに push できる人は誰でも、その方法でスキルを変更できます。アップグレード前にオンにした自動承認はオフになりました。使う場合はもう一度オンにします。",
-  "skills.autoSync.hintOn":
-    "固定ルール検査を通過したバージョンは人の承認なしで承認され、現在のバージョンになります。ルールで検出されたバージョンだけが承認待ちに残ります。このブランチに push できる人は誰でも、その方法でスキルを変更できます。",
-  "skills.autoSync.hintPaused":
-    "オンですが、同期が停止しているため何も承認しません。同期を再開すると 1 回確認します。",
-  "skills.autoSync.turnOn": "オンにする",
-  "skills.autoSync.turnOff": "オフにする",
-  "skills.autoSync.turningOn": "オンにしています…",
-  "skills.autoSync.turningOff": "オフにしています…",
-  "skills.autoSync.turnedOn": "自動連携をオンにしました。",
-  "skills.autoSync.turnedOff": "自動連携をオフにしました。",
-  "skills.sync.autoApproval": "自動承認",
-  "skills.sync.autoApproval.approved": "自動承認済み",
-  "skills.sync.autoApproval.pending": "承認待ち",
-  "skills.sync.autoApproval.review": "レビュー画面で見る",
-  "skills.sync.autoApproval.reason.checks_failed":
-    "固定ルール検査で検出されたため自動承認しませんでした: {rules}",
-  "skills.sync.autoApproval.reason.baseline_changed":
-    "検査中に別のバージョンが承認されたため自動承認しませんでした。次の確認でもう一度検査します。",
   "skills.reviewPage.approve": "承認",
   "skills.reviewPage.reject": "却下",
   "skills.reviewPage.approving": "承認しています…",
@@ -1784,25 +1559,18 @@ export const skillsJa = {
   "skills.refused.name_taken": "別の出所ですでに登録した名前です。",
   "skills.refused.source_mismatch":
     "このスキルは出所が異なります。出所を変えるには別の名前で登録してください。",
+  "skills.refused.name_retired":
+    "パスで登録して削除した GitHub スキルの名前です。別の名前でアップロードしてください。",
   "skills.refused.skill_invalid": "スキルの内容が検査を通りませんでした。",
   "skills.refused.moreIssues": "ほか {count} 件",
   "skills.refused.ref_not_found":
     "リポジトリにその ref が見つかりませんでした。",
-  "skills.refused.connection_required":
-    "作成用 App が複数あるため、読み取りに使う App を選んでください。",
-  "skills.refused.connection_not_found":
-    "選んだ GitHub App はこのワークスペースにありません。連携 > GitHub で確認してください。",
-  "skills.refused.repository_not_installed":
-    "App がこのリポジトリにインストールされていないため読めませんでした。連携 > GitHub でインストールを確認してください。",
-  "skills.refused.path_not_found": "その ref にこのパスはありません。",
   "skills.refused.github_unreachable": "GitHub に届きませんでした。",
   "skills.refused.github_rejected":
     "GitHub が App のリクエストを拒否しました。",
   "skills.refused.not_approved": "承認済みのバージョンのみ指定できます。",
   "skills.refused.version_not_approved":
     "承認済みのバージョンのみ指定できます。",
-  "skills.refused.not_branch":
-    "自動連携はブランチでのみオンにできます。タグとコミットは自動で承認しません。",
   "skills.refused.outranked":
     "ワークスペースがすでに決めた指定のため変更できません。",
   "skills.uploadDialog.title": "スキルをアップロード",
@@ -1825,21 +1593,6 @@ export const skillsJa = {
   "skills.uploaded": "{name} v{version} をアップロードしました。承認待ちです。",
   "skills.alreadyRegistered":
     "{name} には同じ内容のバージョンがすでにあります。",
-  "skills.githubDialog.title": "GitHub から追加",
-  "skills.githubDialog.description":
-    "ワークスペースの GitHub App でリポジトリを読みます。追加した後、このスキルの新しいバージョンは同期でのみ入ります。",
-  "skills.githubDialog.connection": "読み取りに使う GitHub App",
-  "skills.githubDialog.repository": "リポジトリ",
-  "skills.githubDialog.repositoryHint": "owner/name",
-  "skills.githubDialog.path": "パス",
-  "skills.githubDialog.pathHint":
-    "SKILL.md を含むディレクトリ。リポジトリのルートなら空にします。",
-  "skills.githubDialog.ref": "ref",
-  "skills.githubDialog.refHint":
-    "ブランチ、タグ、または 40 文字のコミット。コミットは動かないため同期しません。",
-  "skills.githubDialog.submit": "追加",
-  "skills.githubDialog.pending": "読み込んでいます…",
-  "skills.githubAdded": "{name} v{version} を取得しました。承認待ちです。",
   "skills.home.title": "スキルの承認待ち {count} 件",
   "skills.home.note": "内容を確認して承認すると、エージェントに指定できます。",
   "skills.home.cta": "確認",

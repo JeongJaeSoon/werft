@@ -17,7 +17,6 @@ import type {
   RegisterExtensionBundleResult,
   RepositoryApprovalInput,
   ReviewExtensionBundleResult,
-  SkillAutoApproval,
   SkillRepositorySkillCheck,
 } from "@werft-ai/platform";
 import {
@@ -54,7 +53,6 @@ import {
 } from "../../schema.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import {
-  autoApproveOn,
   engineTwinOf,
   gitVersionJson,
   gitVersionOf,
@@ -1025,143 +1023,19 @@ export function createPostgresExtensionBundleStore(
     register(input) {
       return db.transaction(async (tx) => {
         const git = input.git;
-        if (git?.repository !== undefined) {
-          if (
-            input.skill !== true ||
-            git.newSource !== undefined ||
-            git.auto !== undefined
-          ) {
-            throw new Error(
-              "a repository skill's version is a skill version with no new source and no auto-approve",
-            );
+        if (git !== undefined) {
+          if (input.skill !== true) {
+            throw new Error("a repository skill's version is a skill version");
           }
           return registerRepositoryVersion(tx, input, git, git.repository);
         }
-        // A version the Git sync made has no person behind it; its source
-        // row, read again under its lock below, says whether it may.
-        const synced = git !== undefined && git.newSource === undefined;
-        if (git !== undefined && input.skill !== true) {
-          throw new Error("a GitHub version must be registered as a skill");
-        }
-        let userId: string | null = null;
-        if (!synced) {
-          const actor = await managerCheck(
-            tx,
-            input.workspaceId,
-            input.principal,
-            input.managerRoles,
-          );
-          if (typeof actor === "string") return { outcome: actor };
-          userId = actor.userId;
-        }
-        const checked = async (
-          result: "created" | "unchanged" | "paused",
-          versionId: string | null,
-          autoApproval: SkillAutoApproval | null = null,
-        ) => {
-          if (git === undefined) return;
-          await recordCheckInTx(tx, input.workspaceId, input.name, {
-            at: git.checkedAt,
-            trigger: git.trigger,
-            commit: git.location.commit,
-            result,
-            versionId,
-            issues: [],
-            autoApproval,
-          });
-        };
-        let source: Awaited<ReturnType<typeof lockSkill>>;
-        // Auto-approve of a pending version of this skill: only for the
-        // sync, only while sync and auto-approve are both still on under the
-        // source row's lock, with no settings change since the check read
-        // them. The fixed-rule checks hold it back, and so does a baseline
-        // other than the one they ran against: their findings are then
-        // about another version and are not kept.
-        const judge = async (
-          version: number,
-        ): Promise<SkillAutoApproval | null> => {
-          const auto = git?.auto;
-          if (
-            !synced ||
-            auto === undefined ||
-            source?.syncEnabled !== true ||
-            !autoApproveOn(source) ||
-            source.autoApproveGrantId !== auto.grantId
-          ) {
-            return null;
-          }
-          const [baseline] = await tx
-            .select({ id: extensionBundles.id })
-            .from(extensionBundles)
-            .where(
-              and(
-                ofSkill(input.workspaceId, input.name),
-                eq(extensionBundles.review, "approved"),
-                lt(extensionBundles.version, version),
-              ),
-            )
-            .orderBy(desc(extensionBundles.version))
-            .limit(1);
-          if ((baseline?.id ?? null) !== auto.checks.baselineId) {
-            return {
-              result: "pending",
-              reason: "baseline_changed",
-              checks: [],
-            };
-          }
-          return auto.checks.findings.length > 0
-            ? {
-                result: "pending",
-                reason: "checks_failed",
-                checks: auto.checks.findings,
-              }
-            : { result: "approved", reason: null, checks: [] };
-        };
-        const approveBySync = async (row: Row, version: number) => {
-          // The manager who consented to auto-approve stands behind it: a
-          // GitHub version is never approved with no one (the DB checks).
-          await tx
-            .update(extensionBundles)
-            .set({
-              review: "approved",
-              reviewedBy: source?.autoApproveConsentedBy ?? null,
-              reviewedAt: DB_NOW,
-            })
-            .where(eq(extensionBundles.id, row.id));
-          const before = await currentOf(tx, input.workspaceId, input.name);
-          const advances =
-            before === undefined || (before.version ?? 0) < version;
-          if (advances) {
-            await makeCurrent(tx, input.workspaceId, input.name, row.id);
-          }
-          const superseded = await supersedeBelow(
-            tx,
-            input.workspaceId,
-            input.name,
-            version,
-            null,
-          );
-          await writeReceipt(tx, input.principal, {
-            id: randomUUID(),
-            operation: "approve_extension",
-            target: { kind: "extension_bundle", id: row.id },
-            result: {
-              digest: row.digest,
-              from: "pending",
-              review: "approved",
-              by: "sync",
-              auto_approve: {
-                enabled_by: source?.autoApproveConsentedBy ?? null,
-              },
-              commit: git?.location.commit,
-              ...(advances
-                ? { current: { from: before?.version ?? null, to: version } }
-                : {}),
-              ...(superseded.length > 0 ? { superseded } : {}),
-            },
-          });
-          return reread(tx, row.id);
-        };
+        const actor = await managerCheck(
+          tx,
+          input.workspaceId,
+          input.principal,
+          input.managerRoles,
+        );
+        if (typeof actor === "string") return { outcome: actor };
         const sameDigest = async () => {
           const [existing] = await tx
             .select()
@@ -1178,13 +1052,10 @@ export function createPostgresExtensionBundleStore(
         let version: number | null = null;
         if (input.skill === true) {
           // One registration of a name at a time, so two uploads of new
-          // content cannot both take the same next version. A skill's
-          // source is fixed by its first registration.
-          source = await lockSkill(tx, input.workspaceId, input.name);
-          // A registered repository's skill takes versions from its
-          // repository's checks alone (above): not an upload, not another
-          // registration, not the per-skill sync.
-          if (source && source.repositorySourceId !== null) {
+          // content cannot both take the same next version. A registered
+          // repository's skill takes versions from its repository's checks
+          // alone (above), never an upload.
+          if (await lockSkill(tx, input.workspaceId, input.name)) {
             return { outcome: "source_mismatch" };
           }
           // Nor one whose name the engine calls a repository's skill by.
@@ -1202,26 +1073,11 @@ export function createPostgresExtensionBundleStore(
               .limit(1);
             if (held) return { outcome: "source_mismatch" };
           }
-          if ((git === undefined || git.newSource) && source) {
-            return { outcome: "source_mismatch" };
-          }
-          if (synced && !source) return { outcome: "source_mismatch" };
-          if (synced && source?.checkingToken !== git?.leaseToken) {
-            return { outcome: "lease_lost" };
-          }
-          // Only "지금 확인" runs while paused.
-          if (
-            synced &&
-            git !== undefined &&
-            source &&
-            !source.syncEnabled &&
-            git.trigger.kind !== "manual"
-          ) {
-            await checked("paused", null);
-            return { outcome: "paused" };
-          }
           const named = await tx
-            .select({ version: extensionBundles.version })
+            .select({
+              version: extensionBundles.version,
+              source: extensionBundles.source,
+            })
             .from(extensionBundles)
             .where(
               and(
@@ -1232,8 +1088,11 @@ export function createPostgresExtensionBundleStore(
           if (named.some((row) => row.version === null)) {
             return { outcome: "name_taken" };
           }
-          if (git?.newSource && named.length > 0) {
-            return { outcome: "source_mismatch" };
+          // GitHub versions with no source row are a skill registered by
+          // path, removed with its source: they stay archived for the
+          // sessions that pinned them, and the name is not taken again.
+          if (named.some((row) => row.source === "github")) {
+            return { outcome: "name_retired" };
           }
           const existing = await sameDigest();
           // The same bytes under another name are that skill's: the engine
@@ -1242,40 +1101,13 @@ export function createPostgresExtensionBundleStore(
             return { outcome: "source_mismatch" };
           }
           if (existing) {
-            // A version still waiting is judged as a new one would be.
-            const waiting =
-              existing.name === input.name &&
-              existing.review === "pending" &&
-              existing.archivedAt === null
-                ? existing.version
-                : null;
-            const approval = waiting === null ? null : await judge(waiting);
-            await checked("unchanged", existing.id, approval);
             return {
               outcome: "already_registered",
-              bundle: bundleOf(
-                waiting !== null && approval?.result === "approved"
-                  ? await approveBySync(existing, waiting)
-                  : existing,
-              ),
+              bundle: bundleOf(existing),
             };
           }
           version =
             Math.max(0, ...named.map((row) => row.version as number)) + 1;
-          if (git?.newSource && userId !== null) {
-            await tx.insert(skillGitSources).values({
-              workspaceId: input.workspaceId,
-              name: input.name,
-              connectionId: git.newSource.connectionId,
-              installationId: git.newSource.installationId,
-              access: git.newSource.access,
-              repositoryId: git.newSource.repositoryId,
-              repository: git.newSource.repository,
-              path: git.location.path,
-              ref: git.location.ref,
-              createdBy: userId,
-            });
-          }
         }
         const [inserted] = await tx
           .insert(extensionBundles)
@@ -1288,11 +1120,8 @@ export function createPostgresExtensionBundleStore(
             source: input.source,
             sizeBytes: input.sizeBytes,
             manifest: input.manifest,
-            registeredBy: userId,
-            git:
-              git === undefined
-                ? null
-                : gitVersionJson(git.location, git.trigger),
+            registeredBy: actor.userId,
+            git: null,
             version,
           })
           .onConflictDoNothing()
@@ -1300,11 +1129,8 @@ export function createPostgresExtensionBundleStore(
         if (!inserted) {
           const existing = await sameDigest();
           if (!existing) throw new Error("extension bundle vanished in its tx");
-          await checked("unchanged", existing.id);
           return { outcome: "already_registered", bundle: bundleOf(existing) };
         }
-        const approval = version === null ? null : await judge(version);
-        await checked("created", inserted.id, approval);
         await writeReceipt(tx, input.principal, {
           id: input.receiptId,
           operation: "register_extension",
@@ -1316,24 +1142,11 @@ export function createPostgresExtensionBundleStore(
             size_bytes: inserted.sizeBytes,
             skills: input.manifest.skills.map((skill) => skill.name),
             ...(version === null ? {} : { version }),
-            ...(git === undefined
-              ? {}
-              : {
-                  // The sync is the subject of a version it made; the
-                  // trigger names the delivery, the daily check or the
-                  // person who pressed.
-                  by: synced ? "sync" : "user",
-                  git: gitVersionJson(git.location, git.trigger),
-                }),
           },
         });
         return {
           outcome: "registered",
-          bundle: bundleOf(
-            version !== null && approval?.result === "approved"
-              ? await approveBySync(inserted, version)
-              : inserted,
-          ),
+          bundle: bundleOf(inserted),
           receiptId: input.receiptId,
         };
       });
@@ -1590,6 +1403,12 @@ export function createPostgresExtensionBundleStore(
           ) {
             return { outcome: "unavailable", availability };
           }
+        }
+        // A GitHub version with no source row is of a skill registered by
+        // path, removed with its source: archived for the sessions that
+        // pinned it, and attached again by no one, following or not.
+        if (input.kind === "attach" && bundle.git !== null && !ofRepository) {
+          return { outcome: "archived" };
         }
         if (input.kind === "attach" && !follow) {
           if (bundle.archivedAt !== null) return { outcome: "archived" };

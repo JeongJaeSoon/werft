@@ -1,6 +1,6 @@
 import { githubWebhookResponseSchema } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type { SkillGitSync } from "@werft-ai/platform";
+import type { GitHubWebhookDeliveries } from "@werft-ai/platform";
 import {
   ApiHttpError,
   type ApiRouter,
@@ -15,12 +15,12 @@ export const GITHUB_WEBHOOK_PATH = "/v1/github/webhook";
 export function registerGitHubWebhookRoutes(
   router: ApiRouter,
   deps: {
-    sync: SkillGitSync;
+    deliveries: GitHubWebhookDeliveries;
     limiter: SlackEventsLimiter;
     logger?: StructuredLogger;
   },
 ) {
-  const { sync, limiter, logger } = deps;
+  const { deliveries, limiter, logger } = deps;
   apiRoute(
     router,
     "receiveGitHubWebhook",
@@ -43,7 +43,7 @@ export function registerGitHubWebhookRoutes(
       const appId =
         context.req.header("X-GitHub-Hook-Installation-Target-ID") ?? null;
       const deliveryId = context.req.header("X-GitHub-Delivery") ?? null;
-      const outcome = await sync.receive({
+      const outcome = await deliveries.receive({
         appId,
         event: context.req.header("X-GitHub-Event") ?? null,
         deliveryId,
