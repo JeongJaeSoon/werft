@@ -870,7 +870,12 @@ export function createPostgresSessionUnitOfWork(
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
-          result: response,
+          // A replay answers through the response schema, which drops
+          // `extension_plugins`: only the receipt keeps it.
+          result:
+            input.extensionPlugins && input.extensionPlugins.length > 0
+              ? { ...response, extension_plugins: input.extensionPlugins }
+              : response,
         });
         return { outcome: "accepted", response };
       });

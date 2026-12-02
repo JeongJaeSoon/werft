@@ -1135,6 +1135,12 @@ describe("a registration whose source names overlap others' by key", () => {
       [`one/${"a".repeat(62)}-tail`, `two/acme-${"a".repeat(70)}`],
       `acme/${"a".repeat(62)}`,
     ],
+    [
+      "cut to 63, the other way",
+      // Held whole; the newcomer's cut ends on a hyphen its key drops.
+      [`acme/${"a".repeat(62)}`, `two/one-${"a".repeat(70)}`],
+      `one/${"a".repeat(62)}-tail`,
+    ],
     ["lowered, the same", ["one/tools", "two/ACME-Tools"], "ACME/Tools"],
     [
       "NFC and NFD of one name",

@@ -210,6 +210,63 @@ describe("the claim carries the bundles the session row pinned", () => {
     expect(asked[0]?.qualifiedExtensionNames).toBeUndefined();
   });
 
+  test("a renamed plugin rides to a worker that announced renamed_extension_plugins, beside the bundle it renames", async () => {
+    const asked: unknown[] = [];
+    const response = await gatewayOver({
+      claimAtomic: async (input) => {
+        asked.push(input);
+        return {
+          outcome: "claimed",
+          binding: bindingWith([
+            {
+              bundle_id: "019a0000-0000-7000-8000-0000000e0001",
+              ...LINT,
+              pluginName: "lint-1a2b3c4d",
+            },
+            { bundle_id: "019a0000-0000-7000-8000-0000000e0002", ...DOCS },
+          ]),
+        };
+      },
+    }).bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        capabilities: { renamed_extension_plugins: true },
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    expect(asked[0]).toMatchObject({ renamedExtensionPlugins: true });
+    expect(response.runtime_config.extensions).toEqual([
+      { ...LINT, plugin_name: "lint-1a2b3c4d" },
+      DOCS,
+    ]);
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  test("a worker that did not announce renamed_extension_plugins is told to wait for one: 503, retryable", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const claimed = gatewayOver({
+      claimAtomic: async (input) => {
+        asked.push(input as unknown as Record<string, unknown>);
+        return { outcome: "renamed_extension_plugins_unsupported" };
+      },
+    }).bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    await expect(claimed).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(asked[0]?.renamedExtensionPlugins).toBeUndefined();
+  });
+
   test("the spec digest does not move with the bundles", async () => {
     const without = await claim(bindingWith());
     const withOne = await claim(

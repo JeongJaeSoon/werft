@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   ENDED_SESSION_STATUSES,
+  type GitHubRepositoryId,
   type SkillAvailability,
   type WorkspaceRole,
 } from "@werft-ai/contracts";
@@ -19,12 +20,17 @@ import type {
   SkillAutoApproval,
   SkillRepositorySkillCheck,
 } from "@werft-ai/platform";
-import { checkBaseline, repositoryVersionUsable } from "@werft-ai/platform";
+import {
+  checkBaseline,
+  extensionSourceOf,
+  repositoryVersionUsable,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
   desc,
   eq,
+  inArray,
   isNull,
   lt,
   ne,
@@ -90,6 +96,35 @@ function bundleOf(row: Row): ExtensionBundle {
     gateAutoApproved: row.gateAutoApproved,
   };
 }
+/**
+ * What the engine's plugin name is worked out from, for versions a session
+ * pinned: each one's manifest plugin name and the repository it was read
+ * from. A version row is never deleted, and neither column is ever updated.
+ */
+export async function pinnedPluginSourcesOf(
+  tx: Database,
+  ids: readonly string[],
+): Promise<Map<string, { slug: string; source: GitHubRepositoryId | null }>> {
+  if (ids.length === 0) return new Map();
+  const rows = await tx
+    .select({
+      id: extensionBundles.id,
+      manifest: extensionBundles.manifest,
+      git: extensionBundles.git,
+    })
+    .from(extensionBundles)
+    .where(inArray(extensionBundles.id, [...ids]));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      {
+        slug: (row.manifest as BundleManifest).slug,
+        source: extensionSourceOf(gitVersionOf(row.git)),
+      },
+    ]),
+  );
+}
+
 const ofSkill = (workspaceId: string, name: string) =>
   and(
     eq(extensionBundles.workspaceId, workspaceId),
