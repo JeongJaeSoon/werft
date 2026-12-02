@@ -2,7 +2,7 @@ import type {
   ChannelSummaryLineId,
   ConversationInputId,
 } from "@werft-ai/contracts";
-import type { SourceKey } from "../conversations/index.ts";
+import type { SourceKey } from "../index.ts";
 
 /** The channel a summary is of: one per channel, shared by its agents. */
 export type ChannelSummaryPlace = {
