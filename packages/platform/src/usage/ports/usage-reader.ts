@@ -201,28 +201,43 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
     achievementCount: number;
     costPerAchievementUsd: string | null;
   }[];
-  recent: {
-    id: string;
-    createdAt: Date;
-    /**
-     * null, with the session's title and the achievement's title and link,
-     * for a session the viewer may not read: those can name the session.
-     */
-    sessionId: string | null;
-    sessionTitle: string | null;
-    ruleId: string;
-    ruleTitle: string;
-    title: string | null;
-    link: string | null;
-    evidenceKind:
-      | "github_pull_request"
-      | "github_review"
-      | "out_file"
-      | "conversation";
-    judge: "always" | "luna";
-    reviewState: "auto" | "needs_review" | "confirmed" | "rejected";
-  }[];
+  recent: UsageRecentAchievementRecord[];
 };
+
+/**
+ * A recent achievement. A session the viewer may not read gives a `hidden`
+ * row without what can name the session, its link kept only as a pull
+ * request's address (null otherwise).
+ */
+export type UsageRecentAchievementRecord = {
+  id: string;
+  createdAt: Date;
+  ruleId: string;
+  ruleTitle: string;
+  evidenceKind:
+    | "github_pull_request"
+    | "github_review"
+    | "out_file"
+    | "conversation";
+  judge: "always" | "luna";
+  reviewState: "auto" | "needs_review" | "confirmed" | "rejected";
+  typeKey: string;
+  typeName: string;
+  agentId: string | null;
+  agentName: string | null;
+  sessionCostUsd: string;
+  /** The session's achievements in force (`auto` and `confirmed`). */
+  sessionAchievementCount: number;
+} & (
+  | {
+      hidden: false;
+      sessionId: string;
+      sessionTitle: string | null;
+      title: string;
+      link: string;
+    }
+  | { hidden: true; link: string | null }
+);
 
 /**
  * Conversation calls created in the period: settled cost alone, by call

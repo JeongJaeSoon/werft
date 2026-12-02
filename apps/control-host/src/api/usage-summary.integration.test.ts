@@ -951,6 +951,13 @@ integration("usage summary on PostgreSQL", () => {
       evidence_kind: "github_pull_request",
       judge: "always",
       review_state: "auto",
+      type_key: "pull_request",
+      type_name: "GitHub PR",
+      agent_id: null,
+      agent_name: null,
+      session_cost_usd: "5.000000",
+      session_achievement_count: 1,
+      hidden: false,
     });
     expect(body.recent.at(-1)).toMatchObject({
       session_id: s1,
@@ -1038,11 +1045,25 @@ integration("usage summary on PostgreSQL", () => {
     expect(hidden.achievement_count).toBe(3);
     expect(JSON.stringify(hidden)).not.toContain(s2);
     expect(JSON.stringify(hidden)).not.toContain(secret);
-    expect(hidden.recent.filter((row) => row.session_id === null)).toEqual([]);
-    // Alice's rejected and confirmed rows drop out; the rest stay in order.
-    expect(shown.recent.filter((row) => row.session_id === s2)).toHaveLength(2);
-    expect(hidden.recent).toEqual(
-      shown.recent.filter((row) => row.session_id !== s2),
+    // Alice's rejected and confirmed rows keep their place, hidden: no
+    // session, no title, and their link to the session left out.
+    const alices = shown.recent
+      .filter((row) => !row.hidden && row.session_id === s2)
+      .map((row) => row.id);
+    expect(alices).toHaveLength(2);
+    expect(hidden.recent.map((row) => row.id)).toEqual(
+      shown.recent.map((row) => row.id),
+    );
+    for (const row of hidden.recent.filter((entry) =>
+      alices.includes(entry.id),
+    )) {
+      expect(row.hidden).toBe(true);
+      for (const field of ["session_id", "session_title", "title", "link"]) {
+        expect(row).not.toHaveProperty(field);
+      }
+    }
+    expect(hidden.recent.filter((row) => !alices.includes(row.id))).toEqual(
+      shown.recent.filter((row) => !alices.includes(row.id)),
     );
     expect(
       (await read(alice, { scope: "me", ...period })).recent,

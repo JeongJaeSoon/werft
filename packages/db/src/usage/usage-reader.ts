@@ -1,6 +1,7 @@
 import {
   INITIATOR_ROOT_KINDS,
   INITIATOR_VALUES,
+  pullRequestAddress,
   TERMINAL_TURN_STATUS_VALUES,
 } from "@werft-ai/contracts";
 import {
@@ -537,12 +538,19 @@ type AchievementRuleRow = {
 type RecentAchievementRow = {
   id: string;
   created_at: Date | string;
-  session_id: string | null;
+  visible: boolean;
+  session_id: string;
   session_title: string | null;
   rule_id: string;
   rule_title: string;
   title: string;
   link: string;
+  type_key: string;
+  type_name: string;
+  agent_id: string | null;
+  agent_name: string | null;
+  session_cost_usd: string;
+  session_achievement_count: number;
   evidence_kind: UsageAchievementsRecord["recent"][number]["evidenceKind"];
   judge: UsageAchievementsRecord["recent"][number]["judge"];
   review_state: UsageAchievementsRecord["recent"][number]["reviewState"];
@@ -675,21 +683,35 @@ async function usageAchievements(
         JOIN ${achievementCategories} c ON c.id = l.category_id
         JOIN ${achievementTypes} ty ON ty.id = l.type_id
         ORDER BY c.position, c.name, c.id, f.counted DESC, l.title`);
+      // A session the viewer cannot see keeps its row, counted toward the
+      // limit, but what can name it is never read: the titles are null and
+      // the link leaves only as a pull request's address.
       const recent = await run<RecentAchievementRow>(sql`
         WITH ${picked}
-        SELECT a.id, a.created_at, a.session_id,
-               ${servedTitle("ss")} AS session_title, a.rule_id, r.title AS rule_title,
-               a.title, a.link, a.evidence_kind, a.judge, a.review_state
+        SELECT a.id, a.created_at, v.visible, a.session_id,
+               CASE WHEN v.visible THEN ${servedTitle("ss")} END AS session_title,
+               a.rule_id, r.title AS rule_title,
+               CASE WHEN v.visible THEN a.title END AS title,
+               a.link, a.evidence_kind, a.judge, a.review_state,
+               ty.key AS type_key, ty.name AS type_name,
+               s.agent_id, ag.name AS agent_name,
+               s.cost_usd::text AS session_cost_usd,
+               (SELECT count(*) FROM a c
+                WHERE c.session_id = a.session_id
+                  AND c.review_state IN ('auto', 'confirmed'))::int AS session_achievement_count
         FROM a
         JOIN ${achievementRules} r ON r.id = a.rule_id
+        JOIN ${achievementTypes} ty ON ty.id = a.type_id
+        JOIN s ON s.id = a.session_id
         JOIN ${sessions} ss ON ss.id = a.session_id
-        -- A session the viewer cannot see leaves its whole row out, title
-        -- and link with it, before the limit; the totals still count it.
-        WHERE EXISTS (
-          SELECT 1 FROM ${sessions}
-          WHERE ${sessions.id} = a.session_id AND ${sessions.ownerId} = ${options.ownerId}
-            AND ${sessionVisibleTo(db, options.viewer)}
-        )
+        LEFT JOIN ${agents} ag ON ag.id = s.agent_id
+        CROSS JOIN LATERAL (
+          SELECT EXISTS (
+            SELECT 1 FROM ${sessions}
+            WHERE ${sessions.id} = a.session_id AND ${sessions.ownerId} = ${options.ownerId}
+              AND ${sessionVisibleTo(db, options.viewer)}
+          ) AS visible
+        ) v
         ORDER BY a.created_at DESC, a.id DESC
         LIMIT ${options.recentLimit}`);
       const total = totals.find((row) => row.total);
@@ -749,19 +771,33 @@ async function usageAchievements(
             achievementCount: row.counted,
             costPerAchievementUsd: row.cost_per_achievement_usd,
           })),
-        recent: recent.map((row) => ({
-          id: row.id,
-          createdAt: new Date(row.created_at),
-          sessionId: row.session_id,
-          sessionTitle: row.session_title,
-          ruleId: row.rule_id,
-          ruleTitle: row.rule_title,
-          title: row.title,
-          link: row.link,
-          evidenceKind: row.evidence_kind,
-          judge: row.judge,
-          reviewState: row.review_state,
-        })),
+        recent: recent.map((row): UsageAchievementsRecord["recent"][number] => {
+          const shown = {
+            id: row.id,
+            createdAt: new Date(row.created_at),
+            ruleId: row.rule_id,
+            ruleTitle: row.rule_title,
+            evidenceKind: row.evidence_kind,
+            judge: row.judge,
+            reviewState: row.review_state,
+            typeKey: row.type_key,
+            typeName: row.type_name,
+            agentId: row.agent_id,
+            agentName: row.agent_name,
+            sessionCostUsd: row.session_cost_usd,
+            sessionAchievementCount: row.session_achievement_count,
+          };
+          return row.visible
+            ? {
+                ...shown,
+                hidden: false,
+                sessionId: row.session_id,
+                sessionTitle: row.session_title,
+                title: row.title,
+                link: row.link,
+              }
+            : { ...shown, hidden: true, link: pullRequestAddress(row.link) };
+        }),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
