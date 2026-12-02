@@ -458,7 +458,12 @@ function claimedExtensionsOf(
   const pinned = binding.extensions ?? [];
   return pinned.length === 0
     ? undefined
-    : pinned.map(({ name, digest, scope }) => ({ name, digest, scope }));
+    : pinned.map(({ name, digest, scope, pluginName }) => ({
+        name,
+        digest,
+        scope,
+        ...(pluginName === undefined ? {} : { plugin_name: pluginName }),
+      }));
 }
 
 function withExtensions(
@@ -2242,6 +2247,9 @@ export function createWorkerGateway(deps: {
         ...(request.capabilities?.qualified_extension_names === true
           ? { qualifiedExtensionNames: true as const }
           : {}),
+        ...(request.capabilities?.renamed_extension_plugins === true
+          ? { renamedExtensionPlugins: true as const }
+          : {}),
       });
       switch (result.outcome) {
         case "invalid_credential":
@@ -2314,6 +2322,15 @@ export function createWorkerGateway(deps: {
             503,
             "BACKEND_UNAVAILABLE",
             "The session has a repository skill named <source>:<name> and this worker does not take such names yet",
+            true,
+          );
+        // Retryable, nothing consumed, as above: the session waits for a
+        // worker that announces `renamed_extension_plugins`.
+        case "renamed_extension_plugins_unsupported":
+          throw new WorkerGatewayError(
+            503,
+            "BACKEND_UNAVAILABLE",
+            "The session's skills need a plugin renamed and this worker does not rename plugins yet",
             true,
           );
         // Not retryable, as above: the session was failed and the launch given up.

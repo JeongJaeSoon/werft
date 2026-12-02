@@ -68,6 +68,7 @@ import {
   type ProviderUsageResult,
   payloadHash,
   placementRefusal,
+  pluginNamesApart,
   publicStatus,
   type ReadyInput,
   type ReadyResult,
@@ -142,6 +143,7 @@ import {
 } from "../control-shared.ts";
 import { encodeEventCursor } from "../cursors.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
+import { pinnedPluginSourcesOf } from "../extensions/index.ts";
 import {
   retiredCatalogServerOfSession,
   sessionGitHubMcpOf,
@@ -1996,10 +1998,53 @@ async function bindingOf(
     skipWebFetchPreflight: await webFetchPreflightSkipped(tx, session),
     platformPrompt: session.platformPrompt,
     ...envOf(session),
-    ...(pinnedExtensionsOf(session).length === 0
-      ? {}
-      : { extensions: pinnedExtensionsOf(session) }),
+    ...(await claimedExtensionsOfSession(tx, session)),
     grants: await unspentGrants(tx, session.id, attempt.id),
+  };
+}
+
+/**
+ * The plugin names the engine is given apart from the stored ones, worked out
+ * again from the versions the session pinned: their rows are never updated,
+ * so every claim gives the names its create receipt recorded.
+ */
+async function extensionPluginNamesOf(
+  tx: Database,
+  session: Pick<SessionRow, "extensions">,
+): Promise<Map<string, string>> {
+  const pinned = pinnedExtensionsOf(session);
+  if (pinned.length < 2) return new Map();
+  const byId = await pinnedPluginSourcesOf(
+    tx,
+    pinned.map((pin) => pin.bundle_id),
+  );
+  return pluginNamesApart(
+    pinned.map((pin) => {
+      const row = byId.get(pin.bundle_id);
+      // Versions are never deleted: a missing one is a broken row, and a
+      // name worked out without it could differ from the receipt's.
+      if (row === undefined) {
+        throw new Error(
+          `session pins extension bundle ${pin.bundle_id}, which has no row`,
+        );
+      }
+      return { name: pin.name, ...row };
+    }),
+  );
+}
+
+async function claimedExtensionsOfSession(
+  tx: Database,
+  session: Pick<SessionRow, "extensions">,
+): Promise<Pick<WorkerBinding, "extensions">> {
+  const pinned = pinnedExtensionsOf(session);
+  if (pinned.length === 0) return {};
+  const apart = await extensionPluginNamesOf(tx, session);
+  return {
+    extensions: pinned.map((pin) => {
+      const pluginName = apart.get(pin.name);
+      return pluginName === undefined ? pin : { ...pin, pluginName };
+    }),
   };
 }
 
@@ -2588,6 +2633,12 @@ export function createPostgresWorkerUnitOfWork(
           ) {
             return { outcome: "qualified_extension_names_unsupported" };
           }
+          if (
+            input.renamedExtensionPlugins !== true &&
+            (await extensionPluginNamesOf(tx, bound.session)).size > 0
+          ) {
+            return { outcome: "renamed_extension_plugins_unsupported" };
+          }
           // A retry can land on a replica whose catalog lost this
           // connection. Rotating the token first would revoke the old one,
           // bump the revision and then fail on the way out, leaving a
@@ -2778,6 +2829,14 @@ export function createPostgresWorkerUnitOfWork(
           pinsQualifiedName(locked)
         ) {
           return { outcome: "qualified_extension_names_unsupported" };
+        }
+        // And for two pinned sources whose plugin names the engine would
+        // show alike, which an older worker hands over unrenamed.
+        if (
+          input.renamedExtensionPlugins !== true &&
+          (await extensionPluginNamesOf(tx, locked)).size > 0
+        ) {
+          return { outcome: "renamed_extension_plugins_unsupported" };
         }
 
         // Read once: the binding hands the worker exactly the restore the

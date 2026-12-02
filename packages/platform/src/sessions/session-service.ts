@@ -22,8 +22,10 @@ import type {
   PostSessionMessageResponse,
   ReceiptRead,
   RecoveryDecisionRequest,
+  RecoveryDecisionResponse,
   RepositoryCeiling,
   ResumeSessionRequest,
+  ResumeSessionResponse,
   SessionCredentialUnboundDetails,
   SessionDetail,
   SessionExtension,
@@ -858,7 +860,7 @@ export function createSessionService(deps: {
 
   function recoveryDecided(
     result: RecoveryDecisionResult,
-  ): ControlAcceptedResponse {
+  ): RecoveryDecisionResponse {
     switch (result.outcome) {
       case "conflict":
         return idempotencyConflict();
@@ -1118,6 +1120,7 @@ export function createSessionService(deps: {
         (await deps.releases?.envNames?.(actor.ownerId, release.id)) ?? [];
       const selection = input.body.extensions;
       let extensions: SessionExtension[] | undefined;
+      let extensionPlugins: { name: string; plugin_name: string }[] = [];
       let extensionRefusal: SessionServiceError | null = null;
       if (deps.extensions && runtime !== undefined) {
         const resolved = await resolveSessionExtensions(deps.extensions, {
@@ -1134,6 +1137,11 @@ export function createSessionService(deps: {
             digest: e.digest,
             scope: e.scope,
           }));
+          extensionPlugins = resolved.extensions.flatMap((e) =>
+            e.pluginName === undefined
+              ? []
+              : [{ name: e.name, plugin_name: e.pluginName }],
+          );
         } else {
           extensionRefusal = extensionRefusalError(resolved.refusal);
         }
@@ -1168,6 +1176,7 @@ export function createSessionService(deps: {
         callerSubject: actor.subject,
         ...(callerLimited === null ? {} : { callerLimited }),
         ...(extensions === undefined ? {} : { extensions }),
+        ...(extensionPlugins.length === 0 ? {} : { extensionPlugins }),
         ...(extensionRefusal === null
           ? {}
           : { extensionsRefused: true as const }),
@@ -1657,7 +1666,7 @@ export function createSessionService(deps: {
         // An owner deciding for a session outside its share.
         justification?: string;
       },
-    ): Promise<ControlAcceptedResponse> {
+    ): Promise<RecoveryDecisionResponse> {
       // Giving up the unknown turn or the lost context is also the call of
       // whoever may write to the session (a private channel's only while a
       // member); confirming an outcome, closing and retrying a restore stay
@@ -1690,7 +1699,7 @@ export function createSessionService(deps: {
       actor: Caller,
       sessionId: string,
       input: { idempotencyKey: string; body: ResumeSessionRequest },
-    ): Promise<ControlAcceptedResponse> {
+    ): Promise<ResumeSessionResponse> {
       await requirePermitted(authorization, actor, "session.control", {
         kind: "session",
         id: sessionId,

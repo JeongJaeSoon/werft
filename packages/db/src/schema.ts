@@ -7838,6 +7838,8 @@ export const skillRepositories = pgTable(
     // rename upstream and a removal: removed versions and pins hold it too.
     sourceName: text("source_name").notNull(),
     ref: text().notNull(),
+    // 'installation': read with the installation of its App that covers it;
+    // 'public': a public repository read with any installation of the App.
     access: text().notNull().default("public"),
     // The author App connection and the installation whose access reads it;
     // the installation need not cover the repository.
@@ -7886,7 +7888,7 @@ export const skillRepositories = pgTable(
     ),
     check(
       "skill_repositories_access_check",
-      sql`${table.access} IN ('public')`,
+      sql`${table.access} IN ('public', 'installation')`,
     ),
     check(
       "skill_repositories_ids_check",

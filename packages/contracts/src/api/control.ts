@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { CALLER_LIMIT_DIMENSION_VALUES } from "../access-control/agent-caller-limits.ts";
 import { revisionSchema, turnIdSchema } from "../shared/index.ts";
 import { receiptAcceptedResponseSchema } from "./receipt.ts";
 import { admissionStateSchema, terminalTurnStatusSchema } from "./session.ts";
@@ -75,6 +76,33 @@ export const recoveryDecisionRequestSchema = z.discriminatedUnion("decision", [
     .strict(),
 ]);
 export const controlAcceptedResponseSchema = receiptAcceptedResponseSchema;
+/**
+ * A turn a command would have carried on for its requester (a parked turn
+ * going on, an input start_fresh runs again) that a caller limit set since
+ * refuses them, as it would refuse an input of theirs now. The command itself
+ * was taken.
+ */
+export const carriedTurnRefusalSchema = z
+  .object({
+    reason_code: z.literal("caller_limited"),
+    dimension: z.enum(CALLER_LIMIT_DIMENSION_VALUES),
+  })
+  .strict();
+export const resumeSessionResponseSchema = receiptAcceptedResponseSchema.extend(
+  {
+    refused: carriedTurnRefusalSchema.optional().meta({
+      description:
+        "Present when a caller limit set since the session parked refuses its parked turn's requester (`dimension`), as it would an input of theirs now: the resume took effect, the turn did not go on. Absent on a replay.",
+    }),
+  },
+);
+export const recoveryDecisionResponseSchema =
+  receiptAcceptedResponseSchema.extend({
+    refused: carriedTurnRefusalSchema.optional().meta({
+      description:
+        "Present when `start_fresh` did not run the unknown turn's input again: a caller limit set since refuses its requester (`dimension`), as it would that input now. Absent on a replay.",
+    }),
+  });
 // The 202 itself says that a kill undoes nothing the execution already did
 // outside; the receipt repeats it once the kill is observed.
 export const terminateSessionResponseSchema = receiptAcceptedResponseSchema
@@ -139,6 +167,11 @@ export type RecoveryDecisionRequest = z.infer<
 >;
 export type ControlAcceptedResponse = z.infer<
   typeof controlAcceptedResponseSchema
+>;
+export type CarriedTurnRefusal = z.infer<typeof carriedTurnRefusalSchema>;
+export type ResumeSessionResponse = z.infer<typeof resumeSessionResponseSchema>;
+export type RecoveryDecisionResponse = z.infer<
+  typeof recoveryDecisionResponseSchema
 >;
 export type TerminateSessionResponse = z.infer<
   typeof terminateSessionResponseSchema

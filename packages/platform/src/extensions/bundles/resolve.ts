@@ -1,4 +1,6 @@
+import type { GitHubRepositoryId } from "@werft-ai/contracts";
 import type { SkillCalling } from "@werft-ai/runtime-core";
+import { pluginNamesApart } from "../skills/skill-names.ts";
 import type { BundleManifest } from "./bundle-validator.ts";
 
 export const EXTENSION_MODES = ["required", "optional", "forbidden"] as const;
@@ -14,6 +16,8 @@ export type ExtensionRef = {
   name: string;
   digest: string;
   manifest: BundleManifest;
+  /** The GitHub repository the version was read from; null or absent for an upload. */
+  source?: GitHubRepositoryId | null;
 };
 
 export type ScopeEntry = {
@@ -31,6 +35,8 @@ export type ResolvedExtension = {
   name: string;
   digest: string;
   scope: ExtensionScope;
+  /** The plugin name the engine is given instead of the stored one (`pluginNamesApart`). */
+  pluginName?: string;
 };
 
 export type ExtensionRefusalCode =
@@ -189,14 +195,24 @@ export function resolveExtensions(input: {
     } else if (input.includeOptional && state.mode === "optional") {
       judged.push(state);
     }
-    if (state.enabled) {
-      applied.push({
-        bundleId: state.ref.bundleId,
-        name: state.ref.name,
-        digest: state.ref.digest,
-        scope: state.scope,
-      });
-    }
+  }
+  const apart = pluginNamesApart(
+    judged.map((state) => ({
+      name: state.ref.name,
+      slug: state.ref.manifest.slug,
+      source: state.ref.source ?? null,
+    })),
+  );
+  for (const state of judged) {
+    if (!state.enabled) continue;
+    const pluginName = apart.get(state.ref.name);
+    applied.push({
+      bundleId: state.ref.bundleId,
+      name: state.ref.name,
+      digest: state.ref.digest,
+      scope: state.scope,
+      ...(pluginName === undefined ? {} : { pluginName }),
+    });
   }
 
   // Keyed by the name the engine shows, which is what the model calls.
@@ -222,7 +238,7 @@ export function resolveExtensions(input: {
     for (const skill of skills) {
       const shown =
         calling.names === "bundle_qualified"
-          ? `${state.ref.manifest.slug}:${skill.name}`
+          ? `${apart.get(state.ref.name) ?? state.ref.manifest.slug}:${skill.name}`
           : skill.name;
       const other = shownBy.get(shown);
       if (other !== undefined) {

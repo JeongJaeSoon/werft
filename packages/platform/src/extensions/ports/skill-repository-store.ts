@@ -1,4 +1,5 @@
 import type {
+  SkillRepositoryAccess,
   SkillRepositoryCheckResult,
   SkillRepositoryDiscovery,
   SkillRepositoryGeneration,
@@ -126,10 +127,14 @@ export type SkillRepository = {
    */
   sourceName: string;
   ref: string;
-  access: "public";
+  /**
+   * `installation`: read with the installation of its App that covers it;
+   * `public`: a public repository, read with any installation of the App.
+   */
+  access: SkillRepositoryAccess;
   /** The author App connection that reads it. */
   connectionId: string;
-  /** The installation whose access reads it; it need not cover the repository. */
+  /** The installation whose token reads it; under `public` it need not cover the repository. */
   installationId: number;
   /** The owning account's id when it was registered. */
   ownerId: number;
@@ -248,6 +253,16 @@ export type SetSkillRepositoryRefResult =
   | Mismatch
   | Refused;
 
+export type SetSkillRepositoryAccessResult =
+  | { outcome: "updated"; repository: SkillRepository; receiptId: string }
+  /** It already is read with an installation. */
+  | { outcome: "unchanged"; repository: SkillRepository }
+  /** Removed, restored or pointed elsewhere since its installation was looked up. */
+  | { outcome: "changed" }
+  | { outcome: "not_found" }
+  | Mismatch
+  | Refused;
+
 export type SetSkillRepositorySwitchResult =
   | {
       outcome: "updated";
@@ -300,6 +315,7 @@ export interface SkillRepositoryStore {
       ref: string;
       connectionId: string;
       installationId: number;
+      access: SkillRepositoryAccess;
       read: SkillRepositoryRead;
       at: Date;
     },
@@ -315,6 +331,36 @@ export interface SkillRepositoryStore {
   setRef(
     input: Managed & Sent & { id: string; ref: string; generation: number },
   ): Promise<SetSkillRepositoryRefResult>;
+  /**
+   * Reads it with the installation of App connection `connectionId` that
+   * covers it, under a new generation, with
+   * `update_skill_repository_access`; the source rows of its skills follow
+   * in the same transaction. `generation` is the one the installation was
+   * looked up under.
+   */
+  setAccess(
+    input: Managed &
+      Sent & {
+        id: string;
+        generation: number;
+        connectionId: string;
+        installationId: number;
+      },
+  ): Promise<SetSkillRepositoryAccessResult>;
+  /**
+   * The App was installed again on a repository read through `installation`:
+   * the repository and the source rows of its skills move to the new
+   * installation under a new generation, in one transaction. Null, and
+   * nothing written, unless `token` still holds it, it is active and its
+   * generation is `generation`.
+   */
+  moveInstallation(input: {
+    workspaceId: string;
+    id: string;
+    token: string;
+    generation: number;
+    installationId: number;
+  }): Promise<SkillRepository | null>;
   /**
    * Takes an active repository for a listing until `leaseMs` from now under
    * a new token, or keeps `trigger` for the listing that holds it. One

@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import type { GitHubRepositoryId } from "@werft-ai/contracts";
 import {
   type ExtensionMode,
   type ExtensionRef,
@@ -351,5 +353,59 @@ describe("resolveExtensions: what the release can run", () => {
       },
     });
     expect(refusalOf(withoutSkillTool).code).toBe("skill_tool_not_allowed");
+  });
+});
+
+describe("resolveExtensions: two repositories' plugin names alike", () => {
+  const read = (name: string, digestChar: string, source: number | null) => ({
+    ...ref(name, digestChar, { skills: ["x"] }),
+    manifest: {
+      ...ref(name, digestChar, { skills: ["x"] }).manifest,
+      slug: "x",
+    },
+    source: source as GitHubRepositoryId | null,
+  });
+
+  test("the engine is given the second repository's under its renamed name, so both skills are offered", () => {
+    const result = resolveExtensions({
+      ...base,
+      scopes: {
+        workspace: [
+          entry("required", read("y:x", "a", 11)),
+          entry("required", read("x:x", "b", 22)),
+        ],
+      },
+    });
+    expect(result).toEqual({
+      ok: true,
+      extensions: [
+        {
+          bundleId: "id-x:x-b",
+          name: "x:x",
+          digest: "b".repeat(64),
+          scope: "workspace",
+        },
+        {
+          bundleId: "id-y:x-a",
+          name: "y:x",
+          digest: "a".repeat(64),
+          scope: "workspace",
+          pluginName: `x-${createHash("sha256").update("11").digest("hex").slice(0, 8)}`,
+        },
+      ],
+    });
+  });
+
+  test("with no repository to tell them apart, as for uploads, the names still collide", () => {
+    const result = resolveExtensions({
+      ...base,
+      scopes: {
+        workspace: [
+          entry("required", read("y:x", "a", null)),
+          entry("required", read("x:x", "b", 22)),
+        ],
+      },
+    });
+    expect(refusalOf(result).code).toBe("skill_name_collision");
   });
 });

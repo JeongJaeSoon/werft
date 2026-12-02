@@ -28,6 +28,7 @@ import {
   envVariableGrants,
   envVariables,
   executions,
+  extensionBundles,
   queueMessages,
   receipts,
   sessions,
@@ -933,16 +934,37 @@ integration("user variables on PostgreSQL", () => {
       const pin = (name: string) => ({
         bundle_id: randomUUID(),
         name,
-        digest: "ab".repeat(32),
+        digest: randomUUID().replaceAll("-", "").repeat(2),
         scope: "agent" as const,
       });
       async function pinned(names: string[]): Promise<string> {
         const workspaceId = await workspace();
         const { releaseId } = await agentOn(workspaceId);
         const sessionId = await accepted(workspaceId, releaseId, undefined);
+        const pins = names.map(pin);
+        // The claim reads the version rows a session pins.
+        await db.insert(extensionBundles).values(
+          pins.map((p) => ({
+            id: p.bundle_id,
+            workspaceId,
+            name: p.name,
+            digest: p.digest,
+            label: p.name,
+            source: "github",
+            sizeBytes: 1,
+            manifest: { schema: 1, slug: p.name.split(":")[0], skills: [] },
+            git: {
+              repository_id: 1,
+              path: "x",
+              ref: "main",
+              commit: "a".repeat(40),
+              trigger: { kind: "manual", user_id: null },
+            },
+          })),
+        );
         await db
           .update(sessions)
-          .set({ extensions: names.map(pin) })
+          .set({ extensions: pins })
           .where(eq(sessions.id, sessionId));
         return sessionId;
       }

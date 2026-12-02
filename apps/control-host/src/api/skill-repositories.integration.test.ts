@@ -9,6 +9,7 @@ import {
   extensionBundles,
   memberships,
   receipts,
+  skillGitSources,
   skillRepositories,
   users,
   workspaces,
@@ -106,6 +107,9 @@ integration("skill repositories against fake GitHub", () => {
           (one) => one.workspaceId === workspaceId,
         ),
       installations: (app) => directory.installations(app),
+      installationFor: (app, repo) => directory.installationFor(app, repo),
+      installation: (app, installationId) =>
+        directory.installation(app, installationId),
       bundles: createExtensionBundleService({
         store: bundleStore,
         objects: createMemoryCheckpointObjectStore(),
@@ -306,7 +310,7 @@ integration("skill repositories against fake GitHub", () => {
     expect((await service.list((await workspace()).caller)).items).toEqual([]);
   });
 
-  test("a private repository, an internal one the App covers, and a ref that names nothing are refused and write no row", async () => {
+  test("a private repository the App is not installed on, and a ref that names nothing, are refused and write no row", async () => {
     const { workspaceId, caller } = await workspace();
     await github.createRepository(
       "anthropics",
@@ -320,18 +324,15 @@ integration("skill repositories against fake GitHub", () => {
           url: "https://github.com/anthropics/closed",
         }),
       ),
-    ).toEqual(["BAD_REQUEST", "repository_not_found"]);
-    // Covered by the installation, so GitHub answers it; internal is not public.
-    github.setInternal("acme", "home");
-    try {
-      expect(
-        await refusal(
-          service.register(caller, { url: "https://github.com/acme/home" }),
-        ),
-      ).toEqual(["BAD_REQUEST", "repository_not_public"]);
-    } finally {
-      github.setPrivate("acme", "home", true);
-    }
+    ).toEqual(["BAD_REQUEST", "repository_not_reachable"]);
+    // One that is not there reads the same.
+    expect(
+      await refusal(
+        service.register(caller, {
+          url: "https://github.com/anthropics/nowhere",
+        }),
+      ),
+    ).toEqual(["BAD_REQUEST", "repository_not_reachable"]);
     const repo = await publicRepository();
     expect(
       await refusal(service.register(caller, { url: repo.url, ref: "gone" })),
@@ -427,31 +428,213 @@ integration("skill repositories against fake GitHub", () => {
     ]);
   });
 
-  test("a registered repository the App covers that turned internal is asked for no ref or file, and takes no new ref", async () => {
-    const { caller } = await workspace();
-    github.setPrivate("acme", "home", false);
+  test("a public repository the App is then installed on is read no more through the public path: no ref or file is asked and no ref taken; read with the installation, what its check reads waits for a manager", async () => {
+    const { workspaceId, caller, repo, id, onApproved, versions } =
+      await following();
+    const first = await onApproved();
+    github.setInstallation({
+      installedOn: ["acme/home", `anthropics/${repo.name}`],
+    });
     try {
-      const { repository } = await service.register(caller, {
-        url: "https://github.com/acme/home",
-      });
-      github.setInternal("acme", "home");
+      await repo.write({ "skills/pdf/SKILL.md": skillMd("pdf", "Two.") });
       const before = github.apiRequests.length;
-      const checked = await service.checkNow(caller, repository.id);
-      expect(checked.repository.last_sync).toMatchObject({
-        result: "source_missing",
-        commit: null,
+      const checked = await service.checkNow(caller, id);
+      expect(checked.repository).toMatchObject({
+        access: "public",
+        last_sync: { result: "access_changed", commit: null },
       });
-      expect(
-        await refusal(service.setRef(caller, repository.id, "v2")),
-      ).toEqual(["BAD_REQUEST", "repository_not_public"]);
-      // The installation could read them; only the repository was asked.
+      expect(await refusal(service.setRef(caller, id, "v2"))).toEqual([
+        "BAD_REQUEST",
+        "access_changed",
+      ]);
+      // The installation could read them, past the public path.
       expect(
         github.apiRequests
           .slice(before)
           .filter((one) => /\/(git|commits)\//.test(one.path)),
       ).toEqual([]);
+
+      const read = await service.setAccess(caller, id);
+      expect(read.check).toBe("checked");
+      expect(read.repository).toMatchObject({
+        access: "installation",
+        installation_id: INSTALLATION,
+        generation: checked.repository.generation + 1,
+        last_sync: { result: "listed" },
+      });
+      // The fence holds through this call: the version in use stays, and the
+      // content read with the installation waits for a manager.
+      expect(read.skills[0]).toMatchObject({
+        status: "on",
+        current_version_id: first,
+        pending_version: { version: 2 },
+      });
+      expect(
+        (await versions()).map((one) => [one.version, one.review, one.current]),
+      ).toEqual([
+        [1, "approved", true],
+        [2, "pending", false],
+      ]);
+      const [receipt] = await db
+        .select()
+        .from(receipts)
+        .where(eq(receipts.id, read.receipt_id ?? ""));
+      expect(receipt).toMatchObject({
+        operation: "update_skill_repository_access",
+        result: { from: "public", to: "installation" },
+      });
+      // The skill's source row is read the same way.
+      expect(
+        await db
+          .select({
+            access: skillGitSources.access,
+            installationId: skillGitSources.installationId,
+          })
+          .from(skillGitSources)
+          .where(eq(skillGitSources.workspaceId, workspaceId)),
+      ).toEqual([{ access: "installation", installationId: INSTALLATION }]);
+      const again = await service.setAccess(caller, id);
+      expect([again.receipt_id, again.check]).toEqual([null, null]);
     } finally {
-      github.setPrivate("acme", "home", true);
+      github.setInstallation({ installedOn: ["acme/home"] });
+    }
+  });
+
+  test("a private repository the App is installed on is read with that installation, and its first version waits for a manager", async () => {
+    const ws = await workspace();
+    seq += 1;
+    const name = `private-${seq}`;
+    await github.createRepository(
+      "acme",
+      name,
+      { "skills/notes/SKILL.md": skillMd("notes") },
+      { private: true, ownerId: 5151 },
+    );
+    github.setInstallation({ installedOn: ["acme/home", `acme/${name}`] });
+    try {
+      const registered = await service.register(ws.caller, {
+        url: `https://github.com/acme/${name}`,
+      });
+      expect(registered.repository).toMatchObject({
+        access: "installation",
+        installation_id: INSTALLATION,
+        owner_id: 5151,
+        last_sync: { result: "listed" },
+      });
+      const id = registered.repository.id;
+      const on = await service.setSwitch(
+        ws.caller,
+        id,
+        registered.skills[0]?.id ?? "",
+        true,
+      );
+      expect(on.skills[0]).toMatchObject({
+        status: "awaiting_approval",
+        current_version_id: null,
+        pending_version: { version: 1 },
+      });
+      const first = on.skills[0]?.pending_version?.version_id ?? "";
+      await skillService.review(ws.caller, first, { decision: "approved" });
+      expect((await service.get(ws.caller, id)).skills[0]).toMatchObject({
+        status: "on",
+        current_version_id: first,
+      });
+
+      // Taken off the installation: nothing of it is read, the version in use
+      // stays, and the version waiting cannot be approved.
+      await github.writeFiles("acme", name, "main", {
+        "skills/notes/SKILL.md": skillMd("notes", "Two."),
+      });
+      const updated = await service.checkNow(ws.caller, id);
+      const second = updated.skills[0]?.pending_version?.version_id ?? "";
+      expect(second).not.toBe("");
+      github.setInstallation({ installedOn: ["acme/home"] });
+      const before = github.apiRequests.length;
+      const lost = await service.checkNow(ws.caller, id);
+      expect(lost.repository.last_sync).toMatchObject({
+        result: "access_lost",
+        commit: null,
+      });
+      expect(lost.skills[0]).toMatchObject({
+        current_version_id: first,
+        pending_version: {
+          version_id: second,
+          refusal: "repository_unreadable",
+        },
+      });
+      expect(
+        (
+          await refusal(
+            skillService.review(ws.caller, second, { decision: "approved" }),
+          )
+        )[1],
+      ).toBe("repository_unreadable");
+      expect(
+        github.apiRequests
+          .slice(before)
+          .filter((one) => /\/(git|commits)\//.test(one.path)),
+      ).toEqual([]);
+
+      // The App installed again, under another installation: the check moves
+      // the repository and its skill's source row to it, and the version
+      // waiting may be approved once that check passed it again.
+      github.setInstallation({
+        id: INSTALLATION + 1,
+        installedOn: ["acme/home", `acme/${name}`],
+      });
+      const back = await service.checkNow(ws.caller, id);
+      expect(back.repository).toMatchObject({
+        installation_id: INSTALLATION + 1,
+        generation: lost.repository.generation + 1,
+        last_sync: { result: "listed" },
+      });
+      expect(
+        await db
+          .select({ installationId: skillGitSources.installationId })
+          .from(skillGitSources)
+          .where(eq(skillGitSources.workspaceId, ws.workspaceId)),
+      ).toEqual([{ installationId: INSTALLATION + 1 }]);
+      expect(back.skills[0]?.pending_version).toMatchObject({
+        version_id: second,
+        refusal: null,
+      });
+      await skillService.review(ws.caller, second, { decision: "approved" });
+      expect((await service.get(ws.caller, id)).skills[0]).toMatchObject({
+        current_version_id: second,
+      });
+
+      // An installation that may not read contents, or one suspended, reads
+      // nothing either.
+      github.setPermissions({ metadata: "read" });
+      expect(
+        (await service.checkNow(ws.caller, id)).repository.last_sync,
+      ).toMatchObject({ result: "access_lost" });
+      github.setPermissions(undefined);
+      github.suspendInstallations(true);
+      expect(
+        (await service.checkNow(ws.caller, id)).repository.last_sync,
+      ).toMatchObject({ result: "access_lost" });
+    } finally {
+      github.setPermissions(undefined);
+      github.suspendInstallations(false);
+      github.setInstallation({ id: INSTALLATION, installedOn: ["acme/home"] });
+    }
+  });
+
+  test("an installation that covers a repository but may not read it is not passed over for the public path", async () => {
+    const { caller } = await workspace();
+    const repo = await publicRepository();
+    github.setInstallation({
+      installedOn: ["acme/home", `anthropics/${repo.name}`],
+    });
+    github.suspendInstallations(true);
+    try {
+      expect(
+        await refusal(service.register(caller, { url: repo.url })),
+      ).toEqual(["BAD_REQUEST", "repository_not_reachable"]);
+    } finally {
+      github.suspendInstallations(false);
+      github.setInstallation({ installedOn: ["acme/home"] });
     }
   });
 

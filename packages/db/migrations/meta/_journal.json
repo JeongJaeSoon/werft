@@ -2325,6 +2325,13 @@
       "when": 1796179673245,
       "tag": "0422_managing_team_keep_one",
       "breakpoints": true
+    },
+    {
+      "idx": 423,
+      "version": "7",
+      "when": 1796192058678,
+      "tag": "0423_skill_repository_access_installation",
+      "breakpoints": true
     }
   ]
 }

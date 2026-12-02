@@ -76,6 +76,7 @@ import {
   refuseWithoutSources,
   type SessionSourceParticipation,
 } from "./source-participation.ts";
+import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 
 const ANSWER = "answer";
 
@@ -1042,6 +1043,9 @@ export function createPostgresPendingRequests(
             },
             resumed: parked?.outcome === "ok" && parked.resumed,
             ...(parked === undefined ? {} : { waiting_for: parked.waitingFor }),
+            ...(parked?.outcome === "ok" && parked.refused !== undefined
+              ? { refused: callerLimitedRefusal(parked.refused) }
+              : {}),
           },
         };
       });

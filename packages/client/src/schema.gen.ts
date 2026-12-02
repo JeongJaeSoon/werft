@@ -3390,7 +3390,7 @@ export interface paths {
         put?: never;
         /**
          * Register a public GitHub repository for its skills
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (`source_name`): its name, lowered with dots and underscores as hyphens, or `<owner>-<name>` when another repository of the workspace holds that; each of its skills is named `<source>:<SKILL.md name>` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`, and one whose two source names other repositories of the workspace hold, removed ones too, is 409 `ALREADY_EXISTS` `source_name_taken` with `details.holders` naming each of them once (`skill_repository_id`, `repository`, `source_name`). Two source names are the same when they match after Unicode NFC, lowering, turning each run of characters other than `a-z0-9` into one hyphen, dropping hyphens at either end and cutting to 63; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. An installation of the workspace's author Apps that covers the repository, is not suspended and grants contents reads it (`access` `installation`), public or private: the oldest such App's. With none covering it, the repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one (`access` `public`); an installation that covers it but is suspended or lacks contents is not passed over for that path. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (`source_name`): its name, lowered with dots and underscores as hyphens, or `<owner>-<name>` when another repository of the workspace holds that; each of its skills is named `<source>:<SKILL.md name>` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_reachable` (GitHub answers no repository there that the App may read: one that is not there and a private one the App is not installed on look the same), `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`, and one whose two source names other repositories of the workspace hold, removed ones too, is 409 `ALREADY_EXISTS` `source_name_taken` with `details.holders` naming each of them once (`skill_repository_id`, `repository`, `source_name`). Two source names are the same when they match after Unicode NFC, lowering, turning each run of characters other than `a-z0-9` into one hyphen, dropping hyphens at either end and cutting to 63; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3440,7 +3440,7 @@ export interface paths {
         put?: never;
         /**
          * Read a skill repository's listing again now
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Resolves the ref to a commit again and reads the listing there. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. One listing holds a repository at a time; while it does this answers `queued` and the process that runs it reads once more when it ends. A read that outlasts its hold may overlap the next and writes nothing. Should the process that holds the repository stop first, or fail to start the queued read, that request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that reads the listing. A listing that reads GitHub for longer than the request's 30 seconds answers 503 and goes on: what it read is recorded unless the repository was removed, restored or pointed elsewhere meanwhile or another check took it over, and a check queued behind it is then read. GitHub is asked whether the repository is public before any file is read and again after. `last_sync` records the time, who asked, the commit and the result: `listed`, `source_missing` (the ref or the repository is gone, or it is no longer public), `rejected` with `issues`, or `github_unavailable`. Only `listed` changes the skills shown. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. The answer is `lease_lost`, never `checked`, when another process took the repository over before this check had written everything. A removed repository is 400 `repository_removed`. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and reads nothing.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3461,12 +3461,34 @@ export interface paths {
         get?: never;
         /**
          * Point a skill repository at another ref
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository must still be public (400 `repository_not_public`) and GitHub must resolve `ref` to a commit first (400 `ref_not_found`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: `check` says whether it ended (`checked`), waits behind a running one (`queued`) or was taken over (`lease_lost`). Writes an `update_skill_repository_ref` receipt with the ref before and after; the ref it already follows answers `receipt_id: null` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, `last_sync` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at `ref`, 200 with `receipt_id: null`; restored or pointed elsewhere, 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written. Sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH` instead, before GitHub is asked when it had already moved and even when the repository already follows `ref`, and nothing is written. An `Idempotency-Key` is not read: sending the call again is a new change. A removed repository is 400 `repository_removed`.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The repository must still read as its `access` says, asked as a check asks before the ref is resolved: read as `public`, still public (400 `repository_not_public`) and covered by no installation of its App (400 `access_changed`); read through `installation`, still covered by an installation of its App that may read it (400 `repository_not_reachable`); and under the account that owned it when it was registered (400 `owner_changed`). GitHub must then resolve `ref` to a commit first (400 `ref_not_found`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: `check` says whether it ended (`checked`), waits behind a running one (`queued`) or was taken over (`lease_lost`). Writes an `update_skill_repository_ref` receipt with the ref before and after; the ref it already follows answers `receipt_id: null` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, `last_sync` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at `ref`, 200 with `receipt_id: null`; restored or pointed elsewhere, 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written. Sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH` instead, before GitHub is asked when it had already moved and even when the repository already follows `ref`, and nothing is written. An `Idempotency-Key` is not read: sending the call again is a new change. A removed repository is 400 `repository_removed`.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
         put: operations["putSkillRepositoryRef"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspace/skill-repositories/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a skill repository with the App installation that covers it
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. For a repository read as `public` whose last check found an installation of the App covering it (`last_sync.result` `access_changed`): from now on it is read with the oldest author App's installation that covers it, is not suspended and grants contents (`access` `installation`), the repository and its skills' source rows together under a new `generation`, and it is checked with that installation at once (`check`). The versions its skills have stay; content the check reads is stored only after the gate passes it, and waits for an admin's approval as any new version does. No installation of the workspace's author Apps covers it, or none of them may read it, is 400 `repository_not_reachable`; another account owning it than when it was registered is 400 `owner_changed`; GitHub not answering is 502 `GITHUB_UNAVAILABLE`. Writes an `update_skill_repository_access` receipt with the access before and after and the installation; a repository already read with an installation answers `receipt_id: null` and reads nothing. Restored, pointed elsewhere or read another way while this call looked its installation up, it is 409 `REVISION_CONFLICT` (`repository_changed`) and nothing is written; sent with `If-Match`, a `generation` the repository has moved past is 412 `VERSION_MISMATCH`. A removed repository is 400 `repository_removed`.
+         *
+         *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
+         */
+        post: operations["setSkillRepositoryAccess"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3483,7 +3505,7 @@ export interface paths {
         get?: never;
         /**
          * Switch a repository's skill on or off
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5982,6 +6004,13 @@ export interface components {
             resumed?: boolean;
             /** @description How many requests of the same group are still neither answered nor expired. A parked turn resumes when this reaches 0. */
             waiting_for?: number;
+            /** @description Present when this answer closed its parked turn's group but a caller limit set since refuses the turn's requester (`dimension`), as it would an input of theirs now: the turn did not go on and the group's requests end `cancelled`. Absent on a replay. */
+            refused?: {
+                /** @constant */
+                reason_code: "caller_limited";
+                /** @enum {string} */
+                dimension: "repository" | "credential" | "mcp_server" | "tool";
+            };
         };
         InterruptSessionRequest: {
             target_turn_id: string;
@@ -8888,6 +8917,32 @@ export interface components {
             /** @enum {string} */
             receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
         };
+        ResumeSessionResponse: {
+            /** Format: uuid */
+            receipt_id: string;
+            /** @enum {string} */
+            receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
+            /** @description Present when a caller limit set since the session parked refuses its parked turn's requester (`dimension`), as it would an input of theirs now: the resume took effect, the turn did not go on. Absent on a replay. */
+            refused?: {
+                /** @constant */
+                reason_code: "caller_limited";
+                /** @enum {string} */
+                dimension: "repository" | "credential" | "mcp_server" | "tool";
+            };
+        };
+        RecoveryDecisionResponse: {
+            /** Format: uuid */
+            receipt_id: string;
+            /** @enum {string} */
+            receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
+            /** @description Present when `start_fresh` did not run the unknown turn's input again: a caller limit set since refuses its requester (`dimension`), as it would that input now. Absent on a replay. */
+            refused?: {
+                /** @constant */
+                reason_code: "caller_limited";
+                /** @enum {string} */
+                dimension: "repository" | "credential" | "mcp_server" | "tool";
+            };
+        };
         TerminateSessionResponse: {
             /** Format: uuid */
             receipt_id: string;
@@ -8900,7 +8955,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding";
+            operation: "create_session" | "append_message" | "answer" | "interrupt" | "pause" | "close" | "terminate" | "resume" | "recovery_decision" | "revoke_execution" | "issue_password_reset" | "reset_password" | "recover_admin" | "bootstrap_admin" | "recover_owner" | "bootstrap_owner" | "lock_login" | "takeover" | "link_account" | "unlink_account" | "invite_member" | "accept_invite" | "revoke_invite" | "change_member_role" | "disable_member" | "enable_member" | "disable_user" | "enable_user" | "create_agent" | "update_agent" | "create_agent_release" | "activate_agent" | "delete_agent" | "create_api_key" | "revoke_api_key" | "create_team" | "rename_team" | "delete_team" | "add_team_member" | "remove_team_member" | "set_team_member_role" | "set_agent_managing_team" | "set_team_budget_limit" | "set_agent_usage" | "set_agent_caller_limits" | "set_agent_access_settings" | "add_agent_admin" | "remove_agent_admin" | "assign_ownerless_agent_admin" | "bind_credential" | "unbind_credential" | "link_agent_identity" | "revoke_agent_identity" | "set_surface_binding" | "request_surface_binding" | "resolve_surface_binding" | "share_session" | "request_push" | "resolve_push" | "decide_push" | "push" | "open_pull_request" | "update_pull_request" | "comment_pull_request" | "close_pull_request" | "reopen_pull_request" | "merge_pull_request" | "call_mcp" | "set_slack_secret" | "delete_slack_secret" | "delete_slack_app" | "set_github_app" | "delete_github_app" | "mint_github_token" | "set_github_ceiling" | "set_github_pull_request_settings" | "set_agent_pull_request_settings" | "add_repository" | "set_repository_branch" | "remove_repository" | "import_repository" | "import_connection" | "import_mcp_server" | "create_connection" | "create_mcp_server" | "set_settings_credential" | "set_connection_auto_mode" | "set_connection_models" | "disable_connection" | "enable_connection" | "disable_mcp_server" | "set_mcp_server_workspaces" | "resolve_repository" | "set_agent_github" | "set_agent_mcp" | "set_agent_workspace_mcp" | "set_repository_github_app" | "review_pull_request" | "dispatch_workflow" | "rerun_workflow" | "attach_repository" | "set_github_packages_token" | "delete_github_packages_token" | "set_github_packages_allowlist" | "fetch_github_package" | "create_achievement_category" | "update_achievement_category" | "archive_achievement_category" | "create_achievement_type" | "update_achievement_type" | "archive_achievement_type" | "create_achievement_rule" | "update_achievement_rule" | "disable_achievement_rule" | "enable_achievement_rule" | "set_achievement_judge" | "set_web_fetch_preflight" | "set_audit_retention" | "rejudge_session" | "review_achievement" | "set_env_variable" | "delete_env_variable" | "set_env_variable_grants" | "resolve_session_env" | "reject_session_env" | "resolve_session_engine_settings" | "set_workspace_engine_settings" | "set_agent_engine_settings" | "register_extension" | "approve_extension" | "attach_extension" | "detach_extension" | "archive_extension" | "revert_extension" | "update_extension_sync" | "register_skill_repository" | "remove_skill_repository" | "update_skill_repository_ref" | "update_skill_repository_access" | "set_skill_repository_switch" | "acknowledge_skill_repository_notice" | "create_login_provider" | "update_login_provider" | "refresh_login_provider_discovery" | "set_login_provider_secret" | "test_login_provider" | "enable_login_provider" | "disable_login_provider" | "delete_login_provider" | "link_login_method" | "unlink_login_method" | "set_password_login" | "set_emergency_admin" | "update_slack_settings" | "update_github_webhook_settings" | "update_installation_config" | "create_workspace_mcp_server" | "delete_workspace_mcp_server" | "set_workspace_mcp_credential" | "connect_workspace_mcp_server" | "disconnect_workspace_mcp_server" | "delete_conversation_records" | "set_slack_allowed_bots" | "approve_slack_notice" | "revoke_slack_notice" | "resolve_unknown_budget" | "set_conversation_rollout" | "emergency_stop_surface_binding";
             target_ref: {
                 /** Format: uuid */
                 session_id: string;
@@ -12958,10 +13013,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -12985,7 +13044,7 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13193,10 +13252,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -13220,7 +13283,7 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13261,10 +13324,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -13288,7 +13355,7 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13489,10 +13556,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -13516,7 +13587,7 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13559,10 +13630,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -13586,7 +13661,7 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -13795,10 +13870,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -13822,7 +13901,7 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -14016,10 +14095,14 @@ export interface components {
             /** @description The check this call ran at the new ref; null when the ref did not change. */
             check: ("checked" | "queued" | "lease_lost") | null;
         };
-        PutSkillRepositorySkillSwitchRequest: {
-            enabled: boolean;
+        SetSkillRepositoryAccessRequest: {
+            /**
+             * @description Read the repository with the installation of its App that covers it from now on.
+             * @constant
+             */
+            access: "installation";
         };
-        PutSkillRepositorySkillSwitchResponse: {
+        SetSkillRepositoryAccessResponse: {
             repository: {
                 /** Format: uuid */
                 id: string;
@@ -14030,10 +14113,14 @@ export interface components {
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
-                /** @enum {string} */
-                access: "public";
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
                 /** Format: uuid */
                 connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
                 installation_id: number;
                 /** @description The owning GitHub account's id when it was registered. */
                 owner_id: number;
@@ -14057,7 +14144,246 @@ export interface components {
                     /** @description The commit the ref named; null when it was not resolved. */
                     commit: string | null;
                     /** @enum {string} */
-                    result: "listed" | "github_unavailable" | "source_missing" | "rejected" | "owner_changed";
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
+                    /** @description Why the listing was refused; empty otherwise. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                } | null;
+                /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
+                discovery: ("marketplace" | "folders") | null;
+                /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
+                plugins: {
+                    name: string;
+                    /** @description Its `source` is not a path in the repository (a GitHub repository, a URL, a package): such a source is not read, and the plugin names no skill. */
+                    external: boolean;
+                    /** @description The skill directories it names, from the repository's root, each a `path` of `skills`. Two plugins that name one path name one skill. */
+                    paths: string[];
+                }[];
+                /** @description Skill directories the last listing found. */
+                skill_count: number;
+                /** @description Skills switched on that a manager should look at: an update the gate or the checker held back or a version a manager refused came back (`withheld`), or no version after a check (`failed`). Zero for a removed repository. They leave the count only when a later check clears them. Versions waiting for approval are counted with the workspace's skills (`pending_count`), not here. */
+                attention_count: number;
+                /** Format: uuid */
+                created_by: string;
+                /** Format: date-time */
+                created_at: string;
+                removed_by: string | null;
+                removed_at: string | null;
+            };
+            /** @description Every skill directory listed, by path. */
+            skills: {
+                /** Format: uuid */
+                id: string;
+                /** @description The directory holding `SKILL.md`, or the path a marketplace file names, which may hold none (`missing_skill_file`); empty for the root. */
+                path: string;
+                /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
+                name: string | null;
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
+                skill_name: string | null;
+                description: string | null;
+                license: string | null;
+                /** @enum {string} */
+                status: "off" | "unavailable" | "conflict" | "checking" | "on" | "awaiting_approval" | "failed";
+                /** @description What the listing check refused, from the tree's paths, modes and sizes and from `SKILL.md`; a skill with any cannot be switched on. */
+                issues: {
+                    path: string;
+                    code: string;
+                    message: string;
+                }[];
+                /** @description The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null. */
+                name_owner: ("upload" | "github") | null;
+                /** @description This directory is in the repository and another of its listed directories reads the same name. */
+                name_shared: boolean;
+                /** @description False once the directory is gone from the repository. */
+                present: boolean;
+                /** @description The switch. On, the skill is checked at once and by the daily pass; its current version, once it has one, is what agents can be given. */
+                enabled: boolean;
+                /** @description The skill's current version; null while it has none, and for a directory that holds no skill of the workspace. */
+                current_version_id: string | null;
+                /** @description Always null: a manager's approval of each version (`pending_version`) took the place of the notice. Kept for consoles that read it. */
+                notice: {
+                    /**
+                     * Format: date-time
+                     * @description When the last version it spans became the current one.
+                     */
+                    at: string;
+                    /** @description The approved version the change is measured from. A notice not yet acknowledged keeps `from` and takes each current version as `to`; `findings` holds what the versions after `from` up to `to` brought. It is hidden while the current version is at or before `from`, and cleared when none is left. Rejecting the current version drops what it brought. An acknowledged notice gives way to the next with something to tell, starting at its `to`. */
+                    from: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    to: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    };
+                    /** @description What changed that a manager should know, one entry per rule, merged over the versions the notice spans: `large_change`, `scripts_added`, `description_changed`, `new_url`, the gate's warnings (`hidden_unicode`, `instruction_like`, `host_not_allowlisted`, …) and notices (`license_changed`, `binary_added`). A later version may name more. */
+                    findings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description GitHub's comparison of the two commits; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    acknowledged_at: string | null;
+                    acknowledged_by: string | null;
+                } | null;
+                /** @description The one version of the skill waiting for a manager's approval, as its automatic check passed it; null when none waits. Approving it (`POST /v1/workspace/skills/versions/{id}/review`) makes it the current version. */
+                pending_version: {
+                    /** Format: uuid */
+                    version_id: string;
+                    version: number;
+                    /** @description The commit the version was read at. */
+                    commit: string | null;
+                    /** @description The approved version its automatic check measured it from; null for a first version. */
+                    baseline: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
+                    /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
+                    compare_url: string | null;
+                    /** @description When the automatic check passed it. */
+                    checked_at: string | null;
+                    /** @description What the automatic check found and let through, in what changed since the baseline. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What changed that a manager should know before approving: `large_change`, `scripts_added`, `description_changed`, `new_url`, and the check's notices (`license_changed`, `binary_added`). A later version may name more. */
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description Why an approval would be refused now; null when it would be taken (GitHub is asked once more at approval). `baseline_changed` and `repository_changed` clear once the repository is checked again. */
+                    refusal: ("baseline_changed" | "not_latest" | "repository_changed" | "repository_unreadable") | null;
+                } | null;
+                /** @description The last check of the content since the switch was last turned on; null before the first. Anything but `passed` beside a current version means the update is held back and that version stays. */
+                last_check: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the content was read at; null when none was. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "passed" | "blocked" | "rejected" | "source_missing" | "github_unavailable" | "gate_unavailable" | "withheld" | "baseline_changed" | "name_conflict";
+                    /** @description The version the content is, when it is one (`passed`, `withheld`); null otherwise. */
+                    version_id: string | null;
+                    /** @description Why the checker refused the tree; empty unless `rejected`. */
+                    issues: {
+                        path: string;
+                        code: string;
+                        message: string;
+                    }[];
+                    /** @description The rules that refused the content; empty unless `blocked`. */
+                    blocks: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    /** @description What the gate found and let through, in what changed since the approved version before it. */
+                    warnings: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                    notices: {
+                        /** @description The gate rule: `file_type`, `hidden_override` or `secret` among `blocks`; `hidden_unicode`, `instruction_like`, `host_not_allowlisted`, `network_call`, `license_missing`, `license_unclassified` or `license_notice_missing` among `warnings`; `license_changed` or `binary_added` among `notices`. A later version may name more. */
+                        rule: string;
+                        /** @description Up to 20 stored-tree paths the rule matched. */
+                        paths: string[];
+                        /** @description Up to 20 values of at most 200 characters: hosts, code points (`U+202E`), matched rule ids. Never a matched secret. */
+                        samples: string[];
+                    }[];
+                } | null;
+                tree_sha: string;
+                file_count: number;
+                size_bytes: number;
+                /** @description A file with an execute bit or without a document extension, as the tree names them. */
+                has_scripts: boolean;
+            }[];
+            /** @description Null when the repository already was read with an installation. */
+            receipt_id: string | null;
+            /** @description The check this call ran with the installation; null when nothing changed. */
+            check: ("checked" | "queued" | "lease_lost") | null;
+        };
+        PutSkillRepositorySkillSwitchRequest: {
+            enabled: boolean;
+        };
+        PutSkillRepositorySkillSwitchResponse: {
+            repository: {
+                /** Format: uuid */
+                id: string;
+                repository_id: number;
+                repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
+                ref: string;
+                /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
+                generation: number;
+                /**
+                 * @description How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.
+                 * @enum {string}
+                 */
+                access: "public" | "installation";
+                /** Format: uuid */
+                connection_id: string;
+                /** @description The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's. */
+                installation_id: number;
+                /** @description The owning GitHub account's id when it was registered. */
+                owner_id: number;
+                /** @description The repository's license as GitHub names it (an SPDX id) at the last listing; null when GitHub names none. */
+                license: string | null;
+                /**
+                 * @description `removed`: its skills are withdrawn. Registering the same repository again brings the row back.
+                 * @enum {string}
+                 */
+                state: "active" | "removed";
+                /** @description The commit of the listing shown. */
+                last_commit: string | null;
+                last_sync: {
+                    /** Format: date-time */
+                    at: string;
+                    trigger: {
+                        /** @enum {string} */
+                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        user_id: string | null;
+                    };
+                    /** @description The commit the ref named; null when it was not resolved. */
+                    commit: string | null;
+                    /** @enum {string} */
+                    result: "listed" | "github_unavailable" | "source_missing" | "access_lost" | "access_changed" | "rejected" | "owner_changed";
                     /** @description Why the listing was refused; empty otherwise. */
                     issues: {
                         path: string;
@@ -27360,7 +27686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptAcceptedResponse"];
+                    "application/json": components["schemas"]["RecoveryDecisionResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
@@ -32107,7 +32433,7 @@ export interface operations {
                      *       "receipt_status": "accepted"
                      *     }
                      */
-                    "application/json": components["schemas"]["ReceiptAcceptedResponse"];
+                    "application/json": components["schemas"]["ResumeSessionResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
@@ -32303,7 +32629,7 @@ export interface operations {
                      *       "receipt_status": "succeeded"
                      *     }
                      */
-                    "application/json": components["schemas"]["ReceiptAcceptedResponse"];
+                    "application/json": components["schemas"]["RecoveryDecisionResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema; the `Idempotency-Key` header is missing, empty or longer than 255 characters. Fix the request before retrying. */
@@ -40255,6 +40581,252 @@ export interface operations {
                 };
             };
             /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if its ref is still not the one wanted. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    setSkillRepositoryAccess: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description The repository's `generation` as last read, as a number (an entity tag's quotes are allowed). One the repository has left since (it was removed, registered again or pointed at another ref) answers `412 VERSION_MISMATCH` and nothing is written or started. A repository removed and not registered again answers `400` `repository_removed` first, whatever this says. Optional for now: a call without it is not checked against a generation. A later release requires it. */
+                "If-Match"?: string;
+                /** @description Required with a cookie session: the literal `werft-web`. */
+                "X-Requested-With"?: "werft-web";
+            };
+            path: {
+                /** @description The skill repository's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "access": "installation"
+                 *     }
+                 */
+                "application/json": components["schemas"]["SetSkillRepositoryAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description The repository, read with the installation. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "repository": {
+                     *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
+                     *         "repository_id": 123456789,
+                     *         "repository": "acme/skills",
+                     *         "source_name": "skills",
+                     *         "ref": "main",
+                     *         "generation": 1,
+                     *         "access": "installation",
+                     *         "connection_id": "019a0000-0000-7000-8000-0000000000b1",
+                     *         "installation_id": 4242,
+                     *         "owner_id": 9919,
+                     *         "license": "Apache-2.0",
+                     *         "state": "active",
+                     *         "last_commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *         "last_sync": {
+                     *           "at": "2026-11-28T09:00:00.000Z",
+                     *           "trigger": {
+                     *             "kind": "register",
+                     *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35"
+                     *           },
+                     *           "commit": "4f1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *           "result": "listed",
+                     *           "issues": []
+                     *         },
+                     *         "discovery": "marketplace",
+                     *         "plugins": [
+                     *           {
+                     *             "name": "release-skills",
+                     *             "external": false,
+                     *             "paths": [
+                     *               "skills/release-notes"
+                     *             ]
+                     *           }
+                     *         ],
+                     *         "skill_count": 1,
+                     *         "attention_count": 0,
+                     *         "created_by": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
+                     *         "created_at": "2026-11-28T09:00:00.000Z",
+                     *         "removed_by": null,
+                     *         "removed_at": null
+                     *       },
+                     *       "skills": [
+                     *         {
+                     *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
+                     *           "path": "skills/release-notes",
+                     *           "name": "release-notes",
+                     *           "skill_name": "skills:release-notes",
+                     *           "description": "Drafts release notes from merged pull requests.",
+                     *           "license": "Apache-2.0",
+                     *           "status": "off",
+                     *           "issues": [],
+                     *           "name_owner": null,
+                     *           "name_shared": false,
+                     *           "present": true,
+                     *           "enabled": false,
+                     *           "current_version_id": null,
+                     *           "pending_version": null,
+                     *           "notice": null,
+                     *           "last_check": null,
+                     *           "tree_sha": "9d1c2e3d5b6a7980a1b2c3d4e5f60718293a4b5c",
+                     *           "file_count": 3,
+                     *           "size_bytes": 4096,
+                     *           "has_scripts": false
+                     *         }
+                     *       ],
+                     *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                     *       "check": "checked"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SetSkillRepositoryAccessResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`). Here no key is read; nothing was changed, so send the request again. */
+            408: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REQUEST_TIMEOUT";
+                        };
+                    };
+                };
+            };
+            /** @description - `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision. Here no revision is sent, and only a call without `If-Match` gets this (with one, a moved repository answers 412 first): the repository was restored, pointed at another ref or read another way while this call looked its installation up (`reason_code` `repository_changed`). Read it again and send the change again. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "REVISION_CONFLICT";
+                        };
+                    };
+                };
+            };
+            /** @description - `VERSION_MISMATCH`: `If-Match` names another version than the current one, the variable does not exist, or `If-None-Match: *` met one that does. Read it again and retry. Here there is no variable and no `If-None-Match`: `If-Match` named another `generation` than the repository's now: it was removed, registered again or pointed at another ref since it was read (`reason_code` `repository_changed`, `details.current_generation`). Read it again and send the change again. */
+            412: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "VERSION_MISMATCH";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `GITHUB_UNAVAILABLE`: GitHub did not give the App's installations or repositories. `error.details.reason_code` is `github_unavailable` (GitHub did not answer, answered 5xx, or rate-limited the App; try again later) or `github_app_auth_failed` (GitHub refused the App's JWT: the key was revoked or the App deleted; a retry does not help). */
+            502: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "GITHUB_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if its `access` is still not `installation`. */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

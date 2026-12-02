@@ -2,6 +2,8 @@ import type {
   AdmissionState,
   ControlAcceptedResponse,
   RecoveryDecisionRequest,
+  RecoveryDecisionResponse,
+  ResumeSessionResponse,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
@@ -48,7 +50,7 @@ export type RecoveryDecisionInput = {
 };
 
 export type RecoveryDecisionResult =
-  | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }
+  | { outcome: "accepted" | "replayed"; response: RecoveryDecisionResponse }
   | { outcome: "conflict" | "not_found" }
   | { outcome: "revision_conflict"; currentRevision: number }
   // A closed session takes no further decision.
@@ -140,7 +142,7 @@ export type ResumeSessionInput = {
 };
 
 export type ResumeSessionResult =
-  | { outcome: "accepted" | "replayed"; response: ControlAcceptedResponse }
+  | { outcome: "accepted" | "replayed"; response: ResumeSessionResponse }
   | { outcome: "conflict" | "not_found" }
   | { outcome: "revision_conflict"; currentRevision: number }
   // Nothing to resume from: closed, still active, or already resuming.

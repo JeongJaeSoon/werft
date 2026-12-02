@@ -148,6 +148,7 @@ async function registered(
     ref: "main",
     connectionId,
     installationId: 40,
+    access: "public",
     read: {
       discovery: "folders" as const,
       plugins: [],
@@ -693,6 +694,7 @@ describe("the switch", () => {
           ref: "main",
           connectionId: ws.connectionId,
           installationId: 40,
+          access: "public",
           read: {
             discovery: "folders" as const,
             plugins: [],

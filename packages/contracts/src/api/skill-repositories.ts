@@ -16,14 +16,19 @@ import {
   skillVersionIdSchema,
 } from "./skills.ts";
 
-// Skill repositories: a workspace registers a public GitHub repository, and
-// registering is the approval. Every `SKILL.md` directory in it is listed,
-// each switched off. A manager switches a skill on; its content then passes
-// the automatic gate before it is stored, and no person approves a version.
+// Skill repositories: a workspace registers a GitHub repository, public or
+// one the workspace's App is installed on, and registering is the approval.
+// Every `SKILL.md` directory in it is listed, each switched off. A manager
+// switches a skill on; its content then passes the automatic gate and waits
+// for a manager's approval before it becomes the current version.
 
 export const SKILL_REPOSITORY_ACCESS_VALUES = [
-  // A public repository, read with an installation of the workspace's App.
+  // A public repository, read with an installation of the workspace's App
+  // that does not cover it.
   "public",
+  // Read with the installation of the workspace's App that covers it, public
+  // or private.
+  "installation",
 ] as const;
 export type SkillRepositoryAccess =
   (typeof SKILL_REPOSITORY_ACCESS_VALUES)[number];
@@ -56,6 +61,13 @@ export const SKILL_REPOSITORY_SYNC_RESULT_VALUES = [
   "github_unavailable",
   // The repository, or its ref, is gone, or it is no longer public.
   "source_missing",
+  // Read through `installation`, the App's installation no longer covers it,
+  // is suspended or lost its contents permission. Nothing of it is read.
+  "access_lost",
+  // Read as `public`, an installation of its App covers it now: it is not
+  // read through the public path until a manager reads it with that
+  // installation.
+  "access_changed",
   // The tree is past what a listing reads; `issues` says which limit.
   "rejected",
   // Another account owns the repository than when it was registered. Nothing
@@ -138,6 +150,18 @@ export const putSkillRepositoryRefRequestSchema = z
   .strict();
 export type PutSkillRepositoryRefRequest = z.infer<
   typeof putSkillRepositoryRefRequestSchema
+>;
+
+export const setSkillRepositoryAccessRequestSchema = z
+  .object({
+    access: z.literal("installation").meta({
+      description:
+        "Read the repository with the installation of its App that covers it from now on.",
+    }),
+  })
+  .strict();
+export type SetSkillRepositoryAccessRequest = z.infer<
+  typeof setSkillRepositoryAccessRequestSchema
 >;
 
 export const skillRepositoryParamsSchema = z.object({ id: z.uuid() }).strict();
@@ -354,11 +378,16 @@ export const skillRepositorySchema = z
       description:
         "Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused.",
     }),
-    access: z.enum(SKILL_REPOSITORY_ACCESS_VALUES),
+    access: z.enum(SKILL_REPOSITORY_ACCESS_VALUES).meta({
+      description:
+        "How it is read: `public`, a public repository read with an installation of the App that does not cover it; `installation`, with the installation of the App that covers it, public or private.",
+    }),
     /** The workspace's author App connection that reads it. */
     connection_id: z.uuid(),
-    /** The installation whose access reads it; it need not cover the repository. */
-    installation_id: z.number().int().positive(),
+    installation_id: z.number().int().positive().meta({
+      description:
+        "The installation whose token reads it: under `installation` the one that covers it, under `public` any one of the App's.",
+    }),
     owner_id: z.number().int().positive().meta({
       description: "The owning GitHub account's id when it was registered.",
     }),
@@ -528,6 +557,23 @@ export const putSkillRepositoryRefResponseSchema = skillRepositoryDetailSchema
   .strict();
 export type PutSkillRepositoryRefResponse = z.infer<
   typeof putSkillRepositoryRefResponseSchema
+>;
+
+export const setSkillRepositoryAccessResponseSchema =
+  skillRepositoryDetailSchema
+    .extend({
+      receipt_id: receiptIdSchema.nullable().meta({
+        description:
+          "Null when the repository already was read with an installation.",
+      }),
+      check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
+        description:
+          "The check this call ran with the installation; null when nothing changed.",
+      }),
+    })
+    .strict();
+export type SetSkillRepositoryAccessResponse = z.infer<
+  typeof setSkillRepositoryAccessResponseSchema
 >;
 
 export const putSkillRepositorySkillSwitchResponseSchema =

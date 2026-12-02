@@ -37,6 +37,12 @@ export function expectedPluginSkills(
       }
     }
   }
+  const twice = all.find((name, index) => all.indexOf(name) !== index);
+  if (twice !== undefined) {
+    throw new PluginTreeError(
+      `Two published trees give the engine a skill named ${twice}`,
+    );
+  }
   return {
     all: all.sort(),
     userInvocable: userInvocable.sort(),
