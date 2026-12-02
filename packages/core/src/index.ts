@@ -32,6 +32,7 @@ export {
   refetchWhilePending,
   scopedKey,
   sessionGithubWorkQuery,
+  sessionOutcomesQuery,
   sessionQuery,
   sessionShareQuery,
   sessionsQuery,
