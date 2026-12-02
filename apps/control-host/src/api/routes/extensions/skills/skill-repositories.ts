@@ -7,6 +7,8 @@ import {
   registerSkillRepositoryRequestSchema,
   registerSkillRepositoryResponseSchema,
   removeSkillRepositoryResponseSchema,
+  setSkillRepositoryAccessRequestSchema,
+  setSkillRepositoryAccessResponseSchema,
   skillRepositoryDetailSchema,
   skillRepositoryListSchema,
   skillRepositoryParamsSchema,
@@ -46,6 +48,7 @@ export function listingBeyondRequest<
     | "skills"
     | "extend"
     | "recordSkillCheck"
+    | "moveInstallation"
   >,
   A extends unknown[],
   T,
@@ -69,6 +72,7 @@ export function listingBeyondRequest<
       skills: beyondRequest(store.skills),
       extend: beyondRequest(store.extend),
       recordSkillCheck: beyondRequest(store.recordSkillCheck),
+      moveInstallation: beyondRequest(store.moveInstallation),
     },
     apps: beyondRequest(apps),
   };
@@ -159,6 +163,23 @@ export function registerSkillRepositoryRoutes(
     return jsonWithSchema(
       context,
       putSkillRepositoryRefResponseSchema,
+      changed,
+    );
+  });
+
+  apiRoute(router, "setSkillRepositoryAccess", async (context) => {
+    const params = requireParams(context, skillRepositoryParamsSchema);
+    await parseJsonBody(context, setSkillRepositoryAccessRequestSchema);
+    const changed = await mapped(() =>
+      service.setAccess(
+        context.get("caller"),
+        params.id,
+        context.req.header("If-Match"),
+      ),
+    );
+    return jsonWithSchema(
+      context,
+      setSkillRepositoryAccessResponseSchema,
       changed,
     );
   });

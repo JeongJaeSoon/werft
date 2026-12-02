@@ -177,6 +177,7 @@ import {
   setAccessResponseSchema,
   setAgentManagingTeamResponseSchema,
   setSessionShareResponseSchema,
+  setSkillRepositoryAccessResponseSchema,
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
   skillAttachmentResponseSchema,
@@ -483,6 +484,8 @@ export const responseSchemas = {
     checkSkillRepositoryResponseSchema,
   "PUT /v1/workspace/skill-repositories/{id}/ref":
     putSkillRepositoryRefResponseSchema,
+  "POST /v1/workspace/skill-repositories/{id}/access":
+    setSkillRepositoryAccessResponseSchema,
   "PUT /v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch":
     putSkillRepositorySkillSwitchResponseSchema,
   "GET /v1/workspace/skill-repositories/{id}/usage": skillRepositoryUsageSchema,

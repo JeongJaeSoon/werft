@@ -43,11 +43,13 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
+  refusedAsUnreachable,
   repositoryRefusalText,
   repositoryUrlOf,
   skillRepositoryKey,
   syncText,
 } from "./skill-repositories-data.ts";
+import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
 import { skillRepositoriesKey, skillRepositoriesQuery } from "./skills-data.ts";
 
 const SKILLS = "/settings/workspace/skills";
@@ -266,6 +268,8 @@ function AddSkillRepository({
   const role = useRole();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  // Refused for want of the App's installation: the dialog says how to add it.
+  const [unreachable, setUnreachable] = useState(false);
   const add = useMutation<RegisterSkillRepositoryResponse, ApiError, AddBody>({
     mutationFn: (body) =>
       unwrap(
@@ -277,7 +281,10 @@ function AddSkillRepository({
         skillRepositoryKey(client, repository.id),
         { repository, skills },
       ),
-    onError: (failure) => setError(repositoryRefusalText(t, failure, role)),
+    onError: (failure) => {
+      setError(repositoryRefusalText(t, failure, role));
+      setUnreachable(refusedAsUnreachable(failure));
+    },
     onSettled: () =>
       cache.invalidateQueries({
         queryKey: skillRepositoriesKey(client),
@@ -290,6 +297,7 @@ function AddSkillRepository({
       opener={opener}
       onOpenChange={(next) => {
         setError(null);
+        setUnreachable(false);
         onOpenChange(next);
       }}
       pending={add.isPending}
@@ -301,6 +309,7 @@ function AddSkillRepository({
       pendingLabel={t("skills.repos.addDialog.pending")}
       onSubmit={(form) => {
         setError(null);
+        setUnreachable(false);
         const url = repositoryUrlOf(String(form.get("repository")));
         if (url === null) {
           setError(t("skills.repos.addDialog.badAddress"));
@@ -348,6 +357,7 @@ function AddSkillRepository({
           {t("skills.repos.addDialog.refHint")}
         </FieldDescription>
       </Field>
+      {unreachable ? <RepositoryInstallHelp /> : null}
     </FormDialog>
   );
 }
