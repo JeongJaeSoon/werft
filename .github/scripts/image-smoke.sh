@@ -98,6 +98,42 @@ console.log(`gitleaks scans: first ${firstMs} ms, second ${secondMs} ms; planted
 # as the image runs it: started by the image's user with no environment, it
 # judges a version and refuses a file type the rules do not let in. Prints
 # how long the run took.
+# Skill files are installed read-only. A shutil copy out of the skill tree can
+# be edited, the installed file and every other copy keep their modes; with
+# `-S`, which skips the image's .pth, the copy stays read-only.
+skill_copy_probe='
+import os, shutil, stat, sys, tempfile
+
+home = tempfile.mkdtemp()
+os.environ["HOME"] = home
+skill = home + "/.ext/digest/templates"
+os.makedirs(skill)
+source, outside = skill + "/t.xml", home + "/outside.xml"
+for path in (source, outside):
+    open(path, "w").close()
+    os.chmod(path, 0o444)
+os.chmod(skill, 0o555)
+
+def mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+def appends(path):
+    try:
+        open(path, "a").close()
+        return True
+    except PermissionError:
+        return False
+
+shutil.copy(source, home + "/copy.xml")
+shutil.copytree(skill, home + "/tree")
+shutil.copy(outside, home + "/outside-copy.xml")
+copies = (appends(home + "/copy.xml"), appends(home + "/tree/t.xml"))
+kept = (mode(source), appends(source), mode(home + "/outside-copy.xml"))
+print(sys.argv[1], "copies writable:", copies, "source and outside copy:", kept)
+patched = sys.argv[1] == "patched"
+sys.exit(0 if copies == (patched, patched) and kept == (0o444, False, 0o444) else 1)
+'
+
 skill_gate_probe='
 const { skillGateProcess } = await import("/app/apps/control-host/src/wiring/skill-gate.ts");
 const enc = (s) => new TextEncoder().encode(s);
@@ -246,6 +282,8 @@ case "$app" in
     docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
     # What skill scripts import: a session cannot install it.
     docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'
+    docker run --rm "$image" python3 -c "$skill_copy_probe" patched
+    docker run --rm "$image" python3 -S -c "$skill_copy_probe" unpatched
     # THIRD_PARTY_NOTICES: the reportlab wheel's all-rights-reserved fonts are not shipped.
     docker run --rm "$image" sh -c 'cd /usr/local/lib/python3.13/dist-packages/reportlab/fonts && test "$(echo *.pfb)" = "DarkGardenMK.pfb callig15.pfb"'
     # a commit in a fresh repository needs no identity of its own

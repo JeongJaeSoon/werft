@@ -182,6 +182,8 @@ RUN apt-get update --error-on=any \
   && rm -rf /var/lib/apt/lists/*
 # The import fails the build when the base's Python moves on from 3.13.
 COPY --from=python-packages /opt/python /usr/local/lib/python3.13/dist-packages
+# A shutil copy of a read-only skill file is writable (the module says why).
+COPY --chmod=0644 apps/worker/python/werft_skill_copies.py apps/worker/python/werft_skill_copies.pth /usr/local/lib/python3.13/dist-packages/
 RUN python3 -c "import pdfplumber, pptx, pypdf, reportlab, openpyxl, docx, defusedxml, lxml.etree, pdf2image"
 # The author and committer of Claude's commits when neither the repository nor
 # the session sets one; without it git refuses to commit and Claude asks the
