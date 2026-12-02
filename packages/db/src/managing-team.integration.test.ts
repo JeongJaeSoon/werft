@@ -34,6 +34,7 @@ import { createPostgresAgentIdentityStore } from "./access-control/agent-identit
 import { createPostgresCredentialBindingStore } from "./access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
+import { createPostgresMemberStore } from "./access-control/members.ts";
 import { lockApprover } from "./access-control/requester-locks.ts";
 import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
@@ -43,6 +44,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import { agents, receipts } from "./schema.ts";
+import { allowFor } from "./testing/member-manage-allow.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "./testing/people.ts";
 import {
@@ -1347,6 +1349,164 @@ integration("the managing team on PostgreSQL", () => {
           }),
         ),
       ).toBe("ok");
+    }
+  });
+
+  test("a removal and another member's disable never leave the team empty unwarned, whichever locks the team first", async () => {
+    const teamOfTwo = async () => {
+      const { owner } = await cast();
+      const teamId = await newTeam(db, owner);
+      const first = await person(db, owner.ownerId, "member");
+      const second = await person(db, owner.ownerId, "member");
+      await joinTeam(db, owner, teamId, first);
+      await joinTeam(db, owner, teamId, second);
+      const { agent } = await service().createAgent(owner, {
+        slug: `agent-${randomUUID().slice(0, 8)}`,
+        name: "재무 분석가",
+        card: card("v1"),
+        managing_team_id: teamId,
+      });
+      return { owner, teamId, first, second, agentId: agent.id };
+    };
+    // Disable first: replays its write and team lock; the removal waits on the
+    // team row, then counts the disabled member out and is refused.
+    {
+      const { owner, teamId, first, second, agentId } = await teamOfTwo();
+      const disabler = await pool.connect();
+      try {
+        await disabler.query("BEGIN");
+        await disabler.query(
+          "UPDATE memberships SET disabled_at = now() WHERE workspace_id = $1 AND user_id = $2",
+          [owner.ownerId, idOf(second)],
+        );
+        await disabler.query(
+          "SELECT id FROM member_teams WHERE id = $1 FOR NO KEY UPDATE",
+          [teamId],
+        );
+        const removed = teams().removeMember({
+          actor: acting(owner),
+          receiptId: randomUUID(),
+          teamId,
+          userId: idOf(first),
+        });
+        await blockedBy(disabler);
+        await disabler.query("COMMIT");
+        expect(await removed).toEqual({
+          outcome: "managing_team_emptied",
+          agentIds: [agentId],
+        });
+      } finally {
+        await disabler.query("ROLLBACK");
+        disabler.release();
+      }
+    }
+    // Removal first: the disable waits on the team row, is not refused, and
+    // names the agent it leaves with no admin.
+    {
+      const { owner, teamId, first, second, agentId } = await teamOfTwo();
+      const remover = await pool.connect();
+      try {
+        await remover.query("BEGIN");
+        await leave(teamId, first)(remover);
+        const disabled = createPostgresMemberStore(db).setAccess({
+          decision: allowFor(acting(owner)),
+          actor: acting(owner),
+          userId: idOf(second),
+          scope: "membership",
+          disabled: true,
+          reason: null,
+          receiptId: randomUUID(),
+        });
+        await blockedBy(remover);
+        await remover.query("COMMIT");
+        expect(await disabled).toMatchObject({
+          outcome: "changed",
+          effects: {
+            disabled: true,
+            agentsLeftWithoutAdmin: [{ id: agentId, name: "재무 분석가" }],
+          },
+        });
+      } finally {
+        await remover.query("ROLLBACK");
+        remover.release();
+      }
+    }
+  });
+
+  test("an agent's creation and the removal of its team's last active member never both land, whichever locks the team first", async () => {
+    const teamOfOne = async (owner: Caller) => {
+      const teamId = await newTeam(db, owner);
+      const only = await person(db, owner.ownerId, "member");
+      await joinTeam(db, owner, teamId, only);
+      return { teamId, only };
+    };
+    // Removal first: replays its lock and update; the creation waits on the
+    // team row, then finds no active member.
+    {
+      const { owner } = await cast();
+      const { teamId, only } = await teamOfOne(owner);
+      const remover = await pool.connect();
+      try {
+        await remover.query("BEGIN");
+        await leave(teamId, only)(remover);
+        const created = codeOf(
+          service().createAgent(owner, {
+            slug: `agent-${randomUUID().slice(0, 8)}`,
+            name: "새 에이전트",
+            card: card("v1"),
+            managing_team_id: teamId,
+          }),
+        );
+        await blockedBy(remover);
+        await remover.query("COMMIT");
+        expect(await created).toBe("LAST_AGENT_ADMIN");
+      } finally {
+        await remover.query("ROLLBACK");
+        remover.release();
+      }
+      const managed = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(eq(agents.managingTeamId, teamId));
+      expect(managed).toEqual([]);
+    }
+    // Creation first: replays its lock and insert; the removal waits on the
+    // team row, then sees the agent and is refused.
+    {
+      const { owner } = await cast();
+      const { teamId, only } = await teamOfOne(owner);
+      const agentId = randomUUID();
+      const creator = await pool.connect();
+      try {
+        await creator.query("BEGIN");
+        await creator.query(
+          "SELECT id FROM member_teams WHERE id = $1 FOR NO KEY UPDATE",
+          [teamId],
+        );
+        await creator.query(
+          "INSERT INTO agents (id, workspace_id, managing_team_id, slug, name) VALUES ($1, $2, $3, $4, $5)",
+          [agentId, owner.ownerId, teamId, `a-${agentId.slice(0, 8)}`, "agent"],
+        );
+        await creator.query(
+          "INSERT INTO agent_admins (workspace_id, agent_id, user_id) VALUES ($1, $2, $3)",
+          [owner.ownerId, agentId, idOf(owner)],
+        );
+        const removed = teams().removeMember({
+          actor: acting(owner),
+          receiptId: randomUUID(),
+          teamId,
+          userId: idOf(only),
+        });
+        await blockedBy(creator);
+        await creator.query("COMMIT");
+        expect(await removed).toEqual({
+          outcome: "managing_team_emptied",
+          agentIds: [agentId],
+        });
+      } finally {
+        await creator.query("ROLLBACK");
+        creator.release();
+      }
     }
   });
 });

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { agentCardRequestSchema } from "@werft-ai/contracts";
-import type { Caller } from "@werft-ai/platform";
+import { anyApprover, type Caller } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -22,9 +22,13 @@ import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { allowFor } from "../testing/member-manage-allow.ts";
 import { acting, idOf, joinTeam, newTeam, person } from "../testing/people.ts";
 import { administers, hasOwner } from "./administers.ts";
-import { createPostgresAgentAdminStore, lockedAdministers } from "./agent-admins.ts";
+import {
+  createPostgresAgentAdminStore,
+  lockedAdministers,
+} from "./agent-admins.ts";
 import { createPostgresTeamStore } from "./member-teams.ts";
 import { createPostgresMemberStore } from "./members.ts";
+import { approverCandidates } from "./session-shares.ts";
 
 const REFUSED = /would be left with no admin/;
 const MANAGERS = ["admin", "admin"] as const;
@@ -75,7 +79,12 @@ describe("an agent's managing team keeps an active member, who administers it", 
     const id = randomUUID();
     await db
       .insert(memberTeams)
-      .values({ id, workspaceId: ws, name: `held-${id}`, holdsUnassigned: true });
+      .values({
+        id,
+        workspaceId: ws,
+        name: `held-${id}`,
+        holdsUnassigned: true,
+      });
     return id;
   }
 
@@ -321,6 +330,66 @@ describe("an agent's managing team keeps an active member, who administers it", 
     });
   });
 
+  test("the approver table names every managing-team member; once a disable leaves none, a request only agent admins answer has no approver", async () => {
+    const w = await world();
+    const member = await person(db, w.ws, "member");
+    const outsider = await person(db, w.ws, "member");
+    const team = await newTeam(db, w.owner);
+    await joinTeam(db, w.owner, team, member);
+    // No personal admin row: the managing team alone administers it.
+    const id = randomUUID();
+    const agentId = await fixtureAgent(db, {
+      id,
+      workspaceId: w.ws,
+      managingTeamId: team,
+      slug: `a-${id.slice(0, 8)}`,
+      name: "agent",
+    });
+    const scheduled: Parameters<typeof anyApprover>[0] = {
+      workspaceId: w.ws,
+      agentId,
+      place: "scheduled",
+      requesterUserId: null,
+      channels: [],
+    };
+    const candidates = () => approverCandidates(db, w.ws, agentId, null);
+    expect(await candidates()).toContainEqual({
+      userId: idOf(member),
+      role: "member",
+      agentAdmin: true,
+    });
+    expect((await candidates()).map((c) => c.userId)).not.toContain(
+      idOf(outsider),
+    );
+    expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
+      true,
+    );
+
+    expect(await disable(w, member)).toMatchObject({
+      outcome: "changed",
+      effects: { agentsLeftWithoutAdmin: [{ id: agentId }] },
+    });
+    expect((await candidates()).some((c) => c.agentAdmin)).toBe(false);
+    expect(await anyApprover(scheduled, await candidates(), undefined)).toBe(
+      false,
+    );
+    // Where the table names the workspace's admins, they still answer.
+    expect(
+      await anyApprover(
+        { ...scheduled, place: "console" },
+        await candidates(),
+        undefined,
+      ),
+    ).toBe(true);
+
+    // A holding team's member is in the table as no admin.
+    const held = await holdingTeam(w.ws);
+    await joinTeam(db, w.owner, held, outsider);
+    const heldAgent = await agentOf(w, held);
+    const heldRows = await approverCandidates(db, w.ws, heldAgent, null);
+    expect(heldRows.some((c) => c.userId === idOf(outsider))).toBe(false);
+  });
+
   test("a disable that leaves another active member names nothing", async () => {
     const w = await world();
     const a = await person(db, w.ws, "member");
@@ -378,9 +447,10 @@ describe("an agent's managing team keeps an active member, who administers it", 
       }),
     ).toEqual({ outcome: "manages_agents", agentIds: [agentId] });
     await expect(
-      client.query("UPDATE member_teams SET archived_at = now() WHERE id = $1", [
-        team,
-      ]),
+      client.query(
+        "UPDATE member_teams SET archived_at = now() WHERE id = $1",
+        [team],
+      ),
     ).rejects.toThrow(REFUSED);
   });
 

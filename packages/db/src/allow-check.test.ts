@@ -22,6 +22,7 @@ import {
   agentReleases,
   agentUsage,
   memberships,
+  memberTeamMembers,
   pendingRequests,
   permissionGrants,
   sessions,
@@ -167,15 +168,21 @@ async function allowedRequest(
   {
     inWorkspace = false,
     anotherAdminAnswers = false,
+    managingMemberAnswers = false,
     channelId,
   }: {
     inWorkspace?: boolean;
     anotherAdminAnswers?: boolean;
+    /** A plain member of the agent's managing team answers. */
+    managingMemberAnswers?: boolean;
     channelId?: string;
   } = {},
 ) {
   const workspace =
-    inWorkspace || anotherAdminAnswers || channelId !== undefined
+    inWorkspace ||
+    anotherAdminAnswers ||
+    managingMemberAnswers ||
+    channelId !== undefined
       ? await workspaceSession(channelId)
       : null;
   const by: Caller =
@@ -183,7 +190,9 @@ async function allowedRequest(
       ? OWNER
       : anotherAdminAnswers
         ? await person(db, workspace.workspaceId, "admin")
-        : workspace.by;
+        : managingMemberAnswers
+          ? await managingMember(workspace.workspaceId)
+          : workspace.by;
   const { sessionId, principal, scope } =
     workspace ?? (await claimedSession(db, gateway, OWNER));
   const next = await gateway.nextInput(principal, scope);
@@ -284,6 +293,12 @@ async function allowedRequest(
 
 const subjectOf = (value: unknown) => JSON.parse(JSON.stringify(value));
 
+async function managingMember(workspaceId: string): Promise<Caller> {
+  const member = await person(db, workspaceId, "member");
+  await joinFixtureTeam(db, workspaceId, member.actor?.userId ?? "");
+  return member;
+}
+
 describe("who allowed a permission request", () => {
   test("a plain allow keeps its giver, though nothing is kept for the session", async () => {
     const { requestId } = await allowedRequest();
@@ -339,6 +354,20 @@ describe("a grant judged again on /allow-check", () => {
       .update(memberships)
       .set({ role: "member" })
       .where(eq(memberships.userId, by.actor?.userId ?? ""));
+    expect(await check("grant")).toEqual({ allowed: false });
+  });
+
+  test("a plain member of the agent's managing team who answered stands until they leave the team", async () => {
+    const { by, check, grantIt } = await allowedRequest(undefined, {
+      managingMemberAnswers: true,
+    });
+    await grantIt();
+    expect(await check("grant")).toEqual({ allowed: true });
+    // The session's starter stays on the team, so leaving it is no emptying.
+    await db
+      .update(memberTeamMembers)
+      .set({ removedAt: new Date() })
+      .where(eq(memberTeamMembers.userId, by.actor?.userId ?? ""));
     expect(await check("grant")).toEqual({ allowed: false });
   });
 
