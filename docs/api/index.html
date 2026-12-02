@@ -7261,6 +7261,210 @@
                 "type": "null"
               }
             ]
+          },
+          "context": {
+            "default": null,
+            "description": "How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted."
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model's context window as the engine reported it at the end of the turn; null when it did not say."
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model that made that last call; null when unknown."
+                  },
+                  "compacted_from_tokens": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not."
+                  },
+                  "compaction": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "threshold_tokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The context size at which the engine summarizes on its own; null when it did not name one."
+                          },
+                          "max_tokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "The window the engine fills: the model's, or a smaller auto-compact window when one applies."
+                          }
+                        },
+                        "required": [
+                          "threshold_tokens",
+                          "max_tokens"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say."
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "window",
+                  "model",
+                  "compacted_from_tokens",
+                  "compaction"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "default": null,
+            "description": "Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "queued_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it."
+                  },
+                  "startup_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it."
+                  },
+                  "model_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work."
+                  },
+                  "tool_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with a tool call open, a subagent's included, and no person's answer awaited."
+                  },
+                  "approval_wait_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker awaiting a person's answer to a permission request or question."
+                  },
+                  "finishing_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize."
+                  },
+                  "total_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known."
+                  }
+                },
+                "required": [
+                  "queued_ms",
+                  "startup_ms",
+                  "model_ms",
+                  "tool_ms",
+                  "approval_wait_ms",
+                  "finishing_ms",
+                  "total_ms"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7278,7 +7482,9 @@
           "checkpoint_revision",
           "created_at",
           "started_at",
-          "ended_at"
+          "ended_at",
+          "context",
+          "timing"
         ],
         "additionalProperties": false
       },
@@ -7491,6 +7697,210 @@
               }
             ]
           },
+          "context": {
+            "default": null,
+            "description": "How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted."
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model's context window as the engine reported it at the end of the turn; null when it did not say."
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model that made that last call; null when unknown."
+                  },
+                  "compacted_from_tokens": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not."
+                  },
+                  "compaction": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "threshold_tokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The context size at which the engine summarizes on its own; null when it did not name one."
+                          },
+                          "max_tokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "The window the engine fills: the model's, or a smaller auto-compact window when one applies."
+                          }
+                        },
+                        "required": [
+                          "threshold_tokens",
+                          "max_tokens"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say."
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "window",
+                  "model",
+                  "compacted_from_tokens",
+                  "compaction"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "default": null,
+            "description": "Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "queued_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it."
+                  },
+                  "startup_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it."
+                  },
+                  "model_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work."
+                  },
+                  "tool_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with a tool call open, a subagent's included, and no person's answer awaited."
+                  },
+                  "approval_wait_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker awaiting a person's answer to a permission request or question."
+                  },
+                  "finishing_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize."
+                  },
+                  "total_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known."
+                  }
+                },
+                "required": [
+                  "queued_ms",
+                  "startup_ms",
+                  "model_ms",
+                  "tool_ms",
+                  "approval_wait_ms",
+                  "finishing_ms",
+                  "total_ms"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "result": {
             "anyOf": [
               {},
@@ -7590,6 +8000,8 @@
           "created_at",
           "started_at",
           "ended_at",
+          "context",
+          "timing",
           "result",
           "usage",
           "attempts"
@@ -42978,7 +43390,7 @@
                 "type": "null"
               }
             ],
-            "description": "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again."
+            "description": "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again."
           },
           "detached_agents": {
             "description": "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
