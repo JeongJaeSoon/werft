@@ -71,11 +71,9 @@
 | `judgment_buffer_overflows` | `conversations` | Wache |
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
-| `agent_mcp_settings` | `extensions` | Takelage. 이전 기능의 표. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage |
 | `extension_attachments` | `extensions` | Takelage |
 | `extension_bundles` | `extensions` | Takelage |
-| `mcp_servers` | `extensions` | Takelage. MCP 서버는 확장의 일이다. 지금은 `sessions/installation-settings.ts`가 쓴다 |
 | `retired_catalog_mcp` | `extensions` | Takelage. 이전 기능의 표. `packages/db/src`의 제품 코드는 이 표를 고치지 않고 읽기만 한다 |
 | `skill_git_sources` | `extensions` | Takelage |
 | `skill_repositories` | `extensions` | Takelage |

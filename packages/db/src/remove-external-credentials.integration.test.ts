@@ -18,7 +18,6 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -31,7 +30,10 @@ import {
 import { writeSecretInTx } from "./secrets/secret-values.ts";
 import { createPostgresInstallationSettingsStore } from "./sessions/installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
+import {
+  CATALOG_MCP_DROP,
+  migrationsThrough,
+} from "./testing/migrations-through.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -495,7 +497,12 @@ integration(
         }
       }
 
-      await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });
+      // The catalog tables are dropped later: stop just before.
+      const throughDrop = migrationsThrough(CATALOG_MCP_DROP, {
+        exclusive: true,
+      });
+      folders.push(throughDrop);
+      await migrate(drizzle(pool), { migrationsFolder: throughDrop });
     }, 120_000);
 
     afterAll(async () => {
