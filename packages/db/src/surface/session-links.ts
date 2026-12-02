@@ -10,13 +10,16 @@ import type { Database } from "../queries.ts";
 import { sessionLinks } from "../schema.ts";
 import {
   lockChannelKind,
-  markCutTurnsTold,
   narrowLinkedSession,
   sessionMadeUnderKey,
   stopJoiningSession,
   turnOfOrigin,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
+import {
+  markCutTurnsTold,
+  slackSessionStopParticipation,
+} from "./channel-stop.ts";
 
 const t = sessionLinks;
 
@@ -174,7 +177,12 @@ export function createPostgresSessionLinkStore(db: Database): SessionLinkStore {
           .where(and(eq(t.id, linkId), isNull(t.sessionId)))
           .returning({ id: t.id });
         if (attached.length === 0) return;
-        if (stopped) await stopJoiningSession(tx, sessionId.toLowerCase());
+        if (stopped)
+          await stopJoiningSession(
+            tx,
+            sessionId.toLowerCase(),
+            slackSessionStopParticipation,
+          );
         // A turn a stop cut before this thread held the session, the
         // channel on again or not, is never told here as a failure.
         await markCutTurnsTold(tx, sessionId.toLowerCase());
