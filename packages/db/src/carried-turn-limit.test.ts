@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { RegisterPendingRequest } from "@werft-ai/contracts";
+import {
+  type RegisterPendingRequest,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 import {
   type Caller,
   callerLimitedError,
@@ -11,7 +14,7 @@ import {
   type WorkerGateway,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
@@ -24,11 +27,17 @@ import {
   agentReleases,
   agentUsage,
   authzDecisions,
+  linkedAccounts,
   pendingRequests,
   permissionGrants,
   receipts,
+  sessionLinks,
   sessions,
+  slackApps,
+  slackInstallations,
+  slackOutbox,
   turns,
+  users,
 } from "./schema.ts";
 import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
@@ -419,6 +428,163 @@ describe("a resume carries a parked turn on", () => {
       expect(await grantCount(asking.requestId)).toBe(1);
     });
   }
+});
+
+/**
+ * Makes the asking turn one a linked Slack account sent from a thread the
+ * session reports to, and the requester's language English.
+ */
+async function fromSlack(asking: Asking) {
+  const [session] = await db
+    .select({ releaseId: sessions.agentReleaseId })
+    .from(sessions)
+    .where(eq(sessions.id, asking.sessionId));
+  const [release] = await db
+    .select({ agentId: agentReleases.agentId })
+    .from(agentReleases)
+    .where(eq(agentReleases.id, session?.releaseId ?? ""));
+  if (!session?.releaseId || !release) throw new Error("no agent");
+  const userId = asking.by.actor?.userId ?? "";
+  const appRowId = crypto.randomUUID();
+  const appId = `A${appRowId.slice(0, 8).toUpperCase()}`;
+  const installationId = crypto.randomUUID();
+  const linkedAccountId = crypto.randomUUID();
+  await db.insert(slackApps).values({
+    id: appRowId,
+    workspaceId: asking.workspaceId,
+    kind: "agent",
+    agentId: release.agentId,
+    state: "created",
+    appId,
+    clientId: `1.${appRowId.slice(0, 8)}`,
+    redirectUrl: "https://example.invalid/slack/callback",
+    eventsState: "verified",
+  });
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId: asking.workspaceId,
+    appId,
+    teamId: "T1",
+    status: "verified",
+    botUserId: "UBOT",
+    verifiedAt: new Date(),
+  });
+  // The link's surface binding is not this test's subject: its foreign key
+  // is left unchecked for the one row.
+  await client.exec("SET session_replication_role = replica");
+  await db.insert(sessionLinks).values({
+    id: crypto.randomUUID(),
+    workspaceId: asking.workspaceId,
+    ownerId: asking.by.ownerId,
+    sessionId: asking.sessionId,
+    installationId,
+    surfaceBindingId: crypto.randomUUID(),
+    surfaceRef: `slack:T1:${CHANNEL}:1700000000.000100`,
+    channelId: CHANNEL,
+    threadId: "1700000000.000100",
+    openedByTs: "1700000000.000100",
+    agentId: release.agentId,
+    releaseId: session.releaseId,
+    role: "primary",
+    muted: false,
+    createdBy: null,
+  });
+  await client.exec("SET session_replication_role = origin");
+  await db.insert(linkedAccounts).values({
+    id: linkedAccountId,
+    workspaceId: asking.workspaceId,
+    userId,
+    provider: "slack",
+    externalTenant: "T1",
+    externalUserId: "UREQUESTER",
+    verifiedVia: "slack_oidc",
+    verifiedAt: new Date(),
+  });
+  await db.update(users).set({ locale: "en" }).where(eq(users.id, userId));
+  await db
+    .update(turns)
+    .set({
+      requesterAuth: {
+        method: "slack_link",
+        installation_id: installationId,
+        linked_account_id: linkedAccountId,
+        linked_account_revision: 1,
+      },
+    })
+    .where(eq(turns.id, asking.turnRowId));
+}
+
+const slackNotices = () =>
+  db
+    .select({
+      kind: slackOutbox.kind,
+      channelId: slackOutbox.channelId,
+      threadTs: slackOutbox.threadTs,
+      slackUserId: slackOutbox.slackUserId,
+      text: sql<string>`${slackOutbox.body} ->> 'text'`,
+    })
+    .from(slackOutbox);
+
+describe("the requester of a turn from Slack hears the refusal there", () => {
+  test("as an input of theirs would: to them alone, in the thread", async () => {
+    const asking = await askingSession();
+    await fromSlack(asking);
+    await asking.park();
+    await asking.limit(["Bash"]);
+    await asking.answer();
+    expect(await turnCount(asking.sessionId)).toBe(1);
+    expect(await slackNotices()).toEqual([
+      {
+        kind: "notice",
+        channelId: CHANNEL,
+        threadTs: "1700000000.000100",
+        slackUserId: "UREQUESTER",
+        text: SLACK_NOTICE_MESSAGES.en.callerLimitedTool,
+      },
+    ]);
+  });
+
+  test("from a resume of a person's pause too", async () => {
+    const asking = await askingSession();
+    await fromSlack(asking);
+    await asking.limit(["Bash"]);
+    await asking.answer();
+    await asking.park();
+    await db
+      .update(sessions)
+      .set({ admissionState: "paused", executionId: null, podId: null })
+      .where(eq(sessions.id, asking.sessionId));
+    await createPostgresSessionControl(db).resumeAtomic({
+      principal: asking.by,
+      sessionId: asking.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      expectedRevision: (await sessionRow(asking.sessionId)).revision,
+      now: new Date(),
+    });
+    expect((await slackNotices()).map((row) => row.slackUserId)).toEqual([
+      "UREQUESTER",
+    ]);
+  });
+
+  test("nothing is said when the turn goes on", async () => {
+    const asking = await askingSession();
+    await fromSlack(asking);
+    await asking.park();
+    await asking.limit(["Write"]);
+    await asking.answer();
+    expect(await turnCount(asking.sessionId)).toBe(2);
+    expect(await slackNotices()).toEqual([]);
+  });
+
+  test("a turn asked from the web is told nothing in Slack", async () => {
+    const asking = await askingSession();
+    await asking.park();
+    await asking.limit(["Bash"]);
+    await asking.answer();
+    await expectAnswerRefused(asking);
+    expect(await slackNotices()).toEqual([]);
+  });
 });
 
 describe("a timed park, timed parks on", () => {

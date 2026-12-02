@@ -1,19 +1,27 @@
 import { randomUUID } from "node:crypto";
-import type { UserLocale } from "@werft-ai/contracts";
+import {
+  DEFAULT_USER_LOCALE,
+  type SlackNoticeMessage,
+  slackNoticeText,
+  type UserLocale,
+} from "@werft-ai/contracts";
 import {
   type ActionNotice,
   actionNoticeDedupeKey,
   actionNoticeText,
+  type CallerLimitDimension,
   intentNoticeDedupeKey,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
+  linkedAccounts,
   pushIntents,
   sessionLinks,
   slackApps,
   slackInstallations,
   slackOutbox,
+  users,
 } from "../schema.ts";
 import { reportsTurns } from "../surface/link-posting.ts";
 
@@ -198,6 +206,90 @@ async function enqueueNotice(
         ...(link.locale === null ? {} : { locale: link.locale }),
       },
       dedupeKey: input.dedupeKey,
+    })
+    .onConflictDoNothing({ target: slackOutbox.dedupeKey })
+    .returning({ id: slackOutbox.id });
+  return row ? "enqueued" : "duplicate";
+}
+
+// The lines an input refused for a caller limit gets in Slack, by dimension.
+const CALLER_LIMITED_NOTICE: Record<CallerLimitDimension, SlackNoticeMessage> =
+  {
+    repository: "callerLimitedRepository",
+    credential: "callerLimitedCredential",
+    mcp_server: "callerLimitedMcpServer",
+    tool: "callerLimitedTool",
+  };
+
+/**
+ * Tells the person a caller limit held back a turn the platform would have
+ * carried on for them, the way an input of theirs refused in Slack is told:
+ * to them alone, in the session's thread, in their language, once per
+ * `onceKey`. Only for a turn a linked Slack account asked for, in a session
+ * with a thread (`sessionNoticeThread`); anyone else has the refusal on its
+ * receipt and the audit record only. In the caller's transaction, so the
+ * line commits with the refusal.
+ */
+export async function enqueueCallerLimitedNotice(
+  tx: Database,
+  input: {
+    sessionId: string;
+    /** The turn's `requester_auth`: a `slack_link` one names the account. */
+    requesterAuth: unknown;
+    dimension: CallerLimitDimension;
+    onceKey: string;
+  },
+): Promise<"enqueued" | "duplicate" | "not_slack"> {
+  const auth = input.requesterAuth as {
+    method?: unknown;
+    linked_account_id?: unknown;
+  } | null;
+  if (
+    auth?.method !== "slack_link" ||
+    typeof auth.linked_account_id !== "string"
+  ) {
+    return "not_slack";
+  }
+  const link = await sessionNoticeThread(tx, input.sessionId);
+  if (!link) return "not_slack";
+  const [reader] = await tx
+    .select({
+      slackUserId: linkedAccounts.externalUserId,
+      locale: users.locale,
+    })
+    .from(linkedAccounts)
+    .innerJoin(users, eq(users.id, linkedAccounts.userId))
+    .where(
+      and(
+        eq(linkedAccounts.id, auth.linked_account_id),
+        eq(linkedAccounts.workspaceId, link.workspaceId),
+        ne(linkedAccounts.status, "revoked"),
+      ),
+    )
+    .limit(1);
+  if (!reader) return "not_slack";
+  const locale = reader.locale ?? DEFAULT_USER_LOCALE;
+  const [row] = await tx
+    .insert(slackOutbox)
+    .values({
+      id: randomUUID(),
+      workspaceId: link.workspaceId,
+      agentId: link.agentId,
+      slackAppId: link.slackAppId,
+      installationId: link.installationId,
+      kind: "notice",
+      channelId: link.channelId,
+      threadTs: link.threadTs,
+      slackUserId: reader.slackUserId,
+      sessionId: null,
+      sessionLinkId: null,
+      body: {
+        text: slackNoticeText(locale, {
+          message: CALLER_LIMITED_NOTICE[input.dimension],
+        }),
+        locale,
+      },
+      dedupeKey: `notice:caller_limited:${input.onceKey}`,
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
