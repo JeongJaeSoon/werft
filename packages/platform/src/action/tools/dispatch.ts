@@ -7,6 +7,7 @@ import {
   GITHUB_MCP_TOOL_DESCRIPTIONS,
   GITHUB_MCP_TOOL_FEATURES,
   GITHUB_MCP_TOOL_OUTPUTS,
+  GITHUB_MCP_TOOL_WRITES_AT_ONCE,
   type GitHubCeiling,
   type GitHubMcpTool,
   type GitHubPolicySource,
@@ -205,7 +206,7 @@ export type ToolCall = {
  */
 export function createToolDispatcher(deps: {
   handlers: ToolHandlers;
-  store: Pick<GitHubMcpStore, "runningTurn">;
+  store: Pick<GitHubMcpStore, "runningTurn" | "recordToolCall">;
   /** The session services for a call bound to this session. */
   services: (sessionId: string) => GitHubMcpServices;
 }) {
@@ -290,6 +291,22 @@ export function createToolDispatcher(deps: {
             },
       runningTurn: () => deps.store.runningTurn(grant),
     };
+    // Recorded before the handler runs, so a turn cut off mid-call never
+    // reads as one that wrote nothing.
+    if (GITHUB_MCP_TOOL_WRITES_AT_ONCE[tool]) {
+      const recorded = await deps.store.recordToolCall({
+        ownerId: state.ownerId,
+        sessionId,
+        attemptId: grant.attemptId,
+        tool,
+        requestId,
+        actor: state.actor,
+      });
+      // Fenced out: nothing was recorded, and GitHub is not called.
+      if (recorded.outcome !== "recorded") {
+        return toolAnswer(refused(refusalOf(tool, "lease_expired")));
+      }
+    }
     try {
       // The table pairs each tool with its own argument type; the lookup by a
       // runtime name cannot, so the pairing is asserted here, once.
