@@ -53,19 +53,17 @@ import {
   slackInstallations,
   surfaceBindings,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   cancelChannelPosts,
-  enqueueEmergencyStopNotice,
-  lockStopScope,
-  stopChannelWork,
-} from "../sessions/emergency-stop.ts";
-import {
   channelBindingKind,
+  enqueueEmergencyStopNotice,
   lockChannelKind,
   lockChannelSessions,
+  lockStopScope,
   moveChannelSessionScope,
-} from "../sessions/index.ts";
-import { rowsOf } from "../statement-rows.ts";
+  stopChannelWork,
+} from "../surface/index.ts";
 import { lockedAdministers } from "./agent-admins.ts";
 import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";

@@ -1,0 +1,289 @@
+import { randomUUID } from "node:crypto";
+import {
+  type ConversationInputId,
+  TURN_EMERGENCY_STOPPED_REASON,
+} from "@werft-ai/contracts";
+import type { EmergencyStopCounts } from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import { agentIdentityOfInstall } from "../access-control/index.ts";
+import {
+  channelConversationIds,
+  stopChannelConversationTurns,
+} from "../conversations/index.ts";
+import type { Database } from "../queries.ts";
+import {
+  cutTurnsOf,
+  type SessionStopParticipation,
+  sessionMadeUnderLinkKey,
+  stoppableSessions,
+  stopSessionsWork,
+} from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { lockChannelKind } from "./channel-scope.ts";
+import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+
+const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
+
+/** The Slack team of the install, as one value. */
+const installationTeam = (installationId: string) =>
+  sql`(SELECT i.team_id FROM slack_installations i WHERE i.id = ${installationId}::uuid)`;
+
+/** One agent's place in one Slack channel of its install. */
+export type ChannelWorkPlace = {
+  workspaceId: string;
+  agentId: string;
+  installationId: string;
+  channelId: string;
+  /**
+   * Every install of the channel's Slack team the agent is bound there
+   * through, `installationId` among them: one stop covers them all.
+   */
+  installationIds: readonly string[];
+};
+
+const installsOf = (ids: readonly string[]) =>
+  sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+
+/** One live binding a stop of its channel covers. */
+export type StopScopeBinding = {
+  id: string;
+  installationId: string;
+  /** ISO 8601, as a receipt says it. */
+  emergencyStoppedAt: string | null;
+  emergencyStoppedBy: string | null;
+  emergencyStopReason: string | null;
+  /** Gone (its identity revoked, the channel refused), its stop kept. */
+  revoked: boolean;
+};
+
+/**
+ * What one emergency stop covers, locked: the agent's bindings of one
+ * channel across every install of the channel's Slack team it has (its
+ * identity's, revoked or not, or one it was bound through), in id order:
+ * each live one, and each revoked one that still holds a stop, which holds
+ * until a save turns the channel on, whatever became of its binding. A
+ * stop and a save of the channel take the scope's lock first, so a binding
+ * a save writes (a new install's) is written before a stop or after it,
+ * where it starts stopped. With `kinds`, each install's channel lock is
+ * taken before the bindings, as a change of the channel's kind takes them.
+ */
+export async function lockStopScope(
+  tx: Database,
+  place: Omit<ChannelWorkPlace, "installationIds">,
+  options: { kinds: boolean },
+): Promise<{ installationIds: string[]; bindings: StopScopeBinding[] }> {
+  const team = sql`(SELECT coalesce(i.team_id, i.id::text)
+    FROM slack_installations i WHERE i.id = ${place.installationId}::uuid)`;
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(
+    'emergency_stop:' || ${place.agentId.toLowerCase()} || ':' || ${team}
+      || ':' || ${place.channelId}, 0))`);
+  const bound = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT i.id::text AS id FROM slack_installations i
+      WHERE coalesce(i.team_id, i.id::text) = ${team}
+        AND (${agentIdentityOfInstall("i", place.agentId)}
+        OR EXISTS (
+          SELECT 1 FROM surface_bindings b
+          WHERE b.installation_id = i.id
+            AND b.agent_id = ${place.agentId}::uuid))`),
+  ).map((row) => row.id);
+  const installationIds = [
+    ...new Set([...bound, place.installationId.toLowerCase()]),
+  ].sort();
+  if (options.kinds) {
+    for (const id of installationIds) {
+      await lockChannelKind(tx, id, place.channelId);
+    }
+  }
+  const bindings = rowsOf<StopScopeBinding>(
+    await tx.execute(sql`
+      SELECT b.id::text AS id, b.installation_id::text AS "installationId",
+        to_char(b.emergency_stopped_at AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "emergencyStoppedAt",
+        b.emergency_stopped_by::text AS "emergencyStoppedBy",
+        b.emergency_stop_reason AS "emergencyStopReason",
+        b.revoked_at IS NOT NULL AS revoked
+      FROM surface_bindings b
+      WHERE b.workspace_id = ${place.workspaceId}::uuid
+        AND b.agent_id = ${place.agentId}::uuid
+        AND b.external_surface_id = ${place.channelId}
+        AND (b.revoked_at IS NULL OR b.emergency_stopped_at IS NOT NULL)
+        AND b.installation_id IN (${installsOf(installationIds)})
+      ORDER BY b.id
+      FOR UPDATE`),
+  );
+  return { installationIds, bindings };
+}
+
+/**
+ * Everything of one agent that runs or is about to post in one Slack channel,
+ * stopped at once, in the caller's transaction (the emergency stop's, which
+ * holds the channel's binding). The one place a stop of a channel's work is
+ * made, so a single stop function can take its place.
+ *
+ * - Each open task session of the channel (linked from one of its threads,
+ *   or whose parent conversation is the channel's) is stopped: its running
+ *   turn fails as cut off, its queued input is cancelled and its worker is
+ *   fenced out, so nothing it does after this is taken. One with a restore
+ *   point is paused for `emergency_stopped`, one already paused is marked
+ *   so; neither resumes, and no session takes input, while the stop holds.
+ *   It goes on only when a person resumes it and continues the turn.
+ * - Each running conversation turn there ends without a decision: its
+ *   permit takes no more provider calls and its lease is ended, so no
+ *   decision it reaches is recorded.
+ * - Each post to the channel not sent yet is cancelled, and every turn cut
+ *   off above is marked told in its threads, so its failure is never posted.
+ */
+export async function stopChannelWork(
+  tx: Database,
+  place: ChannelWorkPlace,
+  input: { now: Date; attempt: number },
+): Promise<EmergencyStopCounts> {
+  const team = installationTeam(place.installationId);
+  const open = stoppableSessions(place.workspaceId);
+  const made = sessionMadeUnderLinkKey("l");
+  const held = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      ${open.select}
+        AND (
+          ${open.id} IN (
+            SELECT l.session_id FROM session_links l
+            WHERE l.installation_id IN (${installsOf(place.installationIds)})
+              AND l.channel_id = ${place.channelId}
+              AND l.agent_id = ${place.agentId}::uuid
+              AND l.session_id IS NOT NULL)
+          -- A thread's session made but not yet linked: its link holds the
+          -- key the session was made under.
+          OR ${open.id} IN (
+            SELECT ${made.session}
+            FROM session_links l
+            ${made.join}
+            WHERE l.installation_id IN (${installsOf(place.installationIds)})
+              AND l.channel_id = ${place.channelId}
+              AND l.agent_id = ${place.agentId}::uuid
+              AND l.session_id IS NULL
+              AND ${made.made})
+          OR ${open.parentConversation} IN (
+            ${channelConversationIds(place, team)})
+        )
+      ${open.order}`),
+  ).map((row) => row.id);
+  const stopped = await stopSessionsWork(
+    tx,
+    held,
+    input,
+    slackSessionStopParticipation,
+  );
+  const counts: EmergencyStopCounts = { ...stopped, posts: 0 };
+  counts.turns += await stopChannelConversationTurns(tx, place, team);
+  counts.posts += await cancelChannelPosts(tx, place);
+  return counts;
+}
+
+/**
+ * Every turn of the session an emergency stop cut off is told already in
+ * each thread of the session, so its failure is never posted there: the
+ * keys its failure row would take. Run as the stop cuts it, and as a thread
+ * takes a session made around a stop.
+ */
+export async function markCutTurnsTold(
+  tx: Database,
+  sessionId: string,
+): Promise<void> {
+  const cut = cutTurnsOf("l.session_id");
+  await tx.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, session_id,
+      session_link_id, body, dedupe_key, status, error_code, sources_turn)
+    SELECT gen_random_uuid(), l.workspace_id, l.agent_id, a.id,
+      l.installation_id, 'failure_notice', l.channel_id, l.thread_id,
+      l.session_id, l.id, '{"text":""}'::jsonb,
+      'failure:' || l.id || ':' || ${cut.sequence}, 'failed',
+      ${EMERGENCY_STOPPED}, ${cut.sequence}
+    FROM session_links l
+    ${cut.join}
+    JOIN slack_installations i ON i.id = l.installation_id
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE l.session_id = ${sessionId}::uuid
+      AND ${cut.cut}
+    ON CONFLICT (dedupe_key) DO NOTHING`);
+}
+
+/** The Slack threads' part in stopping a session of theirs. */
+export const slackSessionStopParticipation: SessionStopParticipation = {
+  turnsCut: markCutTurnsTold,
+};
+
+/**
+ * Every post to the channel from the agent's installs that has not gone yet,
+ * a progress message's next edit and a held row included, is cancelled; the
+ * stop's own line is not. A send already under way is Slack's by now, and a
+ * retry of it while the stop holds ends failed (settle). Run again as the
+ * channel is turned on, so nothing held back by the stop goes out late.
+ */
+export async function cancelChannelPosts(
+  tx: Database,
+  place: Pick<
+    ChannelWorkPlace,
+    "agentId" | "installationId" | "installationIds" | "channelId"
+  >,
+): Promise<number> {
+  // The agent's through any of its installs in the channel's Slack team
+  // (one whose binding is gone too, as a refused channel's notice is), and
+  // never another agent's an install went on to.
+  const covered = sql`(agent_id = ${place.agentId}::uuid
+    AND installation_id IN (${installsOf(place.installationIds)}))`;
+  const cancelled = rowsOf<{ input_id: string | null }>(
+    await tx.execute(sql`
+      UPDATE slack_outbox
+      SET status = 'failed', error_code = ${EMERGENCY_STOPPED},
+        claim_token = NULL, lease_expires_at = NULL
+      WHERE ${covered}
+        AND channel_id = ${place.channelId}
+        AND status = 'pending'
+        AND kind <> 'emergency_stop_notice'
+      RETURNING input_id::text AS input_id`),
+  );
+  // A send under way keeps its claim, but is marked: a retry of it ends
+  // failed even after the channel is on again (settle).
+  await tx.execute(sql`
+    UPDATE slack_outbox SET error_code = ${EMERGENCY_STOPPED}
+    WHERE ${covered}
+      AND channel_id = ${place.channelId}
+      AND status = 'sending'
+      AND kind <> 'emergency_stop_notice'`);
+  // A mirror cancelled here never reached Slack: what it held closes too,
+  // in id order, as every path that takes several inputs does.
+  for (const inputId of [
+    ...new Set(
+      cancelled.flatMap((row) => (row.input_id === null ? [] : [row.input_id])),
+    ),
+  ].sort()) {
+    await closeHeldOfFailedMirror(tx, inputId as ConversationInputId);
+  }
+  return cancelled.length;
+}
+
+/** The channel's one line that its agent was stopped, once per stop. */
+export async function enqueueEmergencyStopNotice(
+  tx: Database,
+  place: ChannelWorkPlace & { receiptId: string; text: string },
+): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id,
+      installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at)
+    SELECT ${randomUUID()}::uuid, ${place.workspaceId}::uuid,
+      ${place.agentId}::uuid, a.id, i.id, 'emergency_stop_notice',
+      ${place.channelId}, '', ${JSON.stringify({ text: place.text })}::jsonb,
+      ${`emergency-stop:${place.receiptId}`},
+      -- When it is written, not when the stop began: a mention turn that
+      -- ended while the stop waited for its locks reads it as after its end.
+      clock_timestamp()
+    FROM slack_installations i
+    JOIN slack_apps a ON a.app_id = i.app_id
+    WHERE i.id = ${place.installationId}::uuid
+    ON CONFLICT (dedupe_key) DO NOTHING`);
+}

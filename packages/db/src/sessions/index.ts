@@ -3,9 +3,12 @@ export { insertBuiltinAchievementTypes } from "./achievement-rules.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
-  endUnstartedAgentTurns,
-  markCutTurnsTold,
+  cutTurnsOf,
+  type SessionStopParticipation,
+  sessionMadeUnderLinkKey,
   stopJoiningSession,
+  stoppableSessions,
+  stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
@@ -21,11 +24,11 @@ export {
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
 export {
-  channelBindingKind,
-  lockChannelKind,
-  lockChannelSessions,
-  moveChannelSessionScope,
-  narrowLinkedSession,
+  lockSessionsOf,
+  moveSessionShare,
+  narrowSessionToChannel,
+  type SessionScopeRow,
+  sessionScopes,
 } from "./private-channel-scope.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
