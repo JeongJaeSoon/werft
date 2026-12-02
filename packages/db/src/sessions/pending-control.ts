@@ -8,7 +8,6 @@ import {
   surfaceKindSchema,
 } from "@werft-ai/contracts";
 import type {
-  CallerLimitDimension,
   InvalidateApprovalCheckpointInput,
   InvalidateApprovalCheckpointResult,
   ParkDeclinedInput,
@@ -27,7 +26,6 @@ import type {
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
-  callerRefusalNow,
   requestPlace,
   sessionAllowCovers,
   turnPlace,
@@ -43,7 +41,6 @@ import {
   permissionGrants,
   receipts,
   sessions,
-  turnContinuations,
   turns,
 } from "../schema.ts";
 import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
@@ -64,6 +61,7 @@ import {
   timedParkTerms,
 } from "./timed-park.ts";
 import { insertAskedToolCallAudit } from "./tool-call-audit.ts";
+import { turnCallerRefusal } from "./turn-caller-limit.ts";
 import { openInterruptFor, turnInterruptPending } from "./turn-interrupts.ts";
 
 const CANCELLED_BEFORE_ANSWER = {
@@ -948,89 +946,4 @@ async function grantUnspent(
     )
     .limit(1);
   return row !== undefined;
-}
-
-// What the caller limits refuse the requester of turn `turnId` now, on the
-// channel that turn came from; a turn carrying a parked one on has the
-// parked turn's.
-async function turnCallerRefusal(
-  tx: Database,
-  sessionId: string,
-  turnId: string,
-  requesterUserId: string | null,
-): Promise<CallerLimitDimension | null> {
-  const sequence = parseTurnSequence(turnId);
-  if (sequence === null) return null;
-  const [session] = await tx
-    .select({
-      workspaceId: sessions.workspaceId,
-      agentReleaseId: sessions.agentReleaseId,
-      repositoryId: sessions.repositoryId,
-      attachedRepositoryIds: sessions.attachedRepositoryIds,
-      mcpStart: sessions.mcpStart,
-      workspaceMcpStart: sessions.workspaceMcpStart,
-      githubPolicySource: sessions.githubPolicySource,
-      githubPolicyStart: sessions.githubPolicyStart,
-      callerLimit: sessions.callerLimit,
-    })
-    .from(sessions)
-    .where(eq(sessions.id, sessionId))
-    .limit(1);
-  if (session === undefined) return null;
-  // Back along the parks a turn carries on to the input that came in; a
-  // turn kept before every turn kept its channel has it in its Slack message.
-  let channelId: string | null = null;
-  const seen = new Set<number>();
-  let [at] = await tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
-    .limit(1);
-  while (at !== undefined && !seen.has(at.id)) {
-    seen.add(at.id);
-    const [turn] = await tx
-      .select({
-        own: turns.callerChannel,
-        slack: turns.slackMessage,
-        parked: turnContinuations.parkedTurnId,
-        auth: turns.requesterAuth,
-      })
-      .from(turns)
-      .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
-      .where(eq(turns.id, at.id))
-      .limit(1);
-    channelId = turn?.own ?? turn?.slack?.channel_id ?? null;
-    if (channelId !== null) break;
-    if (turn?.parked != null) {
-      at = { id: turn.parked };
-      continue;
-    }
-    // A push follow-up keeps the requester of the turn that pushed, so it
-    // is limited on that turn's channel too.
-    const carried = pushCarriedFrom(turn?.auth);
-    [at] =
-      carried === null
-        ? []
-        : await tx
-            .select({ id: turns.id })
-            .from(turns)
-            .where(
-              and(eq(turns.sessionId, sessionId), eq(turns.sequence, carried)),
-            )
-            .limit(1);
-  }
-  return callerRefusalNow(tx, session, {
-    userId: requesterUserId,
-    channelId,
-  });
-}
-
-function pushCarriedFrom(auth: unknown): number | null {
-  if (typeof auth !== "object" || auth === null) return null;
-  const { method, carried_from: from } = auth as {
-    method?: unknown;
-    carried_from?: { turn?: unknown } | null;
-  };
-  if (method !== "push_decision" || typeof from?.turn !== "string") return null;
-  return parseTurnSequence(from.turn);
 }

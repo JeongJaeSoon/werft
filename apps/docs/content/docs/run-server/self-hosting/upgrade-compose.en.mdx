@@ -128,7 +128,10 @@ An installation upgrading to `v0.6.4` follows the sections below from the releas
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### Release that judges allows from parked turns again
 
-From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used. Close requests parked on `v0.6.4` before you upgrade by ending their sessions with **Terminate session**.
+From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used, and a parked turn whose requester the current caller limits refuse does not go on. The new worker judges the allow again; the new control-host judges the caller limits for the turn that carries a parked one on.
+
+- **Upgrade the control-host first or together, and take the worker all the way in the same upgrade.** Following [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) does this. A new worker on a previous control-host uses no session allow or grant and asks every such call on a card. A previous worker uses grants without judging them again, even on the new control-host.
+- **Close requests parked on `v0.6.4` before you upgrade by ending their sessions with Terminate session.** A turn that carries a parked turn on and was already made on `v0.6.4` from an answer is not judged again, and while you upgrade, a previous worker that takes a carrying turn uses its allow without judging it again.
 
 <a id="codex-엔진을-지운-릴리스" />
 ### Release that removes the Codex engine

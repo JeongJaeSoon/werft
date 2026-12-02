@@ -176,7 +176,7 @@ docker compose -p verify-ap-<run id> -f compose.yaml -f infra/compose.fake-model
 - `stack-cleanup`이 생기기 전에 띄운 run. `state.env`의 `COMPOSE_FILE`에 `compose.cleanup.yml`이 없다.
 - 같은 installation id를 쓰는 egress proxy나 컨테이너가 다른 project에 있을 때. 다른 곳에서 build해 다른 compose project의 label이 붙은 worker 이미지도 이 경우다. 이때 `stack-cleanup`은 아무것도 지우지 않는다.
 - 정리할 때 이 run의 scheduler가 아직 돌고 있을 때(위 Docker Desktop의 경우). 이때도 아무것도 지우지 않는다.
-- `stack-cleanup` 컨테이너가 처음 뜬 시각보다 먼저 만들어진 자원. 컨테이너·volume은 Docker가 초 단위로 적으므로 그 시각의 초와, 네트워크는 그 시각 자체와 비교한다. 같은 컨테이너를 다시 시작하면(stop 뒤 start, SIGKILL 뒤 `up`) 그 시각이 이어진다. 컨테이너를 새로 만들면(overlay를 바꾼 `up`, `--force-recreate`) 그 전 worker·네트워크·작업공간은 남는다.
+- 이 스택이 시작되기 전에 만들어진 자원. 시작 시각은 compose가 이 project에 만든 네트워크와 이 run의 `stack-cleanup` 컨테이너의 생성 시각 가운데 가장 이른 것이다. 네트워크는 첫 `up`에 생겨 `down`까지 남으므로, overlay를 바꾼 `up`이나 `--force-recreate`로 `stack-cleanup`을 새로 만들어도 시작 시각은 그대로다. `-f scripts/verify/compose.cleanup.yml`을 빠뜨린 down이 네트워크를 지운 뒤에는 남은 `stack-cleanup` 컨테이너의 시각을 쓴다. 그래서 둘이 겹친 경우(새로 만든 뒤 overlay를 빠뜨린 down)에만 그 전 자원이 남는다. 컨테이너·volume은 Docker가 초 단위로 적으므로 그 시각의 초와, 네트워크는 그 시각 자체와 비교한다. 읽을 시각이 하나도 없거나 Docker가 준 시각을 읽지 못하면 아무것도 지우지 않는다.
 - scheduler가 만들지 않은 것. 컨테이너는 `werft.managed=true`, 네트워크는 `werft.worker-network=true`, volume은 `<namespace>.managed=true`(namespace는 `EXECUTION_VOLUME_LABEL_NAMESPACE`, 기본 `werft`)인 것만 지운다. namespace를 바꾼 run은 아래 volume 확인도 그 namespace의 label로 한다.
 - 다른 project의 컨테이너가 붙은 `werft-net-*` 네트워크. 그 컨테이너도 떼어 내지 않는다.
 내린 뒤 이 run의 label로 0개인지 확인한다.

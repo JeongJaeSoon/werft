@@ -241,6 +241,11 @@ export async function cancelParkedRequests(
   tx: Database,
   scope: { sessionId: string; turnRowId?: number },
   now: Date,
+  error: { code: string; message: string } = {
+    code: "REQUEST_STALE",
+    message:
+      "the parked request was cancelled before its answer resumed the turn",
+  },
 ) {
   const cancelled = await tx
     .update(pendingRequests)
@@ -273,11 +278,7 @@ export async function cancelParkedRequests(
     .update(receipts)
     .set({
       status: "failed",
-      error: {
-        code: "REQUEST_STALE",
-        message:
-          "the parked request was cancelled before its answer resumed the turn",
-      },
+      error,
       updatedAt: now,
     })
     .where(

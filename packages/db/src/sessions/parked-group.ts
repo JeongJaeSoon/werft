@@ -39,6 +39,10 @@ import { enqueueWithin } from "./enqueue.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
+import {
+  callerLimitedReceiptError,
+  carriedTurnRefusal,
+} from "./turn-caller-limit.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 type GroupRow = typeof pendingRequests.$inferSelect;
@@ -205,10 +209,12 @@ export async function closeParkedGroup(
   const waitingFor = waiting.reduce((sum, count) => sum + count, 0);
   if (input.by === "resume") {
     if (waitingFor > 0) return { outcome: "pending_requests_open", waitingFor };
+    let resumed = false;
     for (const group of groups) {
-      await continueParkedTurn(tx, session, group, input.at);
+      const carried = await continueParkedTurn(tx, session, group, input.at);
+      resumed ||= carried === "continued";
     }
-    return { outcome: "ok", resumed: groups.length > 0, waitingFor: 0 };
+    return { outcome: "ok", resumed, waitingFor: 0 };
   }
   const parkedBySystem =
     session.admissionState === "paused" &&
@@ -220,6 +226,7 @@ export async function closeParkedGroup(
     return { outcome: "ok", resumed: false, waitingFor };
   }
   let continued = 0;
+  let refused = 0;
   let lastAnswered: GroupRow | undefined;
   for (const [index, group] of groups.entries()) {
     const answered = group.rows
@@ -229,7 +236,12 @@ export async function closeParkedGroup(
     // A pause holds an all-expired group for a person's resume; a drain
     // park has no pause to resume, so it carries on with the denials.
     if (answered.length === 0 && parkedBySystem) continue;
-    await continueParkedTurn(tx, session, group, input.at);
+    if (
+      (await continueParkedTurn(tx, session, group, input.at)) === "refused"
+    ) {
+      refused += 1;
+      continue;
+    }
     continued += 1;
     lastAnswered = answered.at(-1) ?? lastAnswered;
   }
@@ -240,7 +252,7 @@ export async function closeParkedGroup(
   // turn to carry on: one carried earlier may be waiting on a group that a
   // cancel, not an answer, took away.
   if (
-    continued < groups.length ||
+    continued + refused < groups.length ||
     (continued === 0 && !(await continuationQueued(tx, session.id)))
   ) {
     return { outcome: "ok", resumed: false, waitingFor };
@@ -273,7 +285,7 @@ async function continueParkedTurn(
   session: SessionRow,
   group: { turnRowId: number; rows: GroupRow[] },
   at: Date,
-) {
+): Promise<"continued" | "refused"> {
   await expireLapsedParked(tx, {
     sessionId: session.id,
     turnRowId: group.turnRowId,
@@ -294,6 +306,23 @@ async function continueParkedTurn(
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
   const parkedSequence = parkedTurn?.sequence ?? 0;
+  // A caller limit set since the park refuses the turn going on, as it
+  // would refuse an input from its requester: the group ends unused.
+  const limited = await carriedTurnRefusal(
+    tx,
+    session.id,
+    group.turnRowId,
+    group.rows[0]?.requestId ?? "",
+  );
+  if (limited !== null) {
+    await cancelParkedRequests(
+      tx,
+      { sessionId: session.id, turnRowId: group.turnRowId },
+      at,
+      callerLimitedReceiptError(limited),
+    );
+    return "refused";
+  }
   // A turn counts when it ran or still will: one cancelled or failed before
   // it started (a revoked continuation, a launch given up on) left nothing,
   // and a continuation of this very group is the turn taking over.
@@ -376,6 +405,7 @@ async function continueParkedTurn(
       })),
     );
   }
+  return "continued";
 }
 
 /**
