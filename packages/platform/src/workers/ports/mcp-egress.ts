@@ -27,9 +27,11 @@ export type McpSessionState = {
   actor: ReceiptActor | null;
 };
 
-/** A CREDENTIAL_UNBOUND receipt; `Result` is what it says of the exchange. */
+/** A refusal's receipt; `Result` is what it says of the exchange. */
 export type RefusalRecord<Result> = {
   id: string;
+  /** The error code the receipt and the refusal carry. */
+  code: "CREDENTIAL_UNBOUND" | "FORBIDDEN";
   ownerId: string;
   sessionId: string;
   turnId: string | null;
@@ -48,6 +50,30 @@ export type McpRefusalRecord = RefusalRecord<{
   reason: McpRefusalReason;
 }>;
 
+/**
+ * Why a server's own rule or setting refused an exchange: a FORBIDDEN
+ * receipt, the same for a built-in server and a workspace one.
+ */
+export type McpCallRefusalReason =
+  // The JSON-RPC method is not one the server's rule routes.
+  | "method_not_routed"
+  // A `tools/call` names a tool the server's rule does not list.
+  | "tool_not_allowed"
+  // The agent's switch for the built-in server is off.
+  | "server_off"
+  // The session names no one who started it, for the call to act as.
+  | "no_actor";
+
+/** Names the tool a `tools/call` asked for, never its arguments or answer. */
+export type McpCallRefusalRecord = RefusalRecord<{
+  attempt_id: string;
+  agent_id: string;
+  release_id: string;
+  server_id: string;
+  reason: McpCallRefusalReason;
+  tool?: string;
+}>;
+
 /** The reads behind a retired catalog server's refusal, and its receipts. */
 export interface McpEgressStore {
   /** Null when the session pins no agent release. */
@@ -60,5 +86,5 @@ export interface McpEgressStore {
    * cannot be written must not turn the refusal into an outage. The same
    * id twice is one receipt.
    */
-  recordRefusal(record: McpRefusalRecord): Promise<void>;
+  recordRefusal(record: McpRefusalRecord | McpCallRefusalRecord): Promise<void>;
 }

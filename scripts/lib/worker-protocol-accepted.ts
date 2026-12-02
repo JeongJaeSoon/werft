@@ -44,4 +44,13 @@ export const ACCEPTED: readonly {
     why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",
     proof: "packages/db/src/extensions/skills/plugin-names-claim.test.ts",
   },
+  ...[
+    "/finalize request $.terminal.context: no branch of the receiver's union accepts the sender; the closest one refuses:",
+    "  /finalize request $.terminal.context: the sender may send any value; the receiver does not accept every value",
+    "/finalize request $.terminal.phases_ms: the sender may send any value; the receiver does not accept every value",
+  ].map((problem) => ({
+    problem,
+    why: "A worker of the baseline release builds its finalize terminal from status, reason, result, usage and cost_usd alone, never `context` or `phases_ms`; the golden finalize bodies at that release pin exactly those keys. A newer worker sends them in the shape this control-host accepts.",
+    proof: "apps/worker/src/worker-host.golden.test.ts",
+  })),
 ];

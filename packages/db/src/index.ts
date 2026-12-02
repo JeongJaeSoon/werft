@@ -168,6 +168,7 @@ export {
 } from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
+export * from "./sessions/scheduler-wake.ts";
 export {
   parkDueRequests,
   timedParkDecision,
