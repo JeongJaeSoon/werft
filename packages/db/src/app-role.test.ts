@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash, createHmac } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -50,6 +51,40 @@ const stored = (db: PGlite, role = ROLE) =>
   one(db, "SELECT rolpassword AS secret FROM pg_authid WHERE rolname = $1", [
     role,
   ]).then((row) => (typeof row.secret === "string" ? row.secret : null));
+
+// RFC 7677 section 3: user "user", password "pencil".
+const RFC_SALT = "W22ZaJ0SNY7soEsUEjb6gQ==";
+const RFC_AUTH_MESSAGE = [
+  "n=user,r=rOprNGfwEbeRWgbNEkqO",
+  `r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=${RFC_SALT},i=4096`,
+  "c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0",
+].join(",");
+const RFC_CLIENT_PROOF = "dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=";
+const RFC_SERVER_SIGNATURE = "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=";
+
+test("the verifier holds the keys the RFC's example exchange proves, for its password and salt", () => {
+  const verifier = scramVerifier("pencil", Buffer.from(RFC_SALT, "base64"));
+  expect(verifier.startsWith(`SCRAM-SHA-256$4096:${RFC_SALT}$`)).toBe(true);
+  const [stored, server] = (verifier.split("$")[2] ?? "")
+    .split(":")
+    .map((key) => Buffer.from(key, "base64"));
+  if (stored === undefined || server === undefined)
+    throw new Error("the verifier has no two keys");
+  // What a server holding these keys signs is what the RFC's server sent.
+  expect(
+    createHmac("sha256", server).update(RFC_AUTH_MESSAGE).digest("base64"),
+  ).toBe(RFC_SERVER_SIGNATURE);
+  // And the proof the RFC's client sent opens to the client key it stores.
+  const signature = createHmac("sha256", stored)
+    .update(RFC_AUTH_MESSAGE)
+    .digest();
+  const clientKey = Buffer.from(RFC_CLIENT_PROOF, "base64").map(
+    (byte, index) => byte ^ (signature[index] ?? 0),
+  );
+  expect(createHash("sha256").update(clientKey).digest("base64")).toBe(
+    stored.toString("base64"),
+  );
+});
 
 describe("the role the apps connect as", () => {
   test("it is the one compose's apps name in their URL", async () => {

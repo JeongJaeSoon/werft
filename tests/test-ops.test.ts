@@ -2009,6 +2009,29 @@ exit 0
     COMPOSE_RENDER_TIMEOUT_MS,
   );
 
+  test(
+    "the apps' password equal to the superuser's is refused: an app would hold the superuser's",
+    async () => {
+      const model = render("s3");
+      const migrate = model.services?.migrate?.environment;
+      const postgres = model.services?.postgres?.environment;
+      if (migrate === undefined || postgres === undefined)
+        throw new Error("migrate or postgres has no environment");
+      const digest = await settingsDigest(document);
+      // The control: as rendered, the two differ and the render passes.
+      expect(
+        await checkRender(model, { settingsDigest: digest, store: "s3" }),
+      ).toBe(digest);
+      migrate.POSTGRES_APP_PASSWORD = postgres.POSTGRES_PASSWORD ?? "";
+      await expect(
+        checkRender(model, { settingsDigest: digest, store: "s3" }),
+      ).rejects.toThrow(
+        "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD",
+      );
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
   test("the settings digest follows the document's bytes", async () => {
     const before = await settingsDigest(document);
     expect(await settingsDigest(document)).toBe(before);
