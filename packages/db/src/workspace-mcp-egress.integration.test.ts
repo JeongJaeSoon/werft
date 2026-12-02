@@ -761,7 +761,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
           // A session has one open link at a time; the earlier ones closed
           // still count where its answers went.
           await pool.query(
-            "UPDATE session_links SET closed_at = now() WHERE session_id = $1 AND closed_at IS NULL",
+            "UPDATE session_links SET closed_at = now(), closed_reason = 'completed' WHERE session_id = $1 AND closed_at IS NULL",
             [sessionId],
           );
           await pool.query(
