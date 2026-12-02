@@ -26,7 +26,7 @@ function job(
   skips: IntegrationJob["skips"] = [],
   shards = 1,
 ): IntegrationJob {
-  return { domain, paths, skips, shards };
+  return { domain, paths, skips, shards, weights: {} };
 }
 
 /** An unsharded domain's one matrix entry. */
@@ -205,6 +205,44 @@ describe("integration-jobs.ts", () => {
     ).toThrow("db has 1 files for 2 shards");
   });
 
+  test("weights deal each file, heaviest first, to the lightest shard", () => {
+    const owned = ["a", "b", "c", "d"].map((n) => `${n}.test.ts`);
+    const weights = { "a.test.ts": 5, "b.test.ts": 4, "c.test.ts": 3 };
+    // By position c would join a, 8s against 5s; by weight it joins b, and
+    // d, which has no weight, counts as 1s.
+    expect([1, 2].map((shard) => shardFiles(owned, 2, shard, weights))).toEqual(
+      [
+        ["a.test.ts", "d.test.ts"],
+        ["b.test.ts", "c.test.ts"],
+      ],
+    );
+    for (const weights of [
+      "[1]",
+      "x",
+      "{a.test.ts: 0}",
+      "{a.test.ts: -1}",
+      "{a.test.ts: x}",
+    ]) {
+      expect(() =>
+        readJobs(
+          workflow(`          - domain: db
+            postgres: true
+            localstack: false
+            docker: false
+            weights: ${weights}
+            paths: [packages/db/]
+`),
+        ),
+      ).toThrow("db: weights must map test files to seconds above 0");
+    }
+    expect(() =>
+      assign(
+        ["a.test.ts"],
+        [{ ...job("a", ["a"]), weights: { "b.test.ts": 3 } }],
+      ),
+    ).toThrow("a: weight for b.test.ts, which it does not run");
+  });
+
   test("each shard is held to the declared skips of its own files only", () => {
     const skip = { file: "packages/storage/b.test.ts", test: "on macOS only" };
     const storage = job("storage", ["packages/storage/"], [skip], 2);
@@ -334,10 +372,10 @@ describe("integration-jobs.ts", () => {
     expect([...assigned.values()].flat().sort()).toEqual(files);
 
     // And each file of a sharded domain to exactly one of its shards.
-    for (const { domain, shards } of jobs) {
+    for (const { domain, shards, weights } of jobs) {
       const owned = assigned.get(domain)!;
       const split = Array.from({ length: shards }, (_, i) =>
-        shardFiles(owned, shards, i + 1),
+        shardFiles(owned, shards, i + 1, weights),
       );
       expect(split.every((part) => part.length > 0)).toBe(true);
       expect(split.flat().sort()).toEqual([...owned].sort());
