@@ -253,7 +253,7 @@ function RepositoryRow({
   );
 }
 
-function AddSkillRepository({
+export function AddSkillRepository({
   open,
   opener,
   onOpenChange,

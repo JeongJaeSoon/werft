@@ -870,7 +870,30 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       });
     }
     async function installed(agentId: string) {
-      await home(agentId, await identity(agentId));
+      const installationId = await identity(agentId);
+      await home(agentId, installationId);
+      return installationId;
+    }
+    async function privateChannel(
+      agentId: string,
+      installationId: string,
+      revokedAt: Date | null = null,
+    ) {
+      await db.insert(surfaceBindings).values({
+        id: randomUUID(),
+        workspaceId,
+        agentId,
+        surface: "slack",
+        installationId,
+        externalSurfaceId: `C${randomUUID().slice(0, 8)}`,
+        surfaceKind: "private_channel",
+        mode: "on",
+        ceilingActions: [],
+        ceilingDisclosure: "summary",
+        ...(revokedAt
+          ? { status: "revoked" as const, revokedAt }
+          : { status: "pending_approval" as const }),
+      });
     }
 
     const none = await newId();
@@ -921,6 +944,22 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       "active",
       await app(deletedInstalled, { state: "deleted", botTokenRef: null }),
     );
+    // A private channel waits for an agent admin's approval.
+    const waiting = await newId();
+    await app(waiting);
+    await privateChannel(waiting, await installed(waiting));
+    // The home step comes before a channel waiting for approval.
+    const waitingHomeless = await newId();
+    await app(waitingHomeless);
+    await privateChannel(waitingHomeless, await identity(waitingHomeless));
+    // A request revoked before approval asks nothing.
+    const waitingRevoked = await newId();
+    await app(waitingRevoked);
+    await privateChannel(
+      waitingRevoked,
+      await installed(waitingRevoked),
+      new Date(),
+    );
 
     const page = await agentsService.listAgents(owner, {
       ...PAGE,
@@ -942,6 +981,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         unverifiedHomeless,
         homeless,
         deleted,
+        waiting,
+        waitingHomeless,
+        waitingRevoked,
       ].map((id) => actions.get(id)),
     ).toEqual([
       null,
@@ -953,6 +995,9 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       "reinstall",
       "home_unset",
       "events_unverified",
+      "home_unset",
+      null,
+      "channel_pending",
       "home_unset",
       null,
     ]);

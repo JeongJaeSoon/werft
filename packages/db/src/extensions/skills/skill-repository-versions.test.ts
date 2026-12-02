@@ -1496,41 +1496,16 @@ describe("what changed between the gate's answer and the write", () => {
   });
 });
 
-describe("the per-skill controls of a host that knows no repositories", () => {
-  test("write nothing to a repository's skill: no version, no sync, no auto-approve, no step back", async () => {
+describe("the controls a repository's skill does not take", () => {
+  test("write nothing to it: no upload, no step back", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
     if (one.outcome !== "registered") throw new Error(one.outcome);
-    const sources = createPostgresSkillGitSourceStore(db);
     const legacy = createExtensionBundleService({
       store: ws.store,
       objects: ws.objects,
       hosts: plainTextHostExtractor,
     });
-    const location = {
-      repositoryId: 7,
-      path: "skills/pdf",
-      ref: "main",
-      commit: COMMIT_B,
-    };
-    const manual = {
-      kind: "manual" as const,
-      deliveryId: null,
-      userId: ws.owner.userId,
-    };
-    // The per-skill sync, an upload and a second registration.
-    expect(
-      await legacy.register({
-        principal: { ownerId: ws.workspaceId },
-        name: "skills:pdf",
-        slug: "skills",
-        files: files("pdf", "Second."),
-        label: "skills:pdf",
-        source: "github",
-        skill: true,
-        git: { location, trigger: manual, checkedAt: AT, leaseToken: "t" },
-      }),
-    ).toEqual({ outcome: "source_mismatch" });
     expect(
       await legacy.register({
         principal: ws.owner.caller,
@@ -1542,61 +1517,7 @@ describe("the per-skill controls of a host that knows no repositories", () => {
         skill: true,
       }),
     ).toEqual({ outcome: "source_mismatch" });
-    expect(
-      await legacy.register({
-        principal: ws.owner.caller,
-        name: "skills:pdf",
-        slug: "skills",
-        files: files("pdf", "Second."),
-        label: "skills:pdf",
-        source: "github",
-        skill: true,
-        git: {
-          location,
-          trigger: manual,
-          checkedAt: AT,
-          newSource: {
-            connectionId: ws.connectionId,
-            installationId: 40,
-            access: "public",
-            repositoryId: 7,
-            repository: "anthropics/skills",
-          },
-        },
-      }),
-    ).toEqual({ outcome: "source_mismatch" });
     expect(await ws.versions()).toHaveLength(1);
-
-    const managed = {
-      workspaceId: ws.workspaceId,
-      name: "skills:pdf",
-      receiptId: randomUUID(),
-      principal: ws.owner.caller,
-      managerRoles: EXTENSION_MANAGER_ROLES,
-    };
-    expect(await sources.setEnabled({ ...managed, enabled: true })).toEqual({
-      outcome: "repository_skill",
-    });
-    expect(await sources.setAutoApprove({ ...managed, action: "on" })).toEqual({
-      outcome: "repository_skill",
-    });
-    expect(
-      await sources.begin(ws.workspaceId, "skills:pdf", manual, 1_000),
-    ).toEqual({
-      outcome: "repository_skill",
-    });
-    // Neither the daily pass nor a push finds it.
-    expect(
-      await sources.due(new Date(AT.getTime() + 864e5 * 365), 10, 1_000),
-    ).toEqual([]);
-    expect(
-      await sources.matching({
-        connectionIds: [ws.connectionId],
-        installationId: 40,
-        repositoryId: 7,
-        ref: "main",
-      }),
-    ).toEqual([]);
     expect(
       await ws.store.revert({
         receiptId: randomUUID(),
@@ -1663,7 +1584,9 @@ describe("a check that wrote no version", () => {
     expect((await ws.skill()).currentVersionId).toBe(one.bundle.id);
     const sources = createPostgresSkillGitSourceStore(db);
     expect(
-      (await sources.get(ws.workspaceId, "skills:pdf"))?.lastCheck,
+      (await sources.list(ws.workspaceId)).find(
+        (source) => source.name === "skills:pdf",
+      )?.lastCheck,
     ).toMatchObject({
       result: "rejected",
       commit: COMMIT_B,

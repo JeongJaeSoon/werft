@@ -11,7 +11,7 @@ import {
 import type {
   GitHubRepositoryTree,
   GitHubTreeEntry,
-} from "./skill-git-sync.ts";
+} from "./skill-github-reader.ts";
 import {
   listSkillRepository,
   MARKETPLACE_FILE,

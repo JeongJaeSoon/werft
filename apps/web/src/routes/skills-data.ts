@@ -4,7 +4,6 @@ import type {
   AgentSkillList,
   PutSkillAttachmentRequest,
   Skill,
-  SkillAutoApprovalReason,
   SkillCheckRule,
   SkillList,
   SkillRepositoryList,
@@ -184,23 +183,14 @@ export const CHECK_RULE_WHY = {
   description_changed: "skills.checks.why.description_changed",
 } as const satisfies Record<SkillCheckRule, MessageKey>;
 
-export const AUTO_APPROVAL_REASON = {
-  checks_failed: "skills.sync.autoApproval.reason.checks_failed",
-  baseline_changed: "skills.sync.autoApproval.reason.baseline_changed",
-} as const satisfies Record<SkillAutoApprovalReason, MessageKey>;
-
 const REFUSALS = {
   self_review: "skills.refused.self_review",
   version_archived: "skills.refused.version_archived",
   name_taken: "skills.refused.name_taken",
   source_mismatch: "skills.refused.source_mismatch",
+  name_retired: "skills.refused.name_retired",
   skill_invalid: "skills.refused.skill_invalid",
   ref_not_found: "skills.refused.ref_not_found",
-  connection_required: "skills.refused.connection_required",
-  connection_not_found: "skills.refused.connection_not_found",
-  repository_not_installed: "skills.refused.repository_not_installed",
-  path_not_found: "skills.refused.path_not_found",
-  not_branch: "skills.refused.not_branch",
   github_unreachable: "skills.refused.github_unreachable",
   github_rejected: "skills.refused.github_rejected",
   not_approved: "skills.refused.not_approved",

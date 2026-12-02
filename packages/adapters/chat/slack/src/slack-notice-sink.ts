@@ -11,7 +11,7 @@ export type SlackNoticeRecord = {
   slackAppId: string;
   teamId: string;
   channelId: string;
-  /** The thread's root ts, where the ephemeral answer goes. */
+  /** The thread's root ts, where the ephemeral answer goes; "" for the channel. */
   threadTs: string;
   slackUserId: string;
   /** The policy's reason, or the channel kind Slack's event disagreed on. */
