@@ -53,6 +53,7 @@ import {
   type LifecycleStop,
   messageOrigin,
   placeSource,
+  RETRYABLE_SESSION_CODES,
   type SessionService,
   SessionServiceError,
   type SessionStop,
@@ -160,11 +161,6 @@ const UNHEARD_MENTION_NOTICE: Partial<
 > = {
   agent_inactive: "agentInactive",
 };
-
-const RETRYABLE_SESSION_CODES = new Set([
-  "RATE_LIMITED",
-  "BACKEND_UNAVAILABLE",
-]);
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -1734,9 +1730,40 @@ export function createSlackSessionHandler(
       await stopIfLeft();
       // Input queued until now is cancelled: the thread's earlier posts are
       // in, and its later ones wait for this event's lease.
-      const stopped = await deps.stops.stop(caller, sessionId, {
-        idempotencyKey: stopKey,
-      });
+      let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
+      try {
+        stopped = await deps.stops.stop(caller, sessionId, {
+          idempotencyKey: stopKey,
+        });
+      } catch (error) {
+        if (
+          !(error instanceof SessionServiceError) ||
+          RETRYABLE_SESSION_CODES.has(error.code)
+        ) {
+          throw error;
+        }
+        // A refusal waiting cannot clear: told once, and the thread's next
+        // post is not held behind five more tries.
+        deps.logger.info("Slack stop request refused", {
+          ...ids,
+          session_id: sessionId,
+          code: error.code,
+        });
+        await deps.notices.record({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+          slackUserId: event.user,
+          reason: "stop_failed",
+          notice: { message: "stopFailed" },
+          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
+        });
+        throw new SlackInboundDropped("stop_failed");
+      }
       deps.logger.info("Slack stop request", {
         ...ids,
         session_id: sessionId,

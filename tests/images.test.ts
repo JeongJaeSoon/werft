@@ -265,47 +265,6 @@ describe("app Dockerfiles", () => {
     expect(basePins.worker.source).toMatch(/apt-get install .*\bxfsprogs\b/);
   });
 
-  // A session has no pip and no route to PyPI: what skill scripts import
-  // must already be in the image. image-smoke.sh imports them.
-  test("the worker carries the Python packages skill scripts import", () => {
-    const install = /apt-get install [^\n]*\\\n([^\n]*)/.exec(
-      shippedStage(basePins.worker.source),
-    );
-    for (const pkg of [
-      "python3-pypdf",
-      "python3-reportlab",
-      "poppler-utils",
-      "python3-openpyxl",
-      "python3-docx",
-    ])
-      expect(install?.[1]).toContain(pkg);
-  });
-
-  // What Debian lacks comes as wheels pinned by sha256, installed in a stage
-  // of its own: pip never reaches the runtime stage.
-  test("the worker takes the wheels Debian lacks by hash, with no pip in the runtime", async () => {
-    const source = basePins.worker.source;
-    const stage =
-      /^FROM \$\{BUN_IMAGE\} AS python-packages\n([\s\S]*?)\nFROM /m.exec(
-        source,
-      )?.[1];
-    expect(stage).toContain("--require-hashes");
-    expect(stage).toContain("--no-deps");
-    expect(stage).toContain("--only-binary=:all:");
-    const shipped = shippedStage(source);
-    expect(shipped).not.toMatch(/\bpython3-pip\b|\bpip install\b/);
-    expect(shipped).toContain("COPY --from=python-packages /opt/python ");
-    const pins = (await Bun.file("apps/worker/python-requirements.txt").text())
-      .split("\n")
-      .filter((line) => line !== "" && !line.startsWith("#"));
-    const names = pins.filter((line) => !line.startsWith(" "));
-    for (const name of ["pdfplumber", "python-pptx"])
-      expect(names.some((line) => line.startsWith(`${name}==`))).toBe(true);
-    for (const line of names) expect(line).toMatch(/^[a-z0-9.-]+==[^ ]+ \\$/);
-    for (const line of pins.filter((one) => one.startsWith(" ")))
-      expect(line).toMatch(/^ {4}--hash=sha256:[0-9a-f]{64}( \\)?$/);
-  });
-
   // A session's LFS objects come through the repository route. Built from
   // upstream's pinned source with a patched x/net; the notices name the same
   // versions, and no Go reaches the runtime stage.

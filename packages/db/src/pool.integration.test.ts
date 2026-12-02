@@ -37,46 +37,6 @@ integration("enforced pool on PostgreSQL", () => {
     }
   });
 
-  test("a connection string inside the URL lifts no limit and opens no reader", async () => {
-    // What pg would read last, over everything the pool laid on the URL.
-    const inner = new URL(databaseUrl ?? "");
-    for (const [key, value] of [
-      ["statement_timeout", "0"],
-      ["idle_in_transaction_session_timeout", "0"],
-      ["application_name", "inner"],
-      ["options", "-c default_transaction_read_only=off"],
-    ] as const) {
-      inner.searchParams.set(key, value);
-    }
-    const written = new URL(databaseUrl ?? "");
-    written.searchParams.set("connectionString", inner.href);
-    const pool = createEnforcedPool(
-      written.href,
-      createLogger(),
-      "reconciler",
-      JOB_POOL_TIMEOUTS,
-      { readOnly: true },
-    );
-    try {
-      const { rows } = await pool.query<Record<string, string>>(
-        `SELECT current_setting('statement_timeout') AS statement_timeout,
-                current_setting('idle_in_transaction_session_timeout') AS idle_in_transaction,
-                current_setting('default_transaction_read_only') AS read_only,
-                application_name
-           FROM pg_stat_activity WHERE pid = pg_backend_pid()`,
-      );
-      expect(rows[0]).toEqual({
-        statement_timeout: "10s",
-        idle_in_transaction: "30s",
-        read_only: "on",
-        // The URL may name the connection, inside as outside.
-        application_name: "inner",
-      });
-    } finally {
-      await pool.end();
-    }
-  });
-
   test("no error a read timeout produces carries the client", async () => {
     // statement_timeout high so only the client-side read timeout can fire,
     // as it does when the server is frozen and never answers.

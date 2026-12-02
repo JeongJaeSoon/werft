@@ -10233,6 +10233,35 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     expect(view.threadNotices).toEqual([]);
   });
 
+  test("a stop the session refuses for good ends dropped at once, says so to the writer alone, and the thread's next post is taken", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    // A running turn with no attempt is the legacy pod lifecycle's: it cannot
+    // be interrupted, and asking again will not change that.
+    await setTurn(session.id, 1, { attemptId: null });
+    await deliver(fixture, post(at(1), { text: "stop" }));
+    expect(await drain(view.handle)).toMatchObject({
+      dropped: 1,
+      retried: 0,
+      failed: 0,
+    });
+    expect((await inboxDrops()).at(-1)).toEqual({
+      status: "dropped",
+      dropReason: "stop_failed",
+    });
+    expect(view.notices).toMatchObject([
+      { reason: "stop_failed", notice: { message: "stopFailed" } },
+    ]);
+    expect(view.threadNotices).toEqual([]);
+    await deliver(fixture, post(at(2), { text: "then the docs" }));
+    expect(await drain(view.handle)).toMatchObject({
+      processed: 1,
+      retried: 0,
+    });
+    expect((await turnsOf(session.id)).map((turn) => turn.message).at(-1)).toBe(
+      "then the docs",
+    );
+  });
+
   test("a stop word the member may not use, refused as input by the storage limit, ends dropped and says nothing more", async () => {
     const { fixture, view, session, post } = await workingThread();
     await member(fixture, "U0MEMBER");
