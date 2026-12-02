@@ -1,6 +1,6 @@
 {
-  "id": "3e0714fd-fbd1-4e40-8cf5-6f726b9dc564",
-  "prevId": "d91dbc68-cb9c-4da2-95c3-3e6b2e2de900",
+  "id": "a3503d21-1f0a-4969-8e85-74a7ebd60909",
+  "prevId": "b3fffb5f-c620-4b63-b66c-cf69bc971c38",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -19902,7 +19902,7 @@
         },
         "slack_inbound_events_drop_reason_check": {
           "name": "slack_inbound_events_drop_reason_check",
-          "value": "\"slack_inbound_events\".\"drop_reason\" IS NULL OR \"slack_inbound_events\".\"drop_reason\" IN ('not_installed','installation_unverified','installation_revoked','unidentified','identity_revoked','bot_mismatch','agent_mismatch','agent_archived','app_mismatch','bot_message','bot_allowlist_empty','bot_not_allowed','own_bot_user','werft_agent_bot','slackbot','message_subtype','unsupported_event','user_tokens_only','channel_pending_approval','channel_left','channel_gone','storage_limit_exceeded')"
+          "value": "\"slack_inbound_events\".\"drop_reason\" IS NULL OR \"slack_inbound_events\".\"drop_reason\" IN ('not_installed','installation_unverified','installation_revoked','unidentified','identity_revoked','bot_mismatch','agent_mismatch','agent_archived','app_mismatch','bot_message','bot_allowlist_empty','bot_not_allowed','own_bot_user','werft_agent_bot','slackbot','message_subtype','unsupported_event','user_tokens_only','channel_pending_approval','channel_left','channel_gone','storage_limit_exceeded','stop_failed')"
         },
         "slack_inbound_events_payload_check": {
           "name": "slack_inbound_events_payload_check",
