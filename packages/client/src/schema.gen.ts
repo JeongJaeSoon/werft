@@ -4386,7 +4386,7 @@ export interface paths {
         put?: never;
         /**
          * GitHub's webhook URL for the workspaces' GitHub Apps
-         * @description Called by GitHub, not by people: an App's webhook points here (`<webhook_public_url>/v1/github/webhook`, saved with PUT /v1/github-webhook-settings), one URL for every App. `X-GitHub-Hook-Installation-Target-ID` names the App; the raw body, read up to 64 KiB (413 above that), must carry an `X-Hub-Signature-256` that one stored webhook secret of that App verifies, compared in constant time, before anything in it is read. A missing or wrong signature, or an App with no secret stored, answers 401 and starts nothing. A signed `push` is read only for `installation.id`, `repository.id` and `ref`, and starts a check of every Git skill whose sync is on with that installation, repository (by id) and ref, for the workspaces whose secret verified it; the check resolves the ref through the GitHub API again and never uses the commit or files the body names. It answers 202 before the checks run. Any other event answers 202 and is ignored. Deliveries are not deduplicated by `X-GitHub-Delivery`: the check gives the same result however often a push arrives. Rate limited per App and overall before any database read (429).
+         * @description Called by GitHub, not by people: an App's webhook points here (`<webhook_public_url>/v1/github/webhook`, saved with PUT /v1/github-webhook-settings), one URL for every App. `X-GitHub-Hook-Installation-Target-ID` names the App; the raw body, read up to 64 KiB (413 above that), must carry an `X-Hub-Signature-256` that one stored webhook secret of that App verifies, compared in constant time, before anything in it is read. A missing or wrong signature, or an App with no secret stored, answers 401 and starts nothing. A signed `push` is read only for `installation.id`, `repository.id` and `ref`, and wakes the check of every skill repository read through `installation` of a connection whose secret verified it, with that installation and repository (by id), following the branch or tag `ref` names, with a skill switched on and not last stopped by `access_lost` or `owner_changed`; a repository read as `public` takes no push. The check is the one **Check now** runs, with `last_sync.trigger.kind` `push`: it asks GitHub again, before any of the repository's data, whether an installation of its App still covers it, unsuspended and granted contents, resolves the ref itself and never uses the commit or files the body names, and what passes waits for an admin's approval. Pushes that arrive while a check of the repository runs fold into one more run. It answers 202 before the checks run. Any other event, or a push that matches no repository, answers 202 and wakes nothing. Deliveries are not deduplicated by `X-GitHub-Delivery`: a check reads the repository as it is now, however often a push arrives. Rate limited per App and overall before any database read (429): past the App's rate every push of that App is refused, and its repositories find new versions at the daily check or **Check now**.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -5406,7 +5406,7 @@ export interface paths {
          * What the sessions created in a period cost and the pull requests they made
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `session_count` and `cost_usd` are the summary's.
          *
-         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `cost_per_merged_pr_usd` is every session's cost over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
+         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
          *
          *     `group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.
          *
@@ -10777,6 +10777,8 @@ export interface components {
             closed_pr_count: number;
             cost_of_merged_sessions_usd: string;
             cost_per_merged_pr_usd: string | null;
+            conversation_cost_usd: string;
+            conversation_cost_complete: boolean;
             /** @enum {string} */
             scope: "installation" | "me" | "agent";
             period: {
@@ -10799,6 +10801,8 @@ export interface components {
                 closed_pr_count: number;
                 cost_of_merged_sessions_usd: string;
                 cost_per_merged_pr_usd: string | null;
+                conversation_cost_usd: string;
+                conversation_cost_complete: boolean;
                 id: string | null;
                 name: string | null;
             }[];
@@ -12931,7 +12935,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13078,7 +13082,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -13170,7 +13174,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13242,7 +13246,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13389,7 +13393,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -13474,7 +13478,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13548,7 +13552,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13695,7 +13699,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -13788,7 +13792,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13935,7 +13939,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -14031,7 +14035,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -14178,7 +14182,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -14270,7 +14274,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -14417,7 +14421,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -55023,7 +55027,9 @@ export interface operations {
                      *       "merged_pr_count": 2,
                      *       "closed_pr_count": 1,
                      *       "cost_of_merged_sessions_usd": "1.380000",
-                     *       "cost_per_merged_pr_usd": "2.060000"
+                     *       "cost_per_merged_pr_usd": "2.110000",
+                     *       "conversation_cost_usd": "0.100000",
+                     *       "conversation_cost_complete": true
                      *     }
                      */
                     "application/json": components["schemas"]["UsageOutcomesResponse"];

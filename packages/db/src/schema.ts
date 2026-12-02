@@ -145,6 +145,7 @@ import {
   SESSION_SCOPE_VALUES,
   SESSION_SHARE_SCOPE_VALUES,
   SESSION_STATUS_VALUES,
+  type SessionId,
   type SessionLinkReportMode,
   type SessionOutcome,
   type SessionOutcomeCheckError,
@@ -6248,6 +6249,38 @@ export const conversationTurnPermits = pgTable(
       "conversation_turn_permits_refused_by_check",
       sql`${table.refusedBy} IN (${sql.raw(sqlList(CONVERSATION_CALL_REFUSED_BY_VALUES))})`,
     ),
+  ],
+);
+
+/**
+ * The task sessions a conversation turn opened, so a session's cost can be
+ * read with the cost of the turn that opened it. Written with the turn's
+ * `opened` effect, in its transaction. A session is opened by one turn at
+ * most; a turn may open more. Goes with either side: a purged session or a
+ * deleted turn leaves nothing to tie.
+ */
+export const conversationTurnSessions = pgTable(
+  "conversation_turn_sessions",
+  {
+    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    sessionId: uuid("session_id").$type<SessionId>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.turnId, table.sessionId] }),
+    uniqueIndex("conversation_turn_sessions_session_uniq").on(table.sessionId),
+    foreignKey({
+      name: "conversation_turn_sessions_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "conversation_turn_sessions_session_fk",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("cascade"),
   ],
 );
 

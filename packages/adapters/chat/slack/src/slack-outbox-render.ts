@@ -126,31 +126,10 @@ function outboxEscaper(
     });
 }
 
-// A section's text may not pass 3000 characters, and a message holds 50 blocks.
-const SECTION_TEXT_MAX = 3_000;
-
-/** Whole lines, each piece within the section limit; null when that cannot be. */
-function sectionPieces(text: string): string[] | null {
-  const pieces: string[] = [];
-  let current = "";
-  for (const line of text.split("\n")) {
-    if (line.length > SECTION_TEXT_MAX) return null;
-    if (current !== "" && current.length + line.length + 1 > SECTION_TEXT_MAX) {
-      pieces.push(current);
-      current = line;
-    } else current = current === "" ? line : `${current}\n${line}`;
-  }
-  pieces.push(current);
-  // A cut inside a code fence would leave both halves unclosed.
-  return pieces.every((piece) => piece.split("```").length % 2 === 1)
-    ? pieces
-    : null;
-}
-
 /**
  * The reply as Slack blocks when it holds a table that fits a table block:
  * the text around it in sections, the table, then the link. Null when the
- * reply has no such table or a piece cannot fit; the plain text then carries
+ * reply has no such table or too many blocks; the plain text then carries
  * the table as one line per row.
  */
 export function slackReplyBlocks(
@@ -172,11 +151,10 @@ export function slackReplyBlocks(
       });
       continue;
     }
-    const pieces = sectionPieces(escaped(part.text));
-    if (pieces === null) return null;
-    for (const text of pieces) {
-      blocks.push({ type: "section", text: { type: "mrkdwn", text } });
-    }
+    // The text after a table opens with the break that closed the table.
+    const sections = slackTextSections(escaped(part.text).replace(/^\n+/, ""));
+    if (sections === null) return null;
+    blocks.push(...sections);
   }
   const link = outboxLink(body);
   if (link !== "") {
@@ -317,15 +295,7 @@ export function slackOutboxPresentation(
       : { kind: "blocks", blocks: table, fallback: true };
   }
   // The text, then the AI line; too big for blocks, the text carries both.
-  // A conversation's answer is cut at line ends alone, as before.
-  const said =
-    table ??
-    (claim.kind === "conversation_reply"
-      ? (sectionPieces(slackOutboxText(claim.body, guard))?.map((text) => ({
-          type: "section",
-          text: { type: "mrkdwn", text },
-        })) ?? null)
-      : slackTextSections(slackOutboxText(claim.body, guard)));
+  const said = table ?? slackTextSections(slackOutboxText(claim.body, guard));
   return said === null || said.length >= 50
     ? { kind: "text" }
     : {

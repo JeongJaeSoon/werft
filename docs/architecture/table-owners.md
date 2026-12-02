@@ -65,6 +65,7 @@
 | `conversation_topics` | `conversations` | Wache |
 | `conversation_turn_permits` | `conversations` | Wache |
 | `conversation_turn_queue` | `conversations` | Wache |
+| `conversation_turn_sessions` | `conversations` | Wache |
 | `conversation_turns` | `conversations` | Wache |
 | `conversations` | `conversations` | Wache |
 | `judgment_batches` | `conversations` | Wache |

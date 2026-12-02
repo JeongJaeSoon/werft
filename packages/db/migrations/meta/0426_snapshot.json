@@ -1,5 +1,5 @@
 {
-  "id": "24a3466a-64f3-4774-9214-f9df613b9439",
+  "id": "97c4207e-d26d-4e82-82ae-882eb0000871",
   "prevId": "678a9b46-c558-41f3-b3e2-7e9f1d281354",
   "version": "7",
   "dialect": "postgresql",
@@ -1625,6 +1625,92 @@
         "agent_identities_credential_ref_check": {
           "name": "agent_identities_credential_ref_check",
           "value": "\"agent_identities\".\"credential_ref\" ~ '^[a-z0-9][a-z0-9._:/-]{0,127}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.agent_mcp_settings": {
+      "name": "agent_mcp_settings",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "server": {
+          "name": "server",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "allowed_tools": {
+          "name": "allowed_tools",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_refs": {
+          "name": "credential_refs",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agent_mcp_settings_agent_fk": {
+          "name": "agent_mcp_settings_agent_fk",
+          "tableFrom": "agent_mcp_settings",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_mcp_settings_allowed_tools_check": {
+          "name": "agent_mcp_settings_allowed_tools_check",
+          "value": "jsonb_typeof(\"agent_mcp_settings\".\"allowed_tools\") = 'array' AND NOT jsonb_path_exists(\"agent_mcp_settings\".\"allowed_tools\", 'strict $[*] ? (@.type() != \"string\")') AND (\"agent_mcp_settings\".\"server\" IS NOT NULL OR jsonb_array_length(\"agent_mcp_settings\".\"allowed_tools\") = 0) AND (\"agent_mcp_settings\".\"server\" IS NULL OR NOT jsonb_path_exists(\"agent_mcp_settings\".\"allowed_tools\", 'strict $[*] ? (!(@ starts with $p) || @ == $p || @ like_regex \"^.{129,}$\")', jsonb_build_object('p', 'mcp__' || \"agent_mcp_settings\".\"server\" || '__')))"
+        },
+        "agent_mcp_settings_credential_refs_check": {
+          "name": "agent_mcp_settings_credential_refs_check",
+          "value": "jsonb_typeof(\"agent_mcp_settings\".\"credential_refs\") = 'array' AND jsonb_array_length(\"agent_mcp_settings\".\"credential_refs\") <= 32 AND NOT jsonb_path_exists(\"agent_mcp_settings\".\"credential_refs\", 'strict $[*] ? (@.type() != \"string\")') AND NOT jsonb_path_exists(\"agent_mcp_settings\".\"credential_refs\", 'strict $[*] ? (!(@ like_regex \"^[a-z0-9][a-z0-9._:/-]{0,127}$\"))')"
+        },
+        "agent_mcp_settings_server_check": {
+          "name": "agent_mcp_settings_server_check",
+          "value": "\"agent_mcp_settings\".\"server\" IS NULL OR \"agent_mcp_settings\".\"server\" ~ '^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$'"
         }
       },
       "isRLSEnabled": false
@@ -7472,6 +7558,78 @@
       },
       "isRLSEnabled": false
     },
+    "public.conversation_turn_sessions": {
+      "name": "conversation_turn_sessions",
+      "schema": "",
+      "columns": {
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "conversation_turn_sessions_session_uniq": {
+          "name": "conversation_turn_sessions_session_uniq",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "conversation_turn_sessions_turn_fk": {
+          "name": "conversation_turn_sessions_turn_fk",
+          "tableFrom": "conversation_turn_sessions",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "conversation_turn_sessions_session_fk": {
+          "name": "conversation_turn_sessions_session_fk",
+          "tableFrom": "conversation_turn_sessions",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "conversation_turn_sessions_turn_id_session_id_pk": {
+          "name": "conversation_turn_sessions_turn_id_session_id_pk",
+          "columns": ["turn_id", "session_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.conversation_turns": {
       "name": "conversation_turns",
       "schema": "",
@@ -11794,6 +11952,124 @@
         "lost_checkpoint_notices_closed_check": {
           "name": "lost_checkpoint_notices_closed_check",
           "value": "\"lost_checkpoint_notices\".\"closed_by\" IS NULL OR \"lost_checkpoint_notices\".\"closed_at\" IS NOT NULL"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.mcp_servers": {
+      "name": "mcp_servers",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_ref": {
+          "name": "credential_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "auth": {
+          "name": "auth",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_source": {
+          "name": "credential_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "carried_auth": {
+          "name": "carried_auth",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "workspaces": {
+          "name": "workspaces",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "disabled_at": {
+          "name": "disabled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disabled_by": {
+          "name": "disabled_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mcp_servers_disabled_by_users_id_fk": {
+          "name": "mcp_servers_disabled_by_users_id_fk",
+          "tableFrom": "mcp_servers",
+          "tableTo": "users",
+          "columnsFrom": ["disabled_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "mcp_servers_created_by_users_id_fk": {
+          "name": "mcp_servers_created_by_users_id_fk",
+          "tableFrom": "mcp_servers",
+          "tableTo": "users",
+          "columnsFrom": ["created_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "mcp_servers_credential_source_check": {
+          "name": "mcp_servers_credential_source_check",
+          "value": "\"mcp_servers\".\"credential_source\" = 'stored' AND COALESCE(\"mcp_servers\".\"auth\" ? 'stored' AND NOT \"mcp_servers\".\"auth\" ?| array['value_env', 'secret_id'], false)"
+        },
+        "mcp_servers_origin_check": {
+          "name": "mcp_servers_origin_check",
+          "value": "\"mcp_servers\".\"origin\" IN ('import', 'console')"
+        },
+        "mcp_servers_github_reserved_check": {
+          "name": "mcp_servers_github_reserved_check",
+          "value": "\"mcp_servers\".\"id\" <> 'github'"
         }
       },
       "isRLSEnabled": false

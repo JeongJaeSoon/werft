@@ -122,11 +122,15 @@ const TRIGGER_LABEL = {
   ref: "skills.repos.trigger.ref",
   daily: "skills.repos.trigger.daily",
   enable: "skills.repos.trigger.enable",
+  push: "skills.repos.trigger.push",
 } as const satisfies Record<SkillRepositoryTriggerKind, MessageKey>;
 
 export const syncText = (t: Translate, sync: SkillRepositorySync) =>
   t("skills.repos.syncValue", {
-    trigger: t(TRIGGER_LABEL[sync.trigger.kind]),
+    // A kind a later API added reads as a check, not a missing label.
+    trigger: t(
+      known(TRIGGER_LABEL, sync.trigger.kind) ?? "skills.repos.trigger.unknown",
+    ),
     result: t(syncResultLabel(sync.result)),
   });
 

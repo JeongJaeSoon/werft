@@ -87,6 +87,26 @@ export type SchedulerLogger = {
   warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
 };
 
+/**
+ * What the egress proxy did to a worker's claim, read from the worker's log
+ * tail. `not_allowlisted`: the proxy's allowlist did not name the gateway,
+ * `said` being what the worker printed for it. `unconfirmed`: a 403 that
+ * was not the gateway's, but not the allowlist's either.
+ */
+export type ProxyRefusal =
+  | {
+      kind: "not_allowlisted";
+      said: "HTTP 403" | "destination is not allowlisted";
+    }
+  | { kind: "unconfirmed" };
+
+/** The proxy refusal's line with nothing about any one deployment. */
+export function proxyRefusalText(refusal: ProxyRefusal): string {
+  return refusal.kind === "unconfirmed"
+    ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+}
+
 export type SchedulerOptions = {
   backend: ExecutionBackend;
   /** See `DEFAULT_DRAIN_DEADLINE_MS`. */
@@ -120,6 +140,12 @@ export type SchedulerOptions = {
   launchRetryCapMs?: number;
   logger: SchedulerLogger;
   now?: () => Date;
+  /**
+   * The line the operator reads when the egress proxy turned a worker's claim
+   * away; the composition root adds where its deployment documents the fix.
+   * Left out, `proxyRefusalText`.
+   */
+  proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
   /** Replacements per launch before it is closed instead; see the default. */
   replacementLimit?: number;
   resources: ExecutionResources;

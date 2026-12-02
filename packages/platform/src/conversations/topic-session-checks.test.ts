@@ -7,12 +7,12 @@ import {
   conversationRuntimeTurnSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
-import type { ConversationTopicTurn } from "../ports/conversation-read-tool-store.ts";
 import type {
   TopicRef,
   TopicTurnContext,
   TopicTurnContexts,
 } from "./context-assembler.ts";
+import type { ConversationTopicTurn } from "./ports/conversation-read-tool-store.ts";
 import { SOURCE_SET_LIMIT, type SourceKey } from "./source-sets.ts";
 import { createTopicSessionChecks } from "./topic-session-checks.ts";
 
