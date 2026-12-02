@@ -38,6 +38,7 @@ import {
   eq,
   gt,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -657,6 +658,23 @@ export function createPostgresConversationCalls(
   return {
     issueAtomic: (input) => issueIn(db, input),
 
+    // A call a grant could still take, unbound or bound: which exchange it
+    // is bound to is the grant's to judge.
+    async peekAuthorize(input) {
+      const [row] = await db
+        .select({ connectionId: conversationCalls.connectionId })
+        .from(conversationCalls)
+        .where(
+          and(
+            eq(conversationCalls.tokenHash, input.tokenHash),
+            inArray(conversationCalls.state, ["reserved", "in_flight"]),
+            gt(conversationCalls.expiresAt, DB_NOW),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
     authorizeAtomic(input) {
       return db.transaction(async (tx) => {
         const limits = {
@@ -1108,6 +1126,17 @@ export function createPostgresConversationCalls(
           }
           throw error;
         });
+    },
+
+    // The permit's connection whatever its turn's state: the grant below
+    // judges the turn, its limits and its account.
+    async peekTurnCall(input) {
+      const [row] = await db
+        .select({ connectionId: conversationTurnPermits.connectionId })
+        .from(conversationTurnPermits)
+        .where(eq(conversationTurnPermits.tokenHash, input.tokenHash))
+        .limit(1);
+      return row ?? null;
     },
 
     authorizeTurnCallAtomic(input) {

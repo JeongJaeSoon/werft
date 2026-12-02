@@ -75,6 +75,32 @@ export function createPostgresSessionTitleStore(
       });
     },
 
+    // What the claim below would take, by its own conditions, and nothing
+    // written: the claim decides, this only says what it would decide on.
+    async peekAuthorize(input) {
+      const [row] = await db
+        .select({
+          connectionId: sql<
+            string | null
+          >`${sessions.runtimeSpec} -> 'connection' ->> 'id'`,
+          model: sessions.model,
+        })
+        .from(sessionTitleRequests)
+        .innerJoin(sessions, eq(sessions.id, sessionTitleRequests.sessionId))
+        .where(
+          and(
+            eq(sessionTitleRequests.tokenHash, input.tokenHash),
+            isNull(sessionTitleRequests.claimedAt),
+            isNull(sessionTitleRequests.settledAt),
+            gt(sessionTitleRequests.expiresAt, DB_NOW),
+            eq(sessionTitleRequests.authRevision, sessions.authRevision),
+            isNull(sessions.executionRevokedAt),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
     // Claims the token: the proxy asks again for the same exchange after 30s
     // and is refused then, so one token buys one exchange that must finish
     // before that.

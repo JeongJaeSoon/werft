@@ -59,6 +59,12 @@ function harness(options: {
   const named: Array<{ sessionId: string; attemptId: string }> = [];
   const store: SessionTitleStore = {
     issueAtomic: notReached,
+    async peekAuthorize() {
+      const { title } = options;
+      return title?.outcome === "ok"
+        ? { connectionId: title.connectionId, model: title.model }
+        : null;
+    },
     async authorizeAtomic(input) {
       authorized.push(input.tokenHash);
       return options.title ?? { outcome: "invalid_token" };

@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import {
   effectiveGitHubPolicy,
   GITHUB_MCP_FIXED_TOOLS,
+  GITHUB_MCP_SERVER,
   type GitHubCeiling,
   githubMcpToolNames,
   githubMcpTools,
@@ -12,6 +14,8 @@ import {
 import {
   claimedCatalogServer,
   type GitHubMcpStore,
+  type GitHubToolCallOutcome,
+  type McpCallRefusalRecord,
   type McpEgressStore,
   type McpRefusalRecord,
   type McpSessionState,
@@ -31,6 +35,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { holdAttemptFence } from "../sessions/index.ts";
 import {
   githubPolicyColumns,
   githubPolicyOfRow,
@@ -240,6 +245,32 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         .limit(1);
       return turn?.id ?? null;
     },
+
+    recordToolCall(input): Promise<GitHubToolCallOutcome> {
+      return db.transaction(async (tx) => {
+        const rejected = await holdAttemptFence(tx, input);
+        if (rejected) return rejected;
+        const receiptId = randomUUID();
+        await tx.insert(receipts).values({
+          id: receiptId,
+          ownerId: input.ownerId,
+          operation: "call_mcp",
+          targetRef: {
+            session_id: input.sessionId,
+            turn_id: await runningTurnId(tx, input),
+            request_id: input.requestId,
+          },
+          status: "accepted",
+          result: {
+            attempt_id: input.attemptId,
+            server_id: GITHUB_MCP_SERVER,
+            tool: input.tool,
+          },
+          actor: input.actor,
+        });
+        return { outcome: "recorded", receiptId };
+      });
+    },
   };
 }
 
@@ -266,7 +297,7 @@ export async function recordMcpRefusal(
         },
         status: record.status,
         result: record.result,
-        error: { code: "CREDENTIAL_UNBOUND", message: record.message },
+        error: { code: record.code, message: record.message },
         actor: record.actor,
       })
       .onConflictDoNothing({ target: receipts.id });
@@ -326,6 +357,7 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       };
     },
 
-    recordRefusal: (record: McpRefusalRecord) => recordMcpRefusal(db, record),
+    recordRefusal: (record: McpRefusalRecord | McpCallRefusalRecord) =>
+      recordMcpRefusal(db, record),
   };
 }
