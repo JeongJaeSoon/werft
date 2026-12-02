@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.3",
-  "commit": "776950e42bb21ca29d2fad90399843d6017022bc",
+  "release": "v0.6.4",
+  "commit": "c251f1deab3f10b21aa14112c89b2fe18d8fe76f",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -252,11 +252,7 @@
               "properties": {
                 "kind": {
                   "type": "string",
-                  "enum": [
-                    "claude_agent_sdk",
-                    "codex_app_server",
-                    "pi_coding_agent"
-                  ]
+                  "enum": ["claude_agent_sdk", "pi_coding_agent"]
                 },
                 "version": {
                   "type": "string",
@@ -443,36 +439,6 @@
                         "kind": {
                           "type": "string",
                           "const": "litellm"
-                        },
-                        "endpoint": {
-                          "type": "string",
-                          "format": "uri"
-                        },
-                        "auth": {
-                          "type": "object",
-                          "properties": {
-                            "kind": {
-                              "type": "string",
-                              "const": "egress_token"
-                            },
-                            "token": {
-                              "type": "string",
-                              "minLength": 1
-                            }
-                          },
-                          "required": ["kind", "token"],
-                          "additionalProperties": false
-                        }
-                      },
-                      "required": ["kind", "endpoint", "auth"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "const": "openai_responses"
                         },
                         "endpoint": {
                           "type": "string",
@@ -1061,36 +1027,6 @@
                           "kind": {
                             "type": "string",
                             "const": "litellm"
-                          },
-                          "endpoint": {
-                            "type": "string",
-                            "format": "uri"
-                          },
-                          "auth": {
-                            "type": "object",
-                            "properties": {
-                              "kind": {
-                                "type": "string",
-                                "const": "egress_token"
-                              },
-                              "token": {
-                                "type": "string",
-                                "minLength": 1
-                              }
-                            },
-                            "required": ["kind", "token"],
-                            "additionalProperties": false
-                          }
-                        },
-                        "required": ["kind", "endpoint", "auth"],
-                        "additionalProperties": false
-                      },
-                      {
-                        "type": "object",
-                        "properties": {
-                          "kind": {
-                            "type": "string",
-                            "const": "openai_responses"
                           },
                           "endpoint": {
                             "type": "string",
@@ -4689,6 +4625,7 @@
                 "IDEMPOTENCY_CONFLICT",
                 "REQUEST_EXPIRED",
                 "REQUEST_STALE",
+                "NO_APPROVER",
                 "SESSION_PAUSED",
                 "SESSION_RESUMING",
                 "SESSION_CLOSED",
@@ -4703,7 +4640,6 @@
                 "BACKEND_UNAVAILABLE",
                 "LAUNCH_FAILED",
                 "NO_CAPACITY",
-                "CODEX_SANDBOX_NOT_INSTALLED",
                 "WORKER_OWNERSHIP_LOST",
                 "CATALOG_MISMATCH",
                 "TAKEOVER_REQUIRED",
@@ -4726,6 +4662,9 @@
                 "INVITE_EXPIRED",
                 "INVITE_USED",
                 "LAST_OWNER",
+                "LAST_AGENT_ADMIN",
+                "ADMIN_SUBJECT_INACTIVE",
+                "AGENT_NOT_OWNERLESS",
                 "OWNER_PROTECTED",
                 "SELF_PROTECTED",
                 "MEMBER_DISABLED",
