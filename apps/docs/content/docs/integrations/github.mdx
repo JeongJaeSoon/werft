@@ -278,7 +278,7 @@ GitHub 공개 저장소에 있는 스킬을 워크스페이스에 들여 에이�
 | 400 `ref_not_found` | 저장소에 그 ref가 없다 |
 | 400 `listing_refused` | 스킬 디렉터리가 200개를 넘거나, GitHub가 트리를 잘라 보내거나, marketplace.json이 틀려서 목록 전체를 읽지 못했다. 이유는 `details.issues`에 있다(`marketplace_too_large`, `marketplace_invalid`, `path_outside_repository`, `too_many_skills`, `listing_too_large` 등) |
 | 409 `repository_already_registered` | 이미 따라가는 저장소다. ref는 그 저장소 화면에서 바꾼다 |
-| 409 `source_name_taken` | 워크스페이스의 다른 저장소들이 이 저장소의 이름과 `<owner>-<저장소 이름>`을 모두 출처 이름으로 쓰고 있다 |
+| 409 `source_name_taken` | 워크스페이스의 다른 저장소들(제거된 저장소 포함)이 이 저장소의 이름과 `<owner>-<저장소 이름>`을 모두 출처 이름으로 쓰고 있다. 대소문자, 유니코드 정규화(NFC), `a-z0-9` 밖의 문자, 63자 뒤만 다른 이름은 같은 이름으로 본다. 그 저장소들은 `details.holders`에 있다 |
 | 502 `GITHUB_UNAVAILABLE` | GitHub에 닿지 못했거나 GitHub가 App을 거절했다 |
 
 레퍼런스: [`POST /v1/workspace/skill-repositories`](/reference/http-api/workspace-settings/registerSkillRepository), [`PUT …/skills/{skill_id}/switch`](/reference/http-api/workspace-settings/putSkillRepositorySkillSwitch), [`POST /v1/workspace/skills/versions/{id}/review`](/reference/http-api/workspace-settings/reviewSkillVersion), [`PUT /v1/agents/{id}/skills/{name}`](/reference/http-api/agents/putAgentSkillAttachment), [`DELETE /v1/workspace/skill-repositories/{id}`](/reference/http-api/workspace-settings/removeSkillRepository)

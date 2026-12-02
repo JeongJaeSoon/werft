@@ -1,11 +1,25 @@
 const SOURCE_NAME = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
-function sourceNameOf(text: string): string {
+declare const sourceKey: unique symbol;
+
+/**
+ * What two sources are compared by: sources of two repositories whose keys
+ * are equal would give the engine one plugin name.
+ */
+export type SkillSourceKey = string & { readonly [sourceKey]: true };
+
+/**
+ * NFC, lowered, every run of characters outside `a-z0-9` one hyphen, no
+ * hyphen at either end, cut to 63. Source names are made by it too, so a
+ * source name is the key of the text it came from.
+ */
+export function sourceKeyOf(text: string): SkillSourceKey {
   return text
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[._-]+/g, "-")
+    .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
-    .slice(0, 63);
+    .slice(0, 63) as SkillSourceKey;
 }
 
 /**
@@ -15,7 +29,7 @@ function sourceNameOf(text: string): string {
  */
 export function sourceNamesFor(fullName: string): string[] {
   const [owner = "", name = ""] = fullName.split("/");
-  const names = [sourceNameOf(name), sourceNameOf(`${owner}-${name}`)];
+  const names = [sourceKeyOf(name), sourceKeyOf(`${owner}-${name}`)];
   return [...new Set(names)].filter((one) => SOURCE_NAME.test(one));
 }
 

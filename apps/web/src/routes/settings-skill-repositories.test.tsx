@@ -601,6 +601,25 @@ describe("스킬 저장소 추가", () => {
       }),
       "워크스페이스의 다른 저장소들이 이 저장소의 이름과 '<owner>-<이름>'을 모두 스킬 이름 앞에 쓰고 있어 따라갈 수 없습니다.",
     ],
+    [
+      "출처 이름을 쥔 저장소가 있음",
+      apiError(409, "ALREADY_EXISTS", "Both source names are taken", false, {
+        reason_code: "source_name_taken",
+        holders: [
+          {
+            skill_repository_id: "019a0000-0000-7000-8000-0000000000e1",
+            repository: "anthropics/skills",
+            source_name: "skills",
+          },
+          {
+            skill_repository_id: "019a0000-0000-7000-8000-0000000000e2",
+            repository: "other/acme-skills",
+            source_name: "acme-skills",
+          },
+        ],
+      }),
+      "워크스페이스의 다른 저장소들이 이 저장소의 이름과 '<owner>-<이름>'을 모두 스킬 이름 앞에 쓰고 있어 따라갈 수 없습니다. 이름을 쥔 저장소: anthropics/skills (skills), other/acme-skills (acme-skills).",
+    ],
   ])(
     "거절(%s)은 대화상자에 사람이 읽는 이유로 보이고 대화상자가 열린 채 남는다",
     async (_name, refusal, text) => {
