@@ -384,6 +384,41 @@ describe("chatItems for a turn's wait on an answer", () => {
   });
 });
 
+describe("chatItems for a restore that went back to an earlier checkpoint", () => {
+  const fallback = (id: string, data: Record<string, unknown>) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "checkpoint_restore_fallback",
+        ...data,
+      },
+    });
+
+  test("is one notice line saying what was lost", () => {
+    expect(
+      chatItems(
+        [
+          fallback("5", {
+            attempt_id: "att-2",
+            pointer_revision: 3,
+            restored_revision: 2,
+            skipped: [{ revision: 3, reason: "manifest object is missing" }],
+          }),
+        ],
+        [],
+        (part) => part.key,
+      ),
+    ).toMatchObject([
+      { kind: "notice", text: "session.event.checkpointRestoreFallback" },
+    ]);
+  });
+
+  test("is no line for an event of that name without the revision it restored", () => {
+    expect(chatItems([fallback("6", {})], [], (part) => part.key)).toEqual([]);
+  });
+});
+
 describe("chatItems for a request no one may answer", () => {
   const refused = (id: string, place: string) =>
     frame(id, "1", "1", {

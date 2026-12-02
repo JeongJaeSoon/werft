@@ -215,6 +215,8 @@ const OUTCOMES = {
   cost_of_merged_sessions_usd: "120.000000",
   // Not cost_usd / merged_pr_count: the screen shows the API's figure.
   cost_per_merged_pr_usd: "17.140000",
+  conversation_cost_usd: "0.000000",
+  conversation_cost_complete: true,
 };
 
 const usageRoutes = {
@@ -1022,7 +1024,9 @@ describe("사용량·한도", () => {
       ),
     ).toEqual(["병합된 PR", "7", "$17.14"]);
     expect(
-      screen.getByText("나눈 비용은 작업 세션 435개의 $1,045.50입니다."),
+      screen.getByText(
+        "나눈 비용은 작업 세션 435개 $1,045.50, 그 세션을 연 대화 $0.00입니다.",
+      ),
     ).toBeTruthy();
   });
 

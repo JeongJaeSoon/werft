@@ -217,6 +217,24 @@ export function chatItems(
           ),
           noApprover: true,
         });
+      } else {
+        const presented = presentTurnEvent(payload).summary;
+        // Going back to an earlier checkpoint lost files and context the
+        // person may be counting on, so it is said in the conversation.
+        if (
+          presented.some(
+            (part) =>
+              "key" in part &&
+              part.key === "session.event.checkpointRestoreFallback",
+          )
+        ) {
+          items.push({
+            kind: "notice",
+            id: frame.id,
+            at: frame.occurredAt,
+            text: turnSummaryText(presented, formatMessage),
+          });
+        }
       }
       continue;
     }

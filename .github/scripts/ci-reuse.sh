@@ -166,8 +166,8 @@ if [ "$PRODUCT" = true ]; then
   fi
 fi
 if [ "$QUICKSTART" = true ]; then
-  need step_passed "quickstart (guides)" "docs/quickstart.md"
-  need step_passed "quickstart (guides)" "reference/api-guide.mdx"
+  need step_passed "quickstart (docs/quickstart.md)" "docs/quickstart.md"
+  need step_passed "quickstart (reference/api-guide.mdx)" "reference/api-guide.mdx"
 fi
 [ "$core" = true ] || none "PR #${number}'s run ${run_id} did not run and pass: ${missing}"
 

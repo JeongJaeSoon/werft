@@ -86,9 +86,73 @@ describe("a conversation reply row", () => {
       text: "The plan is set.\n\nAI 에이전트 · Werft",
     });
     expect(posted[0]?.blocks).toEqual([
-      { type: "section", text: { type: "mrkdwn", text: "The plan is set." } },
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: "The plan is set.", verbatim: true },
+      },
       slackAiLabelBlock("ko", "Ada"),
     ]);
+  });
+
+  test("a section reads no name as a link, and a bare URL stays one", async () => {
+    const { deliver, posted } = deliveryAnswering([]);
+    await deliver(
+      row({ text: "see #general and https://example.com/a?x=1", locale: "en" }),
+    );
+    const [first] = posted[0]?.blocks as {
+      text: { text: string; verbatim?: boolean };
+    }[];
+    expect(first?.text.verbatim).toBe(true);
+    expect(first?.text.text).toBe(
+      "see #general and <https://example.com/a?x=1>",
+    );
+  });
+
+  test("a line past a section and a long code block still end with the AI line and the requester", async () => {
+    const { deliver, posted } = deliveryAnswering([]);
+    const code = `\`\`\`\n${"code line\n".repeat(700)}\`\`\``;
+    await deliver(
+      row({
+        text: `${"x".repeat(3_500)}\n\n${code}`,
+        locale: "en",
+        requested_by: "Ada",
+      }),
+    );
+    const blocks = posted[0]?.blocks as {
+      type: string;
+      text?: { text: string; verbatim?: boolean };
+    }[];
+    expect(blocks.length).toBeGreaterThan(2);
+    expect<unknown>(blocks.at(-1)).toEqual(slackAiLabelBlock("en", "Ada"));
+    expect(JSON.stringify(blocks.at(-1))).toContain("Requested by Ada");
+    for (const block of blocks.slice(0, -1)) {
+      expect(block.type).toBe("section");
+      expect(block.text?.verbatim).toBe(true);
+      const text = block.text?.text ?? "";
+      expect(text.length).toBeLessThanOrEqual(3_000);
+      expect(text.split("```").length % 2).toBe(1);
+    }
+  });
+
+  test("a table in the answer keeps its table block, and refused blocks fall back to the row list", async () => {
+    const answer = [
+      "Repos:",
+      "",
+      "| repo | state |",
+      "| --- | --- |",
+      "| acme/web | default |",
+    ].join("\n");
+    const { deliver, posted } = deliveryAnswering([
+      { ok: false, error: "invalid_blocks" },
+    ]);
+    await deliver(row({ text: answer, locale: "en", requested_by: "Ada" }));
+    const types = (posted[0]?.blocks as { type: string }[]).map((b) => b.type);
+    expect(types).toEqual(["section", "table", "context"]);
+    expect(posted).toHaveLength(2);
+    expect(posted[1]?.blocks).toBeUndefined();
+    expect(posted[1]?.text).toBe(
+      "Repos:\n\n*acme/web* — state: default\n\nAI agent · Werft",
+    );
   });
 
   test("a name never becomes a mention or a link", async () => {

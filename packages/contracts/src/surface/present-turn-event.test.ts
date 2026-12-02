@@ -547,6 +547,26 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "worker_image_replaced" }] });
   });
 
+  test("a restore that went back to an earlier checkpoint says what was lost", () => {
+    const fallback = {
+      type: "system",
+      subtype: "checkpoint_restore_fallback",
+      attempt_id: "att-1",
+      pointer_revision: 3,
+      restored_revision: 2,
+      skipped: [{ revision: 3, reason: "manifest object is missing" }],
+    };
+    expect(presentTurnEvent({ event: "system", data: fallback })).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.checkpointRestoreFallback" }],
+    });
+    // Without the revision it restored, it is not the server's record.
+    const { restored_revision: _, ...bare } = fallback;
+    expect(presentTurnEvent({ event: "system", data: bare })).toMatchObject({
+      summary: [{ text: "checkpoint_restore_fallback" }],
+    });
+  });
+
   test("an approval wait left without its checkpoint says why", () => {
     for (const reason of APPROVAL_CHECKPOINT_FAILURE_VALUES) {
       expect(

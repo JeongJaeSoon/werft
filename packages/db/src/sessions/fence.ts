@@ -2,7 +2,7 @@ import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
 import type { FenceRejection, WorkerFence } from "@werft-ai/platform";
 import { and, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
-import { DB_NOW_EPOCH_MS, parseDbNow } from "../db-clock.ts";
+import { DB_NOW_EPOCH_MS, dbNow, parseDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { attempts, sessions } from "../schema.ts";
 
@@ -64,6 +64,48 @@ function prefixed<T extends Record<string, PgColumn>>(
       sql`${column}`.mapWith(column).as(`${prefix}${column.name}`),
     ]),
   ) as { [K in keyof T]: SQL.Aliased<T[K]["_"]["data"]> };
+}
+
+/**
+ * Holds the session and attempt rows shared until the transaction ends, in
+ * the order acquireFence takes them, and judges the attempt's own fence on
+ * them: a write recorded under it lands before any epoch bump, or not at all.
+ * Null while the attempt is current and its lease held.
+ */
+export async function holdAttemptFence(
+  tx: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<FenceRejection | null> {
+  const [row] = await tx
+    .select({
+      session: {
+        leaseEpoch: sessions.leaseEpoch,
+        executionGeneration: sessions.executionGeneration,
+        authRevision: sessions.authRevision,
+      },
+      attempt: {
+        leaseEpoch: attempts.leaseEpoch,
+        executionGeneration: attempts.executionGeneration,
+        authRevision: attempts.authRevision,
+        state: attempts.state,
+        leaseExpiresAt: attempts.leaseExpiresAt,
+      },
+    })
+    .from(sessions)
+    .innerJoin(attempts, eq(attempts.sessionId, sessions.id))
+    .where(
+      and(eq(sessions.id, input.sessionId), eq(attempts.id, input.attemptId)),
+    )
+    .limit(1)
+    .for("share");
+  if (!row) return { outcome: "stale_epoch" };
+  const at = await dbNow(tx);
+  const { attempt } = row;
+  return fenceRejection(
+    row,
+    { ...input, ...attempt },
+    attempt.leaseExpiresAt.getTime() > at.getTime(),
+  );
 }
 
 // Locks the session and attempt rows and judges the fence on them; an

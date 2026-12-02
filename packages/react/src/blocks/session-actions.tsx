@@ -43,6 +43,7 @@ import {
   shortSessionId,
 } from "../components/index.ts";
 import { useExpired, useExpiryFocus } from "../components/session/expiry.ts";
+import { useMe } from "../me.ts";
 import {
   type RecoveryChoice,
   type SessionControl,
@@ -370,11 +371,30 @@ export function ContinueTurn({
   );
 }
 
+type RecoveryKey = "abandon" | "retryRestore" | "startFresh";
+
+const RECOVERY_TEXT = {
+  abandon: {
+    label: "session.recovery.abandon",
+    hint: "session.recovery.abandon.hint",
+  },
+  retryRestore: {
+    label: "session.recovery.retryRestore",
+    hint: "session.recovery.retryRestore.hint",
+  },
+  startFresh: {
+    label: "session.recovery.startFresh",
+    hint: "session.recovery.startFresh.hint",
+  },
+} as const satisfies Record<RecoveryKey, { label: string; hint: string }>;
+
 /**
  * The decisions a recovery_required session offers whoever may write to it:
  * give up the turn whose outcome is unknown and resume, or, where no
- * checkpoint covers the context, go on without it. The server judges who may
- * press; a start_fresh it would refuse over an unknown turn is not offered.
+ * checkpoint covers the context, go on without it. A restore given up on
+ * offers its retry to whoever holds sessions:recover, and going on without
+ * the checkpoint. The server judges who may press; a start_fresh it would
+ * refuse over an unknown turn is not offered.
  * The outcome stays after the session moved on, as when the resume that
  * follows an abandon was refused.
  */
@@ -390,6 +410,7 @@ export function RecoveryDecisions({
 }) {
   const { t } = useBlockText();
   const decide = useRecoveryDecision(session.id);
+  const mayRecover = useMe().data?.scopes.includes("sessions:recover") === true;
   const refused = useRefusal(refusal);
   const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -403,8 +424,15 @@ export function RecoveryDecisions({
   const waiting =
     session.admission_state === "recovery_required" &&
     session.revision !== decidedOn;
+  const restoreGivenUp =
+    session.attention?.code === "RESTORE_FAILED" &&
+    session.attention.retry_at === null;
+  const freshOffered =
+    (session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null) ||
+    (restoreGivenUp &&
+      (session.start_fresh_available ?? unknownTurnId === null));
   const choices: readonly {
-    readonly key: "abandon" | "startFresh";
+    readonly key: RecoveryKey;
     readonly choice: RecoveryChoice;
   }[] = waiting
     ? [
@@ -420,7 +448,18 @@ export function RecoveryDecisions({
                 },
               },
             ]),
-        ...(session.attention?.code === "CONTEXT_GAP" && unknownTurnId === null
+        ...(restoreGivenUp && mayRecover
+          ? [
+              {
+                key: "retryRestore" as const,
+                choice: {
+                  decision: "retry_restore" as const,
+                  revision: session.revision,
+                },
+              },
+            ]
+          : []),
+        ...(freshOffered
           ? [
               {
                 key: "startFresh" as const,
@@ -483,7 +522,7 @@ export function RecoveryDecisions({
           data-slot="recovery-decisions"
           className="flex flex-col gap-3 rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-3"
         >
-          {choices.map(({ key, choice }) => {
+          {choices.map(({ key, choice }, index) => {
             const hintId = `${hintIds}-${key}`;
             return (
               <div
@@ -493,20 +532,16 @@ export function RecoveryDecisions({
                 <Button
                   type="button"
                   size="sm"
-                  variant={key === "abandon" ? "default" : "outline"}
+                  variant={index === 0 ? "default" : "outline"}
                   className="max-w-full shrink-0 whitespace-normal text-start"
                   disabled={decide.isPending}
                   aria-describedby={hintId}
                   onClick={() => press(choice)}
                 >
-                  {key === "abandon"
-                    ? t("session.recovery.abandon")
-                    : t("session.recovery.startFresh")}
+                  {t(RECOVERY_TEXT[key].label)}
                 </Button>
                 <Text id={hintId} variant="meta">
-                  {key === "abandon"
-                    ? t("session.recovery.abandon.hint")
-                    : t("session.recovery.startFresh.hint")}
+                  {t(RECOVERY_TEXT[key].hint)}
                 </Text>
               </div>
             );

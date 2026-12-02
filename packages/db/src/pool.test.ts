@@ -3,6 +3,7 @@ import { createServer, type Socket } from "node:net";
 import { createLogger } from "@werft-ai/observability";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client } from "pg";
+import { parseIntoClientConfig } from "pg-connection-string";
 import {
   connectionHost,
   createEnforcedPool,
@@ -402,6 +403,126 @@ describe("the host the driver connects to", () => {
         ),
     ]) {
       expect([written, connectionHost(written)]).toEqual([written, null]);
+    }
+  });
+});
+
+describe("a connection string inside the connection string", () => {
+  const timeouts = { connectMs: 1_000, statementMs: 2_000, queryMs: 4_000 };
+  const nested = (
+    inner: string,
+    outer = "postgresql://user@postgres/sessions",
+  ) =>
+    `${outer}${outer.includes("?") ? "&" : "?"}connectionString=${encodeURIComponent(inner)}`;
+  // What pg keeps on the client of what it read, untyped.
+  const readBy = (config: object) =>
+    (
+      new Client(config) as unknown as {
+        connectionParameters: Record<string, unknown>;
+      }
+    ).connectionParameters;
+
+  test("cannot lift the limits the pool lays over the URL", () => {
+    const written = nested(
+      "postgresql://user@postgres/sessions?statement_timeout=0&query_timeout=0&idle_in_transaction_session_timeout=0&connect_timeout=0&connectionTimeoutMillis=0",
+    );
+    const config = enforcedConfig(written, timeouts, "api");
+    expect(config).not.toHaveProperty("connectionString");
+    expect(readBy(config)).toMatchObject({
+      statement_timeout: 2_000,
+      query_timeout: 4_000,
+      idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
+      connect_timeout: 1,
+      application_name: "werft:api",
+    });
+  });
+
+  test("the client a pool makes holds the limits, and a reader stays read only", () => {
+    const pool = createEnforcedPool(
+      nested(
+        "postgresql://user@postgres/sessions?statement_timeout=0&query_timeout=0&max=500&options=" +
+          encodeURIComponent("-c default_transaction_read_only=off"),
+      ),
+      createLogger(),
+      "reader",
+      timeouts,
+      { readOnly: true, max: 3 },
+    );
+    try {
+      expect(pool.options).not.toHaveProperty("connectionString");
+      expect(pool.options.max).toBe(3);
+      const read = readBy(pool.options);
+      expect(read).toMatchObject({
+        statement_timeout: 2_000,
+        query_timeout: 4_000,
+      });
+      // The server takes the last of two settings of one option.
+      expect(read.options).toBe(
+        "-c default_transaction_read_only=off -c default_transaction_read_only=on",
+      );
+    } finally {
+      void pool.end();
+    }
+  });
+
+  test("is read once over the rest, as pg reads it", () => {
+    const limits = [
+      "statement_timeout",
+      "query_timeout",
+      "idle_in_transaction_session_timeout",
+      "connect_timeout",
+    ];
+    for (const written of [
+      nested(
+        "postgresql://other:inner@db.internal:5433/elsewhere?application_name=inner&sslmode=disable",
+      ),
+      // No database and no user inside: pg takes neither from the URL around it.
+      nested(
+        "postgresql://db.internal",
+        "postgresql://user:outer@postgres/sessions",
+      ),
+      nested(
+        "postgresql://user@/sessions?host=/var/run/postgresql&client_encoding=LATIN1",
+        "postgresql://user@postgres:5433/sessions?application_name=outer&options=-c%20geqo%3Doff",
+      ),
+      // One inside the one inside is never read.
+      nested(
+        nested(
+          "postgresql://user@third/sessions?statement_timeout=0",
+          "postgresql://user@second/sessions",
+        ),
+      ),
+    ]) {
+      // pg's own reading of the same text, limits and all.
+      const byDriver = readBy(parseIntoClientConfig(written));
+      const byPool = readBy(enforcedConfig(written, timeouts, "api"));
+      for (const key of [
+        "user",
+        "database",
+        "host",
+        "port",
+        "password",
+        "options",
+        "ssl",
+        "client_encoding",
+        "replication",
+        "isDomainSocket",
+        "lock_timeout",
+        "fallback_application_name",
+      ]) {
+        expect([written, key, byPool[key]]).toEqual([
+          written,
+          key,
+          byDriver[key],
+        ]);
+      }
+      expect([written, byPool.application_name]).toEqual([
+        written,
+        byDriver.application_name ?? "werft:api",
+      ]);
+      for (const key of limits) expect(byPool[key]).not.toBe("0");
+      expect(byPool.statement_timeout).toBe(2_000);
+      expect(byPool.query_timeout).toBe(4_000);
     }
   });
 });
