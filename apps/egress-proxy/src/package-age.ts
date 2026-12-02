@@ -153,6 +153,41 @@ export function withholdYoung(
   return { doc: record, held };
 }
 
+const NPM_PUBLIC = "https://registry.npmjs.org/";
+
+/** Bun downloads a tarball from the address its package document gives. */
+export function isBunClient(headers: Headers): boolean {
+  return headers.get("user-agent")?.startsWith("Bun/") === true;
+}
+
+/**
+ * Takes out every tarball address the document has on the public npm
+ * registry. Bun then asks its configured registry, the route, where the
+ * download gets the same checks as any other, and its lockfile keeps no
+ * address, as for a package from the default registry. Other hosts are
+ * left alone. True when one was taken out.
+ */
+export function tarballsUnaddressed(doc: unknown): boolean {
+  if (typeof doc !== "object" || doc === null) return false;
+  const versions = (doc as Record<string, unknown>).versions;
+  if (typeof versions !== "object" || versions === null) return false;
+  let changed = false;
+  for (const version of Object.values(versions)) {
+    if (typeof version !== "object" || version === null) continue;
+    const dist = (version as Record<string, unknown>).dist;
+    if (typeof dist !== "object" || dist === null) continue;
+    const record = dist as Record<string, unknown>;
+    if (
+      typeof record.tarball === "string" &&
+      record.tarball.startsWith(NPM_PUBLIC)
+    ) {
+      delete record.tarball;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
 /** A strong validator of the filtered document, which is what the client keeps. */
 export function etagOf(body: Uint8Array): string {
   return `"werft-${createHash("sha256").update(body).digest("hex").slice(0, 32)}"`;

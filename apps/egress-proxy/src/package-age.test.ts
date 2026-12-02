@@ -3,9 +3,11 @@ import {
   askWholePackument,
   etagOf,
   heldReply,
+  isBunClient,
   npmReadOf,
   oldEnoughByDate,
   ReleaseTimes,
+  tarballsUnaddressed,
   withholdYoung,
 } from "./package-age.ts";
 
@@ -191,5 +193,59 @@ describe("the rest of the wait", () => {
     expect(one).toMatch(/^"werft-[0-9a-f]{32}"$/);
     expect(etagOf(new TextEncoder().encode("{}"))).toBe(one);
     expect(etagOf(new TextEncoder().encode("{ }"))).not.toBe(one);
+  });
+});
+
+describe("a package document as Bun is given it", () => {
+  test("is Bun's when the user agent says so", () => {
+    expect(isBunClient(new Headers({ "user-agent": "Bun/1.3.14" }))).toBe(true);
+    for (const agent of ["npm/11.6.2 node/v24.11.1", "pnpm/10.0.0", ""]) {
+      expect(isBunClient(new Headers({ "user-agent": agent }))).toBe(false);
+    }
+    expect(isBunClient(new Headers())).toBe(false);
+  });
+
+  test("loses only the public registry's tarball addresses, keeping the integrity", () => {
+    const doc: { versions: Record<string, unknown> } = {
+      versions: {
+        "1.0.0": {
+          dist: {
+            integrity: "sha512-one",
+            tarball: "https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz",
+          },
+        },
+        "1.1.0": {
+          dist: {
+            integrity: "sha512-mirror",
+            tarball: "https://mirror.example.test/left-pad-1.1.0.tgz",
+          },
+        },
+        "1.2.0": {
+          dist: {
+            tarball: "http://registry.npmjs.org/left-pad/-/left-pad-1.2.0.tgz",
+          },
+        },
+        "1.3.0": null,
+      },
+    };
+    expect(tarballsUnaddressed(doc)).toBe(true);
+    expect(doc.versions).toEqual({
+      "1.0.0": { dist: { integrity: "sha512-one" } },
+      "1.1.0": {
+        dist: {
+          integrity: "sha512-mirror",
+          tarball: "https://mirror.example.test/left-pad-1.1.0.tgz",
+        },
+      },
+      "1.2.0": {
+        dist: {
+          tarball: "http://registry.npmjs.org/left-pad/-/left-pad-1.2.0.tgz",
+        },
+      },
+      "1.3.0": null,
+    });
+    expect(tarballsUnaddressed(doc)).toBe(false);
+    expect(tarballsUnaddressed(null)).toBe(false);
+    expect(tarballsUnaddressed({ versions: "none" })).toBe(false);
   });
 });

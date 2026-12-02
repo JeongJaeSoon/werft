@@ -14,6 +14,7 @@ import {
   cutoffOf,
   etagOf,
   heldReply,
+  isBunClient,
   MAX_PACKUMENT_BYTES,
   type NpmRead,
   npmReadOf,
@@ -21,6 +22,7 @@ import {
   packumentPathOf,
   ReleaseTimes,
   releaseTimesOf,
+  tarballsUnaddressed,
   withholdYoung,
 } from "./package-age.ts";
 import type { PackageHold } from "./package-hold-report.ts";
@@ -2430,8 +2432,9 @@ export function startCredentialProxy(
     headers: Headers,
     request: Request,
     name: string,
-    cutoff: number,
-    days: number,
+    wait: { cutoff: number; days: number } | null,
+    // Bun reads tarball addresses from the document.
+    bunClient: boolean,
     fields: Readonly<Record<string, unknown>>,
   ): Promise<Response> {
     const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
@@ -2440,8 +2443,20 @@ export function startCredentialProxy(
       doc = body === null ? null : JSON.parse(new TextDecoder().decode(body));
     } catch {}
     const times = releaseTimesOf(doc);
-    const filtered = withholdYoung(doc, cutoff);
-    if (body === null || times === null || filtered === null) {
+    if (
+      wait === null &&
+      body !== null &&
+      (typeof doc !== "object" || doc === null)
+    ) {
+      return new Response(body, { status: response.status, headers });
+    }
+    const filtered =
+      wait === null ? { doc, held: [] } : withholdYoung(doc, wait.cutoff);
+    if (
+      body === null ||
+      filtered === null ||
+      (wait !== null && times === null)
+    ) {
       logger.warn("Credential route package document unusable", {
         ...fields,
         package: name,
@@ -2453,20 +2468,22 @@ export function startCredentialProxy(
         "packages",
       );
     }
-    releaseTimes.remember(name, times);
+    if (times !== null) releaseTimes.remember(name, times);
     if (filtered.held.length > 0) {
       logger.info("Credential route releases withheld", {
         ...fields,
         package: name,
-        min_release_age_days: days,
+        min_release_age_days: wait?.days,
         withheld: filtered.held.length,
         versions: filtered.held.slice(0, 20).map((held) => held.version),
       });
     }
+    const pointed = bunClient && tarballsUnaddressed(filtered.doc);
     const out =
-      filtered.held.length === 0
+      filtered.held.length === 0 && !pointed
         ? body
         : new TextEncoder().encode(JSON.stringify(filtered.doc));
+    if (bunClient) headers.append("vary", "user-agent");
     const etag = etagOf(out);
     headers.delete("last-modified");
     headers.set("etag", etag);
@@ -2652,10 +2669,14 @@ export function startCredentialProxy(
     const upstream = grant.upstream;
     const fields = { ...who, host: first.host, port: first.port };
     const days = grant.minReleaseAgeDays;
+    const bunClient =
+      route.purpose === "packages" &&
+      route.registry === "npm" &&
+      isBunClient(request.headers);
     const aged =
       route.purpose === "packages" &&
       route.registry === "npm" &&
-      days !== undefined
+      (days !== undefined || bunClient)
         ? npmReadOf(route.path)
         : null;
     // Where the request went, for a release time asked of the same registry.
@@ -2688,7 +2709,9 @@ export function startCredentialProxy(
       const refused = await ledger?.open(sent, signal);
       if (refused) return refused;
       const headers = upstreamRequestHeaders(request.headers, grant);
-      if (aged?.kind === "packument") askWholePackument(headers);
+      if (aged?.kind === "packument" && days !== undefined) {
+        askWholePackument(headers);
+      }
       if (route.lfs !== undefined) {
         headers.set("accept", LFS_MEDIA_TYPE);
         headers.set("content-type", LFS_MEDIA_TYPE);
@@ -2898,20 +2921,20 @@ export function startCredentialProxy(
         route.purpose,
       );
     }
-    if (aged !== null && days !== undefined) {
-      const cutoff = cutoffOf(days, Date.now());
+    if (aged !== null) {
+      const cutoff = days === undefined ? null : cutoffOf(days, Date.now());
       if (aged.kind === "packument" && request.method === "GET") {
         return packumentForWorker(
           response,
           headers,
           request,
           aged.name,
-          cutoff,
-          days,
+          cutoff === null || days === undefined ? null : { cutoff, days },
+          bunClient,
           fields,
         );
       }
-      if (aged.kind === "tarball") {
+      if (aged.kind === "tarball" && cutoff !== null && days !== undefined) {
         const refused = await refusedYoung(
           aged,
           response,

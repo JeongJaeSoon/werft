@@ -17,7 +17,9 @@ describe("the packages route's wait on new releases", () => {
   });
 
   // A registry with one package: 1.0.0 a month old, 2.0.0 two days old.
-  function registry(options: { tarballDate?: Date; document?: number } = {}): {
+  function registry(
+    options: { tarballDate?: Date; document?: number; tarballs?: boolean } = {},
+  ): {
     port: number;
     seen: Seen[];
   } {
@@ -37,11 +39,30 @@ describe("the packages route's wait on new releases", () => {
             {
               name: "left-pad",
               "dist-tags": { latest: "2.0.0" },
-              versions: {
-                "1.0.0": { dist: { integrity: "sha512-one" } },
-                "2.0.0": { dist: { integrity: "sha512-two" } },
-              },
+              versions: options.tarballs
+                ? {
+                    "0.9.0": {
+                      dist: {
+                        integrity: "sha512-mirror",
+                        tarball:
+                          "https://mirror.example.test/left-pad-0.9.0.tgz",
+                      },
+                    },
+                    "1.0.0": {
+                      dist: {
+                        integrity: "sha512-one",
+                        tarball:
+                          "https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz",
+                      },
+                    },
+                    "2.0.0": { dist: { integrity: "sha512-two" } },
+                  }
+                : {
+                    "1.0.0": { dist: { integrity: "sha512-one" } },
+                    "2.0.0": { dist: { integrity: "sha512-two" } },
+                  },
               time: {
+                ...(options.tarballs ? { "0.9.0": month.toISOString() } : {}),
                 "1.0.0": month.toISOString(),
                 "2.0.0": twoDays.toISOString(),
               },
@@ -237,6 +258,66 @@ describe("the packages route's wait on new releases", () => {
     expect(response.status).toBe(502);
     expect(await response.text()).toContain("could not be confirmed");
     expect(held).toEqual([]);
+  });
+
+  const BUN = { "user-agent": "Bun/1.3.14" };
+  const NPM = { "user-agent": "npm/11.6.2 node/v24.11.1 linux x64" };
+  const distOf = (doc: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(doc.versions as Record<string, { dist: unknown }>).map(
+        ([version, entry]) => [version, entry.dist],
+      ),
+    );
+
+  test("Bun gets the document without the public registry's tarball addresses; npm gets them as written", async () => {
+    const npm = registry({ tarballs: true });
+    const { get } = proxy(npm.port);
+    const bun = await get("/left-pad", BUN);
+    expect(bun.headers.get("vary")?.toLowerCase()).toContain("user-agent");
+    expect(distOf((await bun.json()) as Record<string, unknown>)).toEqual({
+      "0.9.0": {
+        integrity: "sha512-mirror",
+        tarball: "https://mirror.example.test/left-pad-0.9.0.tgz",
+      },
+      "1.0.0": { integrity: "sha512-one" },
+    });
+    const npmDoc = (await (await get("/left-pad", NPM)).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(distOf(npmDoc)["1.0.0"]).toEqual({
+      integrity: "sha512-one",
+      tarball: "https://registry.npmjs.org/left-pad/-/left-pad-1.0.0.tgz",
+    });
+  });
+
+  test("with the wait off Bun's document still has no public tarball address, and npm's is relayed as it answers", async () => {
+    const npm = registry({ tarballs: true });
+    const { get } = proxy(npm.port, null);
+    const bun = (await (await get("/left-pad", BUN)).json()) as Record<
+      string,
+      unknown
+    >;
+    expect(distOf(bun)["1.0.0"]).toEqual({ integrity: "sha512-one" });
+    expect(Object.keys(bun.versions as object)).toEqual([
+      "0.9.0",
+      "1.0.0",
+      "2.0.0",
+    ]);
+    const relayed = await get("/left-pad", NPM);
+    expect(relayed.headers.get("etag")).toBe('"upstream"');
+  });
+
+  test("the download Bun asks for once the address is gone still waits out a young release", async () => {
+    const npm = registry({ tarballs: true });
+    const { get, held } = proxy(npm.port);
+    await get("/left-pad", BUN);
+    const refused = await get("/left-pad/-/left-pad-2.0.0.tgz", BUN);
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      "left-pad@2.0.0 was published",
+    );
+    expect(held.map((hold) => hold.version)).toEqual(["2.0.0"]);
   });
 
   test("a grant without the wait relays the registry as it answers", async () => {
