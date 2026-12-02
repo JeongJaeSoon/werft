@@ -245,7 +245,9 @@ case "$app" in
     docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && gh --version && test -d /workspace'
     docker run --rm "$image" bun build --target=bun --outdir=/tmp/resolve apps/worker/src/main.ts >/dev/null
     # What skill scripts import: a session cannot install it.
-    docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2" && pdftotext -v && ! command -v pip pip3'
+    docker run --rm "$image" sh -c 'python3 -c "import pypdf, reportlab, openpyxl, docx, pdfplumber, pptx, pypdfium2, defusedxml.ElementTree, lxml.etree, pdf2image, PIL.Image, xlsxwriter, cryptography.hazmat.primitives.ciphers" && pdftotext -v && pdftoppm -v && ! command -v pip pip3'
+    # THIRD_PARTY_NOTICES: the reportlab wheel's all-rights-reserved fonts are not shipped.
+    docker run --rm "$image" sh -c 'cd /usr/local/lib/python3.13/dist-packages/reportlab/fonts && test "$(echo *.pfb)" = "DarkGardenMK.pfb callig15.pfb"'
     # a commit in a fresh repository needs no identity of its own
     # and carries the one the site page operate/images-and-supply-chain names.
     ident="$(docker run --rm "$image" sh -c 'cd "$(mktemp -d)" && git init -q && git commit -q --allow-empty -m smoke && git log -1 --format="%an <%ae>|%cn <%ce>"')"
