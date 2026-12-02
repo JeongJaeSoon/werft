@@ -266,6 +266,8 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
             tool: input.tool,
           },
           actor: input.actor,
+          // The service's receipts of the same call carry it too.
+          requestId: input.requestId,
         });
         return { outcome: "recorded", receiptId };
       });
