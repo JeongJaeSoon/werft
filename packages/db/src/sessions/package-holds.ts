@@ -1,16 +1,10 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
-
+import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { creatorOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  attempts,
-  receipts,
-  sessions,
-  workerCredentials,
-} from "../schema.ts";
+import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
 
 const DAY_MS = 86_400_000;
 
@@ -63,14 +57,13 @@ export async function recordPackageHold(
       sessionId: sessions.id,
       ownerId: sessions.ownerId,
       releaseId: sessions.agentReleaseId,
-      agentId: agentReleases.agentId,
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
       createdByUserId: sessions.createdByUserId,
       createdByApiKeyId: sessions.createdByApiKeyId,
     })
     .from(workerCredentials)
     .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
     .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
-    .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
     .where(
       and(
         eq(workerCredentials.tokenHash, report.tokenHash),
