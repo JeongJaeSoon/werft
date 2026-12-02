@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   deniedMcpTools,
+  type McpCallRefusalRecord,
   type SessionWorkspaceMcp,
   visibleMcpTools,
   type WorkspaceMcpCallRecord,
@@ -279,7 +280,7 @@ export function createPostgresWorkspaceMcpEgressStore(
       };
     },
 
-    recordRefusal: (record: WorkspaceMcpRefusalRecord) =>
+    recordRefusal: (record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord) =>
       recordMcpRefusal(db, record),
 
     async recordCall(record: WorkspaceMcpCallRecord): Promise<boolean> {

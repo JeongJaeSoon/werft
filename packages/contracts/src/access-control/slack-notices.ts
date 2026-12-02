@@ -105,6 +105,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // interrupt may already be cancelled, so the line does not promise either way.
   stopFailed:
     "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 웹의 세션에서 확인해 주세요",
+  // Every try of the stop failed in a way that may clear later.
+  stopGaveUp:
+    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 잠시 뒤 다시 말해 주세요",
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -302,6 +305,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     stopNotPermitted: "作業を依頼した人だけが止められます",
     stopFailed:
       "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
+    stopGaveUp:
+      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -453,6 +458,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     stopNotPermitted: "Only the person who asked for this task can stop it",
     stopFailed:
       "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
+    stopGaveUp:
+      "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:

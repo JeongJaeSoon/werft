@@ -37,6 +37,11 @@ export type SessionUsageRecord = {
   unreportedTurnCount: number;
   openTurnCount: number;
   queuedInputCount: number;
+  /**
+   * The calls of the conversation turn that opened the session, apart from
+   * its own cost; null when no turn opened it.
+   */
+  openingTurn: { costUsd: string; incompleteCallCount: number } | null;
 };
 
 /**

@@ -172,6 +172,13 @@ export const sessionUsageResponseSchema = z
     budget_exceeded: z.boolean(),
     queued_input_count: countSchema,
     queued_input_limit: countSchema,
+    // The conversation turn (a Slack mention or DM) that opened the session:
+    // its calls' cost, apart from `cost`; `complete` is false while one of
+    // them is not settled. null when no turn opened it.
+    opening_turn: z
+      .object({ cost_usd: costUsdSchema, complete: z.boolean() })
+      .strict()
+      .nullable(),
   })
   .strict();
 

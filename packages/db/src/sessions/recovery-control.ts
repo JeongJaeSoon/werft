@@ -66,6 +66,7 @@ import {
   RESUME,
   resumePauseFamily,
 } from "./resume-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import {
@@ -927,6 +928,7 @@ async function signalQueuedInput(
       target: unassignedSessions.sessionId,
       set: { signaledAt: now, partition: session.partition },
     });
+  await wakeScheduler(tx, "queued");
 }
 
 // The input is given up: it will not run again and its queue head goes,
