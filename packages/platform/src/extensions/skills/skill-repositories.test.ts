@@ -1349,6 +1349,41 @@ describe("pointing a repository at another ref", () => {
     expect(rows.get(repository.id)).toMatchObject({ generation: 1 });
   });
 
+  test("answers once the new ref's listing ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, failures } = setup();
+    const { repository } = await service.register(caller(), { url: URL });
+    state.refs.v2 = COMMIT_B;
+    state.trees[COMMIT_B] = treeOf({
+      "skills/docx/SKILL.md": skillFile("docx"),
+    });
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    state.calls.length = 0;
+    const changing = service.setRef(caller(), repository.id, "v2");
+    while (!state.calls.includes("tree b")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), repository.id)).outcome).toBe(
+      "queued",
+    );
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    expect((await changing).check).toBe("checked");
+    while (state.calls.filter((call) => call === "tree b").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (
+      (await service.get(caller(), repository.id)).repository.last_sync?.trigger
+        .kind !== "manual"
+    )
+      await Bun.sleep(1);
+    expect(failures).toEqual([]);
+  });
+
   test("a change while a listing runs is queued; the old ref's listing writes nothing and the holder lists the new ref", async () => {
     const { service, state, rows } = setup();
     const { repository } = await service.register(caller(), { url: URL });
