@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { type EgressUpstream, mcpToolPermitted } from "../../catalog/index.ts";
-import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
+import type { EgressUpstream } from "../../catalog/index.ts";
+import {
+  decideMcpCall,
+  MCP_TOOL_METHODS,
+  WorkspaceMcpRemoteError,
+} from "../../extensions/index.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
+  WorkspaceMcpRefusalRecord,
 } from "../ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
@@ -15,11 +20,10 @@ import {
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
-  forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
-  mcpMethodRouted,
   recordAndRefuse,
+  refuseMcpCall,
   uuidV5,
 } from "./mcp-egress.ts";
 
@@ -106,10 +110,11 @@ export function createWorkspaceMcpEgress(deps: {
           status,
         ]),
       );
-      return recordAndRefuse(
+      return recordAndRefuse<WorkspaceMcpRefusalRecord["result"]>(
         store,
         {
           id: receiptId,
+          code: "CREDENTIAL_UNBOUND",
           ownerId: state.ownerId,
           sessionId: fenced.sessionId,
           turnId: state.turnId,
@@ -140,16 +145,26 @@ export function createWorkspaceMcpEgress(deps: {
       return refuse("credential_unavailable");
     }
     const { method, tool } = request.rpc;
-    if (method !== null && !mcpMethodRouted(method)) {
-      return forbidden(`JSON-RPC method ${method} is not routed`);
-    }
-    if (method === "tools/call") {
-      if (
-        tool === null ||
-        !mcpToolPermitted(state.tools, request.server, tool)
-      ) {
-        return forbidden("The workspace does not allow this MCP tool");
-      }
+    const verdict = decideMcpCall({
+      server: request.server,
+      rpc: request.rpc,
+      rule: { methods: MCP_TOOL_METHODS, tools: state.tools },
+    });
+    if (verdict !== "allowed") {
+      return refuseMcpCall(
+        store,
+        state,
+        fenced,
+        request,
+        {
+          reason: verdict,
+          message:
+            verdict === "method_not_routed"
+              ? `JSON-RPC method ${method} is not routed`
+              : "The workspace does not allow this MCP tool",
+        },
+        deps,
+      );
     }
     const at = new URL(state.url);
     const listed = deps.operatorListed?.(state.url) ?? null;

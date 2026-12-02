@@ -1,12 +1,23 @@
-import { GITHUB_MCP_FIXED_TOOLS, githubMcpTools } from "@werft-ai/contracts";
-import { signBuiltinMcpGrant } from "../../action/index.ts";
+import {
+  GITHUB_MCP_FIXED_TOOLS,
+  GITHUB_MCP_SERVER,
+  githubMcpTools,
+  MCP_TOOL_PREFIX,
+} from "@werft-ai/contracts";
+import {
+  type ClaimedMcpServer,
+  GITHUB_MCP_ENDPOINT,
+  githubMcpBinding,
+  type SessionGitHubMcp,
+  trustedGitHubTools,
+} from "../../catalog/index.ts";
+import { MCP_TOOL_METHODS } from "../../extensions/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import {
-  forbidden,
-  type McpEgressDecision,
-  type McpEgressRequest,
-  mcpMethodRouted,
-} from "./mcp-egress.ts";
+  type BuiltinMcpAudit,
+  type BuiltinMcpEgress,
+  createBuiltinMcpEgress,
+} from "./builtin-mcp-egress.ts";
 
 /**
  * Where the proxy sends the built-in server's exchanges: a path, which it
@@ -15,52 +26,86 @@ import {
 export const GITHUB_MCP_UPSTREAM_PATH = "/mcp/github";
 
 /**
- * The `/mcp/github` route's decision, after the token's attempt was fenced to its session: the
- * release carries GitHub settings, the agent's switch is on, the session
- * names who started it, and a tool call names a tool the release exposes.
- * No receipt: a call the gate refuses leaves the gate's own.
+ * The `/mcp/github` route: the release carries GitHub settings, the agent's
+ * switch is on, the session names who started it, and a tool call names a
+ * tool the release exposes. A call the gate refuses past this leaves the
+ * gate's own receipt.
  */
-export function createGitHubMcpEgress(deps: {
+export function githubMcpEgress(deps: {
   store: Pick<GitHubMcpStore, "sessionState">;
-  /** The key the authorizer signs grants with. */
   grantKey: Uint8Array;
   now?: () => number;
-}) {
-  const now = deps.now ?? Date.now;
-  return async function decide(
-    fenced: { sessionId: string; attemptId: string },
-    request: McpEgressRequest,
-  ): Promise<McpEgressDecision> {
-    const state = await deps.store.sessionState(fenced.sessionId);
-    if (state === null || state.github === null) {
-      return forbidden("The session's release carries no GitHub settings");
-    }
-    // Under the agent's settings the server refuses each call: a session's
-    // tools stay as they were when it started.
-    if (!state.enabled && state.source === "release") {
-      return forbidden("GitHub is turned off for this agent");
-    }
-    if (state.actor === null) {
-      return forbidden("The session names no one who started it");
-    }
-    const { method, tool } = request.rpc;
-    if (method !== null && !mcpMethodRouted(method)) {
-      return forbidden(`JSON-RPC method ${method} is not routed`);
-    }
-    const exposed: readonly string[] =
-      state.source === "release"
-        ? githubMcpTools(state.github)
-        : GITHUB_MCP_FIXED_TOOLS;
-    if (method === "tools/call" && (tool === null || !exposed.includes(tool))) {
-      return forbidden("The release does not expose this GitHub tool");
-    }
-    const bearer = signBuiltinMcpGrant(deps.grantKey, fenced, now());
-    return {
-      kind: "granted",
-      upstream: {
-        url: GITHUB_MCP_UPSTREAM_PATH,
-        headers: [["authorization", `Bearer ${bearer}`]],
-      },
-    };
+}): BuiltinMcpEgress {
+  return {
+    upstreamPath: GITHUB_MCP_UPSTREAM_PATH,
+    async judge(fenced) {
+      const state = await deps.store.sessionState(fenced.sessionId);
+      if (state === null || state.github === null) {
+        return {
+          kind: "refused",
+          message: "The session's release carries no GitHub settings",
+        };
+      }
+      // Under the agent's settings the server refuses each call: a session's
+      // tools stay as they were when it started.
+      if (!state.enabled && state.source === "release") {
+        return {
+          kind: "refused",
+          reason: "server_off",
+          message: "GitHub is turned off for this agent",
+        };
+      }
+      if (state.actor === null) {
+        return {
+          kind: "refused",
+          reason: "no_actor",
+          message: "The session names no one who started it",
+        };
+      }
+      const exposed: readonly string[] =
+        state.source === "release"
+          ? githubMcpTools(state.github)
+          : GITHUB_MCP_FIXED_TOOLS;
+      return {
+        kind: "rule",
+        rule: {
+          methods: MCP_TOOL_METHODS,
+          tools: exposed.map(
+            (tool) => `${MCP_TOOL_PREFIX}${GITHUB_MCP_SERVER}__${tool}`,
+          ),
+        },
+        toolRefused: "The release does not expose this GitHub tool",
+      };
+    },
+    grantKey: deps.grantKey,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  };
+}
+
+export function createGitHubMcpEgress(
+  deps: {
+    store: Pick<GitHubMcpStore, "sessionState">;
+    grantKey: Uint8Array;
+    now?: () => number;
+  } & BuiltinMcpAudit,
+) {
+  return createBuiltinMcpEgress(githubMcpEgress(deps), deps);
+}
+
+/**
+ * The claim's entry for a session whose release attaches the server; a
+ * worker that announced `platform_tool_trust` is told the tools the server
+ * judges itself.
+ */
+export function claimedGitHubMcp(
+  github: SessionGitHubMcp,
+  trust: boolean,
+): ClaimedMcpServer {
+  return {
+    name: GITHUB_MCP_SERVER,
+    endpoint: GITHUB_MCP_ENDPOINT,
+    binding: githubMcpBinding(github.releaseId),
+    tools: github.tools,
+    ...(trust ? { trusted: trustedGitHubTools(github.tools) } : {}),
   };
 }

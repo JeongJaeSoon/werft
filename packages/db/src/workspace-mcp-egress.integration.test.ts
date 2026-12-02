@@ -638,6 +638,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         sessionId,
         turnId: null,
         status: "failed" as const,
+        code: "CREDENTIAL_UNBOUND" as const,
         message: "The workspace MCP server needs to be connected again",
         actor: null,
         result: {
