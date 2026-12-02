@@ -117,7 +117,12 @@ import type {
   CheckpointOutputObject,
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
-import { BundleIntegrityError } from "../extensions/index.ts";
+import {
+  type AttachedSkill,
+  attachedMcpServers,
+  attachedSkills,
+  BundleIntegrityError,
+} from "../extensions/index.ts";
 import type { GitHubConnectionResolver } from "../github/index.ts";
 import {
   allowedOwners,
@@ -195,9 +200,8 @@ import {
 } from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
-  claimedFingerprintedMcp,
-  claimedMcpServers,
   createMcpEgressRoute,
+  sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
 import {
   createMcpEgress,
@@ -449,9 +453,8 @@ export type ConversationCallEgressGrant = {
 };
 
 function claimedExtensionsOf(
-  binding: Pick<WorkerBinding, "extensions">,
+  pinned: readonly AttachedSkill[],
 ): RuntimeConfig["extensions"] {
-  const pinned = binding.extensions ?? [];
   return pinned.length === 0
     ? undefined
     : pinned.map(({ name, digest, scope, pluginName }) => ({
@@ -1490,10 +1493,10 @@ export function createWorkerGateway(deps: {
     const provider = session.specDigest;
     const object_store = sessionObjectPrefix(session.id);
     // One token serves every server; it is held to the first one's binding.
-    const claimed = claimedMcpServers(builtinMcp, session, {
-      trust: false,
-      werft,
-    });
+    const claimed = attachedMcpServers(
+      sessionAttachmentsOf(builtinMcp, session, { trust: false, werft }),
+      "claimed",
+    );
     // The name check on writes keeps a workspace server off `github`, and
     // one named `werft` is left out of the claim; this is the last guard
     // should one be missed.
@@ -2291,7 +2294,8 @@ export function createWorkerGateway(deps: {
             trust,
             werft: request.capabilities?.werft_mcp === true,
           };
-          const mcp = claimedMcpServers(builtinMcp, binding, worker);
+          const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
+          const mcp = attachedMcpServers(attached, "claimed");
           const current = specConfigOf(binding, providerToken);
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
@@ -2307,7 +2311,7 @@ export function createWorkerGateway(deps: {
             spec_digest: binding.specDigest,
             runtime_config: current,
           };
-          const extensions = claimedExtensionsOf(binding);
+          const extensions = claimedExtensionsOf(attachedSkills(attached));
           const resolved = {
             ...run,
             runtime_config: {
@@ -2377,7 +2381,7 @@ export function createWorkerGateway(deps: {
                 binding,
                 current,
                 providerToken,
-                claimedFingerprintedMcp(builtinMcp, binding, worker),
+                attachedMcpServers(attached, "fingerprinted"),
                 mcpToken,
               ),
               extensions,
