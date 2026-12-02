@@ -1107,17 +1107,11 @@ async function parkOnApprovalCheckpoint(
       outcomeUnknown: false,
     })
     .where(eq(turns.id, turn.id));
-  // The receipt a finalize of the same park would settle.
+  // The receipt a finalize of the same park would settle: a park waits for a
+  // person and is no failure.
   await tx
     .update(receipts)
-    .set({
-      status: RECEIPT_STATUS_BY_TERMINAL.interrupted,
-      error: {
-        code: "INTERNAL_ERROR",
-        message: TURN_INPUT_WAIT_PARKED_REASON,
-      },
-      updatedAt: now,
-    })
+    .set({ status: "succeeded", error: null, updatedAt: now })
     .where(
       and(
         inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
@@ -3904,7 +3898,24 @@ export function createPostgresWorkerUnitOfWork(
           );
         }
 
-        const receiptStatus = RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
+        // A turn interrupted to park leaves its requests answerable and the
+        // session idle on them; the answer resumes it from this checkpoint.
+        const parked =
+          terminal !== undefined &&
+          input.terminal.status === "interrupted" &&
+          input.terminal.reason === TURN_INPUT_WAIT_PARKED_REASON
+            ? await parkTurnRequests(tx, {
+                sessionId: fence.sessionId,
+                turnRowId: terminal.id,
+                now,
+              })
+            : [];
+        // A park waits for a person and is no failure; the turn that carries
+        // on is a turn of its own.
+        const receiptStatus =
+          parked.length > 0
+            ? "succeeded"
+            : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
@@ -3948,18 +3959,6 @@ export function createPostgresWorkerUnitOfWork(
               ),
             );
         }
-        // A turn interrupted to park leaves its requests answerable and the
-        // session idle on them; the answer resumes it from this checkpoint.
-        const parked =
-          terminal !== undefined &&
-          input.terminal.status === "interrupted" &&
-          input.terminal.reason === TURN_INPUT_WAIT_PARKED_REASON
-            ? await parkTurnRequests(tx, {
-                sessionId: fence.sessionId,
-                turnRowId: terminal.id,
-                now,
-              })
-            : [];
         await recordInputWaitStage(tx, {
           sessionId: fence.sessionId,
           stage: "parked",
