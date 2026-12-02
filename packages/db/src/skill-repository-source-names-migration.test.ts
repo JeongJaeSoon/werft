@@ -4,11 +4,11 @@ import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
 let client: PGlite;
 let before: string;
+let through: string;
 const one = randomUUID();
 const two = randomUUID();
 const user = randomUUID();
@@ -159,12 +159,15 @@ beforeAll(async () => {
   await insertAttachment(one, "pdf");
   await insertAttachment(one, "mine");
   await insertAttachment(two, "pdf");
-  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  // Through 0421 only: a later migration removes the path source here.
+  through = migrationsThrough("0421_skill_repository_source_names");
+  await migrate(drizzle(client), { migrationsFolder: through });
 });
 
 afterAll(async () => {
   await client.close();
   rmSync(before, { recursive: true, force: true });
+  rmSync(through, { recursive: true, force: true });
 });
 
 describe("0421 skill repository source names", () => {

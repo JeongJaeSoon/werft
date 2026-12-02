@@ -15,6 +15,10 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresTurnInterrupts,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -28,9 +32,7 @@ import {
   sessions,
   turns,
 } from "./schema.ts";
-import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";

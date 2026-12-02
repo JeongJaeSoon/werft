@@ -7765,11 +7765,12 @@ export const skillGitSources = pgTable(
     // checks alone. A host from before writes the grant and not this, so
     // what it turned on, or paused and resumed, reads as off.
     autoApproveChecksGrantId: uuid("auto_approve_checks_grant_id"),
-    // The skill repository this skill was switched on in; null for a skill
-    // registered on its own.
-    repositorySourceId: uuid("repository_source_id").references(
-      () => skillRepositories.id,
-    ),
+    // The skill repository this skill was switched on in. A skill registered
+    // on its own by path is gone: a host from before that writes one fails
+    // here.
+    repositorySourceId: uuid("repository_source_id")
+      .notNull()
+      .references(() => skillRepositories.id),
     createdBy: uuid("created_by")
       .notNull()
       .references(() => users.id),

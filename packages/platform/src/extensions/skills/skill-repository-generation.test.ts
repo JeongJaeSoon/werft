@@ -7,7 +7,7 @@ import type {
   SkillRepository,
   SkillRepositoryStore,
 } from "../ports/skill-repository-store.ts";
-import type { GitHubSkillReader } from "./skill-git-sync.ts";
+import type { GitHubSkillReader } from "./skill-github-reader.ts";
 import { createSkillRepositoryService } from "./skill-repositories.ts";
 
 // What the service makes of the `If-Match` a repository write sends, over a

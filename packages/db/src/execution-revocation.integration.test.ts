@@ -15,8 +15,11 @@ import {
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
-import { createPostgresSessionControl } from "./index.ts";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   events,
@@ -39,7 +42,6 @@ import {
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,

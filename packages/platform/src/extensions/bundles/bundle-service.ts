@@ -44,9 +44,8 @@ import type { ExtensionMode } from "./resolve.ts";
  * A GitHub version as a check hands it in; the checks and, for a registered
  * repository's skill, the gate are run here.
  */
-export type GitRegistration = Omit<GitVersionInput, "auto" | "repository"> & {
-  auto?: Omit<NonNullable<GitVersionInput["auto"]>, "checks">;
-  repository?: Omit<RepositoryApprovalInput, "gate"> & {
+export type GitRegistration = Omit<GitVersionInput, "repository"> & {
+  repository: Omit<RepositoryApprovalInput, "gate"> & {
     /** File names at the repository's root at that commit, for the gate. */
     rootFiles: readonly string[];
   };
@@ -97,7 +96,7 @@ export type RegisterBundleResult =
         | "outranked"
         | "name_taken"
         | "source_mismatch"
-        | "paused"
+        | "name_retired"
         | "lease_lost"
         | "stale"
         | "name_conflict"
@@ -170,7 +169,7 @@ export function createExtensionBundleService(deps: {
       label: string;
       source: ExtensionBundleSource;
       skill?: boolean;
-      /** A GitHub version; without `newSource`, the principal is the sync. */
+      /** A registered repository's version; the principal is its check. */
       git?: GitRegistration;
     }): Promise<RegisterBundleResult> {
       const workspaceId = input.principal.ownerId;
@@ -214,8 +213,7 @@ export function createExtensionBundleService(deps: {
       if (input.git !== undefined && !skill) {
         throw new Error("a GitHub version must be registered as a skill");
       }
-      const synced = input.git !== undefined && !input.git.newSource;
-      if (!synced) {
+      if (input.git === undefined) {
         const may = await store.mayManage({
           workspaceId,
           principal: input.principal,
@@ -227,78 +225,63 @@ export function createExtensionBundleService(deps: {
       // object behind, and no row.
       let git: GitVersionInput | undefined;
       if (input.git !== undefined) {
-        const { auto, repository, ...rest } = input.git;
-        git = rest;
-        if (auto !== undefined || repository !== undefined) {
-          // Against what the reviewer's diff starts from; the write compares
-          // the baseline again under the lock. Content a version already
-          // holds is judged as that version.
-          const named = (await store.list(workspaceId)).filter(
-            (row) => row.name === name,
+        if (deps.gate === undefined) {
+          throw new Error(
+            "a repository skill's version needs the gate to judge it",
           );
-          const same = named.find((row) => row.digest === bundle.digest);
-          const baseline = checkBaseline(named, same?.id ?? null);
-          const before = async () =>
+        }
+        const { repository, ...rest } = input.git;
+        const { rootFiles, ...approval } = repository;
+        // Against what the reviewer's diff starts from; the write compares
+        // the baseline again under the lock. Content a version already
+        // holds is judged as that version.
+        const named = (await store.list(workspaceId)).filter(
+          (row) => row.name === name,
+        );
+        const same = named.find((row) => row.digest === bundle.digest);
+        const baseline = checkBaseline(named, same?.id ?? null);
+        // One a manager rejected or archived stays out, and one
+        // `repositoryVersionUsable` hands out already passed: neither is
+        // judged again. Any other is judged like new content, to wait
+        // for a manager on this pass.
+        if (
+          same !== undefined &&
+          (same.review === "rejected" ||
+            same.archivedAt !== null ||
+            repositoryVersionUsable(same))
+        ) {
+          git = { ...rest, repository: { ...approval, gate: null } };
+        } else {
+          const previous =
             baseline === null
               ? null
-              : await service.read(workspaceId, baseline.digest);
-          if (auto !== undefined) {
-            git.auto = {
-              ...auto,
-              checks: {
+              : ((await service.read(workspaceId, baseline.digest))?.files ??
+                null);
+          const judgment = await judgeRepositoryVersion(deps.gate, {
+            before: previous,
+            after: bundle.files,
+            repositoryRootFiles: rootFiles,
+          });
+          if (judgment.kind === "unavailable") {
+            return { outcome: "gate_unavailable", detail: judgment.detail };
+          }
+          if (judgment.kind === "blocked") {
+            return { outcome: "blocked", blocks: judgment.blocks };
+          }
+          git = {
+            ...rest,
+            repository: {
+              ...approval,
+              gate: {
                 baselineId: baseline?.id ?? null,
-                findings: checkSkillVersion(
-                  (await before())?.files ?? null,
-                  bundle.files,
-                  deps.hosts,
-                ),
+                warnings: judgment.warnings,
+                notices: [
+                  ...updateNotices(previous, bundle.files, deps.hosts),
+                  ...judgment.notices,
+                ],
               },
-            };
-          }
-          if (repository !== undefined) {
-            if (deps.gate === undefined) {
-              throw new Error(
-                "a repository skill's version needs the gate to judge it",
-              );
-            }
-            const { rootFiles, ...approval } = repository;
-            // One a manager rejected or archived stays out, and one
-            // `repositoryVersionUsable` hands out already passed: neither is
-            // judged again. Any other is judged like new content, to wait
-            // for a manager on this pass.
-            if (
-              same !== undefined &&
-              (same.review === "rejected" ||
-                same.archivedAt !== null ||
-                repositoryVersionUsable(same))
-            ) {
-              git.repository = { ...approval, gate: null };
-            } else {
-              const previous = (await before())?.files ?? null;
-              const judgment = await judgeRepositoryVersion(deps.gate, {
-                before: previous,
-                after: bundle.files,
-                repositoryRootFiles: rootFiles,
-              });
-              if (judgment.kind === "unavailable") {
-                return { outcome: "gate_unavailable", detail: judgment.detail };
-              }
-              if (judgment.kind === "blocked") {
-                return { outcome: "blocked", blocks: judgment.blocks };
-              }
-              git.repository = {
-                ...approval,
-                gate: {
-                  baselineId: baseline?.id ?? null,
-                  warnings: judgment.warnings,
-                  notices: [
-                    ...updateNotices(previous, bundle.files, deps.hosts),
-                    ...judgment.notices,
-                  ],
-                },
-              };
-            }
-          }
+            },
+          };
         }
       }
       const tar = packBundleTar(bundle.files);

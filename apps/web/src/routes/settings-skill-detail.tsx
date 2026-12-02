@@ -2,19 +2,14 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
-  CheckSkillResponse,
   PutSkillAttachmentRequest,
   Skill,
   SkillAttachmentResponse,
   SkillGitSource,
-  SkillSyncCheck,
-  SkillSyncResponse,
   SkillSyncTrigger,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
-  Alert,
-  AlertDescription,
   Badge,
   Button,
   Code,
@@ -39,7 +34,7 @@ import {
   Skeleton,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
@@ -48,9 +43,7 @@ import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useSkillWrite } from "./settings-skills.tsx";
 import {
   type AttachMode,
-  AUTO_APPROVAL_REASON,
   attachable,
-  CHECK_RULE_LABEL,
   digestShort,
   MODE_LABEL,
   MODES,
@@ -61,8 +54,6 @@ import {
 } from "./skills-data.ts";
 
 const LIST = "/settings/workspace/skills";
-const QUEUED_POLL_MS = 3_000;
-const QUEUED_WAIT_MS = 2 * 60_000;
 // The version select's value for "keeps following the current version".
 const FOLLOW = "follow";
 
@@ -74,23 +65,6 @@ const TRIGGER_LABEL = {
   resume: "skills.sync.trigger.resume",
   auto_approve: "skills.sync.trigger.auto_approve",
 } as const satisfies Record<SkillSyncTrigger["kind"], string>;
-
-export const RESULT_LABEL = {
-  created: "skills.sync.result.created",
-  unchanged: "skills.sync.result.unchanged",
-  source_missing: "skills.sync.result.source_missing",
-  rejected: "skills.sync.result.rejected",
-  github_unavailable: "skills.sync.result.github_unavailable",
-  paused: "skills.sync.result.paused",
-} as const satisfies Record<SkillSyncCheck["result"], string>;
-
-const WEBHOOK_NOTICE = {
-  no_public_url: "skills.sync.webhook.no_public_url",
-  no_secret: "skills.sync.webhook.no_secret",
-} as const satisfies Record<
-  Exclude<SkillGitSource["webhook"], "ready">,
-  string
->;
 
 export const triggerText = (t: Translate, trigger: SkillSyncTrigger) =>
   t(TRIGGER_LABEL[trigger.kind]);
@@ -149,8 +123,8 @@ export function SkillDetailScreen() {
     >
       <div className="flex flex-col gap-[var(--werft-space-section)]">
         {/* A repository's skill takes its versions from the repository's
-            checks: no sync, auto-approval or workspace attachment of its own. */}
-        {skill.git?.skill_repository_id ? (
+            checks: no workspace attachment of its own. */}
+        {skill.git ? (
           <>
             <RepositorySource
               git={skill.git}
@@ -162,21 +136,8 @@ export function SkillDetailScreen() {
             />
           </>
         ) : (
-          <>
-            {skill.git ? (
-              <SyncPanel
-                key={`sync:${skill.name}`}
-                name={skill.name}
-                git={skill.git}
-                readAt={skills.dataUpdatedAt}
-              />
-            ) : null}
-            {/* Keyed so a move to another skill starts its form afresh. */}
-            <WorkspaceAttachment
-              key={`attachment:${skill.name}`}
-              skill={skill}
-            />
-          </>
+          // Keyed so a move to another skill starts its form afresh.
+          <WorkspaceAttachment key={`attachment:${skill.name}`} skill={skill} />
         )}
         <Versions skill={skill} readAt={skills.dataUpdatedAt} />
       </div>
@@ -225,317 +186,6 @@ function RepositorySource({
             }
           />
         </>
-      }
-    />
-  );
-}
-
-function SyncPanel({
-  name,
-  git,
-  readAt,
-}: {
-  readonly name: string;
-  readonly git: SkillGitSource;
-  readonly readAt: number;
-}) {
-  const { t, locale } = useI18n();
-  const { client } = useWerft();
-  const manages = useHasPermission("workspace.manage");
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const refused = (text: string) => setOutcome({ kind: "error", text });
-  // `queued` means a check is running and this one runs once more after it:
-  // the last check moves twice, the second time with the asked-for result.
-  // Read the list again until then, for at most QUEUED_WAIT_MS.
-  const lastAt = git.last_check?.at ?? null;
-  const [queued, setQueued] = useState<{
-    readonly seen: string | null;
-    readonly moves: number;
-    readonly until: number;
-  } | null>(null);
-  useEffect(() => {
-    if (queued === null || lastAt === null || lastAt === queued.seen) return;
-    // A list read from before the answer shows an older check: not a move.
-    if (queued.seen !== null && Date.parse(lastAt) < Date.parse(queued.seen))
-      return;
-    setQueued(
-      queued.moves + 1 >= 2
-        ? null
-        : { ...queued, seen: lastAt, moves: queued.moves + 1 },
-    );
-  }, [queued, lastAt]);
-  useQuery({
-    ...skillsQuery(client),
-    refetchInterval: () =>
-      queued !== null && Date.now() < queued.until ? QUEUED_POLL_MS : false,
-  });
-  const waitQueued = (seen: string | null) =>
-    setQueued({ seen, moves: 0, until: Date.now() + QUEUED_WAIT_MS });
-  const check = useSkillWrite(
-    () =>
-      unwrap(
-        client.POST("/v1/workspace/skills/{name}/sync/check", {
-          params: { path: { name } },
-        }),
-      ) as Promise<CheckSkillResponse>,
-    {
-      onDone: (answer) => {
-        if (answer.outcome === "queued")
-          waitQueued(answer.last_check?.at ?? null);
-        setOutcome({
-          kind: "notice",
-          text:
-            answer.outcome === "queued" || answer.last_check === null
-              ? t("skills.sync.queued")
-              : t("skills.sync.checked", {
-                  result: t(RESULT_LABEL[answer.last_check.result]),
-                }),
-        });
-      },
-      onRefused: refused,
-    },
-  );
-  const toggle = useSkillWrite(
-    (enabled: boolean) =>
-      unwrap(
-        client.PUT("/v1/workspace/skills/{name}/sync", {
-          params: {
-            path: { name },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
-          body: { enabled },
-        }),
-      ) as Promise<SkillSyncResponse>,
-    {
-      onDone: (answer, enabled) => {
-        // Resuming checks once; behind a running check that one is queued
-        // and the answer still carries the old last check.
-        if (answer.check === "queued")
-          waitQueued(answer.git.last_check?.at ?? null);
-        setOutcome({
-          kind: "notice",
-          text: t(
-            enabled ? "skills.sync.resumed.done" : "skills.sync.paused.done",
-          ),
-        });
-      },
-      onRefused: refused,
-    },
-  );
-  const autoOn = git.auto_approve.state === "on";
-  const auto = useSkillWrite(
-    (on: boolean) =>
-      unwrap(
-        client.PUT("/v1/workspace/skills/{name}/sync/auto-approve", {
-          params: {
-            path: { name },
-            header: { "Idempotency-Key": crypto.randomUUID() },
-          },
-          body: { action: on ? "on" : "off" },
-        }),
-      ) as Promise<SkillSyncResponse>,
-    {
-      onDone: (answer, on) => {
-        // Turning it on checks once, queued behind a running check as a
-        // resume's is.
-        if (answer.check === "queued")
-          waitQueued(answer.git.last_check?.at ?? null);
-        setOutcome({
-          kind: "notice",
-          text: t(
-            on ? "skills.autoSync.turnedOn" : "skills.autoSync.turnedOff",
-          ),
-        });
-      },
-      onRefused: refused,
-    },
-  );
-  const busy = check.isPending || toggle.isPending || auto.isPending;
-  const last = git.last_check;
-  const where = t("skills.sync.sourceValue", {
-    repository: git.repository,
-    path: git.path === "" ? t("skills.sync.root") : git.path,
-    ref: git.ref,
-  });
-  return (
-    <SettingsSection
-      title={t("skills.sync.title")}
-      description={t("skills.sync.description")}
-      rows={
-        <>
-          <SettingRow
-            title={t("skills.sync.source")}
-            meta={<Code className="wrap-anywhere">{where}</Code>}
-          />
-          <SettingRow
-            title={t("skills.sync.state")}
-            badge={
-              <Badge variant={git.sync_enabled ? "green" : "gray"}>
-                {t(git.sync_enabled ? "skills.sync.on" : "skills.sync.paused")}
-              </Badge>
-            }
-            description={
-              git.sync_enabled ? undefined : t("skills.sync.pausedHint")
-            }
-            actions={
-              manages ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => toggle.mutate(!git.sync_enabled)}
-                >
-                  {toggle.isPending
-                    ? t(
-                        git.sync_enabled
-                          ? "skills.sync.pausing"
-                          : "skills.sync.resuming",
-                      )
-                    : t(
-                        git.sync_enabled
-                          ? "skills.sync.pause"
-                          : "skills.sync.resume",
-                      )}
-                </Button>
-              ) : undefined
-            }
-          />
-          <SettingRow
-            title={t("skills.autoSync.title")}
-            badge={
-              <Badge variant={autoOn ? "green" : "gray"}>
-                {t(autoOn ? "skills.autoSync.on" : "skills.autoSync.off")}
-              </Badge>
-            }
-            description={t(
-              !autoOn
-                ? "skills.autoSync.hintOff"
-                : git.sync_enabled
-                  ? "skills.autoSync.hintOn"
-                  : "skills.autoSync.hintPaused",
-            )}
-            actions={
-              manages ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => auto.mutate(!autoOn)}
-                >
-                  {t(
-                    auto.isPending
-                      ? autoOn
-                        ? "skills.autoSync.turningOff"
-                        : "skills.autoSync.turningOn"
-                      : autoOn
-                        ? "skills.autoSync.turnOff"
-                        : "skills.autoSync.turnOn",
-                  )}
-                </Button>
-              ) : undefined
-            }
-          />
-          <SettingRow
-            title={t("skills.sync.lastCheck")}
-            meta={
-              last === null ? (
-                t("skills.sync.never")
-              ) : (
-                <Text as="span" variant="meta" className="wrap-anywhere">
-                  <RelativeTime value={last.at} locale={locale} now={readAt} />
-                  {" · "}
-                  {t("skills.sync.lastCheckValue", {
-                    trigger: triggerText(t, last.trigger),
-                    result: t(RESULT_LABEL[last.result]),
-                  })}
-                  {last.commit ? ` · ${last.commit.slice(0, 12)}` : ""}
-                </Text>
-              )
-            }
-            actions={
-              manages ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => check.mutate(undefined)}
-                >
-                  {check.isPending
-                    ? t("skills.sync.checking")
-                    : t("skills.sync.checkNow")}
-                </Button>
-              ) : undefined
-            }
-          />
-          {last?.auto_approval ? (
-            <AutoApprovalRow
-              name={name}
-              versionId={last.version_id}
-              approval={last.auto_approval}
-            />
-          ) : null}
-        </>
-      }
-    >
-      <OutcomeLine outcome={outcome} live />
-      {git.webhook === "ready" && git.access !== "public" ? null : (
-        <Alert variant="amber" role="status">
-          <AlertDescription>
-            {t(
-              git.access === "public" || git.webhook === "ready"
-                ? "skills.sync.webhook.not_installed"
-                : WEBHOOK_NOTICE[git.webhook],
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
-    </SettingsSection>
-  );
-}
-
-/** How the last check's version went under auto-approve, and why it waits. */
-function AutoApprovalRow({
-  name,
-  versionId,
-  approval,
-}: {
-  readonly name: string;
-  readonly versionId: string | null;
-  readonly approval: NonNullable<SkillSyncCheck["auto_approval"]>;
-}) {
-  const { t } = useI18n();
-  const approved = approval.result === "approved";
-  const rules = approval.checks
-    .map((check) => t(CHECK_RULE_LABEL[check.rule]))
-    .join(", ");
-  return (
-    <SettingRow
-      title={t("skills.sync.autoApproval")}
-      badge={
-        <Badge variant={approved ? "green" : "amber"}>
-          {t(
-            approved
-              ? "skills.sync.autoApproval.approved"
-              : "skills.sync.autoApproval.pending",
-          )}
-        </Badge>
-      }
-      description={
-        approval.reason === null
-          ? undefined
-          : t(AUTO_APPROVAL_REASON[approval.reason], { rules })
-      }
-      actions={
-        versionId !== null && !approved ? (
-          <Button asChild variant="outline">
-            <Link
-              to="/settings/workspace/skills/$name/versions/$versionId"
-              params={{ name, versionId }}
-            >
-              {t("skills.sync.autoApproval.review")}
-            </Link>
-          </Button>
-        ) : undefined
       }
     />
   );

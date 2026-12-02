@@ -14,7 +14,10 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -26,7 +29,6 @@ import {
   workspaces,
 } from "./schema.ts";
 import { enqueueWithin } from "./sessions/enqueue.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { insertUnreservedLaunch } from "./testing/launches.ts";

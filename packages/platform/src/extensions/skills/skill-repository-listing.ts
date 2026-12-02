@@ -14,7 +14,7 @@ import type {
 import type {
   GitHubRepositoryTree,
   GitHubTreeEntry,
-} from "./skill-git-sync.ts";
+} from "./skill-github-reader.ts";
 
 // The listing check of a skill repository. A repository with a
 // `.claude-plugin/marketplace.json` lists the skill directories its plugins

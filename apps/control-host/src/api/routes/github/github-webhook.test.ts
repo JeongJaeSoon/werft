@@ -3,14 +3,14 @@ import {
   githubWebhookResponseSchema,
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
-import type { SkillGitSync } from "@werft-ai/platform";
+import type { GitHubWebhookDeliveries } from "@werft-ai/platform";
 import { createSlackEventsLimiter } from "../../rate-limit.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerGitHubWebhookRoutes } from "./github-webhook.ts";
 
 const createApiApp = recordRouteErrors("routes/github/github-webhook.test.ts");
 
-type Received = Parameters<SkillGitSync["receive"]>[0];
+type Received = Parameters<GitHubWebhookDeliveries["receive"]>[0];
 
 function appWith(
   answer: "accepted" | "unauthorized",
@@ -21,12 +21,12 @@ function appWith(
     authMode: "api-key",
     registerPublicRoutes: (router) =>
       registerGitHubWebhookRoutes(router, {
-        sync: {
+        deliveries: {
           receive: async (input: Received) => {
             received.push(input);
             return answer;
           },
-        } as unknown as SkillGitSync,
+        },
         limiter: createSlackEventsLimiter(limits),
       }),
   });

@@ -30,9 +30,11 @@ import { createPostgresAgentIdentityStore } from "../access-control/agent-identi
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { createPostgresConversationTurnQueue } from "../conversations/conversation-turn-queue.ts";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   CREATE_SESSION,
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerUnitOfWork,
   SESSIONS_RESOURCE,
 } from "../index.ts";
 import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
@@ -73,7 +75,6 @@ import {
   decideRecoveryAtomic as decideRecoveryWith,
   resumeAtomic as resumeWith,
 } from "./recovery-control.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 // An emergency stop of one Slack channel: what runs there stops at once, what
 // was about to be posted is not, and only a person goes on afterwards.
@@ -109,7 +110,10 @@ const decideRecoveryAtomic = (
   input: Parameters<typeof decideRecoveryWith>[1],
 ) => decideRecoveryWith(on, input, slackSessionInputParticipation);
 const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
-  resumeWith(on, input, slackSessionInputParticipation);
+  resumeWith(on, input, {
+    sessionHeld: slackSessionInputParticipation.sessionHeld,
+    continuedSources: conversationSessionSourceParticipation.continuedSources,
+  });
 let gateway: WorkerGateway;
 
 beforeEach(async () => {

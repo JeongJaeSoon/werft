@@ -6,6 +6,7 @@ import { launchNonceFingerprint } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
@@ -18,7 +19,6 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { createPostgresSchedulerStore } from "./scheduler-store.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;

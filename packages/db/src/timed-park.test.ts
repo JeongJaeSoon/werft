@@ -12,21 +12,23 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   approvalCheckpoints,
   pendingRequests,
+  receipts,
   sessions,
   turns,
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import {
-  createPostgresPendingRequests,
-  parkTurnRequests,
-} from "./sessions/pending-requests.ts";
+import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -505,5 +507,84 @@ describe("a park the worker declines", () => {
     const first = await row(turn.requestId);
     expect(await turn.decline("not_now")).toEqual({ reverted: false });
     expect((await row(turn.requestId)).parkAt).toEqual(first.parkAt);
+  });
+});
+
+async function inputReceipt(sessionId: string) {
+  const [found] = await db
+    .select({ status: receipts.status, error: receipts.error })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.operation, "create_session"),
+        sql`${receipts.targetRef}->>'session_id' = ${sessionId}`,
+      ),
+    );
+  return found;
+}
+
+function finalizeInterrupted(
+  turn: Awaited<ReturnType<typeof askingTurn>>,
+  reason: string,
+) {
+  return turn.gateway.finalize(turn.principal, {
+    ...turn.scope,
+    finalize_key: `${turn.scope.attempt_id}:${turn.scope.turn_id}`,
+    final_source_sequence: 0,
+    terminal: { status: "interrupted", reason, result: null, usage: null },
+    checkpoint: {
+      revision: 0,
+      manifest_ref: `sessions/${turn.sessionId}/checkpoints/0000000000/${turn.scope.attempt_id}/${crypto.randomUUID().replaceAll("-", "")}/manifest.json`,
+      manifest_sha256: "d".repeat(64),
+    },
+  });
+}
+
+describe("the receipt of the input whose turn parks", () => {
+  test("a parking finalize settles it succeeded, with no error: a park waits for a person and is no failure", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+
+    await finalizeInterrupted(turn, "input_wait_parked");
+
+    expect((await row(requestId)).parkedAt).not.toBeNull();
+    expect(await inputReceipt(turn.sessionId)).toEqual({
+      status: "succeeded",
+      error: null,
+    });
+  });
+
+  test("an interrupted finalize for any other reason still settles it failed", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+
+    await finalizeInterrupted(turn, "interrupted");
+
+    expect((await row(requestId)).parkedAt).toBeNull();
+    expect(await inputReceipt(turn.sessionId)).toMatchObject({
+      status: "failed",
+    });
+  });
+
+  test("a worker gone while the clock's park is open parks on its checkpoint and settles it succeeded too", async () => {
+    const turn = await askingTurn();
+    const { requestId } = await turn.register();
+    await due(requestId);
+    await parkDueRequests(db, PASS);
+
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: turn.executionId,
+      now: new Date(),
+    });
+
+    expect((await row(requestId)).parkedAt).not.toBeNull();
+    expect(await admission(turn.sessionId)).toEqual({
+      admission: "paused",
+      pauseReason: "awaiting_input",
+    });
+    expect(await inputReceipt(turn.sessionId)).toEqual({
+      status: "succeeded",
+      error: null,
+    });
   });
 });

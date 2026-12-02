@@ -196,7 +196,11 @@ import {
   logControlResult,
 } from "./control-observability.ts";
 import { terminateReceiptResult } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, recordCutOff } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  recordCutOff,
+} from "./cut-off-input.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { deleteAttemptEgressDenials } from "./egress-denials.ts";
 import {
@@ -213,6 +217,7 @@ import {
 } from "./fence.ts";
 import {
   abandonUndeliveredParked,
+  type ContinuationSources,
   closeParkedGroup,
   settleContinuationInputs,
 } from "./parked-group.ts";
@@ -246,6 +251,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { movedSessionPin } from "./session-spec-pin.ts";
+import { refuseWithoutSources } from "./source-participation.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import {
   settleTurnInterrupts,
@@ -1101,17 +1107,11 @@ async function parkOnApprovalCheckpoint(
       outcomeUnknown: false,
     })
     .where(eq(turns.id, turn.id));
-  // The receipt a finalize of the same park would settle.
+  // The receipt a finalize of the same park would settle: a park waits for a
+  // person and is no failure.
   await tx
     .update(receipts)
-    .set({
-      status: RECEIPT_STATUS_BY_TERMINAL.interrupted,
-      error: {
-        code: "INTERNAL_ERROR",
-        message: TURN_INPUT_WAIT_PARKED_REASON,
-      },
-      updatedAt: now,
-    })
+    .set({ status: "succeeded", error: null, updatedAt: now })
     .where(
       and(
         inArray(receipts.operation, INPUT_RECEIPT_OPERATIONS),
@@ -2441,10 +2441,24 @@ function authorizeEgressLocked(
   });
 }
 
+/** The surface's part a worker's side of a session reads sources through. */
+export type WorkerSources = InputSources & ContinuationSources;
+
+/**
+ * The worker's side of a session, with the surface's part in sources: what
+ * a delivered turn's input reads of where it came from, and what a parked
+ * turn carried on is stored with. Refused without it.
+ */
 export function createPostgresWorkerUnitOfWork(
   db: Database,
+  sources: WorkerSources,
   options: { logger?: StructuredLogger } = {},
 ): WorkerUnitOfWork {
+  refuseWithoutSources(sources, [
+    "lockedDeletedSource",
+    "inputReadable",
+    "continuedSources",
+  ]);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -3293,11 +3307,11 @@ export function createPostgresWorkerUnitOfWork(
         }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.
-        const delivered = await deliveredTurnInput(tx, {
-          turn,
-          workspaceId: fenced.session.workspaceId,
-          redelivery,
-        });
+        const delivered = await deliveredTurnInput(
+          tx,
+          { turn, workspaceId: fenced.session.workspaceId, redelivery },
+          sources,
+        );
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
@@ -3884,7 +3898,24 @@ export function createPostgresWorkerUnitOfWork(
           );
         }
 
-        const receiptStatus = RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
+        // A turn interrupted to park leaves its requests answerable and the
+        // session idle on them; the answer resumes it from this checkpoint.
+        const parked =
+          terminal !== undefined &&
+          input.terminal.status === "interrupted" &&
+          input.terminal.reason === TURN_INPUT_WAIT_PARKED_REASON
+            ? await parkTurnRequests(tx, {
+                sessionId: fence.sessionId,
+                turnRowId: terminal.id,
+                now,
+              })
+            : [];
+        // A park waits for a person and is no failure; the turn that carries
+        // on is a turn of its own.
+        const receiptStatus =
+          parked.length > 0
+            ? "succeeded"
+            : RECEIPT_STATUS_BY_TERMINAL[input.terminal.status];
         const succeeded = receiptStatus === "succeeded";
         // `result` stays the acceptance response (receiptSchema.result); the
         // turn's own result is read through target_ref.turn_id.
@@ -3928,18 +3959,6 @@ export function createPostgresWorkerUnitOfWork(
               ),
             );
         }
-        // A turn interrupted to park leaves its requests answerable and the
-        // session idle on them; the answer resumes it from this checkpoint.
-        const parked =
-          terminal !== undefined &&
-          input.terminal.status === "interrupted" &&
-          input.terminal.reason === TURN_INPUT_WAIT_PARKED_REASON
-            ? await parkTurnRequests(tx, {
-                sessionId: fence.sessionId,
-                turnRowId: terminal.id,
-                now,
-              })
-            : [];
         await recordInputWaitStage(tx, {
           sessionId: fence.sessionId,
           stage: "parked",
@@ -4990,10 +5009,12 @@ export function createPostgresWorkerUnitOfWork(
             .where(eq(sessions.id, session.id))
             .limit(1);
           if (settled) {
-            await closeParkedGroup(tx, settled, {
-              by: "execution_gone",
-              at: observedAt,
-            });
+            await closeParkedGroup(
+              tx,
+              settled,
+              { by: "execution_gone", at: observedAt },
+              sources,
+            );
           }
         }
         if (closedNow) {

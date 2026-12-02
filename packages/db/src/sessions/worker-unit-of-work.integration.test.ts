@@ -30,9 +30,13 @@ import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.t
 import { encodeEventCursor } from "../cursors.ts";
 import { fromDbNow } from "../db-clock.ts";
 import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresSessionReader,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import { isConnectionFailure } from "../pool.ts";
 import { reconcileOrphanedSessions } from "../queries.ts";
-import { createPostgresSchedulerStore } from "../scheduler/scheduler-store.ts";
 import * as schema from "../schema.ts";
 import {
   achievementCategories,
@@ -82,14 +86,8 @@ import {
 import { acquireFence } from "./fence.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { pauseBlocker } from "./pause-control.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
-import {
-  CHECKPOINT_RESTORE_FALLBACK,
-  createPostgresWorkerUnitOfWork,
-} from "./worker-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { CHECKPOINT_RESTORE_FALLBACK } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

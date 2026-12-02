@@ -20,7 +20,11 @@ import { createDatabaseAgentAuthority } from "./access-control/agent-authority.t
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { queuePushFollowUps } from "./action/push-follow-ups.ts";
-import { createPostgresSessionControl } from "./index.ts";
+import { conversationSessionSourceParticipation } from "./conversations/index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -42,12 +46,10 @@ import {
 } from "./schema.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import {
-  createPostgresPendingRequests,
-  parkTurnRequests,
-} from "./sessions/pending-requests.ts";
+import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
+import { carriedTurnRefusal } from "./sessions/turn-caller-limit.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -348,6 +350,32 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
     expect(input).toEqual({ outcome: "caller_limited", dimension: "tool" });
   });
 
+  test("an answer's replay keeps its receipt and says no refusal", async () => {
+    const asking = await askingSession();
+    await asking.park();
+    await asking.limit(["Bash"]);
+    const service = createPendingRequestService({
+      authorization: policy(),
+      store: createPostgresPendingRequests(db),
+    });
+    const request = {
+      idempotencyKey: crypto.randomUUID(),
+      body: {
+        request_id: asking.requestId,
+        kind: "permission" as const,
+        decision: "allow" as const,
+      },
+    };
+    const first = await service.answer(asking.by, asking.sessionId, request);
+    const replay = await service.answer(asking.by, asking.sessionId, request);
+    expect(first.refused).toEqual({
+      reason_code: "caller_limited",
+      dimension: "tool",
+    });
+    expect(replay.receipt_id).toBe(first.receipt_id);
+    expect(replay.refused).toBeUndefined();
+  });
+
   test("after a drain park, with no limit on its channel, the answer carries it on as before", async () => {
     const asking = await askingSession();
     await asking.park();
@@ -371,10 +399,12 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
           .from(sessions)
           .where(eq(sessions.id, asking.sessionId));
         if (!session) throw new Error("no session");
-        return closeParkedGroup(tx as unknown as Database, session, {
-          by,
-          at: new Date(),
-        });
+        return closeParkedGroup(
+          tx as unknown as Database,
+          session,
+          { by, at: new Date() },
+          conversationSessionSourceParticipation,
+        );
       });
     };
 
@@ -429,6 +459,43 @@ describe("a resume carries a parked turn on", () => {
       });
       expect(await turnCount(asking.sessionId)).toBe(1);
       await expectAnswerRefused(asking);
+    });
+
+    test(`from a person's ${from === "paused" ? "pause" : "stop"}: a replay of the resume says no refusal`, async () => {
+      const asking = await askingSession();
+      await asking.limit(["Bash"]);
+      await asking.answer();
+      await asking.park();
+      await db
+        .update(sessions)
+        .set({ admissionState: from, executionId: null, podId: null })
+        .where(eq(sessions.id, asking.sessionId));
+      const request = {
+        principal: asking.by,
+        sessionId: asking.sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        expectedRevision: (await sessionRow(asking.sessionId)).revision,
+        now: new Date(),
+      };
+      const control = createPostgresSessionControl(db);
+      const first = await control.resumeAtomic(request);
+      const replay = await control.resumeAtomic(request);
+      expect(first).toMatchObject({
+        outcome: "accepted",
+        response: {
+          refused: { reason_code: "caller_limited", dimension: "tool" },
+        },
+      });
+      expect(replay).toMatchObject({
+        outcome: "replayed",
+        response: {
+          receipt_id: first.outcome === "accepted" && first.response.receipt_id,
+        },
+      });
+      expect(
+        replay.outcome === "replayed" ? replay.response.refused : null,
+      ).toBeUndefined();
     });
 
     test(`from a person's ${from === "paused" ? "pause" : "stop"}: the turn goes on without one`, async () => {
@@ -580,6 +647,29 @@ describe("the requester of a turn from Slack hears the refusal there", () => {
     expect((await slackNotices()).map((row) => row.slackUserId)).toEqual([
       "UREQUESTER",
     ]);
+  });
+
+  test("the same trigger again leaves one notice; another trigger of the turn is told again", async () => {
+    const asking = await askingSession();
+    await fromSlack(asking);
+    await asking.park();
+    await asking.limit(["Bash"]);
+    await asking.answer();
+    expect(await slackNotices()).toHaveLength(1);
+    const refuse = (requestId: string) =>
+      db.transaction((tx) =>
+        carriedTurnRefusal(
+          tx as unknown as Database,
+          asking.sessionId,
+          asking.turnRowId,
+          requestId,
+        ),
+      );
+    // The answer's own trigger, as the platform names it.
+    expect(await refuse(asking.requestId)).toBe("tool");
+    expect(await slackNotices()).toHaveLength(1);
+    expect(await refuse(`req_${crypto.randomUUID()}`)).toBe("tool");
+    expect(await slackNotices()).toHaveLength(2);
   });
 
   test("nothing is said when the turn goes on", async () => {
@@ -791,6 +881,57 @@ describe("start_fresh on an unknown turn", () => {
     expect(await turnCount(asking.sessionId)).toBe(1);
     await expectReceiptRefused(await inputReceipt(asking.sessionId));
     await expectRecorded(asking);
+  });
+
+  test("tells the Slack requester once, in the thread, to them alone", async () => {
+    const asking = await unknownTurn();
+    await fromSlack(asking);
+    await asking.limit(["Bash"]);
+    await startFresh(asking);
+    expect(await slackNotices()).toEqual([
+      {
+        kind: "notice",
+        channelId: CHANNEL,
+        threadTs: "1700000000.000100",
+        slackUserId: "UREQUESTER",
+        text: SLACK_NOTICE_MESSAGES.en.callerLimitedTool,
+      },
+    ]);
+  });
+
+  test("a replay of the decision says no refusal", async () => {
+    const asking = await unknownTurn();
+    await asking.limit(["Bash"]);
+    const request = {
+      principal: asking.by,
+      sessionId: asking.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      decision: {
+        decision: "start_fresh" as const,
+        expected_revision: (await sessionRow(asking.sessionId)).revision,
+        reason: "go on",
+      },
+      now: new Date(),
+    };
+    const control = createPostgresSessionControl(db);
+    const first = await control.decideRecoveryAtomic(request);
+    const replay = await control.decideRecoveryAtomic(request);
+    expect(first).toMatchObject({
+      outcome: "accepted",
+      response: {
+        refused: { reason_code: "caller_limited", dimension: "tool" },
+      },
+    });
+    expect(replay).toMatchObject({
+      outcome: "replayed",
+      response: {
+        receipt_id: first.outcome === "accepted" && first.response.receipt_id,
+      },
+    });
+    expect(
+      replay.outcome === "replayed" ? replay.response.refused : null,
+    ).toBeUndefined();
   });
 
   test("runs it again as before without one", async () => {
