@@ -441,6 +441,32 @@ describe("PATCH /v1/teams/{team_id}/members/{user_id}", () => {
 });
 
 describe("PUT /v1/agents/{id}/managing-team", () => {
+  test("a team with no active member is 409 LAST_AGENT_ADMIN naming the agent", async () => {
+    const empty = await call(
+      app(
+        {},
+        {
+          setManagingTeam: async () => {
+            throw new SessionServiceError(
+              "LAST_AGENT_ADMIN",
+              "no admin",
+              undefined,
+              { agent_ids: [AGENT] },
+            );
+          },
+        },
+      ),
+      "PUT",
+      `/v1/agents/${AGENT}/managing-team`,
+      { team_id: TEAM },
+    );
+    expect(empty.status).toBe(409);
+    expect(await errorOf(empty)).toMatchObject({
+      code: "LAST_AGENT_ADMIN",
+      details: { agent_ids: [AGENT] },
+    });
+  });
+
   test("sets the team, never null, refuses and fails closed", async () => {
     const path = `/v1/agents/${AGENT}/managing-team`;
     let asked: unknown;

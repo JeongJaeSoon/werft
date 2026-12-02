@@ -2561,15 +2561,12 @@ describe("Slack management", () => {
     ).toBe("https://api.slack.com/apps/A123/event-subscriptions");
   });
 
-  test("gives a managing-team member who reads the app the notice too, without the jump to Recheck", async () => {
+  test("gives a member who reads the app but does not manage the agent the notice too, without the jump to Recheck", async () => {
     renderAt(DETAIL, {
       ...subscribed({ state: "pending", checked_at: AT, url: SENT }),
       "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/my-teams": () =>
-        json(200, {
-          items: [{ id: TEAM.id, name: TEAM.name, role: "member" }],
-          next_cursor: null,
-        }),
+      // Outside the managing team: its members manage the agent.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
       [`GET ${PATH}/admins`]: () => json(200, { users: [], teams: [] }),
     });
     const channels = await screen.findByRole("region", {

@@ -201,7 +201,7 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The invite was revoked, replaced by a newer one, or has expired. Ask for a new invite.",
   LAST_ADMIN: "The change would leave the workspace with no live admin.",
   LAST_AGENT_ADMIN:
-    "The change would leave the agent with no admin, person or team. Add another admin first.",
+    "The change would leave an agent with no admin: its managing team with no active member, or, for an agent of the holding team, no admin person or team. `details.agent_ids`, when present, names the agents. Add a member or another admin first.",
   ADMIN_SUBJECT_INACTIVE:
     "The person is disabled, the team is deleted, or the naming found no enabled member in the team (a member who joins while it is named may be missed: ask again). `details.reason_code` says which.",
   AGENT_NOT_OWNERLESS:

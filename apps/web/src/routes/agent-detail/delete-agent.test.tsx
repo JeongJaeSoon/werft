@@ -74,12 +74,8 @@ describe("에이전트 삭제", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
       ...agentServer().routes,
-      // A plain member of the managing team, not its lead.
-      "GET /v1/my-teams": () =>
-        json(200, {
-          items: [{ id: TEAM_ID, name: TEAM.name, role: "member" }],
-          next_cursor: null,
-        }),
+      // A member outside the managing team: its members manage the agent.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     });
     const page = within(container);
     await page.findByText(/볼 수만 있습니다/);
