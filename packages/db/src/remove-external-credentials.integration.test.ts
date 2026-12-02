@@ -18,7 +18,6 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -31,7 +30,10 @@ import {
 import { writeSecretInTx } from "./secrets/secret-values.ts";
 import { createPostgresInstallationSettingsStore } from "./sessions/installation-settings.ts";
 import { createPostgresSettingsDocumentStore } from "./sessions/settings-document.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
+import {
+  CATALOG_MCP_DROP,
+  migrationsThrough,
+} from "./testing/migrations-through.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -87,13 +89,6 @@ integration("only stored credentials", () => {
         source,
       ],
     );
-  const mcp = (id: string, auth: object, source = "stored") =>
-    refusal(
-      pool,
-      `INSERT INTO mcp_servers (id, url, credential_ref, auth, credential_source, workspaces, origin)
-       VALUES ($1, 'https://mcp.example.invalid/x', 'x_token', $2, $3, '["acme"]', 'import')`,
-      [id, JSON.stringify(auth), source],
-    );
   const repository = (
     id: string,
     authKind: string,
@@ -139,30 +134,6 @@ integration("only stored credentials", () => {
     expect(
       await connection("c-ok", { kind: "api_key", stored: "connection:c-ok" }),
     ).toBe("accepted");
-  });
-
-  test("an MCP server row is not written again, whatever its value (0304)", async () => {
-    const check = { code: "23514", constraint: undefined };
-    expect(
-      await mcp(
-        "m-external",
-        { kind: "bearer", stored: "mcp:m-external" },
-        "external",
-      ),
-    ).toEqual(check);
-    expect(
-      await mcp("m-sm", {
-        kind: "bearer",
-        stored: "mcp:m-sm",
-        secret_id: "some/token",
-      }),
-    ).toEqual(check);
-    expect(
-      await mcp("m-env", { kind: "bearer", value_env: "SOME_TOKEN" }),
-    ).toEqual(check);
-    expect(await mcp("m-ok", { kind: "bearer", stored: "mcp:m-ok" })).toEqual(
-      check,
-    );
   });
 
   test("a repository with a credential of its own holds it stored; the console App's and a public one hold none", async () => {
@@ -495,7 +466,12 @@ integration(
         }
       }
 
-      await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });
+      // The catalog tables are dropped later: stop just before.
+      const throughDrop = migrationsThrough(CATALOG_MCP_DROP, {
+        exclusive: true,
+      });
+      folders.push(throughDrop);
+      await migrate(drizzle(pool), { migrationsFolder: throughDrop });
     }, 120_000);
 
     afterAll(async () => {

@@ -111,6 +111,8 @@ describe("an address a stopped component's process left, taken by one that repor
       components: reporting,
       reporting,
       reported: () => reportedComponentAddresses(db, COMPONENT_ADDRESS_TIMES),
+      // Compose: a service's name is its component.
+      componentOf: new Map(reporting.map((name) => [name, name])),
       interfaces: () => ["172.30.0.10", "127.0.0.1"],
       lookup,
     });
@@ -156,7 +158,7 @@ describe("an address a stopped component's process left, taken by one that repor
     ).not.toContain("172.30.0.13");
   });
 
-  test("killed, it said nothing: its row stands for the newcomer for 45 seconds, and from then nothing private is opened", async () => {
+  test("killed, it said nothing: its row stands for no newcomer under another component's name, from the first moment", async () => {
     const { own, open, inherit } = await installation();
     // A kill ends no report: the row is left as the last one wrote it.
     await reportComponentAddresses(db, {
@@ -164,7 +166,27 @@ describe("an address a stopped component's process left, taken by one that repor
       component: "reconciler",
       addresses: ["172.30.0.13", "127.0.0.1"],
     });
+    // While the reconciler's own name answers with it, the row covers it.
+    expect(await open()).toEqual({ network: "private" });
     inherit();
+    // Slack's name answers with it now: no Slack process reported it.
+    expect(await own()).toBeNull();
+    expect(await open()).toEqual({ problem: "installation_hosts_unavailable" });
+    await age(46);
+    expect(await own()).toBeNull();
+  });
+
+  test("killed, its address taken under its own component's name: the row still stands for the newcomer for 45 seconds", async () => {
+    const { own, open } = await installation();
+    // The reconciler's name answers with 172.30.0.13 beside its replica:
+    // until a reconciler reported it, nothing is opened.
+    expect(await own()).toBeNull();
+    await reportComponentAddresses(db, {
+      instanceId: randomUUID(),
+      component: "reconciler",
+      addresses: ["172.30.0.13", "127.0.0.1"],
+    });
+    // Whatever answers there now, the name and the row are one component's.
     expect(await open()).toEqual({ network: "private" });
     await age(44);
     expect(await open()).toEqual({ network: "private" });

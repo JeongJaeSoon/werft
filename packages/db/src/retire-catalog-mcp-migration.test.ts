@@ -4,9 +4,11 @@ import { rmSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
+import {
+  CATALOG_MCP_DROP,
+  migrationsThrough,
+} from "./testing/migrations-through.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -20,6 +22,8 @@ import {
 describe("0304 retires the installation catalog MCP", () => {
   let client: PGlite;
   let before: string;
+  // The catalog tables are dropped later: stop just before.
+  let throughDrop: string;
   const workspaceId = randomUUID();
   const agentId = randomUUID();
   const otherAgentId = randomUUID();
@@ -122,12 +126,14 @@ describe("0304 retires the installation catalog MCP", () => {
       [agentId, workspaceId, randomUUID(), otherAgentId],
     );
 
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    throughDrop = migrationsThrough(CATALOG_MCP_DROP, { exclusive: true });
+    await migrate(drizzle(client), { migrationsFolder: throughDrop });
   });
 
   afterAll(async () => {
     await client.close();
     rmSync(before, { recursive: true, force: true });
+    rmSync(throughDrop, { recursive: true, force: true });
   });
 
   test("the rows, their values and the selections are gone; other values stay", async () => {

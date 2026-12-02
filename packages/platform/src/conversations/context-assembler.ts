@@ -13,7 +13,7 @@ import type {
   ContextFragmentSource,
   ContextRead,
 } from "../ports/context-fragment-source.ts";
-import type { ConversationKey } from "../ports/conversation-store.ts";
+import type { ConversationKey } from "./ports/conversation-store.ts";
 import { mergeSources, type SourceKey } from "./source-sets.ts";
 
 /**

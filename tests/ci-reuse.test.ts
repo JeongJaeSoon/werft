@@ -77,31 +77,10 @@ const fullJobs = (): Job[] => [
   job("demo", "Static build"),
   job("ui-pack", "Install, type-check, build and render in an empty app"),
   job("workspace-quota", "Workspace suite against a quota-capable daemon"),
-  job("quickstart (guides)", "docs/quickstart.md"),
-  {
-    ...job("quickstart (guides)", "reference/api-guide.mdx"),
-    name: "quickstart-2",
-  },
+  job("quickstart (docs/quickstart.md)", "docs/quickstart.md"),
+  job("quickstart (reference/api-guide.mdx)", "reference/api-guide.mdx"),
   job("helm-chart", "kubeconform"),
 ];
-// The quickstart job carries both guide steps.
-function withGuides(jobs: Job[]): Job[] {
-  const rest = jobs.filter(
-    (j) => j.name !== "quickstart (guides)" && j.name !== "quickstart-2",
-  );
-  return [
-    ...rest,
-    {
-      name: "quickstart (guides)",
-      conclusion: "success",
-      steps: [
-        { name: "docs/quickstart.md", conclusion: "success" },
-        { name: "reference/api-guide.mdx", conclusion: "success" },
-      ],
-    },
-  ];
-}
-
 type Answers = {
   pulls?: unknown;
   compare?: unknown;
@@ -246,7 +225,7 @@ describe("ci-reuse.sh", () => {
       pulls: pr(),
       compare: { status: "ahead" },
       runs: runs(),
-      jobs: { jobs: withGuides(fullJobs()) },
+      jobs: { jobs: fullJobs() },
     });
 
   test("a squash with the tested head's tree reuses that run", () => {
@@ -270,10 +249,7 @@ describe("ci-reuse.sh", () => {
       compare: { status: "ahead" },
       runs: runs(),
       jobs: {
-        jobs: [
-          ...withGuides(fullJobs()),
-          job("k8s-smoke", "deploy/kind/smoke.sh"),
-        ],
+        jobs: [...fullJobs(), job("k8s-smoke", "deploy/kind/smoke.sh")],
       },
     });
     expect(run().outputs.k8s).toBe("true");
@@ -289,7 +265,7 @@ describe("ci-reuse.sh", () => {
         pulls: pr(),
         compare: { status: "ahead" },
         runs: runs(),
-        jobs: { jobs: withGuides(fullJobs()).filter((j) => j.name !== left) },
+        jobs: { jobs: fullJobs().filter((j) => j.name !== left) },
       });
       const r = run();
       expect(r.outputs.reused).toBe("https://github.invalid/runs/11");
@@ -312,7 +288,7 @@ describe("ci-reuse.sh", () => {
       compare: { status: "ahead" },
       runs: runs(),
       jobs: {
-        jobs: withGuides(fullJobs()).map((j) =>
+        jobs: fullJobs().map((j) =>
           j.name === name ? job(name, step, "skipped") : j,
         ),
       },
@@ -357,7 +333,7 @@ describe("ci-reuse.sh", () => {
 
   // A full run with these in place of its changes job.
   const recorded = (changes: Job[]) => [
-    ...withGuides(fullJobs()).filter((j) => j.name !== "changes"),
+    ...fullJobs().filter((j) => j.name !== "changes"),
     ...changes,
   ];
   const tested = (tree?: string, conclusion = "success") =>
@@ -421,7 +397,7 @@ describe("ci-reuse.sh", () => {
 
   test("a sharded domain is evidence only as its complete set of passed shards", () => {
     const sharded = (shards: Job[]) => [
-      ...withGuides(fullJobs()).filter((j) => j.name !== "integration (db)"),
+      ...fullJobs().filter((j) => j.name !== "integration (db)"),
       ...shards,
     ];
     const shard = (name: string, conclusion = "success") =>
@@ -475,7 +451,7 @@ describe("ci-reuse.sh", () => {
   });
 
   test("a job that passed without running its suite is no evidence", () => {
-    const jobs = withGuides(fullJobs()).map((j) =>
+    const jobs = fullJobs().map((j) =>
       j.name === "e2e (scenario 2/3)"
         ? job(
             "e2e (scenario 2/3)",
@@ -491,14 +467,10 @@ describe("ci-reuse.sh", () => {
       jobs: { jobs },
     });
     refused(run(), "e2e (scenario 2/3) Alpha path");
-    const shardless = withGuides(fullJobs()).filter(
-      (j) => j.name !== "e2e (scenario 3/3)",
-    );
+    const shardless = fullJobs().filter((j) => j.name !== "e2e (scenario 3/3)");
     answer({ jobs: { jobs: shardless } });
     refused(run(), "e2e (scenario 3/3) Alpha path");
-    const missing = withGuides(fullJobs()).filter(
-      (j) => j.name !== "integration (egress)",
-    );
+    const missing = fullJobs().filter((j) => j.name !== "integration (egress)");
     answer({ jobs: { jobs: missing } });
     refused(run(), "integration (egress)");
     // The push skips its own static job, so the PR's must have passed.
@@ -507,7 +479,7 @@ describe("ci-reuse.sh", () => {
       [{ ...job("check (static)"), conclusion: "failure" }],
     ]) {
       const jobs = [
-        ...withGuides(fullJobs()).filter((j) => j.name !== "check (static)"),
+        ...fullJobs().filter((j) => j.name !== "check (static)"),
         ...statics,
       ];
       answer({ jobs: { jobs } });
@@ -521,10 +493,7 @@ describe("ci-reuse.sh", () => {
     refused(run({ DOMAINS: surface }), "check (<part>)");
     answer({
       jobs: {
-        jobs: [
-          ...withGuides(fullJobs()),
-          job("check (packages)", "Tests of this part"),
-        ],
+        jobs: [...fullJobs(), job("check (packages)", "Tests of this part")],
       },
     });
     expect(run({ DOMAINS: surface }).outputs.reused).toBe(
