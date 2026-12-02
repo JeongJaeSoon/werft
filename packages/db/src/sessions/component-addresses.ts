@@ -89,6 +89,8 @@ export async function reportComponentAddresses(
 
 /** What one process reported, and whether it is still reporting. */
 export type ReportedAddresses = {
+  /** The component the process is of. */
+  component: string;
   addresses: readonly string[];
   /**
    * Reported within `liveMs` and not as stopped: the process is the one
@@ -110,6 +112,7 @@ export async function reportedComponentAddresses(
 ): Promise<ReportedAddresses[]> {
   return db
     .select({
+      component: installationComponentAddresses.component,
       addresses: installationComponentAddresses.addresses,
       live: sql<boolean>`${and(
         gt(installationComponentAddresses.reportedAt, ago(times.liveMs)),
