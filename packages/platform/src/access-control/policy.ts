@@ -17,6 +17,7 @@ import {
   type ReceiptActor,
   type SessionScope,
   SLACK_SURFACE_ACTION_VALUES,
+  type SlackUserKind,
   scopesForRole,
   type WebSessionId,
   WORKSPACE_MANAGER_ROLES,
@@ -47,6 +48,8 @@ export type RecordedActor = {
   apiKeyKind?: DeciderKey["kind"] | null;
   /** The Slack link a person spoke through; a write re-reads it. */
   linkedAccount?: { id: string; revision: number };
+  /** Who that Slack person is to the installing workspace, as decided. */
+  slackUserKind?: SlackUserKind;
   /** The console login this request came in on; a write does not re-read it. */
   webSessionId?: WebSessionId;
   /**

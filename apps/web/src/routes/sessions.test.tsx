@@ -3425,16 +3425,91 @@ describe("a session waiting on a recovery decision", () => {
     expect(screen.queryByRole("button", FRESH)).toBeNull();
   });
 
+  const restoreGivenUp = {
+    ...waiting,
+    attention: {
+      code: "RESTORE_FAILED",
+      reason: "incompatible_checkpoint",
+      failures: 1,
+      retry_at: null,
+    },
+  } as SessionDetail;
+  const RETRY = { name: "복원 다시 시도" };
+  const RETRY_HINT =
+    "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.";
+
+  test("a restore given up on offers its retry and a fresh start, and the retry is one decision", async () => {
+    const user = await setupUser();
+    let session = restoreGivenUp;
+    const { api } = render({
+      session: () => session,
+      turns: [ran],
+      decided: () => {
+        session = {
+          ...restoreGivenUp,
+          admission_state: "active",
+          status: "idle",
+          revision: 6,
+          attention: null,
+        } as SessionDetail;
+        return accepted();
+      },
+    });
+    const retry = await screen.findByRole("button", RETRY);
+    expect(retry.getAttribute("aria-describedby")).toBe(
+      screen.getByText(RETRY_HINT).id,
+    );
+    expect(screen.getByRole("button", FRESH)).toBeTruthy();
+    expect(screen.queryByRole("button", ABANDON)).toBeNull();
+    // Closing stays the session's own control.
+    expect(screen.getByRole("button", { name: "세션 종료" })).toBeTruthy();
+    await user.click(retry);
+    await waitFor(() => expect(screen.queryByRole("button", RETRY)).toBeNull());
+    expect(posts(api).map((call) => [call.path, call.body])).toEqual([
+      [
+        decisionPath,
+        {
+          decision: "retry_restore",
+          expected_revision: 5,
+          reason: "Decided from the web console",
+        },
+      ],
+    ]);
+    expect(await screen.findByText(SENT)).toBeTruthy();
+  });
+
+  test("a restore given up on offers no retry to whoever lacks sessions:recover", async () => {
+    render({
+      session: () => restoreGivenUp,
+      turns: [ran],
+      scopes: ["sessions:read", "sessions:write", "sessions:control"],
+    });
+    expect(await screen.findByRole("button", FRESH)).toBeTruthy();
+    expect(screen.queryByRole("button", RETRY)).toBeNull();
+  });
+
+  test("a restore given up on offers no fresh start the server says it would refuse", async () => {
+    render({
+      session: () =>
+        ({ ...restoreGivenUp, start_fresh_available: false }) as SessionDetail,
+      turns: [ran],
+    });
+    expect(await screen.findByRole("button", RETRY)).toBeTruthy();
+    expect(screen.queryByRole("button", FRESH)).toBeNull();
+  });
+
   const undecidable: [string, SessionDetail, unknown[]][] = [
     [
-      "a restore that failed",
+      "a restore that still tries again by itself",
       {
-        ...waiting,
+        ...restoreGivenUp,
+        admission_state: "active",
+        status: "queued",
         attention: {
           code: "RESTORE_FAILED",
-          reason: "incompatible_checkpoint",
+          reason: "execution_gone",
           failures: 1,
-          retry_at: null,
+          retry_at: "2026-11-01T00:01:00Z",
         },
       } as SessionDetail,
       [ran],
@@ -6498,6 +6573,49 @@ describe("session steps", () => {
     // Nothing runs, so no step is current or open.
     const [only] = within(list).getAllByRole("listitem");
     expect(only?.getAttribute("aria-current")).toBeNull();
+  });
+
+  test("a restore that tries again by itself reads as reopening, not as a fault, until it is given up", async () => {
+    let retryAt: string | null = "2026-11-01T00:01:00Z";
+    const { services } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: retryAt === null ? "failed" : "queued",
+          admission_state: retryAt === null ? "recovery_required" : "active",
+          current_turn_id: null,
+          pending_request_count: 0,
+          attention: {
+            code: "RESTORE_FAILED",
+            reason: "execution_gone",
+            failures: retryAt === null ? 3 : 1,
+            retry_at: retryAt,
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, { items: [turn("1", "completed")], next_cursor: null }),
+    });
+    const reopening =
+      "작업을 다시 여는 중입니다. 보낸 입력은 대기열에서 기다립니다.";
+    const line = await within(await sessionProgress()).findByText(reopening);
+    expect(line.className).toContain("text-muted-foreground");
+    expect(line.className).not.toContain("text-destructive");
+    // No "cannot start" lead and no failure: nothing is for anyone to fix.
+    expect(screen.queryByText(/다음 단계를 시작하지 못합니다/)).toBeNull();
+    expect(screen.queryByText(/체크포인트에서 복원하지 못했습니다/)).toBeNull();
+
+    retryAt = null;
+    await act(async () => {
+      await services.queryClient.invalidateQueries();
+    });
+    const given = await within(await sessionProgress()).findByText(
+      "다음 단계를 시작하지 못합니다. 체크포인트에서 복원하지 못했습니다. 관리자의 복구 결정을 기다립니다.",
+    );
+    expect(given.className).toContain("text-destructive");
+    expect(screen.queryByText(reopening)).toBeNull();
   });
 
   test("a blocked step's reason shows closed, and only in its step once open", async () => {

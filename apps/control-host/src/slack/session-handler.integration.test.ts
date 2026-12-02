@@ -840,6 +840,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       installation_id: installation?.id,
       linked_account_id: account?.id,
       linked_account_revision: account?.revision,
+      slack_user_kind: "member",
     };
     expect(
       await db

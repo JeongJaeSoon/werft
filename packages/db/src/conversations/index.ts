@@ -20,6 +20,7 @@ export {
 } from "./conversation-judgments.ts";
 export {
   channelConversationIdOf,
+  conversationChannelOf,
   conversationKindOf,
   createPostgresConversationStore,
 } from "./conversation-store.ts";
