@@ -443,6 +443,9 @@ export function callerOf(
       ...(link === undefined
         ? {}
         : { linkedAccount: { id: link.id, revision: link.revision } }),
+      ...(link === undefined || subject.surface.slack_user_kind === undefined
+        ? {}
+        : { slackUserKind: subject.surface.slack_user_kind }),
     },
     subject,
     requestId,
