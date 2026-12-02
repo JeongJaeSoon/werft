@@ -8,6 +8,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { turnRowPlace } from "./access-control/session-shares.ts";
 import { agentSummaries } from "./agents/agent-summaries.ts";
 import { remindParkedGroups } from "./index.ts";
 import type { Database } from "./queries.ts";
@@ -17,6 +18,7 @@ import {
   agentIdentities,
   agentReleases,
   agentVersions,
+  conversations,
   linkedAccounts,
   memberships,
   pendingRequests,
@@ -25,6 +27,7 @@ import {
   slackApps,
   slackInstallations,
   slackOutbox,
+  surfaceBindings,
   turns,
   users,
   workspaces,
@@ -74,7 +77,12 @@ afterEach(async () => {
  * with no channel (a DM, held to its requester). `thread` gives the
  * session a Slack thread.
  */
-async function world(input: { channel: "web" | "slack"; thread: boolean }) {
+async function world(input: {
+  channel: "web" | "slack";
+  thread: boolean;
+  /** A Slack channel the session was opened in; a public one is bound so. */
+  conversation?: "public" | "private";
+}) {
   // The rows seeded here are not what is under test; skip their keys.
   await client.exec("SET session_replication_role = replica");
   const workspaceId = crypto.randomUUID();
@@ -184,8 +192,34 @@ async function world(input: { channel: "web" | "slack"; thread: boolean }) {
       verifiedAt: new Date(),
     });
   }
+  const conversationId = input.conversation ? crypto.randomUUID() : null;
+  if (conversationId !== null) {
+    await db.insert(conversations).values({
+      id: conversationId,
+      workspaceId,
+      agentId,
+      kind: "channel",
+      teamId: team,
+      channelId: "C0CHAN",
+    });
+  }
+  if (input.conversation === "public") {
+    await db.insert(surfaceBindings).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: "C0CHAN",
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+    });
+  }
   await db.insert(sessions).values({
     id: sessionId,
+    parentConversationId: conversationId,
     ownerId: workspaceId,
     repoUrl: "https://github.com/acme/app.git",
     branch: "main",
@@ -278,6 +312,7 @@ async function world(input: { channel: "web" | "slack"; thread: boolean }) {
     `approval_wait:${turnRowId}:${stage}:${userId}${thread ? `:${linkId}` : ""}`;
   return {
     sessionId,
+    conversationId,
     turnRowId,
     requestIds,
     requester,
@@ -581,6 +616,51 @@ describe("who sees the admin home's parked count", () => {
     });
     expect(await seen(w.owner)).toBe(1);
   });
+
+  test.each([
+    ["console", { channel: "web" }, { admin: 1, requester: 1 }],
+    [
+      "public_channel",
+      { channel: "slack", conversation: "public" },
+      { admin: 1, requester: 1 },
+    ],
+    // Its members are Slack's to say: the home counts it for no one.
+    [
+      "private_channel",
+      { channel: "slack", conversation: "private" },
+      { admin: 0, requester: 0 },
+    ],
+    // Only its requester may answer a DM's request.
+    ["dm", { channel: "slack" }, { admin: 0, requester: 1 }],
+  ] as const)(
+    "a request asked in %s counts for the agent's admins who may approve it there, and no other",
+    async (place, input, expected) => {
+      const w = await world({ ...input, thread: false });
+      expect((await turnRowPlace(db, async () => [], w.turnRowId))?.place).toBe(
+        place,
+      );
+      // Both are the agent's admins; one of them asked.
+      await db.insert(agentAdmins).values({
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        userId: w.requester,
+      });
+      const seen = async (userId: string) =>
+        (
+          await agentSummaries(db, w.workspaceId, [w.agentId], {
+            userId,
+            apiKeyId: null,
+            // Each viewer passes the channel's door, as one of its members.
+            privateChannels:
+              w.conversationId === null ? [] : [w.conversationId],
+          })
+        ).get(w.agentId)?.parked_wait_count;
+      expect({
+        admin: await seen(w.admin),
+        requester: await seen(w.requester),
+      }).toEqual(expected);
+    },
+  );
 });
 
 describe("slack_outbox_channel_check", () => {
