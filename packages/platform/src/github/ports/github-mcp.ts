@@ -38,4 +38,25 @@ export interface GitHubMcpStore {
     sessionId: string;
     attemptId: string;
   }): Promise<number | null>;
+  /**
+   * The record a tool that writes to GitHub at once leaves before GitHub is
+   * called: a `call_mcp` receipt naming the attempt's running turn. Written
+   * only while the attempt still holds its fence and lease, judged under the
+   * session and attempt row locks a fence takes, so nothing is recorded, or
+   * sent, after the attempt is fenced out.
+   */
+  recordToolCall(input: GitHubToolCallRecord): Promise<GitHubToolCallOutcome>;
 }
+
+export type GitHubToolCallRecord = {
+  ownerId: string;
+  sessionId: string;
+  attemptId: string;
+  tool: string;
+  requestId: string;
+  actor: ReceiptActor;
+};
+
+export type GitHubToolCallOutcome =
+  | { outcome: "recorded"; receiptId: string }
+  | { outcome: "stale_epoch" | "lease_expired" };

@@ -1507,6 +1507,41 @@ describe("switching a skill on and off", () => {
     ]);
   });
 
+  test("on answers once its own check ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, failures, id, on } = await listed();
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    const answering = on();
+    while (!state.calls.includes("tree a")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), id)).outcome).toBe("queued");
+    // The run kept meanwhile meets a GitHub that does not answer yet.
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    const answer = await answering;
+    expect(answer.check).toBe("checked");
+    expect(
+      answer.skills.find((skill) => skill.path === "skills/pdf"),
+    ).toMatchObject({
+      enabled: true,
+      last_check: { trigger: { kind: "enable" }, result: "passed" },
+    });
+    while (state.calls.filter((call) => call === "tree a").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (
+      (await service.get(caller(), id)).repository.last_sync?.trigger.kind !==
+      "manual"
+    )
+      await Bun.sleep(1);
+    expect(failures).toEqual([]);
+  });
+
   test("is refused for an unknown directory, one the listing refuses, a name held elsewhere, a removed repository and a member", async () => {
     const { service, owners, registered, id, skills, pdf, on } = await listed({
       "skills/pdf/SKILL.md": skillFile("pdf"),

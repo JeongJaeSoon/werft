@@ -111,6 +111,11 @@ export type SurfaceBindingRecord = {
   /** Null until Slack was asked; always null on the DM binding. */
   membership: SurfaceMembership | null;
   muted: boolean;
+  /**
+   * When Slack last said whether another organization shares the channel;
+   * null until it was asked. Absent where a store does not read it.
+   */
+  sharingObservedAt?: Date | null;
   /** The emergency stop the channel is under; null when there is none. */
   emergencyStop?: SurfaceEmergencyStop | null;
   revision: number;

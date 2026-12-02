@@ -304,6 +304,18 @@ export function createPostgresConversationStore(
 export const conversationKindOf = (id: SQL) =>
   sql`(SELECT kc.kind FROM conversations kc WHERE kc.id = ${id})`;
 
+/** The Slack channel a conversation is of; null for a DM or none. */
+export async function conversationChannelOf(
+  db: Database,
+  conversationId: string,
+): Promise<string | null> {
+  const [row] = rowsOf<{ channel_id: string | null }>(
+    await db.execute(sql`
+      SELECT channel_id FROM conversations WHERE id = ${conversationId}::uuid`),
+  );
+  return row?.channel_id ?? null;
+}
+
 /** The id of the agent's conversation of a Slack channel, if it has one. */
 export async function channelConversationIdOf(
   db: Database,

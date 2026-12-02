@@ -608,9 +608,9 @@ is what no range holds.
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- /* The component hosts that answer with Pods, each of which reports every address it holds: the two headless Services. */}}
+{{- /* The component hosts that answer with Pods, each of which reports every address it holds: the two headless Services, each with the component its Pods report as. An address one answers with is covered only by a Pod of that component. */}}
 {{- define "ap.reportingHosts" -}}
-{{- printf "%s-pods,%s" (include "ap.apiHost" .) (include "ap.proxyPodsHost" .) -}}
+{{- printf "%s-pods=api,%s=egress-proxy" (include "ap.apiHost" .) (include "ap.proxyPodsHost" .) -}}
 {{- end -}}
 {{- /* Where the API asks every proxy Pod for the addresses it holds at that moment: the headless name, which answers with each Pod, and the credential listener's port. */}}
 {{- define "ap.proxyAddressesUrl" -}}

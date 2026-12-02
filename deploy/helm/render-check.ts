@@ -2022,6 +2022,8 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
     api?.spec.template.spec.containers[0].env
       // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
       .find((e: any) => e.name === "INSTALLATION_REPORTING_HOSTS")?.value;
+  // Each as name=component, the component the Service's Pods report as: a
+  // name answers only with Pods of its own component.
   const headless = manifests
     .filter(
       (m) =>
@@ -2031,7 +2033,10 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
           m.spec.selector?.["app.kubernetes.io/component"],
         ),
     )
-    .map((m) => m.metadata.name)
+    .map(
+      (m) =>
+        `${m.metadata.name}=${m.spec.selector["app.kubernetes.io/component"]}`,
+    )
     .sort();
   if (
     headless.length !== 2 ||
@@ -2039,7 +2044,7 @@ function checkComponentHosts(label: string, manifests: Manifest[]): string[] {
       JSON.stringify(headless)
   ) {
     found.push(
-      `${label}: INSTALLATION_REPORTING_HOSTS is ${reporting}, not the headless api and egress-proxy Services ${headless.join(",")}`,
+      `${label}: INSTALLATION_REPORTING_HOSTS is ${reporting}, not the headless api and egress-proxy Services with their components ${headless.join(",")}`,
     );
   }
   // The API asks every proxy Pod for the addresses it holds at that moment:
