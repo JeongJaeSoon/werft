@@ -236,17 +236,33 @@ const byName = (workspaceId: string, name: string) =>
 
 /** The source row under its lock, for a write that reads its settings again. */
 /**
+ * The other workspace name the engine calls by the same name: a bare `x` is
+ * plugin `x`, folder `x`, as a repository's `x:x` is. Null for the rest.
+ */
+export function engineTwinOf(name: string): string | null {
+  const [first, second] = name.split(":");
+  if (second === undefined) return `${name}:${name}`;
+  return first === second ? second : null;
+}
+
+/**
  * One writer of a skill's name at a time: every version's write, review and
- * move of the name takes this first.
+ * move of the name takes this first. A name and its engine twin are one name
+ * to the engine, so both are locked, the bare one first.
  */
 export async function lockSkillName(
   tx: Database,
   workspaceId: string,
   name: string,
 ): Promise<void> {
-  await tx.execute(
-    sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_bundles:${workspaceId}:${name}`}, 0))`,
-  );
+  const twin = engineTwinOf(name);
+  const keys =
+    twin === null ? [name] : name.includes(":") ? [twin, name] : [name, twin];
+  for (const key of keys) {
+    await tx.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${`extension_bundles:${workspaceId}:${key}`}, 0))`,
+    );
+  }
 }
 
 export async function lockedSource(

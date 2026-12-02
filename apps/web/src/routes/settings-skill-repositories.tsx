@@ -217,6 +217,9 @@ function RepositoryRow({
           <Code className="wrap-anywhere">
             {t("skills.repos.refValue", { ref: repository.ref })}
           </Code>
+          <Code className="wrap-anywhere">
+            {t("skills.repos.sourceValue", { source: repository.source_name })}
+          </Code>
         </div>
       </GridTableCell>
       <GridTableCell cardLabel={t("skills.repos.column.skills")}>

@@ -446,7 +446,12 @@ export function skillReasons(
     if (updateHeld(skill))
       reasons.push({ text: t("skills.repos.reason.updateHeld"), details: [] });
     reasons.push({
-      text: t(CHECK_RESULT_REASON[check.result]),
+      // Kept on, the name stays this skill's: only the update was held back.
+      text: t(
+        check.result === "name_conflict" && skill.enabled
+          ? "skills.repos.result.name_conflict_update"
+          : CHECK_RESULT_REASON[check.result],
+      ),
       details: check.blocks.map((finding) => findingText(t, finding)),
     });
     reasons.push(...issueReasons(t, check.issues));
@@ -462,6 +467,7 @@ const REFUSALS = {
   listing_refused: "skills.repos.refused.listing_refused",
   repository_already_registered:
     "skills.repos.refused.repository_already_registered",
+  source_name_taken: "skills.repos.refused.source_name_taken",
   skill_listing_refused: "skills.repos.refused.skill_listing_refused",
   skill_missing: "skills.repos.refused.skill_missing",
   repository_removed: "skills.repos.refused.repository_removed",

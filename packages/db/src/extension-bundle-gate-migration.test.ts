@@ -8,15 +8,21 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-// Found by name: its number moves as other migrations land first.
-const GATE = (
-  JSON.parse(
-    readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8"),
-  ) as { entries: { tag: string }[] }
-).entries.find((entry) => entry.tag.endsWith("_extension_bundle_gate"))?.tag;
+// Found by name: their numbers move as other migrations land first.
+const tagEndingIn = (suffix: string) =>
+  (
+    JSON.parse(
+      readFileSync(join(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8"),
+    ) as { entries: { tag: string }[] }
+  ).entries.find((entry) => entry.tag.endsWith(suffix))?.tag;
+const GATE = tagEndingIn("_extension_bundle_gate");
+// Its rows name repositories this file never writes, which the later rename
+// of a repository skill to <source>:<name> needs: the file stops before it.
+const SOURCE_NAMES = tagEndingIn("_skill_repository_source_names");
 
 let client: PGlite;
 let before: string;
+let through: string;
 const workspaceId = randomUUID();
 const userId = randomUUID();
 const bundle = {
@@ -121,6 +127,7 @@ const attach = (
 
 beforeAll(async () => {
   if (GATE === undefined) throw new Error("no extension bundle gate migration");
+  if (SOURCE_NAMES === undefined) throw new Error("no source names migration");
   client = new PGlite();
   before = migrationsThrough(GATE, { exclusive: true });
   await migrate(drizzle(client), { migrationsFolder: before });
@@ -155,12 +162,14 @@ beforeAll(async () => {
   );
   await attach(attachment.pinnedToPerson, "slides", bundle.repositoryPerson);
   await attach(attachment.pinnedPath, "deploy", bundle.pathOlder);
-  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  through = migrationsThrough(SOURCE_NAMES, { exclusive: true });
+  await migrate(drizzle(client), { migrationsFolder: through });
 });
 
 afterAll(async () => {
   await client.close();
   rmSync(before, { recursive: true, force: true });
+  rmSync(through, { recursive: true, force: true });
 });
 
 describe("the extension bundle gate migration", () => {

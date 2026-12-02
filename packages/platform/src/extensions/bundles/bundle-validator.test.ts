@@ -569,6 +569,21 @@ describe("a skill upload", () => {
     expect(result.issues.map((i) => i.code)).toContain("bad_slug");
   });
 
+  test("a repository skill's one directory is its skill, under its source's plugin name", () => {
+    const named = (skill: string) =>
+      validateExtensionBundle(
+        { slug: "skills", skill, files: base() },
+        DEFAULT_BUNDLE_LIMITS,
+        "upload",
+      );
+    const result = named("research");
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.bundle.expectedSkills).toEqual(["skills:research"]);
+    const other = named("other");
+    if (other.ok) throw new Error("expected rejection");
+    expect(other.issues.map((i) => i.code)).toContain("bad_slug");
+  });
+
   test.each([
     ".claude-plugin/plugin.json",
     "skills/research/.claude-plugin/plugin.json",

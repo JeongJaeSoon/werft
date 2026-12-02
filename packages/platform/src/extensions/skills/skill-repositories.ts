@@ -58,6 +58,11 @@ import {
 } from "./skill-git-sync.ts";
 import { refused, skillManager, unavailable } from "./skill-manage.ts";
 import {
+  pluginSlugOf,
+  skillDirectoryOf,
+  sourceNamesFor,
+} from "./skill-names.ts";
+import {
   listSkillRepository,
   repositoryRootFiles,
   storable,
@@ -178,7 +183,7 @@ function sourceCheckOf(
     case "rejected":
       return { trigger, result, issues };
     case "blocked": {
-      const root = name === null ? "" : `skills/${name}/`;
+      const root = name === null ? "" : `skills/${skillDirectoryOf(name)}/`;
       return {
         trigger,
         result: "rejected",
@@ -234,6 +239,7 @@ export function skillRepositoryView(
     id: repository.id,
     repository_id: repository.repositoryId,
     repository: repository.repository,
+    source_name: repository.sourceName,
     ref: repository.ref,
     generation: skillRepositoryGenerationSchema.parse(repository.generation),
     access: repository.access,
@@ -298,7 +304,7 @@ function statusOf(
   }
   if (skill.issues.length > 0) return "unavailable";
   // Its own skill holds its name; anyone else's is a conflict.
-  return skill.nameOwner !== null && skill.skillName !== skill.name
+  return skill.nameOwner !== null && skill.skillName !== skill.fullName
     ? "conflict"
     : "off";
 }
@@ -347,6 +353,7 @@ function skillView(
     id: skill.id,
     path: skill.path,
     name: skill.name,
+    skill_name: skill.skillName ?? skill.fullName,
     description: skill.description,
     license: skill.license,
     status: statusOf(skill),
@@ -508,8 +515,8 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     const { repository, skill, app, commit, trigger, token, at } = input;
     const workspaceId = repository.workspaceId;
     // The name its first version took; a directory with none yet takes the
-    // one its SKILL.md names now.
-    const name = skill.skillName ?? skill.name;
+    // one its SKILL.md names now, after its repository's source name.
+    const name = skill.skillName ?? skill.fullName;
     const versionTrigger = skillTrigger(trigger, skill.skillName === null);
     const record = (
       result: SkillRepositorySkillCheck["result"],
@@ -578,10 +585,11 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     if (tree.kind === "refused") {
       return record("rejected", { issues: tree.issues });
     }
-    const root = `skills/${name}/`;
+    const root = `skills/${skillDirectoryOf(name)}/`;
     const result = await deps.bundles.register({
       principal: { ownerId: workspaceId },
-      slug: name,
+      name,
+      slug: pluginSlugOf(name),
       files: tree.files.map((file) => ({
         ...file,
         path: `${root}${file.path}`,
@@ -1077,6 +1085,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           repository: listing.github.fullName,
           ownerId: listing.github.ownerId,
         },
+        sourceNames: sourceNamesFor(listing.github.fullName),
         ref,
         connectionId: reading.app.id,
         installationId: reading.installationId,
@@ -1097,6 +1106,13 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
               reason_code: "repository_already_registered",
               skill_repository_id: result.repository.id,
             },
+          );
+        case "source_name_taken":
+          throw new SessionServiceError(
+            "ALREADY_EXISTS",
+            "Other repositories of the workspace hold both names this one's skills could start with",
+            undefined,
+            { reason_code: "source_name_taken" },
           );
         case "registered":
         case "restored":

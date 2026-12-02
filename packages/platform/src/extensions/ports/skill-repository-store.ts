@@ -119,6 +119,11 @@ export type SkillRepository = {
   repositoryId: number;
   /** `owner/name` when it was registered. */
   repository: string;
+  /**
+   * What its skills' names start with, `<source>:<name>`: taken once at the
+   * first registration, kept through a rename upstream and a removal.
+   */
+  sourceName: string;
   ref: string;
   access: "public";
   /** The author App connection that reads it. */
@@ -161,6 +166,11 @@ export type SkillRepositorySkill = SkillListingEntry & {
    * until it has a version.
    */
   skillName: string | null;
+  /**
+   * The name switching it on now takes, `<source>:<SKILL.md name>`; null when
+   * its SKILL.md names none.
+   */
+  fullName: string | null;
   /** That skill's current version; null while it has none. */
   currentVersionId: string | null;
   /** The directory's git tree at the last check that passed; null before one. */
@@ -207,6 +217,8 @@ export type RegisterSkillRepositoryResult =
     }
   /** The workspace already follows that GitHub repository. */
   | { outcome: "already_registered"; repository: SkillRepository }
+  /** Another repository of the workspace holds every source name offered. */
+  | { outcome: "source_name_taken" }
   | Refused;
 
 export type RemoveSkillRepositoryResult =
@@ -269,6 +281,11 @@ export interface SkillRepositoryStore {
       id: string;
       url: string;
       github: { repositoryId: number; repository: string; ownerId: number };
+      /**
+       * The source names a new row may take, the first one free; a restored
+       * row keeps its own.
+       */
+      sourceNames: string[];
       ref: string;
       connectionId: string;
       installationId: number;

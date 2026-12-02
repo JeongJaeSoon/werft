@@ -24,6 +24,8 @@ const api = new Api(stack);
 const cookie = await e2eOwnerCookie(stack.apiUrl);
 const TIMEOUT = 600_000;
 const SKILL = "release-notes";
+// Its workspace name: the repository's source name, then its SKILL.md name.
+const NAME = `skills:${SKILL}`;
 const MARKER = "fixture-skill-v1";
 const NEXT_MARKER = "fixture-skill-v2";
 // The fixture's SKILL.md (packages/testkit/src/local-github-main.ts) with
@@ -36,10 +38,15 @@ const skillFile = (digest: string) =>
   `"$HOME/.ext/${digest}/skills/${SKILL}/SKILL.md"`;
 
 type Detail = {
-  repository: { id: string; repository: string; access: string };
+  repository: {
+    id: string;
+    repository: string;
+    access: string;
+  };
   skills: {
     id: string;
     name: string | null;
+    skill_name: string | null;
     enabled: boolean;
     current_version_id: string | null;
     pending_version: { version_id: string } | null;
@@ -228,7 +235,7 @@ afterAll(async () => {
   const cleaned = await Promise.allSettled([
     agentId === undefined
       ? null
-      : web(200, "DELETE", `/v1/agents/${agentId}/skills/${SKILL}`),
+      : web(200, "DELETE", `/v1/agents/${agentId}/skills/${NAME}`),
     repositoryPath === undefined ? null : web(200, "DELETE", repositoryPath),
     // Upstream back as the fixture has it, for a rerun on this stack.
     pushed ? pushUpstream(skillMd(MARKER)) : null,
@@ -261,7 +268,7 @@ describe("a skill repository over public HTTP", () => {
         access: "public",
       });
       const listed = added.skills.find((skill) => skill.name === SKILL);
-      expect(listed).toMatchObject({ enabled: false });
+      expect(listed).toMatchObject({ enabled: false, skill_name: NAME });
       if (listed === undefined) throw new Error(`${SKILL} is not listed`);
       const switchPath = `${repository}/skills/${listed.id}/switch`;
 
@@ -280,7 +287,7 @@ describe("a skill repository over public HTTP", () => {
       if (agentId === undefined) throw new Error("no agent runs the release");
       const attached = await web<{
         attachment: { version_id: string | null; follows: boolean } | null;
-      }>(200, "PUT", `/v1/agents/${agentId}/skills/${SKILL}`, {
+      }>(200, "PUT", `/v1/agents/${agentId}/skills/${NAME}`, {
         version_id: versionId,
         mode: "required",
       });
@@ -297,7 +304,7 @@ describe("a skill repository over public HTTP", () => {
       const pinnedId = first.body.session_id;
       const pinned = await extensionsOf(pinnedId);
       expect(pinned).toEqual([
-        expect.objectContaining({ name: SKILL, scope: "agent" }),
+        expect.objectContaining({ name: NAME, scope: "agent" }),
       ]);
       const digest = pinned?.[0]?.digest ?? "";
       expect(await printed(pinnedId, first.body.turn_id)).toContain(digest);

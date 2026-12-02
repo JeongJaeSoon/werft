@@ -74,9 +74,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // its causes, with the held model call's event code, add 112 bytes under
   // that. The agent summary's stored engine kind and its description, merged
   // with main's repository skill approval, put ./schemas 72 bytes over 162,
-  // so it moves to 163.
+  // so it moves to 163. The repository skill name rules, merged with main's
+  // changes, put ./forms 27 bytes over 160, so it moves to 161.
   "./schemas": 163 * 1024,
-  "./forms": 160 * 1024,
+  "./forms": 161 * 1024,
 };
 
 test("every entry has a budget", () => {

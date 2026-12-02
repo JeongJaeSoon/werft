@@ -62,6 +62,7 @@ function repository(
     id: REPOSITORY_ID,
     repository_id: 778899,
     repository: "anthropics/skills",
+    source_name: "skills",
     ref: "main",
     generation: GENERATION,
     access: "public",
@@ -99,6 +100,7 @@ function skill(
     id: skillId(n),
     path: `skills/${name}`,
     name,
+    skill_name: `skills:${name}`,
     description: `What ${name} is for.`,
     license: "Complete terms in LICENSE.txt",
     status: "off",
@@ -337,6 +339,7 @@ describe("스킬 저장소 목록", () => {
       within(first).getByRole("link", { name: "anthropics/skills" }),
     ).toBeDefined();
     expect(first.textContent).toContain("ref main");
+    expect(first.textContent).toContain("스킬 이름 skills:<스킬>");
     expect(first.textContent).toContain("추가 · 목록을 읽음");
     expect(first.textContent).toContain("따라가는 중");
     // A cell carries its column's name for the card a phone draws.
@@ -591,6 +594,13 @@ describe("스킬 저장소 추가", () => {
       }),
       "이 워크스페이스가 이미 따라가는 저장소입니다. ref를 바꾸려면 그 저장소 화면에서 바꿉니다.",
     ],
+    [
+      "출처 이름이 모두 쓰임",
+      apiError(409, "ALREADY_EXISTS", "Both source names are taken", false, {
+        reason_code: "source_name_taken",
+      }),
+      "워크스페이스의 다른 저장소들이 이 저장소의 이름과 '<owner>-<이름>'을 모두 스킬 이름 앞에 쓰고 있어 따라갈 수 없습니다.",
+    ],
   ])(
     "거절(%s)은 대화상자에 사람이 읽는 이유로 보이고 대화상자가 열린 채 남는다",
     async (_name, refusal, text) => {
@@ -711,6 +721,52 @@ describe("스킬 저장소 상세", () => {
     }
     // None of the four is worded as the agent screen's "not supported".
     expect(document.body.textContent).not.toContain("지원 안 됨");
+  });
+
+  test("켜 둔 스킬의 업데이트가 다른 스킬과 겹치면 스위치를 껐다고 하지 않고, 현재 버전이 있을 때만 그것을 계속 쓴다고 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            {
+              ...on(1, "pdf"),
+              last_check: check({ result: "name_conflict", version_id: null }),
+            },
+          ]),
+        ),
+    });
+    const pdf = await rowOf("pdf");
+    expect(pdf.textContent).toContain(
+      "이번 업데이트는 워크스페이스의 다른 스킬과 겹쳐 쓰지 않았습니다.",
+    );
+    expect(pdf.textContent).not.toContain("스위치를 껐습니다");
+    expect(pdf.textContent).toContain("현재 버전을 계속 씁니다");
+  });
+
+  test("승인된 판이 없는 켜 둔 스킬의 업데이트가 겹치면 현재 버전을 계속 쓴다고 하지 않는다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            {
+              ...on(1, "pdf"),
+              status: "failed",
+              current_version_id: null,
+              last_check: check({ result: "name_conflict", version_id: null }),
+            },
+          ]),
+        ),
+    });
+    const pdf = await rowOf("pdf");
+    expect(pdf.textContent).toContain(
+      "이번 업데이트는 워크스페이스의 다른 스킬과 겹쳐 쓰지 않았습니다.",
+    );
+    expect(pdf.textContent).not.toContain("현재 버전을 계속");
+    expect(pdf.textContent).not.toContain("스위치를 껐습니다");
   });
 
   test("이름 겹침, 업데이트 막힘, 원본에서 사라짐, 경고가 상태 옆에 보인다", async () => {

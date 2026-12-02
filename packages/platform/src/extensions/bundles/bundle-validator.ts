@@ -147,7 +147,12 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
 
 export function validateExtensionBundle(
-  input: { slug: string; files: BundleInputFile[] },
+  input: {
+    slug: string;
+    files: BundleInputFile[];
+    /** An upload's one skill directory, when it is not the slug. */
+    skill?: string;
+  },
   limits: BundleLimits = DEFAULT_BUNDLE_LIMITS,
   mode: BundleInputMode = "stored",
 ): BundleValidation {
@@ -356,7 +361,11 @@ export function validateExtensionBundle(
   }
   if (upload && skills.size > 1) {
     issue("", "multiple_skills", "A skill upload holds exactly one skill.");
-  } else if (upload && skills.size === 1 && !skills.has(input.slug)) {
+  } else if (
+    upload &&
+    skills.size === 1 &&
+    !skills.has(input.skill ?? input.slug)
+  ) {
     issue("", "bad_slug", "The skill's directory must be its name.");
   }
   if (issues.length > 0) return { ok: false, issues };

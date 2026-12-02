@@ -155,6 +155,61 @@ describe("the claim carries the bundles the session row pinned", () => {
     );
   });
 
+  test("a repository skill's <source>:<name> rides to a worker that announced qualified_extension_names", async () => {
+    const pdf = {
+      name: "skills:pdf",
+      digest: "ef".repeat(32),
+      scope: "agent",
+    } as const;
+    const asked: unknown[] = [];
+    const response = await gatewayOver({
+      claimAtomic: async (input) => {
+        asked.push(input);
+        return {
+          outcome: "claimed",
+          binding: bindingWith([
+            { bundle_id: "019a0000-0000-7000-8000-0000000e0003", ...pdf },
+            { bundle_id: "019a0000-0000-7000-8000-0000000e0001", ...LINT },
+          ]),
+        };
+      },
+    }).bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        capabilities: { qualified_extension_names: true },
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    expect(asked[0]).toMatchObject({ qualifiedExtensionNames: true });
+    expect(response.runtime_config.extensions).toEqual([pdf, LINT]);
+    expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(true);
+  });
+
+  test("a worker that did not announce qualified_extension_names is told to wait for one: 503, retryable", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const claimed = gatewayOver({
+      claimAtomic: async (input) => {
+        asked.push(input as unknown as Record<string, unknown>);
+        return { outcome: "qualified_extension_names_unsupported" };
+      },
+    }).bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    await expect(claimed).rejects.toMatchObject({
+      status: 503,
+      code: "BACKEND_UNAVAILABLE",
+      retryable: true,
+    });
+    expect(asked[0]?.qualifiedExtensionNames).toBeUndefined();
+  });
+
   test("the spec digest does not move with the bundles", async () => {
     const without = await claim(bindingWith());
     const withOne = await claim(

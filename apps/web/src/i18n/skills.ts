@@ -40,6 +40,7 @@ export const skillsKo = {
   "skills.repos.state.active": "따라가는 중",
   "skills.repos.state.removed": "제거됨",
   "skills.repos.refValue": "ref {ref}",
+  "skills.repos.sourceValue": "스킬 이름 {source}:<스킬>",
   "skills.repos.neverSynced": "확인한 적 없음",
   "skills.repos.syncValue": "{trigger} · {result}",
   "skills.repos.sync.listed": "목록을 읽음",
@@ -75,6 +76,8 @@ export const skillsKo = {
     "저장소의 skill 목록을 읽을 수 없습니다.",
   "skills.repos.refused.repository_already_registered":
     "이 워크스페이스가 이미 따라가는 저장소입니다. ref를 바꾸려면 그 저장소 화면에서 바꿉니다.",
+  "skills.repos.refused.source_name_taken":
+    "워크스페이스의 다른 저장소들이 이 저장소의 이름과 '<owner>-<이름>'을 모두 스킬 이름 앞에 쓰고 있어 따라갈 수 없습니다.",
   "skills.repos.refused.skill_listing_refused":
     "목록 검사가 이 디렉터리를 거절해서 켤 수 없습니다. 이유는 표에 보입니다.",
   "skills.repos.refused.skill_missing":
@@ -204,6 +207,8 @@ export const skillsKo = {
     "검사하는 동안 이 스킬의 다른 버전이 승인되거나 거절됐습니다. 다음 확인 때 다시 판정합니다.",
   "skills.repos.result.name_conflict":
     "워크스페이스의 다른 스킬이 먼저 이 이름을 가져가서 스위치를 껐습니다.",
+  "skills.repos.result.name_conflict_update":
+    "이번 업데이트는 워크스페이스의 다른 스킬과 겹쳐 쓰지 않았습니다. 스위치는 켜진 채로 둡니다.",
   "skills.repos.rule.file_type":
     "허용하지 않는 파일 종류(실행 파일, 압축 파일, 알 수 없는 이진 파일)",
   "skills.repos.rule.hidden_override":
@@ -634,6 +639,7 @@ export const skillsEn = {
   "skills.repos.state.active": "Followed",
   "skills.repos.state.removed": "Removed",
   "skills.repos.refValue": "ref {ref}",
+  "skills.repos.sourceValue": "Skill names {source}:<skill>",
   "skills.repos.neverSynced": "Never checked",
   "skills.repos.syncValue": "{trigger} · {result}",
   "skills.repos.sync.listed": "Listing read",
@@ -670,6 +676,8 @@ export const skillsEn = {
     "The repository's skill listing cannot be read.",
   "skills.repos.refused.repository_already_registered":
     "The workspace already follows that repository. To change its ref, change it on the repository's page.",
+  "skills.repos.refused.source_name_taken":
+    "Other repositories of the workspace already put both this repository's name and '<owner>-<name>' before their skill names, so it cannot be followed.",
   "skills.repos.refused.skill_listing_refused":
     "The listing check refuses this directory, so it cannot be switched on. The table shows why.",
   "skills.repos.refused.skill_missing":
@@ -800,6 +808,8 @@ export const skillsEn = {
     "Another version of this skill was approved or rejected while the check ran. The next check judges again.",
   "skills.repos.result.name_conflict":
     "Another skill of the workspace took this name first, so the switch was turned off.",
+  "skills.repos.result.name_conflict_update":
+    "This update overlaps another skill of the workspace and was not taken. The switch stays on.",
   "skills.repos.rule.file_type":
     "A file type that is not accepted (an executable, an archive or an unknown binary)",
   "skills.repos.rule.hidden_override":
@@ -1234,6 +1244,7 @@ export const skillsJa = {
   "skills.repos.state.active": "追従中",
   "skills.repos.state.removed": "登録解除済み",
   "skills.repos.refValue": "ref {ref}",
+  "skills.repos.sourceValue": "スキル名 {source}:<スキル>",
   "skills.repos.neverSynced": "未確認",
   "skills.repos.syncValue": "{trigger} · {result}",
   "skills.repos.sync.listed": "一覧を読み込み",
@@ -1269,6 +1280,8 @@ export const skillsJa = {
     "リポジトリのスキル一覧を読めません。",
   "skills.repos.refused.repository_already_registered":
     "このワークスペースがすでに追従しているリポジトリです。ref を変えるには、そのリポジトリの画面で変更します。",
+  "skills.repos.refused.source_name_taken":
+    "ワークスペースの別のリポジトリが、このリポジトリの名前と '<owner>-<名前>' の両方をスキル名の前にすでに使っているため、追従できません。",
   "skills.repos.refused.skill_listing_refused":
     "一覧の検査がこのディレクトリを拒否したため、オンにできません。理由は表に表示されます。",
   "skills.repos.refused.skill_missing":
@@ -1400,6 +1413,8 @@ export const skillsJa = {
     "検査の間に、このスキルの別のバージョンが承認または却下されました。次の確認でもう一度判定します。",
   "skills.repos.result.name_conflict":
     "ワークスペースの別のスキルが先にこの名前を取ったため、スイッチをオフにしました。",
+  "skills.repos.result.name_conflict_update":
+    "今回の更新はワークスペースの別のスキルと重なるため使いませんでした。スイッチはオンのままです。",
   "skills.repos.rule.file_type":
     "受け付けないファイル種別（実行ファイル、圧縮ファイル、不明なバイナリ）",
   "skills.repos.rule.hidden_override":
