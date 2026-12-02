@@ -339,6 +339,9 @@ function requesterAuthOf(
         installation_id: installationId,
         linked_account_id: actor.linkedAccount.id,
         linked_account_revision: actor.linkedAccount.revision,
+        ...(actor.slackUserKind === undefined
+          ? {}
+          : { slack_user_kind: actor.slackUserKind }),
       };
     }
     if (requester.apiKeyId !== null) {
