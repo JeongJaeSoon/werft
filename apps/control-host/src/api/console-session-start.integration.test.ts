@@ -417,13 +417,19 @@ integration("starting an agent's session from the console", () => {
         },
       );
 
-    // The managing team's member does not see it anywhere.
-    expect(await listed(cookies.teammate, "/v1/agents")).not.toContain(draftId);
+    // The managing team's member administers it and sees it; a member outside
+    // the team does not see it anywhere.
+    expect(await listed(cookies.teammate, "/v1/agents")).toContain(draftId);
     expect(
       (await send("GET", `/v1/agents/${draftId}`, asCookie(cookies.teammate)))
         .status,
+    ).toBe(200);
+    expect(await listed(cookies.outsider, "/v1/agents")).not.toContain(draftId);
+    expect(
+      (await send("GET", `/v1/agents/${draftId}`, asCookie(cookies.outsider)))
+        .status,
     ).toBe(404);
-    expect((await startOn(asCookie(cookies.teammate), true)).status).toBe(404);
+    expect((await startOn(asCookie(cookies.outsider), true)).status).toBe(404);
     expect(await listed(cookies.owner, "/v1/agents")).toContain(draftId);
 
     // Outside a preview the release is not runnable yet.

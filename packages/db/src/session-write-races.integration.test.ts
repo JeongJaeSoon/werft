@@ -40,7 +40,11 @@ import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { emptyAdminTeam } from "./testing/empty-admin-team.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
+import {
+  fixtureTeam,
+  holdFixtureTeam,
+  joinFixtureTeam,
+} from "./testing/fixture-team.ts";
 import { allowFor, allowOf } from "./testing/member-manage-allow.ts";
 import {
   fixtureRelease,
@@ -112,6 +116,9 @@ integration("session writes re-judge their requester on PostgreSQL", () => {
     const id = randomUUID();
     const slug = `ws-${id.slice(0, 8)}`;
     await db.insert(workspaces).values({ id, slug, name: slug });
+    // Inside every test agent without administering it: these tests are about
+    // who answers by role.
+    await holdFixtureTeam(db, id);
     return id;
   }
 

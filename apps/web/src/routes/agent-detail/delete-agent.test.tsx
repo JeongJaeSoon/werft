@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import {
-  AGENT_ID,
-  agentServer,
-  TEAM,
-  TEAM_ID,
-} from "../../test-support/fake-agents.ts";
+import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
   json,

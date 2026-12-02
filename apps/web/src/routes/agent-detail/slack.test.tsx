@@ -5,7 +5,6 @@ import {
   AGENT_ID,
   agentServer,
   seedRelease,
-  TEAM,
 } from "../../test-support/fake-agents.ts";
 import {
   apiError,
