@@ -4996,6 +4996,7 @@ describe("WorkerHost turn context and phases", () => {
       window: 200_000,
       model: "claude-test",
       compacted_from_tokens: null,
+      compaction: null,
     });
     const phases = terminal?.phases_ms;
     if (phases === undefined) throw new Error("no phases reported");

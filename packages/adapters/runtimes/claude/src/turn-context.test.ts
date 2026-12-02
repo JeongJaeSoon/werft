@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { TurnContext } from "./turn-context.ts";
+import { compactionOf, TurnContext } from "./turn-context.ts";
 
 function call(
   usage: Record<string, unknown>,
@@ -43,7 +43,18 @@ describe("TurnContext", () => {
       window: 200_000,
       model: "claude-a",
       compacted_from_tokens: null,
+      compaction: null,
     });
+  });
+
+  test("carries where the engine said it summarizes on its own", () => {
+    const context = new TurnContext();
+    context.observe(call({ input_tokens: 1 }));
+
+    const compaction = { threshold_tokens: 167_000, max_tokens: 200_000 };
+    expect(context.settle(result(), compaction)?.compaction).toEqual(
+      compaction,
+    );
   });
 
   test("a subagent's calls are in a context of their own and are left out", () => {
@@ -124,5 +135,34 @@ describe("TurnContext", () => {
     const unsaid = new TurnContext();
     unsaid.observe(call({ input_tokens: 1 }));
     expect(unsaid.settle(result({ "claude-a": {} }))?.window).toBeNull();
+  });
+});
+
+describe("compactionOf", () => {
+  test("the threshold the engine names, and the window it fills", () => {
+    expect(
+      compactionOf({
+        isAutoCompactEnabled: true,
+        autoCompactThreshold: 167_000,
+        maxTokens: 200_000,
+      }),
+    ).toEqual({ threshold_tokens: 167_000, max_tokens: 200_000 });
+    expect(
+      compactionOf({ isAutoCompactEnabled: true, maxTokens: 400_000 }),
+    ).toEqual({ threshold_tokens: null, max_tokens: 400_000 });
+  });
+
+  test("none when the engine does not summarize on its own or gave no usable answer", () => {
+    expect(
+      compactionOf({
+        isAutoCompactEnabled: false,
+        autoCompactThreshold: 167_000,
+        maxTokens: 200_000,
+      }),
+    ).toBeNull();
+    expect(compactionOf(undefined)).toBeNull();
+    expect(
+      compactionOf({ isAutoCompactEnabled: true, maxTokens: 0 }),
+    ).toBeNull();
   });
 });

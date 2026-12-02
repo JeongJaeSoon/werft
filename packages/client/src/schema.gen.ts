@@ -7301,6 +7301,13 @@ export interface components {
                 model: string | null;
                 /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
                 compacted_from_tokens: number | null;
+                /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                compaction: {
+                    /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                    threshold_tokens: number | null;
+                    /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                    max_tokens: number;
+                } | null;
             } | null;
             /**
              * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
@@ -7392,6 +7399,13 @@ export interface components {
                 model: string | null;
                 /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
                 compacted_from_tokens: number | null;
+                /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                compaction: {
+                    /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                    threshold_tokens: number | null;
+                    /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                    max_tokens: number;
+                } | null;
             } | null;
             /**
              * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.

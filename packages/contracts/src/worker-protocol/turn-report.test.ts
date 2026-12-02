@@ -25,6 +25,7 @@ const CONTEXT = {
   window: 200_000,
   model: "claude-test",
   compacted_from_tokens: null,
+  compaction: { threshold_tokens: 167_000, max_tokens: 200_000 },
 };
 const PHASES = { run: 10, model: 4, tool: 3, approval_wait: 2, wrap_up: 1 };
 
@@ -54,6 +55,13 @@ describe("a finalize's context and phases", () => {
     for (const terminal of [
       { context: { ...CONTEXT, tokens: -1 } },
       { context: { ...CONTEXT, window: 0 } },
+      {
+        context: {
+          ...CONTEXT,
+          compaction: { threshold_tokens: 0, max_tokens: 200_000 },
+        },
+      },
+      { context: { ...CONTEXT, compaction: { threshold_tokens: null } } },
       { phases_ms: { ...PHASES, tool: 1.5 } },
       { phases_ms: { ...PHASES, run: undefined } },
     ]) {

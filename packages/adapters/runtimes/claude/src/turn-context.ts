@@ -1,4 +1,7 @@
-import type { TurnContextReport } from "@werft-ai/contracts";
+import type {
+  TurnCompactionReport,
+  TurnContextReport,
+} from "@werft-ai/contracts";
 
 import type { NativeSdkMessage } from "./driver.ts";
 
@@ -49,8 +52,14 @@ export class TurnContext {
     }
   }
 
-  /** The turn's report at its result; none when it made no call of its own. */
-  settle(result: NativeSdkMessage): TurnContextReport | undefined {
+  /**
+   * The turn's report at its result; none when it made no call of its own.
+   * `compaction` is what the engine said of its own summarizing then.
+   */
+  settle(
+    result: NativeSdkMessage,
+    compaction?: TurnCompactionReport | null,
+  ): TurnContextReport | undefined {
     const { last, compactedFrom } = this;
     this.last = undefined;
     this.compactedFrom = null;
@@ -60,8 +69,34 @@ export class TurnContext {
       window: windowOf(result.modelUsage, last.model),
       model: last.model,
       compacted_from_tokens: compactedFrom,
+      compaction: compaction ?? null,
     };
   }
+}
+
+/**
+ * Where the engine summarizes on its own, from its context usage answer:
+ * its threshold when it names one, and the window it fills. Null when
+ * auto-compaction is off or the engine gave no usable answer.
+ */
+export function compactionOf(
+  usage:
+    | {
+        isAutoCompactEnabled: boolean;
+        autoCompactThreshold?: number;
+        maxTokens: number;
+      }
+    | undefined,
+): TurnCompactionReport | null {
+  if (usage === undefined || !usage.isAutoCompactEnabled) return null;
+  const max = count(usage.maxTokens);
+  if (max === undefined || max === 0) return null;
+  const threshold = count(usage.autoCompactThreshold);
+  return {
+    threshold_tokens:
+      threshold === undefined || threshold === 0 ? null : threshold,
+    max_tokens: max,
+  };
 }
 
 /**

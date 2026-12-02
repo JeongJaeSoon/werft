@@ -1517,17 +1517,30 @@ export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";
 const reportedCountSchema = z.number().int().nonnegative();
 
 /**
+ * Where the engine summarizes the conversation on its own: `threshold_tokens`
+ * when it names one, and `max_tokens`, the window it fills (the model's, or
+ * a smaller auto-compact window).
+ */
+export const turnCompactionReportSchema = z.object({
+  threshold_tokens: z.number().int().positive().nullable(),
+  max_tokens: z.number().int().positive(),
+});
+
+/**
  * What the model's context held when the turn ended: the last main-thread
  * call's prompt and answer, which the next turn sends again. `window` is the
  * model's context window as the engine knew it; null when it did not say.
  * `compacted_from_tokens`: the engine summarized the conversation during
  * the turn, and this is what it held before the last such summary.
+ * `compaction`: where the engine summarizes on its own, as it said at the
+ * end of the turn; null when it does not, or did not say.
  */
 export const turnContextReportSchema = z.object({
   tokens: reportedCountSchema,
   window: z.number().int().positive().nullable(),
   model: z.string().min(1).max(200).nullable(),
   compacted_from_tokens: reportedCountSchema.nullable(),
+  compaction: turnCompactionReportSchema.nullable(),
 });
 
 /**
@@ -1691,6 +1704,7 @@ export type PendingControlResponse = z.infer<
 >;
 export type FinalizeRequest = z.infer<typeof finalizeRequestSchema>;
 export type TurnContextReport = z.infer<typeof turnContextReportSchema>;
+export type TurnCompactionReport = z.infer<typeof turnCompactionReportSchema>;
 export type TurnPhasesReport = z.infer<typeof turnPhasesReportSchema>;
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
 export type ParkedDelivery = z.infer<typeof parkedDeliverySchema>;

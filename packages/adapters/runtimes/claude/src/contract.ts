@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { SessionEvent } from "@werft-ai/contracts";
+import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -518,7 +518,11 @@ class ClaudeContractRun implements AgentRun {
           );
           return;
         }
-        yield* this.eventsOf(frame.value);
+        const compaction =
+          frame.value.envelope.message.type === "result"
+            ? await this.driver.compaction?.()
+            : undefined;
+        yield* this.eventsOf(frame.value, compaction);
       }
     } finally {
       this.refuseAwaitingCall();
@@ -707,7 +711,10 @@ class ClaudeContractRun implements AgentRun {
     this.awaitingCall.push({ request, timer });
   }
 
-  private eventsOf(frame: AgentFrame): RuntimeEvent[] {
+  private eventsOf(
+    frame: AgentFrame,
+    compaction?: TurnCompactionReport | null,
+  ): RuntimeEvent[] {
     const message = frame.envelope.message;
     this.accounting.observe(message);
     this.turnContext.observe(message);
@@ -738,11 +745,14 @@ class ClaudeContractRun implements AgentRun {
       ...unplaced.map(
         (call): RuntimeEvent => ({ type: "tool.called", ...call }),
       ),
-      ...this.outcomeOf(message),
+      ...this.outcomeOf(message, compaction),
     ];
   }
 
-  private outcomeOf(message: NativeSdkMessage): RuntimeEvent[] {
+  private outcomeOf(
+    message: NativeSdkMessage,
+    compaction?: TurnCompactionReport | null,
+  ): RuntimeEvent[] {
     if (message.type === "result") {
       return [
         {
@@ -751,7 +761,7 @@ class ClaudeContractRun implements AgentRun {
             message,
             this.accounting,
             this.latestInput,
-            this.turnContext.settle(message),
+            this.turnContext.settle(message, compaction),
           ),
         },
       ];

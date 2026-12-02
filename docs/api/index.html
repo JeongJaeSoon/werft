@@ -7312,13 +7312,51 @@
                       }
                     ],
                     "description": "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not."
+                  },
+                  "compaction": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "threshold_tokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The context size at which the engine summarizes on its own; null when it did not name one."
+                          },
+                          "max_tokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "The window the engine fills: the model's, or a smaller auto-compact window when one applies."
+                          }
+                        },
+                        "required": [
+                          "threshold_tokens",
+                          "max_tokens"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say."
                   }
                 },
                 "required": [
                   "tokens",
                   "window",
                   "model",
-                  "compacted_from_tokens"
+                  "compacted_from_tokens",
+                  "compaction"
                 ],
                 "additionalProperties": false
               },
@@ -7709,13 +7747,51 @@
                       }
                     ],
                     "description": "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not."
+                  },
+                  "compaction": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "threshold_tokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The context size at which the engine summarizes on its own; null when it did not name one."
+                          },
+                          "max_tokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "The window the engine fills: the model's, or a smaller auto-compact window when one applies."
+                          }
+                        },
+                        "required": [
+                          "threshold_tokens",
+                          "max_tokens"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say."
                   }
                 },
                 "required": [
                   "tokens",
                   "window",
                   "model",
-                  "compacted_from_tokens"
+                  "compacted_from_tokens",
+                  "compaction"
                 ],
                 "additionalProperties": false
               },

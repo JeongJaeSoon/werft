@@ -43,6 +43,7 @@ const CONTEXT = {
   window: 200_000,
   model: "claude-sonnet-5",
   compacted_from_tokens: 180_000,
+  compaction: { threshold_tokens: 167_000, max_tokens: 200_000 },
 };
 const PHASES = {
   run: 3_000,

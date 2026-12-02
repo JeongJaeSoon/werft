@@ -59,6 +59,22 @@ export const turnContextSchema = z.object({
     description:
       "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not.",
   }),
+  compaction: z
+    .object({
+      threshold_tokens: z.number().int().positive().nullable().meta({
+        description:
+          "The context size at which the engine summarizes on its own; null when it did not name one.",
+      }),
+      max_tokens: z.number().int().positive().meta({
+        description:
+          "The window the engine fills: the model's, or a smaller auto-compact window when one applies.",
+      }),
+    })
+    .nullable()
+    .meta({
+      description:
+        "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say.",
+    }),
 });
 
 export const turnTimingSchema = z.object({
