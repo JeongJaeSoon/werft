@@ -935,6 +935,11 @@ function RegisterServer({
         });
       }}
     >
+      <Alert variant="blue">
+        <AlertDescription>
+          {t("workspaceMcp.register.identityNotice")}
+        </AlertDescription>
+      </Alert>
       <Field>
         <FieldLabel>{t("workspaceMcp.register.url")}</FieldLabel>
         <Input

@@ -639,7 +639,11 @@ export function createPostgresSessionUnitOfWork(
         const workspaceMcpStart =
           input.agentReleaseId === undefined
             ? null
-            : await captureWorkspaceMcpStart(tx, input.agentReleaseId);
+            : await captureWorkspaceMcpStart(
+                tx,
+                input.agentReleaseId,
+                callerLimit?.mcp_servers ?? null,
+              );
         // The same merge and the same coverage check as the service made,
         // over the rows locked above: when a rule moved since, this answer
         // wins. Before the unbound check, which would hide a limit that

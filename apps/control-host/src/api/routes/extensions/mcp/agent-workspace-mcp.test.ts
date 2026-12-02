@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   agentWorkspaceMcpServerListSchema,
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   putAgentWorkspaceMcpServersResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
@@ -149,7 +149,7 @@ describe("the agent workspace MCP servers API", () => {
           tool_count: 0,
         },
       ],
-      limit: AGENT_WORKSPACE_MCP_SERVERS_MAX,
+      limit: WORKSPACE_MCP_SERVERS_MAX,
     });
     expect(read.text).not.toContain("url");
   });
@@ -242,8 +242,8 @@ describe("the agent workspace MCP servers API", () => {
         })
       ).status,
     ).toBe(404);
-    const nine = Array.from(
-      { length: AGENT_WORKSPACE_MCP_SERVERS_MAX + 1 },
+    const tooMany = Array.from(
+      { length: WORKSPACE_MCP_SERVERS_MAX + 1 },
       () => crypto.randomUUID(),
     );
     for (const bad of [
@@ -251,7 +251,7 @@ describe("the agent workspace MCP servers API", () => {
       { server_ids: "tracker" },
       { server_ids: ["tracker"] },
       { server_ids: [], extra: 1 },
-      { server_ids: nine },
+      { server_ids: tooMany },
     ]) {
       expect(
         (await call("PUT", serversPath(), { cookie: owner, body: bad })).status,

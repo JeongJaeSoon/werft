@@ -209,7 +209,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           url: workspaceMcpServers.url,
           network: workspaceMcpServers.network,
           tools: workspaceMcpServers.tools,
-          on: agentWorkspaceMcpServers.serverId,
+          enabled: agentWorkspaceMcpServers.enabled,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
@@ -261,7 +261,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           row !== undefined &&
           row.name === started.name &&
           (started.url === undefined || row.url === started.url) &&
-          row.on !== null,
+          row.enabled !== false,
         url: row?.url ?? null,
         network: row?.network ?? null,
         connection:
