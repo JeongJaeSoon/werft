@@ -80,10 +80,13 @@ docker compose --profile apps --profile fake-model rm -s -f -v 2>&1 | tee "$run/
 "$VERIFY_REPO/scripts/local.sh" down "$keep" 2>&1 | tee -a "$run/evidence/down.log" >&2 || failed=1
 docker compose --profile apps --profile fake-model \
   -f compose.yaml -f "$run/ports.yml" -f infra/compose.fake-model.yml \
-  down --remove-orphans --rmi local >>"$run/evidence/down.log" 2>&1 || failed=1
-# By the names listed above, without -f: what another run still uses refuses
-# and stays. Images go here, not after the leftover check, so a failed check
-# does not leave a finished run's images behind.
+  down --remove-orphans >>"$run/evidence/down.log" 2>&1 || failed=1
+# No --rmi local: compose removes by image id, which also deletes every other
+# tag on that id (a tag added for a mixed-version check). Images go by the exact
+# names listed above instead: a name whose image has another tag is only untagged,
+# and what another run still uses refuses (no -f) and stays. Images go here, not
+# after the leftover check, so a failed check does not leave a finished run's
+# images behind.
 teardown_delete "$COMPOSE_PROJECT_NAME" "$keep" >>"$run/evidence/down.log" 2>&1
 
 left=$(docker ps -a --filter "label=com.docker.compose.project=$COMPOSE_PROJECT_NAME" --format '{{.Names}}') || failed=1
