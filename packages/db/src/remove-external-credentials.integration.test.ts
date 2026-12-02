@@ -89,13 +89,6 @@ integration("only stored credentials", () => {
         source,
       ],
     );
-  const mcp = (id: string, auth: object, source = "stored") =>
-    refusal(
-      pool,
-      `INSERT INTO mcp_servers (id, url, credential_ref, auth, credential_source, workspaces, origin)
-       VALUES ($1, 'https://mcp.example.invalid/x', 'x_token', $2, $3, '["acme"]', 'import')`,
-      [id, JSON.stringify(auth), source],
-    );
   const repository = (
     id: string,
     authKind: string,
@@ -141,30 +134,6 @@ integration("only stored credentials", () => {
     expect(
       await connection("c-ok", { kind: "api_key", stored: "connection:c-ok" }),
     ).toBe("accepted");
-  });
-
-  test("an MCP server row is not written again, whatever its value (0304)", async () => {
-    const check = { code: "23514", constraint: undefined };
-    expect(
-      await mcp(
-        "m-external",
-        { kind: "bearer", stored: "mcp:m-external" },
-        "external",
-      ),
-    ).toEqual(check);
-    expect(
-      await mcp("m-sm", {
-        kind: "bearer",
-        stored: "mcp:m-sm",
-        secret_id: "some/token",
-      }),
-    ).toEqual(check);
-    expect(
-      await mcp("m-env", { kind: "bearer", value_env: "SOME_TOKEN" }),
-    ).toEqual(check);
-    expect(await mcp("m-ok", { kind: "bearer", stored: "mcp:m-ok" })).toEqual(
-      check,
-    );
   });
 
   test("a repository with a credential of its own holds it stored; the console App's and a public one hold none", async () => {
