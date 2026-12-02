@@ -324,4 +324,25 @@ describe("a plugin name two repositories give the engine alike", () => {
       { name: "x:x", digest: a.digest, scope: "workspace" },
     ]);
   }, 60_000);
+
+  test("a claim fails closed, naming the bundle and binding nothing, when either pinned version has no row", async () => {
+    for (const gone of [0, 1]) {
+      const { workspaceId } = await workspace();
+      const old = await version(workspaceId, "y:x", "x", 11);
+      const other = await version(workspaceId, "x:x", "x", 22);
+      const { sessionId } = await created([old, other], [11, 22]);
+      const missing = [old, other][gone] as SessionExtension;
+      await db
+        .delete(extensionBundles)
+        .where(eq(extensionBundles.id, missing.bundle_id));
+      const launch = await launchSession(db, { sessionId });
+      const rowOf = () =>
+        db.select().from(sessions).where(eq(sessions.id, sessionId));
+      const before = await rowOf();
+      await expect(claim(launch, BOTH)).rejects.toThrow(
+        `session pins extension bundle ${missing.bundle_id}, which has no row`,
+      );
+      expect(await rowOf()).toEqual(before);
+    }
+  }, 60_000);
 });
