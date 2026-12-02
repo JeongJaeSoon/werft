@@ -101,17 +101,27 @@ export function AgentRunning({ agent }: { readonly agent: AgentListItem }) {
 }
 
 /**
- * A warning mark while the agent's Slack tab asks something of a person.
+ * A warning mark while the agent's Slack tab asks something of a person, its
+ * note naming each thing asked.
  * The mark is the link to that tab, so the one Tab stop both opens the
  * reason (on focus) and leads to the fix; a link inside the note itself
  * would be out of a keyboard's reach. Above the row's stretched name link.
  */
 export function SlackActionMark({ agent }: { readonly agent: AgentListItem }) {
   const { t } = useI18n();
-  const action = agent.summary?.slack_action;
+  // Channels waiting for approval are named apart from the setup step, which
+  // would otherwise hide them.
+  const actions = [
+    ...(agent.summary?.slack_action ? [agent.summary.slack_action] : []),
+    ...((agent.summary?.pending_channel_count ?? 0) > 0 &&
+    agent.summary?.slack_action !== "channel_pending"
+      ? (["channel_pending"] as const)
+      : []),
+  ];
+  const [action] = actions;
   if (!action) return null;
   const label = t("agents.slackAction", {
-    reason: t(`agents.slackAction.${action}`),
+    reason: actions.map((each) => t(`agents.slackAction.${each}`)).join(", "),
   });
   return (
     <Tooltip>

@@ -142,6 +142,34 @@ export function administers(
   ) as SQL;
 }
 
+/**
+ * The agents of `agentIds` whose admin `userId` is as a live member: the
+ * agent admin actions the policy grants beyond a role, `binding.approve`
+ * among them, read through here one agent at a time. A list that offers what
+ * only an agent's admin may do reads the same set, so it never offers what
+ * the action then refuses.
+ */
+export async function agentsAdministeredBy(
+  db: Database,
+  workspaceId: string,
+  userId: string,
+  agentIds: readonly string[],
+): Promise<Set<string>> {
+  if (agentIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        inArray(agents.id, [...agentIds]),
+        liveMember(db, workspaceId, userId),
+        administers(db, workspaceId, userId, agents.id),
+      ),
+    );
+  return new Set(rows.map((row) => row.id));
+}
+
 const ownerRow = alias(memberships, "owner_membership");
 const ownerUser = alias(users, "owner_user");
 

@@ -92,6 +92,7 @@ const listed = (
     bound_credential_refs: [],
     admins: ["Owner"],
     slack_action: null,
+    pending_channel_count: 0,
     engine: null,
     channels: [],
     ...counts,
