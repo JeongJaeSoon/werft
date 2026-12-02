@@ -295,7 +295,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     locked: value,
   });
 
-  test("every path hides an unpublished agent from its managing team's members and usage teams alike", async () => {
+  test("every path hides an unpublished agent from its usage teams and the rest; its managing team's members administer it", async () => {
     const w = await world();
     // Open to the workspace: the scope does not reach past publishing.
     const table: [string, Caller, boolean][] = [
@@ -303,7 +303,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       ["workspace admin", w.wsAdmin, true],
       ["direct agent admin", w.directAdmin, true],
       ["lead of the managing team", w.lead, true],
-      ["member of the managing team", w.managingMember, false],
+      ["member of the managing team", w.managingMember, true],
       ["member outside every team", w.outsider, false],
     ];
     for (const [name, caller, expected] of table) {
@@ -330,7 +330,6 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
     // Published, the agent reads as it always did.
     await publish(w.agentId, w.releaseId);
-    expect(await paths(w, w.managingMember)).toEqual(all(true));
     const published = await paths(w, w.usageMember);
     expect(published.usage).toBe(true);
     expect(published.predicate).toBe(true);
@@ -400,7 +399,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
         id: randomUUID(),
         workspaceId: w.ws,
         sessionId,
-        userId: idOf(w.managingMember),
+        userId: idOf(w.usageMember),
       });
     }
     return sessionId;
@@ -435,15 +434,16 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
     const hidden = { visible: false, locked: false };
     expect(await sessionPaths(w, w.lead, wide)).toEqual(sees);
     expect(await sessionPaths(w, w.directAdmin, wide)).toEqual(sees);
-    expect(await sessionPaths(w, w.managingMember, wide)).toEqual(hidden);
+    expect(await sessionPaths(w, w.managingMember, wide)).toEqual(sees);
+    expect(await sessionPaths(w, w.usageMember, wide)).toEqual(hidden);
     expect(await sessionPaths(w, w.outsider, wide)).toEqual(hidden);
 
     const named = await sessionOf(w, "people");
-    expect(await sessionPaths(w, w.managingMember, named)).toEqual(sees);
+    expect(await sessionPaths(w, w.usageMember, named)).toEqual(sees);
     expect(await sessionPaths(w, w.outsider, named)).toEqual(hidden);
 
     await publish(w.agentId, w.releaseId);
-    expect(await sessionPaths(w, w.managingMember, wide)).toEqual(sees);
+    expect(await sessionPaths(w, w.usageMember, wide)).toEqual(sees);
   });
 
   const startPreview = (by: Caller, releaseId: string) =>
@@ -463,7 +463,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
   test("only a person who manages the agent starts and feeds its preview, judged again at every input", async () => {
     const w = await world();
     await publish(w.agentId, w.releaseId);
-    expect((await startPreview(w.managingMember, w.releaseId)).outcome).toBe(
+    expect((await startPreview(w.usageMember, w.releaseId)).outcome).toBe(
       "preview_refused",
     );
 

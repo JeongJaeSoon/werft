@@ -212,18 +212,36 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
     memberId = await addUser("member@example.com", "member");
     admin = await login("admin@example.com");
     member = await login("member@example.com");
-    // The agent's managing team holds no one, so the member stays outside.
+    // The agent's managing team holds someone else, so the member stays
+    // outside. With no one in it, the agent would have no admin.
     const managing = await send("POST", "/v1/teams", owner, {
       name: "research",
     });
     expect(managing.status).toBe(201);
-    const created = await send("POST", "/v1/agents", owner, {
-      slug: "research",
-      name: "research",
-      managing_team_id: teamChangeResponseSchema.parse(await managing.json())
-        .team.id,
-      card,
+    const managingId = teamChangeResponseSchema.parse(await managing.json())
+      .team.id;
+    const create = () =>
+      send("POST", "/v1/agents", owner, {
+        slug: "research",
+        name: "research",
+        managing_team_id: managingId,
+        card,
+      });
+    const empty = await create();
+    expect(empty.status).toBe(409);
+    expect(await errorOf(empty)).toMatchObject({
+      code: "LAST_AGENT_ADMIN",
+      details: { agent_ids: [] },
     });
+    const keeper = await addUser("keeper@example.com", "member");
+    expect(
+      (
+        await send("POST", `/v1/teams/${managingId}/members`, owner, {
+          user_id: keeper,
+        })
+      ).status,
+    ).toBe(200);
+    const created = await create();
     expect(created.status).toBe(201);
     agentId = ((await created.json()) as { agent: { id: string } }).agent.id;
   });

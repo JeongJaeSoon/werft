@@ -197,12 +197,20 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     );
   }
 
-  async function liveTeam(workspaceId: string) {
+  // A live team with `keeper` in it: an agent's managing team keeps an
+  // active member.
+  async function liveTeam(workspaceId: string, keeper: Caller) {
     const teamId = randomUUID();
     await db.insert(memberTeams).values({
       id: teamId,
       workspaceId,
       name: `team-${teamId.slice(0, 8)}`,
+    });
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId,
+      teamId,
+      userId: keeper.actor?.userId ?? "",
     });
     return teamId;
   }
@@ -215,7 +223,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     return agents.createAgent(owner, {
       slug: `agent-${randomUUID().slice(0, 8)}`,
       name: "재무 분석가",
-      managing_team_id: await liveTeam(owner.ownerId),
+      managing_team_id: await liveTeam(owner.ownerId, owner),
       card,
     });
   }
@@ -1229,7 +1237,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       slug: `agent-${randomUUID().slice(0, 8)}`,
       name: "재무 분석가",
       description: "분기 보고서를 읽는다",
-      managing_team_id: await liveTeam(workspaceId),
+      managing_team_id: await liveTeam(workspaceId, owner),
       card: cardWith("v1"),
     });
     expect(created.agent.description).toBe("분기 보고서를 읽는다");
@@ -2245,7 +2253,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         slug: "late",
         name: "late",
         managingTeam: {
-          id: await liveTeam(workspaceId),
+          id: await liveTeam(workspaceId, owner),
           managerRoles: ["admin", "admin"],
         },
         card: cardWith("late"),
