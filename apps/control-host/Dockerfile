@@ -178,6 +178,19 @@ ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/usr/local/bin/docker-entrypoint.sh"]
 # (compose's services); add `--once` for one pass.
 CMD ["bun", "run", "apps/control-host/src/main.ts", "api"]
 
+# The fake-model stack's MCP server (infra/compose.local.yml `fake-mcp`):
+# testkit with the packages it imports installed here, so the server starts
+# without fetching any. A fresh clone has no node_modules for a checkout
+# mount to resolve them from, and bun's fetch at start could outlast the
+# healthcheck. Nothing publishes it.
+FROM ${BUN_IMAGE} AS fake-mcp
+WORKDIR /app
+COPY --from=manifests /app/ ./
+RUN bun install --frozen-lockfile --production --filter ./packages/testkit
+COPY packages/testkit ./packages/testkit
+USER 1000:1000
+CMD ["bun", "run", "packages/testkit/src/fake-mcp-main.ts"]
+
 # The local stack's image (scripts/local.sh, the e2e and kind stacks): the
 # published image plus what they run from it: testkit's fake git host and
 # mock IdPs, and the demo-account CLIs, which DEMO_ACCOUNTS=local gates. Never
