@@ -96,6 +96,7 @@ integration("source names of registrations sent at once", () => {
             ref: "main",
             connectionId: at.connectionId,
             installationId: 40,
+            access: "public",
             read: {
               discovery: "folders" as const,
               plugins: [],

@@ -241,6 +241,7 @@ describe("a plugin name two repositories give the engine alike", () => {
         ref: "main",
         connectionId,
         installationId: 40,
+        access: "public",
         read: {
           discovery: "folders" as const,
           plugins: [],
