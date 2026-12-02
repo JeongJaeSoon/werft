@@ -526,6 +526,13 @@ export const agentsKo = {
     "워크스페이스가 허용하는 저장소 전체",
   "agent.newSession.blocked.connection":
     "활성 릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠져 세션을 시작할 수 없습니다. 쓸 수 있는 연결과 모델로 다시 릴리스하세요.",
+  "agent.packages.title": "패키지 레지스트리",
+  "agent.packages.description":
+    "켜면 이 에이전트의 세션이 공개 npm·RubyGems·Go 레지스트리에서 패키지를 받습니다. 끄면 다음 요청부터 거절합니다.",
+  "agent.packages.switch": "공개 레지스트리에서 받기",
+  "agent.packages.newDefault": "새 에이전트 기본: 꺼짐",
+  "agent.packages.on": "켜짐",
+  "agent.packages.off": "꺼짐",
 };
 
 export const agentsEn: Record<keyof typeof agentsKo, string> = {
@@ -1056,6 +1063,13 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
     "Every repository the workspace allows",
   "agent.newSession.blocked.connection":
     "The active release's model connection was disabled or its model left the connection, so no session can start. Release it again on a usable connection and model.",
+  "agent.packages.title": "Package registries",
+  "agent.packages.description":
+    "On, this agent's sessions fetch packages from the public npm, RubyGems and Go registries. Off, the next request is refused.",
+  "agent.packages.switch": "Fetch from public registries",
+  "agent.packages.newDefault": "Default for new agents: off",
+  "agent.packages.on": "On",
+  "agent.packages.off": "Off",
 };
 
 export const agentsJa: Record<keyof typeof agentsKo, string> = {
@@ -1590,4 +1604,11 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
     "ワークスペースが許可するすべてのリポジトリ",
   "agent.newSession.blocked.connection":
     "有効なリリースのモデル接続が無効になったか、そのモデルが接続から外れたため、セッションを開始できません。使える接続とモデルでリリースし直してください。",
+  "agent.packages.title": "パッケージレジストリ",
+  "agent.packages.description":
+    "オンにすると、このエージェントのセッションが公開の npm・RubyGems・Go レジストリからパッケージを取得します。オフにすると次のリクエストから拒否します。",
+  "agent.packages.switch": "公開レジストリから取得",
+  "agent.packages.newDefault": "新しいエージェントの既定: オフ",
+  "agent.packages.on": "オン",
+  "agent.packages.off": "オフ",
 };

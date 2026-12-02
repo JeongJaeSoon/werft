@@ -12,3 +12,9 @@ export const agentNameOfRelease = (releaseId: SQL | unknown) =>
   sql<
     string | null
   >`(SELECT a.name FROM ${agents} a JOIN ${agentReleases} r ON r.agent_id = a.id WHERE r.id = ${releaseId})`;
+
+/** The switch on the public package registries of the agent a release belongs to. */
+export const packagesEnabledOfRelease = (releaseId: SQL | unknown) =>
+  sql<
+    boolean | null
+  >`(SELECT a.packages_enabled FROM ${agents} a JOIN ${agentReleases} r ON r.agent_id = a.id WHERE r.id = ${releaseId})`;

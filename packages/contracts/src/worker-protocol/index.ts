@@ -1512,6 +1512,12 @@ export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
  */
 export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";
 
+/**
+ * `details.reason_code` of the egress authorizer's refusal of a public
+ * package registry: the session's agent has them switched off.
+ */
+export const EGRESS_PACKAGES_OFF_REASON = "packages_off";
+
 export const finalizeRequestSchema = workerScopeSchema
   .extend({
     turn_id: turnIdSchema,

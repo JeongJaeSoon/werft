@@ -1270,6 +1270,48 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
     expect(statements.length).toBe(one);
   });
 
+  test("packages_enabled: a new agent starts off; a switch is the row's, one update_agent receipt names it, and no version is made", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const agentsService = service();
+    const created = await agentsService.createAgent(owner, {
+      slug: `agent-${randomUUID().slice(0, 8)}`,
+      name: "패키지 쓰는 에이전트",
+      managing_team_id: await liveTeam(workspaceId, owner),
+      card: cardWith("v1"),
+    });
+    expect(created.agent.packages_enabled).toBe(false);
+    const id = created.agent.id;
+
+    const on = await agentsService.updateAgent(owner, id, {
+      packages_enabled: true,
+    });
+    expect(on.agent.packages_enabled).toBe(true);
+    expect(on.versions).toEqual(created.versions);
+    const same = await agentsService.updateAgent(owner, id, {
+      packages_enabled: true,
+    });
+    expect(same.agent.updated_at).toBe(on.agent.updated_at);
+    const off = await agentsService.updateAgent(owner, id, {
+      packages_enabled: false,
+    });
+    expect(off.agent.packages_enabled).toBe(false);
+    const updates = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.ownerId, workspaceId),
+          eq(receipts.operation, "update_agent"),
+        ),
+      )
+      .orderBy(receipts.createdAt);
+    expect(updates.map((row) => row.result)).toEqual([
+      { packages_enabled: true },
+      { packages_enabled: false },
+    ]);
+  });
+
   test("a description is the row's: set, changed and cleared without a version, and a card without a role still summarises", async () => {
     const workspaceId = await workspace();
     const owner = await person(workspaceId, "admin");

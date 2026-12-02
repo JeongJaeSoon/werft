@@ -115,6 +115,7 @@ import {
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
+  sessionPackagesEnabled,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -2137,6 +2138,7 @@ const workers = createWorkerGateway({
         },
       }),
   packagesMinReleaseAgeDays,
+  packagesEnabled: (sessionId) => sessionPackagesEnabled(db, sessionId),
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,
