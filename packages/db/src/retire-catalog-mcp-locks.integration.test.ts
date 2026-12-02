@@ -10,9 +10,11 @@ import {
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { migrate, migrateDatabase } from "./migrate.ts";
-import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { fixtureTeamSql } from "./testing/fixture-team.ts";
-import { migrationsThrough } from "./testing/migrations-through.ts";
+import {
+  CATALOG_MCP_DROP,
+  migrationsThrough,
+} from "./testing/migrations-through.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
@@ -42,6 +44,8 @@ integration("0304 beside an old host's writes", () => {
   let database: TempDatabase;
   let pool: Pool;
   let before: string;
+  // The catalog tables are dropped later: stop just before.
+  let throughDrop: string;
   let workspaceId: string;
   let teamId: string;
 
@@ -52,6 +56,7 @@ integration("0304 beside an old host's writes", () => {
     });
     pool = new Pool({ connectionString: database.url, max: 4 });
     before = migrationsThrough("0304_retire_catalog_mcp", { exclusive: true });
+    throughDrop = migrationsThrough(CATALOG_MCP_DROP, { exclusive: true });
     await migrate(drizzle(pool), { migrationsFolder: before });
     workspaceId = randomUUID();
     await pool.query(
@@ -70,6 +75,7 @@ integration("0304 beside an old host's writes", () => {
     await pool?.end();
     await database?.drop();
     if (before) rmSync(before, { recursive: true, force: true });
+    if (throughDrop) rmSync(throughDrop, { recursive: true, force: true });
   });
 
   async function insertAgent(on: Pool | PoolClient): Promise<string> {
@@ -105,7 +111,7 @@ integration("0304 beside an old host's writes", () => {
     writerPid: number,
   ): Promise<{ running: Promise<void> }> {
     const running = migrate(drizzle(pool), {
-      migrationsFolder: MIGRATIONS_FOLDER,
+      migrationsFolder: throughDrop,
     });
     running.catch(() => {});
     for (let tries = 0; tries < 200; tries += 1) {

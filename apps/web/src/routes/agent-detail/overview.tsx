@@ -630,14 +630,6 @@ export function CardSummary({
                     value: names(card.capabilities.credential_refs ?? []),
                   },
                   {
-                    label: t("agents.cards.mcp"),
-                    value: names(
-                      (card.capabilities.mcp ?? []).map(
-                        (server) => server.server,
-                      ),
-                    ),
-                  },
-                  {
                     label: t("agentCard.model"),
                     value: (
                       <Code size="inherit" className={VALUE}>
