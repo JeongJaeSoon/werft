@@ -49,6 +49,9 @@ const CONFIG: InstallationConfig = {
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
   judgment_buffer_limit_per_channel: unsaved(100),
+  pending_request_park_after_sec: unsaved(300),
+  parked_request_ttl_sec: unsaved(604_800),
+  timed_park_enabled: unsaved(false),
   session_archive: { available: false, reason: "unversioned" },
 };
 

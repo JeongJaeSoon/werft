@@ -139,6 +139,11 @@ export { expireParkedGroups } from "./sessions/parked-group.ts";
 export * from "./sessions/pending-control.ts";
 export { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
+export {
+  parkDueRequests,
+  timedParkDecision,
+  timedParkTerms,
+} from "./sessions/timed-park.ts";
 
 /**
  * The acceptance of a session's input as the product runs it: with Slack's

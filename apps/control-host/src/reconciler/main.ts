@@ -2,6 +2,7 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresInstallationConfigStore,
   createPostgresTaskCloses,
   deleteExpiredWebSessions,
   expireAuthzDecisions,
@@ -9,6 +10,7 @@ import {
   expireOverdueTerminations,
   expireParkedGroups,
   expireToolCallAudits,
+  parkDueRequests,
   projectToolCalls,
   pruneChannelSummaryHistory,
   purgeEndedAuthAttemptWindows,
@@ -161,6 +163,14 @@ export function reconcileOnce(
         ...options,
         deadlineMs: TERMINATE_DEADLINE_MS,
         logger,
+      }),
+    // Only a saved true turns timed parks on; the key's default is off.
+    parkDue: async (options) =>
+      parkDueRequests(db, {
+        ...options,
+        enabled:
+          (await createPostgresInstallationConfigStore(db).readAll())
+            .timed_park_enabled === true,
       }),
     expireParked: (options) => expireParkedGroups(db, options),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),

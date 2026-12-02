@@ -34,7 +34,10 @@ const PERMISSION = "installation.settings.manage";
 
 type NumberKey = Exclude<
   InstallationConfigKey,
-  "workspace_enforce" | "session_archive_after_days" | "session_archive_dry_run"
+  | "workspace_enforce"
+  | "session_archive_after_days"
+  | "session_archive_dry_run"
+  | "timed_park_enabled"
 >;
 type Enforce = InstallationConfig["workspace_enforce"]["value"];
 /** Only the keys to change. */

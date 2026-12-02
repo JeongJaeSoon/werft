@@ -58,6 +58,11 @@ import {
   recordEvent,
   recordStatus,
 } from "./session-events.ts";
+import {
+  personAsked,
+  settleDeclinedPark,
+  timedParkTerms,
+} from "./timed-park.ts";
 import { insertAskedToolCallAudit } from "./tool-call-audit.ts";
 import { openInterruptFor, turnInterruptPending } from "./turn-interrupts.ts";
 
@@ -165,6 +170,7 @@ export function createPostgresWorkerPendingStore(
                 id: turns.id,
                 status: turns.status,
                 sequence: turns.sequence,
+                requesterKind: turns.requesterKind,
               })
               .from(turns)
               .where(
@@ -234,6 +240,13 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "no_approver" };
         }
         const ttlMs = input.ttlMs();
+        const terms = timedParkTerms({
+          settings: input.timedPark,
+          checkpoint: input.checkpoint !== undefined,
+          personAsked: personAsked(turn.requesterKind),
+          override: fenced.session.permissionWaitOverride,
+          liveTtlMs: ttlMs,
+        });
         const expiresAt = new Date(at.getTime() + ttlMs);
         // Read before the insert: whether the stream already says this
         // session is waiting, and whether that is still true. An earlier
@@ -291,6 +304,10 @@ export function createPostgresWorkerPendingStore(
           payload: input.request,
           inputHash: input.inputHash,
           expiresAt,
+          parkAt:
+            terms === null ? null : new Date(at.getTime() + terms.parkAfterMs),
+          parkedExpiresAt:
+            terms === null ? null : new Date(at.getTime() + terms.parkedTtlMs),
           createdAt: at,
           toolUseId: input.announce?.tool_use_id ?? null,
           tool: input.announce?.tool ?? null,
@@ -773,6 +790,12 @@ export function createPostgresWorkerPendingStore(
             updatedAt: now,
           })
           .where(eq(receipts.id, pause.id));
+        await settleDeclinedPark(tx, {
+          sessionId: fence.sessionId,
+          attemptId: fence.attemptId,
+          reason: input.reason,
+          now,
+        });
         await recordStatus(tx, {
           sessionId: fence.sessionId,
           phase: publicStatus(

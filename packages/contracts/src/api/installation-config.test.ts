@@ -23,6 +23,9 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   workspace_stopped_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
   workspace_paused_ttl_sec: [-1, 1.5, 315_360_001, "86400"],
   judgment_buffer_limit_per_channel: [0, 1.5, 100_001, "100"],
+  pending_request_park_after_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
+  parked_request_ttl_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "604800"],
+  timed_park_enabled: ["true", 1, 0, null],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -39,6 +42,9 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   workspace_stopped_ttl_sec: [0, 86_400, 315_360_000],
   workspace_paused_ttl_sec: [0, 86_400, 315_360_000],
   judgment_buffer_limit_per_channel: [1, 100, 100_000],
+  pending_request_park_after_sec: [1, 300, 7 * 24 * 60 * 60],
+  parked_request_ttl_sec: [1, 7 * 24 * 60 * 60],
+  timed_park_enabled: [true, false],
 };
 
 test("each key holds the range its env variable held", () => {
