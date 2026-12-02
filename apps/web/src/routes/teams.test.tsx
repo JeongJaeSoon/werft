@@ -30,6 +30,10 @@ const { ADMINISTERED_LIST_LIMIT } = await import(
 
 const TEAM_ID = "9e0f1a2b-3c4d-4e5f-8a6b-7c8d9e0f1a2b";
 const MATE_ID = "2c7e1d4a-5b6f-4a8e-9d0c-1e2f3a4b5c6d";
+const DANA_ID = "5d6e7f8a-9b0c-4d1e-8f2a-3b4c5d6e7f80";
+const GONE_ID = "6e7f8a9b-0c1d-4e2f-9a3b-4c5d6e7f8a91";
+const MY_TEAMS_HINT =
+  "내가 속한 팀의 사람만 고를 수 있습니다. 팀을 관리자로 붙이려면 팀 관리 권한이 필요합니다.";
 const AT = "2026-10-11T00:00:00.000Z";
 // A clock in the year of AT: a date of another year is written with its year.
 const SAME_YEAR = new Date("2026-10-31T00:00:00.000Z");
@@ -1897,7 +1901,7 @@ describe("에이전트 관리자", () => {
     expect(agentAdminsViewSchema.safeParse(admins()).success).toBe(true);
   });
 
-  test("member인 에이전트 관리자는 팀을 붙이는 길이 없고 이유를 듣는다. 이미 붙은 팀은 뗄 수 있다 (94S-837)", async () => {
+  test("member인 에이전트 관리자는 팀을 붙이지 못하고 그 이유를 듣는다. 이미 붙은 팀은 뗄 수 있다 (94S-837)", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
       ...teamServer().routes,
@@ -1930,15 +1934,114 @@ describe("에이전트 관리자", () => {
       name: "관리자로 추가할 사람이나 팀",
     })) as HTMLInputElement;
     // No team list is read for someone who cannot name a team, and the
-    // picker says why instead of offering one.
-    expect(picker.getAttribute("aria-describedby")).not.toBeNull();
+    // picker says what it offers instead.
     expect(api.calls.some((c) => c.path === "/v1/teams")).toBe(false);
-    expect(picker.disabled).toBe(true);
+    expect(api.calls.some((c) => c.path === "/v1/members")).toBe(false);
+    expect(picker.disabled).toBe(false);
+    expect(
+      document.getElementById(picker.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(MY_TEAMS_HINT);
     expect(
       await screen.findByRole("button", {
         name: "결제팀을(를) 관리자에서 빼기",
       }),
     ).toBeDefined();
+  });
+
+  test("member인 에이전트 관리자는 내가 속한 팀의 사람을 골라 관리자로 붙인다", async () => {
+    const dana = {
+      user_id: DANA_ID,
+      email: "dana@example.com",
+      display_name: "Dana",
+    };
+    const teamMember = (
+      who: { user_id: string; email: string; display_name: string | null },
+      over = {},
+    ) => ({
+      user_id: who.user_id,
+      email: who.email,
+      display_name: who.display_name,
+      role: "member" as const,
+      added_by: USER_ID,
+      added_at: AT,
+      disabled_at: null,
+      ...over,
+    });
+    const teams = teamServer({
+      members: [
+        // Already an admin, gone from the workspace, and the viewer.
+        teamMember(mate),
+        teamMember(
+          { user_id: GONE_ID, email: "gone@example.com", display_name: "Gone" },
+          { disabled_at: AT },
+        ),
+        teamMember(owner),
+        teamMember(dana),
+      ],
+    });
+    let current = admins({
+      users: [
+        {
+          user_id: USER_ID,
+          email: "owner@example.com",
+          display_name: "Owner",
+          created_by: USER_ID,
+          created_at: AT,
+        },
+        ...admins().users,
+      ],
+    });
+    const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+      ...agentServer().routes,
+      ...teams.routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () =>
+        json(200, {
+          items: [{ id: TEAM_ID, name: "결제팀", role: "member" }],
+          next_cursor: null,
+        }),
+      [`GET /v1/agents/${AGENT_ID}/admins`]: () => json(200, current),
+      [`POST /v1/agents/${AGENT_ID}/admins`]: async (request: Request) => {
+        const body = (await request.json()) as { user_id: string };
+        current = admins({
+          users: [
+            ...current.users,
+            {
+              user_id: body.user_id,
+              email: dana.email,
+              display_name: dana.display_name,
+              created_by: USER_ID,
+              created_at: AT,
+            },
+          ],
+        });
+        return json(200, { admins: current, receipt_id: RECEIPT_ID });
+      },
+    });
+    const picker = await screen.findByRole("combobox", {
+      name: "관리자로 추가할 사람이나 팀",
+    });
+    const teamReads = () =>
+      api.calls.filter((c) => c.path === `/v1/teams/${TEAM_ID}`).length;
+    expect(teamReads()).toBe(0);
+    act(() => picker.focus());
+    await waitFor(() => expect(teamReads()).toBe(1));
+    const user = await setupUser();
+    await user.keyboard("{ArrowDown}");
+    // Only Dana: the rest already administer it or cannot sign in.
+    await waitFor(() =>
+      expect(optionTexts()).toEqual(["Danadana@example.com"]),
+    );
+    await user.keyboard("{Enter}");
+    expect(await toastSaid()).toBe("Dana을(를) 관리자로 추가했습니다.");
+    expect(
+      api.calls.find((c) => c.method === "POST" && c.path.endsWith("/admins"))
+        ?.body,
+    ).toEqual({ user_id: DANA_ID });
+    expect(
+      api.calls.some((c) => c.path === "/v1/members" || c.path === "/v1/teams"),
+    ).toBe(false);
   });
 
   test("사람 고르기 칸에 키보드로 오면 그때 구성원을 읽는다", async () => {
@@ -2546,7 +2649,7 @@ describe("에이전트 관리자", () => {
     ).toBe(false);
   });
 
-  test("자기 에이전트의 관리자인 구성원은 목록을 보고, 고르기는 이유와 함께 닫혀 있다", async () => {
+  test("자기 에이전트의 관리자인 구성원은 목록을 보고, 고르기는 내 팀의 사람으로 한정된다고 알린다", async () => {
     const agentsApi = agentServer();
     const agent = (
       (await (
@@ -2580,18 +2683,15 @@ describe("에이전트 관리자", () => {
     expect(
       await screen.findByRole("button", { name: "Mate을(를) 관리자에서 빼기" }),
     ).toBeDefined();
-    // There is no add button to carry the reason: the shut picker says it.
     expect(screen.queryByRole("button", { name: "관리자로 추가" })).toBeNull();
     const picker = screen.getByRole("combobox", {
       name: "관리자로 추가할 사람이나 팀",
     }) as HTMLInputElement;
-    expect(picker.disabled).toBe(true);
+    expect(picker.disabled).toBe(false);
     expect(
       document.getElementById(picker.getAttribute("aria-describedby") ?? "")
         ?.textContent,
-    ).toBe(
-      "구성원 관리 권한이 있어야 할 수 있습니다. 지금 역할: 멤버. 팀 관리 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
-    );
+    ).toBe(MY_TEAMS_HINT);
     // Neither list is asked for, so no refused decision is left behind.
     expect(
       api.calls.some((c) => c.path === "/v1/members" || c.path === "/v1/teams"),

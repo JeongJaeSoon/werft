@@ -350,7 +350,7 @@ import {
   createInstallationHosts,
   installationHostNames,
   proxyAddressesEndpoint,
-  reportingHostNames,
+  reportingHostComponents,
 } from "./installation-hosts.ts";
 import {
   createInstallationHostsHealth,
@@ -1088,7 +1088,12 @@ if (componentHosts === null) {
 // The components whose processes report their own addresses. A name the
 // component list does not hold stops the start; with none named the API
 // starts, warns and opens nothing private.
-const reportingHosts = reportingHostNames(process.env, componentHosts);
+const reportingComponents = reportingHostComponents(
+  process.env,
+  componentHosts,
+);
+const reportingHosts =
+  reportingComponents === null ? null : [...reportingComponents.keys()];
 if (componentHosts !== null && reportingHosts === null) {
   logger.warn(
     "INSTALLATION_REPORTING_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
@@ -1257,6 +1262,10 @@ const askInstallationHosts = createInstallationHosts({
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  // A name answers only with its own component's processes: a row a killed
+  // process of another component left covers nothing under this name.
+  ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
+  self: "api",
   unreported: (host) => {
     hostsHealth.noted("address_unreported");
     logger.warn(
