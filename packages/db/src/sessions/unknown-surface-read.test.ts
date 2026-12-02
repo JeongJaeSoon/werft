@@ -8,14 +8,16 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionUnitOfWork } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   slackAcceptanceStage,
   slackStart,
 } from "../testing/slack-acceptance.ts";
-import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 
 let client: PGlite;
 let db: Database;

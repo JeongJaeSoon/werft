@@ -20,8 +20,11 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresPushRequests } from "./action/push-requests.ts";
 import {
+  createPostgresPendingRequests,
   createPostgresSessionControl,
+  createPostgresSessionReader,
   createPostgresTaskCloses,
+  createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -35,12 +38,7 @@ import {
 } from "./schema.ts";
 import { closeAtomic, taskClosePayloadHash } from "./sessions/close-control.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   testWorkerGateway,
   type TestWorker as Worker,

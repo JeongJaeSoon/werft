@@ -23,7 +23,6 @@ import {
   sql,
 } from "drizzle-orm";
 import { enqueueEndedIntentNotices } from "../access-control/index.ts";
-import { newTurnSources } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -39,6 +38,7 @@ import { enqueueWithin } from "./enqueue.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 import {
   callerLimitedReceiptError,
   carriedTurnRefusal,
@@ -46,6 +46,12 @@ import {
 
 type SessionRow = typeof sessions.$inferSelect;
 type GroupRow = typeof pendingRequests.$inferSelect;
+
+/** What a carried-on turn is stored with, from the surface's part. */
+export type ContinuationSources = Pick<
+  SessionSourceParticipation,
+  "continuedSources"
+>;
 
 /**
  * Who closes a parked group. `answer`, `interrupt` (another group
@@ -198,18 +204,22 @@ export async function closeParkedGroup(
     // answered last.
     actor?: ReceiptActor | null;
   },
+  sources: ContinuationSources,
 ): Promise<ParkedGroupResult>;
 export async function closeParkedGroup(
   tx: Database,
   target: SessionRow | Pick<SessionRow, "id">,
   input: { by: ParkedGroupCaller; at: Date; actor?: ReceiptActor | null },
+  sources?: ContinuationSources,
 ): Promise<ParkedGroupResult> {
   if (input.by === "close") {
     await cancelParkedRequests(tx, { sessionId: target.id }, input.at);
     return { outcome: "ok", resumed: false, waitingFor: 0 };
   }
-  // Every other caller passes the whole row (the overloads above).
+  // Every other caller passes the whole row and the sources (the overloads
+  // above).
   const session = target as SessionRow;
+  const carryOn = sources as ContinuationSources;
   const groups = await openParkedGroups(tx, session.id);
   const waiting = groups.map((group) => waitingIn(group.rows, input.at));
   const waitingFor = waiting.reduce((sum, count) => sum + count, 0);
@@ -218,7 +228,13 @@ export async function closeParkedGroup(
     let resumed = false;
     let refused: CallerLimitDimension | undefined;
     for (const group of groups) {
-      const carried = await continueParkedTurn(tx, session, group, input.at);
+      const carried = await continueParkedTurn(
+        tx,
+        session,
+        group,
+        input.at,
+        carryOn,
+      );
       if (carried === "continued") resumed = true;
       else refused ??= carried.refused;
     }
@@ -245,7 +261,13 @@ export async function closeParkedGroup(
     // A pause holds an all-expired group for a person's resume; a drain
     // park has no pause to resume, so it carries on with the denials.
     if (answered.length === 0 && parkedBySystem) continue;
-    const carried = await continueParkedTurn(tx, session, group, input.at);
+    const carried = await continueParkedTurn(
+      tx,
+      session,
+      group,
+      input.at,
+      carryOn,
+    );
     if (carried !== "continued") {
       refused += 1;
       refusedBy ??= carried.refused;
@@ -303,6 +325,7 @@ async function continueParkedTurn(
   session: SessionRow,
   group: { turnRowId: number; rows: GroupRow[] },
   at: Date,
+  sources: ContinuationSources,
 ): Promise<"continued" | { refused: CallerLimitDimension }> {
   await expireLapsedParked(tx, {
     sessionId: session.id,
@@ -392,10 +415,7 @@ async function continueParkedTurn(
               turn: String(parkedTurn.sequence),
               reason: "continuation",
             }),
-      sources: await newTurnSources(tx, {
-        sessionId: session.id,
-        slackMessage: null,
-      }),
+      sources: await sources.continuedSources(tx, session.id),
     })
     .returning({ id: turns.id });
   if (!turn) throw new Error("Failed to insert the continuing turn");
@@ -789,6 +809,7 @@ export async function abandonUndeliveredParked(
  */
 export async function expireParkedGroups(
   db: Database,
+  sources: ContinuationSources,
   options: { limit: number; dryRun: boolean },
 ): Promise<string[]> {
   const candidates = await db
@@ -826,7 +847,7 @@ export async function expireParkedGroups(
       const at = await dbNow(tx);
       const ids = await expireLapsedParked(tx, { sessionId, at });
       if (ids.length === 0) return false;
-      await closeParkedGroup(tx, session, { by: "expiry", at });
+      await closeParkedGroup(tx, session, { by: "expiry", at }, sources);
       return true;
     });
     if (expired) touched.push(sessionId);

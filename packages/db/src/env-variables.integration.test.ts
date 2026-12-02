@@ -19,6 +19,7 @@ import {
   purgeExpiredEnvStart,
   UNREADABLE_ENV_START,
 } from "./access-control/env-variables.ts";
+import { createPostgresWorkerUnitOfWork } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -36,7 +37,6 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";

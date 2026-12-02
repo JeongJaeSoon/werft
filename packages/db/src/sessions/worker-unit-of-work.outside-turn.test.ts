@@ -5,13 +5,14 @@ import type { WorkerFence } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { attempts, checkpoints, events, sessions, turns } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import { deliveredTurnInput, stoppedBackgroundLine } from "./cut-off-input.ts";
 import { eventWithNeutralFields } from "./event-payload.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 /*
  * The turn and attempt transitions a checkpoint outside a turn adds
@@ -662,11 +663,11 @@ describe("the next turn's input after an idle worker stopped background work", (
   async function delivered(sessionId: string, sequence: number) {
     const next = await turn(sessionId, sequence, "queued", null);
     return (
-      await deliveredTurnInput(db, {
-        turn: next,
-        workspaceId: null,
-        redelivery: false,
-      })
+      await deliveredTurnInput(
+        db,
+        { turn: next, workspaceId: null, redelivery: false },
+        conversationSessionSourceParticipation,
+      )
     ).message;
   }
 

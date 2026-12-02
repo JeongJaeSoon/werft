@@ -3,10 +3,10 @@ import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import { sessions, unassignedSessions, workerLaunches } from "../schema.ts";
 import { confirmExecutionGone } from "../testing/launches.ts";
-import { createPostgresSchedulerStore } from "./scheduler-store.ts";
 
 /**
  * Real PostgreSQL only: PGlite has a single connection, so it cannot show

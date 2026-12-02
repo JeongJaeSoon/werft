@@ -16,13 +16,13 @@ import {
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
+import { createPostgresSessionReader } from "./index.ts";
 import * as schema from "./schema.ts";
 import { sessions } from "./schema.ts";
 import {
   fillNeutralFields,
   NEUTRAL_FILL_LOCK_KEY,
 } from "./sessions/neutral-fields.ts";
-import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
 import { projectToolCalls } from "./sessions/tool-calls.ts";
 import { rowsOf } from "./statement-rows.ts";
 import { sessionPinColumns } from "./testing/spec-pins.ts";

@@ -31,7 +31,14 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
-import { createPostgresSessionControl } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresTurnInterrupts,
+  createPostgresWorkerUnitOfWork,
+  expireParkedGroups,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import {
   launchFailedCause,
@@ -63,21 +70,14 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
-import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
-import { expireParkedGroups } from "./sessions/parked-group.ts";
 import { pauseBlocker } from "./sessions/pause-control.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import {
   cancelParkedRequests,
-  createPostgresPendingRequests,
   readInputWaits,
 } from "./sessions/pending-requests.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
 import { person } from "./testing/people.ts";

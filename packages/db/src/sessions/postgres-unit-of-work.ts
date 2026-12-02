@@ -142,11 +142,6 @@ import {
   parseTurnSequence,
 } from "../control-shared.ts";
 import {
-  directSourceDeletedAt,
-  firstTurnDeletedAt,
-  titleDeletedAt,
-} from "../conversations/index.ts";
-import {
   decodeCreatedAtCursor,
   decodeEventCursor,
   decodeTurnCursor,
@@ -219,6 +214,10 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import {
+  refuseWithoutSources,
+  type SessionSourceParticipation,
+} from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { openTaskLimit, writeTaskRequest } from "./task-open.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
@@ -1404,9 +1403,14 @@ type TurnRead = {
 
 const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id = ${turns.sessionId})`;
 
+type ReaderSources = Pick<
+  SessionSourceParticipation,
+  "directSourceDeletedAt" | "firstTurnDeletedAt" | "titleDeletedAt"
+>;
+
 /** When Slack deleted the turn's instruction (directSourceDeletedAt). */
-const turnSourceDeletedAt =
-  sql<Date | null>`${directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
+const turnSourceDeletedAt = (sources: ReaderSources) =>
+  sql<Date | null>`${sources.directSourceDeletedAt(sql`${turns.sources}`, turnWorkspace)}`.mapWith(
     (value: string | Date | null) => (value === null ? null : new Date(value)),
   );
 
@@ -1586,12 +1590,14 @@ function specOf(stored: unknown): SpecSource | null {
 }
 
 /**
- * The session reads. `closeParticipation` is the surface's part in a task's
- * detail; left out, as for an installation no surface takes part in, a task
- * has no thread whose activity counts (closeWithoutSurface).
+ * The session reads. `sources` is the surface's part in what a deleted
+ * source withholds, refused when left out. `closeParticipation` is its part
+ * in a task's detail; left out, as for an installation no surface takes
+ * part in, a task has no thread whose activity counts (closeWithoutSurface).
  */
 export function createPostgresSessionReader(
   db: Database,
+  sources: ReaderSources,
   options: {
     logger?: StructuredLogger;
     // Fills the neutral fields of a row stored before they were written.
@@ -1602,6 +1608,11 @@ export function createPostgresSessionReader(
   } = {},
   closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
+  refuseWithoutSources(sources, [
+    "directSourceDeletedAt",
+    "firstTurnDeletedAt",
+    "titleDeletedAt",
+  ]);
   const archiveCache: ArchivedEventCache | undefined =
     options.archivedEvents === undefined
       ? undefined
@@ -1651,7 +1662,7 @@ export function createPostgresSessionReader(
         workspaceId: sessions.workspaceId,
         // Any title an event set may be one made from the first turn,
         // even once a person renamed the session since.
-        titleDeleted: sql<boolean>`${firstTurnDeletedAt("sessions")} IS NOT NULL`,
+        titleDeleted: sql<boolean>`${sources.firstTurnDeletedAt("sessions")} IS NOT NULL`,
       })
       .from(sessions)
       .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
@@ -1702,7 +1713,7 @@ export function createPostgresSessionReader(
         turn: turns,
         awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
         creatorName: users.displayName,
-        sourceDeletedAt: turnSourceDeletedAt,
+        sourceDeletedAt: turnSourceDeletedAt(sources),
       })
       .from(turns)
       .leftJoin(users, eq(users.id, turns.actorId));
@@ -1789,7 +1800,7 @@ export function createPostgresSessionReader(
         sessionId: turns.sessionId,
         actorId: turns.actorId,
         slackMessage: turns.slackMessage,
-        sourceDeletedAt: turnSourceDeletedAt,
+        sourceDeletedAt: turnSourceDeletedAt(sources),
       })
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
@@ -1999,7 +2010,7 @@ export function createPostgresSessionReader(
         ? undefined
         : or(
             // A title withheld for its deleted message finds nothing.
-            sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${titleDeletedAt("sessions")} IS NULL)`,
+            sql`(${sessions.title} ILIKE ${containsPattern(q)} AND ${sources.titleDeletedAt("sessions")} IS NULL)`,
             ID_PREFIX.test(q)
               ? sql`${sessions.id}::text LIKE ${`${q}%`}`
               : undefined,
@@ -2610,7 +2621,7 @@ export function createPostgresSessionReader(
               await db
                 .select({
                   sequence: turns.sequence,
-                  deletedAt: turnSourceDeletedAt,
+                  deletedAt: turnSourceDeletedAt(sources),
                 })
                 .from(turns)
                 .where(
