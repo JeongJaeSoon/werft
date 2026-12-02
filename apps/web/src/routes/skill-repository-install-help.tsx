@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import { useWerft } from "@werft-ai/react";
-import { Button, Text } from "@werft-ai/ui";
+import { Button, Text, Link as TextLink } from "@werft-ai/ui";
+import { ArrowUpRight } from "lucide-react";
 import { scopedKey } from "../api/queries.ts";
 import { useMe } from "../auth/guard.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
@@ -41,13 +42,15 @@ export function RepositoryInstallHelp() {
       <div className="flex flex-wrap gap-2">
         {author === undefined ? null : (
           <Button asChild variant="outline" size="sm">
-            <a
+            <TextLink
               href={`${author.html_url}/installations/new`}
               target="_blank"
-              rel="noreferrer"
+              newTabLabel={t("github.newTab")}
+              className="text-foreground hover:no-underline"
             >
               {t("skills.repos.install.open")}
-            </a>
+              <ArrowUpRight aria-hidden="true" className="size-3.5" />
+            </TextLink>
           </Button>
         )}
         <Button asChild variant="outline" size="sm">

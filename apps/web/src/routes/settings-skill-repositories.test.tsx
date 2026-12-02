@@ -696,11 +696,12 @@ describe("스킬 저장소 추가", () => {
       "이 주소의 저장소를 읽지 못했습니다. 비공개 저장소라면 Werft GitHub App이 그 저장소에 설치되어 있어야 합니다. GitHub에서 App 설치에 이 저장소를 더한 뒤 다시 추가합니다. 공개 저장소라면 owner와 이름을 확인합니다.",
     );
     const install = await within(dialog).findByRole("link", {
-      name: "GitHub에서 App 설치 열기",
+      name: "GitHub에서 App 설치 열기 (새 탭에서 열림)",
     });
     expect(install.getAttribute("href")).toBe(
       "https://github.com/apps/werft-author/installations/new",
     );
+    expect(install.getAttribute("rel")).toBe("noopener noreferrer");
     expect(within(dialog).getByText("설치할 App: werft-author")).toBeDefined();
     expect(
       within(dialog)
@@ -1033,7 +1034,9 @@ describe("App 설치로 읽는 저장소", () => {
     ).toContain("승인을 기다리는 버전은 승인할 수 없습니다.");
     expect(
       (
-        await screen.findByRole("link", { name: "GitHub에서 App 설치 열기" })
+        await screen.findByRole("link", {
+          name: "GitHub에서 App 설치 열기 (새 탭에서 열림)",
+        })
       ).getAttribute("href"),
     ).toBe("https://github.com/apps/werft-author/installations/new");
     expect(screen.getByText(/하루 확인 · App 설치로 읽지 못함/)).toBeDefined();
