@@ -187,7 +187,7 @@ API memory is determined by checkpoint bundle validation: at most two validation
 | `API_MEMORY_MB` | 7168 | Compose api mem_limit, MiB |
 | `CHECKPOINT_GIT_MEMORY_MB` | 1536 | Per-git-process address-space MiB, minimum 512 |
 
-Compose Postgres uses POSTGRES_USER (postgres), POSTGRES_PASSWORD (dev), POSTGRES_DB (sessions); all services build DSNs from the same values.
+Compose Postgres is created with `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`) and `POSTGRES_DB` (`sessions`). Only migrate connects as this superuser. The apps (api, scheduler, reconciler, slack, maintenance) connect as the role `werft_app`, which migrate creates, with `POSTGRES_APP_PASSWORD` (`dev-app`) ([The role the apps connect as](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). The values in parentheses are the local stack's defaults. A test-ops installation takes both passwords from its env file, and Compose stops when either is missing.
 
 Workers also read the following env settings, but scheduler does not forward them, so production uses code defaults: WORKER_ANSWER_POLL_SEC (1), WORKER_ATTACH_FETCH_TIMEOUT_SEC (300, fetch one repository attached mid-session), WORKER_ATTACH_FETCH_MAX_MB (2048, fetched scratch mirror size), WORKER_CLAIM_TIMEOUT_SEC (60), WORKER_DRAIN_TIMEOUT_SEC (100, reduced to fit stop grace), WORKER_HEARTBEAT_INTERVAL_SEC (2), WORKER_LEASE_SAFETY_MARGIN_SEC (10), WORKER_NEXT_INPUT_RETRY_SEC (60), WORKER_NEXT_INPUT_WAIT_SEC (20), WORKER_REQUEST_TIMEOUT_SEC (30), WORKER_STARTUP_TIMEOUT_SEC (3600), WORKER_CLAUDE_CONFIG_DIR ($HOME/.claude).
 

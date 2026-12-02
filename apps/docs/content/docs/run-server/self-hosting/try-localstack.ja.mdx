@@ -72,6 +72,7 @@ env ファイルを自分で書くには、`infra/test-ops.env.example` を運�
 | 変数 | 値 |
 | --- | --- |
 | `POSTGRES_PASSWORD` | ランダムな値。英字、数字、`.` `_` `~` `-` だけを使います |
+| `POSTGRES_APP_PASSWORD` | ランダムな値。同じ文字だけを使い、`POSTGRES_PASSWORD` と違う値にします。アプリが DB に接続する role `werft_app` のパスワードです |
 | `EGRESS_AUTHORIZER_TOKEN` | 32 文字以上のランダムな値 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex。失うと保存した資格情報を読めなくなります |
 

@@ -124,13 +124,14 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 | `--settings-document` | 任意。既定値は `/etc/werft/settings.json`。下の設定文書の絶対パス |
 | `--api-port`、`--postgres-port` | 任意。下のポートの表の `TEST_OPS_API_PORT`、`TEST_OPS_POSTGRES_PORT` になります |
 
-`init-config` は `POSTGRES_PASSWORD`（32 文字 hex）、`EGRESS_AUTHORIZER_TOKEN`（48 文字 hex）、`PLATFORM_SECRET_KEY`（64 文字 hex）をランダムな値で埋めます。`EXECUTION_WORKSPACE_QUOTA=on` と provider・Git host の credential allowlist は例の値のままです。`CONSOLE_ORIGIN` とポートは `deploy` の前に決めます。最初の `deploy` がこの値でコンテナを作ります。設置後に変えるには、env ファイルを直して `scripts/test-ops.sh start` で同じ release を再適用します。バンドルでも checkout でもこのコマンドを使い、`upgrade` は要りません。実行中の環境でも、`start` は変わった値を受け取る api・scheduler・reconciler・slack・maintenance とその依存サービスのコンテナだけを作り直し、volume と記録された release はそのまま残します。`start: done` の行が出れば反映されています。
+`init-config` は `POSTGRES_PASSWORD` と `POSTGRES_APP_PASSWORD`（それぞれ 32 文字 hex）、`EGRESS_AUTHORIZER_TOKEN`（48 文字 hex）、`PLATFORM_SECRET_KEY`（64 文字 hex）をランダムな値で埋めます。`EXECUTION_WORKSPACE_QUOTA=on` と provider・Git host の credential allowlist は例の値のままです。`CONSOLE_ORIGIN` とポートは `deploy` の前に決めます。最初の `deploy` がこの値でコンテナを作ります。設置後に変えるには、env ファイルを直して `scripts/test-ops.sh start` で同じ release を再適用します。バンドルでも checkout でもこのコマンドを使い、`upgrade` は要りません。実行中の環境でも、`start` は変わった値を受け取る api・scheduler・reconciler・slack・maintenance とその依存サービスのコンテナだけを作り直し、volume と記録された release はそのまま残します。`start: done` の行が出れば反映されています。
 
 env ファイルを自分で書くには、取得したディレクトリの `infra/test-ops.env.example` を運用者所有の `0600` で `/etc/werft/test-ops.env` にコピーし、エディターで次を設定します。
 
 | 変数 | 値 |
 | --- | --- |
 | `POSTGRES_PASSWORD` | ランダムな値。英字、数字、`.` `_` `~` `-` だけを使います |
+| `POSTGRES_APP_PASSWORD` | ランダムな値。同じ文字だけを使い、`POSTGRES_PASSWORD` と違う値にします。アプリが DB に接続する role `werft_app` のパスワードです |
 | `EGRESS_AUTHORIZER_TOKEN` | 32 文字以上のランダムな値 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex。失うと保存した資格情報を読めなくなります。この設置はキーをこの変数で受け取るため、キーをファイルで渡す `PLATFORM_SECRET_KEY_FILE` は一緒に置きません。両方あってキーが違うと api と slack は起動しません |
 | `CONSOLE_ORIGIN` | `--console-origin` と同じ値。env の例にはこの行がないため、自分で追加します |

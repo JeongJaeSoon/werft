@@ -13,6 +13,32 @@ outcome: "Check connection budgets and timeouts for each role"
 Use PostgreSQL 16. To investigate connection saturation, slow statements, or locks, follow [Diagnose database latency](/run-server/self-hosting/diagnose-database).
 
 <a id="역할별-연결-수" />
+## The role the apps connect as
+
+The apps (api, scheduler, reconciler, slack, maintenance) need only to read and write rows. Only migrate changes the schema. When an app connects as a superuser, SQL that reaches the database through that app can read the database server's files or create a role.
+
+**Compose.** The apps connect as the role `werft_app`; only migrate and the operator connect as the superuser (`POSTGRES_USER`). After it applies the migrations, migrate creates this role or brings it in line, every time. The role can log in and nothing more (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`), and these are all the rights it gets.
+
+| On | Rights |
+|---|---|
+| Tables in `public` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| Sequences in `public` | `USAGE`, `SELECT`, `UPDATE` |
+| Functions in `public` | `EXECUTE` |
+| `drizzle.__drizzle_migrations` | `SELECT` |
+
+Tables and sequences a later migration creates get the same rights. In a database where anyone could create objects in the `public` schema (one created before PostgreSQL 15), that right is revoked from `PUBLIC`. As this role, reading server files (`pg_read_file`, `COPY` to or from a file or program), creating a role, creating, altering or dropping a table, and `TRUNCATE` are refused.
+
+The password is `POSTGRES_APP_PASSWORD`. Migrate refuses a value equal to `POSTGRES_PASSWORD`: an app that knows that value can connect as the superuser. Each time it runs, migrate sets the role's password to this value, and the SQL carries a SCRAM-SHA-256 verifier, not the password.
+
+When `werft_app` is a member of another role (`pg_read_server_files`, for example), migrate stops and names that role. Revoke the membership, then bring the stack up again. A backup carries no grants (`pg_dump --no-privileges`); the migrate that a restore ends with creates the role and its grants again.
+
+**Kubernetes (chart).** The chart gives the migrate Job and the apps the same Secret key, `DATABASE_URL`, so one role both migrates and serves the apps' connections. The recommended setup:
+
+1. Make the role in `DATABASE_URL` a dedicated one that is not a superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) and owns only this installation's database. Only the DBA uses the superuser account; keep it out of the Secret.
+2. Do not grant that role `pg_read_server_files`. With a database outside the installation (a managed one, for example), [the function that reads the database server's addresses](#db-서버의-주소를-읽는-함수) is not called, so there is no reason to. Where it is called, use that section's second way (the DBA changes the function's owner to a superuser). The first way lets the role the apps connect as read server files.
+
+In this setup the role the apps connect as owns the tables, so it can alter or drop them. Reading server files and creating roles are refused.
+
 ## Connections by role
 
 Every role creates its pool the same way. Pool limits vary by role.

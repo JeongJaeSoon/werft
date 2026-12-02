@@ -13,6 +13,32 @@ outcome: "役割ごとの接続数とtimeoutを確認します"
 PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
 
 <a id="역할별-연결-수" />
+## アプリが接続するrole
+
+アプリ（api・scheduler・reconciler・slack・maintenance）に必要なのは、表の行を読み書きする権限だけです。schemaを変えるのはmigrateだけです。アプリがsuperuserで接続すると、アプリを通ってDBに届いたSQLがDBサーバーのファイルを読んだり、roleを作ったりできます。
+
+**Compose。** アプリはrole `werft_app` で接続し、superuser（`POSTGRES_USER`）で接続するのはmigrateと運用者だけです。migrateはmigrationを適用したあと、毎回このroleを作るか合わせ直します。roleはログインだけができ（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、受け取る権限は次のものがすべてです。
+
+| 対象 | 権限 |
+|---|---|
+| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `public` のsequence | `USAGE`, `SELECT`, `UPDATE` |
+| `public` の関数 | `EXECUTE` |
+| `drizzle.__drizzle_migrations` | `SELECT` |
+
+あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
+
+パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。
+
+`werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。
+
+**Kubernetes（チャート）。** チャートはmigrate Jobとアプリに同じSecretキー `DATABASE_URL` を渡すので、一つのroleがmigrateもアプリの接続も受け持ちます。推奨する構成は次のとおりです。
+
+1. `DATABASE_URL` のroleは、superuserではない専用のroleにし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールのDBだけを所有させます。superuserのアカウントはDBAだけが使い、Secretには入れません。
+2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、アプリが接続するroleがサーバーのファイルを読めるようになります。
+
+この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。サーバーのファイルの読み取りとroleの作成は拒否されます。
+
 ## 役割ごとの接続数
 
 すべての役割は同じ方法で DB プールを作ります。上限は役割ごとに異なります。

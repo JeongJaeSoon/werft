@@ -128,6 +128,27 @@ An installation upgrading to `v0.6.4` follows the sections below from the releas
 An installation upgrading to `v0.6.5` follows, on top of these, the sections [Release that judges allows from parked turns again](#멈춘-턴의-허용을-다시-판정하는-릴리스) and [The release that puts a source in front of a repository skill's name](#저장소-스킬-이름에-출처를-붙이는-릴리스), and reads the other to-dos in the `v0.6.5` section of the changelog. Don't roll back below `v0.6.5`: an earlier build fails on the repository skills' new names. If you must roll back, restore the database from the backup taken before the upgrade.
 
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
+### Release where the apps connect to the database as a role that is not a superuser
+
+From this release the apps of a Compose installation (api, scheduler, reconciler, slack, maintenance) connect to the database as `werft_app`, a role with rights on rows only, not as the superuser (`POSTGRES_USER`) ([The role the apps connect as](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Migrate creates the role. There is no migration. Nothing changes for a Kubernetes (chart) installation.
+
+1. **Add `POSTGRES_APP_PASSWORD` to the env file before the upgrade.** Use only letters, digits, `.`, `_`, `~` and `-`, and a value different from `POSTGRES_PASSWORD`. Without it, `upgrade` shows Compose's `POSTGRES_APP_PASSWORD must be set for test-ops` line and stops.
+
+   ```bash
+   printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
+   ```
+
+2. **Upgrade in the usual order.** Follow [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) as it is. In the middle release that keeps the earlier control-host image, migrate still creates the role, and the earlier control-host connects as it.
+3. **Check the apps' connections after the upgrade.** Run this in `psql` in the database container ([Diagnose database latency](/run-server/self-hosting/diagnose-database)). Every connection of an app must be `werft_app`.
+
+   ```sql
+   SELECT usename, count(*) FROM pg_stat_activity
+   WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
+   ```
+
+4. **Rolling back.** After a rollback to the earlier release the apps connect as the superuser again. The role stays, and the earlier release does not use it. Leave `POSTGRES_APP_PASSWORD` in the env file as well.
+
+
 ### Release that judges allows from parked turns again
 
 From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used, and a parked turn whose requester the current caller limits refuse does not go on. The new worker judges the allow again; the new control-host judges the caller limits for the turn that carries a parked one on.
