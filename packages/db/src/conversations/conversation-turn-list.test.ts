@@ -15,6 +15,7 @@ import {
   CarriedInboundChanged,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
   conversationCallReserve,
+  createWorkerGateway,
   hashConversationCallToken,
   InvalidCursorError,
   type ProviderUsage,
@@ -835,5 +836,131 @@ describe("an agent's conversation turns, for its admins", () => {
     expect(
       new Map(page.items.map((item) => [item.id as string, item.refusal])),
     ).toEqual(want);
+  });
+});
+
+describe("a turn call whose upstream is refused before it is made", () => {
+  test("is no call of the turn and holds nothing; the same exchange asked again is the turn's first call", async () => {
+    const teamId = randomUUID();
+    await db
+      .insert(memberTeams)
+      .values({ id: teamId, workspaceId: WORKSPACE, name: "team" });
+    await fixtureAgent(db, {
+      id: AGENT,
+      workspaceId: WORKSPACE,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+    });
+    const conversationId = await conversation(AGENT, PUBLIC);
+    const place = await topic(AGENT, conversationId, PUBLIC);
+    const calls = createPostgresConversationCalls(db);
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const token = [CONVERSATION_TURN_PERMIT_TOKEN_PREFIX, randomUUID()].join(
+      "",
+    );
+    const tokenHash = hashConversationCallToken(token);
+    const issued = await calls.issueTurnPermitAtomic({
+      turnId,
+      tokenHash,
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId,
+      topicId: place.id,
+      requester: { kind: "operator", id: "ops@host" },
+      releaseId: null,
+      root: { kind: "key", keyKind: "operator", createdByUserId: null },
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      ...LIMITS,
+      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+      ttlMs: 180_000,
+    });
+    expect(issued.outcome).toBe("issued");
+
+    let answer:
+      | "public"
+      | "installation_hosts_pending"
+      | "address_not_allowed" = "installation_hosts_pending";
+    const gateway = createWorkerGateway({
+      work: {} as never,
+      checkpoints: {} as never,
+      catalog: {
+        connections: {
+          "conn-messages": {
+            provider: {
+              kind: "anthropic",
+              endpoint: "https://api.anthropic.invalid",
+              auth: { kind: "api_key", value: "k", ref: { stored: "c" } },
+            },
+            models: [MODEL],
+            network: "public",
+          },
+        },
+        repositories: {},
+      } as never,
+      conversationCalls: { store: calls },
+      publicUpstream: { judge: async () => answer },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+    const exchange = randomUUID();
+    const ask = () =>
+      gateway.authorizeConversationCallEgress({
+        token,
+        exchange_id: exchange,
+      });
+    const turnNow = async () => {
+      const { rows } = await client.query<{ calls: number; refusal: unknown }>(
+        "SELECT calls, refusal FROM conversation_turn_permits WHERE turn_id = $1",
+        [turnId],
+      );
+      const made = await client.query(
+        "SELECT state FROM conversation_calls WHERE conversation_turn_id = $1",
+        [turnId],
+      );
+      const held = await client.query("SELECT 1 FROM budget_reservations");
+      return {
+        permit: rows[0],
+        calls: made.rows,
+        reservations: held.rows.length,
+      };
+    };
+
+    // Reading the permit's connection is no call either.
+    expect(await calls.peekTurnCall({ tokenHash })).toEqual({
+      connectionId: "conn-messages",
+    });
+    expect(
+      await calls.peekTurnCall({
+        tokenHash: hashConversationCallToken("unknown"),
+      }),
+    ).toBeNull();
+    await expect(ask()).rejects.toMatchObject({
+      status: 503,
+      reasonCode: "installation_hosts_pending",
+    });
+    answer = "address_not_allowed";
+    await expect(ask()).rejects.toMatchObject({
+      status: 403,
+      reasonCode: "address_not_allowed",
+    });
+    expect(await turnNow()).toEqual({
+      permit: { calls: 0, refusal: null },
+      calls: [],
+      reservations: 0,
+    });
+
+    answer = "public";
+    expect(await ask()).toMatchObject({
+      conversation_call_id: expect.any(String),
+    });
+    expect(await turnNow()).toEqual({
+      permit: { calls: 1, refusal: null },
+      calls: [{ state: "in_flight" }],
+      reservations: 1,
+    });
   });
 });
