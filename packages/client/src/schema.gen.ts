@@ -3462,7 +3462,7 @@ export interface paths {
         put?: never;
         /**
          * Move a skill's current version one step back
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The current version moves to the highest approved version below it that is not archived; refused with 400 `no_previous_version` when there is none (or no current version). New sessions of a following attachment then take that version; running ones keep theirs. The reverted version stays approved and becomes current again only through a higher version's approval, so it never comes back by itself. Sync and auto-approve stay as they are. Writes a `revert_extension` receipt with both versions.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. The current version moves to the highest approved version below it that is not archived; refused with 400 `no_previous_version` when there is none (or no current version). New sessions of a following attachment then take that version; running ones keep theirs. The reverted version stays approved and becomes current again only through a higher version's approval, so it never comes back by itself. Writes a `revert_extension` receipt with both versions.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
