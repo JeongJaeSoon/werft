@@ -16,8 +16,9 @@ export function mcpToolDenied(
 
 /**
  * The one deny-first rule for a remote MCP server's tools. The claim's tool
- * set (what the worker lists) and the egress's `tools/call` verdict both
- * come from here, so they cannot drift.
+ * set (what the worker lists) and the set the egress's `tools/call` verdict
+ * (`decideMcpCall`) is taken against both come from here, so they cannot
+ * drift.
  *
  * A tool is visible when some allow source names it, it belongs to `server`,
  * and no deny source blocks it (`mcpToolDenied`). Every deny source (release
@@ -41,13 +42,4 @@ export function visibleMcpTools(
       ),
     ),
   ].sort();
-}
-
-/** Whether a `tools/call` to `tool` on `server` may pass, given the visible set. */
-export function mcpToolPermitted(
-  visible: readonly string[],
-  server: string,
-  tool: string,
-): boolean {
-  return visible.includes(`${MCP_TOOL_PREFIX}${server}__${tool}`);
 }

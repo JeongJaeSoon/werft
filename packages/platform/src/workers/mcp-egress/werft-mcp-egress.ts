@@ -1,10 +1,15 @@
-import { signBuiltinMcpGrant } from "../../action/index.ts";
+import { MCP_TOOL_PREFIX, WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import {
+  type ClaimedMcpServer,
+  WERFT_MCP_ENDPOINT,
+  werftMcpBinding,
+} from "../../catalog/index.ts";
 import { WERFT_MCP_METHODS } from "../../extensions/index.ts";
 import {
-  forbidden,
-  type McpEgressDecision,
-  type McpEgressRequest,
-} from "./mcp-egress.ts";
+  type BuiltinMcpAudit,
+  type BuiltinMcpEgress,
+  createBuiltinMcpEgress,
+} from "./builtin-mcp-egress.ts";
 
 /**
  * Where the proxy sends the built-in `werft` server's exchanges: a path,
@@ -14,36 +19,48 @@ import {
 export const WERFT_MCP_UPSTREAM_PATH = "/mcp/werft";
 
 /**
- * The `/mcp/werft` route's decision, after the token's attempt was fenced to
- * its session. It reads no release, agent or workspace: every session has
- * the server, and no setting closes it. Only the methods the server answers
- * are routed, tools, resources and prompts alike; the server reads only.
+ * The `/mcp/werft` route. It reads no release, agent or workspace: every
+ * session has the server, and no setting closes it. Only the methods the
+ * server answers are routed, tools, resources and prompts alike, and every
+ * tool it serves; the server reads only.
  */
-export function createWerftMcpEgress(deps: {
-  /** The key the authorizer signs this server's grants with. */
+export function werftMcpEgress(deps: {
   grantKey: Uint8Array;
   now?: () => number;
-}) {
-  const now = deps.now ?? Date.now;
-  return async function decide(
-    fenced: { sessionId: string; attemptId: string },
-    request: McpEgressRequest,
-  ): Promise<McpEgressDecision> {
-    const { method } = request.rpc;
-    if (
-      method !== null &&
-      !WERFT_MCP_METHODS.includes(method) &&
-      !method.startsWith("notifications/")
-    ) {
-      return forbidden(`JSON-RPC method ${method} is not routed`);
-    }
-    const bearer = signBuiltinMcpGrant(deps.grantKey, fenced, now());
-    return {
-      kind: "granted",
-      upstream: {
-        url: WERFT_MCP_UPSTREAM_PATH,
-        headers: [["authorization", `Bearer ${bearer}`]],
-      },
-    };
+}): BuiltinMcpEgress {
+  return {
+    upstreamPath: WERFT_MCP_UPSTREAM_PATH,
+    judge: async () => ({
+      kind: "rule",
+      rule: { methods: WERFT_MCP_METHODS, tools: "every" },
+      toolRefused: "The werft MCP server does not serve this tool",
+    }),
+    grantKey: deps.grantKey,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  };
+}
+
+export function createWerftMcpEgress(
+  deps: { grantKey: Uint8Array; now?: () => number } & BuiltinMcpAudit,
+) {
+  return createBuiltinMcpEgress(werftMcpEgress(deps), deps);
+}
+
+/**
+ * The claim's entry: none of the server's tools is in `tools`. They ride in
+ * `trusted`, and the worker leaves the entry out of the checkpoint
+ * fingerprint, so neither attaching the server nor its serving another tool
+ * stops a session's checkpoints from restoring.
+ */
+export function claimedWerftMcp(tools: readonly string[]): ClaimedMcpServer {
+  return {
+    name: WERFT_MCP_SERVER,
+    endpoint: WERFT_MCP_ENDPOINT,
+    binding: werftMcpBinding(),
+    tools: [],
+    platform: true,
+    trusted: tools.map(
+      (tool) => `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${tool}`,
+    ),
   };
 }

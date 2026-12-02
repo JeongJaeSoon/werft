@@ -5,6 +5,7 @@ import type {
   SDKUserMessage,
   TerminalReason,
 } from "@anthropic-ai/claude-agent-sdk";
+import type { TurnCompactionReport } from "@werft-ai/contracts";
 import type {
   AdmissionHold,
   AgentInput,
@@ -25,6 +26,7 @@ import {
   skillSetDifference,
 } from "./plugin-skills.ts";
 import type { ResumedHistory } from "./resumed-history.ts";
+import { compactionOf } from "./turn-context.ts";
 import type { TurnLedger } from "./turn-ledger.ts";
 
 /**
@@ -52,6 +54,7 @@ export function endedByAbort(message: NativeSdkMessage): boolean {
  */
 export const APPROVAL_BARRIER_MS = 2_000;
 const APPROVAL_BARRIER_POLL_MS = 25;
+const CONTEXT_USAGE_WAIT_MS = 2_000;
 
 /** The fields of the result an interrupted turn ends with. */
 export type InterruptedResult = Pick<
@@ -258,6 +261,20 @@ export class ClaudeSdkRun implements DriverRun {
 
   savedCost(): Promise<SavedCost | undefined> {
     return this.history.savedCost();
+  }
+
+  async compaction(): Promise<TurnCompactionReport | null> {
+    // Asked as a turn ends: an engine slow to answer costs the turn no more.
+    let timer: Parameters<typeof clearTimeout>[0];
+    const usage = await Promise.race([
+      this.sdkQuery
+        .getContextUsage({ detail: "summary" })
+        .catch(() => undefined),
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(resolve, CONTEXT_USAGE_WAIT_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    return compactionOf(usage);
   }
 
   async holdsInput(uuid: string): Promise<boolean> {
