@@ -48,6 +48,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { closeAtomic } from "./close-control.ts";
 import { logControlResult } from "./control-observability.ts";
 import { drainOf, openDrainReceipt } from "./drain.ts";
+import type { SessionHoldParticipation } from "./input-participation.ts";
 import { pauseAtomic } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import {
@@ -433,10 +434,20 @@ function roundedTimings(timings: ReadonlyMap<string, number>) {
   );
 }
 
+/**
+ * The owner's controls, with the part of the surface that can hold a
+ * session stopped. Refused without it, before any statement.
+ */
 export function createPostgresSessionControl(
   db: Database,
+  hold: SessionHoldParticipation,
   options: TerminateTelemetryOptions = {},
 ): SessionControl {
+  if (typeof hold?.sessionHeld !== "function") {
+    throw new Error(
+      "the controls need the part of the surface that holds a session",
+    );
+  }
   return {
     async terminateAtomic(
       input: TerminateSessionInput,
@@ -727,11 +738,11 @@ export function createPostgresSessionControl(
     },
 
     decideRecoveryAtomic(input: RecoveryDecisionInput) {
-      return decideRecoveryAtomic(db, input);
+      return decideRecoveryAtomic(db, input, hold);
     },
 
     resumeAtomic(input: ResumeSessionInput) {
-      return resumeAtomic(db, input);
+      return resumeAtomic(db, input, hold);
     },
     renameAtomic(input: RenameSessionInput) {
       return renameAtomic(db, input);

@@ -39,6 +39,8 @@ export type SessionStopParticipation = {
    * on them (interrupts, push intents, queued messages, input receipts).
    */
   turnsCut(tx: Database, sessionId: string): Promise<void>;
+  /** Once a stop the requester asked for has cancelled the session's queued input. */
+  queuedInputCancelled(tx: Database, sessionId: string): Promise<void>;
 };
 
 const NEEDS_SURFACE = "a stop of a session needs its surface's part";

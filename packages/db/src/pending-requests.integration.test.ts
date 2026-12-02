@@ -29,6 +29,7 @@ import { Pool } from "pg";
 import { createPostgresDecisionLog } from "./access-control/authz-decisions.ts";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresPushRequests } from "./action/push-requests.ts";
+import { createPostgresSessionControl } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -41,7 +42,6 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
-import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";

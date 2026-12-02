@@ -175,3 +175,20 @@ test("a move a changed share wins makes no receipt", async () => {
   expect(made).toBe(1);
   expect(await receipts()).toBe(1);
 });
+
+test("two or more sessions a guard holds of are locked in id order", async () => {
+  const ids: string[] = [];
+  for (const name of ["first", "second", "third"]) {
+    ids.push((await newPartitionedSession(db, name)).sessionId);
+  }
+  const listed = sql.join(
+    ids.map((id) => sql`${id}::uuid`),
+    sql`, `,
+  );
+  // A FOR UPDATE takes each row as it comes out, so the order returned is
+  // the order locked.
+  const locked = await db.transaction(async (tx) => [
+    ...(await lockSessionsOf(tx, condition(sql`id IN (${listed})`))),
+  ]);
+  expect(locked).toEqual([...ids].sort());
+});
