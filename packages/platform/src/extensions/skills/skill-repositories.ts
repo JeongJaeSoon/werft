@@ -6,8 +6,8 @@ import {
   type RegisterSkillRepositoryRequest,
   type RegisterSkillRepositoryResponse,
   type RemoveSkillRepositoryResponse,
-  SKILL_REPOSITORY_URL,
   type SetSkillRepositoryAccessResponse,
+  SKILL_REPOSITORY_URL,
   type SkillRepositoryDetail,
   type SkillRepositoryGeneration,
   type SkillRepositoryList,
@@ -542,7 +542,9 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       if (github === null) return { kind: "access_lost" };
       // Looked up under the name it was registered with: renamed since, the
       // same installation must cover it under the name it has now.
-      if (github.fullName.toLowerCase() !== repository.repository.toLowerCase()) {
+      if (
+        github.fullName.toLowerCase() !== repository.repository.toLowerCase()
+      ) {
         const [nowOwner = "", nowName = ""] = github.fullName.split("/");
         const now = await coveringInstallation(app, {
           owner: nowOwner,
@@ -564,9 +566,9 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
 
   /**
    * The ref's commit, its whole tree and its SKILL.md files, read once.
-   * GitHub is asked whether the repository still reads as `access` says
-   * before the files and again after them: one read as `public` that turned
-   * private is not read through the public path.
+   * The caller has just read the repository as `access` says; GitHub is
+   * asked again after the files: one read as `public` that turned private is
+   * not listed through the public path.
    */
   async function listingOf(
     app: AppKey,
@@ -587,9 +589,6 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         : null;
     };
     try {
-      if ((await readableNow()) === null) {
-        return { kind: "missing", commit, what: "repository" };
-      }
       commit = await reader.resolve(app, installationId, repositoryId, ref);
       if (commit === null) return { kind: "missing", commit, what: "ref" };
       const tree = await reader.tree(app, installationId, repositoryId, commit);
@@ -1184,7 +1183,11 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           if (covering === "denied") {
             denied = true;
           } else if (covering !== null) {
-            reading = { app, installationId: covering.id, access: "installation" };
+            reading = {
+              app,
+              installationId: covering.id,
+              access: "installation",
+            };
             break;
           }
         }
@@ -1194,7 +1197,11 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             await deps.installations(app),
           );
           if (installation !== null) {
-            reading = { app, installationId: installation.id, access: "public" };
+            reading = {
+              app,
+              installationId: installation.id,
+              access: "public",
+            };
             break;
           }
         }
