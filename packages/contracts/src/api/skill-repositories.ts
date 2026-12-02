@@ -360,6 +360,9 @@ export type SkillRepositoryGeneration = z.infer<
   typeof skillRepositoryGenerationSchema
 >;
 
+/** A registered repository's row id; a type only, so no client carries a schema for it. */
+export type SkillRepositoryId = string & z.core.$brand<"SkillRepositoryId">;
+
 export const skillRepositorySchema = z
   .object({
     id: z.uuid(),

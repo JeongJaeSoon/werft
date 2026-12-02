@@ -6,6 +6,7 @@ import {
   SKILL_REPOSITORY_TRIGGER_VALUES,
   type SkillRepositoryCheckResult,
   type SkillRepositoryDiscovery,
+  type SkillRepositoryId,
   type SkillRepositorySyncResult,
   type SkillRepositoryTriggerKind,
 } from "@werft-ai/contracts";
@@ -22,8 +23,13 @@ import type {
   SkillRepositoryStore,
   SkillRepositorySync,
   SkillRepositoryTrigger,
+  SourceNameHolder,
 } from "@werft-ai/platform";
-import { checkBaseline, repositoryVersionUsable } from "@werft-ai/platform";
+import {
+  checkBaseline,
+  repositoryVersionUsable,
+  sourceKeyOf,
+} from "@werft-ai/platform";
 import {
   and,
   asc,
@@ -986,21 +992,40 @@ export function createPostgresSkillRepositoryStore(
           await tx.execute(
             sql`SELECT pg_advisory_xact_lock(hashtextextended(${`skill_repository_source_names:${input.workspaceId}`}, 0))`,
           );
-          const taken = new Set(
-            (
-              await tx
-                .select({ sourceName: skillRepositories.sourceName })
-                .from(skillRepositories)
-                .where(
-                  and(
-                    eq(skillRepositories.workspaceId, input.workspaceId),
-                    inArray(skillRepositories.sourceName, input.sourceNames),
-                  ),
-                )
-            ).map((one) => one.sourceName),
+          // Compared by key, removed repositories too: a name they keep
+          // would come back with them.
+          const held = await tx
+            .select({
+              id: skillRepositories.id,
+              repository: skillRepositories.repository,
+              sourceName: skillRepositories.sourceName,
+            })
+            .from(skillRepositories)
+            .where(eq(skillRepositories.workspaceId, input.workspaceId))
+            .orderBy(
+              asc(skillRepositories.createdAt),
+              asc(skillRepositories.id),
+            );
+          const holderOf = (name: string) =>
+            held.find(
+              (one) => sourceKeyOf(one.sourceName) === sourceKeyOf(name),
+            );
+          const sourceName = input.sourceNames.find(
+            (one) => holderOf(one) === undefined,
           );
-          const sourceName = input.sourceNames.find((one) => !taken.has(one));
-          if (sourceName === undefined) return { outcome: "source_name_taken" };
+          if (sourceName === undefined) {
+            const holders: SourceNameHolder[] = [];
+            for (const name of input.sourceNames) {
+              const holder = holderOf(name);
+              if (holder && !holders.some((one) => one.id === holder.id)) {
+                holders.push({
+                  ...holder,
+                  id: holder.id as SkillRepositoryId,
+                });
+              }
+            }
+            return { outcome: "source_name_taken", holders };
+          }
           [row] = await tx
             .insert(skillRepositories)
             .values({

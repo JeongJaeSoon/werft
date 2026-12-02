@@ -1288,9 +1288,25 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         case "source_name_taken":
           throw new SessionServiceError(
             "ALREADY_EXISTS",
-            "Other repositories of the workspace hold both names this one's skills could start with",
+            [
+              "Other repositories of the workspace hold both names this one's skills could start with",
+              ...(result.holders.length === 0
+                ? []
+                : [
+                    result.holders
+                      .map((one) => `${one.repository} (${one.sourceName})`)
+                      .join(", "),
+                  ]),
+            ].join(": "),
             undefined,
-            { reason_code: "source_name_taken" },
+            {
+              reason_code: "source_name_taken",
+              holders: result.holders.map((one) => ({
+                skill_repository_id: one.id,
+                repository: one.repository,
+                source_name: one.sourceName,
+              })),
+            },
           );
         case "registered":
         case "restored":
