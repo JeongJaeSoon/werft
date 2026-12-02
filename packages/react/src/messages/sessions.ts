@@ -103,6 +103,8 @@ export const sessionsKo = {
   "session.blocked.restoreFailed": "체크포인트에서 복원하지 못했습니다.",
   "session.blocked.startupFailed": "작업 환경을 시작하지 못했습니다.",
   "session.blocked.retrying": "잠시 뒤 다시 시도합니다.",
+  "session.blocked.reopening":
+    "작업을 다시 여는 중입니다. 보낸 입력은 대기열에서 기다립니다.",
   "session.blocked.needsDecision": "관리자의 복구 결정을 기다립니다.",
   "session.blocked.transcriptLimit":
     "대화 기록이 한도를 넘어 새 턴을 받지 않습니다.",
@@ -322,12 +324,17 @@ export const sessionsKo = {
     "마지막 저장 지점 뒤에 한 일은 확인이 필요합니다.",
   "session.recovery.startFresh": "새 문맥으로 계속",
   "session.recovery.startFresh.hint": "이전 대화 문맥이 빠집니다.",
+  "session.recovery.retryRestore": "복원 다시 시도",
+  "session.recovery.retryRestore.hint":
+    "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
     "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결로 만든 릴리스로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
+  "session.event.checkpointRestoreFallback":
+    "마지막 체크포인트를 복원하지 못해 그 전 체크포인트에서 이어 갑니다. 그 뒤에 바뀐 파일과 대화 문맥은 되살리지 못했습니다.",
   "session.event.phase.interrupting": "멈추는 중",
   "session.event.phase.engine_stopped": "엔진이 멈춤",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -465,6 +472,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The session could not be restored from its checkpoint.",
   "session.blocked.startupFailed": "The work environment could not start.",
   "session.blocked.retrying": "It will try again shortly.",
+  "session.blocked.reopening":
+    "Reopening the work. Messages you sent wait in the queue.",
   "session.blocked.needsDecision":
     "It waits for an administrator's recovery decision.",
   "session.blocked.transcriptLimit":
@@ -690,12 +699,17 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.startFresh": "Continue with a fresh context",
   "session.recovery.startFresh.hint":
     "The earlier conversation context is left out.",
+  "session.recovery.retryRestore": "Retry the restore",
+  "session.recovery.retryRestore.hint":
+    "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
   "session.event.error.modelConnectionRemoved":
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on a release that uses another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
+  "session.event.checkpointRestoreFallback":
+    "The latest checkpoint could not be restored, so the session goes on from the one before it. Files changed and conversation context since then could not be brought back.",
   "session.event.phase.interrupting": "Stopping",
   "session.event.phase.engine_stopped": "Engine stopped",
   "session.event.approvalCheckpointFailed.capture_failed":
@@ -832,6 +846,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.restoreFailed": "チェックポイントから復元できませんでした。",
   "session.blocked.startupFailed": "作業環境を起動できませんでした。",
   "session.blocked.retrying": "しばらくしてから再試行します。",
+  "session.blocked.reopening":
+    "作業を開き直しています。送った入力はキューで待っています。",
   "session.blocked.needsDecision": "管理者の復旧の判断を待っています。",
   "session.blocked.transcriptLimit":
     "会話記録が上限を超えたため、新しいターンを受け付けません。",
@@ -1048,12 +1064,17 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.startFresh": "新しい文脈で続ける",
   "session.recovery.startFresh.hint":
     "これまでの会話の文脈は引き継がれません。",
+  "session.recovery.retryRestore": "復元を再試行",
+  "session.recovery.retryRestore.hint":
+    "同じチェックポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続のリリースで新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
+  "session.event.checkpointRestoreFallback":
+    "最新のチェックポイントを復元できなかったため、その前のチェックポイントから続けます。それ以降に変わったファイルと会話の文脈は戻せませんでした。",
   "session.event.phase.interrupting": "停止中",
   "session.event.phase.engine_stopped": "エンジン停止",
   "session.event.approvalCheckpointFailed.capture_failed":

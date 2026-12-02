@@ -1529,6 +1529,8 @@ describe("UsageCostTable", () => {
       cost_of_merged_sessions_usd: "6.000000",
       // Not cost_usd / merged_pr_count: the screen shows the API's figure.
       cost_per_merged_pr_usd: "2.500000",
+      conversation_cost_usd: "0.500000",
+      conversation_cost_complete: true,
     };
     const rows = (view: ReturnType<typeof withPlatform>) =>
       view
@@ -1545,7 +1547,9 @@ describe("UsageCostTable", () => {
       ["병합된 PR", "3", "$2.50"],
     ]);
     expect(
-      view.getByText("나눈 비용은 작업 세션 12개의 $10.00입니다."),
+      view.getByText(
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다.",
+      ),
     ).toBeTruthy();
     view.unmount();
     // A session whose cost is not reported yet makes the figure a floor.
@@ -1554,10 +1558,22 @@ describe("UsageCostTable", () => {
     );
     expect(
       partial.getByText(
-        "나눈 비용은 작업 세션 12개의 $10.00입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
       ),
     ).toBeTruthy();
     partial.unmount();
+    // So does a turn's call not settled yet.
+    const talking = withPlatform(
+      <UsageOutcomes
+        data={{ ...outcomes, conversation_cost_complete: false }}
+      />,
+    );
+    expect(
+      talking.getByText(
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 $0.50입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    talking.unmount();
     const none = withPlatform(
       <UsageOutcomes
         data={{ ...outcomes, merged_pr_count: 0, cost_per_merged_pr_usd: null }}

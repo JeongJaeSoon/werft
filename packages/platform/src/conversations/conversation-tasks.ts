@@ -5,6 +5,8 @@ import {
   type ConversationTaskEffect,
   type ConversationTopicId,
   type ConversationTurnId,
+  parseSessionId,
+  type SessionId,
   type SlackNotice,
   type SlackNoticeMessage,
   TASK_CLOSING_DEFAULT,
@@ -95,17 +97,23 @@ export interface ConversationTaskStore {
   madeSession(task: PendingConversationTask): Promise<string | null>;
   /**
    * Records the effect and, with it, the server's one line in the turn's
-   * thread: both or neither. True for the run that recorded it; false when
-   * another run did, which writes no line.
+   * thread and the session an `opened` effect opened: all or none. True for
+   * the run that recorded it; false when another run did, which writes
+   * neither.
    */
   settle(
     task: PendingConversationTask,
-    effect: ConversationTaskEffect,
+    settled: SettledConversationTask,
     line: SlackNotice | null,
   ): Promise<boolean>;
   /** Takes back a link this effect reserved that never got its session. */
   dropUnopenedLink(link: SessionLinkRecord): Promise<void>;
 }
+
+/** An effect as `settle` records it: an opened one names its session. */
+export type SettledConversationTask =
+  | { effect: "opened"; sessionId: SessionId }
+  | { effect: Exclude<ConversationTaskEffect, "opened"> };
 
 /** What a turn's spawn_task decision did, or `none` when it holds none. */
 export type ConversationTaskOutcome = "none" | ConversationTaskEffect;
@@ -199,14 +207,14 @@ export async function spawnConversationTask(
   const ids = { turn_id: turnId, agent_id: task.agentId };
   const requestId = deps.newRequestId?.() ?? crypto.randomUUID();
   const told = async (
-    effect: ConversationTaskEffect,
+    effect: Exclude<ConversationTaskEffect, "opened">,
     line: SlackNoticeMessage | null,
     reason: string,
   ): Promise<ConversationTaskOutcome> => {
     deps.logger.info("Conversation task not started", { ...ids, reason });
     await deps.store.settle(
       task,
-      effect,
+      { effect },
       line === null ? null : { message: line },
     );
     return effect;
@@ -227,7 +235,11 @@ export async function spawnConversationTask(
     if (open?.openedByTs === task.thread.messageTs && open.sessionId == null) {
       await deps.links.attachSession(open.id, made);
     }
-    await deps.store.settle(task, "opened", null);
+    await deps.store.settle(
+      task,
+      { effect: "opened", sessionId: parseSessionId(made) },
+      null,
+    );
     return "opened";
   }
   const { thread, subject } = task;
@@ -285,11 +297,11 @@ export async function spawnConversationTask(
           { message: "connect", link_url: deps.connectUrl },
           decision.reason_code,
         );
-        await deps.store.settle(task, "refused", null);
+        await deps.store.settle(task, { effect: "refused" }, null);
       } else {
         await deps.store.settle(
           task,
-          "refused",
+          { effect: "refused" },
           taskRefusalNotice(decision.reason_code, deps.connectUrl),
         );
       }
@@ -299,7 +311,7 @@ export async function spawnConversationTask(
     const heard = await deps.tellRequester(task, notice);
     await deps.store.settle(
       task,
-      "refused",
+      { effect: "refused" },
       heard ? null : { message: "taskFailed" },
     );
     return "refused";
@@ -399,7 +411,11 @@ export async function spawnConversationTask(
   if (attached.sessionId !== sessionId) {
     throw new Error(`Slack thread ${link.id} already holds another session`);
   }
-  await deps.store.settle(task, "opened", null);
+  await deps.store.settle(
+    task,
+    { effect: "opened", sessionId: parseSessionId(sessionId) },
+    null,
+  );
   deps.logger.info("Conversation task started", {
     ...ids,
     session_id: sessionId,
@@ -427,6 +443,9 @@ export function callerOf(
       ...(link === undefined
         ? {}
         : { linkedAccount: { id: link.id, revision: link.revision } }),
+      ...(link === undefined || subject.surface.slack_user_kind === undefined
+        ? {}
+        : { slackUserKind: subject.surface.slack_user_kind }),
     },
     subject,
     requestId,

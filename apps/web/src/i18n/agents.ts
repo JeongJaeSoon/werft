@@ -26,7 +26,6 @@ export const agentsKo = {
   "agents.tabs.label": "보여 줄 에이전트",
   "agents.tabs.all": "전체",
   "agents.tabs.administered": "관리하는 에이전트",
-  "agents.cards.mcp": "MCP",
   "agents.cards.credentials": "자격 증명",
   "agents.cards.credentialsNone": "필요 없음",
   "agents.cards.credentialsMissing": "연결 필요 {count}개",
@@ -423,6 +422,8 @@ export const agentsKo = {
   "agentAdmins.pick": "관리자로 추가할 사람이나 팀",
   "agentAdmins.pickPlaceholder": "이름·이메일·팀 이름으로 찾기",
   "agentAdmins.pickLoading": "사람과 팀을 불러오는 중…",
+  "agentAdmins.pickMyTeams":
+    "내가 속한 팀의 사람만 고를 수 있습니다. 팀을 관리자로 붙이려면 팀 관리 권한이 필요합니다.",
   "agentAdmins.pickEmpty": "맞는 사람이나 팀이 없습니다.",
   "agentAdmins.pickCount": "{count}개가 있습니다.",
   "agentAdmins.alsoManaging": "담당 팀",
@@ -460,6 +461,7 @@ export const agentsKo = {
   "agent.ownerless.keepsRunning":
     "관리자가 없다는 이유로 새 세션이 막히지는 않습니다. 관리자를 지정해 이 에이전트를 맡을 사람을 정하세요.",
   "agent.ownerless.toAdmins": "관리자 지정하기",
+  "agent.noApprover.toAdmins": "관리자 보기",
   "agent.ownerless.takeoverHint":
     "요청자가 비활성화된 기존 세션은 따로 인계해야 할 수 있습니다.",
   "agent.takeovers.title": "인계를 기다리는 세션이 있습니다",
@@ -556,7 +558,6 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agents.tabs.label": "Agents to show",
   "agents.tabs.all": "All",
   "agents.tabs.administered": "Agents I manage",
-  "agents.cards.mcp": "MCP",
   "agents.cards.credentials": "Credentials",
   "agents.cards.credentialsNone": "None needed",
   "agents.cards.credentialsMissing": "{count} to connect",
@@ -953,6 +954,8 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.pick": "Person or team to add as admin",
   "agentAdmins.pickPlaceholder": "Search by name, email or team",
   "agentAdmins.pickLoading": "Loading people and teams…",
+  "agentAdmins.pickMyTeams":
+    "You can pick people from the teams you belong to. Adding a team as an admin needs team management permission.",
   "agentAdmins.pickEmpty": "No person or team matches.",
   "agentAdmins.pickCount": "{count} found.",
   "agentAdmins.alsoManaging": "Responsible team",
@@ -990,6 +993,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agent.ownerless.keepsRunning":
     "Having no admin does not block new sessions. Name an admin so someone looks after this agent.",
   "agent.ownerless.toAdmins": "Name an admin",
+  "agent.noApprover.toAdmins": "View admins",
   "agent.ownerless.takeoverHint":
     "Existing sessions whose requester was disabled may need to be taken over separately.",
   "agent.takeovers.title": "Sessions are waiting for a takeover",
@@ -1076,7 +1080,6 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agents.tabs.label": "表示するエージェント",
   "agents.tabs.all": "すべて",
   "agents.tabs.administered": "管理しているエージェント",
-  "agents.cards.mcp": "MCP",
   "agents.cards.credentials": "認証情報",
   "agents.cards.credentialsNone": "不要",
   "agents.cards.credentialsMissing": "接続が必要 {count} 件",
@@ -1467,6 +1470,8 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.pick": "管理者に追加する人またはチーム",
   "agentAdmins.pickPlaceholder": "名前・メール・チーム名で検索",
   "agentAdmins.pickLoading": "人とチームを読み込み中…",
+  "agentAdmins.pickMyTeams":
+    "所属しているチームの人だけ選べます。チームを管理者に追加するには、チーム管理の権限が必要です。",
   "agentAdmins.pickEmpty": "一致する人やチームはいません。",
   "agentAdmins.pickCount": "{count}件見つかりました。",
   "agentAdmins.alsoManaging": "担当チーム",
@@ -1524,6 +1529,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agent.ownerless.keepsRunning":
     "管理者がいないことで新しいセッションが止まることはありません。管理者を指定して、このエージェントを管理する人を決めてください。",
   "agent.ownerless.toAdmins": "管理者を指定",
+  "agent.noApprover.toAdmins": "管理者を見る",
   "agent.ownerless.takeoverHint":
     "依頼者が無効化された既存のセッションは、別途引き継ぎが必要な場合があります。",
   "agent.takeovers.title": "引き継ぎを待つセッションがあります",
