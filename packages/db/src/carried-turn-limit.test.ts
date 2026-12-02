@@ -381,6 +381,46 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
   }
 });
 
+// The resumes the existing "closed by resume" cases skip: they close the
+// group on an active session, never through a resume from a person's pause or
+// from stopped.
+describe("a resume carries a parked turn on", () => {
+  const resume = async (asking: Asking, from: "paused" | "stopped") => {
+    await asking.answer();
+    await asking.park();
+    await db
+      .update(sessions)
+      .set({ admissionState: from, executionId: null, podId: null })
+      .where(eq(sessions.id, asking.sessionId));
+    return createPostgresSessionControl(db).resumeAtomic({
+      principal: asking.by,
+      sessionId: asking.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      expectedRevision: (await sessionRow(asking.sessionId)).revision,
+      now: new Date(),
+    });
+  };
+
+  for (const from of ["paused", "stopped"] as const) {
+    test(`from a person's ${from === "paused" ? "pause" : "stop"}: no turn under the limit, the session still resumes`, async () => {
+      const asking = await askingSession();
+      await asking.limit(["Bash"]);
+      expect((await resume(asking, from)).outcome).toBe("accepted");
+      expect(await turnCount(asking.sessionId)).toBe(1);
+      await expectAnswerRefused(asking);
+    });
+
+    test(`from a person's ${from === "paused" ? "pause" : "stop"}: the turn goes on without one`, async () => {
+      const asking = await askingSession();
+      await asking.limit(["Write"]);
+      expect((await resume(asking, from)).outcome).toBe("accepted");
+      expect(await turnCount(asking.sessionId)).toBe(2);
+      expect(await grantCount(asking.requestId)).toBe(1);
+    });
+  }
+});
+
 describe("a timed park, timed parks on", () => {
   // The pass parks the due request; the worker's finalize then parks it and
   // leaves the session paused for input.
