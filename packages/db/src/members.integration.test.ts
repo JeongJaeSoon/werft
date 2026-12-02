@@ -19,7 +19,10 @@ import { Pool } from "pg";
 import { issuePasswordReset } from "./access-control/identity.ts";
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresMemberStore } from "./access-control/members.ts";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agents,
@@ -35,7 +38,6 @@ import {
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";

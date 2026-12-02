@@ -24,7 +24,7 @@ import type {
   ChannelScopePlan,
   PendingConversationRoute,
 } from "@werft-ai/platform";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { endUnstartedAgentTurns } from "../conversations/channel-turn-stops.ts";
 import { createPostgresContextFragmentSource } from "../conversations/context-fragments.ts";
@@ -32,6 +32,7 @@ import { requestReplyJudgment } from "../conversations/conversation-judgments.ts
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   adoptSessionParent,
   fillSessionParents,
@@ -43,7 +44,9 @@ import {
   recordSourceInput,
 } from "../conversations/turn-sources.ts";
 import {
+  createPostgresPendingRequests,
   createPostgresSessionControl,
+  createPostgresSessionReader,
   createPostgresSessionStops,
   createPostgresTaskCloses,
 } from "../index.ts";
@@ -60,8 +63,10 @@ import {
   turns,
   users,
 } from "../schema.ts";
+import { deliveredTurnInput } from "../sessions/cut-off-input.ts";
 import { CLOSE } from "../sessions/drain.ts";
 import { stopJoiningSession } from "../sessions/emergency-stop.ts";
+import { closeParkedGroup } from "../sessions/parked-group.ts";
 import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
 import { readSessionTask } from "../sessions/task-close.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -95,6 +100,7 @@ import { slackSessionCloseParticipation } from "../surface/session-close-partici
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
+import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { makeFixtureRelease, sessionPinColumns } from "./spec-pins.ts";
 
 const SECRET = { current: new Uint8Array(32) } as never;
@@ -962,12 +968,16 @@ export async function a2Statements(
   }
   // A place no turn holds: the check reads, and stops nothing.
   await path("stopSessionsOnDeletedSource (no session holds it)", () =>
-    stopSessionsOnDeletedSource(db, {
-      workspaceId: ws,
-      teamId: TEAM,
-      channelId: DM_CHANNEL,
-      ts: "600.970009",
-    }),
+    stopSessionsOnDeletedSource(
+      db,
+      {
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: DM_CHANNEL,
+        ts: "600.970009",
+      },
+      conversationSessionSourceParticipation,
+    ),
   );
   // A reply held for the thread's work, recorded with no session: its work
   // is the session the thread's link named when it was held.
@@ -1789,6 +1799,147 @@ export async function a2Statements(
   checks["a stop's cancel of a thread's queued input marks its status"] = {
     cancelled,
     marked: revAfter !== null && (revBefore === null || revAfter > revBefore),
+  };
+  // What the session side reads of a turn's sources and a session's title,
+  // and writes of them: the requests a person can answer, the session list,
+  // detail, turns and events, a tool's calls, a parked turn carried on, and
+  // a cut-off turn's input given to the turn after it.
+  const pending = createPostgresPendingRequests(db);
+  let listedOpen = -1;
+  await path("pendingRequests.listOpen (a thread's session)", async () => {
+    listedOpen = (await pending.listOpen(ws, answered))?.length ?? -1;
+  });
+  let listedAcross = -1;
+  await path("pendingRequests.listOpenAcross", async () => {
+    listedAcross = (await pending.listOpenAcross(ws, 10)).length;
+  });
+  const reader = createPostgresSessionReader(db);
+  const viewer = { userId: person, apiKeyId: null };
+  await db
+    .update(sessions)
+    .set({ title: "a2 search", titleSource: "derived" })
+    .where(eq(sessions.id, answered));
+  let searched = -1;
+  await path("reader.listSessions (a title search)", async () => {
+    searched = (
+      await reader.listSessions(ws, { limit: 10, q: "a2" } as never, viewer)
+    ).items.length;
+  });
+  let detailTurns = -1;
+  await path("reader.getSession", async () => {
+    detailTurns = (await reader.getSession(ws, answered, viewer)) ? 1 : 0;
+  });
+  await path("reader.listTurns", () =>
+    reader.listTurns(ws, answered, { limit: 10 } as never),
+  );
+  await path("reader.readEvents", () =>
+    reader.readEvents(ws, answered, {} as never),
+  );
+  await path("usage.usageToolCalls", () =>
+    createPostgresUsageReader(db).usageToolCalls(
+      { kind: "installation" },
+      {
+        period: { since: new Date(0) },
+        name: "Bash",
+        sort: "recent",
+        limit: 10,
+        ownerId: ws,
+        viewer,
+      },
+    ),
+  );
+  // A parked group answered: closing it carries the turn on, with the
+  // sources a new turn takes.
+  const parkedHere = await standalone();
+  const parkedInput = await replyIn("600.991101");
+  const [parkedTurn] = await db
+    .insert(turns)
+    .values({
+      sessionId: parkedHere,
+      sequence: 1,
+      message: "ask",
+      status: "completed",
+      sources: { direct: [{ input_id: parkedInput }], inherited: [] },
+    })
+    .returning({ id: turns.id });
+  await db.execute(sql`
+    INSERT INTO attempts (id, session_id, execution_id, lease_epoch,
+      execution_generation, auth_revision, state, lease_expires_at, ended_at)
+    VALUES ('a2-parked-attempt', ${parkedHere}::uuid, 'a2-parked-execution', 1,
+      1, 0, 'ended', now(), now())`);
+  await db.execute(sql`
+    INSERT INTO pending_requests (request_id, session_id, turn_id, attempt_id,
+      kind, payload, input_hash, expires_at, parked_at, answered_at, answer)
+    VALUES (${randomUUID()}, ${parkedHere}::uuid, ${parkedTurn?.id},
+      'a2-parked-attempt', 'permission',
+      '{"kind":"permission","tool":"Bash","input":{}}'::jsonb, 'a2-input',
+      now() + interval '1 hour', now(), now(),
+      '{"kind":"permission","decision":"allow"}'::jsonb)`);
+  let carried: unknown = null;
+  await path("closeParkedGroup (an answered group)", () =>
+    db.transaction(async (tx) => {
+      const [row] = await tx
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, parkedHere))
+        .for("update");
+      if (!row) throw new Error("no parked session");
+      carried = await closeParkedGroup(
+        tx as unknown as Database,
+        row,
+        { by: "answer", at: new Date() },
+        conversationSessionSourceParticipation,
+      );
+    }),
+  );
+  const carriedTurns = rowsOf<{ sequence: number; sources: unknown }>(
+    await db.execute(sql`
+      SELECT sequence, sources FROM turns
+      WHERE session_id = ${parkedHere}::uuid ORDER BY sequence`),
+  );
+  // A turn cut off with a web input, and the turn after it: the input given
+  // to that turn puts the cut-off one first.
+  const cutHere = await standalone();
+  const webInput = await replyIn("600.991001");
+  await db.insert(turns).values([
+    {
+      sessionId: cutHere,
+      sequence: 1,
+      message: "the cut-off input",
+      status: "failed",
+      terminalReason: "worker_ownership_lost",
+      sources: { direct: [{ input_id: webInput }], inherited: [] },
+    },
+    { sessionId: cutHere, sequence: 2, message: "next", status: "queued" },
+  ]);
+  const [nextTurn] = await db
+    .select()
+    .from(turns)
+    .where(and(eq(turns.sessionId, cutHere), eq(turns.sequence, 2)));
+  if (!nextTurn) throw new Error("no turn after the cut-off one");
+  let delivered = "";
+  await path("deliveredTurnInput (after a cut-off web input)", () =>
+    db.transaction(async (tx) => {
+      delivered = (
+        await deliveredTurnInput(
+          tx as unknown as Database,
+          { turn: nextTurn, workspaceId: ws, redelivery: false },
+          conversationSessionSourceParticipation,
+        )
+      ).message;
+    }),
+  );
+  checks["what the session side reads of sources and titles"] = {
+    listedOpen,
+    listedAcross,
+    searched,
+    detailTurns,
+    carried,
+    carriedTurns: carriedTurns.map((t) => ({
+      sequence: t.sequence,
+      sourced: t.sources !== null,
+    })),
+    delivered,
   };
   return { statements: out, checks };
 }

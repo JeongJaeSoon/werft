@@ -8,7 +8,6 @@ import {
   lockSessionForControl,
   transactionWithBindingRetry,
 } from "../control-shared.ts";
-import { sessionHoldsSource } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { receipts, sessions } from "../schema.ts";
@@ -19,6 +18,7 @@ import { openPauseReceipt } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { queuedTurnCount } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 
 export const SOURCE_DELETED = "source_deleted";
 
@@ -40,6 +40,7 @@ export type DeletedSource = {
 export async function stopSessionsOnDeletedSource(
   db: Database,
   source: DeletedSource,
+  sources: Pick<SessionSourceParticipation, "sessionHoldsSource">,
   now: Date = new Date(),
 ): Promise<string[]> {
   const held = rowsOf<{ id: string }>(
@@ -48,7 +49,7 @@ export async function stopSessionsOnDeletedSource(
       WHERE s.workspace_id = ${source.workspaceId}::uuid
         AND s.source_deleted_at IS NULL
         AND s.admission_state NOT IN ('closing', 'closed')
-        AND ${sessionHoldsSource("s.id", source)}
+        AND ${sources.sessionHoldsSource("s.id", source)}
       ORDER BY s.id`),
   );
   const stopped: string[] = [];

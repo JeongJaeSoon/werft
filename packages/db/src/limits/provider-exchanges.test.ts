@@ -13,6 +13,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -23,7 +24,6 @@ import {
   providerUsage,
   sessions,
 } from "../schema.ts";
-import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import { saveBudgetLimit } from "./budget-accounts.ts";
 import {
   createProviderExchangeLedger,

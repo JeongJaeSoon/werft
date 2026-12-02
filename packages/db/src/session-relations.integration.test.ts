@@ -16,6 +16,7 @@ import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresMemberStore } from "./access-control/members.ts";
+import { createPostgresSessionReader } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
@@ -34,7 +35,6 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionReader } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam, joinFixtureTeam } from "./testing/fixture-team.ts";
 import {

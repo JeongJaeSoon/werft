@@ -4,10 +4,8 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import {
-  createPostgresSchedulerStore,
-  OVERDUE_TERMINATION_SWEEP_LIMIT,
-} from "../scheduler/scheduler-store.ts";
+import { createPostgresSchedulerStore } from "../index.ts";
+import { OVERDUE_TERMINATION_SWEEP_LIMIT } from "../scheduler/scheduler-store.ts";
 import * as schema from "../schema.ts";
 import { controlIntents, receipts, sessions, turns } from "../schema.ts";
 import { expireOverdueTerminations } from "./control-unit-of-work.ts";

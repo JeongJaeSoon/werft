@@ -18,7 +18,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
+import { createPostgresSchedulerStore } from "./index.ts";
 import * as schema from "./schema.ts";
 import { receipts, sessions, workerLaunches } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";

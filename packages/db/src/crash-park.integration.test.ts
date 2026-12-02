@@ -23,6 +23,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { readPointerRuntime } from "./checkpoints/checkpoint-runtime.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionReader,
+  createPostgresTurnInterrupts,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   achievementJudgments,
@@ -38,15 +44,9 @@ import {
   unassignedSessions,
   workspaces,
 } from "./schema.ts";
-import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
 import { openSystemPark } from "./sessions/pause-control.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { insertDecisionModel } from "./testing/decision-model.ts";
 import { launchSession } from "./testing/launches.ts";
 import {

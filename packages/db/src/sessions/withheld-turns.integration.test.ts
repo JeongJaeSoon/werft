@@ -12,6 +12,10 @@ import { Pool } from "pg";
 import { createPostgresConversationInputStore } from "../conversations/conversation-inputs.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { servedTitle } from "../conversations/deleted-sources.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionReader,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
@@ -27,8 +31,6 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
-import { createPostgresPendingRequests } from "./pending-requests.ts";
-import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 import { encodeArchiveChunk } from "./session-event-archives.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
