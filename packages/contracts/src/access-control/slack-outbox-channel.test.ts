@@ -1,5 +1,31 @@
 import { describe, expect, test } from "bun:test";
-import { slackOutboxDmThreadRefused } from "./slack-outbox-channel.ts";
+import {
+  slackOutboxChannelRefused,
+  slackOutboxDmThreadRefused,
+} from "./slack-outbox-channel.ts";
+
+describe("slackOutboxChannelRefused", () => {
+  test("refuses a Slack user id as the channel, but for an approval wait's direct message", () => {
+    for (const channelId of ["U0PERSON", "W0GRIDPERSON"]) {
+      for (const kind of [
+        "reply",
+        "failure_notice",
+        "model_notice",
+        "notice",
+      ]) {
+        expect(slackOutboxChannelRefused({ kind, channelId })).toBe(true);
+      }
+      expect(
+        slackOutboxChannelRefused({ kind: "approval_dm", channelId }),
+      ).toBe(false);
+    }
+    for (const channelId of ["C0PUBLIC", "G0PRIVATE", "D0DIRECT"]) {
+      expect(slackOutboxChannelRefused({ kind: "reply", channelId })).toBe(
+        false,
+      );
+    }
+  });
+});
 
 describe("slackOutboxDmThreadRefused", () => {
   const dm = { channelId: "D0OWNER", threadTs: "" };

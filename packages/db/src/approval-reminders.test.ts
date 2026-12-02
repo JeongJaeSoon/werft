@@ -1,0 +1,534 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  DEFAULT_USER_LOCALE,
+  parseSessionId,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { remindParkedGroups } from "./index.ts";
+import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
+import {
+  agentAdmins,
+  agentIdentities,
+  agentReleases,
+  linkedAccounts,
+  memberships,
+  pendingRequests,
+  sessionLinks,
+  sessions,
+  slackApps,
+  slackInstallations,
+  slackOutbox,
+  turns,
+  users,
+  workspaces,
+} from "./schema.ts";
+import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
+import { fixtureAgent } from "./testing/fixture-agent.ts";
+import { fixtureTeam } from "./testing/fixture-team.ts";
+import {
+  releaseSpecColumns,
+  sessionPinColumns,
+  TEST_CONNECTION_ID,
+} from "./testing/spec-pins.ts";
+
+/**
+ * Approval wait reminders: a turn the clock parked tells the people who may
+ * answer it, a stage at a time, once per stage and person, and stops as soon
+ * as the group waits no more.
+ */
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const ON = { limit: 100, dryRun: false, enabled: true };
+const THREAD = "1700000000.000300";
+const TEXT = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+/**
+ * One agent installed in Slack, a session of it paused on a turn the clock
+ * parked with two requests: its requester, the agent's admin and a
+ * workspace owner each with a linked Slack account, and someone else.
+ * `channel` is where the turn was asked: `web` (the console) or `slack`
+ * with no channel (a DM, held to its requester). `thread` gives the
+ * session a Slack thread.
+ */
+async function world(input: { channel: "web" | "slack"; thread: boolean }) {
+  // The rows seeded here are not what is under test; skip their keys.
+  await client.exec("SET session_replication_role = replica");
+  const workspaceId = crypto.randomUUID();
+  const [requester, admin, owner, other] = [
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+    crypto.randomUUID(),
+  ];
+  const agentId = crypto.randomUUID();
+  const releaseId = `rel-${crypto.randomUUID()}`;
+  const sessionId = parseSessionId(crypto.randomUUID());
+  const appRowId = crypto.randomUUID();
+  const installationId = crypto.randomUUID();
+  const appId = `A${appRowId.slice(0, 8).toUpperCase()}`;
+  // A Slack team per world: one test may build two, each linking U0REQ.
+  const team = `T${appRowId.slice(0, 8).toUpperCase()}`;
+  await db
+    .insert(workspaces)
+    .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+  for (const [userId, role] of [
+    [requester, "member"],
+    [admin, "member"],
+    [owner, "admin"],
+    [other, "member"],
+  ] as const) {
+    await db.insert(users).values({
+      id: userId,
+      email: `${userId}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: role,
+    });
+    await db.insert(memberships).values({ workspaceId, userId, role });
+  }
+  await fixtureAgent(
+    db,
+    {
+      id: agentId,
+      workspaceId,
+      slug: `a-${agentId.slice(0, 8)}`,
+      name: "agent",
+      managingTeamId: await fixtureTeam(db, workspaceId),
+    },
+    { userId: admin },
+  );
+  await db.insert(agentReleases).values({
+    id: releaseId,
+    agentId,
+    versionId: crypto.randomUUID(),
+    cardSha256: "0".repeat(64),
+    connectionId: TEST_CONNECTION_ID,
+    ...releaseSpecColumns(),
+    runtimeConfigSnapshot: {},
+    effectiveTools: { tools: [], mcp: [] },
+  });
+  await db.insert(slackApps).values({
+    id: appRowId,
+    workspaceId,
+    kind: "agent",
+    agentId,
+    state: "created",
+    appId,
+    clientId: `1.${appRowId.slice(0, 8)}`,
+    redirectUrl: "https://example.invalid/slack/callback",
+    eventsState: "verified",
+  });
+  await db.insert(slackInstallations).values({
+    id: installationId,
+    workspaceId,
+    appId,
+    teamId: team,
+    status: "verified",
+    botUserId: "UBOT",
+    verifiedAt: new Date(),
+  });
+  await db.insert(agentIdentities).values({
+    id: crypto.randomUUID(),
+    workspaceId,
+    agentId,
+    provider: "slack_bot",
+    installationId,
+    externalPrincipalId: "B0BOT",
+    credentialRef: "slack-bot-token",
+  });
+  const slackOf: Record<string, string> = {
+    [requester]: "U0REQ",
+    [admin]: "U0ADM",
+    [owner]: "U0OWN",
+  };
+  for (const [userId, slackUserId] of Object.entries(slackOf)) {
+    await db.insert(linkedAccounts).values({
+      id: crypto.randomUUID(),
+      workspaceId,
+      userId,
+      provider: "slack",
+      externalTenant: team,
+      externalUserId: slackUserId,
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+  }
+  await db.insert(sessions).values({
+    id: sessionId,
+    ownerId: workspaceId,
+    repoUrl: "https://github.com/acme/app.git",
+    branch: "main",
+    repositoryId: "app",
+    checkpointRevision: 1,
+    workspaceId,
+    ...sessionPinColumns(),
+    agentReleaseId: releaseId,
+    createdByUserId: requester,
+    channel: input.channel,
+    admissionState: "paused",
+    pauseReason: "awaiting_input",
+  });
+  const [turn] = await db
+    .insert(turns)
+    .values({
+      sessionId,
+      sequence: 1,
+      message: "deploy it",
+      status: "interrupted",
+      attemptId: "attempt-1",
+      channel: input.channel,
+      requesterKind: "user",
+      requesterId: requester,
+    })
+    .returning({ id: turns.id });
+  if (!turn) throw new Error("no turn");
+  const turnRowId = turn.id;
+  let linkId: string | null = null;
+  if (input.thread) {
+    linkId = crypto.randomUUID();
+    await db.insert(sessionLinks).values({
+      id: linkId,
+      workspaceId,
+      ownerId: workspaceId,
+      sessionId,
+      installationId,
+      surfaceBindingId: crypto.randomUUID(),
+      surfaceRef: `slack:${team}:D0DM:${THREAD}`,
+      channelId: "D0DM",
+      threadId: THREAD,
+      openedByTs: THREAD,
+      agentId,
+      releaseId,
+      role: "primary",
+      muted: false,
+      createdBy: null,
+    });
+  }
+  const requestIds = [
+    `req_${crypto.randomUUID()}`,
+    `req_${crypto.randomUUID()}`,
+  ];
+  for (const requestId of requestIds) {
+    await db.insert(pendingRequests).values({
+      requestId,
+      sessionId,
+      turnId: turnRowId,
+      attemptId: "attempt-1",
+      kind: "permission",
+      payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+      inputHash: "a".repeat(64),
+      expiresAt: new Date(),
+      parkAt: new Date(),
+      parkedAt: new Date(),
+    });
+  }
+  await client.exec("SET session_replication_role = DEFAULT");
+
+  /**
+   * Moves the park back so that `sinceMs` has passed since it, the group
+   * expiring seven days after it was registered, five minutes before it.
+   */
+  const parkedAgo = (sinceMs: number) =>
+    db
+      .update(pendingRequests)
+      .set({
+        parkAt: sql`now() - ${`${sinceMs + 5 * MINUTE} milliseconds`}::interval`,
+        parkedAt: sql`now() - ${`${sinceMs} milliseconds`}::interval`,
+        expiresAt: sql`now() - ${`${sinceMs} milliseconds`}::interval + interval '7 days' - interval '5 minutes'`,
+      })
+      .where(eq(pendingRequests.sessionId, sessionId));
+  const rows = () =>
+    db
+      .select()
+      .from(slackOutbox)
+      .where(eq(slackOutbox.sessionId, sessionId))
+      .orderBy(slackOutbox.createdAt, slackOutbox.dedupeKey);
+  const keyOf = (stage: string, userId: string, thread = false) =>
+    `approval_wait:${turnRowId}:${stage}:${userId}${thread ? `:${linkId}` : ""}`;
+  return {
+    sessionId,
+    turnRowId,
+    requestIds,
+    requester,
+    admin,
+    owner,
+    other,
+    agentId,
+    workspaceId,
+    linkId,
+    parkedAgo,
+    rows,
+    keyOf,
+  };
+}
+
+describe("a console session's parked turn", () => {
+  test("the park tells its requester, four hours on its agent's admin, each day after and the day before expiry both: each once, in a DM, to no one else", async () => {
+    const w = await world({ channel: "web", thread: false });
+    const told: string[][] = [];
+    for (const since of [MINUTE, 5 * HOUR, 30 * HOUR, 6 * DAY + 12 * HOUR]) {
+      await w.parkedAgo(since);
+      expect(await remindParkedGroups(db, ON)).toEqual([w.sessionId]);
+      // The same pass again tells no one anything new.
+      expect(await remindParkedGroups(db, ON)).toEqual([]);
+      told.push((await w.rows()).map((row) => row.dedupeKey));
+    }
+    expect(told).toEqual([
+      [w.keyOf("parked", w.requester)],
+      [w.keyOf("parked", w.requester), w.keyOf("first", w.admin)],
+      [
+        w.keyOf("parked", w.requester),
+        w.keyOf("first", w.admin),
+        ...[w.keyOf("day_1", w.admin), w.keyOf("day_1", w.requester)].sort(),
+      ],
+      [
+        w.keyOf("parked", w.requester),
+        w.keyOf("first", w.admin),
+        ...[w.keyOf("day_1", w.admin), w.keyOf("day_1", w.requester)].sort(),
+        ...[w.keyOf("last", w.admin), w.keyOf("last", w.requester)].sort(),
+      ],
+    ]);
+    const byKey = Object.fromEntries(
+      (await w.rows()).map((row) => [row.dedupeKey, row] as const),
+    );
+    expect(byKey[w.keyOf("parked", w.requester)]).toMatchObject({
+      kind: "approval_dm",
+      channelId: "U0REQ",
+      threadTs: "",
+      sessionLinkId: null,
+      status: "pending",
+      body: {
+        text: TEXT.approvalWaitParked,
+        locale: DEFAULT_USER_LOCALE,
+        approver_as: "requester",
+      },
+    });
+    expect(byKey[w.keyOf("first", w.admin)]).toMatchObject({
+      kind: "approval_dm",
+      channelId: "U0ADM",
+      body: { text: TEXT.approvalWaitReminder, approver_as: "agent_admin" },
+    });
+    const channels = new Set((await w.rows()).map((row) => row.channelId));
+    expect([...channels].sort()).toEqual(["U0ADM", "U0REQ"]);
+  });
+
+  test("a pass after an outage sends the stage it finds and the park's line, not the stages it missed", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(3 * DAY);
+    await remindParkedGroups(db, ON);
+    expect((await w.rows()).map((row) => row.dedupeKey).sort()).toEqual(
+      [
+        w.keyOf("parked", w.requester),
+        w.keyOf("day_2", w.requester),
+        w.keyOf("day_2", w.admin),
+      ].sort(),
+    );
+  });
+
+  test("while timed parks are off nothing is read or written", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(30 * HOUR);
+    expect(await remindParkedGroups(db, { ...ON, enabled: false })).toEqual([]);
+    expect(await w.rows()).toEqual([]);
+  });
+
+  test("a dry run names the session and writes nothing", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(MINUTE);
+    expect(await remindParkedGroups(db, { ...ON, dryRun: true })).toEqual([
+      w.sessionId,
+    ]);
+    expect(await w.rows()).toEqual([]);
+  });
+
+  test("a group the clock did not park (no park time) is not reminded", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(pendingRequests)
+      .set({ parkAt: null })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    expect(await remindParkedGroups(db, ON)).toEqual([]);
+    expect(await w.rows()).toEqual([]);
+  });
+
+  test("an approver with no linked Slack account is told nowhere in Slack", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(linkedAccounts)
+      .set({
+        status: "revoked",
+        revokedAt: new Date(),
+        revokedReason: "unlinked",
+      })
+      .where(eq(linkedAccounts.userId, w.admin));
+    await w.parkedAgo(5 * HOUR);
+    await remindParkedGroups(db, ON);
+    expect((await w.rows()).map((row) => row.dedupeKey)).toEqual([
+      w.keyOf("parked", w.requester),
+    ]);
+  });
+});
+
+describe("a DM session's parked turn, in its thread", () => {
+  test("a DM names no admin: every stage tells its requester, in the thread", async () => {
+    const w = await world({ channel: "slack", thread: true });
+    for (const since of [MINUTE, 5 * HOUR, 30 * HOUR]) {
+      await w.parkedAgo(since);
+      await remindParkedGroups(db, ON);
+    }
+    const rows = await w.rows();
+    expect(rows.map((row) => row.dedupeKey)).toEqual([
+      w.keyOf("parked", w.requester, true),
+      w.keyOf("first", w.requester, true),
+      w.keyOf("day_1", w.requester, true),
+    ]);
+    for (const row of rows) {
+      expect(row).toMatchObject({
+        kind: "failure_notice",
+        channelId: "D0DM",
+        threadTs: THREAD,
+        sessionLinkId: w.linkId,
+      });
+    }
+  });
+});
+
+describe("the group stops waiting", () => {
+  const outbox = () => createPostgresSlackOutboxStore(db);
+  const statuses = async (w: Awaited<ReturnType<typeof world>>) =>
+    (await w.rows()).map((row) => [row.dedupeKey, row.status, row.errorCode]);
+
+  test("an answer to every request: no later stage is told, and a row not yet sent is closed unsent", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(MINUTE);
+    await remindParkedGroups(db, ON);
+    await outbox().closeUnaddressed();
+    expect(await statuses(w)).toEqual([
+      [w.keyOf("parked", w.requester), "pending", null],
+    ]);
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: new Date(), answeredAt: new Date() })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    await w.parkedAgo(5 * HOUR);
+    expect(await remindParkedGroups(db, ON)).toEqual([]);
+    await outbox().closeUnaddressed();
+    expect(await statuses(w)).toEqual([
+      [w.keyOf("parked", w.requester), "failed", "not_addressed"],
+    ]);
+  });
+
+  test("one request answered and one still waiting: the group is still reminded", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await db
+      .update(pendingRequests)
+      .set({ resolvedAt: new Date(), answeredAt: new Date() })
+      .where(eq(pendingRequests.requestId, w.requestIds[0] ?? ""));
+    await w.parkedAgo(5 * HOUR);
+    await remindParkedGroups(db, ON);
+    expect((await w.rows()).map((row) => row.dedupeKey).sort()).toEqual(
+      [w.keyOf("parked", w.requester), w.keyOf("first", w.admin)].sort(),
+    );
+  });
+
+  test("a person who took the pause over (resumed, or paused it themselves) stops the reminders", async () => {
+    for (const taken of [
+      { admissionState: "active" as const, pauseReason: null },
+      { admissionState: "paused" as const, pauseReason: null },
+    ]) {
+      const w = await world({ channel: "web", thread: false });
+      await w.parkedAgo(MINUTE);
+      await remindParkedGroups(db, ON);
+      await db.update(sessions).set(taken).where(eq(sessions.id, w.sessionId));
+      await w.parkedAgo(5 * HOUR);
+      expect(await remindParkedGroups(db, ON)).toEqual([]);
+      await outbox().closeUnaddressed();
+      expect(await statuses(w)).toEqual([
+        [w.keyOf("parked", w.requester), "failed", "not_addressed"],
+      ]);
+    }
+  });
+
+  test("an admin who is the agent's admin no more, or unlinked the account, is not sent the DM written before", async () => {
+    for (const lose of ["admin", "link"] as const) {
+      const w = await world({ channel: "web", thread: false });
+      await w.parkedAgo(5 * HOUR);
+      await remindParkedGroups(db, ON);
+      if (lose === "admin") {
+        await db.delete(agentAdmins).where(eq(agentAdmins.userId, w.admin));
+      } else {
+        await db
+          .update(linkedAccounts)
+          .set({
+            status: "revoked",
+            revokedAt: new Date(),
+            revokedReason: "unlinked",
+          })
+          .where(eq(linkedAccounts.userId, w.admin));
+      }
+      await outbox().closeUnaddressed();
+      expect(
+        Object.fromEntries(
+          (await statuses(w)).map(([key, ...rest]) => [key, rest]),
+        ),
+      ).toEqual({
+        [w.keyOf("parked", w.requester)]: ["pending", null],
+        [w.keyOf("first", w.admin)]: ["failed", "not_addressed"],
+      });
+    }
+  });
+});
+
+describe("slack_outbox_channel_check", () => {
+  test("an approval wait's DM may name a Slack user as its channel; no other kind may", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(MINUTE);
+    await remindParkedGroups(db, ON);
+    const [row] = await w.rows();
+    if (!row) throw new Error("no row");
+    const failed = await db
+      .insert(slackOutbox)
+      .values({
+        ...row,
+        id: crypto.randomUUID(),
+        seq: undefined,
+        kind: "failure_notice",
+        dedupeKey: `other:${crypto.randomUUID()}`,
+      })
+      .then(
+        () => "inserted",
+        (error: unknown) =>
+          String((error as { cause?: unknown }).cause ?? error),
+      );
+    expect(failed).toContain("slack_outbox_channel_check");
+    expect(
+      await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(slackOutbox)
+        .where(
+          and(
+            eq(slackOutbox.sessionId, w.sessionId),
+            eq(slackOutbox.kind, "approval_dm"),
+          ),
+        ),
+    ).toEqual([{ n: 1 }]);
+  });
+});

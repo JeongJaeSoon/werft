@@ -1,9 +1,9 @@
 import type { UserId } from "@werft-ai/contracts";
+import { approverRule } from "../access-control/index.ts";
 import type {
   ApprovalPlace,
   ApproverCandidate,
 } from "./ports/session-share-store.ts";
-import { approverRule } from "../access-control/approvers.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -20,7 +20,11 @@ export const APPROVAL_REMINDER_LAST_MS = DAY_MS;
  * `first` from four hours after it, `day_<n>` from each day after that,
  * and `last` for the day before it expires.
  */
-export type ApprovalReminderStage = "parked" | "first" | `day_${number}` | "last";
+export type ApprovalReminderStage =
+  | "parked"
+  | "first"
+  | `day_${number}`
+  | "last";
 
 export type ApprovalReminderFacts = {
   /** When the group's turn parked: its earliest request's park. */
