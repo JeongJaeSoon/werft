@@ -12,9 +12,9 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
-import type { PermissionMode } from "./config.ts";
-import { ClaudeSdkRuntime } from "./runtime.ts";
-import { workspaceRules } from "./workspace-permissions.ts";
+import type { PermissionMode } from "../config.ts";
+import { ClaudeSdkRuntime } from "../runtime.ts";
+import { workspaceRules } from "../workspace-permissions.ts";
 
 // auto mode is on for this model; for claude-sonnet-4-5 the engine runs no
 // classifier and prompts as in default.

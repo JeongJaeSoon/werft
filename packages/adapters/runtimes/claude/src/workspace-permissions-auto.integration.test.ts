@@ -1,3 +1,3 @@
-import { describeOwnWorkspace } from "./workspace-permissions.fixture.ts";
+import { describeOwnWorkspace } from "./test-support/workspace-permissions.ts";
 
 describeOwnWorkspace("auto");
