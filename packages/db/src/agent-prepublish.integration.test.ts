@@ -222,6 +222,21 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   type World = Awaited<ReturnType<typeof world>>;
 
+  // Opens the agent's use to the usage team alone.
+  async function openToUsageTeam(w: World) {
+    const current = await usage().get(w.ws, w.agentId);
+    const set = await usage().put({
+      actor: acting(w.owner),
+      receiptId: randomUUID(),
+      agentId: w.agentId,
+      scope: "private",
+      teamIds: [w.usageTeam],
+      ifMatch: current?.revision ?? 1,
+      managerRoles: MANAGERS,
+    });
+    expect(set).toMatchObject({ outcome: "set" });
+  }
+
   // Every path that judges whether a person reaches the agent, asked the
   // same thing about the same rows.
   async function paths(w: World, caller: Caller) {
@@ -313,17 +328,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
       });
     }
 
-    const current = await usage().get(w.ws, w.agentId);
-    const set = await usage().put({
-      actor: acting(w.owner),
-      receiptId: randomUUID(),
-      agentId: w.agentId,
-      scope: "private",
-      teamIds: [w.usageTeam],
-      ifMatch: current?.revision ?? 1,
-      managerRoles: MANAGERS,
-    });
-    expect(set).toMatchObject({ outcome: "set" });
+    await openToUsageTeam(w);
     const usageOnly = await paths(w, w.usageMember);
     expect(usageOnly.usage).toBe(false);
     expect(usageOnly.predicate).toBe(false);
@@ -429,6 +434,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   test("a workspace-wide session of an unpublished agent reaches its admins alone; a people share reaches whom it names", async () => {
     const w = await world();
+    await openToUsageTeam(w);
     const wide = await sessionOf(w, "workspace");
     const sees = { visible: true, locked: true };
     const hidden = { visible: false, locked: false };
@@ -462,6 +468,7 @@ integration("unpublished agents and preview sessions on PostgreSQL", () => {
 
   test("only a person who manages the agent starts and feeds its preview, judged again at every input", async () => {
     const w = await world();
+    await openToUsageTeam(w);
     await publish(w.agentId, w.releaseId);
     expect((await startPreview(w.usageMember, w.releaseId)).outcome).toBe(
       "preview_refused",

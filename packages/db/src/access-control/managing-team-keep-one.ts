@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { agentNamesOf, agentsManagedBy } from "../agents/index.ts";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -63,20 +64,19 @@ export async function agentsLeftEmpty(
 ): Promise<string[]> {
   if (teamIds.length === 0) return [];
   const ids = await lockTeamsForRule(tx, teamIds);
-  const result = await tx.execute(
-    sql`select a.id from agents a
-      join member_teams t on t.id = a.managing_team_id
-      where a.workspace_id = ${workspaceId}
-        and a.managing_team_id in (${sql.join(
+  const emptied = rowsOf<{ id: string }>(
+    await tx.execute(
+      sql`select t.id from member_teams t
+        where t.id in (${sql.join(
           ids.map((id) => sql`${id}::uuid`),
           sql`, `,
         )})
-        and a.deleted_at is null and a.status <> 'archived'
-        and not t.holds_unassigned
-        and (t.archived_at is not null or not ${activeMember(sql`t.id`, leaving)})
-      order by a.id`,
-  );
-  return rowsOf<{ id: string }>(result).map((row) => row.id);
+          and not t.holds_unassigned
+          and (t.archived_at is not null or not ${activeMember(sql`t.id`, leaving)})`,
+    ),
+  ).map((row) => row.id);
+  const held = await agentsManagedBy(tx, workspaceId, emptied);
+  return held.map((agent) => agent.id);
 }
 
 /**
@@ -112,18 +112,15 @@ export async function agentsEmptiedByDisable(
   const teams = rowsOf<{ team_id: string }>(
     await tx.execute(
       sql`select distinct mm.team_id from member_team_members mm
-        join agents a on a.managing_team_id = mm.team_id
         where mm.workspace_id = ${workspaceId} and mm.user_id = ${userId}::uuid
-          and mm.removed_at is null and a.deleted_at is null`,
+          and mm.removed_at is null`,
     ),
   ).map((row) => row.team_id);
-  const ids = await agentsLeftEmpty(tx, workspaceId, teams);
-  if (ids.length === 0) return [];
-  const result = await tx.execute(
-    sql`select id, name from agents where id in (${sql.join(
-      ids.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )}) order by name, id`,
+  const managing = await agentsManagedBy(tx, workspaceId, teams);
+  const ids = await agentsLeftEmpty(
+    tx,
+    workspaceId,
+    managing.map((agent) => agent.managingTeamId),
   );
-  return rowsOf<{ id: string; name: string }>(result);
+  return agentNamesOf(tx, ids);
 }
