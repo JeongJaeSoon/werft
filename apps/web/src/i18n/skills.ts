@@ -56,6 +56,8 @@ export const skillsKo = {
   "skills.repos.trigger.ref": "ref 변경",
   "skills.repos.trigger.daily": "하루 확인",
   "skills.repos.trigger.enable": "스킬 켜기",
+  "skills.repos.trigger.push": "push",
+  "skills.repos.trigger.unknown": "확인",
   "skills.repos.addDialog.title": "스킬 저장소 추가",
   "skills.repos.addDialog.description":
     "추가가 곧 승인입니다. 저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. github.com의 공개 저장소를 추가할 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
@@ -598,6 +600,8 @@ export const skillsEn = {
   "skills.repos.trigger.ref": "Ref change",
   "skills.repos.trigger.daily": "Daily check",
   "skills.repos.trigger.enable": "Skill switched on",
+  "skills.repos.trigger.push": "Push",
+  "skills.repos.trigger.unknown": "Check",
   "skills.repos.addDialog.title": "Add a skill repository",
   "skills.repos.addDialog.description":
     "Adding is the approval. Every skill in the repository is listed and starts switched off. Public repositories on github.com can be added. A private repository can be added once the Werft GitHub App is installed on it.",
@@ -1146,6 +1150,8 @@ export const skillsJa = {
   "skills.repos.trigger.ref": "ref の変更",
   "skills.repos.trigger.daily": "日次確認",
   "skills.repos.trigger.enable": "スキルをオン",
+  "skills.repos.trigger.push": "push",
+  "skills.repos.trigger.unknown": "確認",
   "skills.repos.addDialog.title": "スキルリポジトリを追加",
   "skills.repos.addDialog.description":
     "追加がそのまま承認です。リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。github.com の公開リポジトリを追加できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できます。",
