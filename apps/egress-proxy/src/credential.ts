@@ -2159,12 +2159,15 @@ export function startCredentialProxy(
     at: Dialable,
     exchange: Parameters<typeof upstreamExchange>[1],
     connectTimeoutMs?: number,
+    // Asked once the connection stands, before the request is written.
+    beforeRequest?: () => Promise<void>,
   ): Promise<Response> {
     return upstreamExchange(
       {
         address: at.address,
         port: at.port,
         ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
+        ...(beforeRequest === undefined ? {} : { beforeRequest }),
         tls:
           upstream.protocol === "https:"
             ? {
@@ -2407,7 +2410,13 @@ export function startCredentialProxy(
     // upstream: the body is waited for after the upstream is judged, and an
     // address any of them held off meanwhile is not dialled. `unsure`: the
     // newest of them got no answer, so its deny list may be behind.
-    since?: { denied: () => readonly string[]; unsure: () => boolean },
+    // `again` asks the authorizer once more, now, and takes what it holds
+    // off; false when it gave no grant.
+    since?: {
+      denied: () => readonly string[];
+      unsure: () => boolean;
+      again?: () => Promise<boolean>;
+    },
   ): Promise<Response> {
     const who = {
       purpose: route.purpose,
@@ -2538,6 +2547,22 @@ export function startCredentialProxy(
           });
           return undecidedReply(route.purpose);
         }
+        // A registered private upstream is asked about once more when the
+        // connection stands: an address a component took since the last
+        // grant is on no list this exchange holds, a connection waiting on
+        // an address no one held goes through the moment one takes it, and
+        // nothing has been written yet. No answer, nothing is written.
+        const refusal = at.refusal;
+        const again = since?.again;
+        const atConnection =
+          refusal === undefined || again === undefined
+            ? undefined
+            : async () => {
+                const renewed = await again();
+                const verdict = refusal();
+                if (verdict !== null) throw new RefusedAtConnection(verdict);
+                if (!renewed) throw new UnrenewedAtConnection();
+              };
         try {
           response = await send(
             upstream,
@@ -2549,6 +2574,7 @@ export function startCredentialProxy(
                   Math.min(BUILTIN_CONNECT_TIMEOUT_MS, deadline - Date.now()),
                 )
               : undefined,
+            atConnection,
           );
           break;
         } catch (error) {
@@ -2579,6 +2605,16 @@ export function startCredentialProxy(
       if (wroteNothing(error)) ledger?.release();
       if (error instanceof BodyTooLargeError) {
         return reply(413, "request body too large", route.purpose);
+      }
+      if (error instanceof RefusedAtConnection) {
+        return refusedPrivate(error.verdict, fields, route.purpose);
+      }
+      if (error instanceof UnrenewedAtConnection) {
+        logger.warn(
+          "Credential route held: its grant could not be renewed at the connection",
+          { ...fields },
+        );
+        return undecidedReply(route.purpose);
       }
       // The stall ended the exchange: its signal carries it to whatever
       // the upstream call was waiting on, a write that is not draining too.
@@ -2987,6 +3023,12 @@ export function startCredentialProxy(
       // an address does not let it back in.
       const deniedSince = new Set<string>();
       let unsure = false;
+      // The question as a grant is renewed with: read when asked, as an
+      // MCP call's is completed once its body is in.
+      const renewal = () =>
+        route.purpose === "mcp" || route.purpose === "packages"
+          ? { ...question, regrant: true }
+          : question;
       const watchGrant = (grant: EgressGrant) => {
         regrant = setTimeout(async () => {
           // From its start: a call that would connect while it is under way
@@ -2995,9 +3037,7 @@ export function startCredentialProxy(
           const again = await authorize(
             token,
             route.purpose,
-            route.purpose === "mcp" || route.purpose === "packages"
-              ? { ...question, regrant: true }
-              : question,
+            renewal(),
             exchangeId,
           );
           if (ended) return;
@@ -3215,7 +3255,22 @@ export function startCredentialProxy(
           streamed,
           exchangeId,
           ledger,
-          { denied: () => [...deniedSince], unsure: () => unsure },
+          {
+            denied: () => [...deniedSince],
+            unsure: () => unsure,
+            again: async () => {
+              const again = await authorize(
+                token,
+                route.purpose,
+                renewal(),
+                exchangeId,
+              );
+              if (ended || again.kind !== "granted") return false;
+              grantedAt = performance.now();
+              for (const host of again.grant.deny ?? []) deniedSince.add(host);
+              return true;
+            },
+          },
         );
         const relayed = new Response(tracked(response.body, release), {
           status: response.status,
@@ -3256,6 +3311,19 @@ export function startCredentialProxy(
 }
 
 class BodyTooLargeError extends Error {}
+
+/**
+ * A registered private upstream that the lists as they are once the
+ * connection stands hold off: nothing was written to it.
+ */
+class RefusedAtConnection extends Error {
+  constructor(readonly verdict: PrivateVerdict) {
+    super(verdict.reason);
+  }
+}
+
+/** The authorizer gave no grant when asked at the connection. */
+class UnrenewedAtConnection extends Error {}
 
 /** A request body that sent nothing for as long as a request may be held. */
 class BodyStalledError extends Error {}

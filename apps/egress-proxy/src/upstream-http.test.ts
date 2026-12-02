@@ -261,3 +261,126 @@ describe("what a failed exchange had written", () => {
     expect(wroteNothing(await failing)).toBe(false);
   });
 });
+
+describe("what is asked once the connection stands", () => {
+  /** A server that counts its connections and the bytes each sent it. */
+  function counting(): Promise<{
+    port: number;
+    connections: () => number;
+    bytes: () => number;
+  }> {
+    let connections = 0;
+    let bytes = 0;
+    const server = createServer((socket) => {
+      connections += 1;
+      socket.on("error", () => {});
+      socket.on("data", (chunk) => {
+        bytes += chunk.byteLength;
+        socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+      });
+    });
+    servers.push(server);
+    return new Promise((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve({
+          port: typeof address === "object" && address ? address.port : 0,
+          connections: () => connections,
+          bytes: () => bytes,
+        });
+      });
+    });
+  }
+  const asked = (
+    port: number,
+    beforeRequest: () => Promise<void>,
+    signal = AbortSignal.timeout(5_000),
+  ) =>
+    upstreamExchange(
+      { address: "127.0.0.1", port, tls: null, beforeRequest },
+      {
+        method: "POST",
+        target: "/mcp",
+        headers: [
+          ["host", "upstream.test"],
+          ["authorization", "Bearer k"],
+        ],
+        body: Buffer.from("{}"),
+        signal,
+      },
+    );
+  const until = async (done: () => boolean) => {
+    const deadline = Date.now() + 3_000;
+    while (!done()) {
+      if (Date.now() > deadline) throw new Error("not reached in 3s");
+      await Bun.sleep(5);
+    }
+  };
+
+  test("it is asked with the connection up and no byte written, and the request goes out once it passes", async () => {
+    const up = await counting();
+    let pass: () => void = () => {};
+    let seenAtAsk: { connections: number; bytes: number } | null = null;
+    const exchange = asked(up.port, async () => {
+      await until(() => up.connections() === 1);
+      seenAtAsk = { connections: up.connections(), bytes: up.bytes() };
+      await new Promise<void>((resolve) => {
+        pass = resolve;
+      });
+    });
+    await until(() => seenAtAsk !== null);
+    await Bun.sleep(30);
+    expect(up.bytes()).toBe(0);
+    pass();
+    expect(await (await exchange).text()).toBe("ok");
+    expect(seenAtAsk).toEqual({ connections: 1, bytes: 0 });
+    expect(up.bytes()).toBeGreaterThan(0);
+  });
+
+  test("refused there, the exchange ends with that refusal and nothing written", async () => {
+    const up = await counting();
+    const refusal = new Error("the address is the installation's own");
+    let failure: unknown = null;
+    try {
+      await asked(up.port, async () => {
+        throw refusal;
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBe(refusal);
+    expect(wroteNothing(failure)).toBe(true);
+    // Not a failure to connect: nothing says to dial again.
+    expect(failedBeforeRequest(failure)).toBe(false);
+    await Bun.sleep(30);
+    expect(up.connections()).toBe(1);
+    expect(up.bytes()).toBe(0);
+  });
+
+  test("an exchange that ended while it was asked writes nothing though the answer then passes", async () => {
+    const up = await counting();
+    const stop = new AbortController();
+    let pass: () => void = () => {};
+    let asking = false;
+    const exchange = asked(
+      up.port,
+      () =>
+        new Promise<void>((resolve) => {
+          asking = true;
+          pass = resolve;
+        }),
+      stop.signal,
+    );
+    let failure: unknown = null;
+    exchange.catch((error: unknown) => {
+      failure = error;
+    });
+    await until(() => asking);
+    stop.abort(new Error("the worker hung up"));
+    await until(() => failure !== null);
+    pass();
+    await Bun.sleep(30);
+    expect(wroteNothing(failure)).toBe(true);
+    expect(up.bytes()).toBe(0);
+  });
+});

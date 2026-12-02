@@ -4933,6 +4933,88 @@ describe("startCredentialProxy", () => {
         return named;
       }
 
+      describe("asked once more when the connection stands", () => {
+        test.skipIf(lan === undefined)(
+          "an address the authorizer holds off only by then is refused with nothing written to it",
+          async () => {
+            const up = inside();
+            let asks = 0;
+            const { server, lines } = marked(
+              () => {
+                asks += 1;
+                // A component takes the address after the grant: only the
+                // question asked at the connection hears of it.
+                return grantOf(`http://${INSIDE}:${up.port}/base`, {
+                  allow: "private",
+                  deny: asks === 1 ? [] : [lan ?? ""],
+                });
+              },
+              async () => [lan ?? ""],
+              { selfAddresses: () => [], regrantIntervalMs: 60_000 },
+            );
+            expect((await call(server.port, TOOLS_CALL)).status).toBe(403);
+            expect(asks).toBe(2);
+            expect(up.seen).toEqual([]);
+            expect(lines.join("\n")).toContain(
+              `${lan} is the installation's own`,
+            );
+            // A model call the same.
+            asks = 0;
+            expect((await messages(server.port)).status).toBe(403);
+            expect(asks).toBe(2);
+            expect(up.seen).toEqual([]);
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "a call the lists still pass is sent, having asked once at its connection",
+          async () => {
+            const up = inside();
+            const { auth, server } = marked(
+              () => grantOf(`http://${INSIDE}:${up.port}/base`),
+              async () => [lan ?? ""],
+              { selfAddresses: () => [], regrantIntervalMs: 60_000 },
+            );
+            expect((await call(server.port, TOOLS_CALL)).status).toBe(200);
+            expect(up.seen).toHaveLength(1);
+            // The grant, and the question at the connection: a renewal, so
+            // the call is not counted twice.
+            expect(
+              auth.asked.map((ask) => (ask as { regrant?: boolean }).regrant),
+            ).toEqual([undefined, true]);
+          },
+        );
+
+        test.skipIf(lan === undefined)(
+          "while the authorizer gives no grant by then, nothing is written and the call is held to be tried again",
+          async () => {
+            const up = inside();
+            const lines: string[] = [];
+            let asks = 0;
+            const auth = authorizer(() => {
+              asks += 1;
+              return asks === 1
+                ? Response.json(grantOf(`http://${INSIDE}:${up.port}/base`))
+                : new Response("away", { status: 503 });
+            });
+            const server = proxy(auth.url, 1, {
+              logger: createProxyLogger("warn", (line) => lines.push(line)),
+              resolve: async () => [lan ?? ""],
+              selfAddresses: () => [],
+              regrantIntervalMs: 60_000,
+            });
+            const held = await call(server.port, TOOLS_CALL);
+            expect(held.status).toBe(503);
+            expect(held.headers.get("retry-after")).not.toBeNull();
+            expect(asks).toBe(2);
+            expect(up.seen).toEqual([]);
+            expect(lines.join("\n")).toContain(
+              "its grant could not be renewed at the connection",
+            );
+          },
+        );
+      });
+
       test("with an API that sends no mark, nothing changes: the operator's list decides", async () => {
         const up = upstream(() =>
           Response.json({ jsonrpc: "2.0", id: 1, result: {} }),

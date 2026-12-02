@@ -60,6 +60,13 @@ export type UpstreamTarget = {
   connectTimeoutMs?: number;
   /** For https: the name the certificate must carry, and extra roots. */
   tls: { serverName: string; ca?: string } | null;
+  /**
+   * Awaited once the connection stands (for https, once the certificate
+   * verified) and before a request byte is written: what can only be asked
+   * of an address something now answers at. A rejection ends the exchange
+   * with nothing written, and is what the exchange rejects with.
+   */
+  beforeRequest?: () => Promise<void>;
 };
 
 /**
@@ -218,7 +225,6 @@ export function upstreamExchange(
     };
 
     const send = () => {
-      if (connectTimer !== null) clearTimeout(connectTimer);
       written = true;
       const lines = [`${call.method} ${call.target} HTTP/1.1`];
       for (const [name, value] of call.headers) {
@@ -254,6 +260,20 @@ export function upstreamExchange(
           fail(error instanceof Error ? error : new Error(String(error)));
         });
       }
+    };
+
+    // The connection stands: the request goes out, after what was to be
+    // asked first. An exchange that ended meanwhile writes nothing.
+    const connected = () => {
+      if (connectTimer !== null) clearTimeout(connectTimer);
+      if (target.beforeRequest === undefined) return send();
+      target.beforeRequest().then(
+        () => {
+          if (!settled && !socket.destroyed) send();
+        },
+        (error: unknown) =>
+          fail(error instanceof Error ? error : new Error(String(error))),
+      );
     };
 
     const drained = () =>
@@ -310,7 +330,7 @@ export function upstreamExchange(
 
     if (target.tls === null) {
       socket = netConnect({ host: target.address, port: target.port });
-      socket.once("connect", send);
+      socket.once("connect", connected);
     } else {
       socket = tlsConnect({
         host: target.address,
@@ -321,7 +341,7 @@ export function upstreamExchange(
         ...(target.tls.ca === undefined ? {} : { ca: target.tls.ca }),
       });
       // Fires only once the certificate verified for `servername`.
-      socket.once("secureConnect", send);
+      socket.once("secureConnect", connected);
     }
     if (target.connectTimeoutMs !== undefined) {
       connectTimer = setTimeout(() => {
