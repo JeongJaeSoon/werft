@@ -82,6 +82,7 @@ import {
   SlackInboundDropped,
   type SlackInboundHandler,
   type SlackInboxLogger,
+  slackInboundLastTry,
 } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -1747,19 +1748,25 @@ export function createSlackSessionHandler(
           idempotencyKey: stopKey,
         });
       } catch (error) {
-        if (
-          !(error instanceof SessionServiceError) ||
-          RETRYABLE_SESSION_CODES.has(error.code)
-        ) {
+        const refused =
+          error instanceof SessionServiceError &&
+          !RETRYABLE_SESSION_CODES.has(error.code)
+            ? error.code
+            : null;
+        // What may clear is tried again, and told only on the last try: after
+        // it the row ends `failed` and the writer would hear nothing. A refusal
+        // waiting cannot clear is told at once, and the thread's next post is
+        // not held behind five more tries.
+        if (refused === null && !slackInboundLastTry(claim.attempts)) {
           throw error;
         }
-        // A refusal waiting cannot clear: told once, and the thread's next
-        // post is not held behind five more tries.
-        deps.logger.info("Slack stop request refused", {
-          ...ids,
-          session_id: sessionId,
-          code: error.code,
-        });
+        if (refused !== null) {
+          deps.logger.info("Slack stop request refused", {
+            ...ids,
+            session_id: sessionId,
+            code: refused,
+          });
+        }
         await deps.notices.record({
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
@@ -1770,9 +1777,10 @@ export function createSlackSessionHandler(
           threadTs,
           slackUserId: event.user,
           reason: "stop_failed",
-          notice: { message: "stopFailed" },
+          notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
         });
+        if (refused === null) throw error;
         throw new SlackInboundDropped("stop_failed");
       }
       deps.logger.info("Slack stop request", {

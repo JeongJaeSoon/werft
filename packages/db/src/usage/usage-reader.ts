@@ -924,7 +924,30 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         .leftJoin(turns, eq(turns.sessionId, sessions.id))
         .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
         .groupBy(sessions.id);
-      return row ?? null;
+      if (!row) return null;
+      const [opening] = rowsOf<{
+        opened: boolean;
+        cost_usd: string;
+        incomplete: number;
+      }>(
+        await db.execute(sql`
+          WITH ct AS (${turnsOpening(sql`SELECT ${sessionId}::uuid`)})
+          SELECT EXISTS (SELECT 1 FROM ct) AS opened,
+                 coalesce(sum(${talkCost}), 0)::text AS cost_usd,
+                 (count(*) FILTER (WHERE ${talkIncomplete}))::int AS incomplete
+          FROM ${talkFrom}
+          JOIN ct ON ct.turn_id = ${conversationCalls.conversationTurnId}
+          WHERE ${conversationCalls.state} <> 'released'`),
+      );
+      return {
+        ...row,
+        openingTurn: opening?.opened
+          ? {
+              costUsd: opening.cost_usd,
+              incompleteCallCount: opening.incomplete,
+            }
+          : null,
+      };
     },
 
     async usageSummary(filter, period) {
