@@ -56,6 +56,7 @@ export * from "./surface/inbound-handling.ts";
 export * from "./surface/stop-request.ts";
 export * from "./surface/model-cut-notice.ts";
 export * from "./surface/model-move-notice.ts";
+export * from "./surface/checkpoint-fallback-notice.ts";
 export * from "./surface/runtime-retired-notice.ts";
 export * from "./surface/worker-image-replaced-notice.ts";
 export * from "./surface/ports/agent-welcomable.ts";
