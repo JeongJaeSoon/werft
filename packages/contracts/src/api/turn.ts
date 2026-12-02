@@ -41,6 +41,57 @@ export const attemptSummarySchema = z.object({
   started_at: timestampSchema.nullable(),
   ended_at: timestampSchema.nullable(),
 });
+const count = z.number().int().nonnegative();
+
+export const turnContextSchema = z.object({
+  tokens: count.meta({
+    description:
+      "Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted.",
+  }),
+  window: z.number().int().positive().nullable().meta({
+    description:
+      "The model's context window as the engine reported it at the end of the turn; null when it did not say.",
+  }),
+  model: z.string().min(1).nullable().meta({
+    description: "The model that made that last call; null when unknown.",
+  }),
+  compacted_from_tokens: count.nullable().meta({
+    description:
+      "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not.",
+  }),
+});
+
+export const turnTimingSchema = z.object({
+  queued_ms: count.meta({
+    description:
+      "From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it.",
+  }),
+  startup_ms: count.meta({
+    description:
+      "From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it.",
+  }),
+  model_ms: count.nullable().meta({
+    description:
+      "Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work.",
+  }),
+  tool_ms: count.nullable().meta({
+    description:
+      "Time in the worker with a tool call open, a subagent's included, and no person's answer awaited.",
+  }),
+  approval_wait_ms: count.nullable().meta({
+    description:
+      "Time in the worker awaiting a person's answer to a permission request or question.",
+  }),
+  finishing_ms: count.nullable().meta({
+    description:
+      "From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize.",
+  }),
+  total_ms: count.nullable().meta({
+    description:
+      "From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known.",
+  }),
+});
+
 export const turnSummarySchema = z.object({
   turn_id: turnIdSchema,
   session_id: sessionIdSchema,
@@ -94,6 +145,14 @@ export const turnSummarySchema = z.object({
   created_at: timestampSchema,
   started_at: timestampSchema.nullable(),
   ended_at: timestampSchema.nullable(),
+  context: turnContextSchema.nullable().default(null).meta({
+    description:
+      "How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.",
+  }),
+  timing: turnTimingSchema.nullable().default(null).meta({
+    description:
+      "Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.",
+  }),
 });
 export const turnDetailSchema = turnSummarySchema.extend({
   result: z.unknown().nullable(),
@@ -111,6 +170,8 @@ export type PostSessionMessageResponse = z.infer<
   typeof postSessionMessageResponseSchema
 >;
 export type TurnSummary = z.infer<typeof turnSummarySchema>;
+export type TurnContext = z.infer<typeof turnContextSchema>;
+export type TurnTiming = z.infer<typeof turnTimingSchema>;
 export type TurnDetail = z.infer<typeof turnDetailSchema>;
 export type ListTurnsQuery = z.infer<typeof listTurnsQuerySchema>;
 export type ListTurnsResponse = z.infer<typeof listTurnsResponseSchema>;

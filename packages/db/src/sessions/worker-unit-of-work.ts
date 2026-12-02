@@ -3874,6 +3874,12 @@ export function createPostgresWorkerUnitOfWork(
               ...(input.terminal.cost_usd == null
                 ? {}
                 : { cost_usd: input.terminal.cost_usd }),
+              ...(input.terminal.context == null
+                ? {}
+                : { context: input.terminal.context }),
+              ...(input.terminal.phases_ms === undefined
+                ? {}
+                : { phases_ms: input.terminal.phases_ms }),
             },
           })
           .where(

@@ -7288,6 +7288,40 @@ export interface components {
             created_at: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+             * @default null
+             */
+            context: {
+                /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                tokens: number;
+                /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                window: number | null;
+                /** @description The model that made that last call; null when unknown. */
+                model: string | null;
+                /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                compacted_from_tokens: number | null;
+            } | null;
+            /**
+             * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+             * @default null
+             */
+            timing: {
+                /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                queued_ms: number;
+                /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                startup_ms: number;
+                /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                model_ms: number | null;
+                /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                tool_ms: number | null;
+                /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                approval_wait_ms: number | null;
+                /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                finishing_ms: number | null;
+                /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                total_ms: number | null;
+            } | null;
         };
         TurnDetail: {
             turn_id: string;
@@ -7345,6 +7379,40 @@ export interface components {
             created_at: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+             * @default null
+             */
+            context: {
+                /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                tokens: number;
+                /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                window: number | null;
+                /** @description The model that made that last call; null when unknown. */
+                model: string | null;
+                /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                compacted_from_tokens: number | null;
+            } | null;
+            /**
+             * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+             * @default null
+             */
+            timing: {
+                /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                queued_ms: number;
+                /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                startup_ms: number;
+                /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                model_ms: number | null;
+                /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                tool_ms: number | null;
+                /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                approval_wait_ms: number | null;
+                /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                finishing_ms: number | null;
+                /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                total_ms: number | null;
+            } | null;
             result: unknown | null;
             usage: unknown | null;
             attempts: {

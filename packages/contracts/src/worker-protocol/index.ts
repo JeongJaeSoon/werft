@@ -1512,6 +1512,39 @@ export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
  */
 export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";
 
+// Not strict, as `terminal` is not: a key a newer worker adds is dropped
+// here, never a reason to refuse the turn's terminal.
+const reportedCountSchema = z.number().int().nonnegative();
+
+/**
+ * What the model's context held when the turn ended: the last main-thread
+ * call's prompt and answer, which the next turn sends again. `window` is the
+ * model's context window as the engine knew it; null when it did not say.
+ * `compacted_from_tokens`: the engine summarized the conversation during
+ * the turn, and this is what it held before the last such summary.
+ */
+export const turnContextReportSchema = z.object({
+  tokens: reportedCountSchema,
+  window: z.number().int().positive().nullable(),
+  model: z.string().min(1).max(200).nullable(),
+  compacted_from_tokens: reportedCountSchema.nullable(),
+});
+
+/**
+ * How the worker spent the turn, by wall clock, in parts that do not
+ * overlap: `run` is from the turn's delivery to the finalize, and the
+ * others add up to it. `approval_wait` is time a person's answer was
+ * awaited, `tool` time a tool call was open without one, `wrap_up` time
+ * after the engine's result (the checkpoint), `model` the rest.
+ */
+export const turnPhasesReportSchema = z.object({
+  run: reportedCountSchema,
+  model: reportedCountSchema,
+  tool: reportedCountSchema,
+  approval_wait: reportedCountSchema,
+  wrap_up: reportedCountSchema,
+});
+
 export const finalizeRequestSchema = workerScopeSchema
   .extend({
     turn_id: turnIdSchema,
@@ -1537,6 +1570,10 @@ export const finalizeRequestSchema = workerScopeSchema
         .max(MAX_TURN_COST_USD)
         .nullable()
         .optional(),
+      // Absent from a worker that predates them; the turn then reads as
+      // having no record of them.
+      context: turnContextReportSchema.nullable().optional(),
+      phases_ms: turnPhasesReportSchema.optional(),
     }),
     checkpoint: checkpointRefSchema.nullable(),
   })
@@ -1653,6 +1690,8 @@ export type PendingControlResponse = z.infer<
   typeof pendingControlResponseSchema
 >;
 export type FinalizeRequest = z.infer<typeof finalizeRequestSchema>;
+export type TurnContextReport = z.infer<typeof turnContextReportSchema>;
+export type TurnPhasesReport = z.infer<typeof turnPhasesReportSchema>;
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
 export type ParkedDelivery = z.infer<typeof parkedDeliverySchema>;
 export type RepositoryAttachOrder = z.infer<typeof repositoryAttachOrderSchema>;

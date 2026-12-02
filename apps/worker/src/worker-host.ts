@@ -16,6 +16,7 @@ import type {
   SessionRuntime,
   TerminalTurnStatus,
   TranscriptReport,
+  TurnContextReport,
   WorkerScope,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
@@ -94,6 +95,7 @@ import {
   type TurnSpans,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { TurnPhases } from "./turn-phases.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
@@ -275,6 +277,8 @@ type Stop = {
 };
 
 type Settlement = {
+  /** What the model's context held at the end; absent when the engine said nothing. */
+  context?: TurnContextReport | null;
   /** What the engine says the turn cost; absent when it said nothing. */
   costUsd?: number;
   reason: string | null;
@@ -344,6 +348,7 @@ type Turn = {
   turnId: string;
   uuid: string;
   spans: TurnSpans;
+  phases: TurnPhases;
 };
 
 type TurnLimit =
@@ -795,7 +800,10 @@ export class WorkerHost {
       onOwnershipLost: (error) => this.lose(describe(error), error),
       onControl: (control, poll) => this.onControl(control, poll),
       onAttachments: (orders) => this.onAttachments(claim, orders),
-      onDecided: (decided) => this.turn?.spans.decided(decided),
+      onDecided: (decided) => {
+        this.turn?.spans.decided(decided);
+        this.turn?.phases.waitEnded(decided.localId);
+      },
       onSessionAllow: (allow) => this.holdSessionAllow(allow),
     });
     const toolAudit = new ToolAuditCollector({
@@ -2328,6 +2336,8 @@ export class WorkerHost {
         ? this.turn
         : undefined;
     const parking = interruptTurn?.parking;
+    const phases = this.turn?.turnId === turnId ? this.turn.phases : undefined;
+    phases?.ending();
     this.endApprovalCheckpoints();
     // Parked only when the cut is what ended it; a turn that got to its
     // own end first keeps that end, and what it held is settled after all.
@@ -2461,6 +2471,8 @@ export class WorkerHost {
       };
       let terminal: Settlement =
         interrupted && checkpoint === null ? unconfirm() : settlement;
+      // Taken once: a retry has to send the very body the first try did.
+      const phasesMs = phases?.report();
       const finalize = (outcome: Settlement, ref: CheckpointRef | null) => {
         if (interruptTurn !== undefined) {
           this.logInterruptStage(interruptTurn, "finalize_started", {
@@ -2481,6 +2493,8 @@ export class WorkerHost {
                   reason: outcome.reason,
                   result: outcome.result ?? null,
                   usage: outcome.usage ?? null,
+                  context: outcome.context ?? null,
+                  ...(phasesMs === undefined ? {} : { phases_ms: phasesMs }),
                   cost_usd:
                     outcome.costUsd === undefined
                       ? null
@@ -2628,6 +2642,7 @@ export class WorkerHost {
       turnId,
       uuid,
       spans: NO_TURN_SPANS,
+      phases: new TurnPhases(),
     };
     this.turn = turn;
     return turn;
@@ -3191,7 +3206,10 @@ export class WorkerHost {
                   ? event.turn.inputs.length === 0 ||
                     event.turn.inputs.includes(turn.uuid)
                   : true;
-          if (turn?.closed === false && ours) turn.spans.onEvent(event);
+          if (turn?.closed === false && ours) {
+            turn.spans.onEvent(event);
+            turn.phases.onEvent(event);
+          }
           if (event.type === "public") {
             if (
               framed == null &&
@@ -3366,6 +3384,7 @@ export class WorkerHost {
               : "The engine reported a result it attributed to no input",
             result: ended.engineResult,
             usage: ended.usage ?? null,
+            context: ended.context ?? null,
           }),
       ...cost,
     });
@@ -3518,6 +3537,7 @@ export class WorkerHost {
         }
         now.bind(request.localId, held.requestId);
         this.turn?.spans.granted(request.localId);
+        this.turn?.phases.waitEnded(request.localId);
         if (grant === undefined) {
           void answer({ kind: "selected", optionKind: "allow_once" });
           return;
@@ -4929,6 +4949,7 @@ function terminalOf(
     reason: status === "completed" ? null : failureReason(ended),
     result: ended.engineResult,
     usage: ended.usage ?? null,
+    context: ended.context ?? null,
   };
 }
 

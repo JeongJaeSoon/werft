@@ -71,6 +71,7 @@ import { sameRules, sessionRuleUpdate } from "./session-rules.ts";
 import { ClaudeSessionStore } from "./session-store.ts";
 import { emitToolDecision } from "./tool-decisions.ts";
 import { TurnAccounting } from "./turn-accounting.ts";
+import { TurnContext } from "./turn-context.ts";
 import { namedInputs, turnEndedOf } from "./turn-ended.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
@@ -430,6 +431,7 @@ type AwaitingCall = {
 class ClaudeContractRun implements AgentRun {
   private readonly channel = new ApprovalChannel();
   private readonly accounting = new TurnAccounting();
+  private readonly turnContext = new TurnContext();
   private readonly driver: DriverRun;
   private readonly awaitingCall: AwaitingCall[] = [];
   private readonly outbox: RuntimeEvent[] = [];
@@ -708,6 +710,7 @@ class ClaudeContractRun implements AgentRun {
   private eventsOf(frame: AgentFrame): RuntimeEvent[] {
     const message = frame.envelope.message;
     this.accounting.observe(message);
+    this.turnContext.observe(message);
     const named = namedInputs(message);
     const inputs = named.length > 0 ? named : frame.inputs;
     const calls = toolCallsOf(message);
@@ -744,7 +747,12 @@ class ClaudeContractRun implements AgentRun {
       return [
         {
           type: "turn.ended",
-          turn: turnEndedOf(message, this.accounting, this.latestInput),
+          turn: turnEndedOf(
+            message,
+            this.accounting,
+            this.latestInput,
+            this.turnContext.settle(message),
+          ),
         },
       ];
     }
