@@ -37,12 +37,13 @@ const OPERATION = "update_installation_config";
 
 /** Whether timed parks are on: only a saved true turns them on. */
 export async function timedParksOn(db: Database): Promise<boolean> {
+  // Compared as jsonb: the driver hands a saved string "true" back as true.
   const [row] = await db
-    .select({ value: installationConfig.value })
+    .select({ on: sql<boolean>`${installationConfig.value} = 'true'::jsonb` })
     .from(installationConfig)
     .where(eq(installationConfig.key, "timed_park_enabled"))
     .limit(1);
-  return row?.value === true;
+  return row?.on === true;
 }
 
 export function createPostgresInstallationConfigStore(

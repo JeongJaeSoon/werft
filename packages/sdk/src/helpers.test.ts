@@ -261,6 +261,24 @@ describe("waitForReceipt and waitForPushRequest", () => {
     expect(api.seen).toHaveLength(3);
   });
 
+  for (const status of ["failed", "unknown"] as const) {
+    test(`ends on a ${status} receipt, not only a succeeded one`, async () => {
+      const api = fakeApi(() =>
+        json(200, {
+          id: "r1",
+          operation: "create_session",
+          status,
+          error: { code: "INTERNAL_ERROR", message: "x" },
+        }),
+      );
+      const receipt = await waitForReceipt(werft(api.fetch), "r1", {
+        pollIntervalMs: 5,
+      });
+      expect(receipt.status).toBe(status);
+      expect(api.seen).toHaveLength(1);
+    }, 2_000);
+  }
+
   test("poll until the push request is pushed, failed or rejected", async () => {
     const states = ["requested", "approved", "pushing", "pushed"];
     const api = fakeApi(() => json(200, { id: "pr1", state: states.shift() }));

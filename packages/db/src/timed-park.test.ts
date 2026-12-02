@@ -31,6 +31,7 @@ import {
   turnContinuations,
   turns,
 } from "./schema.ts";
+import { timedParksOn } from "./sessions/installation-config.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
@@ -558,6 +559,29 @@ describe("the receipt of the input whose turn parks", () => {
     });
   });
 
+  test("an append_message whose turn parks settles its receipt succeeded too", async () => {
+    const turn = await askingTurn();
+    await turn.register();
+    // The turn's input came as a message to the session, not with it.
+    await db
+      .update(receipts)
+      .set({ operation: "append_message" })
+      .where(sql`${receipts.targetRef}->>'session_id' = ${turn.sessionId}`);
+
+    await finalizeInterrupted(turn, "input_wait_parked");
+
+    const [found] = await db
+      .select({ status: receipts.status, error: receipts.error })
+      .from(receipts)
+      .where(
+        and(
+          eq(receipts.operation, "append_message"),
+          sql`${receipts.targetRef}->>'session_id' = ${turn.sessionId}`,
+        ),
+      );
+    expect(found).toEqual({ status: "succeeded", error: null });
+  });
+
   test("an interrupted finalize for any other reason still settles it failed", async () => {
     const turn = await askingTurn();
     const { requestId } = await turn.register();
@@ -718,5 +742,23 @@ describe("a timed park nobody answers before it expires", () => {
       admission: "paused",
       pauseReason: null,
     });
+  });
+});
+
+describe("whether timed parks are on, as the reconciler reads it", () => {
+  test("only a saved true turns them on: nothing saved, false, a string or a number is off", async () => {
+    expect(await timedParksOn(db)).toBe(false);
+    for (const value of [false, "true", 1, {}]) {
+      await db
+        .insert(installationConfig)
+        .values({ key: "timed_park_enabled", value })
+        .onConflictDoUpdate({ target: installationConfig.key, set: { value } });
+      expect(await timedParksOn(db)).toBe(false);
+    }
+    await db
+      .update(installationConfig)
+      .set({ value: true })
+      .where(eq(installationConfig.key, "timed_park_enabled"));
+    expect(await timedParksOn(db)).toBe(true);
   });
 });
