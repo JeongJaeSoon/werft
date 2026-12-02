@@ -120,6 +120,7 @@ import {
   runReplyJudgments,
   SecretKey,
   type SessionCatalog,
+  SessionServiceError,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
@@ -489,6 +490,7 @@ function handler(
   environment: Record<string, string> = LIMITS,
   taskReplyWaitMs?: number,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
+  interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
 ) {
   const notices = createMemorySlackNoticeSink();
   // A pass reads the catalog before its first event (main); here each event
@@ -522,6 +524,7 @@ function handler(
         }),
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
+    ...(interrupts === undefined ? {} : { interrupts }),
   });
   return {
     notices: notices.notices,
@@ -840,6 +843,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       installation_id: installation?.id,
       linked_account_id: account?.id,
       linked_account_revision: account?.revision,
+      slack_user_kind: "member",
     };
     expect(
       await db
@@ -10247,6 +10251,90 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     ]);
     expect(view.threadNotices).toEqual([]);
   });
+
+  test("a stop the session refuses for good ends dropped at once, says so to the writer alone, and the thread's next post is taken", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    // A running turn with no attempt is the legacy pod lifecycle's: it cannot
+    // be interrupted, and asking again will not change that.
+    await setTurn(session.id, 1, { attemptId: null });
+    await deliver(fixture, post(at(1), { text: "stop" }));
+    expect(await drain(view.handle)).toMatchObject({
+      dropped: 1,
+      retried: 0,
+      failed: 0,
+    });
+    expect((await inboxDrops()).at(-1)).toEqual({
+      status: "dropped",
+      dropReason: "stop_failed",
+    });
+    expect(view.notices).toMatchObject([
+      { reason: "stop_failed", notice: { message: "stopFailed" } },
+    ]);
+    expect(view.threadNotices).toEqual([]);
+    await deliver(fixture, post(at(2), { text: "then the docs" }));
+    expect(await drain(view.handle)).toMatchObject({
+      processed: 1,
+      retried: 0,
+    });
+    expect((await turnsOf(session.id)).map((turn) => turn.message).at(-1)).toBe(
+      "then the docs",
+    );
+  });
+
+  /** A stop view whose interrupt of the running turn throws `error`. */
+  const failingStops = (error: Error) =>
+    handler(undefined, logger, undefined, LIMITS, 0, undefined, {
+      interrupt: async () => {
+        throw error;
+      },
+    });
+
+  test.each([
+    "FORBIDDEN",
+    "NOT_FOUND",
+    "UNSUPPORTED_CAPABILITY",
+    "IDEMPOTENCY_CONFLICT",
+  ] as const)(
+    "a stop whose interrupt is refused with %s is not tried again: dropped, told once, and the next post is taken",
+    async (code) => {
+      const { fixture, session, post } = await workingThread();
+      const view = failingStops(new SessionServiceError(code, "refused"));
+      await deliver(fixture, post(at(1), { text: "stop" }));
+      expect(await drain(view.handle)).toMatchObject({
+        dropped: 1,
+        retried: 0,
+      });
+      expect(view.notices.map((notice) => notice.reason)).toEqual([
+        "stop_failed",
+      ]);
+      await deliver(fixture, post(at(2), { text: "then the docs" }));
+      expect(await drain(view.handle)).toMatchObject({ processed: 1 });
+      expect(
+        (await turnsOf(session.id)).map((turn) => turn.message).at(-1),
+      ).toBe("then the docs");
+    },
+  );
+
+  test.each<[string, Error]>([
+    ["RATE_LIMITED", new SessionServiceError("RATE_LIMITED", "busy")],
+    [
+      "BACKEND_UNAVAILABLE",
+      new SessionServiceError("BACKEND_UNAVAILABLE", "busy"),
+    ],
+    ["an unknown error", new Error("connection reset")],
+  ])(
+    "a stop whose interrupt fails with %s is tried again and says nothing yet",
+    async (_, error) => {
+      const { fixture, post } = await workingThread();
+      const view = failingStops(error);
+      await deliver(fixture, post(at(1), { text: "stop" }));
+      expect(await drain(view.handle)).toMatchObject({
+        retried: 1,
+        dropped: 0,
+      });
+      expect(view.notices).toEqual([]);
+    },
+  );
 
   test("a stop word the member may not use, refused as input by the storage limit, ends dropped and says nothing more", async () => {
     const { fixture, view, session, post } = await workingThread();

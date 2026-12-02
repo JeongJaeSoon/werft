@@ -50,6 +50,7 @@ export type TurnEventMessageKey =
   | "session.event.workerOwnershipLost"
   | "session.event.modelMigrated"
   | "session.event.workerImageReplaced"
+  | "session.event.checkpointRestoreFallback"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -334,6 +335,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
             to: clip(data.to),
           }),
         ],
+      };
+    }
+    // The server's own record that a restore went back to an earlier
+    // checkpoint; an engine event of the same name carries engine_event.
+    if (
+      data.subtype === "checkpoint_restore_fallback" &&
+      typeof data.restored_revision === "number"
+    ) {
+      return {
+        label,
+        summary: [message("session.event.checkpointRestoreFallback")],
       };
     }
     if (

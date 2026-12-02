@@ -143,7 +143,8 @@ export function taskRefusalNotice(
   return { message: "taskNoRight" };
 }
 
-// A session refusal that waiting may clear: the next pass tries again.
+// A session refusal that waiting may clear: the next pass tries again. Every
+// other code is final, and whoever asked is told instead.
 export const RETRYABLE_SESSION_CODES = new Set([
   "RATE_LIMITED",
   "BACKEND_UNAVAILABLE",
@@ -443,6 +444,9 @@ export function callerOf(
       ...(link === undefined
         ? {}
         : { linkedAccount: { id: link.id, revision: link.revision } }),
+      ...(link === undefined || subject.surface.slack_user_kind === undefined
+        ? {}
+        : { slackUserKind: subject.surface.slack_user_kind }),
     },
     subject,
     requestId,

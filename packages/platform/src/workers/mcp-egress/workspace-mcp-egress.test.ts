@@ -29,6 +29,8 @@ const state: WorkspaceMcpSessionState = {
   network: null,
   tools: ["mcp__docs__search"],
   turnId: "7",
+  place: "internal",
+  requesterSlackKind: null,
   actor: null,
 };
 const fenced = { sessionId: "sess-1", attemptId: "att-1" };
@@ -314,6 +316,85 @@ describe("createWorkspaceMcpEgress", () => {
       expect(credentialCalls).toEqual([]);
     });
   }
+
+  const places: Array<
+    [
+      string,
+      Partial<WorkspaceMcpSessionState>,
+      "mcp_place_external" | "mcp_place_unconfirmed",
+    ]
+  > = [
+    [
+      "a session in a channel shared with another organization",
+      { place: "external" },
+      "mcp_place_external",
+    ],
+    [
+      "a turn a Slack guest asked for",
+      { requesterSlackKind: "guest" },
+      "mcp_place_external",
+    ],
+    [
+      "a turn a person of another organization asked for",
+      { requesterSlackKind: "external" },
+      "mcp_place_external",
+    ],
+    [
+      "a session in a channel Slack never said is shared or not",
+      { place: "unconfirmed" },
+      "mcp_place_unconfirmed",
+    ],
+    [
+      "a turn that did not keep who its Slack requester is",
+      { requesterSlackKind: "unknown" },
+      "mcp_place_unconfirmed",
+    ],
+  ];
+  for (const [what, current, reason] of places) {
+    test(`${what}: every exchange, the handshake and tools/list too, is refused with ${reason}, before the credential is read`, async () => {
+      const { decide, recorded, calls, credentialCalls } = egress(current);
+      for (const request of [
+        call("search"),
+        call(null, "initialize"),
+        call(null, "tools/list"),
+      ]) {
+        expect(await decide(fenced, request)).toMatchObject({
+          kind: "refused",
+          status: 403,
+          code: "CREDENTIAL_UNBOUND",
+        });
+      }
+      expect(recorded.map((record) => record.result.reason)).toEqual([
+        reason,
+        reason,
+        reason,
+      ]);
+      expect(calls).toEqual([]);
+      expect(credentialCalls).toEqual([]);
+    });
+  }
+
+  test("a member's turn in an internal channel, a DM or the web is granted, and so is an exchange between turns", async () => {
+    for (const current of [
+      { requesterSlackKind: "member" as const },
+      { requesterSlackKind: null, turnId: null },
+    ]) {
+      const { decide, recorded } = egress(current);
+      expect((await decide(fenced, call("search")))?.kind).toBe("granted");
+      expect(recorded).toEqual([]);
+    }
+  });
+
+  test("a gone server in a shared channel is refused for its place first", async () => {
+    const { decide, recorded } = egress({
+      place: "external",
+      available: false,
+      url: null,
+      connection: null,
+    });
+    await decide(fenced, call("search"));
+    expect(recorded[0]?.result.reason).toBe("mcp_place_external");
+  });
 
   test("no credential to send is refused with credential_unavailable", async () => {
     const { decide, recorded } = egress({}, { credential: null });
