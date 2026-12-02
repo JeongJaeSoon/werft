@@ -47,6 +47,9 @@ const DEFAULTS: InstallationConfig = {
   workspace_stopped_ttl_sec: entry(86_400),
   workspace_paused_ttl_sec: entry(86_400),
   judgment_buffer_limit_per_channel: entry(100),
+  pending_request_park_after_sec: entry(300),
+  parked_request_ttl_sec: entry(604_800),
+  timed_park_enabled: entry(false),
   session_archive: { available: true, reason: null },
 };
 
@@ -797,6 +800,9 @@ describe("limitValueOf", () => {
         "session_archive_dry_run",
         // Not on this screen yet: saved through the API.
         "judgment_buffer_limit_per_channel",
+        "pending_request_park_after_sec",
+        "parked_request_ttl_sec",
+        "timed_park_enabled",
       ].sort(),
     ).toEqual([...INSTALLATION_CONFIG_KEYS].sort());
     const archive = INSTALLATION_CONFIG.session_archive_after_days;

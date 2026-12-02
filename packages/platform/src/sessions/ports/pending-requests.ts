@@ -198,7 +198,14 @@ export type RegisterPendingInput = {
   // `no_approver`, and only the people's notice of the refusal is written,
   // once per request; a replay of a row already written stands.
   noApprover?: { place: ApprovalPlace };
+  // Present only when timed parks are on and the worker said it parks on a
+  // timer: a new row with a checkpoint may get a park time and the longer
+  // expiry it takes once parked. Its live expiry stays as without.
+  timedPark?: TimedParkSettings;
 };
+
+/** The installation's timed-park waits, read before the transaction. */
+export type TimedParkSettings = { parkAfterMs: number; parkedTtlMs: number };
 
 export type ApprovalCheckpointCommit = {
   revision: number;

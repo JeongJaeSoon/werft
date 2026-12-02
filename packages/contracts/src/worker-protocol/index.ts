@@ -959,6 +959,11 @@ export const registerPendingRequestSchema = workerScopeSchema
     // `approval_checkpoint_failed` event; a replay records nothing. Absent
     // when none was tried. Servers deploy first, as for `checkpoint`.
     checkpoint_failure: approvalCheckpointFailureSchema.optional(),
+    // This worker may decline a park `not_now`, so the server may give the
+    // request a park time. A server older than the field refuses the body
+    // (400); the worker sends it again without and parks only when asked,
+    // as before.
+    timed_park: z.literal(true).optional(),
   })
   .strict()
   .refine(
@@ -1138,12 +1143,16 @@ export const pendingControlResponseSchema = z.object({
 // callback or interrupted the turn: `answer_applied` when the wait the park
 // was for is already gone (an answer the same poll brought and the worker
 // applied, a request that expired, a turn that ended on its own),
-// `checkpoint_unavailable` when it could not leave a checkpoint to park on.
+// `checkpoint_unavailable` when it could not leave a checkpoint to park on,
+// `not_now` when what stops it passes on its own (a tool still running), so
+// a timed park is asked again a minute later. Only a worker whose
+// registrations a server took with `timed_park` sends `not_now`.
 // The server puts the session back to active only while the park is still
 // the open pause; a person's pause that took it over stands.
 export const PARK_DECLINED_REASON_VALUES = [
   "answer_applied",
   "checkpoint_unavailable",
+  "not_now",
 ] as const;
 export const parkDeclinedRequestSchema = workerScopeSchema
   .extend({
