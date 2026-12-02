@@ -112,6 +112,11 @@ export interface SessionDetailProps extends SessionActionProps {
    * session it cannot read.
    */
   readonly notice?: (session: SessionDetailData | undefined) => ReactNode;
+  /**
+   * Drawn after the chat's notice of a request no one may answer: the host's
+   * way to where the agent's admins are named, for a viewer who may.
+   */
+  readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
 }
 
 export type SessionDetailTab = "chat" | "outputs";
@@ -142,6 +147,7 @@ export function SessionDetail({
   onTabChange,
   timelineExtra,
   notice,
+  noApproverAction,
   unavailable,
   refusal,
 }: SessionDetailProps) {
@@ -334,6 +340,9 @@ export function SessionDetail({
             failedAttempts={events.failedAttempts}
             onReconnect={events.reconnect}
             lostTurnAction={(turnId) => continueTurn(turnId)}
+            {...(noApproverAction === undefined
+              ? {}
+              : { noApproverAction: () => noApproverAction(detail) })}
             turns={turns.data?.items}
             agentName={detail.agent?.name}
             working={working}

@@ -46,6 +46,7 @@ import {
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
+  callerLimitedMessage,
   isAgentPrivate,
   refusedUnlessUndecided,
   requirePermitted,
@@ -310,14 +311,12 @@ export function settingsAgentOf(receipt: ReceiptRead): string | null {
   return agentId;
 }
 
-// Names the kind that was blocked and nothing else: not the rule, the team it
-// came from or the value, which the caller may not be shown.
 export function callerLimitedError(
   dimension: CallerLimitDimension,
 ): SessionServiceError {
   return new SessionServiceError(
     "FORBIDDEN",
-    `A limit set on the people who use this agent does not allow this ${dimension.replace("_", " ")}`,
+    callerLimitedMessage(dimension),
     undefined,
     { reason_code: "caller_limited", dimension },
   );

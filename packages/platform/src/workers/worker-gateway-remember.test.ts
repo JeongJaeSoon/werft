@@ -99,8 +99,11 @@ function wired(
     authorization?: false;
     /** What the store reads once the policy has answered. */
     after?: "lease_expired" | null;
+    /** A caller limit the store finds: before the policy, or only after. */
+    callerLimited?: { dimension: "tool" | "mcp_server"; after?: true };
   } = {},
 ) {
+  const reads: { allow: string; grantRequestId: string }[] = [];
   const stored: PostSessionAnswerRequest = {
     request_id: "req_1",
     kind: "permission",
@@ -123,7 +126,16 @@ function wired(
   } as unknown as AuthorizationPolicy;
   const pending = {
     hasUndelivered: async () => false,
-    sessionAllowAtomic: async () => {
+    sessionAllowAtomic: async (input: {
+      allow: string;
+      grantRequestId: string;
+    }) => {
+      reads.push({ allow: input.allow, grantRequestId: input.grantRequestId });
+      const limited = options.callerLimited;
+      const callerLimited =
+        limited !== undefined && (limited.after !== true || asked.length > 0)
+          ? { callerLimited: limited.dimension }
+          : {};
       if (asked.length > 0 && options.after === "lease_expired") {
         return { outcome: "lease_expired" };
       }
@@ -136,6 +148,7 @@ function wired(
           options.grant === undefined
             ? { ownerScope: "owner-a", subject: SLACK_SUBJECT }
             : options.grant,
+        ...callerLimited,
       };
     },
     pendingControlAtomic: async () => ({
@@ -222,7 +235,16 @@ function wired(
       tool_call_id: "toolu_2",
       input_hash: HASH,
     });
-  return { claim, poll, check, asked };
+  const allowCheck = (allow: "session" | "grant") =>
+    gateway.allowCheck(principal, {
+      ...scope,
+      turn_id: "1",
+      allow,
+      request_id: "req_1",
+      tool_call_id: "toolu_2",
+      input_hash: HASH,
+    });
+  return { claim, poll, check, allowCheck, asked, reads };
 }
 
 describe("an answer remembered for the session, across worker versions", () => {
@@ -367,5 +389,75 @@ describe("a session allow judged again before a call it covers", () => {
     expect(await wired({ authorization: false }).check()).toEqual({
       allowed: false,
     });
+  });
+});
+
+describe("an allow the worker holds, judged again on /allow-check", () => {
+  test("a parked allow's grant is judged as a session allow is, on the request it answered", async () => {
+    const { allowCheck, asked, reads } = wired();
+    expect(await allowCheck("grant")).toEqual({ allowed: true });
+    expect(reads).toEqual([
+      { allow: "grant", grantRequestId: "req_1" },
+      { allow: "grant", grantRequestId: "req_1" },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({
+      action: "session.approve",
+      resource: { pending_request_id: "req_1" },
+      request_id: "toolu_2",
+    });
+  });
+
+  test("a grant whose giver no longer passes allows nothing", async () => {
+    expect(await wired({ outcome: "deny" }).allowCheck("grant")).toEqual({
+      allowed: false,
+    });
+  });
+
+  test.each(["session", "grant"] as const)(
+    "a caller limit that now refuses the requester refuses the %s's call with an input refusal's words, without asking the policy",
+    async (allow) => {
+      const { allowCheck, asked } = wired({
+        callerLimited: { dimension: "mcp_server" },
+      });
+      expect(await allowCheck(allow)).toEqual({
+        allowed: false,
+        caller_limited: {
+          dimension: "mcp_server",
+          message:
+            "A limit set on the people who use this agent does not allow this mcp server",
+        },
+      });
+      expect(asked).toHaveLength(0);
+    },
+  );
+
+  test("a caller limit found once the policy has answered refuses too", async () => {
+    const { allowCheck, asked } = wired({
+      callerLimited: { dimension: "tool", after: true },
+    });
+    expect(await allowCheck("grant")).toMatchObject({
+      allowed: false,
+      caller_limited: { dimension: "tool" },
+    });
+    expect(asked).toHaveLength(1);
+  });
+
+  test("a caller limit found once the policy has said no refuses rather than asks", async () => {
+    const { allowCheck, reads } = wired({
+      outcome: "deny",
+      callerLimited: { dimension: "tool", after: true },
+    });
+    expect(await allowCheck("grant")).toMatchObject({
+      allowed: false,
+      caller_limited: { dimension: "tool" },
+    });
+    expect(reads).toHaveLength(2);
+  });
+
+  test("an older worker's /session-allow hears a caller limit as a plain no, so the call goes to a person", async () => {
+    const { check, reads } = wired({ callerLimited: { dimension: "tool" } });
+    expect(await check()).toEqual({ allowed: false });
+    expect(reads).toEqual([{ allow: "session", grantRequestId: "req_1" }]);
   });
 });

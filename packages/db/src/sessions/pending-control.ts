@@ -8,6 +8,7 @@ import {
   surfaceKindSchema,
 } from "@werft-ai/contracts";
 import type {
+  CallerLimitDimension,
   InvalidateApprovalCheckpointInput,
   InvalidateApprovalCheckpointResult,
   ParkDeclinedInput,
@@ -26,6 +27,7 @@ import type {
 import { publicStatus } from "@werft-ai/platform";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
+  callerRefusalNow,
   requestPlace,
   sessionAllowCovers,
   turnPlace,
@@ -38,12 +40,15 @@ import {
   approvalCheckpoints,
   approvalCheckpointVoids,
   pendingRequests,
+  permissionGrants,
   receipts,
   sessions,
+  turnContinuations,
   turns,
 } from "../schema.ts";
 import { DRAINING_STATES, drainOf, openDrainReceipt } from "./drain.ts";
 import { acquireFence, leaseHeld } from "./fence.ts";
+import { noteNoApprover } from "./no-approver-notices.ts";
 import { lockDeliveredParked, settleParkedDeliveries } from "./parked-group.ts";
 import { openPauseReceipt, openSystemPark } from "./pause-control.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -217,7 +222,17 @@ export function createPostgresWorkerPendingStore(
           return { outcome: "turn_interrupted" };
         }
         if (!leaseHeld(fenced.attempt, at)) return { outcome: "lease_expired" };
-        if (input.noApprover === true) return { outcome: "no_approver" };
+        if (input.noApprover !== undefined) {
+          await noteNoApprover(tx, {
+            sessionId: fence.sessionId,
+            attemptId: fence.attemptId,
+            turnRowId: turn.id,
+            requestId: input.requestId,
+            place: input.noApprover.place,
+            now: at,
+          });
+          return { outcome: "no_approver" };
+        }
         const ttlMs = input.ttlMs();
         const expiresAt = new Date(at.getTime() + ttlMs);
         // Read before the insert: whether the stream already says this
@@ -403,6 +418,7 @@ export function createPostgresWorkerPendingStore(
 
     sessionAllowAtomic(input: SessionAllowInput): Promise<SessionAllowResult> {
       const { fence } = input;
+      const grant = input.allow === "grant";
       return db.transaction(async (tx) => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
@@ -410,10 +426,21 @@ export function createPostgresWorkerPendingStore(
           .select({
             kind: pendingRequests.kind,
             answer: pendingRequests.answer,
-            subject: pendingRequests.sessionAllowSubject,
+            subject: grant
+              ? pendingRequests.allowSubject
+              : pendingRequests.sessionAllowSubject,
             settled: pendingRequests.settledOutcome,
+            settledAt: pendingRequests.settledAt,
+            inputHash: pendingRequests.inputHash,
+            parkedAt: pendingRequests.parkedAt,
+            parkedGrant: permissionGrants.requestId,
+            grantConsumedAt: permissionGrants.consumedAt,
           })
           .from(pendingRequests)
+          .leftJoin(
+            permissionGrants,
+            eq(permissionGrants.requestId, pendingRequests.requestId),
+          )
           .where(
             and(
               eq(pendingRequests.requestId, input.grantRequestId),
@@ -422,16 +449,70 @@ export function createPostgresWorkerPendingStore(
           )
           .limit(1);
         const answer = postSessionAnswerRequestSchema.safeParse(row?.answer);
+        const asked = await turnPlace(
+          tx,
+          async () => [],
+          fence.sessionId,
+          fence.attemptId,
+          input.turnId,
+        );
+        // Only a turn this attempt still runs, with no interrupt waiting on
+        // it, may make a call at all.
+        const sequence = parseTurnSequence(input.turnId);
+        const [asking] =
+          sequence === null
+            ? []
+            : await tx
+                .select({
+                  id: turns.id,
+                  status: turns.status,
+                  attemptId: turns.attemptId,
+                })
+                .from(turns)
+                .where(
+                  and(
+                    eq(turns.sessionId, fence.sessionId),
+                    eq(turns.sequence, sequence),
+                  ),
+                )
+                .limit(1);
+        const running =
+          asking !== undefined &&
+          asking.attemptId === fence.attemptId &&
+          OPEN_TURN_STATUSES.includes(asking.status) &&
+          !(await turnInterruptPending(tx, asking.id));
         const allows =
+          running &&
           row !== undefined &&
           row.kind === "permission" &&
           row.subject !== null &&
-          // The worker said the run never took it: it allowed nothing.
-          (row.settled === null || row.settled === "answered") &&
           answer.success &&
           answer.data.kind === "permission" &&
           answer.data.decision === "allow" &&
-          answer.data.remember === "session" &&
+          (grant
+            ? // Left for this very turn, handed to this attempt and not spent,
+              // for the very call it was asked for.
+              row.settledAt === null &&
+              row.inputHash === input.inputHash &&
+              (await grantUnspent(
+                tx,
+                fence,
+                input.grantRequestId,
+                input.turnId,
+              ))
+            : // The worker said the run never took it: it allowed nothing.
+              (row.settled === null || row.settled === "answered") &&
+              // A parked allow covers later calls only once its grant's
+              // call is on record as spent.
+              (input.olderWorker === true
+                ? !(
+                    row.parkedGrant !== null &&
+                    row.grantConsumedAt === null &&
+                    row.settledAt !== null
+                  )
+                : (row.parkedAt === null && row.parkedGrant === null) ||
+                  row.grantConsumedAt !== null) &&
+              answer.data.remember === "session") &&
           sessionAllowCovers(
             await requestPlace(
               tx,
@@ -440,19 +521,24 @@ export function createPostgresWorkerPendingStore(
               fence.sessionId,
               input.grantRequestId,
             ),
-            await turnPlace(
-              tx,
-              async () => [],
-              fence.sessionId,
-              fence.attemptId,
-              input.turnId,
-            ),
+            asked,
           );
+        if (!allows) return { outcome: "ok", grant: null };
+        const limited = await turnCallerRefusal(
+          tx,
+          fence.sessionId,
+          input.turnId,
+          asked?.requesterUserId ?? null,
+        );
+        // As in pendingControlAtomic: an allow handed over after the lease
+        // ended would let the engine act for an owner that is gone.
+        if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
+          return { outcome: "lease_expired" };
+        }
         return {
           outcome: "ok",
-          grant: allows
-            ? { ownerScope: fenced.session.ownerId, subject: row.subject }
-            : null,
+          grant: { ownerScope: fenced.session.ownerId, subject: row.subject },
+          ...(limited === null ? {} : { callerLimited: limited }),
         };
       });
     },
@@ -811,4 +897,117 @@ export function createPostgresWorkerPendingStore(
       return draining !== undefined;
     },
   };
+}
+
+// The grant a parked allow left for turn `turnId`, carried by this attempt's
+// claim and not spent yet.
+async function grantUnspent(
+  tx: Database,
+  fence: WorkerFence,
+  requestId: string,
+  turnId: string,
+): Promise<boolean> {
+  const sequence = parseTurnSequence(turnId);
+  if (sequence === null) return false;
+  const [row] = await tx
+    .select({ requestId: permissionGrants.requestId })
+    .from(permissionGrants)
+    .innerJoin(turns, eq(turns.id, permissionGrants.turnId))
+    .where(
+      and(
+        eq(permissionGrants.requestId, requestId),
+        eq(permissionGrants.sessionId, fence.sessionId),
+        eq(permissionGrants.attemptId, fence.attemptId),
+        isNull(permissionGrants.consumedAt),
+        eq(turns.sequence, sequence),
+        inArray(turns.status, OPEN_TURN_STATUSES),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+// What the caller limits refuse the requester of turn `turnId` now, on the
+// channel that turn came from; a turn carrying a parked one on has the
+// parked turn's.
+async function turnCallerRefusal(
+  tx: Database,
+  sessionId: string,
+  turnId: string,
+  requesterUserId: string | null,
+): Promise<CallerLimitDimension | null> {
+  const sequence = parseTurnSequence(turnId);
+  if (sequence === null) return null;
+  const [session] = await tx
+    .select({
+      workspaceId: sessions.workspaceId,
+      agentReleaseId: sessions.agentReleaseId,
+      repositoryId: sessions.repositoryId,
+      attachedRepositoryIds: sessions.attachedRepositoryIds,
+      mcpStart: sessions.mcpStart,
+      workspaceMcpStart: sessions.workspaceMcpStart,
+      githubPolicySource: sessions.githubPolicySource,
+      githubPolicyStart: sessions.githubPolicyStart,
+      callerLimit: sessions.callerLimit,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (session === undefined) return null;
+  // Back along the parks a turn carries on to the input that came in; a
+  // turn kept before every turn kept its channel has it in its Slack message.
+  let channelId: string | null = null;
+  const seen = new Set<number>();
+  let [at] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
+    .limit(1);
+  while (at !== undefined && !seen.has(at.id)) {
+    seen.add(at.id);
+    const [turn] = await tx
+      .select({
+        own: turns.callerChannel,
+        slack: turns.slackMessage,
+        parked: turnContinuations.parkedTurnId,
+        auth: turns.requesterAuth,
+      })
+      .from(turns)
+      .leftJoin(turnContinuations, eq(turnContinuations.turnId, turns.id))
+      .where(eq(turns.id, at.id))
+      .limit(1);
+    channelId = turn?.own ?? turn?.slack?.channel_id ?? null;
+    if (channelId !== null) break;
+    if (turn?.parked != null) {
+      at = { id: turn.parked };
+      continue;
+    }
+    // A push follow-up keeps the requester of the turn that pushed, so it
+    // is limited on that turn's channel too.
+    const carried = pushCarriedFrom(turn?.auth);
+    [at] =
+      carried === null
+        ? []
+        : await tx
+            .select({ id: turns.id })
+            .from(turns)
+            .where(
+              and(eq(turns.sessionId, sessionId), eq(turns.sequence, carried)),
+            )
+            .limit(1);
+  }
+  return callerRefusalNow(tx, session, {
+    userId: requesterUserId,
+    channelId,
+  });
+}
+
+function pushCarriedFrom(auth: unknown): number | null {
+  if (typeof auth !== "object" || auth === null) return null;
+  const { method, carried_from: from } = auth as {
+    method?: unknown;
+    carried_from?: { turn?: unknown } | null;
+  };
+  if (method !== "push_decision" || typeof from?.turn !== "string") return null;
+  return parseTurnSequence(from.turn);
 }

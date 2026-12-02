@@ -117,6 +117,9 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
         ? { checkpointProtocol: options.checkpointProtocol }
         : {}),
       pending: createPostgresWorkerPendingStore(db),
+      // As the control host composes it: a parked allow is judged again on
+      // its giver before the call it allows.
+      authorization: createAuthorizationPolicy(),
       options: {
         leaseTtlMs: 30_000,
         sessionBudget: { costUsd: 1_000, tokens: null },

@@ -11,6 +11,14 @@ import { teamIdSchema } from "./teams.ts";
 // rules and enforces them.
 
 export const AGENT_CALLER_LIMIT_RULE_MAX = 100;
+
+/** What a refusal for a caller limit names: the kind blocked, nothing else. */
+export const CALLER_LIMIT_DIMENSION_VALUES = [
+  "repository",
+  "credential",
+  "mcp_server",
+  "tool",
+] as const;
 export const AGENT_CALLER_LIMIT_NAME_MAX = 200;
 
 export const agentCallerLimitTargetSchema = z.discriminatedUnion("kind", [

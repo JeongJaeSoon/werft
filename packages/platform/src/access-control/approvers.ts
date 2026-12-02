@@ -191,28 +191,41 @@ export async function anyApprover(
   return false;
 }
 
+type TurnApproverDeps = {
+  sessions: Pick<SessionShareStore, "turnPlace" | "approverCandidates">;
+  channelMembers?: ChannelMemberCheckable | undefined;
+};
+
 /**
- * Whether a request the turn is about to register has anyone to answer it.
- * A session from before workspaces has its operator, and a turn the store
- * cannot place is left to the registration, which refuses it.
+ * Where a request the turn is about to register was asked, when no one may
+ * answer it there; null when someone may. A session from before workspaces
+ * has its operator, and a turn the store cannot place is left to the
+ * registration, which refuses it.
  */
-export async function turnHasApprover(
-  deps: {
-    sessions: Pick<SessionShareStore, "turnPlace" | "approverCandidates">;
-    channelMembers?: ChannelMemberCheckable | undefined;
-  },
+export async function turnNoApprover(
+  deps: TurnApproverDeps,
   turn: { sessionId: string; attemptId: string; turnId: string },
-): Promise<boolean> {
+): Promise<{ place: ApprovalPlace } | null> {
   const at = await deps.sessions.turnPlace(
     turn.sessionId,
     turn.attemptId,
     turn.turnId,
   );
-  if (at === null || at.workspaceId === null) return true;
+  if (at === null || at.workspaceId === null) return null;
   const candidates = await deps.sessions.approverCandidates(
     at.workspaceId,
     at.agentId,
     at.requesterUserId,
   );
-  return anyApprover(at, candidates, deps.channelMembers);
+  return (await anyApprover(at, candidates, deps.channelMembers))
+    ? null
+    : { place: at.place };
+}
+
+/** Whether a request the turn is about to register has anyone to answer it. */
+export async function turnHasApprover(
+  deps: TurnApproverDeps,
+  turn: { sessionId: string; attemptId: string; turnId: string },
+): Promise<boolean> {
+  return (await turnNoApprover(deps, turn)) === null;
 }
