@@ -87,6 +87,7 @@ import type {
   SessionAttributionStore,
 } from "../action/ports/session-attribution.ts";
 import {
+  type CatalogConnection,
   type ClaimedMcpServer,
   type ConnectionNetwork,
   claimCatalogOf,
@@ -1756,9 +1757,15 @@ export function createWorkerGateway(deps: {
     if (deps.titles === undefined || !token.startsWith(TITLE_TOKEN_PREFIX)) {
       return null;
     }
-    const result = await deps.titles.store.authorizeAtomic({
-      tokenHash: hashTitleToken(token),
-    });
+    const tokenHash = hashTitleToken(token);
+    // Judged before the claim: see judgedAhead.
+    const asked = await deps.titles.store.peekAuthorize({ tokenHash });
+    if (asked === null) return null;
+    const ahead = await judgedAhead(
+      titleRun(catalog, asked)?.connection,
+      proxy,
+    );
+    const result = await deps.titles.store.authorizeAtomic({ tokenHash });
     if (result.outcome !== "ok") return null;
     if (budgetExceeded(result, await budgetNow())) {
       throw new WorkerGatewayError(
@@ -1772,11 +1779,7 @@ export function createWorkerGateway(deps: {
     return {
       session_id: result.sessionId,
       attempt_id: result.attemptId,
-      upstream: await marked(
-        providerUpstreamOf(run.connection.provider),
-        run.connection.network,
-        proxy,
-      ),
+      upstream: await judgedUpstream(ahead, run.connection, proxy),
       request_limits: {
         path: TITLE_PROVIDER_PATH,
         model: run.model,
@@ -1785,12 +1788,54 @@ export function createWorkerGateway(deps: {
     };
   }
 
+  // The upstream a grant on `connection` would go out on, judged before the
+  // grant consumes its token (a title's claim, a call's bind, a turn call's
+  // row and reservation). A judgment that refuses (the installation's hosts
+  // not told yet, an address the upstream may not be) then leaves the token
+  // as it was: the proxy's next question for the exchange is granted once
+  // the judgment passes, and a call never sent holds no reservation and
+  // counts against no turn. Null with no connection to judge: the grant
+  // itself says what that is.
+  async function judgedAhead(
+    connection: CatalogConnection | undefined,
+    proxy: ProxyReads,
+  ): Promise<{
+    connection: CatalogConnection;
+    upstream: EgressUpstream;
+  } | null> {
+    if (connection === undefined) return null;
+    return {
+      connection,
+      upstream: await marked(
+        providerUpstreamOf(connection.provider),
+        connection.network,
+        proxy,
+      ),
+    };
+  }
+  // That upstream once the token is consumed. The catalog's connection is
+  // judged again when it is no longer the one judged ahead (a setting saved
+  // in between): what goes out is never an upstream no judgment passed.
+  function judgedUpstream(
+    ahead: { connection: CatalogConnection; upstream: EgressUpstream } | null,
+    connection: CatalogConnection,
+    proxy: ProxyReads,
+  ): Promise<EgressUpstream> | EgressUpstream {
+    return ahead?.connection === connection
+      ? ahead.upstream
+      : marked(
+          providerUpstreamOf(connection.provider),
+          connection.network,
+          proxy,
+        );
+  }
+
   // A conversation call's token, bound to the exchange that first presents
   // it; null for any other token, and for one that is unknown, expired,
   // used up or bound to another exchange, which the session route then
   // refuses as any token it does not know. Its account was held when it was
-  // issued, so nothing is judged here but the token and, after the bind,
-  // the private mark its upstream goes out with.
+  // issued, so nothing is judged here but the token and, before the bind,
+  // the upstream its connection goes out on.
   async function authorizedConversationEgress(
     token: string,
     exchangeId: string | undefined,
@@ -1812,8 +1857,17 @@ export function createWorkerGateway(deps: {
         proxy,
       );
     }
+    const tokenHash = hashConversationCallToken(token);
+    const asked = await deps.conversationCalls.store.peekAuthorize({
+      tokenHash,
+    });
+    if (asked === null) return null;
+    const ahead = await judgedAhead(
+      connectionOf(catalog, asked.connectionId),
+      proxy,
+    );
     const result = await deps.conversationCalls.store.authorizeAtomic({
-      tokenHash: hashConversationCallToken(token),
+      tokenHash,
       exchangeId,
     });
     if (result.outcome !== "ok") return null;
@@ -1821,11 +1875,7 @@ export function createWorkerGateway(deps: {
     if (!connection) moved("call's connection");
     return {
       conversation_call_id: result.callId,
-      upstream: await marked(
-        providerUpstreamOf(connection.provider),
-        connection.network,
-        proxy,
-      ),
+      upstream: await judgedUpstream(ahead, connection, proxy),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -1842,8 +1892,15 @@ export function createWorkerGateway(deps: {
     exchangeId: string,
     proxy: ProxyReads,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
+    const tokenHash = hashConversationCallToken(token);
+    const asked = await store.peekTurnCall({ tokenHash });
+    if (asked === null) return null;
+    const ahead = await judgedAhead(
+      connectionOf(catalog, asked.connectionId),
+      proxy,
+    );
     const result = await store.authorizeTurnCallAtomic({
-      tokenHash: hashConversationCallToken(token),
+      tokenHash,
       exchangeId,
       callId: conversationCallIdSchema.parse(randomUUID()),
       reserveFor(permit) {
@@ -1893,11 +1950,7 @@ export function createWorkerGateway(deps: {
     if (!connection) moved("call's connection");
     return {
       conversation_call_id: result.callId,
-      upstream: await marked(
-        providerUpstreamOf(connection.provider),
-        connection.network,
-        proxy,
-      ),
+      upstream: await judgedUpstream(ahead, connection, proxy),
       request_limits: {
         path: result.path,
         model: result.model,

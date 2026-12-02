@@ -69,8 +69,17 @@ function harness(
     publicJudge?: (url: string) => "public" | PublicUpstreamRefusal;
     /** What the gate says of the installation's hosts being untold. */
     stuck?: { cause: string | null } | null;
+    /** Run as a token is consumed, after its upstream was judged ahead. */
+    onConsume?: (catalog: SessionCatalog) => void;
   } = {},
 ) {
+  // Each token a grant consumed: a title's claim, a call's bind, a turn
+  // call's row and reservation.
+  const consumed: string[] = [];
+  const consume = (what: string) => {
+    consumed.push(what);
+    options.onConsume?.(catalog);
+  };
   const denyAsked: number[] = [];
   const judged: string[] = [];
   const held: unknown[] = [];
@@ -99,22 +108,34 @@ function harness(
     issueAtomic: async () => {
       throw new Error("not reached");
     },
-    authorizeAtomic: async () => ({
-      outcome: "ok",
-      sessionId: SESSION,
-      attemptId: "att_first",
+    peekAuthorize: async () => ({
       connectionId: "conn-1",
       model: "claude-sonnet-5",
-      costUsd: 0,
-      providerTokens: 0,
     }),
+    authorizeAtomic: async () => {
+      consume("title");
+      return {
+        outcome: "ok",
+        sessionId: SESSION,
+        attemptId: "att_first",
+        connectionId: "conn-1",
+        model: "claude-sonnet-5",
+        costUsd: 0,
+        providerTokens: 0,
+      };
+    },
     settleAtomic: async () => {
       throw new Error("not reached");
     },
   };
   const titler: SessionTitler = { afterFirstTurn: () => new Promise(() => {}) };
   const calls = {
-    authorizeAtomic: async () => callAuthorized,
+    peekAuthorize: async () => ({ connectionId: "conn-1" }),
+    peekTurnCall: async () => ({ connectionId: "conn-1" }),
+    authorizeAtomic: async () => {
+      consume("call");
+      return callAuthorized;
+    },
     async authorizeTurnCallAtomic(input: {
       reserveFor: (permit: {
         connectionId: string;
@@ -129,9 +150,9 @@ function harness(
         maxTokens: 1_000,
         maxRequestBytes: 100_000,
       });
-      return held === null
-        ? { outcome: "unavailable" }
-        : { ...callAuthorized, outcome: "ok" };
+      if (held === null) return { outcome: "unavailable" };
+      consume("turn call");
+      return { ...callAuthorized, outcome: "ok" };
     },
   } as unknown as ConversationCallStore;
   const judgments = {
@@ -184,7 +205,7 @@ function harness(
       leaseTtlMs: 30_000,
     },
   });
-  return { gateway, denyAsked, judged, held };
+  return { gateway, denyAsked, judged, held, consumed };
 }
 
 type Gateway = ReturnType<typeof harness>["gateway"];
@@ -631,5 +652,96 @@ describe("a connection judged public, for a proxy that reads a deny list on it",
       ...MARK,
     });
     expect(lan.judged).toEqual([]);
+  });
+});
+
+describe("a judgment that refuses leaves the token as it was", () => {
+  // The grants that consume a token: a title's claim, a call's bind, a turn
+  // call's row and reservation.
+  const consuming = [title, call, turnCall];
+
+  test("while the installation's hosts are untold nothing is claimed, bound or reserved, and the same token's next grant passes", async () => {
+    let answer: "public" | PublicUpstreamRefusal = "installation_hosts_pending";
+    const { gateway, consumed } = harness({
+      network: "public",
+      publicJudge: () => answer,
+    });
+    for (const ask of consuming) {
+      await expect(ask(gateway, true)).rejects.toMatchObject({
+        status: 503,
+        reasonCode: "installation_hosts_pending",
+        retryable: true,
+      });
+    }
+    expect(consumed).toEqual([]);
+    // The proxy asks again while it holds the exchange.
+    answer = "public";
+    for (const ask of consuming) {
+      expect((await ask(gateway, true)).upstream.url).toBe(INSIDE);
+    }
+    expect(consumed).toEqual(["title", "call", "turn call"]);
+  });
+
+  test("an upstream refused for good consumes nothing: an address of the installation's own, a proxy that reads no mark, hosts that cannot be told", async () => {
+    const own = harness({
+      network: "public",
+      publicJudge: () => "address_not_allowed",
+    });
+    const outdated = harness({ network: "private" });
+    const untold = harness({ network: "private", deny: null });
+    for (const ask of consuming) {
+      await expect(ask(own.gateway, true)).rejects.toMatchObject({
+        status: 403,
+        reasonCode: "address_not_allowed",
+      });
+      await expect(ask(outdated.gateway, false)).rejects.toMatchObject({
+        status: 403,
+        reasonCode: "egress_proxy_outdated",
+      });
+      await expect(ask(untold.gateway, true)).rejects.toMatchObject({
+        status: 503,
+        reasonCode: "private_deny_unavailable",
+      });
+    }
+    expect([own.consumed, outdated.consumed, untold.consumed]).toEqual([
+      [],
+      [],
+      [],
+    ]);
+  });
+
+  test("a grant that passes judges its upstream once", async () => {
+    const { gateway, judged, denyAsked, consumed } = harness({
+      network: "public",
+      publicJudge: () => "public",
+    });
+    for (const ask of consuming) await ask(gateway, "public-deny");
+    expect(judged).toEqual([INSIDE, INSIDE, INSIDE]);
+    expect(denyAsked).toHaveLength(3);
+    expect(consumed).toHaveLength(3);
+  });
+
+  test("a connection saved between the judgment and the token is judged again: what goes out is never an upstream no judgment passed", async () => {
+    for (const ask of consuming) {
+      // Public and passed when judged ahead; private, its hosts untold, by
+      // the time the token is consumed.
+      const { gateway, consumed } = harness({
+        network: "public",
+        publicJudge: () => "public",
+        deny: null,
+        onConsume: (catalog) => {
+          const connections = catalog.connections as Record<string, unknown>;
+          connections["conn-1"] = {
+            ...(connections["conn-1"] as object),
+            network: "private",
+          };
+        },
+      });
+      await expect(ask(gateway, true)).rejects.toMatchObject({
+        status: 503,
+        reasonCode: "private_deny_unavailable",
+      });
+      expect(consumed).toHaveLength(1);
+    }
   });
 });

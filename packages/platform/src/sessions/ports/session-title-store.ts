@@ -42,6 +42,16 @@ export interface SessionTitleStore {
     tokenHash: Uint8Array;
     ttlMs: number;
   }): Promise<TitleRequestIssue>;
+  /**
+   * What authorizeAtomic would claim the token for, read with nothing
+   * claimed: the session's connection and model. Null for a token it would
+   * refuse. The grant asks this first and judges the connection's
+   * upstream, so that one refused there leaves the token unclaimed for the
+   * proxy's next question.
+   */
+  peekAuthorize(input: {
+    tokenHash: Uint8Array;
+  }): Promise<{ connectionId: string | null; model: string | null } | null>;
   authorizeAtomic(input: {
     tokenHash: Uint8Array;
   }): Promise<TitleEgressAuthorization>;
