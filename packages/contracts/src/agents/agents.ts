@@ -1461,10 +1461,18 @@ export const agentSummarySchema = z
      * when it asks nothing (no app, or one that is set up). Not installed:
      * the app was made but never installed, or its bot was disconnected or
      * uninstalled. Installed, in order: Slack has not checked the events
-     * Request URL sent, the bot has no home channel, Slack refused the URL,
-     * a private channel waits for an agent admin's approval.
+     * Request URL sent, the bot has no home channel, Slack refused the URL.
+     * `channel_pending` is no longer sent (`pending_channel_count` counts
+     * those channels); an older server sent it last in that order.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
+    /**
+     * The agent's private channels waiting for approval while its Slack app
+     * is installed, counted only for a caller who may approve them (one of
+     * the agent's admins, `binding.approve`) and 0 for anyone else. Apart
+     * from `slack_action`, so a setup step left does not hide them.
+     */
+    pending_channel_count: z.number().int().nonnegative(),
     // As stored, not narrowed to the runtimes this build runs: one stored
     // value it no longer knows would fail the whole list.
     engine: z.string().min(1).nullable().meta({

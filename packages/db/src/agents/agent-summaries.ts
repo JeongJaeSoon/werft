@@ -9,7 +9,10 @@ import {
 import type { SessionViewer } from "@werft-ai/platform";
 import { IN_FLIGHT_STATUSES } from "@werft-ai/platform";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { insideAgent } from "../access-control/administers.ts";
+import {
+  agentsAdministeredBy,
+  insideAgent,
+} from "../access-control/administers.ts";
 import { sessionVisibleTo } from "../access-control/session-shares.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -56,7 +59,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 
 /**
- * The summaries of a page of agents in eight statements whatever its size,
+ * The summaries of a page of agents in nine statements whatever its size,
  * matching what the agent, admins, bindings, session list and Slack reads
  * would show one by one.
  */
@@ -236,8 +239,8 @@ export async function agentSummaries(
             isNull(surfaceBindings.revokedAt),
           ),
         )})`,
-      pending: sql<boolean>`exists (${db
-        .select({ one: sql`1` })
+      pendingChannels: sql<number>`(${db
+        .select({ count: sql`count(*)::int` })
         .from(surfaceBindings)
         .where(
           and(
@@ -295,8 +298,7 @@ export async function agentSummaries(
       row.agentId,
       // An uninstalled app keeps its events columns, which the tab no
       // longer shows; installed, the tab leads with an unverified URL's
-      // notice, then the home step, then Advanced's failed events row, then a
-      // private channel waiting for its approval.
+      // notice, then the home step, then Advanced's failed events row.
       !row.installed
         ? row.botToken
           ? "reinstall"
@@ -307,9 +309,19 @@ export async function agentSummaries(
             ? "home_unset"
             : row.eventsState === "failed"
               ? "events_failed"
-              : row.pending
-                ? "channel_pending"
-                : null,
+              : null,
+    ]),
+  );
+  // Apart from the steps above, which would hide it, and only for those who
+  // may approve the channels: anyone else would be sent to a tab with no
+  // approve button.
+  const approves = await agentsAdministeredBy(db, workspaceId, userId, found);
+  const pendingChannels = new Map(
+    slackRows.map((row) => [
+      row.agentId,
+      row.installed && row.agentId !== null && approves.has(row.agentId)
+        ? row.pendingChannels
+        : 0,
     ]),
   );
 
@@ -396,6 +408,7 @@ export async function agentSummaries(
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,
       slack_action: slack.get(version.agentId) ?? null,
+      pending_channel_count: pendingChannels.get(version.agentId) ?? 0,
       engine: engines.get(version.agentId) ?? null,
       channels: channelsOf(
         slackInstalled.has(version.agentId),
