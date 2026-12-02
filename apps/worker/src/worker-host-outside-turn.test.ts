@@ -116,11 +116,13 @@ function harness(
   const gateway = overrides.gateway ?? new FakeWorkerGateway();
   const runtime = scriptedRuntime(steps);
   const log: string[] = [];
-  const logger: WorkerLogger = {
-    info: (event) => log.push(event),
-    warn: (event) => log.push(event),
-    error: (event) => log.push(event),
+  const entries: Array<{ event: string; fields?: Record<string, unknown> }> =
+    [];
+  const record = (event: string, fields?: Record<string, unknown>) => {
+    log.push(event);
+    entries.push(fields === undefined ? { event } : { event, fields });
   };
+  const logger: WorkerLogger = { info: record, warn: record, error: record };
   const runtimes: RuntimeRegistry = {
     launcherFor: () => ({
       start: (launch) => {
@@ -156,7 +158,7 @@ function harness(
     ...(overrides.engines === undefined ? {} : { engines: overrides.engines }),
     ...(overrides.sleep === undefined ? {} : { sleep: overrides.sleep }),
   });
-  return { ...checkpoints, gateway, host, log, runtime };
+  return { ...checkpoints, entries, gateway, host, log, runtime };
 }
 
 const INFRASTRUCTURE: CaptureRefusal = {
@@ -178,6 +180,12 @@ function backgroundTurn(afterMs: number): ScriptedStep[] {
     { type: "emit", message: backgroundTasks() },
     { type: "await-input" },
   ];
+}
+
+async function untilLogged(log: string[], event: string, times = 1) {
+  while (log.filter((entry) => entry === event).length < times) {
+    await Bun.sleep(2);
+  }
 }
 
 const twoTurns: ScriptedStep[] = [
@@ -379,7 +387,7 @@ describe("WorkerHost checkpoints outside a turn", () => {
     expect(gateway.checkpointCommits).toEqual([]);
   });
 
-  test("past the hold's limit input is asked for again and the checkpoint is tried once more before the idle exit", async () => {
+  test("past the hold's limit input is asked for again, and the checkpoint is tried once more when the idle timeout comes, which keeps the worker while it fails", async () => {
     const { captures, gateway, host, log } = harness(twoTurns, {
       everyTime: INFRASTRUCTURE,
       outsideTurnCheckpoint: { retryHoldMs: 40 },
@@ -387,10 +395,13 @@ describe("WorkerHost checkpoints outside a turn", () => {
     gateway.enqueue("first");
     gateway.enqueue("second");
 
-    const summary = await host.runLoop();
+    const loop = host.runLoop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    host.drain("received SIGTERM");
+    const summary = await loop;
 
     expect(log).toContain("worker.checkpoint.hold_ended");
-    expect(summary.outcome).toBe("idle");
+    expect(summary.outcome).not.toBe("idle");
     expect(summary.turns.map((turn) => turn.status)).toEqual([
       "completed",
       "completed",
@@ -403,7 +414,7 @@ describe("WorkerHost checkpoints outside a turn", () => {
     ).toHaveLength(1);
   });
 
-  test("a commit the gateway refuses is recorded like a refused finalize and tried once more before the idle exit, not in a loop", async () => {
+  test("a commit the gateway refuses is recorded like a refused finalize and tried again at each idle timeout, not in a loop, until one lands and the worker goes", async () => {
     const gateway = new FakeWorkerGateway();
     gateway.checkpointCommitFailure = new WorkerGatewayRequestError(
       409,
@@ -411,18 +422,26 @@ describe("WorkerHost checkpoints outside a turn", () => {
       "No checkpoint is committed onto turn 1: a later turn has started",
       false,
     );
-    const { host, refusals } = harness(backgroundTurn(20), {
+    const { host, log, refusals } = harness(backgroundTurn(20), {
       gateway,
       timeouts: { idleTimeoutMs: 150 },
     });
     gateway.enqueue("run a build in the background");
 
-    const summary = await host.runLoop();
+    const loop = host.runLoop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    // Between the two idle timeouts nothing is tried.
+    expect(gateway.checkpointCommits).toHaveLength(2);
+    gateway.checkpointCommitFailure = undefined;
+    const summary = await loop;
 
     expect(summary.outcome).toBe("idle");
-    expect(gateway.checkpointCommits).toHaveLength(2);
+    expect(gateway.checkpointCommits).toHaveLength(3);
     expect(refusals).toHaveLength(2);
-    expect(gateway.checkpointRevision).toBeNull();
+    expect(gateway.checkpointRevision).toBe(0);
+    expect(
+      log.filter((event) => event === "worker.idle.stop_blocked"),
+    ).toHaveLength(1);
   });
 
   test("a retry due before the hold's limit starts no capture when its timer fires past the limit", async () => {
@@ -435,14 +454,14 @@ describe("WorkerHost checkpoints outside a turn", () => {
     gateway.enqueue("first");
     gateway.enqueue("second");
 
-    await host.runLoop();
+    const loop = host.runLoop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    const kinds = captures.map((capture) => capture.kind);
+    host.drain("received SIGTERM");
+    await loop;
 
     expect(log).toContain("worker.checkpoint.hold_ended");
-    expect(captures.map((capture) => capture.kind)).toEqual([
-      "turn_end",
-      "turn_end",
-      "before_idle_exit",
-    ]);
+    expect(kinds).toEqual(["turn_end", "turn_end", "before_idle_exit"]);
   });
 
   test("a capture refused at the turn's end is taken again before the idle exit, with no background work to wait for", async () => {
@@ -471,6 +490,83 @@ describe("WorkerHost checkpoints outside a turn", () => {
     ).toEqual([["1", 0]]);
   });
 
+  test("an idle timeout that finds the last turn still uncovered keeps the worker, counts it, and the next input runs on the same attempt", async () => {
+    const { captures, entries, gateway, host, log } = harness(twoTurns, {
+      failures: [REFUSED, REFUSED],
+    });
+    gateway.enqueue("write a file over the limit");
+
+    const loop = host.runLoop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    expect(log).not.toContain("worker.stopping");
+    gateway.enqueue("go on");
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(
+      gateway.calls.filter((call) => call === "bootstrapClaim"),
+    ).toHaveLength(1);
+    expect(captures.map((capture) => capture.kind)).toEqual([
+      "turn_end",
+      "before_idle_exit",
+      "turn_end",
+    ]);
+    // The second turn's own checkpoint covers both.
+    expect(gateway.finalized.map((call) => call.checkpoint?.revision)).toEqual([
+      undefined,
+      0,
+    ]);
+    expect(
+      entries.filter((entry) => entry.event === "worker.idle.stop_blocked"),
+    ).toEqual([
+      {
+        event: "worker.idle.stop_blocked",
+        fields: {
+          reason: "uncovered_turn",
+          turn_id: "1",
+          failures: 1,
+          metric: "idle_stop_blocked_total",
+          value: 1,
+        },
+      },
+    ]);
+  });
+
+  test("an uncovered turn's capture is tried again at each idle timeout, and the worker goes once one lands", async () => {
+    const { captures, gateway, host, log } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { failures: [REFUSED, REFUSED, REFUSED] },
+    );
+    gateway.enqueue("write a file over the limit, then remove it later");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(
+      log.filter((event) => event === "worker.idle.stop_blocked"),
+    ).toHaveLength(2);
+    expect(captures.map((capture) => capture.kind)).toEqual([
+      "turn_end",
+      "before_idle_exit",
+      "before_idle_exit",
+      "before_idle_exit",
+    ]);
+    expect(
+      gateway.checkpointCommits.map((call) => [
+        call.turn_id,
+        call.checkpoint.revision,
+      ]),
+    ).toEqual([["1", 0]]);
+  });
+
   test("a hold ends at its limit, not a backoff step past it, and no capture starts once it has", async () => {
     const { captures, gateway, host, log } = harness(twoTurns, {
       everyTime: INFRASTRUCTURE,
@@ -480,17 +576,17 @@ describe("WorkerHost checkpoints outside a turn", () => {
     gateway.enqueue("second");
     const started = performance.now();
 
-    const summary = await host.runLoop();
-
+    const loop = host.runLoop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    const kinds = captures.map((capture) => capture.kind);
     // One backoff step is 5 s; the hold gave the second turn its input after
     // 60 ms.
     expect(performance.now() - started).toBeLessThan(2_500);
+    host.drain("received SIGTERM");
+    const summary = await loop;
+
     expect(log).toContain("worker.checkpoint.hold_ended");
-    expect(captures.map((capture) => capture.kind)).toEqual([
-      "turn_end",
-      "turn_end",
-      "before_idle_exit",
-    ]);
+    expect(kinds).toEqual(["turn_end", "turn_end", "before_idle_exit"]);
     expect(summary.turns.map((turn) => turn.status)).toEqual([
       "completed",
       "completed",
