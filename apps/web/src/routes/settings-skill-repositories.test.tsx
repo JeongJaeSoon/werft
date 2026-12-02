@@ -956,7 +956,7 @@ describe("스킬 저장소 상세", () => {
     );
   });
 
-  test("현재 버전이 아닌 버전의 통과 검사는 결과 대신 아직 검사하지 않았다고 보인다", async () => {
+  test("현재 버전이 아닌 버전의 통과 검사는 결과 대신 다른 버전의 검사라 보이지 않는다고 말한다", async () => {
     const warned = check({
       version_id: NEXT_VERSION_ID,
       warnings: [
@@ -1797,12 +1797,12 @@ describe("스킬 스위치", () => {
       const control = () => screen.queryByRole("switch", { name: "pdf" });
       await settle(() => control() !== null);
       fireEvent.click(control() as HTMLElement);
-      await settle(
-        () =>
-          screen.queryByText(
-            "pdf 스킬을 켰습니다. 검사가 길어져 먼저 답합니다. 검사는 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
-          ) !== null,
-      );
+      const running = () =>
+        screen.queryByText(
+          "pdf 스킬을 켰습니다. 검사가 길어져 먼저 답합니다. 검사는 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
+        ) !== null;
+      await settle(running);
+      expect(running()).toBe(true);
       const row = () => control()?.closest("[role=row]")?.textContent ?? "";
       await settle(() => row().includes("유효"));
       expect(row()).toContain("유효");
