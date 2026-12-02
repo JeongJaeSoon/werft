@@ -14,10 +14,10 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresSessionControl } from "./index.ts";
 import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import { idempotencyKeys, receipts, sessions } from "./schema.ts";
-import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { fixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

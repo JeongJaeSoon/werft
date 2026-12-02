@@ -42,11 +42,17 @@ import {
   lockSessionForSources,
   recordSourceInput,
 } from "../conversations/turn-sources.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionStops,
+  createPostgresTaskCloses,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   agentReleases,
   memberships,
+  sessionOutcomes,
   sessionShares,
   sessions,
   slackInstallations,
@@ -57,7 +63,7 @@ import {
 import { CLOSE } from "../sessions/drain.ts";
 import { stopJoiningSession } from "../sessions/emergency-stop.ts";
 import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
-import { createPostgresTaskCloses } from "../sessions/task-close.ts";
+import { readSessionTask } from "../sessions/task-close.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import {
@@ -85,6 +91,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
@@ -140,12 +147,17 @@ export function recordingDatabase(client: PGlite) {
 
 /**
  * Each path A2 moves, run once on `db` against a DM and a channel of one
- * agent, by name in the order run. `record` is `recordingDatabase`'s.
+ * agent, by name in the order run (`statements`), and what some of them
+ * left, by what it shows (`checks`). `record` is `recordingDatabase`'s.
  */
 export async function a2Statements(
   db: Database,
   record: (run: () => Promise<unknown>) => Promise<string[]>,
-): Promise<Record<string, string[]>> {
+): Promise<{
+  statements: Record<string, string[]>;
+  checks: Record<string, unknown>;
+}> {
+  const checks: Record<string, unknown> = {};
   const ws = randomUUID();
   const person = randomUUID();
   const installationId = randomUUID();
@@ -270,6 +282,13 @@ export async function a2Statements(
   const out: Record<string, string[]> = {};
   const path = async (name: string, run: () => Promise<unknown>) => {
     out[name] = await record(run);
+  };
+  const revisionOf = async (sessionId: string) => {
+    const [found] = await db
+      .select({ revision: sessions.revision })
+      .from(sessions)
+      .where(eq(sessions.id, sessionId));
+    return found?.revision ?? 0;
   };
 
   // Hand-offs to a DM person's standalone session.
@@ -1623,13 +1642,11 @@ export async function a2Statements(
       SELECT claim_token IS NOT NULL AS claimed FROM slack_thread_status
       WHERE session_link_id = ${cleanLink}::uuid`),
   );
-  if (
-    !claimedLinks.includes(dirtyLink) ||
-    claimedLinks.includes(cleanLink) ||
-    cleanRow?.claimed !== false
-  ) {
-    throw new Error("a claim of thread statuses took a row it did not pick");
-  }
+  checks["a claim of thread statuses takes only the rows it picked"] = {
+    dirtyClaimed: claimedLinks.includes(dirtyLink),
+    cleanClaimed: claimedLinks.includes(cleanLink),
+    cleanRowClaimed: cleanRow?.claimed ?? null,
+  };
   // A paused session with a thread in a stopped channel: its stopped work
   // says the stop holds it, and once the channel is on again it does not.
   const pausedHere = await standalone();
@@ -1653,13 +1670,125 @@ export async function a2Statements(
       .where(eq(surfaceBindings.id, channelBinding));
   await stopChannel(true);
   const heldByStop = await replies.stoppedWork(pausedHere);
+  // Putting it back to work waits on the channel as well.
+  const controls = createPostgresSessionControl(db);
+  const control = {
+    principal: { ownerId: ws },
+    sessionId: pausedHere,
+    payloadHash: "a2-statements",
+    now: new Date(),
+  };
+  const revision = await revisionOf(pausedHere);
+  let resumed = "";
+  await path("controls.resumeAtomic (a stopped channel's thread)", async () => {
+    resumed = (
+      await controls.resumeAtomic({
+        ...control,
+        idempotencyKey: randomUUID(),
+        expectedRevision: revision,
+      })
+    ).outcome;
+  });
+  let decided = "";
+  await path(
+    "controls.decideRecoveryAtomic (a stopped channel's thread)",
+    async () => {
+      decided = (
+        await controls.decideRecoveryAtomic({
+          ...control,
+          idempotencyKey: randomUUID(),
+          decision: {
+            decision: "start_fresh",
+            expected_revision: revision,
+            reason: "go on",
+          },
+        })
+      ).outcome;
+    },
+  );
   await stopChannel(false);
   const heldAfter = await replies.stoppedWork(pausedHere);
-  if (
-    heldByStop?.emergencyStopHolds !== true ||
-    heldAfter?.emergencyStopHolds !== false
-  ) {
-    throw new Error("a paused session's work missed its channel's stop");
-  }
-  return out;
+  checks["a paused session's work follows its channel's stop"] = {
+    heldByStop: heldByStop?.emergencyStopHolds ?? null,
+    heldAfter: heldAfter?.emergencyStopHolds ?? null,
+    resumed,
+    decided,
+  };
+
+  // A task handed off from a DM: a pull request merged after its first
+  // primary link closes it, and its detail reads its thread's activity.
+  const handed = await standalone();
+  await db
+    .update(sessions)
+    .set({ taskClosing: TASK_CLOSING_DEFAULT })
+    .where(eq(sessions.id, handed));
+  await linkOf(handed, dmBinding, DM_CHANNEL, "600.990801");
+  await db.insert(sessionOutcomes).values({
+    id: randomUUID(),
+    ownerId: ws,
+    sessionId: handed,
+    type: "github_pull_request",
+    url: "https://example.invalid/repo/pull/1",
+    externalId: "1",
+    state: "merged",
+    stateChangedAt: new Date(Date.now() + 60_000),
+  });
+  await path("readSessionTask (a handed-off task)", () =>
+    readSessionTask(db, handed, slackSessionCloseParticipation),
+  );
+  let closedOnMerge = 0;
+  await path(
+    "taskCloses.closeOnPullRequests (merged after the hand-off)",
+    async () => {
+      closedOnMerge = await closes.closeOnPullRequests(10);
+    },
+  );
+  const [handedRow] = await db
+    .select({ reason: sessions.taskClosedReason })
+    .from(sessions)
+    .where(eq(sessions.id, handed));
+  checks["a pull request merged after a hand-off closes the task"] = {
+    closed: closedOnMerge,
+    reason: handedRow?.reason ?? null,
+  };
+
+  // A stop's cancel of a thread's queued input marks the thread's status.
+  const queuedHere = await standalone();
+  const queuedLink = await linkOf(
+    queuedHere,
+    channelBinding,
+    "C0A2STMT",
+    "600.990901",
+  );
+  await db.insert(turns).values({
+    sessionId: queuedHere,
+    sequence: 1,
+    message: "wait",
+    status: "queued",
+  });
+  const dirtyRev = async () =>
+    rowsOf<{ rev: number | null }>(
+      await db.execute(sql`
+        SELECT (SELECT dirty_rev FROM slack_thread_status
+          WHERE session_link_id = ${queuedLink}::uuid) AS rev`),
+    )[0]?.rev ?? null;
+  const revBefore = await dirtyRev();
+  let cancelled = -1;
+  await path(
+    "sessionStops.cancelQueued (a thread's queued input)",
+    async () => {
+      const stopped = await createPostgresSessionStops(db).cancelQueued({
+        principal: { ownerId: ws },
+        sessionId: queuedHere,
+        idempotencyKey: randomUUID(),
+      });
+      cancelled = stopped.outcome === "cancelled" ? stopped.cancelled : -1;
+    },
+  );
+  const revAfter = await dirtyRev();
+  checks["a stop's cancel of a thread's queued input marks its status"] = {
+    cancelled,
+    marked: revAfter !== null && (revBefore === null || revAfter > revBefore),
+  };
+  return { statements: out, checks };
 }

@@ -26,6 +26,7 @@ import {
   RECEIPT_ID,
   type Recorded,
   USER_ID,
+  WORKSPACE_ID,
 } from "../test-support/fake-api.ts";
 import {
   appHarness,
@@ -51,6 +52,17 @@ const TAB = "/settings/workspace/skills?tab=repositories";
 const PAGE = `/settings/workspace/skills/repositories/${REPOSITORY_ID}`;
 const VERSION_ID = "9a8b7c6d-0000-4000-8000-000000000001";
 const AT = "2026-11-28T09:00:00.000Z";
+const GITHUB_APPS = `/v1/workspaces/${WORKSPACE_ID}/github-apps`;
+const githubApp = (role: "author" | "reviewer") => ({
+  role,
+  app_id: role === "author" ? 101 : 102,
+  slug: `werft-${role}`,
+  name: `werft-${role}`,
+  html_url: `https://github.com/apps/werft-${role}`,
+  private_key: { updated_at: AT, updated_by: null },
+  created_at: AT,
+  updated_at: AT,
+});
 const sha = (char: string) => char.repeat(40);
 const GENERATION = skillRepositoryGenerationSchema.parse(3);
 const skillId = (n: number) => `7c8d9e0f-0000-4000-8000-00000000000${n}`;
@@ -550,7 +562,7 @@ describe("스킬 저장소 추가", () => {
       apiError(400, "BAD_REQUEST", "Only a public repository", false, {
         reason_code: "repository_not_public",
       }),
-      "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
+      "App이 설치되지 않은 저장소는 공개 저장소만 따라갈 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가합니다.",
     ],
     [
       "ref가 없음",
@@ -655,6 +667,66 @@ describe("스킬 저장소 추가", () => {
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain("GitHub");
     expect(alert.textContent).not.toContain("GitHub did not answer");
+  });
+
+  test("App이 읽지 못한 저장소의 거절은 비공개 저장소를 더하는 길과 App 설치·연동 화면으로 가는 단추를 보인다", async () => {
+    renderAt(TAB, {
+      ...asOwner,
+      [`GET ${LIST}`]: () => json(200, { items: [] }),
+      [`GET ${GITHUB_APPS}`]: () =>
+        json(200, {
+          github_apps: [githubApp("reviewer"), githubApp("author")],
+        }),
+      [`POST ${LIST}`]: () =>
+        apiError(400, "BAD_REQUEST", "Not reachable", false, {
+          reason_code: "repository_not_reachable",
+        }),
+    });
+    const { user, dialog } = await open();
+    expect(dialog.textContent).toContain(
+      "비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
+    );
+    expect(within(dialog).queryByRole("link") === null).toBe(true);
+    await user.type(
+      within(dialog).getByLabelText("GitHub 저장소"),
+      "acme/private-skills",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "이 주소의 저장소를 읽지 못했습니다. 비공개 저장소라면 Werft GitHub App이 그 저장소에 설치되어 있어야 합니다. GitHub에서 App 설치에 이 저장소를 더한 뒤 다시 추가합니다. 공개 저장소라면 owner와 이름을 확인합니다.",
+    );
+    const install = await within(dialog).findByRole("link", {
+      name: "GitHub에서 App 설치 열기 (새 탭에서 열림)",
+    });
+    expect(install.getAttribute("href")).toBe(
+      "https://github.com/apps/werft-author/installations/new",
+    );
+    expect(install.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(within(dialog).getByText("설치할 App: werft-author")).toBeDefined();
+    expect(
+      within(dialog)
+        .getByRole("link", { name: "연동 > GitHub 열기" })
+        .getAttribute("href"),
+    ).toBe("/settings/workspace/integrations/github");
+  });
+
+  test("다른 이유의 거절에는 설치 단추가 없다", async () => {
+    renderAt(TAB, {
+      ...asOwner,
+      [`GET ${LIST}`]: () => json(200, { items: [] }),
+      [`POST ${LIST}`]: () =>
+        apiError(400, "BAD_REQUEST", "The ref names no commit", false, {
+          reason_code: "ref_not_found",
+        }),
+    });
+    const { user, dialog } = await open();
+    await user.type(
+      within(dialog).getByLabelText("GitHub 저장소"),
+      "anthropics/skills",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    await within(dialog).findByRole("alert");
+    expect(within(dialog).queryByRole("link") === null).toBe(true);
   });
 });
 
@@ -916,6 +988,111 @@ describe("스킬 저장소 상세", () => {
       [`GET ${ONE}`]: () => apiError(404, "NOT_FOUND", "No such repository"),
     });
     expect(await screen.findByText("이 저장소가 없습니다.")).toBeDefined();
+  });
+});
+
+describe("App 설치로 읽는 저장소", () => {
+  type SyncResult = NonNullable<SkillRepositoryView["last_sync"]>["result"];
+  // A result this release does not know is cast in: a later API writes one.
+  const synced = (result: SyncResult | "from_a_later_release") => ({
+    last_sync: {
+      at: AT,
+      trigger: { kind: "daily" as const, user_id: null },
+      commit: null,
+      result: result as SyncResult,
+      issues: [],
+    },
+  });
+
+  test("정보에 읽는 방법이 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([on(1, "pdf")], { access: "installation" })),
+    });
+    await rowOf("pdf");
+    expect(screen.getByText("App 설치")).toBeDefined();
+  });
+
+  test("App 설치에서 빠진 저장소는 아무것도 읽지 않았다고 알리고 설치로 가는 단추를 보인다", async () => {
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${GITHUB_APPS}`]: () =>
+        json(200, { github_apps: [githubApp("author")] }),
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([on(1, "pdf")], {
+            access: "installation",
+            ...synced("access_lost"),
+          }),
+        ),
+    });
+    await rowOf("pdf");
+    expect(
+      screen.getByText(/App 설치에서 이 저장소가 빠졌거나/).textContent,
+    ).toContain("승인을 기다리는 버전은 승인할 수 없습니다.");
+    expect(
+      (
+        await screen.findByRole("link", {
+          name: "GitHub에서 App 설치 열기 (새 탭에서 열림)",
+        })
+      ).getAttribute("href"),
+    ).toBe("https://github.com/apps/werft-author/installations/new");
+    expect(screen.getByText(/하루 확인 · App 설치로 읽지 못함/)).toBeDefined();
+  });
+
+  test("App 설치가 덮게 된 공개 저장소는 App 설치로 읽기를 보내고, 새 내용은 승인을 기다린다고 말한다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(200, detail([on(1, "pdf")], synced("access_changed"))),
+      [`POST ${ONE}/access`]: () =>
+        json(200, {
+          ...detail([on(1, "pdf")], {
+            access: "installation",
+            generation: skillRepositoryGenerationSchema.parse(4),
+          }),
+          receipt_id: RECEIPT_ID,
+          check: "checked",
+        }),
+    });
+    await rowOf("pdf");
+    expect(
+      screen.getByText(/공개 저장소로는 읽지 않았습니다/).textContent,
+    ).toContain("새 내용은 승인을 기다립니다.");
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "App 설치로 읽기" }));
+    expect(
+      await screen.findByText(
+        "이제 App 설치로 읽습니다. 새로 읽은 내용은 승인을 기다립니다.",
+      ),
+    ).toBeDefined();
+    expect(writes(api.calls)).toEqual([
+      ["POST", `${ONE}/access`, { access: "installation" }],
+    ]);
+    expect(sentGenerations(api.calls)).toEqual([String(GENERATION)]);
+  });
+
+  test("새 API가 쓴, 이 화면이 모르는 확인 결과는 모른다고 말한다", async () => {
+    // Production only warns on an answer outside the contract.
+    renderAt(
+      PAGE,
+      {
+        ...asOwner,
+        [`GET ${ONE}`]: () =>
+          json(200, detail([on(1, "pdf")], synced("from_a_later_release"))),
+      },
+      "ko",
+      "warn",
+    );
+    await rowOf("pdf");
+    expect(
+      screen.getByText(
+        "마지막 확인의 결과를 이 화면이 알지 못합니다. 웹과 API를 같은 판으로 올립니다.",
+      ),
+    ).toBeDefined();
+    expect(screen.getByText(/하루 확인 · 알 수 없는 상태/)).toBeDefined();
   });
 });
 
@@ -2795,7 +2972,7 @@ describe("스킬을 켠 결과", () => {
       apiError(400, "BAD_REQUEST", "Only a public repository", false, {
         reason_code: "repository_not_public",
       }),
-      "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
+      "App이 설치되지 않은 저장소는 공개 저장소만 따라갈 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가합니다.",
     ],
     [
       "그 사이 바뀐 저장소",

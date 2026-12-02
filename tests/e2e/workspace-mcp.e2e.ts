@@ -402,6 +402,13 @@ beforeAll(async () => {
     name: PROBE,
   });
   expect(team.status).toBe(201);
+  // The managing team's members administer the agent: it needs one.
+  const me = await web<{ user: { id: string } }>("GET", "/v1/auth/me");
+  expect(me.status).toBe(200);
+  const joined = await web("POST", `/v1/teams/${team.body.team.id}/members`, {
+    user_id: me.body.user.id,
+  });
+  expect(joined.status).toBe(200);
   const created = await web<{
     agent: { id: string };
     versions: { id: string }[];

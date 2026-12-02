@@ -48,9 +48,9 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
 import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
+import type { SessionHoldParticipation } from "./input-participation.ts";
 import { closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
@@ -313,6 +313,7 @@ function settledResultJson(
 export function decideRecoveryAtomic(
   db: Database,
   input: RecoveryDecisionInput,
+  hold: SessionHoldParticipation,
 ): Promise<RecoveryDecisionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -351,7 +352,7 @@ export function decideRecoveryAtomic(
     if (
       (decision.decision === "start_fresh" ||
         decision.decision === "retry_restore") &&
-      (await emergencyStopHolds(tx, sessionId))
+      (await hold.sessionHeld(tx, sessionId))
     ) {
       return { outcome: "emergency_stopped" };
     }
@@ -1092,6 +1093,7 @@ export async function closeSessionRow(
 export function resumeAtomic(
   db: Database,
   input: ResumeSessionInput,
+  hold: SessionHoldParticipation,
 ): Promise<ResumeSessionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -1156,7 +1158,7 @@ export function resumeAtomic(
     if (session.sourceDeletedAt !== null) return { outcome: "source_deleted" };
     // An admin stopped the agent in the session's channel: only turning the
     // channel on again lets it go on.
-    if (await emergencyStopHolds(tx, sessionId)) {
+    if (await hold.sessionHeld(tx, sessionId)) {
       return { outcome: "emergency_stopped" };
     }
     // stopping: the kill is not yet observed. recovery_required: a turn is

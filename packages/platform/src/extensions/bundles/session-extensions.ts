@@ -1,4 +1,4 @@
-import type { RuntimeKind } from "@werft-ai/contracts";
+import type { GitHubRepositoryId, RuntimeKind } from "@werft-ai/contracts";
 import type { SkillCalling } from "@werft-ai/runtime-core";
 import type {
   ExtensionBundle,
@@ -22,7 +22,21 @@ const refOf = (bundle: ExtensionBundle): ExtensionRef => ({
   name: bundle.name,
   digest: bundle.digest,
   manifest: bundle.manifest,
+  source: extensionSourceOf(bundle.git),
 });
+
+/**
+ * The repository a version was read from, as its row stored it when it was
+ * registered; null for an upload, and for a row that holds no usable id.
+ */
+export function extensionSourceOf(
+  git: { repositoryId: number } | null,
+): GitHubRepositoryId | null {
+  const id = git?.repositoryId;
+  return id !== undefined && Number.isSafeInteger(id) && id > 0
+    ? (id as GitHubRepositoryId)
+    : null;
+}
 
 async function scopesOf(
   deps: SessionExtensionsDeps,

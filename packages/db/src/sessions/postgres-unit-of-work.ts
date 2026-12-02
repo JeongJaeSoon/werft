@@ -181,6 +181,10 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import {
+  closeWithoutSurface,
+  type SessionCloseParticipation,
+} from "./close-participation.ts";
 import { contextGapAttention } from "./context-gap.ts";
 import { drainAttention } from "./drain.ts";
 import { enqueueWithin } from "./enqueue.ts";
@@ -870,7 +874,12 @@ export function createPostgresSessionUnitOfWork(
         await recordAcceptance(tx, scope, input.payloadHash, {
           id: receiptId,
           targetRef: { session_id: sessionId, turn_id: "1", request_id: null },
-          result: response,
+          // A replay answers through the response schema, which drops
+          // `extension_plugins`: only the receipt keeps it.
+          result:
+            input.extensionPlugins && input.extensionPlugins.length > 0
+              ? { ...response, extension_plugins: input.extensionPlugins }
+              : response,
         });
         return { outcome: "accepted", response };
       });
@@ -1576,6 +1585,11 @@ function specOf(stored: unknown): SpecSource | null {
   return parsed.success ? parsed.data : null;
 }
 
+/**
+ * The session reads. `closeParticipation` is the surface's part in a task's
+ * detail; left out, as for an installation no surface takes part in, a task
+ * has no thread whose activity counts (closeWithoutSurface).
+ */
 export function createPostgresSessionReader(
   db: Database,
   options: {
@@ -1586,6 +1600,7 @@ export function createPostgresSessionReader(
     // be read without it.
     archivedEvents?: ArchivedEventSource;
   } = {},
+  closeParticipation: SessionCloseParticipation = closeWithoutSurface,
 ): SessionReader {
   const archiveCache: ArchivedEventCache | undefined =
     options.archivedEvents === undefined
@@ -2369,7 +2384,7 @@ export function createPostgresSessionReader(
             task:
               row.taskClosing === null
                 ? null
-                : await readSessionTask(tx, sessionId),
+                : await readSessionTask(tx, sessionId, closeParticipation),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

@@ -1244,6 +1244,59 @@ async function domainImportsIn(src: string, prefix: string): Promise<string[]> {
   return [...new Set(found)];
 }
 
+/** The names a file imports or re-exports from other modules, as they are named there. */
+function importedNames(source: ts.SourceFile): string[] {
+  const names: string[] = [];
+  for (const statement of source.statements) {
+    const bindings = ts.isImportDeclaration(statement)
+      ? statement.importClause?.namedBindings
+      : ts.isExportDeclaration(statement) && statement.moduleSpecifier
+        ? statement.exportClause
+        : undefined;
+    if (
+      bindings &&
+      (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))
+    )
+      for (const element of bindings.elements)
+        names.push((element.propertyName ?? element.name).text);
+  }
+  return names;
+}
+
+/**
+ * Where the db's session runtime (sessions/) and its Wache folders meet: a
+ * conversations or surface file reaches sessions only through
+ * sessions/index.ts, a sessions file imports no surface file, and the
+ * surface's parts the session factories take (slackSession…Participation)
+ * are put together with them only in packages/db/src/index.ts: no product
+ * file outside surface/ imports one. Test files and testing/ are left out.
+ * Returns "<rule>: <file> -> <target>" lines.
+ */
+export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
+  const src = join(repo, "packages", "db", "src");
+  const found: string[] = [];
+  for (const file of await productSourcesIn(src)) {
+    const from = slashed(relative(src, file));
+    const domain = from.includes("/") ? from.split("/")[0] : "";
+    if (domain === "testing") continue;
+    for (const target of await relativeTargets(file, src)) {
+      if (
+        (domain === "conversations" || domain === "surface") &&
+        target.startsWith("sessions/") &&
+        target !== "sessions/index.ts"
+      )
+        found.push(`Wache to a sessions internal: ${from} -> ${target}`);
+      if (domain === "sessions" && target.startsWith("surface/"))
+        found.push(`sessions to surface: ${from} -> ${target}`);
+    }
+    if (domain !== "surface" && from !== "index.ts")
+      for (const name of importedNames(await parse(file)))
+        if (/^slackSession\w*Participation$/.test(name))
+          found.push(`a surface part outside index.ts: ${from} -> ${name}`);
+  }
+  return found.sort();
+}
+
 /**
  * L1: the layers point one way. Wache (the always-on layer) may use Kiel (the
  * session runtime); a Kiel domain never imports a Wache domain, through its
@@ -2181,11 +2234,15 @@ export async function impurities(
   return found.sort();
 }
 
+/**
+ * The view-model files R6 reads: contracts surface/, and the one in shared/
+ * that every surface and the session API word a waiting request with.
+ */
 export async function surfaceImpurities(repo: string): Promise<string[]> {
-  return impurities(
-    repo,
-    await productSourcesIn(join(contractsSrc(repo), "surface")),
-  );
+  return impurities(repo, [
+    ...(await productSourcesIn(join(contractsSrc(repo), "surface"))),
+    join(contractsSrc(repo), "shared", "present-action.ts"),
+  ]);
 }
 
 /** R7: platform reaches outside services through a port, never `fetch`. Counts per file. */
@@ -4046,6 +4103,49 @@ describe("architecture", () => {
     ]);
   });
 
+  test("db sessions and its Wache folders meet only at index.ts: Wache reaches sessions through sessions/index.ts, sessions imports no surface file, and only index.ts puts a surface part with a session factory", async () => {
+    expect(await dbSessionSurfaceSeams(root)).toEqual([]);
+  });
+
+  test("the db sessions seam catches a Wache import of a sessions internal, a sessions import of surface, and a surface part imported outside index.ts, and leaves sessions/index.ts, tests and testing/ alone", async () => {
+    expect(
+      await inFixture(
+        {
+          "packages/db/src/surface/caller.ts": [
+            'import { stopSessionsWork } from "../sessions/index.ts";',
+            'import { stopSession } from "../sessions/emergency-stop.ts";',
+            'import { type SessionStopParticipation } from "../sessions";',
+          ].join("\n"),
+          "packages/db/src/conversations/reader.ts":
+            'import { closeAtomic } from "../sessions/close-control.ts";',
+          "packages/db/src/sessions/index.ts": stub,
+          "packages/db/src/sessions/emergency-stop.ts":
+            'import { slackSessionStopParticipation } from "../surface/channel-stop.ts";',
+          "packages/db/src/sessions/close-control.ts": stub,
+          "packages/db/src/sessions/close-control.test.ts":
+            'import "../surface/channel-stop.ts";',
+          "packages/db/src/surface/channel-stop.ts":
+            "export const slackSessionStopParticipation = {};",
+          "packages/db/src/access-control/bindings.ts":
+            'export { slackSessionStopParticipation } from "../surface/channel-stop.ts";',
+          "packages/db/src/testing/fixture.ts": [
+            'import { slackSessionStopParticipation } from "../surface/channel-stop.ts";',
+            'import "../sessions/close-control.ts";',
+          ].join("\n"),
+          "packages/db/src/index.ts":
+            'import { slackSessionStopParticipation } from "./surface/channel-stop.ts";',
+        },
+        dbSessionSurfaceSeams,
+      ),
+    ).toEqual([
+      "Wache to a sessions internal: conversations/reader.ts -> sessions/close-control.ts",
+      "Wache to a sessions internal: surface/caller.ts -> sessions/emergency-stop.ts",
+      "a surface part outside index.ts: access-control/bindings.ts -> slackSessionStopParticipation",
+      "a surface part outside index.ts: sessions/emergency-stop.ts -> slackSessionStopParticipation",
+      "sessions to surface: sessions/emergency-stop.ts -> surface/channel-stop.ts",
+    ]);
+  });
+
   test("L1: no Kiel domain imports a Wache domain in contracts, platform or db, and the pairs only shrink", async () => {
     expect(
       await l1Problems(root, baselineCounts("kielToWacheImports")),
@@ -4811,21 +4911,20 @@ describe("architecture", () => {
     ]);
   });
 
-  test("R6: contracts surface/ files are pure", async () => {
+  test("R6: contracts surface/ files and shared/present-action.ts are pure", async () => {
     expect(await surfaceImpurities(root)).toEqual([]);
   });
 
-  test("R6 already holds for the two view-model files that move into surface/", async () => {
-    const surface = join(contractsSrc(root), "surface");
+  test("R6 holds for the two view-model files, present-turn-event.ts in surface/ and present-action.ts in shared/", async () => {
     expect(
       await impurities(root, [
-        join(surface, "present-turn-event.ts"),
-        join(surface, "present-action.ts"),
+        join(contractsSrc(root), "surface", "present-turn-event.ts"),
+        join(contractsSrc(root), "shared", "present-action.ts"),
       ]),
     ).toEqual([]);
   });
 
-  test("R6 catches zod, node:, a phrase-file import, and Date, Intl, process and fetch", async () => {
+  test("R6 catches zod, node:, a phrase-file import, and Date, Intl, process and fetch, in surface/ and in shared/present-action.ts", async () => {
     const surface = "packages/contracts/src/surface";
     const bad = `${surface}/bad.ts`;
     expect(
@@ -4843,6 +4942,12 @@ describe("architecture", () => {
             'export const d = () => new globalThis["Date"]();',
           ].join("\n"),
           [`${surface}/bad.test.ts`]: "export const t = new Date();",
+          "packages/contracts/src/shared/present-action.ts": [
+            'import { z } from "zod";',
+            "export const at = () => new Date();",
+          ].join("\n"),
+          "packages/contracts/src/shared/other.ts":
+            "export const t = new Date();",
           [`${surface}/ok.ts`]: [
             "// Date and fetch only appear in this comment",
             'import type { Phase } from "../api/event.ts";',
@@ -4853,6 +4958,8 @@ describe("architecture", () => {
         surfaceImpurities,
       ),
     ).toEqual([
+      "packages/contracts/src/shared/present-action.ts -> Date",
+      "packages/contracts/src/shared/present-action.ts -> import zod",
       `${bad} -> Date`,
       `${bad} -> Date`,
       `${bad} -> Intl`,

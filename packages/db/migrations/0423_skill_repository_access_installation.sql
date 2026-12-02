@@ -1,0 +1,2 @@
+ALTER TABLE "skill_repositories" DROP CONSTRAINT "skill_repositories_access_check";--> statement-breakpoint
+ALTER TABLE "skill_repositories" ADD CONSTRAINT "skill_repositories_access_check" CHECK ("skill_repositories"."access" IN ('public', 'installation'));

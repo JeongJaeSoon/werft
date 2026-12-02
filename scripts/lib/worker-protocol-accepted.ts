@@ -16,30 +16,9 @@ export const ACCEPTED: readonly {
   proof: string;
 }[] = [
   {
-    problem: 'error $.error.code: the receiver refuses "NO_APPROVER"',
-    why: "Only a registration answers NO_APPROVER, as a 409 that is not retryable. A baseline worker cannot read the code, so it takes the answer as an untyped refusal it does not retry and closes the request as refused: the engine denies the call at once, as a worker that reads the code does.",
-    proof: "apps/worker/src/gateway-client.test.ts",
-  },
-  {
-    problem: 'error $.error.code: the receiver refuses "LAST_AGENT_ADMIN"',
-    why: "Only DELETE /v1/agents/{id}/admins/{kind}/{subject_id} answers it (409), a public /v1 route for a signed-in person; no worker route answers it and a worker never calls that one.",
-    proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
-  },
-  {
     problem: 'error $.error.code: the receiver refuses "LAST_ADMIN"',
     why: "Only PATCH /v1/members/{user_id} and POST /v1/members/{user_id}/disable answer it (409), public /v1 routes for a signed-in admin; no worker route answers it and a worker never calls those.",
     proof: "apps/control-host/src/api/routes/access-control/members.test.ts",
-  },
-  {
-    problem:
-      'error $.error.code: the receiver refuses "ADMIN_SUBJECT_INACTIVE"',
-    why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in admin; no worker route answers it and a worker never calls that one.",
-    proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
-  },
-  {
-    problem: 'error $.error.code: the receiver refuses "AGENT_NOT_OWNERLESS"',
-    why: "Only POST /v1/ownerless-agents/{id}/admins answers it (409), a public /v1 route for a signed-in admin; no worker route answers it and a worker never calls that one.",
-    proof: "apps/control-host/src/api/routes/access-control/teams.test.ts",
   },
   {
     problem:
@@ -52,5 +31,17 @@ export const ACCEPTED: readonly {
       '/bootstrap-claim response $.restore_runtime_configs[].extensions[].name: the receiver requires pattern "^[a-z0-9][a-z0-9-]{0,63}$"; the sender\'s is "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"',
     why: "A name with a colon is a repository skill's `<source>:<name>`, pinned only by a session that a worker claims after announcing `qualified_extension_names`, which a baseline worker cannot send; the claim refuses any other worker before anything is bound or rotated. A restore config carries the same session's pins.",
     proof: "packages/db/src/env-variables.integration.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.extensions[].plugin_name: the receiver refuses this key (additionalProperties: false)",
+    why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",
+    proof: "packages/db/src/extensions/skills/plugin-names-claim.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].extensions[].plugin_name: the receiver refuses this key (additionalProperties: false)",
+    why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",
+    proof: "packages/db/src/extensions/skills/plugin-names-claim.test.ts",
   },
 ];

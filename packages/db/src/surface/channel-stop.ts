@@ -21,6 +21,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+import { touchSlackThreadStatus } from "./slack-thread-status.ts";
 
 const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
 
@@ -212,9 +213,13 @@ export async function markCutTurnsTold(
     ON CONFLICT (dedupe_key) DO NOTHING`);
 }
 
-/** The Slack threads' part in stopping a session of theirs. */
+/**
+ * The Slack threads' part in stopping a session of theirs. A requester's
+ * stop that cancelled queued input changes what the thread's status says.
+ */
 export const slackSessionStopParticipation: SessionStopParticipation = {
   turnsCut: markCutTurnsTold,
+  queuedInputCancelled: touchSlackThreadStatus,
 };
 
 /**

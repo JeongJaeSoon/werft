@@ -1930,6 +1930,10 @@ const skillRepositories =
         reader: skillReader,
         apps: skillRepositoryListing.apps,
         installations: (app) => githubAppDirectory.installations(app),
+        installationFor: (app, repo) =>
+          githubAppDirectory.installationFor(app, repo),
+        installation: (app, installationId) =>
+          githubAppDirectory.installation(app, installationId),
         bundles: checkBeyondRequest(skillBundles),
         // No error message: a store's can quote what a check found in a file.
         failed: (error, fields) =>

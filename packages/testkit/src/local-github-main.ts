@@ -25,20 +25,33 @@ try {
   writeFileSync(keyFile, privateKey, { flag: "wx", mode: 0o600 });
 }
 if (privateKey.trim() === "") throw new Error(`${keyFile} is empty`);
+const owner = env.FAKE_GIT_OWNER ?? "agent";
+const repositories = process.argv.slice(2);
+if (repositories.length === 0)
+  throw new Error("at least one repository is required");
+// A private skills repository the App is installed on, as a workspace adds
+// one once it installed the App there.
+const PRIVATE_SKILLS = "fixtures/private-skills";
 const git = await startFakeGitHub({
   appId: 1,
   installationId: 1,
+  // The App covers the sample repositories and the private skills one: the
+  // public skills repositories are read through the public path, as on
+  // GitHub where the App is not installed on anthropics/skills.
+  installedOn: [
+    ...repositories.map((name) => `${owner}/${name}`),
+    PRIVATE_SKILLS,
+  ],
+  // The verify stack takes the App off a repository and installs it again.
+  control: true,
   publicKey: createPublicKey(privateKey)
     .export({ type: "spki", format: "pem" })
     .toString(),
   hostname: "0.0.0.0",
   port: Number(env.FAKE_GIT_PORT ?? "3000"),
 });
-const repositories = process.argv.slice(2);
-if (repositories.length === 0)
-  throw new Error("at least one repository is required");
 for (const name of repositories) {
-  await git.createRepository(env.FAKE_GIT_OWNER ?? "agent", name, {
+  await git.createRepository(owner, name, {
     "README.md": `# ${name}\n`,
   });
 }
@@ -64,6 +77,15 @@ await git.createRepository(
     private: false,
     license: "Apache-2.0",
   },
+);
+await git.createRepository(
+  "fixtures",
+  "private-skills",
+  {
+    "skills/private-notes/SKILL.md":
+      "---\nname: private-notes\ndescription: Use when writing private notes\n---\nStart every note with fixture-private-v1.\n",
+  },
+  { private: true },
 );
 for (const [code, files] of Object.entries(MARKETPLACE_REFUSALS)) {
   await git.createRepository("fixtures", code.replaceAll("_", "-"), files(), {

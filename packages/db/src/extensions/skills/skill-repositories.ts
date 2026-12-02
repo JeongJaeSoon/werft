@@ -197,6 +197,8 @@ export function gateRecordOf(value: unknown): RepositoryGateRecord | null {
 const UNREADABLE_SYNC: ReadonlySet<unknown> = new Set([
   "source_missing",
   "owner_changed",
+  "access_lost",
+  "access_changed",
 ]);
 
 /**
@@ -355,7 +357,7 @@ function repositoryOf(row: Row, skillCount: number): SkillRepository {
     repository: row.repository,
     sourceName: row.sourceName,
     ref: row.ref,
-    access: "public",
+    access: row.access === "installation" ? "installation" : "public",
     connectionId: row.connectionId,
     installationId: row.installationId,
     ownerId: row.ownerId,
@@ -615,6 +617,43 @@ async function lockedShared(
     .limit(1)
     .for("share");
   return row;
+}
+
+/**
+ * Points the repository, and the source rows of its skills, at another
+ * reader under a new generation: a check that read GitHub under the one
+ * before writes nothing, and a version's approval waits for a check under
+ * this one.
+ */
+async function moveReader(
+  tx: Database,
+  row: Row,
+  reader: {
+    connectionId: string;
+    installationId: number;
+    access: "public" | "installation";
+  },
+): Promise<Row> {
+  const [updated] = await tx
+    .update(skillRepositories)
+    .set({
+      ...reader,
+      generation: row.generation + 1,
+      updatedAt: DB_NOW,
+    })
+    .where(eq(skillRepositories.id, row.id))
+    .returning();
+  if (!updated) throw new Error("skill repository vanished in its tx");
+  await tx
+    .update(skillGitSources)
+    .set({ ...reader, updatedAt: DB_NOW })
+    .where(
+      and(
+        eq(skillGitSources.workspaceId, row.workspaceId),
+        eq(skillGitSources.repositorySourceId, row.id),
+      ),
+    );
+  return updated;
 }
 
 const LEASE_FREE = {
@@ -911,6 +950,7 @@ export function createPostgresSkillRepositoryStore(
           ref: input.ref,
           connectionId: input.connectionId,
           installationId: input.installationId,
+          access: input.access,
           ownerId: input.github.ownerId,
           license: input.read.license,
           lastCommit: input.read.commit,
@@ -1115,6 +1155,69 @@ export function createPostgresSkillRepositoryStore(
           repository: await withCount(tx, updated),
           receiptId: input.receiptId,
         };
+      });
+    },
+
+    setAccess(input) {
+      return db.transaction(async (tx) => {
+        const manager = await managerOf(tx, input);
+        if ("outcome" in manager) return manager;
+        const row = await locked(tx, input.workspaceId, input.id);
+        if (!row || row.removedAt !== null) return { outcome: "not_found" };
+        if (input.ifMatch !== undefined && row.generation !== input.ifMatch) {
+          return { outcome: "mismatch", current: row.generation };
+        }
+        if (row.access === "installation") {
+          return { outcome: "unchanged", repository: await withCount(tx, row) };
+        }
+        // The installation was looked up against the row as it was then.
+        if (row.generation !== input.generation) return { outcome: "changed" };
+        const updated = await moveReader(tx, row, {
+          connectionId: input.connectionId,
+          installationId: input.installationId,
+          access: "installation",
+        });
+        await writeSucceededReceipt(tx, input.principal, {
+          id: input.receiptId,
+          operation: "update_skill_repository_access",
+          resource: { kind: "workspace", id: input.workspaceId },
+          workspaceId: input.workspaceId,
+          result: {
+            skill_repository_id: updated.id,
+            repository_id: updated.repositoryId,
+            from: row.access,
+            to: updated.access,
+            connection_id: updated.connectionId,
+            installation_id: updated.installationId,
+            generation: updated.generation,
+          },
+        });
+        return {
+          outcome: "updated",
+          repository: await withCount(tx, updated),
+          receiptId: input.receiptId,
+        };
+      });
+    },
+
+    moveInstallation(input) {
+      return db.transaction(async (tx) => {
+        const row = await locked(tx, input.workspaceId, input.id);
+        if (
+          !row ||
+          row.removedAt !== null ||
+          row.checkingToken !== input.token ||
+          row.generation !== input.generation ||
+          row.access !== "installation"
+        ) {
+          return null;
+        }
+        const updated = await moveReader(tx, row, {
+          connectionId: row.connectionId,
+          installationId: input.installationId,
+          access: "installation",
+        });
+        return withCount(tx, updated);
       });
     },
 

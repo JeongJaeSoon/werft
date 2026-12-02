@@ -211,6 +211,15 @@ export type FakeGitHub = {
   failApp(appId: number, status: number | undefined): void;
   /** While on, `GET /app/installations` lists every installation suspended. */
   suspendInstallations(on: boolean): void;
+  /**
+   * The first App's installation from now on: another `id` is the App
+   * installed again; `installedOn` the repositories it covers, as the
+   * option (unset: every served repository).
+   */
+  setInstallation(change: {
+    id?: number;
+    installedOn?: string[] | undefined;
+  }): void;
   /** What every installation says as its `created_at` from now on. */
   setInstallationCreatedAt(at: Date): void;
   /** Another private key GitHub takes for the first App, as a new key is. */
@@ -273,6 +282,11 @@ export type FakeGitHubOptions = {
    */
   installedOn?: string[];
   slug?: string;
+  /**
+   * Serves `POST /_fake/installation` (`setInstallation`'s argument as
+   * JSON), for a stack that runs the fake in a process of its own.
+   */
+  control?: boolean;
   /** See `setPermissions`. */
   permissions?: FakeGitHubPermissions;
   /**
@@ -496,8 +510,7 @@ export async function startFakeGitHub(
   }
 
   function installedOn(appId: number, repository: string): boolean {
-    const on =
-      appId === second?.appId ? second.installedOn : options.installedOn;
+    const on = appId === second?.appId ? second.installedOn : firstInstalledOn;
     return on === undefined || on.includes(repository);
   }
 
@@ -557,6 +570,15 @@ export async function startFakeGitHub(
   let failingUser = false;
   const appFailures = new Map<number, number>();
   let suspended = false;
+  let installationId = options.installationId ?? 1;
+  let firstInstalledOn = options.installedOn;
+  const setInstallation = (change: {
+    id?: number;
+    installedOn?: string[] | undefined;
+  }) => {
+    if (change.id !== undefined) installationId = change.id;
+    if ("installedOn" in change) firstInstalledOn = change.installedOn;
+  };
   let nextCommentId = 5000;
   let nextReviewId = 8000;
   function commentOn(
@@ -1165,7 +1187,6 @@ export async function startFakeGitHub(
   // What a console asks with the App's JWT: the App itself, its one
   // installation (every served repository is in it), and which
   // installation covers a repository.
-  const installationId = options.installationId ?? 1;
   const slug = options.slug ?? "fake-app";
   function appCall(request: Request, path: string): Response | undefined {
     const repository = /^\/repos\/([^/]+)\/([^/]+)\/installation$/.exec(path);
@@ -1252,6 +1273,16 @@ export async function startFakeGitHub(
       const url = new URL(request.url);
       const path = url.pathname.replace(/^\/api\/v3(?=\/)/, "");
       if (path === "/healthz") return new Response("ok");
+      if (
+        options.control === true &&
+        path === "/_fake/installation" &&
+        request.method === "POST"
+      ) {
+        setInstallation(
+          (await request.json()) as Parameters<typeof setInstallation>[0],
+        );
+        return Response.json({ installation_id: installationId });
+      }
       if (path === "/requests" && request.method === "GET") {
         return Response.json(
           gitRequests.map(({ method, path, status }) => ({
@@ -1501,6 +1532,7 @@ export async function startFakeGitHub(
       if (status === undefined) appFailures.delete(appId);
       else appFailures.set(appId, status);
     },
+    setInstallation,
     suspendInstallations(on) {
       suspended = on;
     },

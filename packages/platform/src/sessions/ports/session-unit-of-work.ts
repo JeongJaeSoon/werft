@@ -100,6 +100,10 @@ export type AcceptSessionInput = {
   // Already checked against the release; left out, the column stays null.
   attachedRepositoryIds?: string[];
   extensions?: SessionExtension[];
+  // The pinned bundles the engine is given another plugin name for, kept in
+  // the acceptance receipt only (`extension_plugins`); a claim works them out
+  // again from the pinned versions.
+  extensionPlugins?: { name: string; plugin_name: string }[];
   extensionsRefused?: true;
   /** Absent: `release`. */
   githubPolicySource?: GitHubPolicySource;

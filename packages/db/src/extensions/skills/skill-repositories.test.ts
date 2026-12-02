@@ -129,6 +129,7 @@ async function registered(
       ref: "main",
       connectionId,
       installationId: 40,
+      access: "public",
       read: {
         discovery: "folders" as const,
         plugins: [],
@@ -577,6 +578,103 @@ describe("the ref", () => {
     await store.remove(managed());
     expect(await store.setRef({ ...at(3), ref: "v3" })).toEqual({
       outcome: "not_found",
+    });
+  });
+});
+
+describe("reading through the App's installation", () => {
+  test("a registration through an installation keeps that access, and the table takes it", async () => {
+    const { register } = await registered([entry("skills/pdf")], 8);
+    const through = await register({
+      github: {
+        repositoryId: 9,
+        repository: "acme/private-skills",
+        ownerId: 71,
+      },
+      access: "installation",
+      installationId: 60,
+    });
+    if (through.outcome !== "registered") throw new Error(through.outcome);
+    expect(through.repository).toMatchObject({
+      access: "installation",
+      installationId: 60,
+    });
+  });
+
+  test("a public repository moves to an installation once, under the generation it was read at, with a receipt", async () => {
+    const { workspaceId, connectionId, managed, id } = await registered();
+    const at = (generation: number) => ({
+      ...managed(),
+      generation,
+      connectionId,
+      installationId: 60,
+    });
+    expect(
+      await store.setAccess({
+        ...at(1),
+        ifMatch: skillRepositoryGenerationSchema.parse(2),
+      }),
+    ).toEqual({ outcome: "mismatch", current: 1 });
+    expect(await store.setAccess(at(2))).toEqual({ outcome: "changed" });
+    expect(await store.setAccess(at(1))).toMatchObject({
+      outcome: "updated",
+      repository: {
+        id,
+        access: "installation",
+        installationId: 60,
+        generation: 2,
+      },
+    });
+    expect(await store.setAccess(at(2))).toMatchObject({
+      outcome: "unchanged",
+      repository: { access: "installation", generation: 2 },
+    });
+    expect((await receiptsOf(workspaceId)).at(-1)).toMatchObject({
+      operation: "update_skill_repository_access",
+      result: {
+        skill_repository_id: id,
+        repository_id: 7,
+        from: "public",
+        to: "installation",
+        installation_id: 60,
+        generation: 2,
+      },
+    });
+    await store.remove(managed());
+    expect(await store.setAccess(at(3))).toEqual({ outcome: "not_found" });
+  });
+
+  test("a check holding the lease moves an installation repository to the App's new installation; nothing else does", async () => {
+    const manual = { kind: "manual", userId: null } as const;
+    const { workspaceId, connectionId, managed, id } = await registered();
+    const begun = await store.begin(workspaceId, id, manual, 60_000);
+    if (begun.outcome !== "started") throw new Error(begun.outcome);
+    const move = (generation: number, token = begun.token) =>
+      store.moveInstallation({
+        workspaceId,
+        id,
+        token,
+        generation,
+        installationId: 61,
+      });
+    // Read as public, it has no installation of its own to follow.
+    expect(await move(1)).toBeNull();
+    await store.setAccess({
+      ...managed(),
+      generation: 1,
+      connectionId,
+      installationId: 60,
+    });
+    expect(await move(1)).toBeNull();
+    expect(await move(2, randomUUID())).toBeNull();
+    expect(await move(2)).toMatchObject({
+      access: "installation",
+      installationId: 61,
+      generation: 3,
+    });
+    expect(await store.find(workspaceId, id)).toMatchObject({
+      installationId: 61,
+      generation: 3,
     });
   });
 });
@@ -1072,7 +1170,7 @@ describe("the source name a registration takes", () => {
 });
 
 describe("what the tables refuse", () => {
-  test("an access other than public, a switch on without its grant, a second row of one GitHub repository", async () => {
+  test("an access other than public or installation, a switch on without its grant, a second row of one GitHub repository", async () => {
     const { workspaceId, connectionId, owner, id } = await registered();
     const refused = async (run: Promise<unknown>) =>
       String(
@@ -1134,6 +1232,12 @@ describe("a registration whose source names overlap others' by key", () => {
       // The first keeps the hyphen its cut ended on; its key does not.
       [`one/${"a".repeat(62)}-tail`, `two/acme-${"a".repeat(70)}`],
       `acme/${"a".repeat(62)}`,
+    ],
+    [
+      "cut to 63, the other way",
+      // Held whole; the newcomer's cut ends on a hyphen its key drops.
+      [`acme/${"a".repeat(62)}`, `two/one-${"a".repeat(70)}`],
+      `one/${"a".repeat(62)}-tail`,
     ],
     ["lowered, the same", ["one/tools", "two/ACME-Tools"], "ACME/Tools"],
     [

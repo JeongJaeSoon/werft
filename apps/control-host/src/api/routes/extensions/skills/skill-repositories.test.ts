@@ -6,6 +6,7 @@ import {
   registerSkillRepositoryResponseSchema,
   removeSkillRepositoryResponseSchema,
   type SkillRepositoryDetail,
+  setSkillRepositoryAccessResponseSchema,
   skillRepositoryDetailSchema,
   skillRepositoryGenerationSchema,
   skillRepositoryListSchema,
@@ -318,6 +319,41 @@ describe("workspace skill repositories", () => {
       ).toEqual([expected, code, reason]);
     }
   });
+
+  test("reads it through the App's installation, and its refusals", async () => {
+    const access = `${one}/access`;
+    const body = { access: "installation" };
+    const moved = await send(
+      {
+        setAccess: async (_caller, id) => {
+          expect(id).toBe(ID);
+          return { ...DETAIL, receipt_id: ID, check: "checked" };
+        },
+      },
+      "POST",
+      access,
+      body,
+    );
+    expect(moved.status).toBe(200);
+    expect(
+      setSkillRepositoryAccessResponseSchema.parse(await moved.json()).check,
+    ).toBe("checked");
+    expect((await send({}, "POST", access, { access: "public" })).status).toBe(
+      400,
+    );
+    for (const [code, reason, expected] of [
+      ["BAD_REQUEST", "repository_not_reachable", 400],
+      ["NOT_FOUND", undefined, 404],
+      ["REVISION_CONFLICT", "repository_changed", 409],
+      ["GITHUB_UNAVAILABLE", "github_unreachable", 502],
+    ] as const) {
+      expect(
+        await status(
+          send({ setAccess: fail(code, reason) }, "POST", access, body),
+        ),
+      ).toEqual([expected, code, reason]);
+    }
+  });
 });
 
 describe("a skill's switch", () => {
@@ -487,6 +523,7 @@ describe("a listing past its request's deadline", () => {
       skills: noting("skills", []),
       extend: noting("extend", true),
       recordSkillCheck: noting("recordSkillCheck", true),
+      moveInstallation: noting("moveInstallation", null),
     };
     const wired = listingBeyondRequest(store, noting("apps", []));
     // As the pool sees a request that already answered 503.
@@ -507,6 +544,7 @@ describe("a listing past its request's deadline", () => {
         await wired.store.skills(WORKSPACE, ID);
         await wired.store.extend(WORKSPACE, ID, 1, "t");
         await wired.store.recordSkillCheck({} as never);
+        await wired.store.moveInstallation({} as never);
         await wired.store.find(WORKSPACE, ID);
         await wired.apps();
         await wired.store.record({} as never);
@@ -527,6 +565,7 @@ describe("a listing past its request's deadline", () => {
       "skills",
       "extend",
       "recordSkillCheck",
+      "moveInstallation",
     ]) {
       expect(left[name]).toBeGreaterThan(0);
     }
@@ -562,6 +601,7 @@ describe("a listing past its request's deadline", () => {
         skills: async () => [],
         extend: async () => false,
         recordSkillCheck: async () => false,
+        moveInstallation: async () => null,
       },
       async () => [],
     );
@@ -579,6 +619,7 @@ describe("the generation a write was read at", () => {
   const writes = [
     ["checkNow", "POST", `${one}/check`, undefined],
     ["setRef", "PUT", `${one}/ref`, { ref: "v2" }],
+    ["setAccess", "POST", `${one}/access`, { access: "installation" }],
     ["setSwitch", "PUT", `${one}/skills/${SKILL}/switch`, { enabled: true }],
   ] as const;
 

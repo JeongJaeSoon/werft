@@ -22,7 +22,7 @@ describe("the statements of the paths between Wache and Kiel (golden)", () => {
   beforeAll(async () => {
     client = await migratedPGlite();
     const { db, record } = recordingDatabase(client);
-    recorded = await a2Statements(db, record);
+    ({ statements: recorded } = await a2Statements(db, record));
   }, 60_000);
 
   afterAll(() => client.close());
@@ -36,4 +36,52 @@ describe("the statements of the paths between Wache and Kiel (golden)", () => {
       expect(recorded[name]).toEqual(statements);
     });
   }
+});
+
+// What the recorded paths left, read beside their statements: a change that
+// keeps a statement's text and changes what it does fails here by name.
+describe("what the paths between Wache and Kiel leave", () => {
+  let client: PGlite;
+  let checks: Record<string, unknown>;
+
+  beforeAll(async () => {
+    client = await migratedPGlite();
+    const { db, record } = recordingDatabase(client);
+    ({ checks } = await a2Statements(db, record));
+  }, 60_000);
+
+  afterAll(() => client.close());
+
+  test("a claim of thread statuses takes only the rows it picked", () => {
+    expect(
+      checks["a claim of thread statuses takes only the rows it picked"],
+    ).toEqual({
+      dirtyClaimed: true,
+      cleanClaimed: false,
+      cleanRowClaimed: false,
+    });
+  });
+
+  test("a paused session's work follows its channel's stop, and neither a resume nor a start_fresh gets past it", () => {
+    expect(
+      checks["a paused session's work follows its channel's stop"],
+    ).toEqual({
+      heldByStop: true,
+      heldAfter: false,
+      resumed: "emergency_stopped",
+      decided: "emergency_stopped",
+    });
+  });
+
+  test("a pull request merged after a DM hand-off closes the task as completed", () => {
+    expect(
+      checks["a pull request merged after a hand-off closes the task"],
+    ).toEqual({ closed: 1, reason: "completed" });
+  });
+
+  test("a stop's cancel of a thread's queued input marks the thread's status", () => {
+    expect(
+      checks["a stop's cancel of a thread's queued input marks its status"],
+    ).toEqual({ cancelled: 1, marked: true });
+  });
 });

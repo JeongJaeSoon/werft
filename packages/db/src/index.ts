@@ -1,5 +1,13 @@
 import type { Database } from "./queries.ts";
-import { createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface } from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import {
+  createPostgresSessionReader as createSessionReaderWith,
+  createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface,
+} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
+import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
+import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
+import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
 
 export * from "./access-control/agent-admins.ts";
@@ -145,14 +153,37 @@ export {
   timedParkTerms,
 } from "./sessions/timed-park.ts";
 
-/**
- * The acceptance of a session's input as the product runs it: with Slack's
- * part in it. This is the one place the two are put together.
+/*
+ * The session runtime's factories as the product runs them: with Slack's
+ * part in each. This is the one place the two are put together; the names
+ * are the session factories', so a caller of @werft-ai/db passes no part.
  */
+
+/** The acceptance of a session's input. */
 export const createPostgresSessionUnitOfWork = (db: Database) =>
   createSessionUnitOfWorkWithoutSurface(db, slackSessionInputParticipation);
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
+
+/** The session reads: a task's detail counts its threads' activity. */
+export const createPostgresSessionReader = (
+  db: Database,
+  options?: Parameters<typeof createSessionReaderWith>[1],
+) => createSessionReaderWith(db, options, slackSessionCloseParticipation);
+
+/** The owner's controls: a resume or recovery waits on a channel's stop. */
+export const createPostgresSessionControl = (
+  db: Database,
+  options?: Parameters<typeof createSessionControlWith>[2],
+) => createSessionControlWith(db, slackSessionInputParticipation, options);
+
+/** The requester's stops: cancelled input changes the thread's status. */
+export const createPostgresSessionStops = (db: Database) =>
+  createSessionStopsWith(db, slackSessionStopParticipation);
+
+/** The task closes, on the activity and hand-off of a task's threads. */
+export const createPostgresTaskCloses = (db: Database) =>
+  createTaskClosesWith(db, slackSessionCloseParticipation);
 
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

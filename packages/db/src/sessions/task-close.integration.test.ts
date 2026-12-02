@@ -8,10 +8,10 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresTaskCloses } from "../index.ts";
 import * as schema from "../schema.ts";
 import { sessionOutcomes, sessions } from "../schema.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { createPostgresTaskCloses } from "./task-close.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

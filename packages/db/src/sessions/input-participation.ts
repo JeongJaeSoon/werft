@@ -118,6 +118,15 @@ export type SessionInputParticipation<Part = unknown> = {
   ): Promise<string | undefined>;
 };
 
+/**
+ * The part a surface has in putting a session back to work (a resume, a
+ * start_fresh or retry_restore): whether it holds the session stopped.
+ */
+export type SessionHoldParticipation = Pick<
+  SessionInputParticipation,
+  "sessionHeld"
+>;
+
 const NEEDS_SURFACE =
   "an input from a surface needs that surface's part in the acceptance";
 

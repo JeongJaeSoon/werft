@@ -6,7 +6,10 @@ export {
   noApproverNoticeDedupeKey,
   sessionNoticeThread,
 } from "./action-notices.ts";
-export { reachesBeforePublishNow } from "./administers.ts";
+export {
+  adminByManagingRole,
+  reachesBeforePublishNow,
+} from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
 export {
   callerRefusalNow,
@@ -19,6 +22,10 @@ export {
 } from "./agent-identities.ts";
 export { holdsRight, lockedRole } from "./api-keys.ts";
 export { expireByAuditRetention } from "./authz-decisions.ts";
+export {
+  lockTeamsForRule,
+  teamKeepsAdmin,
+} from "./managing-team-keep-one.ts";
 export {
   enqueueRuntimeRetiredNotices,
   enqueueWorkerImageReplacedNotices,

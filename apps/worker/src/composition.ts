@@ -23,8 +23,8 @@ import type { WorkerConfig, WorkerTimeouts } from "./config.ts";
 import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import { EngineProcesses } from "./engine-processes.ts";
 import {
+  extensionBundlePath,
   publishExtensionBundles,
-  publishedBundlePath,
 } from "./extension-bundles.ts";
 import { HttpWorkerGatewayClient } from "./gateway-client.ts";
 import {
@@ -369,7 +369,7 @@ export function runtimeProfile(
             extensions: (runtimeConfig.extensions ?? []).map((bundle) => ({
               name: bundle.name,
               digest: bundle.digest,
-              path: publishedBundlePath(config.runtime.home, bundle.digest),
+              path: extensionBundlePath(config.runtime.home, bundle),
             })),
           }),
     },

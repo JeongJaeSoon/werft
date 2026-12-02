@@ -5,6 +5,7 @@ import { TASK_CLOSING_DEFAULT, TASK_LIMITS_DEFAULT } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresTaskCloses } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -15,11 +16,20 @@ import {
   turns,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
+import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
-import { decideRecoveryAtomic } from "./recovery-control.ts";
-import { createPostgresTaskCloses, readSessionTask } from "./task-close.ts";
+import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
+import { readSessionTask as readSessionTaskWith } from "./task-close.ts";
+
+const decideRecoveryAtomic = (
+  db: Database,
+  input: Parameters<typeof decideRecoveryWith>[1],
+) => decideRecoveryWith(db, input, slackSessionInputParticipation);
+const readSessionTask = (db: Database, sessionId: string) =>
+  readSessionTaskWith(db, sessionId, slackSessionCloseParticipation);
 
 let client: PGlite;
 let db: Database;

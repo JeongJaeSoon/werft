@@ -15,6 +15,7 @@ import {
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import { createPostgresSessionControl } from "./index.ts";
 import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import {
@@ -26,10 +27,7 @@ import {
   unassignedSessions,
   workerCredentials,
 } from "./schema.ts";
-import {
-  createPostgresSessionControl,
-  expireOverdueTerminations,
-} from "./sessions/control-unit-of-work.ts";
+import { expireOverdueTerminations } from "./sessions/control-unit-of-work.ts";
 import {
   egressDenialsOf,
   recordEgressDenial,

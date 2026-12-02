@@ -172,8 +172,11 @@ ap_as owner
 ap_as owner
 ap_web GET /v1/connections
 CARD='{"role":"verify helper","instructions":"Answer briefly.","language":"ko","model":"claude-sonnet-5","capabilities":{"tools":["Read"],"mcp":null,"forbidden":[]},"rules":[]}'
-# Every new agent names a managing team (400 without one).
+# Every new agent names a managing team (400 without one) that has an active
+# member (409 LAST_AGENT_ADMIN on an empty one), so the owner joins it first.
 TEAM=$(ap_web POST /v1/teams '{"name":"verify"}' | head -1 | jq -r .team.id)
+ME=$(ap_web GET /v1/auth/me | head -1 | jq -r .user.id)
+ap_web POST "/v1/teams/$TEAM/members" "$(jq -nc --arg u "$ME" '{user_id:$u}')"
 AGENT=$(ap_web POST /v1/agents "$(jq -nc --argjson c "$CARD" --arg t "$TEAM" '{slug:"verify-helper",name:"Verify Helper",managing_team_id:$t,card:$c}')")
 printf '%s\n' "$AGENT"
 AID=$(printf '%s\n' "$AGENT" | head -1 | jq -r .agent.id)

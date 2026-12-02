@@ -11,10 +11,31 @@ import type {
   TakeWebInputResult,
   WebInputReceipt,
 } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
+
+/**
+ * The inputs taken into a Slack thread's topic, for a query that names the
+ * thread: `join` adds them, `receivedAt` is when each came in. A reply
+ * held for M1's judgment is one before it is a turn (bound-replies.ts).
+ */
+export function threadTopicInputs(thread: {
+  agentId: SQL;
+  teamId: SQL;
+  channelId: SQL;
+  threadTs: SQL;
+}): { join: SQL; receivedAt: SQL } {
+  return {
+    join: sql`JOIN conversation_topics tp ON tp.agent_id = ${thread.agentId}
+            AND tp.slack_team_id = ${thread.teamId}
+            AND tp.slack_channel_id = ${thread.channelId}
+            AND tp.slack_thread_ts = ${thread.threadTs}
+          JOIN conversation_inputs i ON i.topic_id = tp.id`,
+    receivedAt: sql.raw("i.received_at"),
+  };
+}
 
 type InputRow = {
   id: string;

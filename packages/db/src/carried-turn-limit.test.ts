@@ -20,6 +20,7 @@ import { createDatabaseAgentAuthority } from "./access-control/agent-authority.t
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { queuePushFollowUps } from "./action/push-follow-ups.ts";
+import { createPostgresSessionControl } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -39,7 +40,6 @@ import {
   turns,
   users,
 } from "./schema.ts";
-import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import {
