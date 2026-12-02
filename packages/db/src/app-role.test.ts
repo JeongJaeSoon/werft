@@ -32,15 +32,19 @@ const refusal = async (db: PGlite, statement: string, role = ROLE) => {
   }
 };
 
-const one = async <T>(db: PGlite, text: string, values: unknown[] = []) =>
-  (await db.query<T>(text, values)).rows[0] as T;
+// Not generic: a type parameter here would be inferred from what expect()
+// takes, which is undefined.
+const one = async (
+  db: PGlite,
+  text: string,
+  values: unknown[] = [],
+): Promise<Record<string, unknown>> =>
+  (await db.query<Record<string, unknown>>(text, values)).rows[0] ?? {};
 
 const stored = (db: PGlite, role = ROLE) =>
-  one<{ secret: string | null }>(
-    db,
-    "SELECT rolpassword AS secret FROM pg_authid WHERE rolname = $1",
-    [role],
-  ).then((row) => row?.secret ?? null);
+  one(db, "SELECT rolpassword AS secret FROM pg_authid WHERE rolname = $1", [
+    role,
+  ]).then((row) => (typeof row.secret === "string" ? row.secret : null));
 
 describe("the role the apps connect as", () => {
   test("its file stands on pg and Node's own modules alone: compose runs it inside the image of the release before, which has no other file of this one", async () => {
@@ -85,7 +89,7 @@ describe("the role the apps connect as", () => {
   test("every table is its to read and write and none to truncate, the sequences and functions are its to use, and the journal to read", async () => {
     const db = await database();
     await ensureAppRole(db, { role: ROLE, password: PASSWORD });
-    const tables = await one<{ total: number; rows: number; more: number }>(
+    const tables = await one(
       db,
       `SELECT count(*)::int AS total,
          count(*) FILTER (WHERE has_table_privilege($1, c.oid, 'SELECT') AND has_table_privilege($1, c.oid, 'INSERT')
@@ -96,7 +100,7 @@ describe("the role the apps connect as", () => {
        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm')`,
       [ROLE],
     );
-    expect(tables.total).toBeGreaterThan(50);
+    expect(Number(tables.total)).toBeGreaterThan(50);
     expect(tables).toEqual({
       total: tables.total,
       rows: tables.total,
