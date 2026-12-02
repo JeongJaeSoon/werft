@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, createHmac } from "node:crypto";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
@@ -13,6 +13,11 @@ import {
 const ROLE = APP_ROLE;
 const PASSWORD = "app-Password_1.~";
 const INSUFFICIENT_PRIVILEGE = "42501";
+
+// The first database of a process pays for every migration.
+beforeAll(async () => {
+  await (await migratedPGlite()).close();
+}, 60_000);
 
 let open: PGlite[] = [];
 afterEach(async () => {

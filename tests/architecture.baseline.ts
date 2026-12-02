@@ -171,6 +171,7 @@ export const baseline: Baseline = {
  * repository root.
  */
 export const dbRootFiles: readonly string[] = [
+  "packages/db/src/app-role.ts",
   "packages/db/src/control-shared.ts",
   "packages/db/src/cursors.ts",
   "packages/db/src/db-clock.ts",
