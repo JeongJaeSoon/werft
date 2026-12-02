@@ -1022,8 +1022,8 @@ integration("usage summary on PostgreSQL", () => {
     const shown = await read(user("admin", "admin"), agentScope);
     expect(shown).toMatchObject({ achievement_count: 3 });
     // Alice's private session: its conversation achievement carries the
-    // session's title and link, so an admin who cannot open the session does
-    // not get its rows at all; the counts still include them.
+    // session's title and link, so an admin who cannot open the session gets
+    // its rows hidden, without them; the counts still include them.
     const secret = "Alice's private plan";
     await db.update(sessions).set({ title: secret }).where(eq(sessions.id, s2));
     await db.insert(schema.sessionShares).values({
