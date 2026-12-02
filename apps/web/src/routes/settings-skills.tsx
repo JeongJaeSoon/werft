@@ -26,8 +26,6 @@ import {
   GridTableHeader,
   GridTableRow,
   Input,
-  NativeSelect,
-  NativeSelectOption,
   Page,
   Skeleton,
   Text,
@@ -42,6 +40,7 @@ import { SkillSourceIcon } from "../components/skill-source.tsx";
 import { type Translate, useI18n } from "../i18n/i18n.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import {
+  AddSkillRepository,
   SkillRepositoriesScreen,
   SkillsTabs,
 } from "./settings-skill-repositories.tsx";
@@ -52,7 +51,6 @@ import {
   skillsQuery,
   versionLabel,
 } from "./skills-data.ts";
-import { useGitHubSettings } from "./workspace-github-access.tsx";
 
 // The upload route's cap (SKILL_UPLOAD_BODY_MAX_BYTES); the server refuses
 // past it anyway, this only says so before the files are sent.
@@ -66,13 +64,6 @@ type UploadFile = {
   executable?: true;
 };
 type UploadBody = { name: string; files: UploadFile[] };
-type GitHubBody = {
-  connection_id?: string;
-  name: string;
-  repository: string;
-  path: string;
-  ref: string;
-};
 
 // name with its source, latest version, pending, workspace attachment; a
 // phone keeps the name (with the latest version) and the pending count.
@@ -106,7 +97,7 @@ function Library() {
   const manages = useHasPermission("workspace.manage");
   const skills = useQuery(skillsQuery(client));
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [adding, setAdding] = useState<"upload" | "github" | null>(null);
+  const [adding, setAdding] = useState<"upload" | "repository" | null>(null);
   const [opener, setOpener] = useState<HTMLElement | null>(null);
 
   return (
@@ -134,7 +125,7 @@ function Library() {
               onClick={(event) => {
                 setOutcome(null);
                 setOpener(event.currentTarget);
-                setAdding("github");
+                setAdding("repository");
               }}
             >
               <Plus aria-hidden="true" />
@@ -157,11 +148,12 @@ function Library() {
         onOpenChange={(open) => setAdding(open ? "upload" : null)}
         onOutcome={setOutcome}
       />
-      <AddGitHubSkill
-        open={adding === "github"}
+      {/* A skill from GitHub comes only from a skill repository: the same
+          dialog as the repositories tab, which opens the repository added. */}
+      <AddSkillRepository
+        open={adding === "repository"}
         opener={opener}
-        onOpenChange={(open) => setAdding(open ? "github" : null)}
-        onOutcome={setOutcome}
+        onOpenChange={(open) => setAdding(open ? "repository" : null)}
       />
     </Page>
   );
@@ -342,9 +334,7 @@ function registeredText(t: Translate, answer: RegisterSkillResponse): string {
   };
   if (answer.outcome === "already_registered")
     return t("skills.alreadyRegistered", vars);
-  return answer.version.source === "github"
-    ? t("skills.githubAdded", vars)
-    : t("skills.uploaded", vars);
+  return t("skills.uploaded", vars);
 }
 
 function base64Of(bytes: Uint8Array): string {
@@ -499,136 +489,6 @@ function UploadSkill({
         <FieldDescription>
           {t("skills.uploadDialog.filesHint")}
         </FieldDescription>
-      </Field>
-    </FormDialog>
-  );
-}
-
-function AddGitHubSkill({
-  open,
-  opener,
-  onOpenChange,
-  onOutcome,
-}: {
-  readonly open: boolean;
-  readonly opener: HTMLElement | null;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onOutcome: (outcome: Outcome) => void;
-}) {
-  const { t } = useI18n();
-  const { client } = useWerft();
-  const [error, setError] = useState<string | null>(null);
-  // The server picks the author App only while there is one; with several,
-  // the request has to name it. Each read asks GitHub, so only while open.
-  const settings = useGitHubSettings(open);
-  const authors = (settings.data?.connections ?? []).filter(
-    (connection) => connection.role === "author",
-  );
-  const add = useSkillWrite(
-    (body: GitHubBody) =>
-      unwrap(
-        client.POST("/v1/workspace/skills/github", { body }),
-      ) as Promise<RegisterSkillResponse>,
-    {
-      onDone: (answer) => {
-        onOpenChange(false);
-        onOutcome({ kind: "notice", text: registeredText(t, answer) });
-      },
-      onRefused: setError,
-    },
-  );
-  return (
-    <FormDialog
-      open={open}
-      opener={opener}
-      onOpenChange={(next) => {
-        setError(null);
-        onOpenChange(next);
-      }}
-      pending={add.isPending}
-      title={t("skills.githubDialog.title")}
-      description={t("skills.githubDialog.description")}
-      gated
-      // Until the Apps are known it cannot tell whether one must be picked.
-      blocked={settings.data === undefined}
-      error={error}
-      submitLabel={t("skills.githubDialog.submit")}
-      pendingLabel={t("skills.githubDialog.pending")}
-      onSubmit={(form) => {
-        setError(null);
-        const connection = String(form.get("connection_id") ?? "");
-        add.mutate({
-          ...(connection ? { connection_id: connection } : {}),
-          name: String(form.get("name")).trim(),
-          repository: String(form.get("repository")).trim(),
-          path: String(form.get("path"))
-            .trim()
-            .replace(/^\/+|\/+$/g, ""),
-          ref: String(form.get("ref")).trim(),
-        });
-      }}
-    >
-      {settings.isError && settings.data === undefined ? (
-        <LoadFailure
-          error={settings.error}
-          onRetry={() => void settings.refetch()}
-        />
-      ) : null}
-      <Field>
-        <FieldLabel>{t("skills.uploadDialog.name")}</FieldLabel>
-        <Input
-          name="name"
-          required
-          maxLength={64}
-          pattern="[a-z0-9][a-z0-9\-]{0,63}"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <FieldDescription>{t("skills.uploadDialog.nameHint")}</FieldDescription>
-      </Field>
-      {authors.length > 1 ? (
-        <Field>
-          <FieldLabel>{t("skills.githubDialog.connection")}</FieldLabel>
-          <NativeSelect name="connection_id" required defaultValue="">
-            <NativeSelectOption value="" disabled>
-              {t("agentSkills.pick")}
-            </NativeSelectOption>
-            {authors.map((connection) => (
-              <NativeSelectOption
-                key={connection.connection_id}
-                value={connection.connection_id}
-              >
-                {connection.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </Field>
-      ) : null}
-      <Field>
-        <FieldLabel>{t("skills.githubDialog.repository")}</FieldLabel>
-        <Input
-          name="repository"
-          required
-          placeholder={t("skills.githubDialog.repositoryHint")}
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </Field>
-      <Field>
-        <FieldLabel>{t("skills.githubDialog.path")}</FieldLabel>
-        <Input name="path" autoComplete="off" spellCheck={false} />
-        <FieldDescription>{t("skills.githubDialog.pathHint")}</FieldDescription>
-      </Field>
-      <Field>
-        <FieldLabel>{t("skills.githubDialog.ref")}</FieldLabel>
-        <Input
-          name="ref"
-          required
-          defaultValue="main"
-          autoComplete="off"
-          spellCheck={false}
-        />
-        <FieldDescription>{t("skills.githubDialog.refHint")}</FieldDescription>
       </Field>
     </FormDialog>
   );

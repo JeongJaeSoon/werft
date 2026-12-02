@@ -20,7 +20,7 @@ import type {
   GitHubSkillReader,
   GitHubSkillRepository,
   GitHubTreeEntry,
-} from "./skill-git-sync.ts";
+} from "./skill-github-reader.ts";
 import { sourceKeyOf } from "./skill-names.ts";
 import { createSkillRepositoryService } from "./skill-repositories.ts";
 
@@ -1724,10 +1724,10 @@ describe("what a check of a skill switched on keeps when it wrote no version", (
     },
   );
 
-  test("an outcome only the per-skill sync has is a bug, not a result", async () => {
+  test("an outcome only an upload has is a bug, not a result", async () => {
     const { bundle, on } = await switching();
-    bundle.answer = () => ({ outcome: "paused" });
-    await expect(on()).rejects.toThrow("reached the paused path");
+    bundle.answer = () => ({ outcome: "name_retired" });
+    await expect(on()).rejects.toThrow("reached the name_retired path");
   });
 });
 

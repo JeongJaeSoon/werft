@@ -25,6 +25,7 @@ import type {
   GitHubAppService,
   GitHubRepositoryService,
   GitHubSettingsService,
+  GitHubWebhookDeliveries,
   GitHubWorkService,
   IdentityStore,
   InstructionsHeadService,
@@ -45,7 +46,6 @@ import type {
   SessionShareService,
   SettingsConsoleService,
   SettingsDocumentService,
-  SkillGitSync,
   SkillRepositoryService,
   SkillService,
   SurfaceBindingService,
@@ -180,7 +180,7 @@ function apiApp() {
         limiter: createSlackEventsLimiter(),
       });
       registerGitHubWebhookRoutes(router, {
-        sync: {} as SkillGitSync,
+        deliveries: {} as GitHubWebhookDeliveries,
         limiter: createSlackEventsLimiter(),
       });
     },
@@ -228,7 +228,7 @@ function apiApp() {
       registerCredentialBindingRoutes(router, {} as CredentialBindingService);
       registerEnvVariableRoutes(router, {} as EnvVariableService);
       registerWorkspaceMcpServerRoutes(router, {} as WorkspaceMcpService);
-      registerSkillRoutes(router, {} as SkillService, {} as SkillGitSync);
+      registerSkillRoutes(router, {} as SkillService);
       registerSkillRepositoryRoutes(router, {} as SkillRepositoryService);
       registerPauseRoutes(router, {} as SessionService);
       registerCloseRoutes(router, {} as SessionService);
