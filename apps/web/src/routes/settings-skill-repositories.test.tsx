@@ -982,6 +982,39 @@ describe("스킬 저장소 상세", () => {
     expect(screen.getByText(/하루 확인 · 소유자가 바뀜/)).toBeDefined();
   });
 
+  for (const [kind, label] of [
+    ["push", /push · 소유자가 바뀜/],
+    // A kind a later API writes is cast in, as an older console would get it.
+    ["from_a_later_release", /확인 · 소유자가 바뀜/],
+  ] as const) {
+    test(`확인을 일으킨 것이 ${kind}이면 그 이름으로, 모르면 '확인'으로 보인다`, async () => {
+      renderAt(
+        PAGE,
+        {
+          ...asOwner,
+          [`GET ${ONE}`]: () =>
+            json(
+              200,
+              detail([on(1, "pdf")], {
+                last_sync: {
+                  at: AT,
+                  trigger: { kind: kind as "push", user_id: null },
+                  commit: null,
+                  result: "owner_changed",
+                  issues: [],
+                },
+              }),
+            ),
+        },
+        "ko",
+        // Production only warns; a development build refuses the answer.
+        kind === "push" ? "strict" : "warn",
+      );
+      await rowOf("pdf");
+      expect(screen.getByText(label)).toBeDefined();
+    });
+  }
+
   test("없는 저장소는 없다고 말한다", async () => {
     renderAt(PAGE, {
       ...asOwner,

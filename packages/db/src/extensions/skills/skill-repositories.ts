@@ -81,6 +81,7 @@ const triggerJson = (trigger: SkillRepositoryTrigger) => ({
  */
 const RANK: Record<SkillRepositoryTriggerKind, number> = {
   daily: 0,
+  push: 0,
   register: 1,
   manual: 1,
   ref: 1,
@@ -1785,6 +1786,41 @@ export function createPostgresSkillRepositoryStore(
         }
         return rows;
       });
+    },
+
+    async pushTargets(input) {
+      if (input.connectionIds.length === 0) return [];
+      const r = skillRepositories;
+      const rows = await db
+        .select({ workspaceId: r.workspaceId, id: r.id })
+        .from(r)
+        .where(
+          and(
+            inArray(r.connectionId, [...input.connectionIds]),
+            eq(r.installationId, input.installationId),
+            eq(r.repositoryId, input.repositoryId),
+            eq(r.access, "installation"),
+            isNull(r.removedAt),
+            sql`${r.ref} !~ ${COMMIT_REF}`,
+            or(
+              eq(r.ref, input.ref),
+              and(
+                sql`${r.ref} NOT LIKE 'refs/%'`,
+                or(
+                  sql`'refs/heads/' || ${r.ref} = ${input.ref}`,
+                  sql`'refs/tags/' || ${r.ref} = ${input.ref}`,
+                ),
+              ),
+            ),
+            // Stopped there, only a person or the daily check reads it again.
+            sql`coalesce(${r.lastSync} ->> 'result', '') NOT IN ('access_lost', 'owner_changed')`,
+            sql`EXISTS (SELECT 1 FROM ${skillRepositorySkills} WHERE ${skillRepositorySkills.skillRepositoryId} = ${r.id} AND ${skillRepositorySkills.enabled})`,
+          ),
+        );
+      return rows.map((row) => ({
+        workspaceId: row.workspaceId,
+        id: row.id as SkillRepositoryId,
+      }));
     },
   };
 }
