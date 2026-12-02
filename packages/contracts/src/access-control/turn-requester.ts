@@ -7,6 +7,7 @@ import {
   turnIdSchema,
   userIdSchema,
 } from "../shared/ids.ts";
+import { slackUserKindSchema } from "./authorization.ts";
 
 /**
  * `turns.requester_kind`. Text with no CHECK: a release in the support
@@ -95,6 +96,11 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     installation_id: installationIdSchema,
     linked_account_id: z.uuid(),
     linked_account_revision: revisionSchema,
+    /**
+     * Who the person was to the installing workspace when the input came;
+     * absent on a turn from before it was kept.
+     */
+    slack_user_kind: slackUserKindSchema.optional(),
     ...carried,
   }),
   z.object({

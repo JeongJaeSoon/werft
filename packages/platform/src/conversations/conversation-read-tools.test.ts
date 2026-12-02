@@ -10,6 +10,12 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
+import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
+import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
+import {
+  createConversationReadTools,
+  READ_TOOL_DATA_NOTE,
+} from "./conversation-read-tools.ts";
 import type {
   ConversationOpenTask,
   ConversationReadToolStore,
@@ -17,13 +23,7 @@ import type {
   ConversationToolAdmission,
   ConversationToolTurn,
   ConversationTurnRecord,
-} from "../ports/conversation-read-tool-store.ts";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
-import type { ChannelMembership } from "../surface/ports/channel-member-checkable.ts";
-import {
-  createConversationReadTools,
-  READ_TOOL_DATA_NOTE,
-} from "./conversation-read-tools.ts";
+} from "./ports/conversation-read-tool-store.ts";
 import {
   placeSource,
   type SourceKey,

@@ -12,6 +12,7 @@ import {
   installationHostNames,
   MAX_DENIED_HOSTS,
   proxyAddressesEndpoint,
+  reportingHostComponents,
   reportingHostNames,
 } from "./installation-hosts.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
@@ -3594,5 +3595,206 @@ describe("what a call reads on its way is known, though the list stops short of 
       problem: "unreachable",
     });
     expect(looked).toEqual(["other.example.com"]);
+  });
+});
+
+describe("reportingHostComponents", () => {
+  const components = [
+    "api",
+    "egress-proxy",
+    "ap-werft-api-pods",
+    "ap-werft-proxy-pods",
+  ];
+
+  test("a name alone is its own component, as compose's services are; name=component is the chart's", () => {
+    expect([
+      ...(reportingHostComponents(
+        {
+          INSTALLATION_REPORTING_HOSTS:
+            " api , Egress-Proxy,ap-werft-api-pods=API,ap-werft-proxy-pods=egress-proxy",
+        },
+        components,
+      ) ?? []),
+    ]).toEqual([
+      ["api", "api"],
+      ["egress-proxy", "egress-proxy"],
+      ["ap-werft-api-pods", "api"],
+      ["ap-werft-proxy-pods", "egress-proxy"],
+    ]);
+    expect(
+      reportingHostNames(
+        { INSTALLATION_REPORTING_HOSTS: "ap-werft-api-pods=api,api" },
+        components,
+      ),
+    ).toEqual(["ap-werft-api-pods", "api"]);
+    for (const value of [undefined, "", " , "]) {
+      expect(
+        reportingHostComponents(
+          { INSTALLATION_REPORTING_HOSTS: value },
+          components,
+        ),
+      ).toBeNull();
+    }
+  });
+
+  test("a component that reports no addresses stops the start: a name nothing could cover", () => {
+    for (const value of [
+      // A chart from before names its headless Services alone.
+      "ap-werft-api-pods",
+      "ap-werft-api-pods=postgres",
+      "ap-werft-api-pods=",
+      "ap-werft-api-pods=api=egress-proxy",
+    ]) {
+      expect(() =>
+        reportingHostComponents(
+          { INSTALLATION_REPORTING_HOSTS: value },
+          components,
+        ),
+      ).toThrow(
+        "INSTALLATION_REPORTING_HOSTS names a component that reports no addresses",
+      );
+    }
+    expect(() =>
+      reportingHostComponents(
+        { INSTALLATION_REPORTING_HOSTS: "=api" },
+        components,
+      ),
+    ).toThrow(
+      "INSTALLATION_REPORTING_HOSTS names a host INSTALLATION_COMPONENT_HOSTS does not",
+    );
+  });
+});
+
+describe("a reporting name answers only with its own component's processes", () => {
+  const reporting = ["api", "egress-proxy", "reconciler", "slack"];
+  const answersOf = (names: Record<string, string[]>) => async (host: string) =>
+    (names[host] ?? []).map((address) => ({ address, family: 4 }));
+  const rows = (
+    by: Record<string, string[]>,
+  ): { component: string; addresses: string[]; live: boolean }[] =>
+    Object.entries(by).map(([component, addresses]) => ({
+      component,
+      addresses,
+      live: true,
+    }));
+  const base = {
+    names: [],
+    components: reporting,
+    reporting,
+    componentOf: new Map(reporting.map((name) => [name, name])),
+    interfaces: () => ["172.30.0.10"],
+  };
+  const names = {
+    api: ["172.30.0.10"],
+    "egress-proxy": ["172.30.0.6"],
+    reconciler: ["172.30.0.8"],
+    slack: ["172.30.0.9"],
+  };
+  const reported = {
+    "egress-proxy": ["172.30.0.6"],
+    reconciler: ["172.30.0.8"],
+    slack: ["172.30.0.9"],
+  };
+
+  test("an address another component's process reported covers nothing under this name, and is still held off", async () => {
+    const told: string[] = [];
+    const taken = { ...names, slack: ["172.30.0.9", "172.30.0.13"] };
+    const hosts = (
+      by: Record<string, string[]>,
+      componentOf = base.componentOf,
+    ) =>
+      createInstallationHosts({
+        ...base,
+        componentOf,
+        reported: async () => rows(by),
+        unreported: (host) => told.push(host),
+        lookup: answersOf(taken),
+      })();
+    // A killed reconciler's row still says 172.30.0.13; Slack's name answers
+    // with it.
+    const stale = { ...reported, reconciler: ["172.30.0.8", "172.30.0.13"] };
+    expect(await hosts(stale)).toBeNull();
+    expect(told).toEqual(["slack"]);
+    // A Slack process that reports it covers it.
+    expect(
+      await hosts({ ...stale, slack: ["172.30.0.9", "172.30.0.13"] }),
+    ).toContain("172.30.0.13");
+    // With no component told for the names, any report covers, as before.
+    const { componentOf: _, ...loose } = base;
+    expect(
+      await createInstallationHosts({
+        ...loose,
+        reported: async () => rows(stale),
+        lookup: answersOf(taken),
+      })(),
+    ).toContain("172.30.0.13");
+  });
+
+  test("this process's own addresses cover its own component's name and no other", async () => {
+    const list = (answers: Record<string, string[]>, self?: string) =>
+      createInstallationHosts({
+        ...base,
+        ...(self === undefined ? {} : { self }),
+        reported: async () => rows(reported),
+        lookup: answersOf(answers),
+      })();
+    // The API's name answers with this process: no row is needed.
+    expect(await list(names)).toContain("172.30.0.10");
+    // Slack's name answers with this process's address: no Slack reported it.
+    expect(
+      await list({ ...names, slack: ["172.30.0.9", "172.30.0.10"] }),
+    ).toBeNull();
+    // A process of another component covers the API's name with nothing.
+    expect(await list(names, "slack")).toBeNull();
+  });
+
+  test("a row that names no component, and a name with no component, cover nothing", async () => {
+    const unnamed = async () => [
+      { addresses: ["172.30.0.6"], live: true },
+      ...rows({ reconciler: ["172.30.0.8"], slack: ["172.30.0.9"] }),
+    ];
+    expect(
+      await createInstallationHosts({
+        ...base,
+        reported: unnamed,
+        lookup: answersOf(names),
+      })(),
+    ).toBeNull();
+    const partial = new Map(base.componentOf);
+    partial.delete("slack");
+    expect(
+      await createInstallationHosts({
+        ...base,
+        componentOf: partial,
+        reported: async () => rows(reported),
+        lookup: answersOf(names),
+      })(),
+    ).toBeNull();
+    // All named, the same rows give the list.
+    expect(
+      await createInstallationHosts({
+        ...base,
+        reported: async () => rows(reported),
+        lookup: answersOf(names),
+      })(),
+    ).toEqual(
+      expect.arrayContaining(["172.30.0.6", "172.30.0.8", "172.30.0.9"]),
+    );
+  });
+
+  test("a stopped process's row covers nothing, whatever its component", async () => {
+    expect(
+      await createInstallationHosts({
+        ...base,
+        reported: async () => [
+          ...rows({
+            "egress-proxy": ["172.30.0.6"],
+            reconciler: ["172.30.0.8"],
+          }),
+          { component: "slack", addresses: ["172.30.0.9"], live: false },
+        ],
+        lookup: answersOf(names),
+      })(),
+    ).toBeNull();
   });
 });

@@ -161,4 +161,35 @@ describe("remoteMcpRelay", () => {
     expect(JSON.stringify(result.content)).toContain("unauthorized");
     expect(fake?.calls().calls).toBe(0);
   });
+
+  test("a server the egress refuses (403) lists no tools and the engine goes on; its calls are tool errors", async () => {
+    const refusing = Bun.serve({
+      port: 0,
+      fetch: () => new Response("refused", { status: 403 }),
+    });
+    try {
+      const relay = remoteMcpRelay({
+        name: "fake",
+        url: `http://127.0.0.1:${refusing.port}/mcp`,
+        token: "route-token",
+        tools: ["mcp__fake__whoami"],
+      });
+      const [engineSide, relaySide] = InMemoryTransport.createLinkedPair();
+      await relay.instance.connect(relaySide);
+      const engine = new Client({ name: "engine", version: "1" });
+      await engine.connect(engineSide);
+      expect((await engine.listTools()).tools).toEqual([]);
+      expect((await engine.callTool({ name: "whoami" })).isError).toBe(true);
+    } finally {
+      await refusing.stop(true);
+    }
+  });
+
+  test("any other failure to list stays an error", async () => {
+    const { engine } = await through({
+      token: "not-the-route-bearer",
+      tools: ["mcp__fake__whoami"],
+    });
+    await expect(engine.listTools()).rejects.toThrow();
+  });
 });

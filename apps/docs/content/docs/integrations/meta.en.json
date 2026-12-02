@@ -1,4 +1,4 @@
 {
   "title": "Integrations",
-  "pages": ["github", "slack", "slack-console", "slack-data"]
+  "pages": ["github", "slack", "slack-use", "slack-console", "slack-data"]
 }

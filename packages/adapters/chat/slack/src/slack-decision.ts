@@ -53,6 +53,13 @@ export type SlackInput = {
   /** The web page where a person links their Slack account. */
   connectUrl: string;
   /**
+   * Asks Slack whether another organization shares the channel and records
+   * the answer on its binding. Called for an allowed input in a channel
+   * whose binding was never told, so a session's place is known before its
+   * MCP calls are judged on it; a failure leaves it untold.
+   */
+  observeSharing?: (agentId: string) => Promise<unknown>;
+  /**
    * Refused before the policy for this reason: the request is judged as
    * nothing, and the deny is kept and told as the policy's would be.
    */
@@ -105,6 +112,10 @@ export function slackCallerOf(
       ...(link === undefined
         ? {}
         : { linkedAccount: { id: link.id, revision: link.revision } }),
+      ...(link === undefined ||
+      decision.subject.surface.slack_user_kind === undefined
+        ? {}
+        : { slackUserKind: decision.subject.surface.slack_user_kind }),
       // A bot is recorded as itself, acting as the agent that allows it.
       ...(bot === undefined
         ? {}
@@ -246,6 +257,14 @@ export async function authorizeSlackInput(
     input.refuse === undefined || refuse === undefined
       ? await deps.authorization.authorize(request)
       : await refuse(request, input.refuse);
+  if (
+    decision.outcome === "allow" &&
+    binding !== null &&
+    !input.channel.dm &&
+    binding.sharingObservedAt === null
+  ) {
+    await input.observeSharing?.(agentId).catch(() => undefined);
+  }
   return {
     status: "decided",
     workspaceId,

@@ -4,7 +4,7 @@ import type {
   ThreadReplyRule,
   UserLocale,
 } from "@werft-ai/contracts";
-import type { ChannelConversationKey } from "../../ports/conversation-store.ts";
+import type { ChannelConversationKey } from "../../conversations/ports/conversation-store.ts";
 import type { SurfaceInboundFence } from "./surface-inbound-event-store.ts";
 
 /**
