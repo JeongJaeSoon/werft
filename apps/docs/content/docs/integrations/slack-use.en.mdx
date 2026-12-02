@@ -1,0 +1,56 @@
+---
+title: "Use an agent in Slack"
+description: Call an agent in Slack, get its answers, progress message and task reports, and turn it off or stop it
+---
+
+When an agent's conversation switch is **Answer when called**, you can call it in Slack, hand it work and get an answer back. This page only collects the steps for the people who use it and the admins who turn it on and off. The rules and exceptions behind each behavior are in [Slack](/integrations/slack).
+
+## Before you start
+
+- The agent has a Slack app installed and a channel connected ([Connect Slack in the console](/integrations/slack-console)).
+- The caller's Slack account is linked to their web account ([Link a Slack account](/integrations/slack#link-a-slack-account)).
+- The agent's conversation switch is **Answer when called** ([Turn it on and off](#turn-it-on-and-off)). The conversation runtime must be turned on in the installation ([Conversation runtime](/run-server/self-hosting/reference/configuration#대화-런타임)).
+
+## Call the agent
+
+- **In a channel**: mention the agent's bot as `@<agent slug>` in a channel the agent is connected to. If the channel's **Listening** is **Not listening**, a mention does not become an answer.
+- **In a DM**: write one-to-one in the Slack app's Messages tab. The agent's **Receive DMs** must be on, and only members who linked their Slack account can use it. The answer, the progress message and the task reports all go inside the thread of your DM message.
+- **In a thread**: the answer goes in the thread of the message you mentioned, under the agent's name. If you mentioned a top-level message, that is its thread.
+
+## What you get back
+
+- **👀**: one 👀 goes on the message the agent decided to answer. None goes on a message it chose not to answer. An app without the `reactions:write` scope puts none, and the answer still goes out. An app installed before this scope existed shows **Slack reapproval needed** on the agent's Slack tab, and an admin gets the scope by approving again ([Connect Slack in the console](/integrations/slack-console)).
+- **The answer**: it appears in the same thread under the agent's name and ends with a small grey line, `AI agent · Werft · Requested by <name>`. If the agent could not answer, it leaves `I couldn't answer just now. I'll try again.` and tries again; if all three tries fail, it leaves `I tried three times but couldn't answer. Please mention me again in a moment.`
+- **The progress message**: when you hand over work, one message appears in the thread and is edited as the work goes on. Its text changes with the state: `Starting soon`, `Working on it`, `Waiting for input`, `Waiting for the next request`; when the work ends it reads `This task is done`.
+- **Task reports**: they appear in the thread when the work finishes, when it needs a person's answer, and when it fails. The **Reports** setting decides how they are posted. Choose it per channel on the agent's Slack tab, in the **Reports** column of **Connected channels**. **Default** means **One progress message** when the conversation switch is **Answer when called**, and **A new post per step** otherwise. DMs have no such setting; under **Answer when called** they report as one progress message.
+
+| Reports | What the thread gets |
+| --- | --- |
+| A new post per step | The answer of each finished turn, and a failure notice for each failed turn |
+| One progress message | One message that is edited as it goes, plus the finished, person-needed and failure reports |
+| Notifications only | One `Started working on this` line, plus the finished, person-needed and failure reports |
+
+When each report is posted, and the exceptions, are in [Task reports](/integrations/slack#task-reports).
+
+## Turn it on and off
+
+- **Turn on**: on the agent detail's Slack tab, under **Conversation switch**, choose **Off**, **Listen quietly** or **Answer when called** in **Conversation mode**. Only a workspace admin can change it. **Answer when called** can be chosen only after **Listen quietly**; press **Turn on** in the confirmation dialog.
+- **Turn down**: switch to **Listen quietly** or **Off**. Conversation turns that have not started are cancelled, and each of their threads gets one line, once: `This agent is turned off right now, so your request could not be handled.`
+- **Turn off one channel**: switch off its **In use** toggle in **Connected channels**, or set **Listening** to **Not listening**. Listening settings apply once the conversation switch is on.
+- **Stop a channel right away**: **Emergency stop** in **Connected channels** immediately stops what the agent was doing in that channel and turns the channel off. Running work is cut off and posts not yet sent are cancelled. The channel is told that an admin stopped the agent.
+- **Turn off DMs**: switch off **Receive DMs** under **Basic**.
+
+## Stop a task
+
+In a thread (channel or DM) where work is open, write only one of `그만`, `그만해`, `멈춰`, `멈춰줘`, `중지`, `止めて`, `やめて`, `ストップ`, `停止` or `stop`. The running turn stops, and the thread gets `Stopped the task as you asked. Write in this thread again to carry on.` The work stays open, so writing in the same thread again carries on. Who can stop it, and the exceptions, are in [Stop a task](/integrations/slack#stop-a-task).
+
+## When an approval card arrives
+
+When work waits for a person on a tool permission or a question, a card appears in its thread. On a tool permission card press **Allow** or **Deny**; on a question card pick an option, **Type an answer** or **Answer**. The person who presses must have their Slack account linked to a web account and be able to answer that request. The card's buttons and how it looks once settled are in [Approvals and answers](/integrations/slack#approvals-and-answers).
+
+In an installation with timed park turned on, work pauses when nobody answers within 5 minutes, and Slack gets a notice that begins `This task paused while waiting for approval.` If nobody answers by the time the notice names, the request counts as declined and the work carries on; the task stays open. The times and defaults are in [Waiting for approval and resuming](/sessions/waiting-and-resume).
+
+## Next steps
+
+- [Slack](/integrations/slack): the rules and exceptions behind each behavior
+- [Connect Slack in the console](/integrations/slack-console): install the app and connect channels

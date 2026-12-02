@@ -65,7 +65,9 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 <a id="3-패키지-runtime을-추가하는-파생-worker" />
 ### 3. パッケージ runtime を追加した派生 worker
 
-出荷 worker イメージには Bun（Node 互換 shim を含む）と engine だけがあり、npm・pnpm・yarn・Ruby・Bundler・Go はありません。セッションでこれらを使って依存パッケージをインストールするには、運用者が `WORKER_IMAGE` をこのイメージの派生イメージに変更します。派生イメージは `/workspace` 以外の `VOLUME` を宣言せず（実行基盤文書のイメージ契約）、engine・SDK・CLI の組み合わせを変えてはいけません。registry へのアクセスはイメージによらず、egress proxy の `packages` route だけを通ります（[実行基盤の egress](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に HOME へ npm・Bundler・Go の user 設定を書くため、派生イメージに registry 設定を入れる必要はありません。
+出荷 worker イメージには Bun（Node 互換 shim を含む）と engine、Python 3 とそのパッケージ（`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`）、`pdftotext`・`pdftoppm`（poppler-utils）があり、npm・pnpm・yarn・Ruby・Bundler・Go と pip はありません。PyPI は `packages` route の registry ではありません。セッションでこれらを使って依存パッケージをインストールするには、運用者が `WORKER_IMAGE` をこのイメージの派生イメージに変更します。派生イメージは `/workspace` 以外の `VOLUME` を宣言せず（実行基盤文書のイメージ契約）、engine・SDK・CLI の組み合わせを変えてはいけません。registry へのアクセスはイメージによらず、egress proxy の `packages` route だけを通ります（[実行基盤の egress](/run-server/self-hosting/explanation/isolation)）。worker が claim 時に HOME へ npm・Bundler・Go の user 設定を書くため、派生イメージに registry 設定を入れる必要はありません。
+
+skill のファイルは読み取り専用でインストールされます。Python の `shutil` が skill フォルダの外に作るコピーには、テンプレートを編集できるように所有者の書き込み権限を追加し、元のファイルは変えません。shell の `cp` や Node の `copyFile` で作ったコピーは読み取り専用のままなので、編集するには `chmod u+w` が必要です。
 
 worker が書く npm 設定は user レベルなので、リポジトリの `.npmrc` に `registry=` があればそちらが優先されます。その registry host には forward proxy で到達できないため、インストールは `403` で失敗します。派生イメージでの `config get registry` の優先順位は次のとおりです（リポジトリの `.npmrc` は `registry=https://registry.npmjs.org/`、user 設定は route）。
 

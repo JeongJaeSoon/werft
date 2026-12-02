@@ -265,6 +265,60 @@ describe("app Dockerfiles", () => {
     expect(basePins.worker.source).toMatch(/apt-get install .*\bxfsprogs\b/);
   });
 
+  // A session has no pip and no route to PyPI: what skill scripts import
+  // must already be in the image. image-smoke.sh imports them.
+  test("the worker carries the Python packages skill scripts import", async () => {
+    const shipped = shippedStage(basePins.worker.source);
+    expect(shipped).toMatch(/^ {4}python3 poppler-utils gpg \\$/m);
+    const pins = await Bun.file("apps/worker/python-requirements.txt").text();
+    for (const name of [
+      "defusedxml",
+      "lxml",
+      "openpyxl",
+      "pdf2image",
+      "pdfplumber",
+      "pillow",
+      "pypdf",
+      "pypdfium2",
+      "python-docx",
+      "python-pptx",
+      "reportlab",
+    ])
+      expect(pins).toContain(`\n${name}==`);
+  });
+
+  // Every Python package is a wheel pinned by sha256, installed in a stage of
+  // its own: pip never reaches the runtime stage, and Debian's builds of the
+  // packages stay out of it.
+  test("the worker takes every Python package as a wheel pinned by hash, with no pip in the runtime", async () => {
+    const source = basePins.worker.source;
+    const stage =
+      /^FROM \$\{BUN_IMAGE\} AS python-packages\n([\s\S]*?)\nFROM /m.exec(
+        source,
+      )?.[1];
+    expect(stage).toContain("--require-hashes");
+    expect(stage).toContain("--no-deps");
+    expect(stage).toContain("--only-binary=:all:");
+    expect(stage).toContain("PYTHONPATH=/opt/python python3 -m pip check");
+    expect(stage).toContain("rm _*.pfb _*.afm co*_*.pfb co*_*.afm");
+    const shipped = shippedStage(source);
+    expect(shipped).not.toMatch(/^[^#\n]*(\bpython3-|\bpip install\b)/m);
+    expect(shipped).toContain("COPY --from=python-packages /opt/python ");
+    const pins = (await Bun.file("apps/worker/python-requirements.txt").text())
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    const names = pins.filter((line) => !line.startsWith(" "));
+    const notices = (
+      await Bun.file("THIRD_PARTY_NOTICES.md").text()
+    ).toLowerCase();
+    for (const line of names) {
+      expect(line).toMatch(/^[a-z0-9.-]+==[^ ]+ \\$/);
+      expect(notices).toContain(`${line.slice(0, -2).replace("==", " ")}(`);
+    }
+    for (const line of pins.filter((one) => one.startsWith(" ")))
+      expect(line).toMatch(/^ {4}--hash=sha256:[0-9a-f]{64}( \\)?$/);
+  });
+
   // A session's LFS objects come through the repository route. Built from
   // upstream's pinned source with a patched x/net; the notices name the same
   // versions, and no Go reaches the runtime stage.

@@ -34,6 +34,8 @@ export type IntegrationJob = {
   paths: string[];
   skips: DeclaredSkip[];
   shards: number;
+  /** Seconds per file, for the files that outweigh the rest: see shardFiles. */
+  weights: Record<string, number>;
 };
 
 type Services = {
@@ -61,7 +63,7 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
     throw new Error(`${DECLARATION} has no domains list`);
   }
   return entries.map((entry, index) => {
-    const { domain, paths, skips = [], shards = 1 } = entry;
+    const { domain, paths, skips = [], shards = 1, weights = {} } = entry;
     if (typeof domain !== "string" || domain === "") {
       throw new Error(`${DECLARATION} entry ${index + 1} has no domain`);
     }
@@ -91,6 +93,21 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
     if (typeof shards !== "number" || !Number.isInteger(shards) || shards < 1) {
       throw new Error(`${domain}: shards must be a whole number of 1 or more`);
     }
+    if (
+      typeof weights !== "object" ||
+      weights === null ||
+      Array.isArray(weights) ||
+      !Object.values(weights).every(
+        (seconds) =>
+          typeof seconds === "number" &&
+          Number.isFinite(seconds) &&
+          seconds > 0,
+      )
+    ) {
+      throw new Error(
+        `${domain}: weights must map test files to seconds above 0`,
+      );
+    }
     return {
       domain,
       postgres: entry.postgres as boolean,
@@ -99,18 +116,22 @@ function readEntries(declaration: string): (IntegrationJob & Services)[] {
       paths,
       skips: skips as DeclaredSkip[],
       shards,
+      weights: weights as Record<string, number>,
     };
   });
 }
 
 /** The domains declared in .github/integration-domains.yml, in order. */
 export function readJobs(declaration: string): IntegrationJob[] {
-  return readEntries(declaration).map(({ domain, paths, skips, shards }) => ({
-    domain,
-    paths,
-    skips,
-    shards,
-  }));
+  return readEntries(declaration).map(
+    ({ domain, paths, skips, shards, weights }) => ({
+      domain,
+      paths,
+      skips,
+      shards,
+      weights,
+    }),
+  );
 }
 
 /**
@@ -162,19 +183,37 @@ export function matrix(declaration: string, planned: string): MatrixEntry[] {
 }
 
 /**
- * The files of one shard (1-based) of a domain's `owned` files: every
- * `shards`-th file from the shard's own position. Throws on a shard the
+ * The files of one shard (1-based) of a domain's `owned` files. Without
+ * weights, every `shards`-th file from the shard's own position. With them,
+ * each file, heaviest first, goes to the shard with the least so far (a file
+ * without a weight counts as 1s): by position, one new file shifts every
+ * later one and can stack the slow files in one shard. Throws on a shard the
  * domain does not have.
  */
 export function shardFiles(
   owned: string[],
   shards: number,
   shard: number,
+  weights: Record<string, number> = {},
 ): string[] {
   if (!Number.isInteger(shard) || shard < 1 || shard > shards) {
     throw new Error(`no shard ${shard} of ${shards}`);
   }
-  return owned.filter((_, index) => index % shards === shard - 1);
+  if (Object.keys(weights).length === 0) {
+    return owned.filter((_, index) => index % shards === shard - 1);
+  }
+  const weight = (file: string) => weights[file] ?? 1;
+  const load = Array.from({ length: shards }, () => 0);
+  const mine = new Set<string>();
+  const heaviestFirst = [...owned].sort(
+    (a, b) => weight(b) - weight(a) || (a < b ? -1 : 1),
+  );
+  for (const file of heaviestFirst) {
+    const lightest = load.indexOf(Math.min(...load));
+    load[lightest]! += weight(file);
+    if (lightest === shard - 1) mine.add(file);
+  }
+  return owned.filter((file) => mine.has(file));
 }
 
 /** The job one shard runs: a declared skip belongs to the shard that runs its file. */
@@ -247,6 +286,13 @@ export function assign(
       if (!byDomain.get(job.domain)!.includes(skip.file)) {
         problems.push(
           `${job.domain}: declared skip in ${skip.file}, which it does not run`,
+        );
+      }
+    }
+    for (const file of Object.keys(job.weights)) {
+      if (!byDomain.get(job.domain)!.includes(file)) {
+        problems.push(
+          `${job.domain}: weight for ${file}, which it does not run`,
         );
       }
     }
@@ -413,7 +459,12 @@ function main(argv: string[]): void {
   const shard = /^[1-9]\d*$/.test(shardArg!) ? Number(shardArg) : Number.NaN;
   let owned: string[];
   try {
-    owned = shardFiles(assigned.get(job.domain)!, job.shards, shard);
+    owned = shardFiles(
+      assigned.get(job.domain)!,
+      job.shards,
+      shard,
+      job.weights,
+    );
   } catch (error) {
     console.error(`${domain}: ${(error as Error).message}`);
     process.exit(2);
