@@ -67,6 +67,9 @@ export const SLACK_INBOUND_DROP_REASON_VALUES = [
   // An input the installation's storage limit refused, at the check or at
   // commit; its text is not kept and the requester is told once.
   "storage_limit_exceeded",
+  // A stop word the session refused for good, which asking again cannot
+  // clear; its text is not kept and the writer is told once.
+  "stop_failed",
 ] as const;
 
 /** Message subtypes kept besides a plain message (no subtype). */

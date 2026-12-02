@@ -5,6 +5,8 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  checkpointFallbackDedupeKey,
+  checkpointFallbackNoticeText,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
@@ -124,6 +126,31 @@ export function enqueueWorkerImageReplacedNotices(
         workspaceId,
         input.sessionId,
         input.generation,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session's restore fell back from its latest
+ * checkpoint to an earlier one, losing what the newer ones held.
+ */
+export function enqueueCheckpointFallbackNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    pointerRevision: number;
+    restoredRevision: number;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: checkpointFallbackNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointFallbackDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.pointerRevision,
+        input.restoredRevision,
         linkId,
       ),
   });

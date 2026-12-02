@@ -117,10 +117,11 @@ test("Bun cache restores on PRs but only saves outside PR events", () => {
   }
 });
 
-// A cold root install (7-11 s) is faster than restoring the cache main kept
-// (about 22 s), so no job restores it; agent-sdk-compat, main only, keeps its
-// own scope. A job that names restore-cache "true" must say why here.
-test("only agent-sdk-compat restores a bun install cache", () => {
+// A cold install is faster than restoring a cache: the root lockfile 7-11 s
+// against about 22 s, and agent-sdk-compat's two lockfiles likewise, whose
+// 0.93 GB cache took a new key at every bun.lock change. A job that names
+// restore-cache "true" must say why here.
+test("no job restores a bun install cache", () => {
   const dir = join(import.meta.dir, "../.github/workflows");
   const restoring: string[] = [];
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
@@ -138,13 +139,10 @@ test("only agent-sdk-compat restores a bun install cache", () => {
           restore: "false",
           save: "true",
         });
-        if (restore === "true")
-          restoring.push(
-            `${file} ${name} ${step.with?.["cache-scope"]} ${save}`,
-          );
+        if (restore === "true") restoring.push(`${file} ${name} ${save}`);
       }
   }
-  expect(restoring).toEqual(["ci.yml agent-sdk-compat agent-sdk-compat true"]);
+  expect(restoring).toEqual([]);
 });
 
 test("a job that skips the bun cache restore installs nothing and saves nothing", () => {

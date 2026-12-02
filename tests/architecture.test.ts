@@ -2770,8 +2770,12 @@ describe("architecture", () => {
     const offenders: string[] = [];
     for (const directory of await workspacePackages()) {
       if (directory.endsWith(`${join("packages", "testkit")}`)) continue;
+      // src/test-support/ is test code: scripts/image-prune.sh deletes it
+      // from every published image.
       for (const file of await filesImporting(
-        await sourceFiles(join(directory, "src")),
+        (await sourceFiles(join(directory, "src"))).filter(
+          (file) => !isTestFile(file),
+        ),
         testkit,
       ))
         offenders.push(relative(root, file));
