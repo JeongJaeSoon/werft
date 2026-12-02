@@ -1,5 +1,6 @@
 import type { ApiError } from "@werft-ai/client";
 import type {
+  CarriedTurnRefusal,
   PendingRequest,
   SessionDetail as SessionDetailData,
 } from "@werft-ai/contracts";
@@ -277,6 +278,16 @@ function noteRefusal(error: ApiError) {
   return NOTE_REFUSALS.find((known) => known === reason);
 }
 
+// A command the server took whose parked turn a caller limit held back: the
+// one line says both.
+function useHeldBack() {
+  const { t } = useBlockText();
+  return (
+    key: "session.answer.sentRefused" | "session.control.sentRefused",
+    refused: CarriedTurnRefusal,
+  ) => t(key, { reason: t(`session.callerLimited.${refused.dimension}`) });
+}
+
 function useRefusal(refusal: SessionActionProps["refusal"]) {
   const { t } = useBlockText();
   return (error: ApiError) => {
@@ -373,6 +384,7 @@ export function RecoveryDecisions({
   const { t } = useBlockText();
   const decide = useRecoveryDecision(session.id);
   const refused = useRefusal(refusal);
+  const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const outcomeRef = useRef<HTMLOutputElement>(null);
   // Two presses in one tick, before the pending state is drawn, send one.
@@ -439,9 +451,16 @@ export function RecoveryDecisions({
     pressing.current = true;
     setOutcome(null);
     decide.mutate(choice, {
-      onSuccess: () => {
+      onSuccess: (response) => {
         setDecidedOn(choice.revision);
-        setOutcome({ kind: "notice", text: t("session.control.sent") });
+        setOutcome(
+          response.refused === undefined
+            ? { kind: "notice", text: t("session.control.sent") }
+            : {
+                kind: "error",
+                text: heldBack("session.control.sentRefused", response.refused),
+              },
+        );
       },
       onError: (error) => setOutcome({ kind: "error", text: refused(error) }),
       onSettled: () => {
@@ -539,6 +558,7 @@ export function PendingAnswers({
   const lineHeading = heading ?? subject ?? short;
   const answer = useAnswer(sessionId);
   const refused = useRefusal(refusal);
+  const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<
     | (Outcome & {
         readonly requestId: string;
@@ -636,13 +656,23 @@ export function PendingAnswers({
     answered.current = body.request_id;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
-      onSuccess: () => {
-        setOutcome({
-          kind: "notice",
-          requestId: body.request_id,
-          listed,
-          text: t("session.answer.sent"),
-        });
+      onSuccess: (response) => {
+        setOutcome(
+          response.refused === undefined
+            ? {
+                kind: "notice",
+                requestId: body.request_id,
+                listed,
+                text: t("session.answer.sent"),
+              }
+            : // Shown whether or not the host announces a sent answer.
+              {
+                kind: "error",
+                requestId: body.request_id,
+                listed,
+                text: heldBack("session.answer.sentRefused", response.refused),
+              },
+        );
         onAnswered?.();
       },
       onError: (error) => {
@@ -901,6 +931,7 @@ export function SessionControls({
   const { t } = useBlockText();
   const control = useSessionControl(session.id);
   const refused = useRefusal(refusal);
+  const heldBack = useHeldBack();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // What the terminate dialog was opened on: its copy and the command both
   // rest on it, so a session that moves while it is open is refused, not
@@ -973,8 +1004,15 @@ export function SessionControls({
     setOutcome(null);
     ranOn.current = actionSet;
     control.mutate(commandFor(action, session, confirmingOn), {
-      onSuccess: () =>
-        settle({ kind: "notice", text: t("session.control.sent") }),
+      onSuccess: (response) =>
+        settle(
+          "refused" in response && response.refused !== undefined
+            ? {
+                kind: "error",
+                text: heldBack("session.control.sentRefused", response.refused),
+              }
+            : { kind: "notice", text: t("session.control.sent") },
+        ),
       onError: (error) => settle({ kind: "error", text: refused(error) }),
     });
   };

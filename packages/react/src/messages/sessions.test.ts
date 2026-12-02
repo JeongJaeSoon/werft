@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import {
+  CALLER_LIMIT_DIMENSION_VALUES,
+  SLACK_NOTICE_MESSAGES,
+} from "@werft-ai/contracts";
 
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 
@@ -32,6 +36,27 @@ describe("권한 요청의 거부 문구", () => {
       const word = catalog["session.answer.deny"];
       expect(catalog["session.answer.denyReason"].startsWith(word)).toBe(true);
       expect(catalog["session.answer.denySubmit"].startsWith(word)).toBe(true);
+    });
+  }
+});
+
+// Slack tells the requester the same words; the web bundle takes no
+// contracts value, so the two catalogs are held equal here.
+const SLACK_CALLER_LIMITED = {
+  repository: "callerLimitedRepository",
+  credential: "callerLimitedCredential",
+  mcp_server: "callerLimitedMcpServer",
+  tool: "callerLimitedTool",
+} as const;
+
+describe("호출자 제한에 막힌 턴의 문구", () => {
+  for (const { name, catalog } of CATALOGS) {
+    test(`${name}: 제한마다 Slack 안내와 글자까지 같다`, () => {
+      for (const dimension of CALLER_LIMIT_DIMENSION_VALUES) {
+        expect(catalog[`session.callerLimited.${dimension}`]).toBe(
+          SLACK_NOTICE_MESSAGES[name][SLACK_CALLER_LIMITED[dimension]],
+        );
+      }
     });
   }
 });

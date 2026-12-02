@@ -188,6 +188,18 @@ export const sessionsKo = {
   "session.answer.submit": "답 보내기",
   "session.answer.open": "답하기",
   "session.answer.sent": "답을 보냈습니다.",
+  "session.answer.sentRefused":
+    "답을 보냈지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
+  "session.control.sentRefused":
+    "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
+  "session.callerLimited.repository":
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없어요",
+  "session.callerLimited.credential":
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없어요",
+  "session.callerLimited.mcp_server":
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없어요",
+  "session.callerLimited.tool":
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
 
   "session.control": "세션 제어",
   "session.control.interrupt": "지금 턴 멈추기",
@@ -527,6 +539,18 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.answer.submit": "Send answer",
   "session.answer.open": "Answer",
   "session.answer.sent": "Answer sent.",
+  "session.answer.sentRefused":
+    "Answer sent, but the parked turn did not go on. {reason}",
+  "session.control.sentRefused":
+    "The request was taken, but the parked turn did not go on. {reason}",
+  "session.callerLimited.repository":
+    "A limit set on the people who use this agent doesn't allow starting with this repository",
+  "session.callerLimited.credential":
+    "A limit set on the people who use this agent doesn't allow this agent's credential settings",
+  "session.callerLimited.mcp_server":
+    "A limit set on the people who use this agent doesn't allow this session's MCP server",
+  "session.callerLimited.tool":
+    "A limit set on the people who use this agent doesn't allow a tool this session uses",
 
   "session.control": "Session control",
   "session.control.interrupt": "Stop this turn",
@@ -864,6 +888,18 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.answer.submit": "回答を送信",
   "session.answer.open": "回答する",
   "session.answer.sent": "回答を送信しました。",
+  "session.answer.sentRefused":
+    "回答を送信しましたが、止まっていたターンは続きませんでした。{reason}",
+  "session.control.sentRefused":
+    "リクエストは受け付けられましたが、止まっていたターンは続きませんでした。{reason}",
+  "session.callerLimited.repository":
+    "このエージェントを使う人に設定された制限のため、このリポジトリでは開始できません",
+  "session.callerLimited.credential":
+    "このエージェントを使う人に設定された制限のため、このエージェントの認証情報設定は使えません",
+  "session.callerLimited.mcp_server":
+    "このエージェントを使う人に設定された制限のため、このセッションのMCPサーバーは使えません",
+  "session.callerLimited.tool":
+    "このエージェントを使う人に設定された制限のため、このセッションが使うツールは使えません",
 
   "session.control": "セッション操作",
   "session.control.interrupt": "このターンを停止",
