@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { installationConfig, receipts } from "../schema.ts";
@@ -34,6 +34,17 @@ export interface InstallationConfigStore {
 }
 
 const OPERATION = "update_installation_config";
+
+/** Whether timed parks are on: only a saved true turns them on. */
+export async function timedParksOn(db: Database): Promise<boolean> {
+  // Compared as jsonb: the driver hands a saved string "true" back as true.
+  const [row] = await db
+    .select({ on: sql<boolean>`${installationConfig.value} = 'true'::jsonb` })
+    .from(installationConfig)
+    .where(eq(installationConfig.key, "timed_park_enabled"))
+    .limit(1);
+  return row?.on === true;
+}
 
 export function createPostgresInstallationConfigStore(
   db: Database,

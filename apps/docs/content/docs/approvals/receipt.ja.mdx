@@ -12,6 +12,8 @@ description: コマンド 1 つがどのように終わったかを記録した 
 | `failed` | 拒否または失敗した。理由は `error` と `result.refusal` |
 | `unknown` | 結果が不明である |
 
+メッセージ(`create_session`・`append_message`)の receipt は、その turn が人の回答を待って止まっても `succeeded` である。入力を受け取り、人を待って一時停止したという意味で、処理が終わったという意味ではない。回答を受けて続ける turn は別に作られるので、処理の結果はセッションの turn から読む。
+
 ## 読む
 
 レスポンスの `receipt_id` で `receipts.get`(`GET /v1/receipts/{id}`)を呼ぶ。[リクエスト](/approvals/request)で作ったリクエストの receipt を読む。ポリシーによる承認は `resolve_push` の receipt として残り、人が判断していないので `actor` は `null` である。

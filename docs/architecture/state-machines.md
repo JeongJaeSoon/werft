@@ -30,6 +30,7 @@
 | pausing (`awaiting_input`) | active | worker가 park를 거절했다(`answer_applied`, `checkpoint_unavailable`, `not_now`). 그 park가 아직 열린 pause일 때만 | worker(`/park-declined`) |
 | pausing (`awaiting_input`) | paused | worker가 turn을 `input_wait_parked`로 끝내고 release했고 실행이 사라졌다 | worker(finalize), scheduler(실행 종료 확인) |
 | paused (`awaiting_input`) | resuming, 그다음 active | park된 요청 묶음의 마지막 답이 왔다. 이어 하는 turn이 queued로 생긴다(`packages/db/src/sessions/parked-group.ts`) | 답한 사람(API, Slack) |
+| paused (`awaiting_input`) | resuming, 그다음 active | 시간 park가 켜져 있고, park된 묶음의 요청이 모두 답 없이 만료됐다. 이어 하는 turn이 거절 글("nobody answered before it expired, so it is denied")로 queued로 생긴다. grant는 생기지 않는다(`parkExpiryOutcome`) | reconciler(`expireParkedGroups`), 같은 세션의 다른 묶음에 온 답 |
 | active, 요청 `waiting` | active, 요청 `expired`(거절) | park 시각이 없는 요청이 live 대기(`pending_request_ttl_sec`)를 넘겼다. 시간 park가 꺼졌거나, worker나 런타임이 park하지 못하는 경우의 바닥이다 | worker 타이머 |
 
 #### 시간 park
@@ -61,6 +62,8 @@
 | live 대기가 끝난 요청을 park | 열지 않는다(worker가 이미 포기했다) | 같은 파일의 `past its live wait nothing parks: the worker has given it up` |
 | 사람이 연 pause 중 worker가 죽은 turn을 장애 park | 하지 않는다. 결과를 모르는 turn | `packages/db/src/crash-park.integration.test.ts`의 `a worker killed while a person's pause is open leaves the turn unknown, as before` |
 | 지나가는 막힘의 `not_now`를 끝없이 | 다섯 번 뒤 `checkpoint_unavailable` | `apps/worker/src/worker-host-park.test.ts`의 `is declined not_now to a server that took timed_park, five times, then for good` |
+| 사람이 넘겨받은 pause의 묶음이 만료로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다 | `packages/db/src/timed-park.test.ts`의 `on: a park a person took over stays paused when its requests expire` |
+| 꺼진 동안 답 없이 모두 만료된 시스템 park가 거절로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다(바뀌기 전과 같다) | 같은 파일의 `off (nothing saved): an all-expired system park stays paused for a person's resume, as before`, `off (saved false): an all-expired system park stays paused for a person's resume, as before` |
 
 #### park된 묶음의 알림
 
@@ -111,13 +114,16 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 지킬 성질:
 
 - 권한 요청이 줄어도 질문 요청의 기다림, park, 이어 하기는 그대로 동작한다.
-- park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다. 답 없이 모두 만료된 park는 사람의 resume이 있어야 이어진다.
+- park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다.
+- 답 없이 모두 만료된 시스템 park는 시간 park가 켜져 있으면 거절로 이어진다. 꺼져 있거나 사람이 pause를 넘겨받았으면 사람의 resume이 있어야 이어진다. drain park(세션이 `active`)는 지금처럼 거절로 이어진다. 판정표 전체(2 × 9 × 3 × 3칸)를 `packages/db/src/sessions/parked-group.test.ts`의 `parkExpiryOutcome, every case`가 고정한다.
+- 만료로 이어 가는 turn은 grant를 받지 않는다. 답한 사람이 없으므로 도구는 돌지 않는다.
+- 만료로 이어 가도 작업은 닫지 않는다. 같은 트랜잭션에서 park 줄을 받은 사람(요청자, 요청자가 없는 자리면 에이전트 관리자)에게 묶음마다 한 번 줄이 간다(`tellParkExpired`, outbox 키 `approval_wait:<turn>:expired:<사람>`). 세션 스레드가 있으면 그 스레드에, 없으면 Slack DM으로 간다. 문구는 Slack에서 연 세션이면 같은 스레드에서, 아니면 웹의 세션에서 이어 말하라고 한다. 다른 대기 줄은 묶음이 아직 기다릴 때만 나가지만, 이 줄은 묶음이 끝난 뒤에 쓰이므로 발송 직전 판정이 대기를 묻지 않고 보낸다. 시험: `packages/db/src/approval-reminders.test.ts`의 `a parked group that lapses with no answer` 세 시험.
 - 시간 park는 승인 대기 checkpoint가 있는 요청에서만 열린다. 없으면 live 대기 뒤 거절이다.
 - 시간 park가 여는 길은 하나다: 켜져 있고, `active`이며 사람의 pause가 없고, turn이 살아 있고, 답과 interrupt가 없고, checkpoint가 유효하고, park 시각이 지났다. 판정표 전체를 `packages/db/src/sessions/timed-park.test.ts`의 `timedParkDecision, every case`가 고정한다.
 - park 뒤 수명은 등록 때 정해지고, park 확정 전에는 답을 live 대기 끝까지만 받는다. 거절, 무효 checkpoint, 사람의 resume은 그 수명을 지울 뿐 live 만료를 바꾸지 않는다.
 - park 거절은 세션을 `active`로 되돌릴 뿐 `recovery_required`로 보내지 않는다.
 
-시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/db/src/timed-park.test.ts`의 `a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park`.
+시험: `packages/db/src/parked-requests.integration.test.ts`의 `a parked question waits like a permission, and its answer resumes the park`, `packages/adapters/runtimes/claude/src/sandbox-answers.test.ts`의 `every permission prompt goes to a person, whatever it asks for`와 `a question still goes to a person`, `packages/db/src/timed-park.test.ts`의 `a request nobody answered by its park time parks its turn: pausing for input, and the worker's poll hands it the park`와 `on: carries the turn on with the denial, the pause lifts, and no grant is made`.
 
 ### 멈춤(stop)이 일으키는 전이
 

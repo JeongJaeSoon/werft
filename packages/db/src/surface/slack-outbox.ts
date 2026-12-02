@@ -546,16 +546,17 @@ const outboxRow = (alias: OutboxAlias) =>
 
 // An approval wait's row (approvalWaitDedupeKey) goes while its group still
 // waits: a parked request of the turn unanswered, and the session paused by
-// the platform on it, not by a person. A direct message also needs its
+// the platform on it, not by a person. The expiry's line is written once the
+// group waits no more, so it goes regardless. A direct message also needs its
 // person still the agent's admin (or, told as the requester, still a member)
 // with the Slack account it goes to still linked. Whether they are in a
 // private channel was read when it was written, from the cached list.
 const approvalWaits = (db: Database, row: SQL) => sql`(
   ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
-  AND ${parkedGroupWaits(
+  AND (split_part(${row}.dedupe_key, ':', 3) = 'expired' OR ${parkedGroupWaits(
     sql`${row}.session_id`,
     sql`split_part(${row}.dedupe_key, ':', 2)::bigint`,
-  )}
+  )})
   AND (${row}.kind <> 'approval_dm' OR ${approvalWaitRecipientHolds(db, {
     workspaceId: sql`${row}.workspace_id`,
     agentId: sql`${row}.agent_id`,

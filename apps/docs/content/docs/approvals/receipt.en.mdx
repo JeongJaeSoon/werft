@@ -12,6 +12,8 @@ Commands such as messages, controls (interrupt, pause, resume, close, terminate,
 | `failed` | Rejected or failed. The reason is in `error` and `result.refusal` |
 | `unknown` | The outcome cannot be known |
 
+A message receipt (`create_session`, `append_message`) is `succeeded` even when its turn stops to wait for a person's answer. It means the input was received and the session paused waiting for a person, not that the work is done. The turn that carries on after the answer is a separate turn, so read the outcome from the session's turns.
+
 ## Read
 
 Call `receipts.get` (`GET /v1/receipts/{id}`) with the response's `receipt_id`. Read the receipts of the request made in [Request](/approvals/request). The policy's approval is kept as a `resolve_push` receipt, and since no person decided, its `actor` is `null`.
