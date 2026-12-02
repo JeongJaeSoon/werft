@@ -18,6 +18,7 @@ const CALL = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
 function gateway(runtime: string) {
   const reserved: unknown[] = [];
   const calls = {
+    peekTurnCall: async () => ({ connectionId: "conn-1" }),
     async authorizeTurnCallAtomic(input: {
       reserveFor: (permit: Record<string, unknown>) => unknown;
     }) {

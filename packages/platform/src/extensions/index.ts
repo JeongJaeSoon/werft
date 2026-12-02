@@ -10,4 +10,9 @@ export {
   resolveSessionExtensions,
   type SessionExtensionsDeps,
 } from "./bundles/session-extensions.ts";
+export {
+  decideMcpCall,
+  MCP_TOOL_METHODS,
+  type McpCallRule,
+} from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";

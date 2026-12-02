@@ -36,6 +36,15 @@ export interface ConversationCallStore {
     input: ConversationCallIssueInput,
   ): Promise<ConversationCallIssue>;
   /**
+   * The connection a grant on a one-call token would go out on, read with
+   * nothing bound: null for a token no grant would take. The grant asks
+   * this first and judges the connection's upstream, so that one refused
+   * there leaves the call as it was issued, bound to no exchange.
+   */
+  peekAuthorize(input: {
+    tokenHash: Uint8Array;
+  }): Promise<{ connectionId: string } | null>;
+  /**
    * The proxy's grant question. The first one binds the token to its
    * exchange; the same exchange asks again while the token lasts.
    */
@@ -70,6 +79,15 @@ export interface ConversationCallStore {
   issueUnsolicitedTurnAtomic(
     input: ConversationUnsolicitedTurnInput,
   ): Promise<ConversationUnsolicitedTurnIssue>;
+  /**
+   * The connection a call on a turn's permit would go out on, read with
+   * nothing counted, reserved or recorded: null for a token that is no
+   * permit's. Asked first, as peekAuthorize is, so that an upstream refused
+   * there makes no call of the turn.
+   */
+  peekTurnCall(input: {
+    tokenHash: Uint8Array;
+  }): Promise<{ connectionId: string } | null>;
   /**
    * The proxy's grant question on a turn's permit. A new exchange is a new
    * call of the turn: counted by the call limits, reserved on the account the

@@ -54,6 +54,7 @@ import {
   type LifecycleStop,
   messageOrigin,
   placeSource,
+  RETRYABLE_SESSION_CODES,
   type SessionService,
   SessionServiceError,
   type SessionStop,
@@ -83,6 +84,7 @@ import {
   SlackInboundDropped,
   type SlackInboundHandler,
   type SlackInboxLogger,
+  slackInboundLastTry,
 } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -162,11 +164,6 @@ const UNHEARD_MENTION_NOTICE: Partial<
 > = {
   agent_inactive: "agentInactive",
 };
-
-const RETRYABLE_SESSION_CODES = new Set([
-  "RATE_LIMITED",
-  "BACKEND_UNAVAILABLE",
-]);
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -1754,9 +1751,47 @@ export function createSlackSessionHandler(
       await stopIfLeft();
       // Input queued until now is cancelled: the thread's earlier posts are
       // in, and its later ones wait for this event's lease.
-      const stopped = await deps.stops.stop(caller, sessionId, {
-        idempotencyKey: stopKey,
-      });
+      let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
+      try {
+        stopped = await deps.stops.stop(caller, sessionId, {
+          idempotencyKey: stopKey,
+        });
+      } catch (error) {
+        const refused =
+          error instanceof SessionServiceError &&
+          !RETRYABLE_SESSION_CODES.has(error.code)
+            ? error.code
+            : null;
+        // What may clear is tried again, and told only on the last try: after
+        // it the row ends `failed` and the writer would hear nothing. A refusal
+        // waiting cannot clear is told at once, and the thread's next post is
+        // not held behind five more tries.
+        if (refused === null && !slackInboundLastTry(claim.attempts)) {
+          throw error;
+        }
+        if (refused !== null) {
+          deps.logger.info("Slack stop request refused", {
+            ...ids,
+            session_id: sessionId,
+            code: refused,
+          });
+        }
+        await deps.notices.record({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+          slackUserId: event.user,
+          reason: "stop_failed",
+          notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
+          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
+        });
+        if (refused === null) throw error;
+        throw new SlackInboundDropped("stop_failed");
+      }
       deps.logger.info("Slack stop request", {
         ...ids,
         session_id: sessionId,
