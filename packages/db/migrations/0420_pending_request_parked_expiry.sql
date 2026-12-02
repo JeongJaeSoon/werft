@@ -1,0 +1,1 @@
+ALTER TABLE "pending_requests" ADD COLUMN "parked_expires_at" timestamp with time zone;

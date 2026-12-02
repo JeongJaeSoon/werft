@@ -931,8 +931,10 @@ export async function advanceCheckpointPointer(
  * approval-wait checkpoint taken there still holds. Every condition below has
  * to hold, or the turn stays for the caller to record unknown as before:
  *
- * - the session takes work and the turn is its only one in flight, asked
- *   by an attempt the session still names, with no interrupt waiting on it;
+ * - the session takes work, or is pausing for the platform's own park of
+ *   this wait (which then completes), and the turn is its only one in
+ *   flight, asked by an attempt the session still names, with no interrupt
+ *   waiting on it;
  * - (i) the turn has open requests, (ii) every one of them is bound to the
  *   same checkpoint and none has expired;
  * - (iii) no answer reached the worker past the one it had applied when it
@@ -951,7 +953,10 @@ async function parkOnApprovalCheckpoint(
   input: { session: SessionRow; executionId: string; now: Date },
 ): Promise<boolean> {
   const { session, now } = input;
-  if (session.admissionState !== "active") return false;
+  const systemPark =
+    session.admissionState === "pausing" &&
+    session.pauseReason === "awaiting_input";
+  if (session.admissionState !== "active" && !systemPark) return false;
   const open = await tx
     .select({
       id: turns.id,

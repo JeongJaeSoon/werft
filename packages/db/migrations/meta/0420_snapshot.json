@@ -1,5 +1,5 @@
 {
-  "id": "f0f00462-71eb-411b-9f6f-ad692484e569",
+  "id": "1521512f-847c-477a-acf4-6078b8e30223",
   "prevId": "e8b93e98-e2e4-485e-8599-d844b5fdc854",
   "version": "7",
   "dialect": "postgresql",
@@ -9242,7 +9242,7 @@
         },
         "extension_attachments_name_check": {
           "name": "extension_attachments_name_check",
-          "value": "\"extension_attachments\".\"name\" ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'"
+          "value": "\"extension_attachments\".\"name\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'"
         }
       },
       "isRLSEnabled": false
@@ -9513,7 +9513,7 @@
         },
         "extension_bundles_name_check": {
           "name": "extension_bundles_name_check",
-          "value": "\"extension_bundles\".\"name\" ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'"
+          "value": "\"extension_bundles\".\"name\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'"
         },
         "extension_bundles_label_check": {
           "name": "extension_bundles_label_check",
@@ -13622,6 +13622,12 @@
         },
         "park_at": {
           "name": "park_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parked_expires_at": {
+          "name": "parked_expires_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -18772,11 +18778,7 @@
       "checkConstraints": {
         "skill_git_sources_name_check": {
           "name": "skill_git_sources_name_check",
-          "value": "\"skill_git_sources\".\"name\" ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'"
-        },
-        "skill_git_sources_repository_name_check": {
-          "name": "skill_git_sources_repository_name_check",
-          "value": "(\"skill_git_sources\".\"repository_source_id\" IS NULL) = (strpos(\"skill_git_sources\".\"name\", ':') = 0)"
+          "value": "\"skill_git_sources\".\"name\" ~ '^[a-z0-9][a-z0-9-]{0,63}$'"
         },
         "skill_git_sources_ids_check": {
           "name": "skill_git_sources_ids_check",
@@ -18821,12 +18823,6 @@
         },
         "repository": {
           "name": "repository",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_name": {
-          "name": "source_name",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -18965,27 +18961,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "skill_repositories_workspace_source_name_uniq": {
-          "name": "skill_repositories_workspace_source_name_uniq",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -19030,10 +19005,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
-        "skill_repositories_source_name_check": {
-          "name": "skill_repositories_source_name_check",
-          "value": "\"skill_repositories\".\"source_name\" ~ '^[a-z0-9][a-z0-9-]{0,62}$'"
-        },
         "skill_repositories_access_check": {
           "name": "skill_repositories_access_check",
           "value": "\"skill_repositories\".\"access\" IN ('public')"

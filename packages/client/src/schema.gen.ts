@@ -1287,7 +1287,7 @@ export interface paths {
         };
         /**
          * Execution limits for the whole installation
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. The values apply to every workspace of the installation.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. `queued_input_limit_per_session` is how many queued turns one session holds before the next input answers 429 (1 to 100000), and `storage_limit_bytes` the input bytes the installation retains before the next answers 413; while either is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. `timed_park_enabled` (default false) turns timed parks on: a permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, or while timed parks are off, requests wait and expire as before. The values apply to every workspace of the installation.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -6272,6 +6272,9 @@ export interface components {
             workspace_stopped_ttl_sec?: number;
             workspace_paused_ttl_sec?: number;
             judgment_buffer_limit_per_channel?: number;
+            pending_request_park_after_sec?: number;
+            parked_request_ttl_sec?: number;
+            timed_park_enabled?: boolean;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -9687,6 +9690,24 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            pending_request_park_after_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            parked_request_ttl_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            timed_park_enabled: {
+                value: boolean;
+                default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -9770,6 +9791,24 @@ export interface components {
             judgment_buffer_limit_per_channel: {
                 value: number;
                 default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            pending_request_park_after_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            parked_request_ttl_sec: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
+            timed_park_enabled: {
+                value: boolean;
+                default: boolean;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -24615,6 +24654,24 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "pending_request_park_after_sec": {
+                     *         "value": 300,
+                     *         "default": 300,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "parked_request_ttl_sec": {
+                     *         "value": 604800,
+                     *         "default": 604800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "timed_park_enabled": {
+                     *         "value": false,
+                     *         "default": false,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "session_archive": {
                      *         "available": true,
                      *         "reason": null
@@ -24779,6 +24836,24 @@ export interface operations {
                      *       "judgment_buffer_limit_per_channel": {
                      *         "value": 100,
                      *         "default": 100,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "pending_request_park_after_sec": {
+                     *         "value": 300,
+                     *         "default": 300,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "parked_request_ttl_sec": {
+                     *         "value": 604800,
+                     *         "default": 604800,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "timed_park_enabled": {
+                     *         "value": false,
+                     *         "default": false,
                      *         "saved": false,
                      *         "blocked": false
                      *       },

@@ -195,6 +195,10 @@ export class PendingRequestRegistry {
   private roundWaiters: Array<{ round: number; resolve: () => void }> = [];
   private again = false;
   private wakeSleep: (() => void) | undefined;
+  // Registrations carry `timed_park` until a server older than it refuses
+  // the field; one it took says the server also takes a `not_now` decline.
+  private offersTimedPark = true;
+  private timedParkTaken = false;
 
   constructor(options: PendingRequestsOptions) {
     this.options = options;
@@ -288,6 +292,11 @@ export class PendingRequestRegistry {
    * has gone out, so the rows a park leaves open are exactly the ones held
    * here.
    */
+  /** A server took this worker's `timed_park`, so it knows `not_now`. */
+  get takesTimedPark(): boolean {
+    return this.timedParkTaken;
+  }
+
   get parkReady(): boolean {
     return (
       this.pending.size > 0 &&
@@ -653,6 +662,7 @@ export class PendingRequestRegistry {
       if (sent && !this.pending.has(requestId)) on.closed();
       sent = true;
       const carried = checkpoint();
+      const timedPark = this.offersTimedPark;
       try {
         const response = await this.options.gateway.registerPending({
           ...this.options.scope(),
@@ -665,7 +675,9 @@ export class PendingRequestRegistry {
           // sends it (the request schema is strict).
           announce: { tool_use_id: toolUseId, tool },
           ...carried,
+          ...(timedPark ? { timed_park: true } : {}),
         });
+        if (timedPark) this.timedParkTaken = true;
         on.mayHaveLanded();
         const entry = this.pending.get(requestId);
         if (entry === undefined) {
@@ -703,6 +715,16 @@ export class PendingRequestRegistry {
           error.code === "CHECKPOINT_UNAVAILABLE"
         ) {
           on.refused();
+          continue;
+        }
+        // A server older than `timed_park` refuses the strict body and
+        // wrote nothing: this worker asks without it from now on.
+        if (
+          timedPark &&
+          error instanceof WorkerGatewayRequestError &&
+          error.status === 400
+        ) {
+          this.offersTimedPark = false;
           continue;
         }
         // Only a request the gateway answered as refused wrote no request row.
