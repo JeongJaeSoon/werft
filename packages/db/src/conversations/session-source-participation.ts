@@ -1,0 +1,38 @@
+import { sourceSetOf } from "@werft-ai/platform";
+import type { SessionSourceParticipation } from "../sessions/index.ts";
+import {
+  directSourceDeletedAt,
+  firstTurnDeletedAt,
+  lockedDeletedSource,
+  servedTitle,
+  sessionHoldsSource,
+  titleDeletedAt,
+} from "./deleted-sources.ts";
+import { inputTexts } from "./input-texts.ts";
+import { newTurnSources } from "./turn-sources.ts";
+
+/**
+ * The conversations' part in a session's sources: the deleted-source marks,
+ * the inputs a turn came from, and what a carried-on turn inherits.
+ */
+export const conversationSessionSourceParticipation: SessionSourceParticipation =
+  {
+    directSourceDeletedAt,
+    firstTurnDeletedAt,
+    titleDeletedAt,
+    servedTitle,
+    sessionHoldsSource,
+    lockedDeletedSource,
+    continuedSources(tx, sessionId) {
+      return newTurnSources(tx, { sessionId, slackMessage: null });
+    },
+    async inputReadable(tx, sources) {
+      // A web input, kept by its id rather than at a Slack message.
+      const web = sourceSetOf(sources).direct.flatMap((key) =>
+        key.slack === null && key.inputId !== null ? [key.inputId] : [],
+      );
+      if (web.length === 0) return true;
+      const texts = await inputTexts(tx, web);
+      return web.every((id) => texts.has(id));
+    },
+  };

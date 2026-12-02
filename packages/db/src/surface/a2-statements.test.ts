@@ -84,4 +84,22 @@ describe("what the paths between Wache and Kiel leave", () => {
       checks["a stop's cancel of a thread's queued input marks its status"],
     ).toEqual({ cancelled: 1, marked: true });
   });
+
+  test("the session side lists, searches and reads what a deleted source does not hide, carries a parked turn's sources on, and puts a cut-off web input first", () => {
+    expect(checks["what the session side reads of sources and titles"]).toEqual(
+      {
+        listedOpen: 1,
+        listedAcross: 1,
+        searched: 1,
+        detailTurns: 1,
+        carried: { outcome: "ok", resumed: true, waitingFor: 0 },
+        carriedTurns: [
+          { sequence: 1, sourced: true },
+          { sequence: 2, sourced: true },
+        ],
+        delivered:
+          "The request before this one was cut off midway. It was:\n\nthe cut-off input\n\nnext",
+      },
+    );
+  });
 });

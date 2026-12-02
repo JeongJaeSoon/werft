@@ -20,7 +20,11 @@ import { createDatabaseAgentAuthority } from "./access-control/agent-authority.t
 import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { queuePushFollowUps } from "./action/push-follow-ups.ts";
-import { createPostgresSessionControl } from "./index.ts";
+import { conversationSessionSourceParticipation } from "./conversations/index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -42,10 +46,7 @@ import {
 } from "./schema.ts";
 import { closeParkedGroup } from "./sessions/parked-group.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import {
-  createPostgresPendingRequests,
-  parkTurnRequests,
-} from "./sessions/pending-requests.ts";
+import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { parkDueRequests } from "./sessions/timed-park.ts";
 import { joinFixtureTeam } from "./testing/fixture-team.ts";
@@ -371,10 +372,12 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
           .from(sessions)
           .where(eq(sessions.id, asking.sessionId));
         if (!session) throw new Error("no session");
-        return closeParkedGroup(tx as unknown as Database, session, {
-          by,
-          at: new Date(),
-        });
+        return closeParkedGroup(
+          tx as unknown as Database,
+          session,
+          { by, at: new Date() },
+          conversationSessionSourceParticipation,
+        );
       });
     };
 

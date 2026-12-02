@@ -6,7 +6,10 @@ import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { createPostgresSessionStops } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresSessionStops,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { executions, sessions, turns, unassignedSessions } from "../schema.ts";
@@ -18,10 +21,7 @@ import {
   type PartitionedSession,
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 import { openTaskLimit } from "./task-open.ts";
 

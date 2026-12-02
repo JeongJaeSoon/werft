@@ -14,6 +14,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -24,7 +25,6 @@ import {
   sessions,
   workspaces,
 } from "../schema.ts";
-import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import {
   BUDGET_CALL_LOCK_SPACE,
   createBudgetLedger,

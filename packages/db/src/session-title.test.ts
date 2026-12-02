@@ -12,7 +12,11 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "./index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -22,12 +26,8 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresSessionTitleStore } from "./sessions/session-titles.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import {
   fixtureRelease,
   TEST_CONNECTION_ID,

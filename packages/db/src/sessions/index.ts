@@ -91,6 +91,10 @@ export {
   workspaceOfSession,
 } from "./session-projections.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
+export type {
+  SessionSourceParticipation,
+  SourceMessage,
+} from "./source-participation.ts";
 export {
   lastTurnOf,
   type StoppedWork,

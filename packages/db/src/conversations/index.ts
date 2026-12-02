@@ -55,6 +55,7 @@ export {
 } from "./judgment-buffer.ts";
 export { leaveMentionThreadResets } from "./mention-turn-statuses.ts";
 export { adoptSessionParent } from "./session-parents.ts";
+export { conversationSessionSourceParticipation } from "./session-source-participation.ts";
 export {
   sessionWorkClosed,
   threadWorkAdmission,

@@ -12,6 +12,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresPendingRequests } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -29,7 +30,6 @@ import {
 } from "./schema.ts";
 import { noteNoApprover } from "./sessions/no-approver-notices.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";

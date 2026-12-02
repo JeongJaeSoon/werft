@@ -18,6 +18,7 @@ import { agentUsable } from "./access-control/administers.ts";
 import { createPostgresAgentAdminStore } from "./access-control/agent-admins.ts";
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
+import { createPostgresSessionReader } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -30,10 +31,7 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import {

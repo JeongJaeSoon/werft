@@ -5,7 +5,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
+import { createPostgresSchedulerStore } from "./index.ts";
 import * as schema from "./schema.ts";
 import { executions, sessions, turns, workerLaunches } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";

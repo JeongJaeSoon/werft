@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { servedTitle } from "./conversations/index.ts";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import {
@@ -203,16 +204,21 @@ async function page(
     budgetMs: 60_000,
     marginSeconds: 0,
   });
-  return toolCallPage(db, options.filter ?? installation, {
-    period: { since: SINCE },
-    until: UNTIL,
-    name: "Bash",
-    sort: options.sort ?? "recent",
-    limit: options.limit ?? 20,
-    ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
-    ownerId: OWNER,
-    viewer: options.viewer ?? myView,
-  });
+  return toolCallPage(
+    db,
+    options.filter ?? installation,
+    {
+      period: { since: SINCE },
+      until: UNTIL,
+      name: "Bash",
+      sort: options.sort ?? "recent",
+      limit: options.limit ?? 20,
+      ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+      ownerId: OWNER,
+      viewer: options.viewer ?? myView,
+    },
+    { servedTitle },
+  );
 }
 
 // Every page from the first, by next_cursor.

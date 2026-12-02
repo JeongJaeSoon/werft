@@ -15,8 +15,11 @@ import {
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "./index.ts";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   attempts,
@@ -30,7 +33,6 @@ import {
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,

@@ -65,6 +65,7 @@ import {
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
+  conversationSessionSourceParticipation,
   inputTexts,
   lockedDeletedSource,
   lockedTurnReadDeleted,
@@ -653,11 +654,10 @@ async function promptCardOf(
             : "web";
     }
   } else if (prefix === "prompt") {
-    display = await createPostgresPendingRequests(db).displayOf(
-      row.ownerId,
-      row.sessionId,
-      requestId,
-    );
+    display = await createPostgresPendingRequests(
+      db,
+      conversationSessionSourceParticipation,
+    ).displayOf(row.ownerId, row.sessionId, requestId);
     if (display === null) return null;
     const surface = await answerSurfaceOf(db, requestId, row.sessionId);
     decidedVia =

@@ -18,13 +18,13 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresCredentialBindingStore } from "../access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
-import { createPostgresSessionControl } from "../index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { agentReleases, sessions } from "../schema.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "../sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "../sessions/postgres-unit-of-work.ts";
 import { person } from "../testing/people.ts";
 import {
   fixtureRelease,

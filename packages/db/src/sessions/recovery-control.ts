@@ -51,7 +51,7 @@ import {
 import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
-import { closeParkedGroup } from "./parked-group.ts";
+import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -1090,10 +1090,17 @@ export async function closeSessionRow(
  * queued is signalled for a new worker. `paused` and `pausing` are handed
  * to resumePauseFamily.
  */
+/**
+ * The surface's part in a resume: whether it holds the session stopped, and
+ * what a parked turn the resume carries on is stored with.
+ */
+export type SessionResumeParticipation = SessionHoldParticipation &
+  ContinuationSources;
+
 export function resumeAtomic(
   db: Database,
   input: ResumeSessionInput,
-  hold: SessionHoldParticipation,
+  hold: SessionResumeParticipation,
 ): Promise<ResumeSessionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -1176,12 +1183,17 @@ export function resumeAtomic(
       session.admissionState === "paused" ||
       session.admissionState === "pausing"
     ) {
-      return resumePauseFamily(tx, session, {
-        scope,
-        payloadHash: input.payloadHash,
-        ownerId: input.principal.ownerId,
-        now,
-      });
+      return resumePauseFamily(
+        tx,
+        session,
+        {
+          scope,
+          payloadHash: input.payloadHash,
+          ownerId: input.principal.ownerId,
+          now,
+        },
+        hold,
+      );
     }
     if (session.admissionState !== "stopped") {
       return { outcome: "rejected", admissionState: session.admissionState };
@@ -1210,10 +1222,12 @@ export function resumeAtomic(
 
     // As from a pause: a parked turn the stop left waiting goes on once
     // nothing it asked is still open.
-    const parked = await closeParkedGroup(tx, session, {
-      by: "resume",
-      at: await dbNow(tx),
-    });
+    const parked = await closeParkedGroup(
+      tx,
+      session,
+      { by: "resume", at: await dbNow(tx) },
+      hold,
+    );
     if (parked.outcome === "pending_requests_open") return parked;
     const refused =
       parked.refused === undefined

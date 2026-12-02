@@ -10,6 +10,7 @@
 import type { UsageSummaryFilter } from "@werft-ai/platform";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { servedTitle } from "../src/conversations/index.ts";
 import * as schema from "../src/index.ts";
 import { toolCallDays, toolCallPage } from "../src/sessions/tool-call-pages.ts";
 import { type stats, timed } from "./lib.ts";
@@ -41,16 +42,21 @@ async function pages(
 ) {
   let cursor: string | undefined;
   for (let i = 0; i < count; i += 1) {
-    const page = await toolCallPage(db, filter, {
-      period: { since },
-      until,
-      name: "Bash",
-      sort,
-      limit: 20,
-      ...(cursor === undefined ? {} : { cursor }),
-      ownerId: OWNER,
-      viewer,
-    });
+    const page = await toolCallPage(
+      db,
+      filter,
+      {
+        period: { since },
+        until,
+        name: "Bash",
+        sort,
+        limit: 20,
+        ...(cursor === undefined ? {} : { cursor }),
+        ownerId: OWNER,
+        viewer,
+      },
+      { servedTitle },
+    );
     cursor = page.nextCursor ?? undefined;
     if (cursor === undefined) break;
   }
