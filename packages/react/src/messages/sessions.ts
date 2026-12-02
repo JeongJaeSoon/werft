@@ -140,7 +140,11 @@ export const sessionsKo = {
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
   "session.pending.parked":
-    "답을 기다리며 일시 정지했습니다. {at}까지 답이 없으면 거절로 보고 이어서 진행합니다.",
+    "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
+  "session.pending.parkExpired":
+    "답이 없어 거절로 보고 작업을 이어서 진행합니다. 작업은 열려 있어 {continue}",
+  "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
+  "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "요청 내용 보기",
   "session.answer.allow": "승인",
   "session.answer.deny": "거부",
@@ -494,7 +498,13 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expired":
     "This request has expired and can no longer be answered.",
   "session.pending.parked":
-    "Paused while waiting for an answer. If nobody answers by {at}, the request is denied and the session carries on.",
+    "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
+  "session.pending.parkExpired":
+    "Nobody answered, so it counts as declined and the task carries on. The task stays open, and {continue}",
+  "session.pending.continueThread":
+    "you can carry on by writing in the same thread.",
+  "session.pending.continueSession":
+    "you can carry on by writing in the session.",
   "session.answer.input": "Show request",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
@@ -847,7 +857,11 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
   "session.pending.parked":
-    "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、続きを進めます。",
+    "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
+  "session.pending.parkExpired":
+    "回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
+  "session.pending.continueThread": "同じスレッドで続けて話すと再開します。",
+  "session.pending.continueSession": "セッションで続けて話すと再開します。",
   "session.answer.input": "リクエスト内容を表示",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",

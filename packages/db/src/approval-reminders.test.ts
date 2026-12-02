@@ -10,7 +10,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { turnRowPlace } from "./access-control/session-shares.ts";
 import { agentSummaries } from "./agents/agent-summaries.ts";
-import { remindParkedGroups } from "./index.ts";
+import { expireParkedGroups, remindParkedGroups } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -19,6 +19,7 @@ import {
   agentReleases,
   agentVersions,
   conversations,
+  installationConfig,
   linkedAccounts,
   memberships,
   pendingRequests,
@@ -696,5 +697,81 @@ describe("slack_outbox_channel_check", () => {
           ),
         ),
     ).toEqual([{ n: 1 }]);
+  });
+});
+
+async function saveTimedParks(value: unknown) {
+  await db
+    .insert(installationConfig)
+    .values({ key: "timed_park_enabled", value })
+    .onConflictDoUpdate({ target: installationConfig.key, set: { value } });
+}
+
+const PASS = { limit: 100, dryRun: false };
+
+describe("whether the reconciler reminds at all", () => {
+  test('only a saved true turns the reminders on: a saved string "true" is off', async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(MINUTE);
+    await saveTimedParks("true");
+    expect(await remindParkedGroups(db, PASS)).toEqual([]);
+    expect(await w.rows()).toEqual([]);
+    await saveTimedParks(true);
+    expect(await remindParkedGroups(db, PASS)).toEqual([w.sessionId]);
+  });
+});
+
+describe("a parked group that lapses with no answer", () => {
+  const lapse = (sessionId: string) =>
+    db
+      .update(pendingRequests)
+      .set({ expiresAt: sql`now() - interval '1 minute'` })
+      .where(eq(pendingRequests.sessionId, sessionId));
+
+  test("a console session's requester is told in a DM that it was declined and to carry on in its session on the web", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await saveTimedParks(true);
+    await lapse(w.sessionId);
+    expect(await expireParkedGroups(db, PASS)).toEqual([w.sessionId]);
+    const told = (await w.rows()).filter((row) =>
+      row.dedupeKey.includes(":expired:"),
+    );
+    expect(told.map((row) => [row.kind, row.dedupeKey])).toEqual([
+      ["approval_dm", w.keyOf("expired", w.requester)],
+    ]);
+    expect((told[0]?.body as { text: string }).text).toBe(
+      TEXT.approvalWaitExpired.replace(
+        "{continue}",
+        TEXT.approvalWaitContinueWeb,
+      ),
+    );
+    // Once: a second pass finds nothing left to expire.
+    expect(await expireParkedGroups(db, PASS)).toEqual([]);
+  });
+
+  test("a DM session's requester is told in its thread to carry on there", async () => {
+    const w = await world({ channel: "slack", thread: true });
+    await saveTimedParks(true);
+    await lapse(w.sessionId);
+    await expireParkedGroups(db, PASS);
+    const told = (await w.rows()).filter((row) =>
+      row.dedupeKey.includes(":expired:"),
+    );
+    expect(told.map((row) => [row.kind, row.dedupeKey])).toEqual([
+      ["failure_notice", w.keyOf("expired", w.requester, true)],
+    ]);
+    expect((told[0]?.body as { text: string }).text).toBe(
+      TEXT.approvalWaitExpired.replace(
+        "{continue}",
+        TEXT.approvalWaitContinueThread,
+      ),
+    );
+  });
+
+  test("off: the group holds for a person's resume and no one is told", async () => {
+    const w = await world({ channel: "slack", thread: true });
+    await lapse(w.sessionId);
+    await expireParkedGroups(db, PASS);
+    expect(await w.rows()).toEqual([]);
   });
 });

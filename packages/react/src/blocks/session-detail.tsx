@@ -238,6 +238,7 @@ export function SessionDetail({
         items={pending.data.items}
         answerable={pending.data.answerable}
         status={detail.status}
+        continueIn={detail.channel === "slack" ? "thread" : "session"}
         showEmpty={false}
         unavailable={unavailable}
         refusal={refusal}

@@ -811,24 +811,54 @@ describe("ApprovalInbox", () => {
     expect(second?.textContent).not.toContain("Paused");
   });
 
-  test("세션 화면의 요청 목록은 park된 묶음이 언제까지 답을 받고 그 뒤 거절로 이어 가는지 한 줄로 말한다", async () => {
+  test("세션 화면의 요청 목록은 park된 묶음이 언제 거절로 보는지와, 작업이 열려 있어 Slack에서 연 세션은 같은 스레드, 그 밖은 세션에서 이어 말하면 된다고 한 줄로 말한다", async () => {
     const parked: PendingRequest = {
       ...permission("req_1", "Bash"),
       state: "parked",
-      expires_at: "2026-10-28T00:59:00.000Z",
+      expires_at: "2099-10-28T00:59:00.000Z",
     };
-    const view = renderInbox({
+    for (const [continueIn, where] of [
+      ["thread", "in the same thread"],
+      ["session", "in the session"],
+    ] as const) {
+      const view = renderInbox({
+        open: [],
+        body: (
+          <PendingAnswers
+            sessionId={SESSION_ID}
+            items={[parked]}
+            continueIn={continueIn}
+          />
+        ),
+      });
+      expect(
+        (
+          await view.findByText(
+            /^Paused while waiting for an answer\. With no answer by /,
+          )
+        ).textContent,
+      ).toMatch(
+        new RegExp(
+          `, it counts as declined; the task stays open, and you can carry on by writing ${where}\\.$`,
+        ),
+      );
+      view.unmount();
+    }
+    // Once it lapsed, its card says the task went on with the denial.
+    const lapsed = renderInbox({
       open: [],
-      body: <PendingAnswers sessionId={SESSION_ID} items={[parked]} />,
+      body: (
+        <PendingAnswers
+          sessionId={SESSION_ID}
+          items={[{ ...parked, expires_at: "2020-01-01T00:00:00.000Z" }]}
+          continueIn="thread"
+        />
+      ),
     });
-    expect(
-      (
-        await view.findByText(
-          /^Paused while waiting for an answer\. If nobody answers by /,
-        )
-      ).textContent,
-    ).toMatch(/, the request is denied and the session carries on\.$/);
-    view.unmount();
+    await lapsed.findByText(
+      "Nobody answered, so it counts as declined and the task carries on. The task stays open, and you can carry on by writing in the same thread.",
+    );
+    lapsed.unmount();
     const waiting = renderInbox({
       open: [],
       body: (

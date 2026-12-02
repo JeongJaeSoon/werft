@@ -18,13 +18,16 @@ export const APPROVAL_REMINDER_LAST_MS = DAY_MS;
 /**
  * Where a parked group's approval wait stands: `parked` from the park on,
  * `first` from four hours after it, `day_<n>` from each day after that,
- * and `last` for the day before it expires.
+ * and `last` for the day before it expires. `expired` is the line that it
+ * lapsed unanswered and its turn went on with the denials, which no wait is
+ * at: the expiry says it.
  */
 export type ApprovalReminderStage =
   | "parked"
   | "first"
   | `day_${number}`
-  | "last";
+  | "last"
+  | "expired";
 
 export type ApprovalReminderFacts = {
   /** When the group's turn parked: its earliest request's park. */
@@ -81,7 +84,8 @@ export type ApprovalReminderRecipient = {
 
 /**
  * Who the stage is told to, among the people who may answer the request
- * where it was asked (`approversOf`): the park to its requester, the first
+ * where it was asked (`approversOf`): the park and the expiry to its
+ * requester, the first
  * reminder to the agent's admins, each later one to both. Where the
  * approver table names no requester (a scheduled run), the agent's admins
  * take the requester's part; where it names no admins (a DM), the requester
@@ -109,7 +113,7 @@ export function reminderRecipients(
   const requesters = people.filter((person) => person.as === "requester");
   const admins = people.filter((person) => person.as === "agent_admin");
   const told =
-    stage === "parked"
+    stage === "parked" || stage === "expired"
       ? rule.requester
         ? requesters
         : admins

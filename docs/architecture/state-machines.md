@@ -117,6 +117,7 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 - park는 이미 도착해 처리 중인 답이 있으면 열리지 않는다.
 - 답 없이 모두 만료된 시스템 park는 시간 park가 켜져 있으면 거절로 이어진다. 꺼져 있거나 사람이 pause를 넘겨받았으면 사람의 resume이 있어야 이어진다. drain park(세션이 `active`)는 지금처럼 거절로 이어진다. 판정표 전체(2 × 9 × 3 × 3칸)를 `packages/db/src/sessions/parked-group.test.ts`의 `parkExpiryOutcome, every case`가 고정한다.
 - 만료로 이어 가는 turn은 grant를 받지 않는다. 답한 사람이 없으므로 도구는 돌지 않는다.
+- 만료로 이어 가도 작업은 닫지 않는다. 같은 트랜잭션에서 park 줄을 받은 사람(요청자, 요청자가 없는 자리면 에이전트 관리자)에게 묶음마다 한 번 줄이 간다(`tellParkExpired`, outbox 키 `approval_wait:<turn>:expired:<사람>`). 세션 스레드가 있으면 그 스레드에, 없으면 Slack DM으로 간다. 문구는 Slack에서 연 세션이면 같은 스레드에서, 아니면 웹의 세션에서 이어 말하라고 한다. 시험: `packages/db/src/approval-reminders.test.ts`의 `a parked group that lapses with no answer` 세 시험.
 - 시간 park는 승인 대기 checkpoint가 있는 요청에서만 열린다. 없으면 live 대기 뒤 거절이다.
 - 시간 park가 여는 길은 하나다: 켜져 있고, `active`이며 사람의 pause가 없고, turn이 살아 있고, 답과 interrupt가 없고, checkpoint가 유효하고, park 시각이 지났다. 판정표 전체를 `packages/db/src/sessions/timed-park.test.ts`의 `timedParkDecision, every case`가 고정한다.
 - park 뒤 수명은 등록 때 정해지고, park 확정 전에는 답을 live 대기 끝까지만 받는다. 거절, 무효 checkpoint, 사람의 resume은 그 수명을 지울 뿐 live 만료를 바꾸지 않는다.
