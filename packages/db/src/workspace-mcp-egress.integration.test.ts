@@ -11,7 +11,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
@@ -666,6 +666,94 @@ integration("workspace MCP servers in the claim and the egress", () => {
         result: record.result,
         error: { code: "CREDENTIAL_UNBOUND" },
       });
+    });
+
+    test("past the turn's cap, each new refusal is named by one summary receipt; one written before keeps its own", async () => {
+      const { sessionId, workspaceId, agentId, releaseId } = await setup();
+      const base = {
+        ownerId: workspaceId,
+        sessionId,
+        turnId: "1",
+        status: "failed" as const,
+        code: "FORBIDDEN" as const,
+        actor: null,
+      };
+      const named = (attempt: string) => ({
+        attempt_id: attempt,
+        agent_id: agentId,
+        release_id: releaseId,
+        server_id: "tracker",
+      });
+      const refusal = (attempt: string, tool: string) => ({
+        ...base,
+        id: randomUUID(),
+        message: "The workspace does not allow this MCP tool",
+        result: {
+          ...named(attempt),
+          reason: "tool_not_allowed" as const,
+          tool,
+        },
+      });
+      const capOf = (attempt: string, turnId = "1") => ({
+        limit: 50,
+        summary: {
+          ...base,
+          turnId,
+          id: randomUUID(),
+          message: "More MCP refusals in this turn",
+          result: { ...named(attempt), reason: "more_refusals" as const },
+        },
+      });
+      const cap = capOf("att_cap");
+      const refusals = Array.from({ length: 52 }, (_, i) =>
+        refusal("att_cap", `nope_${i}`),
+      );
+      const names: unknown[] = [];
+      for (const record of refusals) {
+        names.push(await store().recordRefusal(record, cap));
+      }
+      expect(names.slice(0, 50)).toEqual(
+        refusals.slice(0, 50).map((record) => record.id),
+      );
+      expect(names.slice(50)).toEqual([cap.summary.id, cap.summary.id]);
+      // A refusal asked again keeps the receipt it has.
+      const again = refusals[3];
+      if (again === undefined) throw new Error("no fourth refusal");
+      expect(await store().recordRefusal(again, cap)).toBe(again.id);
+      const rows = await db
+        .select()
+        .from(receipts)
+        .where(
+          inArray(receipts.id, [
+            ...refusals.map((record) => record.id),
+            cap.summary.id,
+          ]),
+        );
+      expect(rows).toHaveLength(51);
+      expect(rows.find((row) => row.id === cap.summary.id)).toMatchObject({
+        operation: "call_mcp",
+        status: "failed",
+        result: cap.summary.result,
+        error: { code: "FORBIDDEN" },
+      });
+      // Another turn of the attempt starts with none.
+      const next = { ...refusal("att_cap", "nope_0"), turnId: "2" };
+      expect(await store().recordRefusal(next, capOf("att_cap", "2"))).toBe(
+        next.id,
+      );
+
+      // Refusals racing at the cap: exactly the cap get their own receipt.
+      const racing = capOf("att_race");
+      for (let i = 0; i < 45; i++) {
+        await store().recordRefusal(refusal("att_race", `a_${i}`), racing);
+      }
+      const burst = Array.from({ length: 10 }, (_, i) =>
+        refusal("att_race", `b_${i}`),
+      );
+      const raced = await Promise.all(
+        burst.map((record) => store().recordRefusal(record, racing)),
+      );
+      expect(raced.filter((id) => id === racing.summary.id)).toHaveLength(5);
     });
 
     test("a call is written as an accepted call_mcp receipt only while its connection is at the generation named", async () => {

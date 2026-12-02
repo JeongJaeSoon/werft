@@ -17,19 +17,21 @@ import {
   type GitHubToolCallOutcome,
   type McpCallRefusalRecord,
   type McpEgressStore,
+  type McpRefusalCap,
   type McpRefusalRecord,
   type McpSessionState,
   mcpDenyOf,
   type RefusalRecord,
   type SessionGitHubMcp,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, count, eq, gte, ne, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
   agentReleases,
   agents,
   agentVersions,
+  attempts,
   receipts,
   retiredCatalogMcp,
   sessions,
@@ -282,26 +284,108 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
 export async function recordMcpRefusal(
   db: Database,
   record: RefusalRecord<unknown>,
-): Promise<void> {
-  await db.transaction(async (tx) => {
-    await tx
-      .insert(receipts)
-      .values({
-        id: record.id,
-        ownerId: record.ownerId,
-        operation: "call_mcp",
-        targetRef: {
-          session_id: record.sessionId,
-          turn_id: record.turnId,
-          request_id: null,
-        },
-        status: record.status,
-        result: record.result,
-        error: { code: record.code, message: record.message },
-        actor: record.actor,
-      })
-      .onConflictDoNothing({ target: receipts.id });
+  cap?: McpRefusalCap,
+): Promise<string> {
+  return db.transaction(async (tx) => {
+    if (cap !== undefined && (await turnIsFull(tx, record, cap))) {
+      await insertRefusal(tx, cap.summary);
+      return cap.summary.id;
+    }
+    await insertRefusal(tx, record);
+    return record.id;
   });
+}
+
+type Tx = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+async function insertRefusal(tx: Tx, record: RefusalRecord<unknown>) {
+  await tx
+    .insert(receipts)
+    .values({
+      id: record.id,
+      ownerId: record.ownerId,
+      operation: "call_mcp",
+      targetRef: {
+        session_id: record.sessionId,
+        turn_id: record.turnId,
+        request_id: null,
+      },
+      status: record.status,
+      result: record.result,
+      error: { code: record.code, message: record.message },
+      actor: record.actor,
+    })
+    .onConflictDoNothing({ target: receipts.id });
+}
+
+/**
+ * Whether the turn of the attempt already has `cap.limit` FORBIDDEN
+ * receipts of its own and `record` is not one of them. Held under a lock
+ * per turn, so refusals racing past the cap all fall to the summary.
+ */
+async function turnIsFull(
+  tx: Tx,
+  record: RefusalRecord<unknown>,
+  cap: McpRefusalCap,
+): Promise<boolean> {
+  const attemptId = cap.summary.result.attempt_id;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('call_mcp_refusals'), hashtext(${JSON.stringify([record.sessionId, record.turnId, attemptId])}))`,
+  );
+  const [seen] = await tx
+    .select({ id: receipts.id })
+    .from(receipts)
+    .where(eq(receipts.id, record.id))
+    .limit(1);
+  if (seen !== undefined) return false;
+  // receipts has no index on its session; the owner's, from the turn's
+  // start, keeps the count to the rows written since.
+  const since = await refusalsSince(
+    tx,
+    record.sessionId,
+    record.turnId,
+    attemptId,
+  );
+  const [row] = await tx
+    .select({ n: count() })
+    .from(receipts)
+    .where(
+      and(
+        eq(receipts.ownerId, record.ownerId),
+        ...(since === null ? [] : [gte(receipts.createdAt, since)]),
+        eq(receipts.operation, "call_mcp"),
+        ne(receipts.id, cap.summary.id),
+        sql`${receipts.error}->>'code' = 'FORBIDDEN'`,
+        sql`${receipts.targetRef}->>'session_id' = ${record.sessionId}`,
+        sql`${receipts.targetRef}->>'turn_id' IS NOT DISTINCT FROM ${record.turnId}::text`,
+        sql`${receipts.result}->>'attempt_id' = ${attemptId}`,
+      ),
+    );
+  return (row?.n ?? 0) >= cap.limit;
+}
+
+/** When the turn started, else the attempt; null when neither is found. */
+async function refusalsSince(
+  tx: Tx,
+  sessionId: string,
+  turnId: string | null,
+  attemptId: string,
+): Promise<Date | null> {
+  const sequence = turnId === null ? Number.NaN : Number(turnId);
+  if (Number.isSafeInteger(sequence)) {
+    const [turn] = await tx
+      .select({ startedAt: turns.startedAt })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
+      .limit(1);
+    if (turn?.startedAt) return turn.startedAt;
+  }
+  const [attempt] = await tx
+    .select({ startedAt: attempts.startedAt })
+    .from(attempts)
+    .where(eq(attempts.id, attemptId))
+    .limit(1);
+  return attempt?.startedAt ?? null;
 }
 
 /** The public id of the turn the attempt is running; null between turns. */
@@ -357,7 +441,9 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       };
     },
 
-    recordRefusal: (record: McpRefusalRecord | McpCallRefusalRecord) =>
-      recordMcpRefusal(db, record),
+    recordRefusal: (
+      record: McpRefusalRecord | McpCallRefusalRecord,
+      cap?: McpRefusalCap,
+    ) => recordMcpRefusal(db, record, cap),
   };
 }
