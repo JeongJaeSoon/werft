@@ -674,6 +674,7 @@ export interface SlackBotSender {
     input: {
       channelId: string;
       userId: string;
+      /** "" for the channel itself, outside any thread. */
       threadTs: string;
       text: string;
       blocks?: unknown[];
@@ -1096,7 +1097,7 @@ export function createSlackBotApi(
       const answer = await send("chat.postEphemeral", botToken, {
         channel: input.channelId,
         user: input.userId,
-        thread_ts: input.threadTs,
+        ...(input.threadTs === "" ? {} : { thread_ts: input.threadTs }),
         text: input.text,
         ...(input.blocks === undefined ? {} : { blocks: input.blocks }),
         link_names: false,
