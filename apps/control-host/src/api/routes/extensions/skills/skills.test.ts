@@ -3,7 +3,6 @@ import { connect } from "node:net";
 import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
-  checkSkillResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   registerSkillResponseSchema,
   revertSkillResponseSchema,
@@ -12,13 +11,11 @@ import {
   type SkillVersion,
   skillAttachmentResponseSchema,
   skillListSchema,
-  skillSyncResponseSchema,
   WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import {
   type IdentityStore,
   SessionServiceError,
-  type SkillGitSync,
   type SkillService,
 } from "@werft-ai/platform";
 import { errorOf } from "../../../../testing/api-error.ts";
@@ -291,6 +288,16 @@ describe("workspace skills", () => {
     expect(
       await status(
         send(
+          { register: fail("ALREADY_EXISTS", "name_retired") },
+          "POST",
+          base,
+          upload(8),
+        ),
+      ),
+    ).toEqual([409, "ALREADY_EXISTS", "name_retired"]);
+    expect(
+      await status(
+        send(
           { register: fail("FORBIDDEN", "web_session_required") },
           "POST",
           base,
@@ -467,211 +474,17 @@ describe("workspace skills", () => {
   });
 });
 
-describe("GitHub skills", () => {
-  const sendSync = (
-    sync: Partial<SkillGitSync>,
-    method: string,
-    path: string,
-    body?: string,
-  ): Promise<Response> =>
-    Promise.resolve(
-      createApiApp({
-        authMode: "none",
-        registerRoutes: (router) =>
-          registerSkillRoutes(router, {} as SkillService, sync as SkillGitSync),
-      }).request(path, {
-        method,
-        headers: owner,
-        ...(body === undefined ? {} : { body }),
-      }),
-    );
-  const register = JSON.stringify({
-    name: "research",
-    repository: "acme/skills",
-    path: "skills/research",
-    ref: "v1.2.0",
-  });
-  const SOURCE = {
-    connection_id: "019a0000-0000-7000-8000-0000000000b1",
-    installation_id: 42,
-    access: "installation" as const,
-    repository_id: 7,
-    repository: "acme/skills",
-    path: "skills/research",
-    ref: "v1.2.0",
-    sync_enabled: false,
-    skill_repository_id: null,
-    auto_approve: { state: "off" as const, enabled_by: null },
-    webhook: "no_public_url" as const,
-    last_check: null,
-  };
-
-  test("registers from a repository; its refusals keep their codes", async () => {
-    const registered = await sendSync(
-      {
-        register: async (_caller, request) => {
-          expect(request).toEqual(JSON.parse(register));
-          return {
-            outcome: "registered",
-            version: VERSION,
-            receipt_id: VERSION_ID,
-          };
-        },
-      },
-      "POST",
-      `${base}/github`,
-      register,
-    );
-    expect(registered.status).toBe(201);
-    registerSkillResponseSchema.parse(await registered.json());
-    expect(
-      (
-        await sendSync(
-          {},
-          "POST",
-          `${base}/github`,
-          JSON.stringify({ name: "research", repository: "no-slash" }),
-        )
-      ).status,
-    ).toBe(400);
-    for (const [code, reason, expected] of [
-      ["FORBIDDEN", "web_session_required", 403],
-      ["ALREADY_EXISTS", "source_mismatch", 409],
-      ["GITHUB_UNAVAILABLE", "github_unavailable", 502],
-      ["BAD_REQUEST", "ref_not_found", 400],
+describe("routes of skills registered by GitHub path", () => {
+  test("are gone: each is 404 NOT_FOUND, with no alias", async () => {
+    for (const [method, path] of [
+      ["POST", `${base}/github`],
+      ["POST", `${base}/research/sync/check`],
+      ["PUT", `${base}/research/sync`],
+      ["PUT", `${base}/research/sync/auto-approve`],
     ] as const) {
-      expect(
-        await status(
-          sendSync(
-            { register: fail(code, reason) },
-            "POST",
-            `${base}/github`,
-            register,
-          ),
-        ),
-      ).toEqual([expected, code, reason]);
-    }
-  });
-
-  test("checks now, and pauses or resumes", async () => {
-    const checked = await sendSync(
-      {
-        checkNow: async (_caller, name) => {
-          expect(name).toBe("research");
-          return { outcome: "queued", last_check: null };
-        },
-      },
-      "POST",
-      `${base}/research/sync/check`,
-    );
-    expect(checked.status).toBe(200);
-    expect(checkSkillResponseSchema.parse(await checked.json()).outcome).toBe(
-      "queued",
-    );
-    for (const [code, expected] of [
-      ["FORBIDDEN", 403],
-      ["NOT_FOUND", 404],
-    ] as const) {
-      expect(
-        (
-          await sendSync(
-            { checkNow: fail(code) },
-            "POST",
-            `${base}/research/sync/check`,
-          )
-        ).status,
-      ).toBe(expected);
-    }
-
-    const paused = await sendSync(
-      {
-        setSync: async (_caller, name, enabled) => {
-          expect([name, enabled]).toEqual(["research", false]);
-          return { name, git: SOURCE, receipt_id: VERSION_ID, check: null };
-        },
-      },
-      "PUT",
-      `${base}/research/sync`,
-      JSON.stringify({ enabled: false }),
-    );
-    expect(paused.status).toBe(200);
-    expect(skillSyncResponseSchema.parse(await paused.json()).git).toEqual(
-      SOURCE,
-    );
-    expect(
-      (
-        await sendSync(
-          {},
-          "PUT",
-          `${base}/research/sync`,
-          JSON.stringify({ enabled: "no" }),
-        )
-      ).status,
-    ).toBe(400);
-    for (const [code, expected] of [
-      ["FORBIDDEN", 403],
-      ["NOT_FOUND", 404],
-    ] as const) {
-      expect(
-        (
-          await sendSync(
-            { setSync: fail(code) },
-            "PUT",
-            `${base}/research/sync`,
-            JSON.stringify({ enabled: true }),
-          )
-        ).status,
-      ).toBe(expected);
-    }
-  });
-
-  test("auto-approve takes an action; its refusals keep their codes", async () => {
-    const path = `${base}/research/sync/auto-approve`;
-    const turnedOn = await sendSync(
-      {
-        setAutoApprove: async (_caller, name, action) => {
-          expect([name, action]).toEqual(["research", "on"]);
-          return {
-            name,
-            git: SOURCE,
-            receipt_id: VERSION_ID,
-            check: "queued",
-          };
-        },
-      },
-      "PUT",
-      path,
-      JSON.stringify({ action: "on" }),
-    );
-    expect(turnedOn.status).toBe(200);
-    expect(skillSyncResponseSchema.parse(await turnedOn.json()).check).toBe(
-      "queued",
-    );
-    // The two-manager actions are gone with the consent they asked for.
-    for (const action of ["request", "consent"]) {
-      expect(
-        (await sendSync({}, "PUT", path, JSON.stringify({ action }))).status,
-      ).toBe(400);
-    }
-    for (const [code, reason, expected] of [
-      ["FORBIDDEN", undefined, 403],
-      ["BAD_REQUEST", "not_branch", 400],
-      ["GITHUB_UNAVAILABLE", "github_unreachable", 502],
-      ["NOT_FOUND", undefined, 404],
-    ] as const) {
-      const answered = await sendSync(
-        { setAutoApprove: fail(code, reason) },
-        "PUT",
-        path,
-        JSON.stringify({ action: "on" }),
-      );
-      expect(answered.status).toBe(expected);
-      if (reason !== undefined) {
-        expect(
-          ((await errorOf(answered)).details as { reason_code?: string })
-            .reason_code,
-        ).toBe(reason);
-      }
+      const response = await send({}, method, path, "{}");
+      expect([method, path, response.status]).toEqual([method, path, 404]);
+      expect((await errorOf(response)).code).toBe("NOT_FOUND");
     }
   });
 });

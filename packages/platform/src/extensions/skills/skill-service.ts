@@ -40,6 +40,7 @@ import type {
   ExtensionBundle,
   ExtensionBundleStore,
 } from "../ports/extension-bundle-store.ts";
+import type { SkillGitSource as GitSourceRow } from "../ports/skill-git-source-store.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
 import {
   checkBaseline,
@@ -51,6 +52,44 @@ import {
 // registration, stored as a single-skill bundle whose slug is the skill's
 // name. Every write is a signed-in console user's; reads follow the
 // workspace's and the agent's read rights.
+
+/** A GitHub skill's source as the skill list shows it. */
+function skillGitSourceView(source: GitSourceRow): SkillGitSource {
+  const check = source.lastCheck;
+  return {
+    connection_id: source.connectionId,
+    installation_id: source.installationId,
+    access: source.access,
+    repository_id: source.repositoryId,
+    repository: source.repository,
+    path: source.path,
+    ref: source.ref,
+    skill_repository_id: source.repositorySourceId,
+    last_check:
+      check === null
+        ? null
+        : {
+            at: check.at.toISOString(),
+            trigger: {
+              kind: check.trigger.kind,
+              delivery_id: check.trigger.deliveryId,
+              user_id: check.trigger.userId,
+            },
+            commit: check.commit,
+            result: check.result,
+            version_id: check.versionId,
+            issues: check.issues,
+            auto_approval:
+              check.autoApproval === null
+                ? null
+                : {
+                    result: check.autoApproval.result,
+                    reason: check.autoApproval.reason,
+                    checks: check.autoApproval.checks,
+                  },
+          },
+  };
+}
 
 const refused = (reasonCode: string, message: string, details = {}) =>
   new SessionServiceError("BAD_REQUEST", message, undefined, {
@@ -154,11 +193,11 @@ export type SkillServiceDeps = {
   newId?: () => string;
   /**
    * How `new_url` reads hosts. The bundle service this one builds gets the
-   * same one, so the review screen and auto-approve read alike.
+   * same one, so the review screen and a repository's gate read alike.
    */
   hosts?: HostExtractor;
-  /** GitHub skills' sources as the list shows them, by name. */
-  gitSources?: (workspaceId: string) => Promise<Map<string, SkillGitSource>>;
+  /** The workspace's GitHub skills' sources, for the list. */
+  gitSources?: (workspaceId: string) => Promise<GitSourceRow[]>;
   /** Asked before a registered repository's version is approved. */
   repositoryAccess?: RepositoryAccess;
 };
@@ -350,14 +389,17 @@ export function createSkillService(deps: SkillServiceDeps) {
       const [rows, attachments, sources, ofRepositories] = await Promise.all([
         store.list(caller.ownerId),
         store.listAttachments({ workspaceId: caller.ownerId }),
-        deps.gitSources?.(caller.ownerId) ??
-          Promise.resolve(new Map<string, SkillGitSource>()),
+        deps.gitSources?.(caller.ownerId) ?? Promise.resolve([]),
         store.repositorySkills(caller.ownerId),
       ]);
+      const gitByName = new Map(sources.map((one) => [one.name, one]));
       const byName = new Map<string, ExtensionBundle[]>();
       for (const row of rows) {
         // Its repository's screen shows it; no one picks it meanwhile.
         if ((ofRepositories.get(row.name) ?? "ok") !== "ok") continue;
+        // A GitHub version with no source row is of a skill registered by
+        // path, removed with its source: kept archived, listed nowhere.
+        if (row.source === "github" && !gitByName.has(row.name)) continue;
         byName.set(row.name, [...(byName.get(row.name) ?? []), row]);
       }
       return {
@@ -367,11 +409,12 @@ export function createSkillService(deps: SkillServiceDeps) {
             const attached = attachments.find(
               (row) => row.scope === "workspace" && row.name === name,
             );
-            const git = sources.get(name) ?? null;
+            const git = gitByName.get(name);
             return {
               name,
-              source: git === null ? ("upload" as const) : ("github" as const),
-              git,
+              source:
+                git === undefined ? ("upload" as const) : ("github" as const),
+              git: git === undefined ? null : skillGitSourceView(git),
               pending_count: versions.filter(
                 (row) => row.review === "pending" && row.archivedAt === null,
               ).length,
@@ -437,11 +480,17 @@ export function createSkillService(deps: SkillServiceDeps) {
             undefined,
             { reason_code: "source_mismatch" },
           );
+        case "name_retired":
+          throw new SessionServiceError(
+            "ALREADY_EXISTS",
+            `"${request.name}" was a GitHub skill registered by path, which was removed; its versions stay archived and the name is not used again`,
+            undefined,
+            { reason_code: "name_retired" },
+          );
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         case "outranked":
           throw OUTRANKED();
-        case "paused":
         case "lease_lost":
         case "blocked":
         case "gate_unavailable":

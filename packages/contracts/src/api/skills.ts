@@ -222,16 +222,6 @@ export const skillSyncCheckSchema = z
   .strict();
 export type SkillSyncCheck = z.infer<typeof skillSyncCheckSchema>;
 
-export const SKILL_WEBHOOK_STATE_VALUES = [
-  // GitHub can call this installation, and the App's secret is stored.
-  "ready",
-  // The installation has no address GitHub reaches: daily checks only.
-  "no_public_url",
-  // The App connection has no webhook secret stored, or is gone.
-  "no_secret",
-] as const;
-export type SkillWebhookState = (typeof SKILL_WEBHOOK_STATE_VALUES)[number];
-
 export const SKILL_GIT_ACCESS_VALUES = [
   // The App is installed on the repository; its installation's token reads it.
   "installation",
@@ -253,23 +243,10 @@ export const skillGitSourceSchema = z
     repository: z.string(),
     path: z.string(),
     ref: z.string(),
-    sync_enabled: z.boolean(),
-    skill_repository_id: z.uuid().nullable().meta({
+    skill_repository_id: z.uuid().meta({
       description:
-        "The registered skill repository whose directory this skill is; null for a skill added alone. Such a skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own.",
+        "The registered skill repository whose directory this skill is. The skill takes versions from its repository's checks: it has no sync, auto-approval or workspace attachment of its own.",
     }),
-    webhook: z.enum(SKILL_WEBHOOK_STATE_VALUES),
-    auto_approve: z
-      .object({
-        state: z.enum(["off", "on"]),
-        /** The manager who turned it on; null while off. */
-        enabled_by: userIdSchema.nullable(),
-      })
-      .strict()
-      .meta({
-        description:
-          "Auto-approve: while on, the sync approves a version that passes the fixed-rule checks, with no person's review.",
-      }),
     last_check: skillSyncCheckSchema.nullable(),
   })
   .strict();
@@ -331,7 +308,7 @@ export const skillSchema = z
     }),
     /** Fixed by the first registration: a GitHub skill takes no upload. */
     source: z.enum(["upload", "github"]),
-    /** The repository, path and ref and how its sync stands; null for an upload skill. */
+    /** The repository directory it comes from; null for an upload skill. */
     git: skillGitSourceSchema.nullable(),
     /** Versions waiting for review (not archived). */
     pending_count: z.number().int().nonnegative(),
@@ -343,53 +320,11 @@ export const skillSchema = z
   .strict();
 export type Skill = z.infer<typeof skillSchema>;
 
-const gitPathSegment = /^(?!\.{1,2}$)[^/\0]+$/;
-export const skillGitPathSchema = z
-  .string()
-  .max(SKILL_UPLOAD_PATH_MAX)
-  .refine(
-    (path) =>
-      path === "" ||
-      path.split("/").every((segment) => gitPathSegment.test(segment)),
-    {
-      message:
-        "must be a directory in the repository without leading or trailing slashes, `.` or `..`; empty for its root",
-    },
-  );
-
 export const skillGitRefSchema = z
   .string()
   .min(1)
   .max(255)
   .regex(/^(?!\/)(?!.*\/$)(?!.*\.\.)[^\s~^:?*[\\\0]+$/);
-
-export const registerGitHubSkillRequestSchema = z
-  .object({
-    name: skillNameSchema.meta({
-      description:
-        "The skill's name; the `SKILL.md` at `path` must carry it as its frontmatter `name`.",
-    }),
-    repository: z
-      .string()
-      .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/)
-      .meta({ description: "`owner/name` on GitHub." }),
-    path: skillGitPathSchema.meta({
-      description:
-        "The skill directory, holding `SKILL.md`; empty for the repository root.",
-    }),
-    ref: skillGitRefSchema.meta({
-      description:
-        "A branch, a tag or a 40-character commit. A commit never moves, so it is never synced.",
-    }),
-    connection_id: z.uuid().optional().meta({
-      description:
-        "The author App connection that reads it; may be left out while the workspace has one.",
-    }),
-  })
-  .strict();
-export type RegisterGitHubSkillRequest = z.infer<
-  typeof registerGitHubSkillRequestSchema
->;
 
 export const SKILL_CHECK_OUTCOME_VALUES = [
   "checked",
@@ -398,38 +333,7 @@ export const SKILL_CHECK_OUTCOME_VALUES = [
 ] as const;
 export type SkillCheckOutcome = (typeof SKILL_CHECK_OUTCOME_VALUES)[number];
 
-export const putSkillSyncRequestSchema = z
-  .object({ enabled: z.boolean() })
-  .strict();
-export type PutSkillSyncRequest = z.infer<typeof putSkillSyncRequestSchema>;
-
-export const skillSyncResponseSchema = z
-  .object({
-    name: skillNameSchema,
-    git: skillGitSourceSchema,
-    receipt_id: receiptIdSchema.nullable().meta({
-      description: "Null when sync already was in that state.",
-    }),
-    check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
-      description:
-        "The check this call ran, on a resume or on turning auto-approve on. `queued`: a check of the skill was running, and it runs once more when it ends. `lease_lost`: another process took the skill over before this check had written its outcome. Null when the call ran none.",
-    }),
-  })
-  .strict();
-export type SkillSyncResponse = z.infer<typeof skillSyncResponseSchema>;
-
-export const checkSkillResponseSchema = z
-  .object({
-    outcome: z.enum(SKILL_CHECK_OUTCOME_VALUES).meta({
-      description:
-        "`queued`: a check of the skill was running, and it runs once more when it ends. `lease_lost`: another process took the skill over before this check had written its outcome; `last_check` is that process's or an earlier one.",
-    }),
-    last_check: skillSyncCheckSchema.nullable(),
-  })
-  .strict();
-export type CheckSkillResponse = z.infer<typeof checkSkillResponseSchema>;
-
-/** What GitHub is answered: the checks it starts run after the answer. */
+/** What GitHub is answered once a stored webhook secret verifies the delivery. */
 export const githubWebhookResponseSchema = z
   .object({ accepted: z.literal(true) })
   .strict();
@@ -545,17 +449,6 @@ export const agentSkillListSchema = z
   })
   .strict();
 export type AgentSkillList = z.infer<typeof agentSkillListSchema>;
-
-export const putSkillAutoApproveRequestSchema = z
-  .object({
-    action: z.enum(["on", "off"]).meta({
-      description: "One manager turns it on or off, at once.",
-    }),
-  })
-  .strict();
-export type PutSkillAutoApproveRequest = z.infer<
-  typeof putSkillAutoApproveRequestSchema
->;
 
 export const revertSkillResponseSchema = z
   .object({

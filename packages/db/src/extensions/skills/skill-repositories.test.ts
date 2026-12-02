@@ -22,6 +22,7 @@ import {
   extensionBundles,
   memberships,
   receipts,
+  skillGitSources,
   skillRepositories,
   skillRepositorySkills,
   users,
@@ -677,6 +678,140 @@ describe("reading through the App's installation", () => {
       generation: 3,
     });
   });
+
+  /** A skill approved from the repository has a source row that moves with it. */
+  async function withSourceRow() {
+    const setup = await registered();
+    await db.insert(skillGitSources).values({
+      workspaceId: setup.workspaceId,
+      name: "skills:pdf",
+      connectionId: setup.connectionId,
+      installationId: 40,
+      access: "public",
+      repositoryId: 7,
+      repository: "anthropics/skills",
+      path: "skills/pdf",
+      ref: "main",
+      syncEnabled: false,
+      repositorySourceId: setup.id,
+      createdBy: setup.owner.userId,
+    });
+    const sources = async () =>
+      (
+        await db
+          .select({
+            access: skillGitSources.access,
+            installationId: skillGitSources.installationId,
+          })
+          .from(skillGitSources)
+          .where(eq(skillGitSources.repositorySourceId, setup.id))
+      ).map((row) => [row.access, row.installationId]);
+    return { ...setup, sources };
+  }
+
+  /** The source row refuses a write that points it at this installation. */
+  const refuseSourceRowsAt = (installationId: number) =>
+    client.exec(`
+      CREATE FUNCTION refuse_source_row() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.installation_id = ${installationId} THEN
+          RAISE EXCEPTION 'source row refused';
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql;
+      CREATE TRIGGER refuse_source_row BEFORE UPDATE ON skill_git_sources
+        FOR EACH ROW EXECUTE FUNCTION refuse_source_row();
+    `);
+
+  test("a reinstall that cannot move the skills' source rows moves the repository row no further", async () => {
+    const manual = { kind: "manual", userId: null } as const;
+    const { workspaceId, connectionId, managed, id, sources } =
+      await withSourceRow();
+    await store.setAccess({
+      ...managed(),
+      generation: 1,
+      connectionId,
+      installationId: 60,
+    });
+    const begun = await store.begin(workspaceId, id, manual, 60_000);
+    if (begun.outcome !== "started") throw new Error(begun.outcome);
+    expect(await sources()).toEqual([["installation", 60]]);
+    await refuseSourceRowsAt(61);
+    await expect(
+      store.moveInstallation({
+        workspaceId,
+        id,
+        token: begun.token,
+        generation: 2,
+        installationId: 61,
+      }),
+    ).rejects.toThrow();
+    expect(await store.find(workspaceId, id)).toMatchObject({
+      access: "installation",
+      installationId: 60,
+      generation: 2,
+    });
+    expect(await sources()).toEqual([["installation", 60]]);
+  });
+
+  test("a switch to the installation that cannot move the skills' source rows leaves the repository public, with no receipt", async () => {
+    const { workspaceId, connectionId, managed, id, sources } =
+      await withSourceRow();
+    const before = await receiptsOf(workspaceId);
+    await refuseSourceRowsAt(60);
+    await expect(
+      store.setAccess({
+        ...managed(),
+        generation: 1,
+        connectionId,
+        installationId: 60,
+      }),
+    ).rejects.toThrow();
+    expect(await store.find(workspaceId, id)).toMatchObject({
+      access: "public",
+      installationId: 40,
+      generation: 1,
+    });
+    expect(await sources()).toEqual([["public", 40]]);
+    expect(await receiptsOf(workspaceId)).toEqual(before);
+  });
+});
+
+describe("a repository of another workspace", () => {
+  /** Two workspaces, each with an admin; the repository is the first's. */
+  async function twoWorkspaces() {
+    const mine = await registered();
+    const other = await workspace();
+    const stranger = await person(other.workspaceId, "admin");
+    const asStranger = {
+      workspaceId: other.workspaceId,
+      id: mine.id,
+      receiptId: randomUUID(),
+      principal: stranger.caller,
+      managerRoles: EXTENSION_MANAGER_ROLES,
+    };
+    return { mine, other, asStranger };
+  }
+
+  test("is not found by a manager of another workspace, and is left as it was", async () => {
+    const { mine, other, asStranger } = await twoWorkspaces();
+    const before = await store.find(mine.workspaceId, mine.id);
+    const receiptsBefore = await receiptsOf(mine.workspaceId);
+    expect(
+      await store.setAccess({
+        ...asStranger,
+        generation: 1,
+        connectionId: other.connectionId,
+        installationId: 60,
+      }),
+    ).toEqual({ outcome: "not_found" });
+    expect(
+      await store.setRef({ ...asStranger, generation: 1, ref: "v2" }),
+    ).toEqual({ outcome: "not_found" });
+    expect(await store.find(mine.workspaceId, mine.id)).toEqual(before);
+    expect(await receiptsOf(mine.workspaceId)).toEqual(receiptsBefore);
+    expect(await receiptsOf(other.workspaceId)).toEqual([]);
+  });
 });
 
 describe("a write sent with the generation it was read at", () => {
@@ -1182,6 +1317,15 @@ describe("what the tables refuse", () => {
         db
           .update(skillRepositories)
           .set({ access: "connection" })
+          .where(eq(skillRepositories.id, id))
+          .execute(),
+      ),
+    ).toContain("skill_repositories_access_check");
+    expect(
+      await refused(
+        db
+          .update(skillRepositories)
+          .set({ access: "other" })
           .where(eq(skillRepositories.id, id))
           .execute(),
       ),

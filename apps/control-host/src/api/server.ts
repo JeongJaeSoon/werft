@@ -160,6 +160,7 @@ import {
   createGitHubPackagesTokenVerifier,
   createGitHubRepositoryService,
   createGitHubSettingsService,
+  createGitHubWebhookDeliveries,
   createGitHubWorkService,
   createInstructionsHeadService,
   createInterruptService,
@@ -185,7 +186,6 @@ import {
   createSessionTitler,
   createSettingsConsoleService,
   createSettingsDocumentService,
-  createSkillGitSync,
   createSkillRepositoryService,
   createSkillService,
   createSurfaceBindingService,
@@ -1866,12 +1866,11 @@ const werftMcpGrantKey =
 const extensionBundles = extensionBundleSource(checkpointStorage, db);
 // Skill trees live in the checkpoint bucket; without one the routes are absent.
 const skillObjects = extensionBundleObjects(checkpointStorage);
-// One host reader for auto-approve and the review screen, so they agree.
+// One host reader for the repository gate and the review screen, so they agree.
 const skillHosts = renderedHostExtractor;
 const skillReader = wireGitHubSkillReader({ logger });
-// Versions from GitHub, a skill's own source and a registered repository's
-// alike. The gate judges only the repository's: the rules and the secret
-// scan, each in a child process of its own.
+// Versions a registered repository reads from GitHub pass its gate: the
+// rules and the secret scan, each in a child process of its own.
 const skillBundles =
   skillObjects === undefined
     ? undefined
@@ -1885,36 +1884,6 @@ const skillBundles =
           allowedHosts: () => workerEgressHosts(process.env),
         },
       });
-const skillGitSync =
-  skillBundles === undefined
-    ? undefined
-    : createSkillGitSync({
-        authorization,
-        sources: createPostgresSkillGitSourceStore(db),
-        bundles: skillBundles,
-        reader: skillReader,
-        apps: (workspaceId) =>
-          githubAppStore.credentials("author", workspaceId),
-        installationFor: (app, repo) =>
-          githubAppDirectory.installationFor(app, repo),
-        webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
-        webhookUrl: githubWebhookUrl,
-        failed: (error, fields) =>
-          logger.warn("A Git skill check failed", {
-            ...fields,
-            error_name: error instanceof Error ? error.name : typeof error,
-          }),
-      });
-if (skillGitSync !== undefined) {
-  const daily = () => {
-    void skillGitSync.daily().catch((error: unknown) =>
-      logger.warn("The daily Git skill check failed", {
-        error_name: error instanceof Error ? error.name : typeof error,
-      }),
-    );
-  };
-  setInterval(daily, SKILL_DAILY_CHECK_PASS_MS).unref();
-}
 // Registered repositories list their skills switched off; without the bucket
 // a skill could never be switched on, so the routes are absent with the rest.
 const skillRepositoryListing = listingBeyondRequest(
@@ -1953,8 +1922,8 @@ const skillRepositories =
           ),
       });
 if (skillRepositories !== undefined) {
-  // Beside the per-skill pass above: a repository's listing and every skill
-  // switched on in it, about once a day.
+  // A repository's listing and every skill switched on in it, about once a
+  // day.
   const daily = () => {
     void skillRepositories.daily().catch((error: unknown) =>
       logger.warn("The daily skill repository check failed", {
@@ -1964,6 +1933,7 @@ if (skillRepositories !== undefined) {
   };
   setInterval(daily, SKILL_DAILY_CHECK_PASS_MS).unref();
 }
+const skillGitSources = createPostgresSkillGitSourceStore(db);
 const skills =
   skillObjects === undefined
     ? undefined
@@ -1972,9 +1942,7 @@ const skills =
         store: createPostgresExtensionBundleStore(db),
         objects: skillObjects,
         hosts: skillHosts,
-        ...(skillGitSync === undefined
-          ? {}
-          : { gitSources: (workspaceId) => skillGitSync.views(workspaceId) }),
+        gitSources: (workspaceId) => skillGitSources.list(workspaceId),
         ...(skillRepositories === undefined
           ? {}
           : {
@@ -2367,9 +2335,12 @@ const app = createApiApp({
       limiter: createSlackEventsLimiter(),
       logger,
     });
-    if (skillGitSync !== undefined) {
+    // Signature checked, then 202: nothing acts on a delivery yet.
+    if (skillBundles !== undefined) {
       registerGitHubWebhookRoutes(router, {
-        sync: skillGitSync,
+        deliveries: createGitHubWebhookDeliveries({
+          webhookSecrets: (appId) => githubAppStore.webhookSecrets(appId),
+        }),
         limiter: createSlackEventsLimiter(),
         logger,
       });
@@ -2494,7 +2465,7 @@ const app = createApiApp({
     registerCredentialBindingRoutes(router, credentialBindingService);
     registerEnvVariableRoutes(router, envVariableService);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
-    if (skills !== undefined) registerSkillRoutes(router, skills, skillGitSync);
+    if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {
       registerSkillRepositoryRoutes(router, skillRepositories);
     }
