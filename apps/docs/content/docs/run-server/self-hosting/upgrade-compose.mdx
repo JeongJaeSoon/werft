@@ -117,21 +117,22 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 이 릴리스부터 Compose 설치의 앱(api·scheduler·reconciler·slack·maintenance)은 superuser(`POSTGRES_USER`)가 아니라 행 권한만 가진 role `werft_app`으로 DB에 붙는다([앱이 DB에 붙는 role](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). role은 migrate가 만든다. migration은 없다. Kubernetes(chart) 설치에는 바뀌는 것이 없다.
 
-1. **올리기 전에 env 파일에 `POSTGRES_APP_PASSWORD`를 더한다.** 영문, 숫자, `.` `_` `~` `-`만 쓰고 `POSTGRES_PASSWORD`와 다른 값으로 한다. 값이 없으면 `upgrade`는 compose의 `POSTGRES_APP_PASSWORD must be set for test-ops` 줄을 보이고 멈춘다.
+**올리기 전에 env 파일에 `POSTGRES_APP_PASSWORD`를 더한다.** 영문, 숫자, `.` `_` `~` `-`만 쓰고 `POSTGRES_PASSWORD`와 다른 값으로 한다. 값이 없으면 `upgrade`는 compose의 `POSTGRES_APP_PASSWORD must be set for test-ops` 줄을 보이고 멈춘다.
 
-   ```bash
-   printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
-   ```
+```bash
+printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
+```
 
-2. **평소 순서대로 올린다.** [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 그대로 따른다. 앞선 control-host 이미지를 둔 중간 release에서도 migrate가 role을 만들고, 앞선 control-host가 그 role로 붙는다.
-3. **올린 뒤 앱의 연결을 확인한다.** DB 컨테이너의 `psql`([DB 지연 진단](/run-server/self-hosting/diagnose-database))에서 아래를 실행한다. 앱의 연결은 모두 `werft_app`이어야 한다.
+**평소 순서대로 올린다.** [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 그대로 따른다. 앞선 control-host 이미지를 둔 중간 release에서도 migrate가 role을 만들고, 앞선 control-host가 그 role로 붙는다.
 
-   ```sql
-   SELECT usename, count(*) FROM pg_stat_activity
-   WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
-   ```
+**올린 뒤 앱의 연결을 확인한다.** DB 컨테이너의 `psql`([DB 지연 진단](/run-server/self-hosting/diagnose-database))에서 아래를 실행한다. 앱의 연결은 모두 `werft_app`이어야 한다.
 
-4. **되돌리기.** 앞선 release로 되돌리면 앱은 다시 superuser로 붙는다. role은 남지만 앞선 release는 쓰지 않는다. env 파일의 `POSTGRES_APP_PASSWORD`도 그대로 둔다.
+```sql
+SELECT usename, count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
+```
+
+**되돌리기.** 앞선 release로 되돌리면 앱은 다시 superuser로 붙는다. role은 남지만 앞선 release는 쓰지 않는다. env 파일의 `POSTGRES_APP_PASSWORD`도 그대로 둔다.
 
 ### 멈춘 턴의 허용을 다시 판정하는 릴리스
 

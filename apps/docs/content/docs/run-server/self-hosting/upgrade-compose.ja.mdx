@@ -132,21 +132,22 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 このリリースから、Compose のインストールのアプリ（api・scheduler・reconciler・slack・maintenance）は superuser（`POSTGRES_USER`）ではなく、行の権限だけを持つ role `werft_app` で DB に接続します（[アプリが接続するrole](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。role は migrate が作ります。migration はありません。Kubernetes（チャート）のインストールには変更がありません。
 
-1. **上げる前に env ファイルへ `POSTGRES_APP_PASSWORD` を足します。** 英字、数字、`.` `_` `~` `-` だけを使い、`POSTGRES_PASSWORD` と違う値にします。値がなければ、`upgrade` は compose の `POSTGRES_APP_PASSWORD must be set for test-ops` の行を示して止まります。
+**上げる前に env ファイルへ `POSTGRES_APP_PASSWORD` を足します。** 英字、数字、`.` `_` `~` `-` だけを使い、`POSTGRES_PASSWORD` と違う値にします。値がなければ、`upgrade` は compose の `POSTGRES_APP_PASSWORD must be set for test-ops` の行を示して止まります。
 
-   ```bash
-   printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
-   ```
+```bash
+printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
+```
 
-2. **いつもの順序で上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)にそのまま従います。前の control-host イメージを残した中間 release でも migrate が role を作り、前の control-host がその role で接続します。
-3. **上げたあと、アプリの接続を確かめます。** DB コンテナの `psql`（[DB 遅延の診断](/run-server/self-hosting/diagnose-database)）で次を実行します。アプリの接続はすべて `werft_app` でなければなりません。
+**いつもの順序で上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)にそのまま従います。前の control-host イメージを残した中間 release でも migrate が role を作り、前の control-host がその role で接続します。
 
-   ```sql
-   SELECT usename, count(*) FROM pg_stat_activity
-   WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
-   ```
+**上げたあと、アプリの接続を確かめます。** DB コンテナの `psql`（[DB 遅延の診断](/run-server/self-hosting/diagnose-database)）で次を実行します。アプリの接続はすべて `werft_app` でなければなりません。
 
-4. **ロールバック。** 前の release に戻すと、アプリはまた superuser で接続します。role は残りますが、前の release は使いません。env ファイルの `POSTGRES_APP_PASSWORD` もそのままにします。
+```sql
+SELECT usename, count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
+```
+
+**ロールバック。** 前の release に戻すと、アプリはまた superuser で接続します。role は残りますが、前の release は使いません。env ファイルの `POSTGRES_APP_PASSWORD` もそのままにします。
 
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### park したターンの許可を判定し直すリリース
