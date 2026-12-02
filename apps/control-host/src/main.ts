@@ -252,10 +252,10 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   }
 }
 
-// How long a worker's container takes to end after its release commits, near
-// the p90 measured on Compose: the wake at once catches a quick exit, this
-// one the rest, and the interval anything slower.
-const RELEASED_SETTLE_MS = 1_000;
+// How long a worker's container takes to end after its release commits: with
+// the wakeup's gathering on top, past the p90 measured on Compose. The wake at
+// once catches a quick exit, this one the rest, and the interval anything slower.
+const RELEASED_SETTLE_MS = 500;
 
 async function schedulerWakeListener(
   databaseUrl: string,
