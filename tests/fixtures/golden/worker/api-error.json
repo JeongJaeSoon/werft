@@ -66,6 +66,14 @@
           "input_tokens": 3,
           "output_tokens": 5
         },
+        "context": null,
+        "phases_ms": {
+          "run": "<ms>",
+          "model": "<ms>",
+          "tool": "<ms>",
+          "approval_wait": "<ms>",
+          "wrap_up": "<ms>"
+        },
         "cost_usd": 0
       },
       "checkpoint": {

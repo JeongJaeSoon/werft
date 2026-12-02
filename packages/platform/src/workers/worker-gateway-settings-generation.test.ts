@@ -112,6 +112,10 @@ function harness(settings: ReturnType<typeof storedSettings>) {
     issueAtomic: async () => {
       throw new Error("not reached");
     },
+    peekAuthorize: async () => ({
+      connectionId: "conn-1",
+      model: "claude-sonnet-5",
+    }),
     async authorizeAtomic() {
       order.push("title");
       return {
@@ -130,6 +134,8 @@ function harness(settings: ReturnType<typeof storedSettings>) {
   };
   const titler: SessionTitler = { afterFirstTurn: () => new Promise(() => {}) };
   const calls = {
+    peekAuthorize: async () => ({ connectionId: "conn-1" }),
+    peekTurnCall: async () => ({ connectionId: "conn-1" }),
     async authorizeAtomic() {
       order.push("bind");
       return callAuthorized;

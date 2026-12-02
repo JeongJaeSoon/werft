@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { deniedMcpTools } from "./catalog.ts";
-import {
-  mcpToolDenied,
-  mcpToolPermitted,
-  visibleMcpTools,
-} from "./mcp-tool-decision.ts";
+import { mcpToolDenied, visibleMcpTools } from "./mcp-tool-decision.ts";
 
 const allow = ["mcp__docs__search", "mcp__docs__read", "mcp__wiki__read"];
 
@@ -56,20 +52,6 @@ describe("visibleMcpTools", () => {
     expect(visibleMcpTools("wiki", allow, ["mcp__docs__*"])).toEqual([
       "mcp__wiki__read",
     ]);
-  });
-
-  test("an empty visible set denies", () => {
-    expect(mcpToolPermitted([], "docs", "read")).toBe(false);
-  });
-});
-
-describe("mcpToolPermitted", () => {
-  const visible = visibleMcpTools("docs", allow, ["mcp__docs__search"]);
-  test("passes a visible tool and refuses a denied or unknown one", () => {
-    expect(mcpToolPermitted(visible, "docs", "read")).toBe(true);
-    expect(mcpToolPermitted(visible, "docs", "search")).toBe(false);
-    expect(mcpToolPermitted(visible, "docs", "other")).toBe(false);
-    expect(mcpToolPermitted(visible, "wiki", "read")).toBe(false);
   });
 });
 

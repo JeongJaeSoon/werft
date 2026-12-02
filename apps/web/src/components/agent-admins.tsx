@@ -232,10 +232,7 @@ function AdminList({
         (member) =>
           member.disabled_at === null &&
           !userIds.has(member.user_id) &&
-          !managing.has(member.user_id) &&
-          `${member.display_name ?? ""} ${member.email}`
-            .toLowerCase()
-            .includes(q?.toLowerCase() ?? ""),
+          !managing.has(member.user_id),
       )
       .map((member) => [member.user_id, member] as const),
   );
@@ -246,7 +243,11 @@ function AdminList({
           (member) =>
             member.disabled_at === null && !userIds.has(member.user_id),
         ) ?? [])
-    : [...mates.values()];
+    : [...mates.values()].filter((member) =>
+        `${member.display_name ?? ""} ${member.email}`
+          .toLowerCase()
+          .includes(q?.toLowerCase() ?? ""),
+      );
   const groups =
     teams.data?.pages
       .flatMap((page) => page.items)
@@ -301,6 +302,14 @@ function AdminList({
     !teams.hasNextPage &&
     people.length === 0 &&
     groups.length === 0;
+  // Every teammate an agent's own admin may name is read at once and searched
+  // here, so a search term does not change whether any are left.
+  const noMatesLeft =
+    readsMates &&
+    myTeams.isSuccess &&
+    !myTeams.isFetching &&
+    mateTeams.every((read) => read.isSuccess && !read.isFetching) &&
+    mates.size === 0;
   const partial =
     addReason === undefined
       ? members.error
@@ -420,7 +429,11 @@ function AdminList({
                   document.activeElement === document.getElementById(pickerId);
                 change.mutate({ add: true, kind, id, name: option.label });
               }}
-              placeholder={t("agentAdmins.pickPlaceholder")}
+              placeholder={t(
+                listsTeams
+                  ? "agentAdmins.pickPlaceholder"
+                  : "agentAdmins.pickPeoplePlaceholder",
+              )}
               loading={
                 members.isFetching ||
                 teams.isFetching ||
@@ -431,7 +444,9 @@ function AdminList({
               emptyMessage={t(
                 nothingLeft
                   ? "agentAdmins.nothingLeft"
-                  : "agentAdmins.pickEmpty",
+                  : noMatesLeft
+                    ? "agentAdmins.nothingLeftMyTeams"
+                    : "agentAdmins.pickEmpty",
               )}
               resultCountMessage={(count) =>
                 t("agentAdmins.pickCount", { count })
