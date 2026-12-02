@@ -1,8 +1,7 @@
 import {
+  approvalWaitText,
   parseSessionId,
   type SessionId,
-  SLACK_NOTICE_MESSAGES,
-  type SlackNoticeMessage,
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
@@ -59,11 +58,6 @@ export type ApprovalWaitNotices = {
     },
   ): Promise<"enqueued" | "duplicate" | "no_app">;
 };
-
-// The words of each stage. The day before expiry says what the others do
-// until its own line is decided.
-const STAGE_MESSAGE = (stage: ApprovalReminderStage): SlackNoticeMessage =>
-  stage === "parked" ? "approvalWaitParked" : "approvalWaitReminder";
 
 // A line in the session's own thread reaches only the people of its
 // channel, so the channel's membership does not hold it back.
@@ -205,7 +199,12 @@ export async function remindParkedGroups(
           stage,
           recipient,
           text: (locale: UserLocale) =>
-            SLACK_NOTICE_MESSAGES[locale][STAGE_MESSAGE(stage)],
+            approvalWaitText(locale, {
+              stage:
+                stage === "parked" || stage === "last" ? stage : "reminder",
+              expiresAt: group.expiresAt,
+              place: at.place,
+            }),
         };
         if (recipient.as === "requester") {
           const line = await deps.notices.line(tx, row);

@@ -78,6 +78,7 @@
 - pass가 늦으면 지금 단계 하나만 보내고 건너뛴 단계는 보내지 않는다. `parked`는 아직 보내지 않았으면 함께 보낸다.
 - 받는 사람은 승인자 표(`approversOf`)가 그 자리에서 답할 수 있다고 한 사람 가운데 요청자와 그 에이전트의 관리자다. 둘 다 아닌 작업 공간 관리자는 받지 않는다. 요청자이면서 관리자인 사람은 요청자로 한 번 받는다.
 - 요청자는 세션의 Slack 스레드가 있으면 그 스레드에 한 줄을 받고, 없으면 연결된 Slack 계정으로 DM(`approval_dm`)을 받는다. 에이전트 관리자는 DM으로 받는다. 연결된 Slack 계정이 없는 사람에게는 Slack으로 보내지 않는다. 비공개 채널 자리의 DM은 채널 멤버 캐시가 멤버라고 확인한 사람에게만 간다.
+- 줄은 묶음의 가장 이른 만료를 Slack 날짜로 적어 받는 사람의 시간대로 보이고, 그때까지 답이 없으면 거절로 본다고 말한다. `parked`와 `last` 줄은 작업이 열려 있어 이어 말할 수 있다고 덧붙이며, 이어 말할 곳은 요청한 자리로 나뉜다. Slack(공개·비공개 채널, DM)에서 한 요청은 같은 스레드, 콘솔·API·예약 실행은 웹의 세션이다(`approvalWaitText`, `packages/contracts/src/access-control/slack-notices.ts`. 시험은 `slack-notices.test.ts`의 `approvalWaitText`).
 - 한 사람은 한 단계를 한 번만 받는다. dedupe 키는 `approval_wait:<turn 행 id>:<단계>:<사람>`이고, 스레드 줄은 `:<link id>`를 더한다.
 - 보내기 직전(outbox claim)에 묶음이 아직 열려 있는지(답 없는 park 요청이 남았는지)와 세션이 `paused(awaiting_input)`인지 다시 본다. DM은 받는 사람이 아직 그 작업 공간의 활성 사용자인지, 그 Slack 계정 연결이 살아 있는지, 요청자이거나 아직 에이전트 관리자인지도 본다. 하나라도 아니면 보내지 않고 `not_addressed`로 닫는다.
 - `approval_dm`은 Slack 사용자 id를 채널로 쓰는 유일한 kind다. 다른 kind는 DB(`slack_outbox_channel_check`)와 전달(`user_channel`)에서 거절된다.

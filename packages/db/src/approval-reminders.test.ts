@@ -50,6 +50,9 @@ const DAY = 24 * HOUR;
 const ON = { limit: 100, dryRun: false, enabled: true };
 const THREAD = "1700000000.000300";
 const TEXT = SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE];
+// A line with its Slack date put back as the copy's placeholder.
+const undated = (text: string) =>
+  text.replace(/<!date\^\d+\^[^|>]+\|[^>]+>/g, "{time}");
 
 let client: PGlite;
 let db: Database;
@@ -325,17 +328,29 @@ describe("a console session's parked turn", () => {
       threadTs: "",
       sessionLinkId: null,
       status: "pending",
-      body: {
-        text: TEXT.approvalWaitParked,
-        locale: DEFAULT_USER_LOCALE,
-        approver_as: "requester",
-      },
+      body: { locale: DEFAULT_USER_LOCALE, approver_as: "requester" },
     });
     expect(byKey[w.keyOf("first", w.admin)]).toMatchObject({
       kind: "approval_dm",
       channelId: "U0ADM",
-      body: { text: TEXT.approvalWaitReminder, approver_as: "agent_admin" },
+      body: { approver_as: "agent_admin" },
     });
+    const said = (stage: string, userId: string) =>
+      undated((byKey[w.keyOf(stage, userId)]?.body as { text: string }).text);
+    expect(said("parked", w.requester)).toBe(
+      TEXT.approvalWaitParked.replace(
+        "{continue}",
+        TEXT.approvalWaitContinueWeb,
+      ),
+    );
+    expect(said("first", w.admin)).toBe(TEXT.approvalWaitReminder);
+    expect(said("day_1", w.admin)).toBe(TEXT.approvalWaitReminder);
+    expect(said("last", w.requester)).toBe(
+      TEXT.approvalWaitLastDay.replace(
+        "{continue}",
+        TEXT.approvalWaitContinueWeb,
+      ),
+    );
     const channels = new Set((await w.rows()).map((row) => row.channelId));
     expect([...channels].sort()).toEqual(["U0ADM", "U0REQ"]);
   });
@@ -418,6 +433,12 @@ describe("a DM session's parked turn, in its thread", () => {
         sessionLinkId: w.linkId,
       });
     }
+    expect(undated((rows[0]?.body as { text: string }).text)).toBe(
+      TEXT.approvalWaitParked.replace(
+        "{continue}",
+        TEXT.approvalWaitContinueThread,
+      ),
+    );
   });
 });
 
