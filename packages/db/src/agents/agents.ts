@@ -47,6 +47,10 @@ import {
 import { managingTeamAllowed } from "../access-control/agent-admins.ts";
 import { revokeAgentIdentities } from "../access-control/agent-identities.ts";
 import {
+  lockTeamsForRule,
+  teamKeepsAdmin,
+} from "../access-control/managing-team-keep-one.ts";
+import {
   holdsRight,
   lockAgentKeyIssue,
   lockedRole,
@@ -698,6 +702,13 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         }
         const role = await lockedRole(tx, input.workspaceId, input.createdBy);
         if (role === null) return { outcome: "actor_inactive" };
+        // Locked as the managing-team rule's trigger locks it, before
+        // managingTeamAllowed share-locks it (a second, stronger lock would
+        // deadlock two creations on one team). A removal of its last active
+        // member then waits for this agent, and its trigger sees it.
+        if (UUID.test(input.managingTeam.id)) {
+          await lockTeamsForRule(tx, [input.managingTeam.id.toLowerCase()]);
+        }
         const allowed = await managingTeamAllowed(
           tx,
           input.workspaceId,
@@ -708,6 +719,9 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           },
         );
         if (allowed !== "ok") return { outcome: allowed };
+        if (!(await teamKeepsAdmin(tx, input.managingTeam.id.toLowerCase()))) {
+          return { outcome: "team_empty" };
+        }
         const agentId = randomUUID();
         const inserted = await tx
           .insert(agents)

@@ -1,4 +1,7 @@
-import type { TeamMemberRole } from "@werft-ai/contracts";
+import {
+  TEAM_MEMBER_ROLE_VALUES,
+  type TeamMemberRole,
+} from "@werft-ai/contracts";
 import type {
   AgentAdminChangeResult,
   AgentAdminStore,
@@ -24,11 +27,17 @@ import {
 import { notDeleted } from "../soft-delete.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import {
+  adminByManagingRole,
   administers,
   liveAdminTeam,
   liveAdminTeamMember,
   liveMember,
 } from "./administers.ts";
+import {
+  emptiedByTrigger,
+  lockTeamsForRule,
+  teamKeepsAdmin,
+} from "./managing-team-keep-one.ts";
 
 /**
  * `administers`, inside a write: the rows that make it true are share-locked
@@ -101,9 +110,13 @@ async function lockedAdminBasis(
     const via = held[0];
     if (via) return { teamId: via.teamId };
   }
-  return (await lockedTeamRow(tx, workspaceId, agent.managingTeamId, userId, [
-    "lead",
-  ]))
+  return (await lockedTeamRow(
+    tx,
+    workspaceId,
+    agent.managingTeamId,
+    userId,
+    "admin",
+  ))
     ? { teamId: agent.managingTeamId }
     : null;
 }
@@ -112,16 +125,18 @@ async function lockedAdminBasis(
  * Whether `userId` is in the live team `teamId` with one of `roles`, both
  * rows share-locked: an archive, a removal or a role change waits for this
  * write or is seen by it. Team before member row, as team writers lock them.
+ * `"admin"` asks for a row that makes an admin of an agent the team manages
+ * (`adminByManagingRole`).
  */
 async function lockedTeamRow(
   tx: Database,
   workspaceId: string,
   teamId: string,
   userId: string,
-  roles: readonly TeamMemberRole[],
+  wanted: readonly TeamMemberRole[] | "admin",
 ): Promise<boolean> {
   const [team] = await tx
-    .select({ id: memberTeams.id })
+    .select({ id: memberTeams.id, holds: memberTeams.holdsUnassigned })
     .from(memberTeams)
     .where(
       and(
@@ -132,6 +147,12 @@ async function lockedTeamRow(
     )
     .for("share");
   if (!team) return false;
+  const roles =
+    wanted === "admin"
+      ? TEAM_MEMBER_ROLE_VALUES.filter((role) =>
+          adminByManagingRole(role, team.holds),
+        )
+      : wanted;
   const row = await tx
     .select({ id: memberTeamMembers.id })
     .from(memberTeamMembers)
@@ -223,6 +244,12 @@ async function setManagingTeam(
       .select({ teamId: agents.managingTeamId })
       .from(agents)
       .where(eq(agents.id, agentId));
+    // The destination is locked as the rule's trigger locks it, before
+    // managingTeamAllowed share-locks it: taking the stronger lock second
+    // would deadlock two moves to the same team.
+    if (UUID.test(input.teamId) && input.teamId.toLowerCase() !== before?.teamId) {
+      await lockTeamsForRule(tx, [input.teamId.toLowerCase()]);
+    }
     const allowed = await managingTeamAllowed(
       tx,
       workspaceId,
@@ -234,6 +261,9 @@ async function setManagingTeam(
     const teamId = input.teamId.toLowerCase();
     if (before?.teamId === teamId) {
       return { outcome: "unchanged", agent: await agentRow(tx, agentId) };
+    }
+    if (!(await teamKeepsAdmin(tx, teamId))) {
+      return { outcome: "team_empty", agentIds: [agentId] };
     }
     await tx
       .update(agents)
@@ -367,6 +397,16 @@ async function adminRowKeys(
 
 const KEEP_ONE = ["agent_admins_keep_one", "agent_admin_teams_keep_one"];
 
+/** Whether the holding team of migration 0243 is the agent's managing team. */
+async function heldAgent(tx: Database, agentId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ holds: memberTeams.holdsUnassigned })
+    .from(agents)
+    .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+    .where(eq(agents.id, agentId));
+  return row?.holds === true;
+}
+
 async function change(
   db: Database,
   input: Parameters<AgentAdminStore["add"]>[0],
@@ -393,10 +433,12 @@ async function change(
     );
     if (may === "no") return { outcome: "actor_inactive" };
     if (may === "no_agent") return { outcome: "not_found" };
-    // Every agent keeps an admin row. Read under the agent row lock taken
-    // above, so two removals of its last two admins queue and the second is
-    // refused here rather than by the trigger at commit.
-    if (!add) {
+    // An agent of the holding team keeps an admin row; any other agent's
+    // admins are its managing team's members, and its rows may all go. Read
+    // under the agent row lock taken above, so two removals of its last two
+    // admins queue and the second is refused here rather than by the trigger
+    // at commit.
+    if (!add && (await heldAgent(tx, agentId))) {
       const rows = await adminRowKeys(tx, workspaceId, agentId);
       if (rows.length === 1 && rows[0] === `${subject.kind}:${subjectId}`) {
         return { outcome: "last_admin" };
@@ -799,7 +841,13 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         }
         throw error;
       }),
-    setManagingTeam: (input) => setManagingTeam(db, input),
+    // The trigger refuses only what the store's own count missed.
+    setManagingTeam: (input) =>
+      setManagingTeam(db, input).catch((error: unknown) => {
+        const agentIds = emptiedByTrigger(error);
+        if (agentIds) return { outcome: "team_empty" as const, agentIds };
+        throw error;
+      }),
     listOwnerless: (workspaceId, limit) =>
       listOwnerless(db, workspaceId, limit),
     assignOwnerless: (input) => assignOwnerless(db, input),

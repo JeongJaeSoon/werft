@@ -274,9 +274,9 @@ export class BindingMoved extends Error {
 export function findPgError(
   error: unknown,
   code: string,
-): { constraint?: unknown } | undefined {
+): { constraint?: unknown; detail?: unknown } | undefined {
   for (let e = error; typeof e === "object" && e !== null; ) {
-    const found = e as { code?: unknown; constraint?: unknown };
+    const found = e as { code?: unknown; constraint?: unknown; detail?: unknown };
     if (found.code === code) return found;
     e = (e as { cause?: unknown }).cause;
   }

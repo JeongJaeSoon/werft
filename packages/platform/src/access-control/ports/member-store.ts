@@ -16,6 +16,12 @@ export type AccessEffects =
       revokedPersonalKeys: number;
       revokedLinkedAccounts: number;
       sessionsAwaitingTakeover: number;
+      /**
+       * Agents of the actor's workspace whose managing team the disable left
+       * with no active member. Never a refusal: a departing person is always
+       * cut off.
+       */
+      agentsLeftWithoutAdmin: { id: string; name: string }[];
     }
   | { disabled: false; sessionsReleased: number };
 

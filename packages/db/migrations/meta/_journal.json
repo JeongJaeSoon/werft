@@ -2304,6 +2304,13 @@
       "when": 1796159264745,
       "tag": "0419_pending_allow_subject",
       "breakpoints": true
+    },
+    {
+      "idx": 420,
+      "version": "7",
+      "when": 1796173608316,
+      "tag": "0420_managing_team_keep_one",
+      "breakpoints": true
     }
   ]
 }

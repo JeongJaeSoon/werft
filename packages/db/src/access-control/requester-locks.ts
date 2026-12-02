@@ -26,7 +26,10 @@ import {
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
-import { reachesBeforePublishNow } from "./administers.ts";
+import {
+  adminByManagingRole,
+  reachesBeforePublishNow,
+} from "./administers.ts";
 import { behindPrivateChannel } from "./session-shares.ts";
 
 // A session create, input or answer is decided by the policy before its
@@ -494,11 +497,15 @@ async function lockAdministers(
   userId: string,
 ): Promise<boolean> {
   const [agent] = await tx
-    .select({ managingTeamId: agents.managingTeamId })
+    .select({
+      managingTeamId: agents.managingTeamId,
+      holds: memberTeams.holdsUnassigned,
+    })
     .from(agents)
+    .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
     .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
     .limit(1)
-    .for("share");
+    .for("share", { of: agents });
   if (!agent) return false;
   const { direct, liveTeams, lending } = await lockAdminReach(
     tx,
@@ -513,7 +520,8 @@ async function lockAdministers(
   return member.some(
     (row) =>
       lending.includes(row.teamId) ||
-      (row.teamId === agent.managingTeamId && row.role === "lead"),
+      (row.teamId === agent.managingTeamId &&
+        adminByManagingRole(row.role, agent.holds)),
   );
 }
 
