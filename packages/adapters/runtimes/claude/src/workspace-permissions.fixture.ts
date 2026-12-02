@@ -23,13 +23,6 @@ const MODEL = "claude-sonnet-5";
 let isolated: IsolatedWorkspace | undefined;
 let server: FakeAnthropicServer | undefined;
 
-afterEach(async () => {
-  server?.stop();
-  await isolated?.dispose();
-  isolated = undefined;
-  server = undefined;
-});
-
 type Step = {
   /**
    * Whether the call is kept from running unasked: put to a person, or
@@ -1080,8 +1073,17 @@ async function run(permissionMode: PermissionMode) {
   return { asked, results, root, workspace };
 }
 
-describe("a session's own workspace", () => {
-  for (const mode of ["default", "acceptEdits", "auto"] as const) {
+// One test file per mode, so the integration shards run the three engine
+// sessions side by side instead of one after another.
+export function describeOwnWorkspace(mode: PermissionMode) {
+  describe("a session's own workspace", () => {
+    afterEach(async () => {
+      server?.stop();
+      await isolated?.dispose();
+      isolated = undefined;
+      server = undefined;
+    });
+
     test(`${mode}: work inside the workspace passes, what the policy refuses is denied, its ask rules, a permission prompt and a question go to a person`, async () => {
       const { asked, results, root, workspace } = await run(mode);
       const active = stepsFor(mode);
@@ -1142,5 +1144,5 @@ describe("a session's own workspace", () => {
       }
       await writeFile(join(root, "keep"), "");
     }, 180_000);
-  }
-});
+  });
+}
