@@ -288,6 +288,8 @@ async function continueParkedTurn(
       requesterId: turns.requesterId,
       requesterAuth: turns.requesterAuth,
       channel: turns.channel,
+      callerChannel: turns.callerChannel,
+      slackMessage: turns.slackMessage,
     })
     .from(turns)
     .where(eq(turns.id, group.turnRowId));
@@ -330,6 +332,12 @@ async function continueParkedTurn(
       requesterKind: parkedTurn?.requesterKind ?? null,
       requesterId: parkedTurn?.requesterId ?? null,
       channel: parkedTurn?.channel ?? null,
+      // A turn kept before every turn kept its channel has it in its Slack
+      // message.
+      callerChannel:
+        parkedTurn?.callerChannel ??
+        parkedTurn?.slackMessage?.channel_id ??
+        null,
       requesterAuth:
         parkedTurn === undefined
           ? null
@@ -649,8 +657,7 @@ export async function settleParkedDeliveries(
               status: "failed" as const,
               error: {
                 code: "REQUEST_STALE",
-                message:
-                  "the turn that resumed the park ended without making the allowed call again, so the allow was not used",
+                message: "the turn that resumed the park did not use the allow",
               },
             }
           : { status: "succeeded" as const, error: null }),

@@ -5,6 +5,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  parkDueRequests,
   pendingRequests,
   permissionGrants,
   queueMessages,
@@ -18,13 +19,18 @@ import {
   launchSession,
   type TestLaunch,
 } from "@werft-ai/db/testing/launches";
-import type { SessionCatalog } from "@werft-ai/platform";
+import type { SessionCatalog, TimedParkSettings } from "@werft-ai/platform";
 import {
   FakeAgentRuntime,
   type FakeStep,
   type NativeSdkMessage,
 } from "@werft-ai/runtime-claude/testing";
-import type { WorkerCheckpointState } from "@werft-ai/runtime-core";
+import type {
+  AgentRun,
+  CheckpointPoint,
+  ReadyCheckpoint,
+  WorkerCheckpointState,
+} from "@werft-ai/runtime-core";
 import { and, eq } from "drizzle-orm";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import type { WorkerCheckpointPort } from "../apps/worker/src/checkpoint.ts";
@@ -78,6 +84,51 @@ function result(uuid: string): NativeSdkMessage {
 }
 
 /**
+ * A run that takes approval-wait checkpoints, as the real engine does once
+ * its transcript mirror holds the turn; the fake engine keeps no mirror. Its
+ * admission hold guards nothing: the parked run admits no tool after it.
+ */
+function approvalCheckpointing(run: AgentRun): AgentRun {
+  const ready: ReadyCheckpoint = {
+    status: "ready",
+    checkpoint: { engine: "claude", resume: "fake-session", sdkVersion: "0" },
+  };
+  return new Proxy(run, {
+    get(target, key) {
+      if (key === "ready") {
+        return async () => {
+          const negotiated = await target.ready();
+          return {
+            ...negotiated,
+            effective: { ...negotiated.effective, approvalCheckpoint: true },
+          };
+        };
+      }
+      if (key === "leaseCheckpoint") {
+        return (point: CheckpointPoint) =>
+          point === "approval_wait"
+            ? Promise.resolve({
+                lease: { release: () => {} },
+                preparation: ready,
+              })
+            : target.leaseCheckpoint(point);
+      }
+      if (key === "holdAdmission") {
+        return () => ({ release: () => {} });
+      }
+      if (key === "prepareCheckpoint") {
+        return (point: CheckpointPoint) =>
+          point === "approval_wait"
+            ? Promise.resolve(ready)
+            : target.prepareCheckpoint(point);
+      }
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/**
  * Stands in for CheckpointService: every ready preparation commits, and the
  * worker state each manifest would carry is kept.
  */
@@ -86,12 +137,26 @@ function capturing(
   // The pointer the session stands at; -1 for none. Revisions start at 0,
   // as the gateway's pointer does.
   pointer: number,
+  // Restores the claim's pointer, as a resume out of `paused` must report.
+  restores = false,
 ): WorkerCheckpointPort {
   let revision = pointer;
   return {
-    restorePlan: async () => ({ mode: "new" }),
+    restorePlan: async ({ restore }) =>
+      restores && restore !== null
+        ? { mode: "resume", resume: "fake-session" }
+        : { mode: "new" },
     capture: async (preparation, context): Promise<CheckpointRef | null> => {
       if (preparation.status !== "ready") return null;
+      // An approval-wait capture is a candidate for the next revision, as
+      // the turn's own capture is; only a commit moves the pointer.
+      if (context.point === "approval_wait") {
+        return {
+          revision: revision + 1,
+          manifest_ref: `manifests/${revision + 1}-approval-${crypto.randomUUID()}.json`,
+          manifest_sha256: "c".repeat(64),
+        };
+      }
       states.push(context.workerState);
       revision += 1;
       return {
@@ -106,10 +171,13 @@ function capturing(
 integration(
   "a parked turn resumes on a new worker once answered, end to end",
   () => {
+    // Off unless a test turns it on, so the other tests register as before.
+    let timedPark: TimedParkSettings | null = null;
     const flow = flowHarness({
       prefix: "park_resume_e2e",
       catalog,
       pendingRoutes: true,
+      timedPark: async () => timedPark,
     });
     const { base, post } = flow;
 
@@ -123,11 +191,14 @@ integration(
       launch: TestLaunch,
       runtime: FakeAgentRuntime,
       pointer = -1,
+      approvalWait = false,
     ) {
+      // A timed park pauses the session, and its resume restores the pointer.
+      const restores = timedPark !== null;
       const states: Array<WorkerCheckpointState | undefined> = [];
       const logger = silent;
       const host = new WorkerHost({
-        checkpoints: capturing(states, pointer),
+        checkpoints: capturing(states, pointer, restores),
         execution: {
           bootstrapNonce: launch.nonce,
           generation: launch.generation,
@@ -141,8 +212,8 @@ integration(
         logger,
         runtimes: {
           launcherFor: () => ({
-            start: ({ runtimeConfig, principal, ...rest }) =>
-              runtime.run({
+            start: ({ runtimeConfig, principal, ...rest }) => {
+              const run = runtime.run({
                 claudeConfigDir: "/tmp/fake/config",
                 cwd: "/tmp/fake/workspace",
                 home: "/tmp/fake/home",
@@ -153,7 +224,10 @@ integration(
                 },
                 tools: runtimeConfig.tools,
                 ...rest,
-              }),
+              });
+              // A timed park parks only on an approval-wait checkpoint.
+              return approvalWait ? approvalCheckpointing(run) : run;
+            },
           }),
         },
         // Production cadences: the heartbeat alone would take 10s to say anything.
@@ -181,8 +255,13 @@ integration(
     >;
 
     // A session whose first turn asked `ask` and was parked on it by a real
-    // SIGTERM through the worker's own signal wiring.
-    async function parkedOn(ask: Ask) {
+    // SIGTERM through the worker's own signal wiring, or by `park`.
+    async function parkedOn(
+      ask: Ask,
+      park: (requestId: string) => Promise<void> = async () => {
+        process.kill(process.pid, "SIGTERM");
+      },
+    ) {
       const created = await post("/v1/sessions", {
         repository_id: "sample-app",
         message: "deploy it",
@@ -213,7 +292,7 @@ integration(
         },
         { type: "await-input" },
       ]);
-      const host = startHost(launch, runtime);
+      const host = startHost(launch, runtime, -1, timedPark !== null);
       const release = drainOnSignals(host);
       try {
         const loop = host.runLoop();
@@ -224,7 +303,7 @@ integration(
             .where(eq(pendingRequests.sessionId, sessionId));
           return row?.requestId;
         }, "the request to be registered");
-        process.kill(process.pid, "SIGTERM");
+        await park(requestId);
         const summary = await loop;
         expect(summary.turns).toEqual([
           { turnId: "1", status: "interrupted", reason: "input_wait_parked" },
@@ -366,6 +445,73 @@ integration(
         status: "succeeded",
         error: null,
       });
+    }, 60_000);
+
+    test("a request nobody answers parks by the clock, and its allow lets the same call through exactly once", async () => {
+      timedPark = { parkAfterMs: 60_000, parkedTtlMs: 604_800_000 };
+      try {
+        const parked = await parkedOn(
+          { tool: "Bash", input: DEPLOY },
+          async (requestId) => {
+            const [row] = await flow.db
+              .select()
+              .from(pendingRequests)
+              .where(eq(pendingRequests.requestId, requestId));
+            expect(row?.parkAt).not.toBeNull();
+            // Its park time come, without waiting the minute out.
+            await flow.db
+              .update(pendingRequests)
+              .set({ parkAt: new Date(Date.now() - 1_000) })
+              .where(eq(pendingRequests.requestId, requestId));
+            const opened = await parkDueRequests(flow.db, {
+              limit: 10,
+              dryRun: false,
+              enabled: true,
+            });
+            expect(opened.map(String)).toEqual([String(row?.sessionId)]);
+          },
+        );
+        const answered = await answer(parked.sessionId, {
+          request_id: parked.requestId,
+          kind: "permission",
+          action: "allow",
+        });
+        expect(answered).toMatchObject({ resumed: true, waiting_for: 0 });
+
+        const resumed = await resume(
+          parked.sessionId,
+          parked.parkedTurnRowId,
+          (uuid) => [
+            { type: "await-input" },
+            {
+              type: "permissions",
+              requests: [
+                {
+                  tool: "Bash",
+                  input: DEPLOY,
+                  requestId: "sdk-again",
+                  toolUseId: "toolu_again",
+                },
+              ],
+            },
+            { type: "emit", message: result(uuid) },
+            { type: "await-input" },
+          ],
+        );
+        expect(resumed.summary.turns).toMatchObject([
+          { turnId: String(resumed.turn.sequence), status: "completed" },
+        ]);
+        expect(resumed.runtime.permissionDecisions).toEqual([
+          { behavior: "allow" },
+        ]);
+        const [spent] = await flow.db
+          .select()
+          .from(permissionGrants)
+          .where(eq(permissionGrants.requestId, parked.requestId));
+        expect(spent?.consumedAt).not.toBeNull();
+      } finally {
+        timedPark = null;
+      }
     }, 60_000);
 
     test("a denial resumes with the turn told so, and leaves no grant: the same call is asked again", async () => {

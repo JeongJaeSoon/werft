@@ -27,6 +27,8 @@ export type ReconcilerRun = {
   interrupts: ReconciledInterrupt[];
   interruptsOverdue: number;
   terminationsOverdue: number;
+  // Sessions whose turn this pass parked on requests unanswered too long.
+  parkedDue: string[];
   // Sessions whose parked requests this pass expired.
   parkedExpired: string[];
   inputReturns: AnnouncedInputReturn[];
@@ -123,6 +125,9 @@ export async function runReconciler(input: {
   // Interrupt receipts still open past their later deadline become unknown,
   // for when nothing confirms the kill above.
   expireInterrupts(options: LeaseReconcileOptions): Promise<number>;
+  // Requests past their park time: the system park opens on the turn, and
+  // the worker's next poll hands it over.
+  parkDue(options: { dryRun: boolean; limit: number }): Promise<string[]>;
   // Parked requests past their deadline: settled expired, and their group
   // closed, before the pass below reports what ended.
   expireParked(options: { dryRun: boolean; limit: number }): Promise<string[]>;
@@ -256,6 +261,21 @@ export async function runReconciler(input: {
   input.logger.info("Overdue terminate receipts marked unknown", {
     dry_run: dryRun,
     overdue_count: terminationsOverdue,
+  });
+  // Nothing after it depends on this stage: a failure parks nothing this
+  // pass and leaves the rest of the pass to run.
+  const parkedDue = await input
+    .parkDue({ dryRun, limit })
+    .catch((error: unknown) => {
+      input.logger.warn("Unanswered requests not parked", {
+        dry_run: dryRun,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return [];
+    });
+  input.logger.info("Unanswered requests parked", {
+    dry_run: dryRun,
+    session_ids: parkedDue,
   });
   const parkedExpired = await input.expireParked({ dryRun, limit });
   input.logger.info("Expired parked requests settled", {
@@ -392,6 +412,7 @@ export async function runReconciler(input: {
     interrupts,
     interruptsOverdue,
     terminationsOverdue,
+    parkedDue,
     parkedExpired,
     inputReturns,
     decisionsExpired,

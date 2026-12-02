@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CALLER_LIMIT_DIMENSION_VALUES } from "../access-control/agent-caller-limits.ts";
 import { repositoryAttachFailureSchema } from "../action/github-mcp.ts";
 import {
   mcpServerIdSchema,
@@ -156,8 +157,9 @@ export const workerCapabilitiesSchema = z
     werft_mcp: z.literal(true).optional(),
     /**
      * The worker keeps a permission answer's `remember` itself, never in the
-     * engine, and asks `/session-allow` before each call it would cover. A
-     * worker without the key gets no `remember`, in answers or grants.
+     * engine, and asks before each call it would cover (`/allow-check`, or
+     * `/session-allow` from an older image). A worker without the key gets no
+     * `remember`, in answers or grants.
      */
     session_allow_check: z.literal(true).optional(),
   })
@@ -957,6 +959,11 @@ export const registerPendingRequestSchema = workerScopeSchema
     // `approval_checkpoint_failed` event; a replay records nothing. Absent
     // when none was tried. Servers deploy first, as for `checkpoint`.
     checkpoint_failure: approvalCheckpointFailureSchema.optional(),
+    // This worker may decline a park `not_now`, so the server may give the
+    // request a park time. A server older than the field refuses the body
+    // (400); the worker sends it again without and parks only when asked,
+    // as before.
+    timed_park: z.literal(true).optional(),
   })
   .strict()
   .refine(
@@ -1136,12 +1143,16 @@ export const pendingControlResponseSchema = z.object({
 // callback or interrupted the turn: `answer_applied` when the wait the park
 // was for is already gone (an answer the same poll brought and the worker
 // applied, a request that expired, a turn that ended on its own),
-// `checkpoint_unavailable` when it could not leave a checkpoint to park on.
+// `checkpoint_unavailable` when it could not leave a checkpoint to park on,
+// `not_now` when what stops it passes on its own (a tool still running), so
+// a timed park is asked again a minute later. Only a worker whose
+// registrations a server took with `timed_park` sends `not_now`.
 // The server puts the session back to active only while the park is still
 // the open pause; a person's pause that took it over stands.
 export const PARK_DECLINED_REASON_VALUES = [
   "answer_applied",
   "checkpoint_unavailable",
+  "not_now",
 ] as const;
 export const parkDeclinedRequestSchema = workerScopeSchema
   .extend({
@@ -1280,6 +1291,35 @@ export const sessionAllowRequestSchema = workerScopeSchema
   .strict();
 export const sessionAllowResponseSchema = z
   .object({ allowed: z.boolean() })
+  .strict();
+
+// Whether an allow a person gave still stands for one more call, from a
+// worker that holds the allows itself: `session` for a session allow it
+// keeps, `grant` for the allow a parked request left for the call its
+// resumed turn makes again. The giver is judged again as they stand now. A
+// turn's requester whose caller limits now leave out something the session
+// loads gets `caller_limited`, with the words an input refused for that
+// gets: the call is refused, not put to a person.
+export const allowCheckRequestSchema = workerScopeSchema
+  .extend({
+    turn_id: turnIdSchema,
+    allow: z.enum(["session", "grant"]),
+    request_id: requestIdSchema,
+    tool_call_id: z.string().min(1).max(512),
+    input_hash: sha256HexSchema,
+  })
+  .strict();
+export const allowCheckResponseSchema = z
+  .object({
+    allowed: z.boolean(),
+    caller_limited: z
+      .object({
+        dimension: z.enum(CALLER_LIMIT_DIMENSION_VALUES),
+        message: z.string().min(1).max(512),
+      })
+      .strict()
+      .optional(),
+  })
   .strict();
 
 // What the worker runs, so the server can say whether the committed
@@ -1567,6 +1607,8 @@ export type RepositoryPinsResponse = z.infer<
 >;
 export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
 export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
+export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
+export type AllowCheckResponse = z.infer<typeof allowCheckResponseSchema>;
 export type RestorePlanRequest = z.infer<typeof restorePlanRequestSchema>;
 export type RestorePlanWire = z.infer<typeof restorePlanSchema>;
 export type RestorePlanResponse = z.infer<typeof restorePlanResponseSchema>;
@@ -1698,6 +1740,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/session-allow": {
     request: sessionAllowRequestSchema,
     response: sessionAllowResponseSchema,
+  },
+  "/allow-check": {
+    request: allowCheckRequestSchema,
+    response: allowCheckResponseSchema,
   },
   "/register-pending": {
     request: registerPendingRequestSchema,
