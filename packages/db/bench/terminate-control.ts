@@ -5,9 +5,9 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresSessionControl } from "../src/index.ts";
 import * as schema from "../src/schema.ts";
 import { executions, sessions, workerLaunches } from "../src/schema.ts";
-import { createPostgresSessionControl } from "../src/sessions/control-unit-of-work.ts";
 
 const CONCURRENCY = 10;
 const TERMINATES_PER_ROUND = 5;

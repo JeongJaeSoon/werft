@@ -81,7 +81,7 @@ export function ManagingTeam({
             <ChangeTeam agent={agent} notify={notify} onOutcome={onOutcome} />
           ) : null}
         </div>
-        <NoLeadNotice teamId={agent.managing_team_id} />
+        <NoActiveMemberNotice teamId={agent.managing_team_id} />
         {manages ? (
           <Text variant="meta">{t("managingTeam.audience")}</Text>
         ) : null}
@@ -90,7 +90,7 @@ export function ManagingTeam({
   );
 }
 
-function NoLeadNotice({ teamId }: { readonly teamId: string }) {
+function NoActiveMemberNotice({ teamId }: { readonly teamId: string }) {
   const { t } = useI18n();
   const { client } = useWerft();
   const everywhere = useHasPermission("team.manage");
@@ -99,11 +99,11 @@ function NoLeadNotice({ teamId }: { readonly teamId: string }) {
     everywhere ||
     (mine.data?.items.some((team) => team.id === teamId) ?? false);
   const team = useQuery({ ...teamQuery(client, teamId), enabled: readable });
-  if (!team.data || team.data.members.some((m) => m.role === "lead"))
+  if (!team.data || team.data.members.some((m) => m.disabled_at === null))
     return null;
   return (
     <Alert variant="amber">
-      <AlertDescription>{t("managingTeam.noLead")}</AlertDescription>
+      <AlertDescription>{t("managingTeam.noActiveMember")}</AlertDescription>
     </Alert>
   );
 }

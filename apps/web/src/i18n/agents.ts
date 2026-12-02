@@ -413,8 +413,6 @@ export const agentsKo = {
   "agentAdmins.person": "사람",
   "agentAdmins.team": "팀",
   "agentAdmins.remove": "빼기",
-  "agentAdmins.lastAdmin":
-    "에이전트에는 관리자가 한 명 이상 있어야 합니다. 마지막 관리자를 빼려면 다른 사람이나 팀을 먼저 관리자로 추가하세요.",
   "agentAdmins.removeFor": "{name}을(를) 관리자에서 빼기",
   "agentAdmins.removeTitle": "{name}을(를) 관리자에서 뺄까요?",
   "agentAdmins.removeConsequence":
@@ -428,7 +426,7 @@ export const agentsKo = {
   "agentAdmins.pickCount": "{count}개가 있습니다.",
   "agentAdmins.alsoManaging": "담당 팀",
   "agentAdmins.alsoManagingNote":
-    "담당 팀이기도 합니다. 팀 관리자만이 아니라 구성원 모두가 관리자입니다",
+    "담당 팀이기도 합니다. 담당 팀 구성원은 이 줄이 없어도 모두 관리자입니다",
   "agentAdmins.nothingLeft":
     "추가할 수 있는 사람이나 팀이 없습니다. 활성 구성원과 팀이 모두 이미 관리자입니다.",
   "agentAdmins.since": "{date}부터 관리자",
@@ -442,8 +440,9 @@ export const agentsKo = {
 
   "managingTeam.title": "담당 팀",
   "managingTeam.intro":
-    "담당 팀의 팀 관리자가 이 에이전트를 관리하고, 구성원은 설정을 보고 사용합니다. 담당 팀은 늘 하나이고 바꿀 수만 있습니다.",
-  "managingTeam.noLead": "이 담당 팀에는 팀 관리자가 없습니다.",
+    "담당 팀 구성원 모두가 이 에이전트를 관리합니다. 담당 팀은 늘 하나이고 바꿀 수만 있으며, 활성 구성원이 한 명 이상 있어야 합니다.",
+  "managingTeam.noActiveMember":
+    "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
   "managingTeam.pick": "담당 팀으로 정할 팀",
   "managingTeam.pickPlaceholder": "팀 고르기",
   "managingTeam.change": "바꾸기",
@@ -492,10 +491,10 @@ export const agentsKo = {
   "ownerlessAgents.assigned": "{agent}의 관리자로 {name}을(를) 지정했습니다.",
   "agents.tabs.ownerless": "관리자 없음",
   "agent.readOnly":
-    "담당 팀 구성원은 이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 팀 관리자와 에이전트 관리자입니다.",
+    "이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 담당 팀 구성원과 에이전트 관리자입니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
-    "이 팀의 팀 관리자가 에이전트를 관리하고, 구성원은 설정을 보고 사용합니다.",
+    "이 팀의 구성원 모두가 에이전트를 관리합니다. 활성 구성원이 없는 팀은 고를 수 없습니다.",
   "agents.flow.teamRequired": "담당 팀을 고르세요.",
   "agents.flow.teamLocked": "만든 뒤에는 관리자 탭에서 바꿉니다.",
   "agents.flow.noTeam":
@@ -943,8 +942,6 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.person": "Person",
   "agentAdmins.team": "Team",
   "agentAdmins.remove": "Remove",
-  "agentAdmins.lastAdmin":
-    "An agent needs at least one admin. To remove the last one, add another person or team as an admin first.",
   "agentAdmins.removeFor": "Remove {name} as an admin",
   "agentAdmins.removeTitle": "Remove {name} as an admin?",
   "agentAdmins.removeConsequence":
@@ -958,7 +955,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.pickCount": "{count} found.",
   "agentAdmins.alsoManaging": "Responsible team",
   "agentAdmins.alsoManagingNote":
-    "Also the responsible team: every member is an admin, not only the team leads",
+    "Also the responsible team: its members are all admins even without this row",
   "agentAdmins.nothingLeft":
     "There is no one left to add. Every active member and team is already an admin.",
   "agentAdmins.since": "Admin since {date}",
@@ -972,8 +969,9 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
 
   "managingTeam.title": "Responsible team",
   "managingTeam.intro":
-    "The leads of the responsible team manage this agent; its members see its settings and use it. An agent always has one responsible team, which can be changed but not cleared.",
-  "managingTeam.noLead": "This responsible team has no team lead.",
+    "Every member of the responsible team manages this agent. An agent always has one responsible team, which can be changed but not cleared, and that team must keep at least one active member.",
+  "managingTeam.noActiveMember":
+    "This responsible team has no active member, so no one manages this agent. Add a member to the team.",
   "managingTeam.pick": "Team to make the responsible team",
   "managingTeam.pickPlaceholder": "Pick a team",
   "managingTeam.change": "Change",
@@ -1022,10 +1020,10 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
   "ownerlessAgents.assigned": "Named {name} admin of {agent}.",
   "agents.tabs.ownerless": "No admin",
   "agent.readOnly":
-    "As a member of the responsible team you can see this agent's settings but not change them. Team leads and the agent's admins change them.",
+    "You can see this agent's settings but not change them. The responsible team's members and the agent's admins change them.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
-    "This team's leads manage the agent; its members see its settings and use it.",
+    "Every member of this team manages the agent. A team with no active member can't be picked.",
   "agents.flow.teamRequired": "Pick a responsible team.",
   "agents.flow.teamLocked": "Once made, change it on the Admins tab.",
   "agents.flow.noTeam":
@@ -1457,8 +1455,6 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.person": "人",
   "agentAdmins.team": "チーム",
   "agentAdmins.remove": "外す",
-  "agentAdmins.lastAdmin":
-    "エージェントには管理者が 1 人以上必要です。最後の管理者を外すには、先に別の人かチームを管理者に追加してください。",
   "agentAdmins.removeFor": "{name}を管理者から外す",
   "agentAdmins.removeTitle": "{name}を管理者から外しますか？",
   "agentAdmins.removeConsequence":
@@ -1472,7 +1468,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "agentAdmins.pickCount": "{count}件見つかりました。",
   "agentAdmins.alsoManaging": "担当チーム",
   "agentAdmins.alsoManagingNote":
-    "担当チームでもあり、チーム管理者だけでなくメンバー全員が管理者です",
+    "担当チームでもあり、担当チームのメンバーはこの行がなくても全員が管理者です",
   "agentAdmins.nothingLeft":
     "追加できる人やチームがいません。有効なメンバーとチームはすべて管理者です。",
   "agentAdmins.since": "{date}から管理者",
@@ -1506,8 +1502,9 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
 
   "managingTeam.title": "担当チーム",
   "managingTeam.intro":
-    "担当チームのチーム管理者がこのエージェントを管理し、メンバーは設定を見て使います。担当チームは常に1つで、変更のみできます。",
-  "managingTeam.noLead": "この担当チームにはチーム管理者がいません。",
+    "担当チームのメンバー全員がこのエージェントを管理します。担当チームは常に1つで、変更のみでき、有効なメンバーが1人以上必要です。",
+  "managingTeam.noActiveMember":
+    "この担当チームには有効なメンバーがいないため、このエージェントを管理する人がいません。チームにメンバーを追加してください。",
   "managingTeam.pick": "担当チームにするチーム",
   "managingTeam.pickPlaceholder": "チームを選ぶ",
   "managingTeam.change": "変更",
@@ -1556,10 +1553,10 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
   "ownerlessAgents.assigned": "{agent}の管理者に{name}を指定しました。",
   "agents.tabs.ownerless": "管理者なし",
   "agent.readOnly":
-    "担当チームのメンバーはこのエージェントの設定を見るだけです。変更するのはチーム管理者とエージェント管理者です。",
+    "このエージェントの設定は見るだけです。変更するのは担当チームのメンバーとエージェント管理者です。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
-    "このチームのチーム管理者がエージェントを管理し、メンバーは設定を見て使います。",
+    "このチームのメンバー全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",
   "agents.flow.teamRequired": "担当チームを選んでください。",
   "agents.flow.teamLocked": "作成後は管理者タブで変更します。",
   "agents.flow.noTeam":

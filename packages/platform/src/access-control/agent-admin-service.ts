@@ -23,6 +23,7 @@ import {
   ADMIN_SUBJECT_INACTIVE,
   AGENT_NOT_OWNERLESS,
   LAST_AGENT_ADMIN,
+  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   SessionServiceError,
   TEAM_HOLDING,
@@ -193,6 +194,8 @@ export function createAgentAdminService(deps: {
           throw TEAM_NOT_ALLOWED();
         case "team_holding":
           throw TEAM_HOLDING();
+        case "team_empty":
+          throw MANAGING_TEAM_EMPTIED(result.agentIds);
         case "actor_inactive":
           throw NO_LONGER_ADMIN();
         case "unchanged":

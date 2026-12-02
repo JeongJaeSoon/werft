@@ -21,6 +21,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { sessionVisibleTo } from "../access-control/index.ts";
+import { createPostgresTaskCloses } from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -38,7 +39,6 @@ import {
   APPEND_MESSAGE,
   conversationTurnInputScope,
 } from "../sessions/postgres-unit-of-work.ts";
-import { createPostgresTaskCloses } from "../sessions/task-close.ts";
 import { openTaskLimit } from "../sessions/task-open.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresConversationRoutes } from "../surface/conversation-routes.ts";

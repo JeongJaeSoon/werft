@@ -33,6 +33,7 @@ import {
   expression,
   holdSessionNowait,
   joinOn,
+  lockConversationTurnInput,
   lockSessionWhere,
   openSessionOfConversation,
   orderBy,
@@ -44,7 +45,6 @@ import {
   turnInputHanded,
   turnSince,
 } from "../sessions/index.ts";
-import { lockConversationTurnInput } from "../sessions/postgres-unit-of-work.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "./conversation-replies.ts";
 import { sessionLinkReservationKey } from "./session-links.ts";

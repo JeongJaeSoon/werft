@@ -119,6 +119,15 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     return teamId;
   }
 
+  // Makes `teamId` the holding team of migration 0243, whose agents alone
+  // keep an admin row; no write path names one, so tests set it here.
+  async function hold(teamId: string) {
+    await db
+      .update(schema.memberTeams)
+      .set({ holdsUnassigned: true })
+      .where(eq(schema.memberTeams.id, teamId));
+  }
+
   function acting(caller: Caller): ActingManager {
     const userId = caller.actor?.userId;
     if (!userId) throw new Error("no person");
@@ -165,7 +174,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     const theirs = await service.createAgent(owner, {
       slug: "theirs",
       name: "theirs",
-      managing_team_id: await team(workspaceId),
+      managing_team_id: await team(workspaceId, owner),
       card: CARD,
     });
     expect(
@@ -196,17 +205,19 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     ).toBe(false);
   });
 
-  test("an agent keeps its last admin: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
+  test("an agent of the holding team keeps its last admin row: the service says LAST_AGENT_ADMIN and the database refuses at commit", async () => {
     const workspaceId = await workspace();
     const owner = await person(db, workspaceId, "admin");
     const member = await person(db, workspaceId, "member");
     const memberId = member.actor?.userId ?? "";
+    const managing = await team(workspaceId, member);
     const { agent } = await agentsService().createAgent(member, {
       slug: "kept",
       name: "kept",
-      managing_team_id: await team(workspaceId, member),
+      managing_team_id: managing,
       card: CARD,
     });
+    await hold(managing);
     const adminRows = async () =>
       (
         await db
@@ -247,18 +258,47 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     ).rejects.toMatchObject({ code: "LAST_AGENT_ADMIN" });
   });
 
+  test("any other agent's last admin row may go: its managing team's members administer it", async () => {
+    const workspaceId = await workspace();
+    const member = await person(db, workspaceId, "member");
+    const teammate = await person(db, workspaceId, "member");
+    const memberId = member.actor?.userId ?? "";
+    const { agent } = await agentsService().createAgent(member, {
+      slug: "team-run",
+      name: "team-run",
+      managing_team_id: await team(workspaceId, member, teammate),
+      card: CARD,
+    });
+    const admins = createAgentAdminService({
+      authorization: policy(),
+      store: createPostgresAgentAdminStore(db),
+    });
+    // A plain member of the managing team takes the creator's row off.
+    await admins.removeAgentAdmin(teammate, agent.id, "users", memberId);
+    expect(
+      await db
+        .select({ userId: agentAdmins.userId })
+        .from(agentAdmins)
+        .where(eq(agentAdmins.agentId, agent.id)),
+    ).toEqual([]);
+    expect(await allows(member, "agent.manage", agent.id)).toBe(true);
+    expect(await allows(teammate, "api_key.manage", agent.id)).toBe(true);
+  });
+
   test("two transactions taking an agent's last two admin rows queue on the agent row, and the second is refused", async () => {
     const workspaceId = await workspace();
     const member = await person(db, workspaceId, "member");
     const other = await person(db, workspaceId, "member");
     const memberId = member.actor?.userId ?? "";
     const otherId = other.actor?.userId ?? "";
+    const managing = await team(workspaceId, member);
     const { agent } = await agentsService().createAgent(member, {
       slug: "queued",
       name: "queued",
-      managing_team_id: await team(workspaceId, member),
+      managing_team_id: managing,
       card: CARD,
     });
+    await hold(managing);
     await db
       .insert(agentAdmins)
       .values({ workspaceId, agentId: agent.id, userId: otherId });
@@ -308,12 +348,14 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     const member = await person(db, workspaceId, "member");
     const ownerId = owner.actor?.userId ?? "";
     const memberId = member.actor?.userId ?? "";
+    const managing = await team(workspaceId, member);
     const { agent } = await agentsService().createAgent(member, {
       slug: "archived-under",
       name: "archived-under",
-      managing_team_id: await team(workspaceId, member),
+      managing_team_id: managing,
       card: CARD,
     });
+    await hold(managing);
     const teamId = await team(workspaceId, owner);
     await createAgentAdminService({
       authorization: policy(),
@@ -418,13 +460,13 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     const agent = await agentsService().createAgent(owner, {
       slug: "bot",
       name: "bot",
-      managing_team_id: await team(workspaceId),
+      managing_team_id: await team(workspaceId, owner),
       card: CARD,
     });
     const foreign = await agentsService().createAgent(foreignOwner, {
       slug: "bot",
       name: "bot",
-      managing_team_id: await team(elsewhere),
+      managing_team_id: await team(elsewhere, foreignOwner),
       card: CARD,
     });
     const row = (
@@ -485,7 +527,7 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     const other = await agentsService().createAgent(owner, {
       slug: "other",
       name: "other",
-      managing_team_id: await team(workspaceId),
+      managing_team_id: await team(workspaceId, owner),
       card: CARD,
     });
     const store = createPostgresWorkspaceKeyStore(db);
@@ -700,13 +742,13 @@ integration("agent admins, the admin role and agent keys on PostgreSQL", () => {
     const agent = await agentsService().createAgent(owner, {
       slug: "bot",
       name: "bot",
-      managing_team_id: await team(workspaceId),
+      managing_team_id: await team(workspaceId, owner),
       card: CARD,
     });
     const other = await agentsService().createAgent(owner, {
       slug: "other",
       name: "other",
-      managing_team_id: await team(workspaceId),
+      managing_team_id: await team(workspaceId, owner),
       card: CARD,
     });
     const store = createPostgresWorkspaceKeyStore(db);

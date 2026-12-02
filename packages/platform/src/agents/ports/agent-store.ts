@@ -68,7 +68,9 @@ export type CreateAgentResult =
         | "slug_taken"
         | "team_not_found"
         | "team_not_allowed"
-        | "team_holding";
+        | "team_holding"
+        /** The team has no active member: the agent would have no admin through it. */
+        | "team_empty";
     }
   | Inactive;
 

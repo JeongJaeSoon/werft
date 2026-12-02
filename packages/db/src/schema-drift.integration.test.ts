@@ -33,13 +33,17 @@ const integrationTest = testDatabaseUrl() ? test : test.skip;
 // Listed exactly, so a migration that loses, disables or rewrites one fails
 // as well; a migration that changes one on purpose updates its line here.
 const MIGRATIONS_ONLY = [
-  // An agent keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one admin row; checked at commit.
   "constraint agent_admin_teams.agent_admin_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint agent_admins.agent_admins_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  // Any other agent's managing team keeps an active member; checked at commit.
+  "constraint agents.agents_managing_team_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent is made with an admin row; checked at commit.
   "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // 0288: a console row commits only with its stored value.
   "constraint mcp_servers.mcp_servers_console_value TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint member_team_members.member_team_members_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  "constraint member_teams.member_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // Every workspace keeps a live admin; checked at commit.
   "constraint memberships.memberships_keep_admin_delete TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint memberships.memberships_keep_admin_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
@@ -61,8 +65,8 @@ const MIGRATIONS_ONLY = [
   "constraint turns.turns_slack_thread_status_update TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint users.users_keep_admin_insert TRIGGER DEFERRABLE INITIALLY DEFERRED",
-  // An agent keeps at least one admin row; checked at commit.
-  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 50e142bf32e424d7733147a4d097031c",
+  // An agent of the holding team keeps at least one admin row; checked at commit.
+  "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
   // 0415: the Codex purge pass alone deletes a Codex release and the
@@ -97,6 +101,8 @@ const MIGRATIONS_ONLY = [
   // 0410: the two procfs files that list the database server's addresses,
   // read by the owner's right for a caller that has none; PUBLIC may not run it.
   "function installation_database_network_files() TABLE(fib_trie text, if_inet6 text) language sql volatility=v parallel=u security definer set search_path=pg_catalog, pg_temp body md5 6d8068ac8b3e6260a227f164172d6ca0",
+  // Any other agent's managing team keeps an active member; checked at commit.
+  "function managing_team_keep_one() trigger language plpgsql volatility=v parallel=u body md5 4d44bc5c5492f9fcd46098fc3767f30e",
   // An account just made an admin is held until that commits.
   "function memberships_hold_new_admin() trigger language plpgsql volatility=v parallel=u body md5 783b0760f3dae5024868ab54cc1461fc",
   // Every workspace keeps a live admin; checked at commit.
@@ -150,12 +156,16 @@ const MIGRATIONS_ONLY = [
   // migration that changes that function's line above rebuilds this index.
   "index CREATE INDEX sessions_env_start_values_idx ON public.sessions USING btree (id) WHERE ((env_start IS NOT NULL) AND (env_start IS DISTINCT FROM env_start_without_values(env_start)))",
   "relation sessions_env_start_values_idx kind=i",
-  // An agent keeps at least one admin row; checked at commit.
+  // An agent of the holding team keeps at least one admin row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agent_admin_teams_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admin_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER agent_admins_keep_one AFTER DELETE OR UPDATE OF agent_id ON public.agent_admins DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agent_admins_keep_one() enabled=O",
+  // Any other agent's managing team keeps an active member; checked at commit.
+  "trigger CREATE CONSTRAINT TRIGGER agents_managing_team_keep_one AFTER UPDATE OF managing_team_id ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
   // An agent is made with an admin row; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER agents_start_with_admin AFTER INSERT ON public.agents DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION agents_start_with_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER mcp_servers_console_value AFTER INSERT ON public.mcp_servers DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.origin = 'console'::text)) EXECUTE FUNCTION settings_console_value_check('mcp') enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER member_team_members_keep_one AFTER DELETE OR UPDATE OF removed_at, team_id, user_id ON public.member_team_members DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
+  "trigger CREATE CONSTRAINT TRIGGER member_teams_keep_one AFTER UPDATE OF archived_at ON public.member_teams DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION managing_team_keep_one() enabled=O",
   // Every workspace keeps a live admin; checked at commit.
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_delete AFTER DELETE ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
   "trigger CREATE CONSTRAINT TRIGGER memberships_keep_admin_update AFTER UPDATE OF role, disabled_at, workspace_id, user_id ON public.memberships DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (((old.role = 'admin'::text) AND (old.disabled_at IS NULL) AND ((new.role IS DISTINCT FROM 'admin'::text) OR (new.disabled_at IS NOT NULL) OR (new.workspace_id IS DISTINCT FROM old.workspace_id) OR (new.user_id IS DISTINCT FROM old.user_id)))) EXECUTE FUNCTION memberships_keep_admin() enabled=O",
