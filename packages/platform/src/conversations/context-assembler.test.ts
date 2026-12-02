@@ -10,7 +10,6 @@ import type {
   ContextFragment,
   ContextFragmentSource,
 } from "../ports/context-fragment-source.ts";
-import type { ConversationKey } from "../ports/conversation-store.ts";
 import {
   assembleCallContext,
   assembleContext,
@@ -23,6 +22,7 @@ import {
   readableScopes,
   truncatePost,
 } from "./context-assembler.ts";
+import type { ConversationKey } from "./ports/conversation-store.ts";
 import type { SourceKey } from "./source-sets.ts";
 
 const W = "00000000-0000-4000-8000-0000000000a1";
