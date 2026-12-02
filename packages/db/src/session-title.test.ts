@@ -285,6 +285,59 @@ describe("generated titles (94S-1005)", () => {
     });
   });
 
+  test("a title token's connection is read before the claim, and the read claims nothing", async () => {
+    const { sessionId, attemptId } = await firstTurnDone({
+      message: "fix the flaky test",
+    });
+    await titles().issueAtomic({
+      sessionId,
+      attemptId,
+      tokenHash: hash("p"),
+      ttlMs: 60_000,
+    });
+    const asked = { connectionId: TEST_CONNECTION_ID, model: TEST_MODEL };
+    // As often as the proxy asks while an upstream is held.
+    expect(await titles().peekAuthorize({ tokenHash: hash("p") })).toEqual(
+      asked,
+    );
+    expect(await titles().peekAuthorize({ tokenHash: hash("p") })).toEqual(
+      asked,
+    );
+    expect(
+      await titles().peekAuthorize({ tokenHash: hash("unknown") }),
+    ).toBeNull();
+    // Still the one exchange the token buys.
+    expect(
+      await titles().authorizeAtomic({ tokenHash: hash("p") }),
+    ).toMatchObject({ outcome: "ok", sessionId, attemptId });
+    // Claimed: nothing a grant would take is read.
+    expect(await titles().peekAuthorize({ tokenHash: hash("p") })).toBeNull();
+  });
+
+  test("a token the claim would refuse reads as none: expired, or its session's authorization moved", async () => {
+    const expired = await firstTurnDone({ message: "one" });
+    await titles().issueAtomic({
+      ...expired,
+      tokenHash: hash("e"),
+      ttlMs: -1,
+    });
+    expect(await titles().peekAuthorize({ tokenHash: hash("e") })).toBeNull();
+    const moved = await firstTurnDone({ message: "two" });
+    await titles().issueAtomic({
+      ...moved,
+      tokenHash: hash("m"),
+      ttlMs: 60_000,
+    });
+    await db
+      .update(sessions)
+      .set({ authRevision: 7 })
+      .where(eq(sessions.id, moved.sessionId));
+    expect(await titles().peekAuthorize({ tokenHash: hash("m") })).toBeNull();
+    expect(await titles().authorizeAtomic({ tokenHash: hash("m") })).toEqual({
+      outcome: "invalid_token",
+    });
+  });
+
   test("a derived title is replaced once, with a status event carrying it", async () => {
     const { sessionId, attemptId } = await firstTurnDone({
       message: "fix the flaky test",

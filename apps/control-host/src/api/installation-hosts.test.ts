@@ -3652,9 +3652,29 @@ describe("reportingHostComponents", () => {
           components,
         ),
       ).toThrow(
-        "INSTALLATION_REPORTING_HOSTS names a component that reports no addresses",
+        `INSTALLATION_REPORTING_HOSTS names a component that reports no addresses: "${value}". A component is one of api, egress-proxy, scheduler, reconciler, slack; a host of another name is written name=component, as in proxy=egress-proxy`,
       );
     }
+    // An installation that renamed a compose service and wrote that name
+    // here: the entry at fault is the one named, as it was written, and the
+    // form the message gives starts.
+    const renamed = ["api", "proxy", "scheduler"];
+    expect(() =>
+      reportingHostComponents(
+        { INSTALLATION_REPORTING_HOSTS: "api, Proxy ,scheduler" },
+        renamed,
+      ),
+    ).toThrow('reports no addresses: "Proxy". A component is one of');
+    expect([
+      ...(reportingHostComponents(
+        { INSTALLATION_REPORTING_HOSTS: "api,proxy=egress-proxy,scheduler" },
+        renamed,
+      ) ?? []),
+    ]).toEqual([
+      ["api", "api"],
+      ["proxy", "egress-proxy"],
+      ["scheduler", "scheduler"],
+    ]);
     expect(() =>
       reportingHostComponents(
         { INSTALLATION_REPORTING_HOSTS: "=api" },

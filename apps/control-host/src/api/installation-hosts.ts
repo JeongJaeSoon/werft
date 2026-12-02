@@ -185,8 +185,10 @@ export function reportingHostComponents(
       );
     }
     if (more.length > 0 || !reports.has(component)) {
+      // Says which entry, what is taken and how to write it: an installation
+      // that renamed its services meets this at its first start on this build.
       throw new Error(
-        "INSTALLATION_REPORTING_HOSTS names a component that reports no addresses",
+        `INSTALLATION_REPORTING_HOSTS names a component that reports no addresses: "${entry.trim()}". A component is one of ${REPORTING_COMPONENTS.join(", ")}; a host of another name is written name=component, as in proxy=egress-proxy`,
       );
     }
     names.set(host, component);
