@@ -787,6 +787,7 @@ const checkpoints = createApiCheckpoints(
   db,
   checkpointStorage,
   checkpointGitMemoryBytes,
+  () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
 const credentialBindings = createPostgresCredentialBindingStore(db);
 const slackGuests = createPostgresSlackGuestSetting(db);
@@ -2160,6 +2161,8 @@ const workers = createWorkerGateway({
   options: {
     sessionBudget: installationConfig.sessionBudget,
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
+    checkpointWorkspaceLimitBytes: () =>
+      installationConfig.get("checkpoint_workspace_limit_bytes"),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.

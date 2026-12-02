@@ -56,10 +56,44 @@ import {
 import type { WorkerLogger } from "./worker-host.ts";
 import { GitWorkspace } from "./workspace.ts";
 import type {
-  WorkspaceCapture,
+  UntrackedCapture,
   WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
-import { captureWorkspace } from "./workspace-capture.ts";
+import {
+  captureWorkspace,
+  DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+} from "./workspace-capture.ts";
+
+type UntrackedBody = { bytes: Uint8Array; executable: boolean; path: string };
+
+/**
+ * `files` as a capture hands them on, each one part: the first file of each
+ * content is written under `root`, where the publisher reads what it uploads.
+ */
+async function placed(
+  root: string,
+  files: readonly UntrackedBody[],
+): Promise<UntrackedCapture[]> {
+  const written = new Set<string>();
+  const out: UntrackedCapture[] = [];
+  for (const file of files) {
+    const digest = sha256(file.bytes);
+    if (!written.has(digest)) {
+      written.add(digest);
+      await mkdir(join(root, file.path, ".."), { recursive: true });
+      await writeFile(join(root, file.path), file.bytes, {
+        mode: file.executable ? 0o755 : 0o644,
+      });
+    }
+    out.push({
+      bytes: file.bytes.byteLength,
+      executable: file.executable,
+      parts: [{ bytes: file.bytes.byteLength, offset: 0, sha256: digest }],
+      path: file.path,
+    });
+  }
+  return out;
+}
 
 const claude = realRuntimeFor("claude_agent_sdk");
 const claudeCheckpointCodec = claude.checkpointCodec;
@@ -994,8 +1028,11 @@ describe("a publish that fails for a reason other than the mirror", () => {
   const directory = manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1);
   const bundle = new TextEncoder().encode("bundle bytes");
   const captured =
-    (untracked: WorkspaceCapture["untracked"] = []) =>
-    async (input: { bundlePath: string }): Promise<WorkspaceCaptureResult> => {
+    (untracked: readonly UntrackedBody[] = []) =>
+    async (input: {
+      bundlePath: string;
+      root: string;
+    }): Promise<WorkspaceCaptureResult> => {
       await writeFile(input.bundlePath, bundle);
       return {
         status: "captured",
@@ -1010,15 +1047,16 @@ describe("a publish that fails for a reason other than the mirror", () => {
           gitCommit: "c".repeat(40),
           headCommit: "c".repeat(40),
           sources: [],
-          untracked,
+          untracked: await placed(input.root, untracked),
         },
       };
     };
+  // Long paths nest, so the one file written to disk has names it may take.
   const untrackedFiles = (count: number, pathBytes = 8) =>
     Array.from({ length: count }, (_, index) => ({
       bytes: new TextEncoder().encode("same bytes"),
       executable: false,
-      path: `${String(index).padStart(pathBytes, "0")}.txt`,
+      path: `${"d/".repeat(Math.max(0, (pathBytes - 8) / 2))}${String(index).padStart(8, "0")}.txt`,
     }));
   /** Hands out `handed` for a ready request and records every refusal. */
   const handing = (
@@ -1048,6 +1086,8 @@ describe("a publish that fails for a reason other than the mirror", () => {
     options: () => Promise<Parameters<typeof harness>[0]>;
     mirrored?: false;
     failWrites?: number;
+    /** The publisher reads the untracked files back, which needs procfs. */
+    reads?: true;
   };
   const cases: Array<[string, Case]> = [
     [
@@ -1087,6 +1127,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
         options: async () => ({
           captureWorkspace: captured(untrackedFiles(20_000)),
         }),
+        reads: true,
       },
     ],
     [
@@ -1096,6 +1137,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
         options: async () => ({
           captureWorkspace: captured(untrackedFiles(15_000, 600)),
         }),
+        reads: true,
       },
     ],
     [
@@ -1159,53 +1201,62 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ],
   ];
 
-  test.each(cases)(
+  const publishFails = async (
+    _name: string,
+    { stage, options, mirrored, failWrites }: Case,
+  ) => {
+    const h = harness(await options());
+    const { claim, mirror } = await opened(h);
+    if (mirrored !== false) {
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    }
+    if (failWrites !== undefined) h.objects.failWrites(failWrites);
+
+    const refusals: CaptureRefusal[] = [];
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      refused: (refusal) => refusals.push(refusal),
+    });
+
+    expect(ref).toBeNull();
+    expect(
+      h.gateway.checkpointRequests
+        .map((request) => request.preparation)
+        .filter((preparation) => preparation.status === "rejected"),
+    ).toEqual([
+      {
+        status: "rejected",
+        reason: "publish_failed",
+        detail: expect.stringMatching(new RegExp(`^${stage}: `)),
+      },
+    ]);
+    // Told apart for the caller: a request that did not get through may
+    // pass a moment later, a capture that refused itself will not.
+    expect(refusals).toEqual([
+      {
+        reason: "publish_failed",
+        infrastructure: h.warnings[0]?.fields?.category === "error",
+      },
+    ]);
+    expect(["error", "refused"]).toContain(
+      h.warnings[0]?.fields?.category as string,
+    );
+    expect(h.warnings[0]).toMatchObject({
+      event: "worker.checkpoint.failed",
+      fields: { stage },
+    });
+  };
+  test.each(cases.filter(([, { reads }]) => reads !== true))(
     "%s is recorded as publish_failed",
-    async (_name, { stage, options, mirrored, failWrites }) => {
-      const h = harness(await options());
-      const { claim, mirror } = await opened(h);
-      if (mirrored !== false) {
-        await mirror.append(root, [
-          { type: "user", uuid: "u1", message: "hi" },
-        ]);
-      }
-      if (failWrites !== undefined) h.objects.failWrites(failWrites);
-
-      const refusals: CaptureRefusal[] = [];
-      const ref = await h.port.capture(ready, {
-        scope: scopeOf(claim),
-        recheck: async () => ready,
-        refused: (refusal) => refusals.push(refusal),
-      });
-
-      expect(ref).toBeNull();
-      expect(
-        h.gateway.checkpointRequests
-          .map((request) => request.preparation)
-          .filter((preparation) => preparation.status === "rejected"),
-      ).toEqual([
-        {
-          status: "rejected",
-          reason: "publish_failed",
-          detail: expect.stringMatching(new RegExp(`^${stage}: `)),
-        },
-      ]);
-      // Told apart for the caller: a request that did not get through may
-      // pass a moment later, a capture that refused itself will not.
-      expect(refusals).toEqual([
-        {
-          reason: "publish_failed",
-          infrastructure: h.warnings[0]?.fields?.category === "error",
-        },
-      ]);
-      expect(["error", "refused"]).toContain(
-        h.warnings[0]?.fields?.category as string,
-      );
-      expect(h.warnings[0]).toMatchObject({
-        event: "worker.checkpoint.failed",
-        fields: { stage },
-      });
-    },
+    publishFails,
+    30_000,
+  );
+  test
+    .skipIf(!existsSync("/proc/self/fd"))
+    .each(cases.filter(([, { reads }]) => reads === true))(
+    "%s is recorded as publish_failed",
+    publishFails,
     30_000,
   );
 
@@ -1262,53 +1313,160 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ]);
   });
 
-  test("writes the bundle and untracked files as content-addressed, the manifest as not", async () => {
+  // The publisher reads untracked files back by descriptor, which needs procfs.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "writes the bundle and untracked files as content-addressed, the manifest as not",
+    async () => {
+      const objects = createMemoryCheckpointObjectStore();
+      const putImmutable = objects.putImmutable.bind(objects);
+      const writes: Array<{ key: string; contentAddressed: boolean }> = [];
+      objects.putImmutable = async (key, body, options) => {
+        writes.push({
+          key,
+          contentAddressed: options?.contentAddressed === true,
+        });
+        return putImmutable(key, body, options);
+      };
+      const h = harness({
+        captureWorkspace: captured(
+          ["one", "two"].map((body) => ({
+            bytes: new TextEncoder().encode(body),
+            executable: false,
+            path: `${body}.txt`,
+          })),
+        ),
+        objects,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
+
+      if (ref === null) throw new Error("nothing published");
+      const directory = ref.manifest_ref.slice(
+        0,
+        ref.manifest_ref.lastIndexOf("/") + 1,
+      );
+      const published = writes.filter(({ key }) => key.startsWith(directory));
+      expect(published.map(({ key }) => key.slice(directory.length))).toEqual([
+        expect.stringMatching(/^workspace-[0-9a-f]{64}\.bundle$/),
+        expect.stringMatching(/^untracked\/[0-9a-f]{64}$/),
+        expect.stringMatching(/^untracked\/[0-9a-f]{64}$/),
+        "manifest.json",
+      ]);
+      expect(published.map(({ contentAddressed }) => contentAddressed)).toEqual(
+        [true, true, true, false],
+      );
+    },
+  );
+
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "uploads one content once, however many paths name it",
+    async () => {
+      const objects = createMemoryCheckpointObjectStore();
+      const putImmutable = objects.putImmutable.bind(objects);
+      const keys: string[] = [];
+      objects.putImmutable = async (key, body, options) => {
+        keys.push(key);
+        return putImmutable(key, body, options);
+      };
+      const h = harness({
+        captureWorkspace: captured(
+          [
+            ["same", "a.txt"],
+            ["same", "copy/a.txt"],
+            ["other", "b.txt"],
+          ].map(([body, path]) => ({
+            bytes: new TextEncoder().encode(body),
+            executable: false,
+            path: path as string,
+          })),
+        ),
+        objects,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
+
+      if (ref === null) throw new Error("nothing published");
+      const bytes = await objects.get(ref.manifest_ref, ref.manifest_version);
+      if (bytes === undefined) throw new Error("manifest missing");
+      const { untracked } = claudeCheckpointCodec.decode(bytes).workspace;
+      expect(untracked.map(({ path }) => path)).toEqual([
+        "a.txt",
+        "copy/a.txt",
+        "b.txt",
+      ]);
+      expect(untracked[1]?.key).toBe(untracked[0]?.key as string);
+      expect(keys.filter((key) => key.includes("/untracked/"))).toEqual([
+        untracked[0]?.key as string,
+        untracked[2]?.key as string,
+      ]);
+    },
+  );
+
+  test("a workspace over the claim's limit is reported as workspace_too_large, with nothing uploaded", async () => {
     const objects = createMemoryCheckpointObjectStore();
     const putImmutable = objects.putImmutable.bind(objects);
-    const writes: Array<{ key: string; contentAddressed: boolean }> = [];
+    const keys: string[] = [];
     objects.putImmutable = async (key, body, options) => {
-      writes.push({
-        key,
-        contentAddressed: options?.contentAddressed === true,
-      });
+      keys.push(key);
       return putImmutable(key, body, options);
     };
     const h = harness({
-      captureWorkspace: captured(
-        ["one", "two"].map((body) => ({
-          bytes: new TextEncoder().encode(body),
+      // A 12-byte bundle and 10 untracked bytes, against a limit of 20.
+      captureWorkspace: captured([
+        {
+          bytes: new TextEncoder().encode("0123456789"),
           executable: false,
-          path: `${body}.txt`,
-        })),
-      ),
+          path: "big.bin",
+        },
+      ]),
+      gateway: handing(),
       objects,
     });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const claim = {
+      ...(await claimOf(h.gateway)),
+      checkpoint_workspace_limit_bytes: 20,
+    };
+    const plan = await h.port.restorePlan(claim, new AbortController().signal);
+    if (plan.mode !== "new" || plan.sessionStore === undefined) {
+      throw new Error("expected a fresh plan with a mirror");
+    }
+    await (plan.sessionStore as TranscriptMirror).append(root, [
+      { type: "user", uuid: "u1", message: "hi" },
+    ]);
 
+    const refusals: CaptureRefusal[] = [];
     const ref = await h.port.capture(ready, {
       scope: scopeOf(claim),
       recheck: async () => ready,
+      refused: (refusal) => refusals.push(refusal),
     });
 
-    if (ref === null) throw new Error("nothing published");
-    const directory = ref.manifest_ref.slice(
-      0,
-      ref.manifest_ref.lastIndexOf("/") + 1,
-    );
-    const published = writes.filter(({ key }) => key.startsWith(directory));
-    expect(published.map(({ key }) => key.slice(directory.length))).toEqual([
-      expect.stringMatching(/^workspace-[0-9a-f]{64}\.bundle$/),
-      expect.stringMatching(/^untracked\/[0-9a-f]{64}$/),
-      expect.stringMatching(/^untracked\/[0-9a-f]{64}$/),
-      "manifest.json",
+    expect(ref).toBeNull();
+    expect(
+      h.gateway.checkpointRequests
+        .map((request) => request.preparation)
+        .filter((preparation) => preparation.status === "rejected"),
+    ).toEqual([
+      {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: expect.stringMatching(/pin 22 bytes .* over the 20 /),
+      },
     ]);
-    expect(published.map(({ contentAddressed }) => contentAddressed)).toEqual([
-      true,
-      true,
-      true,
-      false,
+    expect(refusals).toEqual([
+      { reason: "workspace_too_large", infrastructure: false },
     ]);
+    expect(keys).toEqual([]);
   });
 });
 
@@ -1368,95 +1526,102 @@ describe("local branches in a checkpoint", () => {
   );
 });
 
-describe("unchanged untracked files", () => {
-  test("reuses the previous committed version and reports capture sizes", async () => {
-    const objects = createMemoryCheckpointObjectStore({ versioned: true });
-    const putImmutable = objects.putImmutable.bind(objects);
-    const writes: string[] = [];
-    objects.putImmutable = async (key, body, options) => {
-      writes.push(key);
-      return putImmutable(key, body, options);
-    };
-    const notes = new TextEncoder().encode("notes\n");
-    let notesExecutable = false;
-    const h = harness({
-      objects,
-      captureWorkspace: async (input) => {
-        const captured = await captureWorkspace(input);
-        return captured.status === "refused"
-          ? captured
-          : {
-              ...captured,
-              capture: {
-                ...captured.capture,
-                untracked: [
-                  {
-                    bytes: notes,
-                    executable: notesExecutable,
-                    path: "notes.txt",
-                  },
-                ],
-              },
-            };
-      },
-    });
-    const { claim, mirror } = await opened(h);
-    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
-    const turn = { scope: scopeOf(claim), recheck: async () => ready };
-    const manifestOf = async (ref: CheckpointRef | null) => {
-      if (ref === null) {
-        throw new Error(
-          `checkpoint was not published: ${JSON.stringify(h.warnings)}`,
-        );
-      }
-      const bytes = await objects.get(ref.manifest_ref, ref.manifest_version);
-      if (bytes === undefined) throw new Error("manifest missing");
-      return { manifest: claudeCheckpointCodec.decode(bytes), ref };
-    };
+// The publisher reads untracked files back by descriptor, which needs procfs.
+describe.skipIf(!existsSync("/proc/self/fd"))(
+  "unchanged untracked files",
+  () => {
+    test("reuses the previous committed version and reports capture sizes", async () => {
+      const objects = createMemoryCheckpointObjectStore({ versioned: true });
+      const putImmutable = objects.putImmutable.bind(objects);
+      const writes: string[] = [];
+      objects.putImmutable = async (key, body, options) => {
+        writes.push(key);
+        return putImmutable(key, body, options);
+      };
+      const notes = new TextEncoder().encode("notes\n");
+      let notesExecutable = false;
+      const h = harness({
+        objects,
+        captureWorkspace: async (input) => {
+          const captured = await captureWorkspace(input);
+          return captured.status === "refused"
+            ? captured
+            : {
+                ...captured,
+                capture: {
+                  ...captured.capture,
+                  untracked: await placed(input.root, [
+                    {
+                      bytes: notes,
+                      executable: notesExecutable,
+                      path: "notes.txt",
+                    },
+                  ]),
+                },
+              };
+        },
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+      const turn = { scope: scopeOf(claim), recheck: async () => ready };
+      const manifestOf = async (ref: CheckpointRef | null) => {
+        if (ref === null) {
+          throw new Error(
+            `checkpoint was not published: ${JSON.stringify(h.warnings)}`,
+          );
+        }
+        const bytes = await objects.get(ref.manifest_ref, ref.manifest_version);
+        if (bytes === undefined) throw new Error("manifest missing");
+        return { manifest: claudeCheckpointCodec.decode(bytes), ref };
+      };
 
-    const first = await manifestOf(await h.port.capture(ready, turn));
-    h.gateway.checkpointRevision = first.ref.revision;
-    const second = await manifestOf(await h.port.capture(ready, turn));
+      const first = await manifestOf(await h.port.capture(ready, turn));
+      h.gateway.checkpointRevision = first.ref.revision;
+      const second = await manifestOf(await h.port.capture(ready, turn));
 
-    expect(second.manifest.workspace.untracked).toEqual(
-      first.manifest.workspace.untracked,
-    );
-    const secondDirectory = second.ref.manifest_ref.slice(
-      0,
-      second.ref.manifest_ref.lastIndexOf("/") + 1,
-    );
-    expect(
-      writes.filter((key) => key.startsWith(`${secondDirectory}untracked/`)),
-    ).toEqual([]);
-    expect(
-      h.infos.filter(({ event }) => event === "worker.checkpoint.published")[1]
-        ?.fields,
-    ).toMatchObject({
-      manifest_bytes: expect.any(Number),
-      untracked: 1,
-      untracked_bytes: 6,
-      untracked_changed: 0,
-      untracked_unchanged: 1,
-      untracked_uploads: 0,
-    });
+      expect(second.manifest.workspace.untracked).toEqual(
+        first.manifest.workspace.untracked,
+      );
+      const secondDirectory = second.ref.manifest_ref.slice(
+        0,
+        second.ref.manifest_ref.lastIndexOf("/") + 1,
+      );
+      expect(
+        writes.filter((key) => key.startsWith(`${secondDirectory}untracked/`)),
+      ).toEqual([]);
+      expect(
+        h.infos.filter(
+          ({ event }) => event === "worker.checkpoint.published",
+        )[1]?.fields,
+      ).toMatchObject({
+        manifest_bytes: expect.any(Number),
+        untracked: 1,
+        untracked_bytes: 6,
+        untracked_changed: 0,
+        untracked_unchanged: 1,
+        untracked_uploads: 0,
+      });
 
-    h.gateway.checkpointRevision = second.ref.revision;
-    notesExecutable = true;
-    const third = await manifestOf(await h.port.capture(ready, turn));
-    expect(third.manifest.workspace.untracked).not.toEqual(
-      second.manifest.workspace.untracked,
-    );
-    expect(third.manifest.workspace.untracked[0]?.executable).toBe(true);
-    expect(
-      h.infos.filter(({ event }) => event === "worker.checkpoint.published")[2]
-        ?.fields,
-    ).toMatchObject({
-      untracked_changed: 1,
-      untracked_unchanged: 0,
-      untracked_uploads: 1,
+      h.gateway.checkpointRevision = second.ref.revision;
+      notesExecutable = true;
+      const third = await manifestOf(await h.port.capture(ready, turn));
+      expect(third.manifest.workspace.untracked).not.toEqual(
+        second.manifest.workspace.untracked,
+      );
+      expect(third.manifest.workspace.untracked[0]?.executable).toBe(true);
+      expect(
+        h.infos.filter(
+          ({ event }) => event === "worker.checkpoint.published",
+        )[2]?.fields,
+      ).toMatchObject({
+        // Stored once by content: a chmod names the same bytes again.
+        untracked_changed: 0,
+        untracked_unchanged: 1,
+        untracked_uploads: 0,
+      });
     });
-  });
-});
+  },
+);
 
 describe("a checkpoint of uncommitted tracked files", () => {
   const manifestAfter = async (headMoved: boolean) => {
@@ -1613,7 +1778,10 @@ describe.skipIf(!existsSync("/proc/self/fd"))("files under out/", () => {
               ...result,
               capture: {
                 ...result.capture,
-                untracked: [...result.capture.untracked, ...padding],
+                untracked: [
+                  ...result.capture.untracked,
+                  ...(await placed(input.root, padding)),
+                ],
               },
             }
           : result;
@@ -1775,6 +1943,9 @@ function planOf(
                 objects: manifest.workspace.untracked.map((object) => ({
                   ...wire(object),
                   path: object.path,
+                  ...(object.offset === undefined
+                    ? {}
+                    : { offset: object.offset }),
                   ...(object.executable === true
                     ? { executable: true as const }
                     : {}),
@@ -1807,6 +1978,7 @@ async function published(
     versioned?: boolean;
     instructions?: boolean;
     untracked?: boolean;
+    partBytes?: number;
   } = {},
 ): Promise<Published> {
   const objects = createMemoryCheckpointObjectStore({
@@ -1819,7 +1991,23 @@ async function published(
     await git(workspace, "commit", "--quiet", "-m", "rules");
     instructions = (await git(workspace, "rev-parse", "HEAD")).trim();
   }
-  const h = harness({ instructionsCommit: () => instructions, objects });
+  const { partBytes } = options;
+  const h = harness({
+    instructionsCommit: () => instructions,
+    objects,
+    ...(partBytes === undefined
+      ? {}
+      : {
+          captureWorkspace: (input) =>
+            captureWorkspace({
+              ...input,
+              limits: {
+                ...(input.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS),
+                partBytes,
+              },
+            }),
+        }),
+  });
   const { claim, mirror } = await opened(h);
   await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
   await writeFile(join(workspace, "README.md"), "edited\n");
@@ -1989,6 +2177,34 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       expect(
         await git(workspace, "status", "--porcelain", "--untracked-files=all"),
       ).toBe(" M README.md\n?? notes/new.txt\n");
+    },
+  );
+
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "puts back an untracked file stored in parts, joined in order",
+    async () => {
+      // "never added\n" is 12 bytes: parts of 5, 5 and 2.
+      const from = await published({ untracked: true, partBytes: 5 });
+      expect(
+        from.manifest.workspace.untracked.map(({ bytes, offset, path }) => [
+          path,
+          offset,
+          bytes,
+        ]),
+      ).toEqual([
+        ["notes/new.txt", undefined, 5],
+        ["notes/new.txt", 5, 5],
+        ["notes/new.txt", 10, 2],
+      ]);
+      await replaceWorkspaceWithLeftovers();
+      const h = restoring(from);
+
+      await h.port.restorePlan(await claimOf(h.gateway), neverStopped());
+
+      expect(h.errors).toEqual([]);
+      expect(await readFile(join(workspace, "notes", "new.txt"), "utf8")).toBe(
+        "never added\n",
+      );
     },
   );
 

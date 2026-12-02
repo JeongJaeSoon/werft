@@ -44,4 +44,16 @@ export const ACCEPTED: readonly {
     why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",
     proof: "packages/db/src/extensions/skills/plugin-names-claim.test.ts",
   },
+  {
+    problem:
+      "/checkpoint-request response $<1>: no branch of the receiver's union accepts the sender; the closest one refuses:",
+    why: "A blocked answer to a refused preparation repeats the reason the worker itself sent; a baseline worker never sends `workspace_too_large`, so it is never answered with it.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      '  /checkpoint-request response $<1>.reason: the receiver refuses "workspace_too_large"',
+    why: "A blocked answer to a refused preparation repeats the reason the worker itself sent; a baseline worker never sends `workspace_too_large`, so it is never answered with it.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
 ];

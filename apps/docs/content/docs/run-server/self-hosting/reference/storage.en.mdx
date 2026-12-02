@@ -112,20 +112,21 @@ Like CPU/memory/PID/tmpfs, `/workspace` has a limit too. `EXECUTION_WORKSPACE_QU
 **Minimum quota is 1024 MiB.** Smaller `EXECUTION_WORKSPACE_QUOTA_MB` values fail startup because restoration temporarily needs this workspace space. Restoration clears root first. Symbols:
 
 - B: bundle-chain total, control-plane limit 256 MiB.
-- U: untracked files, capture limit 256 MiB.
+- U: untracked files. With B, within the [checkpoint size](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도) limit (`checkpoint_workspace_limit_bytes`, default 10 GiB). Files with the same content are downloaded once.
 - W: objects fetched into workspace `.git`, approximately B.
 - I: objects reachable from the instructions commit, at most W.
 - T: checked-out working tree and index.
 
 | Stage | Concurrent storage | Maximum |
 | --- | --- | --- |
-| Download | Bundle files B, U | 512 MiB |
-| Staging | Bundle files B, staged repository ≈B, U | ≈768 MiB |
-| Workspace fetch | Staged repository ≈B, W, U (bundle files deleted immediately after staging) | ≈768 MiB |
-| Shrink staged repository | W, I, U (staged repository deleted first) | ≤768 MiB |
+| Download | Bundle files B, U | 256 MiB + U |
+| Staging | Bundle files B, staged repository ≈B, U | ≈512 MiB + U |
+| Workspace fetch | Staged repository ≈B, W, U (bundle files deleted immediately after staging) | ≈512 MiB + U |
+| Shrink staged repository | W, I, U (staged repository deleted first) | ≤512 MiB + U |
+| Write untracked files | W, I, T, U (each downloaded part deleted right after its last write) | 2B + T + U + 256 MiB |
 | After checkout, throughout session | W, I, T, U | 2B + T + U |
 
-Fixed pre-checkout cost is twice the bundle limit plus untracked limit: 768 MiB. 1024 MiB adds pack indexes and headroom, including delta base copies used to complete incremental thin packs. T is the session working tree and unbounded, so the minimum guarantees only session-independent pre-checkout cost. After checkout, W + I + T + U approximates the same session's capture-time quota usage. Capture held workspace `.git`, working tree, untracked files, snapshot objects in scratch storage, and bundle files (≤B). I is at most B. Restoring to a new volume after lowering quota is outside this guarantee and can fail with ENOSPC during checkout.
+Fixed pre-checkout cost is twice the bundle limit, 512 MiB, plus U. 1024 MiB is the 768 MiB of a U of 256 MiB plus pack indexes and headroom. A session with a larger U already held U on the same volume at capture, so restoring it needs only one part more (at most 256 MiB). Untracked files over 256 MiB are uploaded and downloaded in 256 MiB parts. The headroom also covers delta base copies used to complete incremental thin packs. T is the session working tree and unbounded, so the minimum guarantees only session-independent pre-checkout cost. After checkout, W + I + T + U approximates the same session's capture-time quota usage. Capture held workspace `.git`, working tree, untracked files, snapshot objects in scratch storage, and bundle files (≤B). I is at most B. Restoring to a new volume after lowering quota is outside this guarantee and can fail with ENOSPC during checkout.
 
 Fresh fetch reusing an existing workspace without checkpoints does not clear root. The worker clones the entire origin into a bare mirror, copies the branch, then deletes the mirror. Mirrors live under `.git/werft-fetch-*` because `/tmp` and HOME are memory-backed tmpfs. M below is maximum mirror disk usage: origin packs plus indexes/refs and temporary packs during download. Δ is newly fetched workspace `.git` objects.
 

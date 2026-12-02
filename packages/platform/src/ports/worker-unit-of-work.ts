@@ -535,6 +535,9 @@ export type CheckpointStateInput = {
   // leaves the stored one alone, and an advisory reason never replaces a
   // blocking one. Only a committed checkpoint clears it (finalizeAtomic).
   pendingReason?: CheckpointBlockReason;
+  // With `workspace_too_large`: the limit the thread is told the workspace
+  // went over, when that reason is first recorded.
+  workspaceLimitBytes?: number;
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;

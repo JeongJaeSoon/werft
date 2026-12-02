@@ -2058,6 +2058,20 @@ describe("WorkerGateway", () => {
       },
     });
     expect(stateCalls[2]).not.toHaveProperty("pendingReason");
+    expect(stateCalls[1]).not.toHaveProperty("workspaceLimitBytes");
+    // A workspace over the limit is recorded with the limit the thread hears.
+    await instance.requestCheckpoint(principal, {
+      ...scope,
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the checkpoint would pin 11 bytes",
+      },
+    });
+    expect(stateCalls[3]).toMatchObject({
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: 10 * 1024 ** 3,
+    });
     // The protocol was consulted for the ready request only: a refusal is
     // answered without reading the pointer.
     expect(protocolCalls).toHaveLength(1);
@@ -3491,6 +3505,7 @@ describe("unmetered sessions", () => {
   test("each claim reads the limits anew; one that cannot read them spends no nonce", async () => {
     let costLimit = 1;
     let enforce: "warn" | "fail" | "off" = "warn";
+    let workspaceLimit = 10 * 1024 ** 3;
     let unreadable = false;
     const judged: number[] = [];
     const instance = createWorkerGateway({
@@ -3526,6 +3541,7 @@ describe("unmetered sessions", () => {
           return { costUsd: costLimit, tokens: null };
         },
         workspaceEnforce: async () => enforce,
+        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
         leaseTtlMs: 30_000,
       },
     });
@@ -3541,13 +3557,16 @@ describe("unmetered sessions", () => {
     expect(await claim()).toMatchObject({
       remaining_budget_usd: 0.75,
       workspace_enforce: "warn",
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
     // A save in another process reaches the next claim, not one under way.
     costLimit = 5;
     enforce = "fail";
+    workspaceLimit = 512 * 1024 ** 2;
     expect(await claim()).toMatchObject({
       remaining_budget_usd: 4.75,
       workspace_enforce: "fail",
+      checkpoint_workspace_limit_bytes: 512 * 1024 ** 2,
     });
     expect(judged).toEqual([1, 5]);
     unreadable = true;

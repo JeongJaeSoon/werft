@@ -128,6 +128,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 `v0.6.5` へ上げるインストールは、これに加えて[park したターンの許可を判定し直すリリース](#멈춘-턴의-허용을-다시-판정하는-릴리스)と[リポジトリのスキル名の前にソースを付けるリリース](#저장소-스킬-이름에-출처를-붙이는-릴리스)の節に従い、そのほかの作業は変更履歴の `v0.6.5` の節で読みます。`v0.6.5` より下へは戻しません。前のビルドはリポジトリのスキルの新しい名前のせいで失敗します。どうしても戻す場合は、アップグレード前のバックアップから DB を復元します。
 
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
+<a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
+### untracked ファイルを内容のアドレスで分けてアップロードするリリース
+
+このリリースから checkpoint はコミットしていないファイル（untracked）を内容のアドレスで保存します。前の checkpoint がすでにアップロードした内容は再びアップロードせず、256 MiB を超えるファイルは 256 MiB の断片に分けてアップロードします。untracked ファイルの上限は 256 MiB から checkpoint 一つあたり 10 GiB に変わります。この値は admin が **設定 > ワークスペース > 実行の上限** の **チェックポイントの保存量**（`checkpoint_workspace_limit_bytes`）で決めます。git bundle の鎖と untracked ファイルを合わせた量で、同じ内容は一度だけ数えます。上限を超えたセッションはその checkpoint を保存せず、worker はセッションを手放さずに実行枠を使い続け、セッションの Slack スレッドに一度知らせます。範囲は [Web で決める実行の上限](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)にあります。
+
+- migration はありません。値は `installation_config` 表のキー一つで、保存しなければ 10 GiB を使います。
+- **control-host を先に上げ、worker も同じ upgrade で最後まで上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば足ります。以前の worker はこれまでどおり untracked 256 MiB で checkpoint を拒否します。新しい worker が以前の control-host につながると、大きなファイルを断片で含む checkpoint を以前の control-host が拒否します。
+- **作業領域の quota が上限より小さいと quota に先に達します。** untracked ファイルはセッションの workspace にあるので、10 GiB を使うには `EXECUTION_WORKSPACE_QUOTA_MB`（Helm は `worker.workspace.quotaMb`、既定 4096）もそれだけ必要です。復元には書き込み中の断片一つ（256 MiB 以下）が余分に要ります（[worker の作業領域](/run-server/self-hosting/reference/storage)）。
+- 元に戻したビルドは、256 MiB を超えるファイルを断片で含む checkpoint や、同じ内容を別のパスで再利用した checkpoint を読めないため、そのセッションはその checkpoint から続けられません。
+
 ### park したターンの許可を判定し直すリリース
 
 このリリース(`v0.6.5`)から、park したターンで受けた許可は使う前に判定し直され、今の呼び出し元の制限に当たる要求者の park したターンは続きません。許可の判定し直しは新しい worker が、続きのターンの呼び出し元の制限の判定は新しい control-host が行います。

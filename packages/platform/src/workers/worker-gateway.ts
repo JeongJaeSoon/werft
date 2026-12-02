@@ -59,6 +59,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   authorizationSubjectSchema,
+  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
@@ -318,6 +319,8 @@ export interface ClaimTelemetrySource {
 export type WorkerGatewayOptions = {
   /** Read at each claim; a claim that cannot read it is a retryable 503. */
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
+  /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
+  checkpointWorkspaceLimitBytes?: Setting<number>;
   /** How long a heartbeat extends the lease. */
   leaseTtlMs: number;
   /**
@@ -727,6 +730,9 @@ function planOnWire(plan: RestorePlan): RestorePlanResponse {
                 sha256: object.sha256,
                 ...versionOnWire(object),
                 path: object.path,
+                ...(object.offset === undefined
+                  ? {}
+                  : { offset: object.offset }),
                 ...(object.executable === true ? { executable: true } : {}),
               })),
             }
@@ -1263,6 +1269,16 @@ export function createWorkerGateway(deps: {
       );
     } catch (error) {
       throw unreadable("What a worker does past its workspace quota", error);
+    }
+  };
+  const checkpointWorkspaceLimitNow = async (): Promise<number> => {
+    try {
+      return await readSetting(
+        deps.options.checkpointWorkspaceLimitBytes ??
+          CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
+      );
+    } catch (error) {
+      throw unreadable("What one checkpoint may hold of the workspace", error);
     }
   };
   const pendingTtl = deps.options.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
@@ -2254,6 +2270,7 @@ export function createWorkerGateway(deps: {
       // the same read is what the engine is told it may spend.
       const budget = await budgetNow();
       const workspaceEnforce = await workspaceEnforceNow();
+      const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
       const claimable = claimCatalog();
       const result = await work.claimAtomic({
         ...claimable,
@@ -2533,6 +2550,7 @@ export function createWorkerGateway(deps: {
               ? null
               : Math.max(0, budget.costUsd - binding.costUsd),
             workspace_enforce: workspaceEnforce,
+            checkpoint_workspace_limit_bytes: checkpointWorkspaceLimit,
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
@@ -3767,6 +3785,9 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         ...(durable === null ? {} : { pendingReason: durable }),
+        ...(durable === "workspace_too_large"
+          ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
+          : {}),
       });
       if (state.outcome !== "ok") rejected(state);
       if (request.preparation.status === "rejected") {

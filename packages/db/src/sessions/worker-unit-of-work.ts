@@ -123,6 +123,7 @@ import {
 } from "../access-control/env-variables.ts";
 import {
   enqueueCheckpointFallbackNotices,
+  enqueueCheckpointStorageLimitNotices,
   enqueueSessionModelMoveNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -4175,6 +4176,17 @@ export function createPostgresWorkerUnitOfWork(
               turnRowId: null,
               attemptId: fence.attemptId,
               now: input.now,
+            });
+          }
+          if (
+            pendingReason !== input.pendingReason &&
+            input.pendingReason === "workspace_too_large" &&
+            input.workspaceLimitBytes !== undefined
+          ) {
+            await enqueueCheckpointStorageLimitNotices(tx, {
+              sessionId: fence.sessionId,
+              pointerRevision: fenced.session.checkpointRevision ?? -1,
+              limitBytes: input.workspaceLimitBytes,
             });
           }
           expectFenced(

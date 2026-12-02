@@ -111,6 +111,20 @@ export const executionLimitsKo = {
     "저장하면 10초 안에 다음 메시지부터 적용됩니다. 이미 보관한 입력은 지우지 않습니다.",
   "limits.storage.invalid": "1부터 {max}까지의 정수(바이트)를 적으세요.",
   "limits.storage.saved": "입력 보관 한도를 저장했습니다.",
+  "limits.checkpoint.title": "체크포인트 저장본",
+  "limits.checkpoint.hint":
+    "체크포인트 하나가 세션의 작업 공간에서 저장하는 양의 상한입니다. git 번들과 커밋하지 않은 파일을 합해 세고, 같은 내용은 한 번만 셉니다. .gitignore로 무시한 파일은 저장하지 않습니다.",
+  "limits.checkpoint.detail":
+    "넘으면 그 세션은 쉬고 있어도 실행 자리를 놓지 않고, 스레드에 한 번 알립니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+  "limits.checkpoint.label": "체크포인트 저장본 상한 (바이트)",
+  "limits.checkpoint.unit": "바이트",
+  "limits.checkpoint.value": "{value}바이트",
+  "limits.checkpoint.refused": "세션을 새로 띄우거나 다시 붙이지 않습니다.",
+  "limits.checkpoint.applies":
+    "저장하면 10초 안에 적용되고, 세션이 다음에 작업자를 받을 때 닿습니다. 이미 남긴 체크포인트는 그대로 복원합니다.",
+  "limits.checkpoint.invalid":
+    "268435456(256MiB)부터 {max}까지의 정수(바이트)를 적으세요.",
+  "limits.checkpoint.saved": "체크포인트 저장본 상한을 저장했습니다.",
   "limits.stopped.title": "멈춘 세션의 작업 공간",
   "limits.stopped.hint":
     "멈춘 세션의 작업 공간(Docker 볼륨, Kubernetes PVC)을 남겨 두는 시간입니다.",
@@ -291,6 +305,20 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
       "A save applies within 10 seconds, from the next message on. Input already kept is not removed.",
     "limits.storage.invalid": "Enter a whole number of bytes from 1 to {max}.",
     "limits.storage.saved": "Saved the kept input limit.",
+    "limits.checkpoint.title": "Checkpoint size",
+    "limits.checkpoint.hint":
+      "The most one checkpoint stores of a session's workspace: its git bundles and its uncommitted files together, the same content counted once. Files .gitignore ignores are never stored.",
+    "limits.checkpoint.detail":
+      "Past that, the session keeps its execution slot even while idle, and its thread is told once. Committing or deleting large files frees it.",
+    "limits.checkpoint.label": "Checkpoint size limit (bytes)",
+    "limits.checkpoint.unit": "bytes",
+    "limits.checkpoint.value": "{value} bytes",
+    "limits.checkpoint.refused": "no session is started or resumed.",
+    "limits.checkpoint.applies":
+      "A save applies within 10 seconds, from the next worker a session gets. Checkpoints already taken restore as they are.",
+    "limits.checkpoint.invalid":
+      "Enter a whole number of bytes from 268435456 (256MiB) to {max}.",
+    "limits.checkpoint.saved": "Saved the checkpoint size limit.",
     "limits.stopped.title": "Stopped sessions' workspaces",
     "limits.stopped.hint":
       "How long a stopped session keeps its workspace (Docker volume, Kubernetes PVC).",
@@ -473,6 +501,21 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.storage.invalid":
       "1 から {max} までの整数 (バイト) を入力してください。",
     "limits.storage.saved": "入力の保管上限を保存しました。",
+    "limits.checkpoint.title": "チェックポイントの保存量",
+    "limits.checkpoint.hint":
+      "チェックポイント一つがセッションの作業領域から保存する量の上限です。git バンドルとコミットしていないファイルを合わせて数え、同じ内容は一度だけ数えます。.gitignore で無視したファイルは保存しません。",
+    "limits.checkpoint.detail":
+      "超えるとそのセッションは待機中でも実行枠を手放さず、スレッドに一度知らせます。大きなファイルをコミットするか削除すると解放されます。",
+    "limits.checkpoint.label": "チェックポイントの保存上限 (バイト)",
+    "limits.checkpoint.unit": "バイト",
+    "limits.checkpoint.value": "{value} バイト",
+    "limits.checkpoint.refused":
+      "セッションを新しく起動したり再開したりしません。",
+    "limits.checkpoint.applies":
+      "保存すると 10 秒以内に、次にセッションにつく worker から適用されます。すでに残したチェックポイントはそのまま復元します。",
+    "limits.checkpoint.invalid":
+      "268435456 (256MiB) から {max} までの整数 (バイト) を入力してください。",
+    "limits.checkpoint.saved": "チェックポイントの保存上限を保存しました。",
     "limits.stopped.title": "停止したセッションの作業領域",
     "limits.stopped.hint":
       "停止したセッションの作業領域 (Docker volume、Kubernetes PVC) を残しておく時間です。",
