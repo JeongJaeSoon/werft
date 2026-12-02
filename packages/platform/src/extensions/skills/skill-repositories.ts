@@ -57,7 +57,7 @@ import {
   SKILL_CHECK_LEASE_MS,
   SKILL_DAILY_CLAIM_MS,
   SKILL_DAILY_INTERVAL_MS,
-} from "./skill-git-sync.ts";
+} from "./skill-github-reader.ts";
 import { refused, skillManager, unavailable } from "./skill-manage.ts";
 import {
   pluginSlugOf,

@@ -39,6 +39,7 @@ export * from "./github/service/github-app-service.ts";
 export * from "./github/service/github-packages-service.ts";
 export * from "./github/service/github-repository-service.ts";
 export * from "./github/service/github-settings-service.ts";
+export * from "./github/service/webhook-delivery.ts";
 export * from "./access-control/invite-service.ts";
 export * from "./access-control/linked-account-service.ts";
 export * from "./access-control/member-rules.ts";
@@ -248,7 +249,7 @@ export {
   type SkillGateRule,
 } from "./extensions/skills/skill-gate.ts";
 export * from "./extensions/skills/skill-gate-runner.ts";
-export * from "./extensions/skills/skill-git-sync.ts";
+export * from "./extensions/skills/skill-github-reader.ts";
 export * from "./extensions/skills/repository-version-usable.ts";
 export * from "./extensions/skills/skill-names.ts";
 export * from "./extensions/skills/skill-repositories.ts";

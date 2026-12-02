@@ -1,5 +1,4 @@
-import { describe, expect, jest, test } from "bun:test";
-import { environmentManager } from "@tanstack/react-query";
+import { describe, expect, test } from "bun:test";
 import type {
   Skill,
   SkillGitSource,
@@ -11,20 +10,15 @@ import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
-  GITHUB_SETTINGS,
-  githubConnection,
-  githubSettings,
   json,
   me,
   memberMe,
   RECEIPT_ID,
-  REVIEWER_CONNECTION,
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { act, fireEvent, renderAt, screen, waitFor, within } =
-  await appHarness();
+const { act, renderAt, screen, waitFor, within } = await appHarness();
 // After the harness: the route module pulls in the UI, which needs the DOM.
 const { refusedBeforeReading, skillRefusalText, uploadFilesOf } = await import(
   "./settings-skills.tsx"
@@ -80,10 +74,7 @@ function gitSource(over: Partial<SkillGitSource> = {}): SkillGitSource {
     repository: "acme/skills",
     path: "skills/triage",
     ref: "main",
-    sync_enabled: true,
-    skill_repository_id: null,
-    webhook: "ready",
-    auto_approve: { state: "off", enabled_by: null },
+    skill_repository_id: "5f0c2b1a-0000-4000-8000-0000000000aa",
     last_check: check(),
     ...over,
   };
@@ -148,49 +139,38 @@ describe("스킬 라이브러리 목록", () => {
     );
   });
 
-  test("GitHub App을 읽지 못하면 이유와 다시 시도가 보이고 추가가 꺼지며, 다시 읽으면 App을 고를 수 있다", async () => {
-    let reads = 0;
-    const { services } = renderAt("/settings/workspace/skills", {
+  test("[GitHub 저장소 추가]는 경로 칸 없는 저장소 추가 대화상자를 열고 저장소 API로 보낸다", async () => {
+    const { api } = renderAt("/settings/workspace/skills", {
       "GET /v1/auth/me": () => json(200, me()),
       ...listed(skill()),
-      [`GET ${GITHUB_SETTINGS}`]: () =>
-        ++reads === 1
-          ? apiError(503, "BACKEND_UNAVAILABLE", "down")
-          : json(200, {
-              ...githubSettings(),
-              connections: [
-                githubConnection(),
-                githubConnection({
-                  connection_id: REVIEWER_CONNECTION,
-                  name: "werft-second",
-                }),
-              ],
-            }),
-    });
-    // The read retries with a backoff first; the failure is what is tested.
-    const { queryClient } = services;
-    queryClient.setDefaultOptions({
-      ...queryClient.getDefaultOptions(),
-      queries: { ...queryClient.getDefaultOptions().queries, retry: false },
+      "POST /v1/workspace/skill-repositories": () =>
+        apiError(503, "BACKEND_UNAVAILABLE", "down"),
     });
     const user = await setupUser();
     await user.click(
-      await screen.findByRole("button", { name: "GitHub에서 추가" }),
+      await screen.findByRole("button", { name: "GitHub 저장소 추가" }),
     );
-    const dialog = await screen.findByRole("dialog");
-    const retry = await within(dialog).findByRole("button", {
-      name: "다시 시도",
+    const dialog = await screen.findByRole("dialog", {
+      name: "스킬 저장소 추가",
     });
-    const submit = within(dialog).getByRole("button", { name: "추가" });
-    expect(submit.getAttribute("aria-disabled")).toBe("true");
-    expect(within(dialog).queryByLabelText("읽을 GitHub App")).toBe(null);
-
-    await user.click(retry);
-    expect(
-      await within(dialog).findByLabelText("읽을 GitHub App"),
-    ).toBeDefined();
-    expect(within(dialog).queryByRole("button", { name: "다시 시도" })).toBe(
-      null,
+    expect(within(dialog).queryByLabelText("경로")).toBe(null);
+    await user.type(
+      within(dialog).getByLabelText("GitHub 저장소"),
+      "anthropics/skills",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "추가" }));
+    await waitFor(() =>
+      expect(
+        api.calls
+          .filter((call) => call.method !== "GET")
+          .map((call) => [call.method, call.path, call.body]),
+      ).toEqual([
+        [
+          "POST",
+          "/v1/workspace/skill-repositories",
+          { url: "https://github.com/anthropics/skills" },
+        ],
+      ]),
     );
   });
 });
@@ -251,347 +231,7 @@ describe("승인 대기 표시", () => {
   });
 });
 
-describe("Git 스킬 상세의 동기화", () => {
-  test("멈추면 멈춤으로 보이고, 다시 켜면 마지막 확인이 바뀐다", async () => {
-    let git = gitSource();
-    const { api } = renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [SKILLS]: () =>
-        json(200, { items: [{ ...gitSkill(), git }] satisfies Skill[] }),
-      "PUT /v1/workspace/skills/triage/sync": async (request) => {
-        const { enabled } = (await request.json()) as { enabled: boolean };
-        git = enabled
-          ? {
-              ...git,
-              sync_enabled: true,
-              last_check: check({
-                at: "2026-11-21T04:00:00.000Z",
-                trigger: {
-                  kind: "resume",
-                  delivery_id: null,
-                  user_id: USER_ID,
-                },
-                commit: hex("b", 40),
-                result: "created",
-                version_id: versionId(2),
-              }),
-            }
-          : { ...git, sync_enabled: false };
-        return json(200, {
-          name: "triage",
-          git,
-          receipt_id: RECEIPT_ID,
-          check: git.sync_enabled ? "checked" : null,
-        });
-      },
-    });
-    const user = await setupUser();
-    const sync = (
-      await screen.findByRole("heading", { name: "GitHub 동기화" })
-    ).closest("section") as HTMLElement;
-    await within(sync).findByText(/push · 바뀐 내용 없음/);
-    expect(within(sync).getByText("켜짐")).toBeDefined();
-
-    await user.click(within(sync).getByRole("button", { name: "멈춤" }));
-    expect(await within(sync).findByText("동기화를 멈췄습니다.")).toBeDefined();
-    await waitFor(() =>
-      expect(
-        within(sync).getByRole("button", { name: "다시 켬" }),
-      ).toBeDefined(),
-    );
-    expect(
-      within(sync).getByText(
-        "멈춘 동안 push와 하루 한 번 확인이 이 스킬을 건너뜁니다. 지금 확인은 됩니다.",
-      ),
-    ).toBeDefined();
-    const before = within(sync).getByText(/push · 바뀐 내용 없음/).textContent;
-
-    await user.click(within(sync).getByRole("button", { name: "다시 켬" }));
-    await within(sync).findByText(/다시 켬 · 새 버전을 만듦/);
-    expect(
-      within(sync).getByText(/다시 켬 · 새 버전을 만듦/).textContent === before,
-    ).toBe(false);
-    expect(within(sync).getByText("켜짐")).toBeDefined();
-    expect(
-      api.calls
-        .filter((call) => call.method === "PUT")
-        .map((call) => call.body),
-    ).toEqual([{ enabled: false }, { enabled: true }]);
-  });
-
-  test("자동 연동은 관리자 한 명이 켜고 끈다: 브랜치가 아니면 이유가 보이고, 켜면 한 번 확인한 결과가 보인다", async () => {
-    let git = gitSource();
-    let refuse = true;
-    const { api } = renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      [SKILLS]: () =>
-        json(200, { items: [{ ...gitSkill(), git }] satisfies Skill[] }),
-      "PUT /v1/workspace/skills/triage/sync/auto-approve": async (request) => {
-        const { action } = (await request.json()) as { action: "on" | "off" };
-        if (refuse) {
-          refuse = false;
-          return apiError(400, "BAD_REQUEST", "not a branch", false, {
-            reason_code: "not_branch",
-          });
-        }
-        git =
-          action === "on"
-            ? {
-                ...git,
-                auto_approve: { state: "on", enabled_by: USER_ID },
-                last_check: check({
-                  at: "2026-11-21T04:00:00.000Z",
-                  trigger: {
-                    kind: "auto_approve",
-                    delivery_id: null,
-                    user_id: USER_ID,
-                  },
-                  auto_approval: {
-                    result: "approved",
-                    reason: null,
-                    checks: [],
-                  },
-                }),
-              }
-            : { ...git, auto_approve: { state: "off", enabled_by: null } };
-        return json(200, {
-          name: "triage",
-          git,
-          receipt_id: RECEIPT_ID,
-          check: git.auto_approve.state === "on" ? "checked" : null,
-        });
-      },
-    });
-    const user = await setupUser();
-    const sync = (
-      await screen.findByRole("heading", { name: "GitHub 동기화" })
-    ).closest("section") as HTMLElement;
-    expect(within(sync).getByText("자동 연동")).toBeDefined();
-    expect(within(sync).getByText("꺼짐")).toBeDefined();
-    expect(
-      within(sync).getByText(/업그레이드 전에 켠 자동 승인은 꺼졌으니/),
-    ).toBeDefined();
-
-    await user.click(within(sync).getByRole("button", { name: "켬" }));
-    expect(
-      await within(sync).findByText(
-        "자동 연동은 브랜치에서만 켤 수 있습니다. 태그와 커밋은 자동으로 승인하지 않습니다.",
-      ),
-    ).toBeDefined();
-    expect(within(sync).getByText("꺼짐")).toBeDefined();
-
-    await user.click(within(sync).getByRole("button", { name: "켬" }));
-    expect(
-      await within(sync).findByText("자동 연동을 켰습니다."),
-    ).toBeDefined();
-    await waitFor(() =>
-      expect(within(sync).getByRole("button", { name: "끔" })).toBeDefined(),
-    );
-    expect(within(sync).queryByText("꺼짐")).toBeNull();
-    expect(
-      within(sync).getByText(/자동 연동 켬 · 바뀐 내용 없음/),
-    ).toBeDefined();
-    expect(within(sync).getByText("자동 승인함")).toBeDefined();
-    expect(
-      within(sync).getByText(/규칙에 걸린 버전만 승인 대기로 남습니다/),
-    ).toBeDefined();
-
-    await user.click(within(sync).getByRole("button", { name: "끔" }));
-    expect(
-      await within(sync).findByText("자동 연동을 껐습니다."),
-    ).toBeDefined();
-    await waitFor(() =>
-      expect(within(sync).getByRole("button", { name: "켬" })).toBeDefined(),
-    );
-    expect(
-      api.calls
-        .filter((call) => call.method === "PUT")
-        .map((call) => call.body),
-    ).toEqual([{ action: "on" }, { action: "on" }, { action: "off" }]);
-  });
-
-  test("구성원에게는 자동 연동의 상태만 보이고, 동기화가 멈춰 있으면 승인하지 않는다고 말한다", async () => {
-    renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      ...listed(
-        gitSkill({
-          sync_enabled: false,
-          auto_approve: { state: "on", enabled_by: USER_ID },
-        }),
-      ),
-    });
-    const sync = (
-      await screen.findByRole("heading", { name: "GitHub 동기화" })
-    ).closest("section") as HTMLElement;
-    expect(within(sync).getByText("켜짐")).toBeDefined();
-    expect(
-      within(sync).getByText(
-        "켜져 있지만 동기화가 멈춰 있어 아무것도 승인하지 않습니다. 동기화를 다시 켜면 한 번 확인합니다.",
-      ),
-    ).toBeDefined();
-    expect(within(sync).queryByRole("button", { name: "끔" })).toBeNull();
-    expect(within(sync).queryByRole("button", { name: "켬" })).toBeNull();
-  });
-
-  test("다시 켠 확인이 앞 확인 뒤로 밀리면 끝날 때까지 다시 읽는다", async () => {
-    let git = gitSource({ sync_enabled: false });
-    let readsAfterResume: number | null = null;
-    // The re-read waits on an interval. Query decides once per process that
-    // it runs on a server, with no timers, when it loads before any DOM, as
-    // it can in a run of many files; this test needs the browser answer.
-    const server = environmentManager.isServer();
-    environmentManager.setIsServer(() => false);
-    jest.useFakeTimers();
-    try {
-      renderAt("/settings/workspace/skills/triage", {
-        "GET /v1/auth/me": () => json(200, me()),
-        [SKILLS]: () => {
-          if (readsAfterResume !== null && ++readsAfterResume >= 2)
-            git = {
-              ...git,
-              last_check: check({
-                at: "2026-11-21T04:00:00.000Z",
-                trigger: {
-                  kind: "resume",
-                  delivery_id: null,
-                  user_id: USER_ID,
-                },
-                result: "created",
-                version_id: versionId(2),
-              }),
-            };
-          return json(200, {
-            items: [{ ...gitSkill(), git }] satisfies Skill[],
-          });
-        },
-        // The check resuming starts waits behind a running one.
-        "PUT /v1/workspace/skills/triage/sync": () => {
-          git = { ...git, sync_enabled: true };
-          readsAfterResume = 0;
-          return json(200, {
-            name: "triage",
-            git,
-            receipt_id: RECEIPT_ID,
-            check: "queued",
-          });
-        },
-      });
-      const settle = async (until: () => boolean) => {
-        for (let step = 0; step < 100 && !until(); step++)
-          await act(async () => {
-            jest.advanceTimersByTime(50);
-          });
-      };
-      await settle(
-        () => screen.queryByRole("button", { name: "다시 켬" }) !== null,
-      );
-      fireEvent.click(screen.getByRole("button", { name: "다시 켬" }));
-      await settle(() => readsAfterResume === 1);
-      const resumed = /다시 켬 · 새 버전을 만듦/;
-      expect(screen.queryByText(resumed)).toBeNull();
-
-      await settle(() => screen.queryByText(resumed) !== null);
-      expect(screen.getByText(resumed)).toBeDefined();
-    } finally {
-      jest.useRealTimers();
-      environmentManager.setIsServer(() => server);
-    }
-  });
-
-  test("자동 연동을 켠 확인이 밀리면, 화면이 읽은 뒤에 끝난 확인이 있어도 끝날 때까지 다시 읽는다", async () => {
-    const pushed = (hour: number) =>
-      check({ at: `2026-11-21T0${hour}:00:00.000Z` });
-    // The screen read the check of 01:00. One ended at 02:00 since and
-    // another runs, so the check that turning it on asks for comes third.
-    let git = gitSource({ last_check: pushed(1) });
-    let readsAfterOn: number | null = null;
-    const server = environmentManager.isServer();
-    environmentManager.setIsServer(() => false);
-    jest.useFakeTimers();
-    try {
-      renderAt("/settings/workspace/skills/triage", {
-        "GET /v1/auth/me": () => json(200, me()),
-        [SKILLS]: () => {
-          if (readsAfterOn !== null) readsAfterOn++;
-          if (readsAfterOn === 2) git = { ...git, last_check: pushed(3) };
-          if (readsAfterOn === 3)
-            git = {
-              ...git,
-              last_check: {
-                ...pushed(4),
-                trigger: {
-                  kind: "auto_approve",
-                  delivery_id: null,
-                  user_id: USER_ID,
-                },
-                auto_approval: { result: "approved", reason: null, checks: [] },
-              },
-            };
-          return json(200, {
-            items: [{ ...gitSkill(), git }] satisfies Skill[],
-          });
-        },
-        "PUT /v1/workspace/skills/triage/sync/auto-approve": () => {
-          git = {
-            ...git,
-            auto_approve: { state: "on", enabled_by: USER_ID },
-            last_check: pushed(2),
-          };
-          readsAfterOn = 0;
-          return json(200, {
-            name: "triage",
-            git,
-            receipt_id: RECEIPT_ID,
-            check: "queued",
-          });
-        },
-      });
-      const settle = async (until: () => boolean) => {
-        for (let step = 0; step < 100 && !until(); step++)
-          await act(async () => {
-            jest.advanceTimersByTime(50);
-          });
-      };
-      await settle(() => screen.queryByRole("button", { name: "켬" }) !== null);
-      fireEvent.click(screen.getByRole("button", { name: "켬" }));
-      await settle(() => readsAfterOn === 2);
-      const judged = /자동 연동 켬 · 바뀐 내용 없음/;
-      expect(screen.queryByText(judged)).toBeNull();
-
-      await settle(() => screen.queryByText(judged) !== null);
-      expect(screen.getByText(judged)).toBeDefined();
-      expect<number | null>(readsAfterOn).toBe(3);
-    } finally {
-      jest.useRealTimers();
-      environmentManager.setIsServer(() => server);
-    }
-  });
-
-  test("webhook을 받지 못하는 설치에는 그 안내가 보인다", async () => {
-    renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...listed(gitSkill({ webhook: "no_public_url" })),
-    });
-    expect(
-      await screen.findByText(
-        /GitHub가 닿는 공개 주소가 없어 push webhook을 받지 못합니다/,
-      ),
-    ).toBeDefined();
-  });
-
-  test("App이 설치되지 않은 공개 저장소에는 webhook 값 대신 공개 저장소 안내가 보인다", async () => {
-    renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...listed(gitSkill({ access: "public", webhook: "no_public_url" })),
-    });
-    expect(
-      await screen.findByText(
-        /App이 설치되지 않은 공개 저장소라 push webhook을 받지 못합니다/,
-      ),
-    ).toBeDefined();
-    expect(screen.queryByText(/GitHub가 닿는 공개 주소가 없어/)).toBe(null);
-  });
-
+describe("스킬 상세", () => {
   test("관리자는 워크스페이스에 지정하고 해제한다", async () => {
     // The list answers what the writes left, so a missed refetch shows.
     let attachment: Skill["workspace_attachment"] = {
@@ -758,46 +398,6 @@ describe("Git 스킬 상세의 동기화", () => {
     ).toBe("required");
   });
 
-  test("자동 승인이 고정 규칙 검사에 걸려 멈추면 승인 대기와 걸린 규칙, 검토 화면 링크가 보인다", async () => {
-    renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...listed(
-        gitSkill({
-          last_check: check({
-            result: "created",
-            auto_approval: {
-              result: "pending",
-              reason: "checks_failed",
-              checks: [
-                {
-                  rule: "scripts_added",
-                  paths: ["skills/triage/run.py"],
-                  samples: [],
-                },
-                {
-                  rule: "description_changed",
-                  paths: ["skills/triage/SKILL.md"],
-                  samples: [],
-                },
-              ],
-            },
-          }),
-        }),
-      ),
-    });
-    expect(await screen.findByText("승인 대기")).toBeDefined();
-    expect(
-      screen.getByText(
-        "고정 규칙 검사에 걸려 자동 승인하지 않았습니다: 스크립트 추가, description 변경",
-      ),
-    ).toBeDefined();
-    expect(
-      screen
-        .getByRole("link", { name: "검토 화면에서 보기" })
-        .getAttribute("href"),
-    ).toBe(`/settings/workspace/skills/triage/versions/${versionId(1)}`);
-  });
-
   test("버전의 파일 보기는 관리자에게만 보인다", async () => {
     renderAt("/settings/workspace/skills/triage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -829,15 +429,6 @@ describe("Git 스킬 상세의 동기화", () => {
     expect(row.getAllByText("대체됨").length).toBeGreaterThan(0);
     expect(row.queryByText("승인 대기")).toBe(null);
     expect(row.getByRole("link").textContent).toBe("파일 보기");
-  });
-
-  test("webhook을 받는 설치에는 그 안내가 없다", async () => {
-    renderAt("/settings/workspace/skills/triage", {
-      "GET /v1/auth/me": () => json(200, me()),
-      ...listed(gitSkill()),
-    });
-    await screen.findByRole("heading", { name: "GitHub 동기화" });
-    expect(screen.queryByText(/push webhook을 받지 못합니다/)).toBe(null);
   });
 });
 
@@ -895,11 +486,7 @@ describe("승인 대기 화면", () => {
       },
     );
     const checks = await screen.findByRole("list", { name: "고정 규칙 검사" });
-    expect(
-      screen.getByText(
-        "규칙 2개에 걸렸습니다. 규칙에 걸린 버전은 자동 연동이 켜져 있어도 자동으로 승인되지 않고, 사람이 승인해야 합니다.",
-      ),
-    ).toBeDefined();
+    expect(screen.getByText("규칙 2개에 걸렸습니다.")).toBeDefined();
     const [large, url] = within(checks).getAllByRole(
       "listitem",
     ) as HTMLElement[];
@@ -1280,7 +867,7 @@ describe("에이전트 접근 탭의 스킬", () => {
 
 const SKILL_REPOSITORY_ID = "5f0c2b1a-0000-4000-8000-0000000000aa";
 const repositorySkill = () =>
-  gitSkill({ skill_repository_id: SKILL_REPOSITORY_ID, sync_enabled: false });
+  gitSkill({ skill_repository_id: SKILL_REPOSITORY_ID });
 
 describe("저장소 스킬", () => {
   const filesOf = (shown: SkillVersion): SkillVersionFiles => ({

@@ -10,6 +10,7 @@ import {
   type ExtensionBundle,
   plainTextHostExtractor,
   pluginSlugOf,
+  resolveSessionExtensions,
   skillDirectoryOf,
 } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
@@ -450,6 +451,157 @@ describe("a session that pinned a repository skill", () => {
       digest: pdf.digest,
     });
     expect(served.digest).toBe(pdf.digest);
+    expect(served.tar.byteLength).toBeGreaterThan(0);
+  });
+});
+
+describe("a GitHub version whose source was removed", () => {
+  // What the removal of skills registered by path leaves: the versions read
+  // from GitHub, archived, with no source row and no attachment.
+  async function removedByPath(
+    ws: Awaited<ReturnType<typeof workspace>>,
+    bundle: ExtensionBundle,
+  ) {
+    await db
+      .update(extensionBundles)
+      .set({
+        source: "github",
+        git: {
+          repository_id: 7,
+          path: `skills/${bundle.name}`,
+          ref: "main",
+          commit: "d".repeat(40),
+          trigger: { kind: "register" },
+        },
+        current: false,
+        archivedAt: new Date(),
+        archivedBy: bundle.registeredBy,
+      })
+      .where(eq(extensionBundles.id, bundle.id));
+    await db
+      .delete(extensionAttachments)
+      .where(
+        and(
+          eq(extensionAttachments.workspaceId, ws.workspaceId),
+          eq(extensionAttachments.name, bundle.name),
+        ),
+      );
+  }
+
+  test("a new session that turns it on by its bundle id is refused not_optional", async () => {
+    const ws = await workspace();
+    const deploy = await ws.version("deploy");
+    expect((await ws.attach(deploy)).outcome).toBe("recorded");
+    await removedByPath(ws, deploy);
+    const resolved = await resolveSessionExtensions(
+      {
+        store: ws.store,
+        skillCalling: () => ({ tool: "Skill", names: "bundle_qualified" }),
+      },
+      {
+        workspaceId: ws.workspaceId,
+        agentId: ws.agentId,
+        selection: { enable: [deploy.id] },
+        runtimeKind: "claude_agent_sdk",
+        tools: ["Skill"],
+      },
+    );
+    expect(resolved).toMatchObject({
+      ok: false,
+      refusal: { code: "not_optional", name: "deploy" },
+    });
+  });
+
+  test("a new attachment or follow of it is refused as archived, and an upload may not take its name", async () => {
+    const ws = await workspace();
+    const deploy = await ws.version("deploy");
+    await removedByPath(ws, deploy);
+    for (const over of [
+      { mode: "optional" as const },
+      { mode: "required" as const, follow: true },
+    ]) {
+      expect(await ws.attach(deploy, over)).toEqual({ outcome: "archived" });
+    }
+    const upload = await ws.service.register({
+      principal: ws.owner,
+      name: "deploy",
+      slug: pluginSlugOf("deploy"),
+      // Other bytes than the archived version, so the name is what is asked.
+      files: files("deploy").map((file) => ({
+        ...file,
+        bytes: text("---\nname: deploy\ndescription: Use again\n---\nAgain.\n"),
+      })),
+      label: "deploy",
+      source: "upload",
+      skill: true,
+    });
+    expect(upload).toEqual({ outcome: "name_retired" });
+  });
+
+  test("a session that pinned it resumes with it: a new claim names it and the worker is served it", async () => {
+    const ws = await workspace();
+    const deploy = await ws.version("deploy");
+    expect((await ws.attach(deploy)).outcome).toBe("recorded");
+    const accepted = await createPostgresSessionUnitOfWork(
+      db,
+    ).acceptInputAtomic({
+      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      principal: ws.owner,
+      idempotencyKey: randomUUID(),
+      payloadHash: randomUUID(),
+      agentReleaseId: ws.agentReleaseId,
+      model: TEST_MODEL,
+      repository: {
+        id: "sample-app",
+        url: "https://example.invalid/app.git",
+        branch: "main",
+      },
+      message: "first input",
+      extensions: [
+        {
+          bundle_id: deploy.id,
+          name: "deploy",
+          digest: deploy.digest,
+          scope: "agent" as const,
+        },
+      ],
+    });
+    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+    await removedByPath(ws, deploy);
+
+    const gateway = testWorkerGateway(
+      db,
+      testSessionCatalog({
+        repositories: {
+          "sample-app": {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+            auth: { kind: "github_app", registered: true },
+          },
+        },
+      }),
+      { extensions: ws.service },
+    );
+    const { executionId, generation, nonce } = await launchSession(db, {
+      sessionId: accepted.response.session_id,
+    });
+    const claimed = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: executionId,
+        execution_generation: generation,
+        credential: { kind: "launch_nonce", nonce },
+      },
+    );
+    expect(
+      claimed.runtime_config.extensions?.map((bundle) => bundle.digest),
+    ).toEqual([deploy.digest]);
+    const { principal } = workerOf(claimed, executionId);
+    const served = await gateway.extensionBundle(principal, {
+      attemptId: principal.kind === "session" ? principal.attemptId : "",
+      digest: deploy.digest,
+    });
+    expect(served.digest).toBe(deploy.digest);
     expect(served.tar.byteLength).toBeGreaterThan(0);
   });
 });

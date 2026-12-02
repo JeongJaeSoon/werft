@@ -277,6 +277,21 @@ describe("createInstallationConfigSource", () => {
     expect(source.loaded()).toBe(true);
   });
 
+  test("timed parks are off until an admin saves them on: nothing saved reads timed_park_enabled false", async () => {
+    const memory = memoryStore();
+    const { source } = sourceOver(memory);
+    expect(await source.get("timed_park_enabled")).toBe(false);
+    expect((await source.view()).timed_park_enabled).toEqual({
+      value: false,
+      default: false,
+      saved: false,
+      blocked: false,
+    });
+    memory.saved.timed_park_enabled = true;
+    const { source: saved } = sourceOver(memory);
+    expect(await saved.get("timed_park_enabled")).toBe(true);
+  });
+
   test("a row a removed key left behind is read past, never blocking the others", async () => {
     const memory = memoryStore({ unknown_price_session_token_limit: 0 });
     const { source } = sourceOver(memory);
