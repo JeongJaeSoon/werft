@@ -13748,10 +13748,10 @@ export interface components {
                 has_scripts: boolean;
             }[];
             /**
-             * @description `queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything.
+             * @description `queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything. `running`: the check took longer than an answer waits for (20 seconds); it goes on, and what it records shows under the repository's last check. Checks that arrived meanwhile run after the answer.
              * @enum {string}
              */
-            outcome: "checked" | "queued" | "lease_lost";
+            outcome: "checked" | "queued" | "lease_lost" | "running";
         };
         PutSkillRepositoryRefRequest: {
             ref: string;
@@ -13989,8 +13989,8 @@ export interface components {
             }[];
             /** @description Null when the repository already followed that ref. */
             receipt_id: string | null;
-            /** @description The check this call ran at the new ref; null when the ref did not change. */
-            check: ("checked" | "queued" | "lease_lost") | null;
+            /** @description The check this call ran at the new ref; null when the ref did not change. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer. */
+            check: ("checked" | "queued" | "lease_lost" | "running") | null;
         };
         SetSkillRepositoryAccessRequest: {
             /**
@@ -14232,8 +14232,8 @@ export interface components {
             }[];
             /** @description Null when the repository already was read with an installation. */
             receipt_id: string | null;
-            /** @description The check this call ran with the installation; null when nothing changed. */
-            check: ("checked" | "queued" | "lease_lost") | null;
+            /** @description The check this call ran with the installation; null when nothing changed. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer. */
+            check: ("checked" | "queued" | "lease_lost" | "running") | null;
         };
         PutSkillRepositorySkillSwitchRequest: {
             enabled: boolean;
@@ -14471,8 +14471,8 @@ export interface components {
             }[];
             /** @description Null when the switch already was in that state. */
             receipt_id: string | null;
-            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
-            check: ("checked" | "queued" | "lease_lost") | null;
+            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. `running` when it took longer than an answer waits for (20 seconds); it goes on, and `last_check` shows its result once it ends. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
+            check: ("checked" | "queued" | "lease_lost" | "running") | null;
             /** @description Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it. */
             detached_agents?: {
                 /** Format: uuid */

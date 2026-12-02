@@ -330,6 +330,7 @@ export const SKILL_CHECK_OUTCOME_VALUES = [
   "checked",
   "queued",
   "lease_lost",
+  "running",
 ] as const;
 export type SkillCheckOutcome = (typeof SKILL_CHECK_OUTCOME_VALUES)[number];
 
