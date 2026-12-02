@@ -219,6 +219,10 @@ describe("a person's reason survives the tool answer", () => {
           actor: stored.requested_by,
         }),
         runningTurn: async () => null,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services,
     });

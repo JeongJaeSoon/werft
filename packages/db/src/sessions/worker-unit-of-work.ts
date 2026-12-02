@@ -122,6 +122,7 @@ import {
   recordEnvRefusal,
 } from "../access-control/env-variables.ts";
 import {
+  enqueueCheckpointFallbackNotices,
   enqueueSessionModelMoveNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -4287,6 +4288,11 @@ export function createPostgresWorkerUnitOfWork(
           },
           turnRowId: null,
           now: input.now,
+        });
+        await enqueueCheckpointFallbackNotices(tx, {
+          sessionId: fence.sessionId,
+          pointerRevision: input.pointerRevision,
+          restoredRevision: base,
         });
         return { outcome: "ok" };
       });

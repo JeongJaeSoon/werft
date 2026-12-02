@@ -17,6 +17,7 @@ import {
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
+import { createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith } from "./sessions/workspace-mcp-egress.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -24,6 +25,7 @@ import {
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
+import { slackSessionPlaceParticipation } from "./surface/session-slack-place.ts";
 import { createPostgresChannelMemberStore as createChannelMemberStoreWith } from "./surface/slack-channel-members.ts";
 
 export * from "./access-control/agent-admins.ts";
@@ -260,6 +262,10 @@ export const createPostgresSessionControl = (
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, slackSessionStopParticipation);
 
+/** The workspace MCP egress, judging a session's place by its Slack threads. */
+export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
+  createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
+
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);
@@ -319,7 +325,10 @@ export * from "./sessions/telemetry-ingest-store.ts";
 export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
-export * from "./sessions/workspace-mcp-egress.ts";
+export {
+  type SessionPlaceParticipation,
+  sessionWorkspaceMcpOf,
+} from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/bound-replies.ts";
 export * from "./surface/channel-scope.ts";
