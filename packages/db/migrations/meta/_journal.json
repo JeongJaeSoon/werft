@@ -2367,6 +2367,13 @@
       "when": 1796240737640,
       "tag": "0428_slack_stop_failed_drop_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 430,
+      "version": "7",
+      "when": 1796251245702,
+      "tag": "0430_agent_memory_folder",
+      "breakpoints": true
     }
   ]
 }
