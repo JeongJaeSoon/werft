@@ -291,6 +291,7 @@ describe("에이전트 목록", () => {
       bound_credential_refs: [],
       admins: [],
       needs_input_count: 0,
+      parked_wait_count: 0,
       slack_action: null,
     };
     const agents = [
@@ -384,6 +385,7 @@ describe("에이전트 목록", () => {
       admins: [],
       needs_input_count: 0,
       running_count: 0,
+      parked_wait_count: 0,
       slack_action: null,
       engine: "codex_app_server",
       channels: [],
@@ -804,6 +806,7 @@ describe("에이전트 목록 탭과 검색", () => {
         bound_credential_refs: [],
         admins: [],
         needs_input_count: 0,
+        parked_wait_count: 0,
         slack_action: null,
         running_count,
         engine: "claude_agent_sdk" as const,
@@ -1149,6 +1152,7 @@ describe("Slack 조치 링크", () => {
         admins: [],
         needs_input_count: 0,
         running_count: 0,
+        parked_wait_count: 0,
         slack_action: action,
         engine: null,
         channels: [],

@@ -333,6 +333,7 @@ describe("GET /v1/agents", () => {
       admins: [],
       needs_input_count: 0,
       running_count: 0,
+      parked_wait_count: 0,
       slack_action: null,
       engine: "codex_app_server",
       channels: [],

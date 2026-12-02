@@ -8,6 +8,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { agentSummaries } from "./agents/agent-summaries.ts";
 import { remindParkedGroups } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -15,6 +16,7 @@ import {
   agentAdmins,
   agentIdentities,
   agentReleases,
+  agentVersions,
   linkedAccounts,
   memberships,
   pendingRequests,
@@ -115,10 +117,18 @@ async function world(input: { channel: "web" | "slack"; thread: boolean }) {
     },
     { userId: admin },
   );
+  const versionId = crypto.randomUUID();
+  await db.insert(agentVersions).values({
+    id: versionId,
+    agentId,
+    versionNo: 1,
+    card: { capabilities: { mcp: null } },
+    contentSha256: "a".repeat(64),
+  });
   await db.insert(agentReleases).values({
     id: releaseId,
     agentId,
-    versionId: crypto.randomUUID(),
+    versionId,
     cardSha256: "0".repeat(64),
     connectionId: TEST_CONNECTION_ID,
     ...releaseSpecColumns(),
@@ -494,6 +504,38 @@ describe("the group stops waiting", () => {
         [w.keyOf("first", w.admin)]: ["failed", "not_addressed"],
       });
     }
+  });
+});
+
+describe("the agent's summary for the admin home", () => {
+  test("counts the sessions parked waiting on approval, whatever their stored status, and not one parked without a park time or answered", async () => {
+    const w = await world({ channel: "web", thread: false });
+    const count = async () =>
+      (
+        await agentSummaries(db, w.workspaceId, [w.agentId], {
+          userId: w.admin,
+          apiKeyId: null,
+        })
+      ).get(w.agentId)?.parked_wait_count;
+    await db
+      .update(sessions)
+      .set({ status: "idle" })
+      .where(eq(sessions.id, w.sessionId));
+    expect(await count()).toBe(1);
+    await db
+      .update(pendingRequests)
+      .set({ parkAt: null })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    expect(await count()).toBe(0);
+    await db
+      .update(pendingRequests)
+      .set({
+        parkAt: new Date(),
+        resolvedAt: new Date(),
+        answeredAt: new Date(),
+      })
+      .where(eq(pendingRequests.sessionId, w.sessionId));
+    expect(await count()).toBe(0);
   });
 });
 

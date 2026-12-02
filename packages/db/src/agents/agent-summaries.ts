@@ -29,6 +29,7 @@ import {
   surfaceBindings,
   users,
 } from "../schema.ts";
+import { parkedGroupWaits } from "../sessions/index.ts";
 import { actionableOfSession } from "../sessions/pending-status.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
@@ -56,7 +57,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 
 /**
- * The summaries of a page of agents in eight statements whatever its size,
+ * The summaries of a page of agents in nine statements whatever its size,
  * matching what the agent, admins, bindings, session list and Slack reads
  * would show one by one.
  */
@@ -203,6 +204,28 @@ export async function agentSummaries(
         )
         .groupBy(agentReleases.agentId)
     ).map((row) => [row.agentId, row]),
+  );
+
+  // Whatever their stored status: a parked session may read as idle.
+  const parked = new Map(
+    (
+      await db
+        .select({
+          agentId: agentReleases.agentId,
+          count: sql<number>`count(*)::int`,
+        })
+        .from(sessions)
+        .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
+        .where(
+          and(
+            eq(sessions.ownerId, workspaceId),
+            inArray(agentReleases.agentId, found),
+            sessionVisibleTo(db, viewer),
+            parkedGroupWaits(sql`${sessions.id}`),
+          ),
+        )
+        .groupBy(agentReleases.agentId)
+    ).map((row) => [row.agentId, row.count]),
   );
 
   // The agent's created app as its Slack tab reads it: an active bot
@@ -395,6 +418,7 @@ export async function agentSummaries(
       admins: admins.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,
+      parked_wait_count: parked.get(version.agentId) ?? 0,
       slack_action: slack.get(version.agentId) ?? null,
       engine: engines.get(version.agentId) ?? null,
       channels: channelsOf(

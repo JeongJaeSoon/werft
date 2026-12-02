@@ -94,6 +94,7 @@ const listed = (
     slack_action: null,
     engine: null,
     channels: [],
+    parked_wait_count: 0,
     ...counts,
   },
 });
