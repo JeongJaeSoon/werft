@@ -15,6 +15,7 @@ import {
 import { asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresWorkerUnitOfWork } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -24,10 +25,7 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  moveSessionsToSuccessors,
-} from "./sessions/worker-unit-of-work.ts";
+import { moveSessionsToSuccessors } from "./sessions/worker-unit-of-work.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
   makeFixtureRelease,

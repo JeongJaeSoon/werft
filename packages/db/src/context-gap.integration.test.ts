@@ -19,7 +19,11 @@ import {
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "./index.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   checkpoints,
@@ -31,11 +35,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "./schema.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,

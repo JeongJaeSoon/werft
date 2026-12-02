@@ -7,8 +7,8 @@ import {
   type WorkerGateway,
   type WorkerPrincipal,
 } from "@werft-ai/platform";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
-import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 
 /**
  * A gateway whose checkpoints all verify, with a session budget no test

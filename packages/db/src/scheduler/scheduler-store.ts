@@ -81,7 +81,10 @@ import {
   recordEvent,
   restoreRetryDue,
 } from "../sessions/index.ts";
-import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  type WorkerSources,
+} from "../sessions/worker-unit-of-work.ts";
 import {
   launchFailedCause,
   noCapacityCause,
@@ -230,13 +233,15 @@ function waitedSinceCapacityWait() {
   return sql<number>`(extract(epoch from (${DB_NOW} - ${workerLaunches.capacityWaitSince})) * 1000)::float8`;
 }
 
+/** The scheduler, with the surface's part its worker side reads sources through. */
 export function createPostgresSchedulerStore(
   db: Database,
+  sources: WorkerSources,
   options: PostgresSchedulerStoreOptions,
 ): SchedulerStore {
   const nonceTtlMs = options.nonceTtlMs ?? DEFAULT_NONCE_TTL_MS;
   const budgetNow = () => readSetting(options.sessionBudget);
-  const work = createPostgresWorkerUnitOfWork(db, {
+  const work = createPostgresWorkerUnitOfWork(db, sources, {
     ...(options.logger ? { logger: options.logger } : {}),
   });
   return {

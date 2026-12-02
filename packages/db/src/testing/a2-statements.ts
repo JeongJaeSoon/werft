@@ -32,6 +32,7 @@ import { requestReplyJudgment } from "../conversations/conversation-judgments.ts
 import { createPostgresConversationReadToolStore } from "../conversations/conversation-read-tools.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   adoptSessionParent,
   fillSessionParents,
@@ -967,12 +968,16 @@ export async function a2Statements(
   }
   // A place no turn holds: the check reads, and stops nothing.
   await path("stopSessionsOnDeletedSource (no session holds it)", () =>
-    stopSessionsOnDeletedSource(db, {
-      workspaceId: ws,
-      teamId: TEAM,
-      channelId: DM_CHANNEL,
-      ts: "600.970009",
-    }),
+    stopSessionsOnDeletedSource(
+      db,
+      {
+        workspaceId: ws,
+        teamId: TEAM,
+        channelId: DM_CHANNEL,
+        ts: "600.970009",
+      },
+      conversationSessionSourceParticipation,
+    ),
   );
   // A reply held for the thread's work, recorded with no session: its work
   // is the session the thread's link named when it was held.
@@ -1879,10 +1884,12 @@ export async function a2Statements(
         .where(eq(sessions.id, parkedHere))
         .for("update");
       if (!row) throw new Error("no parked session");
-      carried = await closeParkedGroup(tx as unknown as Database, row, {
-        by: "answer",
-        at: new Date(),
-      });
+      carried = await closeParkedGroup(
+        tx as unknown as Database,
+        row,
+        { by: "answer", at: new Date() },
+        conversationSessionSourceParticipation,
+      );
     }),
   );
   const carriedTurns = rowsOf<{ sequence: number; sources: unknown }>(
@@ -1914,11 +1921,11 @@ export async function a2Statements(
   await path("deliveredTurnInput (after a cut-off web input)", () =>
     db.transaction(async (tx) => {
       delivered = (
-        await deliveredTurnInput(tx as unknown as Database, {
-          turn: nextTurn,
-          workspaceId: ws,
-          redelivery: false,
-        })
+        await deliveredTurnInput(
+          tx as unknown as Database,
+          { turn: nextTurn, workspaceId: ws, redelivery: false },
+          conversationSessionSourceParticipation,
+        )
       ).message;
     }),
   );

@@ -4,12 +4,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresSessionReader } from "./index.ts";
 import * as schema from "./schema.ts";
 import { sessions } from "./schema.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./sessions/postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000000a");

@@ -194,7 +194,11 @@ import {
   logControlResult,
 } from "./control-observability.ts";
 import { terminateReceiptResult } from "./control-unit-of-work.ts";
-import { deliveredTurnInput, recordCutOff } from "./cut-off-input.ts";
+import {
+  deliveredTurnInput,
+  type InputSources,
+  recordCutOff,
+} from "./cut-off-input.ts";
 import { CLOSE, drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { deleteAttemptEgressDenials } from "./egress-denials.ts";
 import {
@@ -211,6 +215,7 @@ import {
 } from "./fence.ts";
 import {
   abandonUndeliveredParked,
+  type ContinuationSources,
   closeParkedGroup,
   settleContinuationInputs,
 } from "./parked-group.ts";
@@ -244,6 +249,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { movedSessionPin } from "./session-spec-pin.ts";
+import { refuseWithoutSources } from "./source-participation.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import {
   settleTurnInterrupts,
@@ -2396,10 +2402,24 @@ function authorizeEgressLocked(
   });
 }
 
+/** The surface's part a worker's side of a session reads sources through. */
+export type WorkerSources = InputSources & ContinuationSources;
+
+/**
+ * The worker's side of a session, with the surface's part in sources: what
+ * a delivered turn's input reads of where it came from, and what a parked
+ * turn carried on is stored with. Refused without it.
+ */
 export function createPostgresWorkerUnitOfWork(
   db: Database,
+  sources: WorkerSources,
   options: { logger?: StructuredLogger } = {},
 ): WorkerUnitOfWork {
+  refuseWithoutSources(sources, [
+    "lockedDeletedSource",
+    "inputReadable",
+    "continuedSources",
+  ]);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -3234,11 +3254,11 @@ export function createPostgresWorkerUnitOfWork(
         }
         // Reading the input may wait on a delete's source mark locks: the
         // lease is judged again after it, before anything is handed over.
-        const delivered = await deliveredTurnInput(tx, {
-          turn,
-          workspaceId: fenced.session.workspaceId,
-          redelivery,
-        });
+        const delivered = await deliveredTurnInput(
+          tx,
+          { turn, workspaceId: fenced.session.workspaceId, redelivery },
+          sources,
+        );
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
@@ -4931,10 +4951,12 @@ export function createPostgresWorkerUnitOfWork(
             .where(eq(sessions.id, session.id))
             .limit(1);
           if (settled) {
-            await closeParkedGroup(tx, settled, {
-              by: "execution_gone",
-              at: observedAt,
-            });
+            await closeParkedGroup(
+              tx,
+              settled,
+              { by: "execution_gone", at: observedAt },
+              sources,
+            );
           }
         }
         if (closedNow) {

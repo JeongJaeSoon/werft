@@ -5,7 +5,6 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
-import { servedTitle } from "../conversations/index.ts";
 import {
   decodeToolCallCursor,
   encodeToolCallCursor,
@@ -14,6 +13,7 @@ import {
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 import { periodParts, scopeOf } from "./tool-calls.ts";
 
 const stamp = (date: Date) => sql`${date.toISOString()}::timestamptz`;
@@ -48,6 +48,7 @@ export async function toolCallPage(
   db: Database,
   filter: UsageSummaryFilter,
   options: UsageToolCallsFilter & { until: Date },
+  sources: Pick<SessionSourceParticipation, "servedTitle">,
 ): Promise<{ calls: UsageToolCallRecord[]; nextCursor: string | null }> {
   const scope = scopeOf(filter, options.agentId);
   const cursor =
@@ -63,7 +64,7 @@ export async function toolCallPage(
           WHERE sessions.id = c.session_id AND sessions.owner_id = ${options.ownerId}
             AND ${sessionVisibleTo(db, options.viewer)}
         ) THEN s.id END AS session_id,
-        ${servedTitle("s")} AS title
+        ${sources.servedTitle("s")} AS title
       FROM tool_calls c
       JOIN sessions s ON s.id = c.session_id
       LEFT JOIN agent_releases ar ON ar.id = s.agent_release_id

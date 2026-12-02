@@ -10,6 +10,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "../db-clock.ts";
+import {
+  createPostgresSessionReader,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
@@ -23,11 +27,7 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * The turn right after one its worker's lost lease cut off is handed the

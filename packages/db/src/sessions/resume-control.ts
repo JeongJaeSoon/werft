@@ -29,7 +29,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
-import { closeParkedGroup } from "./parked-group.ts";
+import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
@@ -275,16 +275,18 @@ export async function resumePauseFamily(
   tx: Database,
   session: SessionRow,
   context: ResumeContext,
+  sources: ContinuationSources,
 ): Promise<ResumeSessionResult> {
   return session.admissionState === "pausing"
     ? cancelPause(tx, session, context)
-    : resumePaused(tx, session, context);
+    : resumePaused(tx, session, context, sources);
 }
 
 async function resumePaused(
   tx: Database,
   session: SessionRow,
   context: ResumeContext,
+  sources: ContinuationSources,
 ): Promise<ResumeSessionResult> {
   const { now } = context;
   const unknown = await earliestUnknownTurn(tx, session.id);
@@ -300,10 +302,12 @@ async function resumePaused(
   }
   // A parked turn is carried on by this resume, once nothing it asked is
   // still open: an answer or an expiry stands for each.
-  const parked = await closeParkedGroup(tx, session, {
-    by: "resume",
-    at: await dbNow(tx),
-  });
+  const parked = await closeParkedGroup(
+    tx,
+    session,
+    { by: "resume", at: await dbNow(tx) },
+    sources,
+  );
   if (parked.outcome === "pending_requests_open") return parked;
 
   await moveToResuming(tx, session, {

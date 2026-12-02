@@ -8,8 +8,11 @@ import {
   enqueueModelCutNotices,
   enqueueSessionModelMoveNotices,
 } from "./access-control/model-cut-notices.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
-import { createPostgresSchedulerStore } from "./scheduler/scheduler-store.ts";
 import * as schema from "./schema.ts";
 import {
   agentAdmins,
@@ -29,10 +32,7 @@ import {
   workspaces,
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
-import {
-  createPostgresWorkerUnitOfWork,
-  moveSessionsToSuccessors,
-} from "./sessions/worker-unit-of-work.ts";
+import { moveSessionsToSuccessors } from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
   releaseSpecColumns,

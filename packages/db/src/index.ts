@@ -1,11 +1,17 @@
+import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import type { Database } from "./queries.ts";
+import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
+import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
+import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
 import {
   createPostgresSessionReader as createSessionReaderWith,
   createPostgresSessionUnitOfWork as createSessionUnitOfWorkWithoutSurface,
 } from "./sessions/postgres-unit-of-work.ts";
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
+import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -143,9 +149,7 @@ export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/neutral-fields.ts";
 export * from "./sessions/operator-close.ts";
-export { expireParkedGroups } from "./sessions/parked-group.ts";
 export * from "./sessions/pending-control.ts";
-export { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export {
   parkDueRequests,
@@ -155,7 +159,7 @@ export {
 
 /*
  * The session runtime's factories as the product runs them: with Slack's
- * part in each. This is the one place the two are put together; the names
+ * and the conversations' part in each. This is the one place the two are put together; the names
  * are the session factories', so a caller of @werft-ai/db passes no part.
  */
 
@@ -165,17 +169,37 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
 
-/** The session reads: a task's detail counts its threads' activity. */
+/**
+ * The session reads: a deleted source withholds what it gave, and a task's
+ * detail counts its threads' activity.
+ */
 export const createPostgresSessionReader = (
   db: Database,
-  options?: Parameters<typeof createSessionReaderWith>[1],
-) => createSessionReaderWith(db, options, slackSessionCloseParticipation);
+  options?: Parameters<typeof createSessionReaderWith>[2],
+) =>
+  createSessionReaderWith(
+    db,
+    sessionSources,
+    options,
+    slackSessionCloseParticipation,
+  );
 
-/** The owner's controls: a resume or recovery waits on a channel's stop. */
+/**
+ * The owner's controls: a resume or recovery waits on a channel's stop, and
+ * a resumed parked turn carries its sources on.
+ */
 export const createPostgresSessionControl = (
   db: Database,
   options?: Parameters<typeof createSessionControlWith>[2],
-) => createSessionControlWith(db, slackSessionInputParticipation, options);
+) =>
+  createSessionControlWith(
+    db,
+    {
+      sessionHeld: slackSessionInputParticipation.sessionHeld,
+      continuedSources: sessionSources.continuedSources,
+    },
+    options,
+  );
 
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>
@@ -184,6 +208,37 @@ export const createPostgresSessionStops = (db: Database) =>
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);
+
+/** The pending requests: a deleted source hides its request and title. */
+export const createPostgresPendingRequests = (db: Database) =>
+  createPendingRequestsWith(db, sessionSources);
+
+/** The reconciler's pass over lapsed parks: a turn carried on keeps its sources. */
+export const expireParkedGroups = (
+  db: Database,
+  options: Parameters<typeof expireParkedGroupsWith>[2],
+) => expireParkedGroupsWith(db, sessionSources, options);
+
+/** The interrupts: a parked turn carried on keeps its sources. */
+export const createPostgresTurnInterrupts = (
+  db: Database,
+  options?: Parameters<typeof createTurnInterruptsWith>[2],
+) => createTurnInterruptsWith(db, sessionSources, options);
+
+/**
+ * The worker's side: a delivered input leaves out a deleted source's, and a
+ * parked turn carried on keeps its sources.
+ */
+export const createPostgresWorkerUnitOfWork = (
+  db: Database,
+  options?: Parameters<typeof createWorkerUnitOfWorkWith>[2],
+) => createWorkerUnitOfWorkWith(db, sessionSources, options);
+
+/** The scheduler, whose worker side reads sources as createPostgresWorkerUnitOfWork does. */
+export const createPostgresSchedulerStore = (
+  db: Database,
+  options: Parameters<typeof createSchedulerStoreWith>[2],
+) => createSchedulerStoreWith(db, sessionSources, options);
 
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
@@ -206,7 +261,6 @@ export * from "./sessions/telemetry-ingest-store.ts";
 export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
-export { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 export * from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/bound-replies.ts";

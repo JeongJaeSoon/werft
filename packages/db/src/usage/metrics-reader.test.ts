@@ -9,11 +9,11 @@ import {
 import { PGlite } from "@electric-sql/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
-import { createPostgresWorkerUnitOfWork } from "../sessions/worker-unit-of-work.ts";
 import { readPlatformMetrics } from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 

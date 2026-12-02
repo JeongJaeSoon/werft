@@ -14,7 +14,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionControl } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  createPostgresSessionControl,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   approvalCheckpoints,
@@ -23,10 +26,7 @@ import {
   turns,
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import {
-  createPostgresPendingRequests,
-  parkTurnRequests,
-} from "./sessions/pending-requests.ts";
+import { parkTurnRequests } from "./sessions/pending-requests.ts";
 import { NOT_NOW_RETRY_MS, parkDueRequests } from "./sessions/timed-park.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { claimedSession } from "./testing/sessions.ts";

@@ -6,6 +6,7 @@ import {
 import type { StoredSourceSet } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import {
+  conversationSessionSourceParticipation,
   deleteChannelSummary,
   dropBufferedInputs,
   leaveMentionThreadResets,
@@ -420,7 +421,11 @@ export async function deleteConversationRecords(
   const sessionsStopped: string[] = [];
   for (const { ts } of adminMarks) {
     sessionsStopped.push(
-      ...(await stopSessionsOnDeletedSource(db, { ...place, ts })),
+      ...(await stopSessionsOnDeletedSource(
+        db,
+        { ...place, ts },
+        conversationSessionSourceParticipation,
+      )),
     );
   }
   const removed =

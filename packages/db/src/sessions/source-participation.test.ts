@@ -1,0 +1,62 @@
+import { describe, expect, test } from "bun:test";
+import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import * as bound from "../index.ts";
+import type { Database } from "../queries.ts";
+import { createPostgresSchedulerStore } from "../scheduler/scheduler-store.ts";
+import { createPostgresSessionControl } from "./control-unit-of-work.ts";
+import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
+import { createPostgresPendingRequests } from "./pending-requests.ts";
+import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
+import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
+
+// A database no factory may touch while it refuses: any statement throws.
+const untouched = new Proxy({} as Database, {
+  get() {
+    throw new Error("a statement was sent");
+  },
+});
+const NEEDS = "the session runtime needs its surface's part in sources";
+const none = undefined as unknown as SessionSourceParticipation;
+// A part missing one function stands for one put together by hand.
+const { directSourceDeletedAt: _d, ...withoutDeletedAt } =
+  conversationSessionSourceParticipation;
+const partial = withoutDeletedAt as unknown as SessionSourceParticipation;
+
+describe("a session factory without the surface's part in sources", () => {
+  test("the reads, the pending requests, the interrupts, the worker's side and the scheduler refuse before any statement", () => {
+    for (const part of [none, partial]) {
+      expect(() => createPostgresSessionReader(untouched, part)).toThrow(NEEDS);
+      expect(() => createPostgresPendingRequests(untouched, part)).toThrow(
+        NEEDS,
+      );
+    }
+    expect(() => createPostgresTurnInterrupts(untouched, none)).toThrow(NEEDS);
+    expect(() => createPostgresWorkerUnitOfWork(untouched, none)).toThrow(
+      NEEDS,
+    );
+    expect(() =>
+      createPostgresSchedulerStore(untouched, none, {
+        connectForLock: () => {
+          throw new Error("no lock");
+        },
+      } as unknown as Parameters<typeof createPostgresSchedulerStore>[2]),
+    ).toThrow(NEEDS);
+  });
+
+  test("the owner's controls refuse a part that holds a session but stores no carried-on turn", () => {
+    expect(() =>
+      createPostgresSessionControl(untouched, {
+        sessionHeld: async () => false,
+      } as unknown as Parameters<typeof createPostgresSessionControl>[1]),
+    ).toThrow("the controls need the part of the surface that holds a session");
+  });
+
+  test("the factories @werft-ai/db exports are given the part, and take no statement to be made", () => {
+    expect(() => bound.createPostgresSessionReader(untouched)).not.toThrow();
+    expect(() => bound.createPostgresPendingRequests(untouched)).not.toThrow();
+    expect(() => bound.createPostgresTurnInterrupts(untouched)).not.toThrow();
+    expect(() => bound.createPostgresWorkerUnitOfWork(untouched)).not.toThrow();
+    expect(() => bound.createPostgresSessionControl(untouched)).not.toThrow();
+  });
+});

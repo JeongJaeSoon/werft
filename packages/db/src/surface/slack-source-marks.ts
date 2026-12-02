@@ -1,5 +1,6 @@
 import { type SQL, sql } from "drizzle-orm";
 import {
+  conversationSessionSourceParticipation,
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
   editBufferedMessage,
@@ -115,7 +116,11 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
       // the control lock order (launch, then session), never inside the
       // mark lock. A redelivered delete reaches here as a duplicate and
       // stops whatever a failure left running.
-      await stopSessionsOnDeletedSource(db, mark);
+      await stopSessionsOnDeletedSource(
+        db,
+        mark,
+        conversationSessionSourceParticipation,
+      );
       return recorded;
     },
     markEdited(mark, body) {

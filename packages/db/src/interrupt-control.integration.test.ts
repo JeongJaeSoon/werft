@@ -25,6 +25,11 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import {
+  createPostgresPendingRequests,
+  createPostgresTurnInterrupts,
+  createPostgresWorkerUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   controlIntents,
@@ -34,13 +39,10 @@ import {
   turns,
   unassignedSessions,
 } from "./schema.ts";
-import { createPostgresTurnInterrupts } from "./sessions/interrupt-control.ts";
 import { reconcileOverdueInterrupts } from "./sessions/lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,
