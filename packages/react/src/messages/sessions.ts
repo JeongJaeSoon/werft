@@ -139,6 +139,8 @@ export const sessionsKo = {
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
+  "session.pending.parked":
+    "답을 기다리며 일시 정지했습니다. {at}까지 답이 없으면 거절로 보고 이어서 진행합니다.",
   "session.answer.input": "요청 내용 보기",
   "session.answer.allow": "승인",
   "session.answer.deny": "거부",
@@ -253,6 +255,8 @@ export const sessionsKo = {
   "inbox.loading": "답을 기다리는 세션을 불러오는 중",
   "inbox.open": "세션 열기",
   "inbox.waited": "{minutes}분째 대기",
+  "inbox.parked": "일시 정지",
+  "inbox.answerBy": "{at}까지 답할 수 있음",
 
   "session.events": "이벤트",
   "session.events.empty": "아직 이벤트가 없습니다.",
@@ -489,6 +493,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
     "This request has expired and can no longer be answered.",
+  "session.pending.parked":
+    "Paused while waiting for an answer. If nobody answers by {at}, the request is denied and the session carries on.",
   "session.answer.input": "Show request",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
@@ -604,6 +610,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "inbox.loading": "Loading sessions waiting for an answer",
   "inbox.open": "Open session",
   "inbox.waited": "Waiting {minutes} min",
+  "inbox.parked": "Paused",
+  "inbox.answerBy": "answer by {at}",
 
   "session.events": "Events",
   "session.events.empty": "No events yet.",
@@ -838,6 +846,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
+  "session.pending.parked":
+    "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、続きを進めます。",
   "session.answer.input": "リクエスト内容を表示",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
@@ -954,6 +964,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "inbox.loading": "回答待ちのセッションを読み込み中",
   "inbox.open": "セッションを開く",
   "inbox.waited": "{minutes} 分待機中",
+  "inbox.parked": "一時停止中",
+  "inbox.answerBy": "{at}まで回答できます",
 
   "session.events": "イベント",
   "session.events.empty": "イベントはまだありません。",

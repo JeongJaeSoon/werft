@@ -698,6 +698,11 @@ export function PendingAnswers({
       ? outcome.text
       : undefined;
   const expires = (at: string) => t("session.pending.expires", { at });
+  // A parked group expires together, at its earliest.
+  const parkedUntil = items
+    .filter((request) => request.state === "parked")
+    .map((request) => request.expires_at)
+    .sort()[0];
   const question = (
     request: Extract<PendingRequest, { kind: "question" }>,
     variant: "card" | "plain",
@@ -750,6 +755,13 @@ export function PendingAnswers({
         }
       />
       {reason === undefined || summary ? null : <Reason text={reason} />}
+      {parkedUntil === undefined || summary ? null : (
+        <Reason
+          text={t("session.pending.parked", {
+            at: formatTimestamp(parkedUntil, locale),
+          })}
+        />
+      )}
       {items.length === 0 ? (
         showEmpty ? (
           <p className="m-0 text-muted-foreground text-body">

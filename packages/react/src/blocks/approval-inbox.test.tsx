@@ -780,6 +780,68 @@ describe("ApprovalInbox", () => {
     });
   }
 
+  test("park된 요청의 요약 줄은 대기 시간 뒤에 일시 정지와 답할 수 있는 때를 붙이고, 기다리는 요청의 줄에는 붙이지 않는다", async () => {
+    const parked: PendingRequest = {
+      ...permission("req_1", "Bash"),
+      state: "parked",
+      expires_at: "2026-10-28T00:59:00.000Z",
+    };
+    const view = renderInbox({
+      open: [parked, { ...permission("req_2", "Read"), state: "waiting" }],
+      layout: "summary",
+      title: "hello.txt",
+      agent: "Repo Helper",
+      extra: { now: Date.parse("2026-10-21T01:11:00.000Z") },
+    });
+    await view.findByText("Permission request: Bash");
+    const [first, second] = [
+      ...view.container.querySelectorAll("[data-slot='approval-row']"),
+    ] as HTMLElement[];
+    expect(first?.textContent).toMatch(
+      new RegExp(
+        `Repo Helper · ${SHORT} · Waiting 12 min · Paused · answer by \\S`,
+      ),
+    );
+    const parts = [...(first?.querySelectorAll("span") ?? [])].map((part) => [
+      part.textContent,
+      part.className,
+    ]);
+    expect(parts).toContainEqual([" · Paused", "whitespace-nowrap"]);
+    expect(second?.textContent).toContain("Waiting 12 min");
+    expect(second?.textContent).not.toContain("Paused");
+  });
+
+  test("세션 화면의 요청 목록은 park된 묶음이 언제까지 답을 받고 그 뒤 거절로 이어 가는지 한 줄로 말한다", async () => {
+    const parked: PendingRequest = {
+      ...permission("req_1", "Bash"),
+      state: "parked",
+      expires_at: "2026-10-28T00:59:00.000Z",
+    };
+    const view = renderInbox({
+      open: [],
+      body: <PendingAnswers sessionId={SESSION_ID} items={[parked]} />,
+    });
+    expect(
+      (
+        await view.findByText(
+          /^Paused while waiting for an answer\. If nobody answers by /,
+        )
+      ).textContent,
+    ).toMatch(/, the request is denied and the session carries on\.$/);
+    view.unmount();
+    const waiting = renderInbox({
+      open: [],
+      body: (
+        <PendingAnswers
+          sessionId={SESSION_ID}
+          items={[{ ...permission("req_1", "Bash"), state: "waiting" }]}
+        />
+      ),
+    });
+    await waiting.findByText("Permission request: Bash");
+    expect(waiting.queryByText(/Paused while waiting/)).toBeNull();
+  });
+
   test("대기 목록을 다시 읽으면 내게 온 이유도 다시 읽는다", async () => {
     const view = renderInbox({
       open: [QUESTION],
