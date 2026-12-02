@@ -15,7 +15,6 @@ import {
   type M1SummaryOutcome,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import type { ChannelSummarySourceKey } from "../ports/channel-summary-store.ts";
 import {
   type CurrentPost,
   type FittedContext,
@@ -26,6 +25,7 @@ import type {
   ConversationCallExecutor,
   ConversationCallResult,
 } from "./conversation-call-executor.ts";
+import type { ChannelSummarySourceKey } from "./ports/channel-summary-store.ts";
 import type { SourceKey } from "./source-sets.ts";
 
 /** The answer is one small JSON object, with at most one summary sentence. */
