@@ -195,7 +195,7 @@ export const slackEn = {
     "Turn on Listen quietly first to choose Answer when called.",
   "slack.rollout.confirmTitle": "Turn on Answer when called?",
   "slack.rollout.confirm": "Turn on",
-  "slack.rollout.adminOnly": "Only a workspace owner or admin can change this.",
+  "slack.rollout.adminOnly": "Only a workspace admin can change this.",
   "slack.rollout.savedOn": "Answer when called is on.",
   "slack.rollout.savedShadow": "Switched to Listen quietly.",
   "slack.rollout.savedOff": "The conversation switch is off.",
