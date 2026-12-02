@@ -404,7 +404,11 @@ describe("POST /v1/admin/sessions/{id}/recovery-decisions", () => {
         {
           decideRecovery: async (_caller, _id, input) => {
             asked = input;
-            return { receipt_id: RECEIPT, receipt_status: "accepted" };
+            return {
+              receipt_id: RECEIPT,
+              receipt_status: "accepted",
+              refused: { reason_code: "caller_limited", dimension: "tool" },
+            };
           },
         },
       ),
@@ -418,6 +422,10 @@ describe("POST /v1/admin/sessions/{id}/recovery-decisions", () => {
       idempotencyKey: "key-1",
       body: DECISION,
       justification: DECISION.reason,
+    });
+    // A held-back turn's refusal is said, not dropped by the response schema.
+    expect(await response.json()).toMatchObject({
+      refused: { reason_code: "caller_limited", dimension: "tool" },
     });
   });
 

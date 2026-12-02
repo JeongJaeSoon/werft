@@ -2,9 +2,9 @@ import {
   adminTerminateSessionRequestSchema,
   auditReadRequestSchema,
   auditReadResponseSchema,
-  controlAcceptedResponseSchema,
   listAdminSessionsResponseSchema,
   recoveryDecisionRequestSchema,
+  recoveryDecisionResponseSchema,
   sessionIdParamsSchema,
   sessionShareSchema,
   setSessionShareRequestSchema,
@@ -94,7 +94,7 @@ export function registerSessionShareRoutes(
     );
     return jsonWithSchema(
       context,
-      controlAcceptedResponseSchema,
+      recoveryDecisionResponseSchema,
       accepted,
       202,
     );
