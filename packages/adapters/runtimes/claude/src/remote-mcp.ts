@@ -1,5 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import {
+  StreamableHTTPClientTransport,
+  StreamableHTTPError,
+} from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
@@ -108,7 +111,17 @@ export function remoteMcpRelay(server: RemoteMcpServer): {
     },
   );
   relay.server.setRequestHandler(ListToolsRequestSchema, async (_, extra) => {
-    const client = await connected();
+    let client: Client;
+    try {
+      client = await connected();
+    } catch (error) {
+      // The egress refuses the server for this session, as where its answers
+      // land: the engine goes on without its tools instead of failing it.
+      if (error instanceof StreamableHTTPError && error.code === 403) {
+        return { tools: [] };
+      }
+      throw error;
+    }
     const tools: Tool[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < MAX_LIST_PAGES; page++) {

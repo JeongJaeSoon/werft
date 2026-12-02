@@ -566,8 +566,13 @@ const usageOutcomeFiguresSchema = z.object({
   closed_pr_count: countSchema,
   // Only the sessions with a merged pull request.
   cost_of_merged_sessions_usd: costUsdSchema,
-  // Every session's cost over merged_pr_count; null with none merged.
+  // Every session's cost plus conversation_cost_usd, over merged_pr_count;
+  // null with none merged.
   cost_per_merged_pr_usd: costUsdSchema.nullable(),
+  // The calls of the conversation turns that opened these sessions, each
+  // turn once, apart from cost_usd; false while one of them is not settled.
+  conversation_cost_usd: costUsdSchema,
+  conversation_cost_complete: z.boolean(),
 });
 
 export const usageOutcomesResponseSchema = usageOutcomeFiguresSchema

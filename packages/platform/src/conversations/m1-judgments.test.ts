@@ -6,7 +6,6 @@ import {
   conversationJudgmentIdSchema,
   judgmentBatchIdSchema,
 } from "@werft-ai/contracts";
-import type { ChannelSummaryWriteResult } from "../ports/channel-summary-store.ts";
 import {
   type JudgmentBatch,
   type JudgmentBatchStore,
@@ -23,6 +22,7 @@ import {
   type M1ReplyWrite,
   runReplyJudgments,
 } from "./m1-judgments.ts";
+import type { ChannelSummaryWriteResult } from "./ports/channel-summary-store.ts";
 
 const quietLogger = { warn: () => {}, info: () => {} };
 
