@@ -69,6 +69,8 @@ export type PendingRequestsOptions = {
    * the host covers them.
    */
   onSessionAllow?: (allow: SessionAllow) => void;
+  /** The run's permission policy, registered with each permission request. */
+  policyDigest?: string;
   pollIntervalMs?: number;
   sleep?: (ms: number) => Promise<void>;
 };
@@ -142,6 +144,8 @@ type Pending = {
   rememberOffer: readonly { toolName: string; ruleContent?: string }[];
   /** The gateway holds its row. */
   registered: boolean;
+  /** Auto mode refused its call: the engine waits in a hook a park cannot keep. */
+  refusedCall: boolean;
   tool: string;
   toolCallId: string;
   settle: (decision: ApprovalDecisionPayload) => Promise<AnswerResult>;
@@ -242,6 +246,8 @@ export class PendingRequestRegistry {
       rememberOffer:
         request.kind === "permission" ? (request.rememberOffer ?? []) : [],
       registered: false,
+      refusedCall:
+        request.kind === "permission" && request.classifier !== undefined,
       tool: request.tool.name,
       toolCallId: request.toolCallId,
       settle: answer,
@@ -285,6 +291,11 @@ export class PendingRequestRegistry {
     for (const requestId of [...this.pending.keys()]) {
       this.close(requestId, { kind: "cancelled", reason, message });
     }
+  }
+
+  /** A request waits for a call auto mode refused. */
+  get holdsRefusedCall(): boolean {
+    return [...this.pending.values()].some((entry) => entry.refusedCall);
   }
 
   /**
@@ -630,6 +641,12 @@ export class PendingRequestRegistry {
                   ),
                 }),
             ...(request.acceptsNote === true ? { accepts_note: true } : {}),
+            ...(request.classifier === undefined
+              ? {}
+              : { classifier: request.classifier }),
+            ...(this.options.policyDigest === undefined
+              ? {}
+              : { policy_digest: this.options.policyDigest }),
           }
         : { kind: "question", questions: shown ?? [] };
     const turnId = this.options.scope().turn_id;

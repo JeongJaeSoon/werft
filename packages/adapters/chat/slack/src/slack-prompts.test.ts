@@ -137,6 +137,11 @@ describe("Slack prompt cards", () => {
         ja: "このセッション中は許可",
         en: "Allow for session",
       } as const;
+      const warnings = {
+        ko: "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: Bash(git status:*)",
+        ja: "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: Bash(git status:*)",
+        en: 'With "Allow for session", the same command is not asked about again in this session: Bash(git status:*)',
+      } as const;
       for (const locale of ["ko", "ja", "en"] as const) {
         const { blocks } = slackPromptMessage(
           permission({ command: "git status" }, { rememberOffer: [rule] }),
@@ -156,15 +161,60 @@ describe("Slack prompt cards", () => {
           type: "plain_text",
           text: copies[locale],
         });
-        // The card itself names the rule, as plain text, not only the dialog.
+        // The card itself names the rule, as plain text, and warns what
+        // the button keeps for the rest of the session.
         const hints = (blocks as { type: string; elements?: unknown[] }[])
           .filter((block) => block.type === "context")
           .flatMap((block) => block.elements ?? []);
         expect(hints).toContainEqual({
           type: "plain_text",
-          text: `${labels[locale]}: ${copies[locale]}`,
+          text: warnings[locale],
           emoji: false,
         });
+      }
+    });
+
+    test("a call auto mode refused is titled by its verdict, says why and what one allow does, and offers no session allow", () => {
+      const titles = {
+        blocked: "*Auto mode blocked a tool call*",
+        unavailable: "*Auto mode could not judge a tool call*",
+      } as const;
+      for (const verdict of ["blocked", "unavailable"] as const) {
+        const { blocks } = slackPromptMessage(
+          permission(
+            { command: "rm -rf build" },
+            {
+              classifier: { verdict, reason: "Deletes *files* <!here>" },
+              rememberOffer: [rule],
+            },
+          ),
+          { locale: "en", requesterSlackUserId: null },
+        );
+        const all = blocks as { type: string; text?: { text: string } }[];
+        expect(all[0]?.text?.text).toBe(titles[verdict]);
+        expect(blocks).toContainEqual({
+          type: "section",
+          text: {
+            type: "plain_text",
+            text: "Auto mode's reason: Deletes *files* <!here>",
+            emoji: false,
+          },
+        });
+        expect(blocks).toContainEqual({
+          type: "context",
+          elements: [
+            {
+              type: "plain_text",
+              text: "If allowed, the agent may run the same call once more in this turn",
+              emoji: false,
+            },
+          ],
+        });
+        expect(actionsOf(blocks).map((b) => b.action_id)).toEqual([
+          SLACK_INTERACTION_ACTIONS.permissionAllow,
+          SLACK_INTERACTION_ACTIONS.permissionDeny,
+        ]);
+        expect(JSON.stringify(blocks)).not.toContain("Allow for session");
       }
     });
 

@@ -16,7 +16,10 @@ import {
   approvalCheckpointFailureSchema,
   sessionEventVariants,
 } from "../api/event.ts";
-import { pendingQuestionSchema } from "../api/pending.ts";
+import {
+  pendingQuestionSchema,
+  permissionClassifierSchema,
+} from "../api/pending.ts";
 import {
   PERMISSION_RULE_MAX_LENGTH,
   PERMISSION_RULES_MAX,
@@ -178,6 +181,17 @@ export const workerCapabilitiesSchema = z
      * `remember`, in answers or grants.
      */
     session_allow_check: z.literal(true).optional(),
+    /**
+     * `runtime_config` may carry `classifier_approval`, and the worker then
+     * asks a person about a call auto mode refused (a permission request
+     * with `classifier`) and lets the same call through once if allowed.
+     */
+    classifier_approval: z.literal(true).optional(),
+    /**
+     * A grant may carry `policy_digest`, and the worker spends it only on
+     * a run whose permission policy has that digest.
+     */
+    grant_policy: z.literal(true).optional(),
   })
   .strict();
 
@@ -500,6 +514,10 @@ export const runtimeConfigSchema = z
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
     // announced `web_fetch_preflight`, and not part of any fingerprint.
     skip_web_fetch_preflight: z.literal(true).optional(),
+    // A call auto mode refuses goes to a person, who may let the same call
+    // through once. Only sent to a worker that announced
+    // `classifier_approval`, and not part of any fingerprint.
+    classifier_approval: z.literal(true).optional(),
     permission_mode: permissionModeSchema,
     provider: runtimeProviderSchema,
     project_settings: projectSettingsSchema.optional(),
@@ -593,6 +611,11 @@ export const permissionGrantSchema = z
     // only for a worker that announced `approval_remember`; the resumed
     // engine asks again, and installs a rule only if it offers exactly these.
     remember_offer: z.array(rememberRuleSchema).min(1).optional(),
+    // The permission policy the request was asked under. Present only for a
+    // worker that announced `grant_policy` and a request registered with
+    // one; such a worker spends no grant without it, nor one whose digest
+    // is not its own run's.
+    policy_digest: sha256HexSchema.optional(),
   })
   .strict();
 
@@ -948,6 +971,12 @@ export const registerPendingRequestSchema = workerScopeSchema
           // The run hands an allow's `reason` to the model. Without it the
           // server refuses an allow with a reason rather than drop the text.
           accepts_note: z.literal(true).optional(),
+          // Auto mode refused the call: `blocked` by its verdict, or
+          // `unavailable` when it gave none. The person may let the same call
+          // through once; never for the session.
+          classifier: permissionClassifierSchema.optional(),
+          // The run's permission policy (`policy_digest` on a grant).
+          policy_digest: sha256HexSchema.optional(),
         })
         .strict(),
       z
@@ -1654,6 +1683,7 @@ export type PendingControlResponse = z.infer<
 >;
 export type FinalizeRequest = z.infer<typeof finalizeRequestSchema>;
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
+export type PermissionClassifier = z.infer<typeof permissionClassifierSchema>;
 export type ParkedDelivery = z.infer<typeof parkedDeliverySchema>;
 export type RepositoryAttachOrder = z.infer<typeof repositoryAttachOrderSchema>;
 export type RepositoryAttachResult = z.infer<

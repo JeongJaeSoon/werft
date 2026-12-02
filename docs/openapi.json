@@ -8698,6 +8698,29 @@
                         "excerpt"
                       ],
                       "additionalProperties": false
+                    },
+                    "classifier": {
+                      "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -9003,6 +9026,29 @@
                             "verb",
                             "target",
                             "excerpt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier": {
+                          "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "blocked",
+                                "unavailable"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "reason"
                           ],
                           "additionalProperties": false
                         }

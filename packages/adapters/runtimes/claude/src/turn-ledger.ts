@@ -76,6 +76,7 @@ export class TurnLedger {
   private readonly settledTools = new Set<string>();
   #admissionGuard: ((toolUseId: string) => Promise<void>) | undefined;
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
+  readonly #resultListeners: (() => void)[] = [];
 
   constructor(resume?: string) {
     this.sessionId = resume;
@@ -146,6 +147,7 @@ export class TurnLedger {
     }
     this.streaming = false;
     this.unprompted = false;
+    for (const listener of this.#resultListeners) listener();
     const last = message.user_message_uuid;
     if (typeof last === "string" && this.pending.has(last)) {
       for (const uuid of [...this.pending]) {
@@ -180,6 +182,11 @@ export class TurnLedger {
   toolSettled(toolUseId: string): void {
     this.toolsInFlight.delete(toolUseId);
     this.settledTools.add(toolUseId);
+  }
+
+  /** Called at every `result` the run observes: the turn it ends is over. */
+  onResult(listener: () => void): void {
+    this.#resultListeners.push(listener);
   }
 
   /** What PreToolUse awaits before it admits a call, while a host holds one. */

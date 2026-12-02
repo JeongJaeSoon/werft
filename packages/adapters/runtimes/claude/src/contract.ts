@@ -56,6 +56,7 @@ import { localToolNames, localToolRelay } from "./local-tools.ts";
 import {
   approvalView,
   noteUndeliveredEvent,
+  QUESTION_TOOL,
   rememberView,
   sdkAnswers,
 } from "./mapper.ts";
@@ -262,6 +263,10 @@ export function claudeStartConfig(
     ...(config.skipWebFetchPreflight === undefined
       ? {}
       : { skipWebFetchPreflight: config.skipWebFetchPreflight }),
+    // Not in the fingerprint either: it changes who is asked, not what runs.
+    ...(config.classifierApproval === undefined
+      ? {}
+      : { classifierApproval: config.classifierApproval }),
     // Not in claudeProfileConfig: the fingerprint must not move when a
     // claim names another commit author.
     ...(config.gitEnvironment === undefined
@@ -597,6 +602,15 @@ class ClaudeContractRun implements AgentRun {
       };
     }
     const view = approvalView(request.tool, request.input);
+    // A question the engine cannot show as one is malformed input, not a
+    // permission for a person to weigh.
+    if (request.tool === QUESTION_TOOL && view.kind !== "question") {
+      return {
+        behavior: "deny",
+        message:
+          "The AskUserQuestion arguments are not a question that can be shown",
+      };
+    }
     // What the person is offered is the redacted copy; what the engine is
     // given back is built from the rules it proposed, and only if the answer
     // names exactly the copy that was shown.
@@ -604,7 +618,9 @@ class ClaudeContractRun implements AgentRun {
     // rules can redact to the same text, so the copy shown would not tell a
     // later answer or a resumed turn which one the person agreed to.
     const proposed =
-      view.kind === "permission" ? (request.suggestedRules ?? []) : [];
+      view.kind === "permission" && request.classifier === undefined
+        ? (request.suggestedRules ?? [])
+        : [];
     const redacted = rememberView(proposed);
     const offered = sameRules(proposed, redacted) ? proposed : [];
     const shown = offered.length === 0 ? [] : redacted;
@@ -618,7 +634,17 @@ class ClaudeContractRun implements AgentRun {
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }
         : {}),
-      ...(view.kind === "permission" ? { acceptsNote: true as const } : {}),
+      // The call the note would follow is a later one, if any: a refused
+      // call's card takes none.
+      ...(view.kind === "permission" && request.classifier === undefined
+        ? { acceptsNote: true as const }
+        : {}),
+      ...(view.kind === "permission" && request.classifier !== undefined
+        ? { classifier: request.classifier }
+        : {}),
+      ...(view.kind === "permission" && request.held === true
+        ? { held: true as const }
+        : {}),
     };
     const answered = this.channel.request(approval, request.signal);
     this.offer(approval);
@@ -635,6 +661,12 @@ class ClaudeContractRun implements AgentRun {
     const decision = decisionOf(answer, request.input, { offered, shown });
     if (decision.behavior === "allow" && decision.note !== undefined) {
       this.notes.set(request.toolUseId, request.tool);
+    }
+    if (decision.behavior === "allow" && request.classifier !== undefined) {
+      return {
+        ...decision,
+        approval: { localId: approval.localId, inputHash: approval.inputHash },
+      };
     }
     return decision;
   }
@@ -669,6 +701,15 @@ class ClaudeContractRun implements AgentRun {
     answer: ApprovalAnswer,
   ): void {
     if (approval.kind !== "permission" || answer.kind === "answered") return;
+    // The refused call never runs: the call an allow lets through is
+    // reported when it does.
+    if (
+      approval.classifier !== undefined &&
+      answer.kind === "selected" &&
+      answer.optionKind === "allow_once"
+    ) {
+      return;
+    }
     const [decision, basis] =
       answer.kind === "selected"
         ? answer.optionKind === "allow_once"

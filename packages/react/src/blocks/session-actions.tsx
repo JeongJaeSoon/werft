@@ -818,6 +818,13 @@ export function PendingAnswers({
                     title: (tool) => t("session.pending.permission", { tool }),
                     heading: t("session.pending.approval"),
                     summary: (verb) => t(verb.key, verb.params),
+                    classifier: {
+                      blocked: t("session.pending.classifierBlocked"),
+                      unavailable: t("session.pending.classifierUnavailable"),
+                      reason: (reason) =>
+                        t("session.pending.classifierReason", { reason }),
+                      once: t("session.pending.classifierOnce"),
+                    },
                     input: t("session.answer.input"),
                     expires,
                     expired: expiredFor(request),

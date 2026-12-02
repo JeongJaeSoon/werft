@@ -1,3 +1,4 @@
+import type { PermissionClassifier } from "@werft-ai/contracts";
 import type { ParkReadiness } from "../agent-run.ts";
 import type { AgentInput, AgentRuntime } from "../agent-runtime.ts";
 import type {
@@ -10,6 +11,10 @@ export type ScriptedPermission = {
   requestId: string;
   tool: string;
   toolUseId: string;
+  /** Auto mode refused the call: the ask a refusal hook makes. */
+  classifier?: PermissionClassifier;
+  /** An ask no grant or session allow may answer. */
+  held?: true;
 };
 
 /** What the engine's own permission gate answered a scripted request. */

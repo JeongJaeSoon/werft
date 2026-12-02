@@ -1,4 +1,4 @@
-import type { SessionEvent } from "@werft-ai/contracts";
+import type { PermissionClassifier, SessionEvent } from "@werft-ai/contracts";
 import type {
   AdmissionHold,
   AgentInput,
@@ -58,6 +58,10 @@ export type PermissionRequest = {
    * the session, already filtered; empty when there are none.
    */
   suggestedRules?: readonly EngineRule[];
+  /** Auto mode refused the call already; an allow lets it through once more. */
+  classifier?: PermissionClassifier;
+  /** No grant or session allow may answer it (`heldAsk`). */
+  held?: true;
 };
 
 export type PermissionDecision =
@@ -67,6 +71,8 @@ export type PermissionDecision =
       updatedPermissions?: SessionRuleUpdate[];
       /** The approver's instruction, given to the model with the call's result. */
       note?: string;
+      /** The request a person answered, for a call let through on it later. */
+      approval?: { localId: string; inputHash: string };
     }
   | { behavior: "deny"; message: string; interrupt?: boolean };
 

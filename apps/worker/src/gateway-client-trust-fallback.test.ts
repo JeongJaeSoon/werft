@@ -102,6 +102,8 @@ describe("claim against a control-host older than platform_tool_trust", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.body.capabilities).toEqual({
       approval_remember: true,
+      classifier_approval: true,
+      grant_policy: true,
       platform_tool_trust: true,
       permission_rules: true,
       user_env: true,
@@ -129,6 +131,8 @@ describe("claim against a control-host older than platform_tool_trust", () => {
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,
@@ -145,6 +149,8 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         permission_rules: true,
         user_env: true,
         response_language: true,
@@ -183,6 +189,8 @@ describe("claim against a control-host older than platform_tool_trust", () => {
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,
@@ -199,6 +207,8 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         permission_rules: true,
         user_env: true,
         response_language: true,
@@ -214,6 +224,8 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         permission_rules: true,
         user_env: true,
         response_language: true,
@@ -290,6 +302,8 @@ describe("claim against a control-host older than user_env", () => {
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,
@@ -306,6 +320,8 @@ describe("claim against a control-host older than user_env", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         response_language: true,
@@ -332,6 +348,8 @@ describe("claim against a control-host older than user_env", () => {
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,
@@ -348,6 +366,8 @@ describe("claim against a control-host older than user_env", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         permission_rules: true,
         response_language: true,
         web_fetch_preflight: true,
@@ -391,6 +411,8 @@ describe("claim against a control-host older than user_env", () => {
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,
@@ -407,6 +429,8 @@ describe("claim against a control-host older than user_env", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         response_language: true,
@@ -422,6 +446,8 @@ describe("claim against a control-host older than user_env", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         response_language: true,
@@ -437,6 +463,8 @@ describe("claim against a control-host older than user_env", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         permission_rules: true,
         response_language: true,
         web_fetch_preflight: true,
@@ -462,6 +490,8 @@ describe("claim against a control-host older than user_env", () => {
     expect(sent.map((entry) => entry.body.capabilities)).toEqual([
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,
@@ -478,6 +508,8 @@ describe("claim against a control-host older than user_env", () => {
       },
       {
         approval_remember: true,
+        classifier_approval: true,
+        grant_policy: true,
         platform_tool_trust: true,
         permission_rules: true,
         user_env: true,

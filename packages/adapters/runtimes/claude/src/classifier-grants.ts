@@ -1,0 +1,138 @@
+import { canonicalJson, type PermissionClassifier } from "@werft-ai/contracts";
+import { approvalInputHash } from "@werft-ai/runtime-core";
+
+/** The approval a let-through call ran by, for the audit. */
+export type GrantApproval = { localId: string; inputHash: string };
+
+type Grant = {
+  approval: GrantApproval;
+  /** The call PreToolUse handed this grant to; it is spent there or nowhere. */
+  reservedFor?: string;
+};
+
+/**
+ * Calls a person let through after auto mode refused them. Each allow is
+ * good for one later call of the same tool with the same arguments from the
+ * same agent, in the same turn; the call it went to is fixed in PreToolUse
+ * and checked again in canUseTool. What a turn did not spend ends with it,
+ * and a call a person did not allow is refused for the rest of the turn
+ * without asking the engine's check again.
+ */
+export class ClassifierGrants {
+  private readonly grants = new Map<string, Grant>();
+  private readonly refused = new Set<string>();
+
+  /** Null for arguments that are not JSON: nothing is granted for them. */
+  keyOf(tool: string, input: unknown, agentId: string | undefined) {
+    try {
+      return canonicalJson({
+        agent: agentId ?? null,
+        input: approvalInputHash(tool, input),
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  allow(key: string, approval: GrantApproval): void {
+    this.refused.delete(key);
+    this.grants.set(key, { approval });
+  }
+
+  refuse(key: string): void {
+    this.grants.delete(key);
+    this.refused.add(key);
+  }
+
+  wasRefused(key: string): boolean {
+    return this.refused.has(key);
+  }
+
+  /** Hands the grant for `key` to one call; false when there is none to hand. */
+  reserve(key: string, toolUseId: string): boolean {
+    const grant = this.grants.get(key);
+    if (grant === undefined || grant.reservedFor !== undefined) return false;
+    grant.reservedFor = toolUseId;
+    return true;
+  }
+
+  /**
+   * Spends the grant handed to `toolUseId`, if it still names this call's
+   * tool, arguments and agent; a grant that does not is dropped.
+   */
+  take(toolUseId: string, key: string | null): GrantApproval | undefined {
+    for (const [held, grant] of this.grants) {
+      if (grant.reservedFor !== toolUseId) continue;
+      this.grants.delete(held);
+      return held === key ? grant.approval : undefined;
+    }
+    return undefined;
+  }
+
+  /** The call a grant went to was refused anyway: the grant is spent. */
+  dropReserved(toolUseId: string): boolean {
+    for (const [held, grant] of this.grants) {
+      if (grant.reservedFor !== toolUseId) continue;
+      this.grants.delete(held);
+      return true;
+    }
+    return false;
+  }
+
+  turnEnded(): void {
+    this.grants.clear();
+    this.refused.clear();
+  }
+}
+
+// The engine's reason when its check gave no verdict, and the prefix the
+// documentation gives for one it could not evaluate.
+const NO_VERDICT = /^(Classifier unavailable|Auto mode could not evaluate)/;
+
+const REASON_MAX = 1000;
+
+/** The PermissionDenied hook's reason as a card shows it. */
+export function classifierOf(reason: string): PermissionClassifier {
+  const trimmed = reason.trim();
+  return {
+    verdict: NO_VERDICT.test(trimmed) ? "unavailable" : "blocked",
+    reason:
+      trimmed === ""
+        ? "Auto mode refused this call"
+        : trimmed.length > REASON_MAX
+          ? `${trimmed.slice(0, REASON_MAX - 1)}…`
+          : trimmed,
+  };
+}
+
+// Why the engine asks, as its control request names it: auto mode handing
+// a call to a person (its denial limit) and safety checks, alone or inside
+// a compound command. The pinned SDK passes these to canUseTool without
+// declaring them.
+const PERSON_ONLY_REASONS = new Set([
+  "classifier",
+  "safetyCheck",
+  "subcommandResults",
+]);
+
+/**
+ * The engine wants a person's own answer, which nothing a host holds may
+ * give for them: an ask rule forced the prompt, it must not be approved by a
+ * stray press, the engine says so, or the reason is one of the above.
+ */
+export function heldAsk(options: {
+  defaultToNo?: boolean;
+  matchedAskRule?: unknown;
+}): boolean {
+  const engine = options as {
+    decisionReasonType?: unknown;
+    requiresUserInteraction?: unknown;
+  };
+  return (
+    options.matchedAskRule !== undefined ||
+    options.defaultToNo === true ||
+    engine.requiresUserInteraction === true ||
+    (typeof engine.decisionReasonType === "string" &&
+      PERSON_ONLY_REASONS.has(engine.decisionReasonType))
+  );
+}

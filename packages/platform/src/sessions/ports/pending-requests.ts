@@ -6,6 +6,7 @@ import type {
   PendingQuestion,
   PendingRequest,
   PendingSettlement,
+  PermissionClassifier,
   PostSessionAnswerRequest,
   PostSessionAnswerResponse,
   RegisterPendingRequest,
@@ -99,6 +100,8 @@ export type PendingRequestDisplay = (
       tool: string;
       input: unknown;
       context: ToolSummaryContext;
+      /** Auto mode refused the call: its allow is good for one more call. */
+      classifier?: PermissionClassifier;
     }
   | {
       kind: "question";

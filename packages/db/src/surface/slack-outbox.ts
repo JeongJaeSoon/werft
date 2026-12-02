@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
+  type PermissionClassifier,
   pendingQuestionSchema,
+  permissionClassifierSchema,
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   rememberRuleSchema,
@@ -602,6 +604,13 @@ function rememberOfferOf(
         : { ruleContent: rule.rule_content }),
     })),
   };
+}
+
+function classifierOf(
+  stored: unknown,
+): { classifier: PermissionClassifier } | object {
+  const parsed = permissionClassifierSchema.safeParse(stored);
+  return parsed.success ? { classifier: parsed.data } : {};
 }
 
 function questionPrompt({
@@ -2245,6 +2254,7 @@ export function createPostgresSlackOutboxStore(
           input?: unknown;
           questions?: unknown;
           remember_offer?: unknown;
+          classifier?: unknown;
         };
         if (stored.kind !== "permission" || typeof stored.tool !== "string") {
           prompts.push(
@@ -2268,6 +2278,7 @@ export function createPostgresSlackOutboxStore(
                 input,
               ),
               ...rememberOfferOf(stored.remember_offer),
+              ...classifierOf(stored.classifier),
               expiresAt: expiresAt.toISOString(),
             },
           },
