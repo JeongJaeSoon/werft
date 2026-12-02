@@ -16,7 +16,7 @@ BEGIN
     WHERE "scope" = 'agent' AND "mode" = 'optional';
   GET DIAGNOSTICS moved = ROW_COUNT;
   IF moved > 0 THEN
-    RAISE NOTICE '0428: % agent skill attachments moved from optional to required', moved;
+    RAISE NOTICE '0429: % agent skill attachments moved from optional to required', moved;
   END IF;
   WITH gone AS (
     DELETE FROM "extension_attachments"
@@ -26,7 +26,7 @@ BEGIN
   SELECT string_agg("workspace_id"::text || ' ' || "name", ', ' ORDER BY "workspace_id", "name")
     INTO removed FROM gone;
   IF removed IS NOT NULL THEN
-    RAISE NOTICE '0428: workspace optional skill attachments removed (workspace name): %', removed;
+    RAISE NOTICE '0429: workspace optional skill attachments removed (workspace name): %', removed;
   END IF;
 END $$;--> statement-breakpoint
 ALTER TABLE "extension_attachments" DROP CONSTRAINT "extension_attachments_mode_check";--> statement-breakpoint

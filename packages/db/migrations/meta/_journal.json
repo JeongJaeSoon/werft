@@ -2362,10 +2362,10 @@
       "breakpoints": true
     },
     {
-      "idx": 428,
+      "idx": 429,
       "version": "7",
       "when": 1796242795463,
-      "tag": "0428_skill_optional_mode_removed",
+      "tag": "0429_skill_optional_mode_removed",
       "breakpoints": true
     }
   ]
