@@ -75,8 +75,10 @@ const BUDGET_BYTES: Record<string, number> = {
   // that. The agent summary's stored engine kind and its description, merged
   // with main's repository skill approval, put ./schemas 72 bytes over 162,
   // so it moves to 163. The repository skill name rules, merged with main's
-  // changes, put ./forms 27 bytes over 160, so it moves to 161.
-  "./schemas": 163 * 1024,
+  // changes, put ./forms 27 bytes over 160, so it moves to 161. The
+  // carried turn's caller-limit refusal on the answer, resume and recovery
+  // decision responses put ./schemas 12 bytes over 163, so it moves to 164.
+  "./schemas": 164 * 1024,
   "./forms": 161 * 1024,
 };
 

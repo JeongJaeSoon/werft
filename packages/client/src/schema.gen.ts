@@ -5982,7 +5982,7 @@ export interface components {
             resumed?: boolean;
             /** @description How many requests of the same group are still neither answered nor expired. A parked turn resumes when this reaches 0. */
             waiting_for?: number;
-            /** @description Present when this answer closed its parked turn's group but the turn did not go on: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since it parked refuses its requester something the session loads (`dimension`), as it would refuse an input of theirs now, whoever answered. The answer is taken; the group's requests end `cancelled` and their answers' receipts fail with that refusal. Absent on a replay. */
+            /** @description Present when this answer closed its parked turn's group but a caller limit set since refuses the turn's requester (`dimension`), as it would an input of theirs now: the turn did not go on and the group's requests end `cancelled`. Absent on a replay. */
             refused?: {
                 /** @constant */
                 reason_code: "caller_limited";
@@ -8894,7 +8894,7 @@ export interface components {
             receipt_id: string;
             /** @enum {string} */
             receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
-            /** @description Present when the session's parked turn did not go on: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since it parked refuses its requester something the session loads (`dimension`), as it would refuse an input of theirs now. The resume still took effect; the turn's requests end `cancelled` and their answers' receipts fail with that refusal. Absent on a replay. */
+            /** @description Present when a caller limit set since the session parked refuses its parked turn's requester (`dimension`), as it would an input of theirs now: the resume took effect, the turn did not go on. Absent on a replay. */
             refused?: {
                 /** @constant */
                 reason_code: "caller_limited";
@@ -8907,7 +8907,7 @@ export interface components {
             receipt_id: string;
             /** @enum {string} */
             receipt_status: "accepted" | "succeeded" | "failed" | "unknown";
-            /** @description Present when `start_fresh` did not run an unknown turn's input again: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since refuses its requester something the session loads (`dimension`), as it would refuse that input now. The decision still took effect; the input's receipt fails with that refusal. Absent on a replay. */
+            /** @description Present when `start_fresh` did not run the unknown turn's input again: a caller limit set since refuses its requester (`dimension`), as it would that input now. Absent on a replay. */
             refused?: {
                 /** @constant */
                 reason_code: "caller_limited";

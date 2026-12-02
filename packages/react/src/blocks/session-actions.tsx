@@ -280,12 +280,19 @@ function noteRefusal(error: ApiError) {
 
 // A command the server took whose parked turn a caller limit held back: the
 // one line says both.
+const CALLER_LIMITED = {
+  repository: "session.callerLimited.repository",
+  credential: "session.callerLimited.credential",
+  mcp_server: "session.callerLimited.mcp_server",
+  tool: "session.callerLimited.tool",
+} as const satisfies Record<CarriedTurnRefusal["dimension"], string>;
+
 function useHeldBack() {
   const { t } = useBlockText();
   return (
     key: "session.answer.sentRefused" | "session.control.sentRefused",
     refused: CarriedTurnRefusal,
-  ) => t(key, { reason: t(`session.callerLimited.${refused.dimension}`) });
+  ) => t(key, { reason: t(CALLER_LIMITED[refused.dimension]) });
 }
 
 function useRefusal(refusal: SessionActionProps["refusal"]) {

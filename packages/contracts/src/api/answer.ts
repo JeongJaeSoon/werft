@@ -249,7 +249,7 @@ export const postSessionAnswerResponseSchema =
     }),
     refused: carriedTurnRefusalSchema.optional().meta({
       description:
-        "Present when this answer closed its parked turn's group but the turn did not go on: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since it parked refuses its requester something the session loads (`dimension`), as it would refuse an input of theirs now, whoever answered. The answer is taken; the group's requests end `cancelled` and their answers' receipts fail with that refusal. Absent on a replay.",
+        "Present when this answer closed its parked turn's group but a caller limit set since refuses the turn's requester (`dimension`), as it would an input of theirs now: the turn did not go on and the group's requests end `cancelled`. Absent on a replay.",
     }),
   });
 

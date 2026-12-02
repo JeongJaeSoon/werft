@@ -92,7 +92,7 @@ export const resumeSessionResponseSchema = receiptAcceptedResponseSchema.extend(
   {
     refused: carriedTurnRefusalSchema.optional().meta({
       description:
-        "Present when the session's parked turn did not go on: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since it parked refuses its requester something the session loads (`dimension`), as it would refuse an input of theirs now. The resume still took effect; the turn's requests end `cancelled` and their answers' receipts fail with that refusal. Absent on a replay.",
+        "Present when a caller limit set since the session parked refuses its parked turn's requester (`dimension`), as it would an input of theirs now: the resume took effect, the turn did not go on. Absent on a replay.",
     }),
   },
 );
@@ -100,7 +100,7 @@ export const recoveryDecisionResponseSchema =
   receiptAcceptedResponseSchema.extend({
     refused: carriedTurnRefusalSchema.optional().meta({
       description:
-        "Present when `start_fresh` did not run an unknown turn's input again: a caller limit (`GET /v1/agents/{id}/caller-limits`) set since refuses its requester something the session loads (`dimension`), as it would refuse that input now. The decision still took effect; the input's receipt fails with that refusal. Absent on a replay.",
+        "Present when `start_fresh` did not run the unknown turn's input again: a caller limit set since refuses its requester (`dimension`), as it would that input now. Absent on a replay.",
     }),
   });
 // The 202 itself says that a kill undoes nothing the execution already did
