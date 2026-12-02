@@ -9,6 +9,7 @@ import {
   type UsageFacts,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { adminByManagingRole } from "../access-control/index.ts";
 import { lockPeople, UUID } from "../control-shared.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -21,7 +22,6 @@ import {
   memberTeamMembers,
   memberTeams,
 } from "../schema.ts";
-import { adminByManagingRole } from "../access-control/administers.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
 // The edit takes rows in this order (see also the list in requester-locks.ts):

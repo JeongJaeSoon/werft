@@ -47,14 +47,11 @@ import {
 import { managingTeamAllowed } from "../access-control/agent-admins.ts";
 import { revokeAgentIdentities } from "../access-control/agent-identities.ts";
 import {
-  lockTeamsForRule,
-  teamKeepsAdmin,
-} from "../access-control/managing-team-keep-one.ts";
-import {
   holdsRight,
   lockAgentKeyIssue,
   lockedRole,
 } from "../access-control/api-keys.ts";
+import { lockTeamsForRule, teamKeepsAdmin } from "../access-control/index.ts";
 import { actorStillMember, containsPattern, UUID } from "../control-shared.ts";
 import { dropUnlistenedBuffer } from "../conversations/index.ts";
 import {
