@@ -18,8 +18,12 @@ import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { forgetLostCheckpoints } from "../checkpoints/checkpoint-store.ts";
-import { createPostgresSessionControl } from "../index.ts";
-import { createPostgresSchedulerStore } from "../scheduler/scheduler-store.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   checkpoints,
@@ -39,11 +43,7 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

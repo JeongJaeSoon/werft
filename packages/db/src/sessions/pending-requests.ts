@@ -48,7 +48,6 @@ import {
   lockIdempotencyScope,
   UUID,
 } from "../control-shared.ts";
-import { directSourceDeletedAt, servedTitle } from "../conversations/index.ts";
 import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -73,6 +72,10 @@ import {
   inputWaitBefore,
   recordInputWaitStage,
 } from "./session-events.ts";
+import {
+  refuseWithoutSources,
+  type SessionSourceParticipation,
+} from "./source-participation.ts";
 import { callerLimitedRefusal } from "./turn-caller-limit.ts";
 
 const ANSWER = "answer";
@@ -488,13 +491,18 @@ const openNow = (db: Database, sessionId: string, requestId: string) =>
   )})`;
 
 // The requests a client can still answer under `where`, oldest first.
-function openRows(db: Database, where: SQL | undefined, limit?: number) {
+function openRows(
+  db: Database,
+  sources: PendingRequestSources,
+  where: SQL | undefined,
+  limit?: number,
+) {
   const query = db
     .select({
       sessionId: pendingRequests.sessionId,
       // As the session's own reads serve it: withheld once Slack deleted
       // the message it was made from.
-      sessionTitle: sql<string | null>`${servedTitle("sessions")}`,
+      sessionTitle: sql<string | null>`${sources.servedTitle("sessions")}`,
       agentName: agentNameOfRelease(sessions.agentReleaseId),
       requestId: pendingRequests.requestId,
       turnSequence: turns.sequence,
@@ -514,7 +522,7 @@ function openRows(db: Database, where: SQL | undefined, limit?: number) {
         where,
         // A request of a turn whose instruction Slack deleted shows its
         // input to no one, so it is not listed.
-        sql`${directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
+        sql`${sources.directSourceDeletedAt(sql`${turns.sources}`, sql`${sessions.workspaceId}`)} IS NULL`,
       ),
     )
     .orderBy(asc(pendingRequests.createdAt), asc(pendingRequests.requestId));
@@ -549,9 +557,25 @@ const ownedRequest = (ownerId: string, sessionId: string, requestId: string) =>
     eq(sessions.ownerId, ownerId),
   );
 
+type PendingRequestSources = Pick<
+  SessionSourceParticipation,
+  "servedTitle" | "directSourceDeletedAt" | "continuedSources"
+>;
+
+/**
+ * The pending requests, with the surface's part in sources: a request lists
+ * its session's title as served, none of a turn whose instruction was
+ * deleted, and an answer carries a parked turn on with its sources.
+ */
 export function createPostgresPendingRequests(
   db: Database,
+  sources: PendingRequestSources,
 ): PendingRequestStore & PendingRequestDisplayReader {
+  refuseWithoutSources(sources, [
+    "servedTitle",
+    "directSourceDeletedAt",
+    "continuedSources",
+  ]);
   return {
     async requestOutcome(ownerId, sessionId, requestId) {
       const [row] = await db
@@ -695,13 +719,18 @@ export function createPostgresPendingRequests(
         .where(and(eq(sessions.id, sessionId), eq(sessions.ownerId, ownerId)))
         .limit(1);
       if (!session) return null;
-      const rows = await openRows(db, actionablePendingWhere(sessionId));
+      const rows = await openRows(
+        db,
+        sources,
+        actionablePendingWhere(sessionId),
+      );
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
 
     async listOpenAcross(ownerId, limit) {
       const rows = await openRows(
         db,
+        sources,
         and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
         limit,
       );
@@ -996,11 +1025,12 @@ export function createPostgresPendingRequests(
         const parked =
           pending.parkedAt === null
             ? undefined
-            : await closeParkedGroup(tx, session, {
-                by: "answer",
-                at,
-                actor: scope.actor,
-              });
+            : await closeParkedGroup(
+                tx,
+                session,
+                { by: "answer", at, actor: scope.actor },
+                sources,
+              );
         return {
           outcome: "accepted",
           response: {

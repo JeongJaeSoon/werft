@@ -32,6 +32,7 @@ import { Pool } from "pg";
 import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createPostgresCredentialBindingStore } from "../access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
+import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   agentActivationEvents,
@@ -58,7 +59,6 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { createPostgresSessionReader } from "../sessions/postgres-unit-of-work.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {

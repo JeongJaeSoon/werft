@@ -1266,11 +1266,12 @@ function importedNames(source: ts.SourceFile): string[] {
 /**
  * Where the db's session runtime (sessions/) and its Wache folders meet: a
  * conversations or surface file reaches sessions only through
- * sessions/index.ts, a sessions file imports no surface file, and the
- * surface's parts the session factories take (slackSession…Participation)
- * are put together with them only in packages/db/src/index.ts: no product
- * file outside surface/ imports one. Test files and testing/ are left out.
- * Returns "<rule>: <file> -> <target>" lines.
+ * sessions/index.ts, a sessions file imports no surface or conversations
+ * file, and the Wache parts the session factories take
+ * (slackSession…Participation, conversationSession…Participation) are put
+ * together with them only in packages/db/src/index.ts: no product file
+ * outside surface/ and conversations/ imports one. Test files and testing/
+ * are left out. Returns "<rule>: <file> -> <target>" lines.
  */
 export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
   const src = join(repo, "packages", "db", "src");
@@ -1288,11 +1289,17 @@ export async function dbSessionSurfaceSeams(repo: string): Promise<string[]> {
         found.push(`Wache to a sessions internal: ${from} -> ${target}`);
       if (domain === "sessions" && target.startsWith("surface/"))
         found.push(`sessions to surface: ${from} -> ${target}`);
+      if (domain === "sessions" && target.startsWith("conversations/"))
+        found.push(`sessions to conversations: ${from} -> ${target}`);
     }
-    if (domain !== "surface" && from !== "index.ts")
+    if (
+      domain !== "surface" &&
+      domain !== "conversations" &&
+      from !== "index.ts"
+    )
       for (const name of importedNames(await parse(file)))
-        if (/^slackSession\w*Participation$/.test(name))
-          found.push(`a surface part outside index.ts: ${from} -> ${name}`);
+        if (/^(slack|conversation)Session\w*Participation$/.test(name))
+          found.push(`a Wache part outside index.ts: ${from} -> ${name}`);
   }
   return found.sort();
 }
@@ -4103,11 +4110,11 @@ describe("architecture", () => {
     ]);
   });
 
-  test("db sessions and its Wache folders meet only at index.ts: Wache reaches sessions through sessions/index.ts, sessions imports no surface file, and only index.ts puts a surface part with a session factory", async () => {
+  test("db sessions and its Wache folders meet only at index.ts: Wache reaches sessions through sessions/index.ts, sessions imports no surface or conversations file, and only index.ts puts a Wache part with a session factory", async () => {
     expect(await dbSessionSurfaceSeams(root)).toEqual([]);
   });
 
-  test("the db sessions seam catches a Wache import of a sessions internal, a sessions import of surface, and a surface part imported outside index.ts, and leaves sessions/index.ts, tests and testing/ alone", async () => {
+  test("the db sessions seam catches a Wache import of a sessions internal, a sessions import of surface or conversations, and a Wache part imported outside index.ts, and leaves sessions/index.ts, tests and testing/ alone", async () => {
     expect(
       await inFixture(
         {
@@ -4118,6 +4125,16 @@ describe("architecture", () => {
           ].join("\n"),
           "packages/db/src/conversations/reader.ts":
             'import { closeAtomic } from "../sessions/close-control.ts";',
+          "packages/db/src/conversations/index.ts":
+            'export { conversationSessionSourceParticipation } from "./session-source-participation.ts";',
+          "packages/db/src/conversations/session-source-participation.ts":
+            "export const conversationSessionSourceParticipation = {};",
+          "packages/db/src/surface/outbox.ts":
+            'import { conversationSessionSourceParticipation } from "../conversations/index.ts";',
+          "packages/db/src/sessions/reader.ts":
+            'import { servedTitle } from "../conversations/index.ts";',
+          "packages/db/src/usage/reader.ts":
+            'import { conversationSessionSourceParticipation } from "../conversations/index.ts";',
           "packages/db/src/sessions/index.ts": stub,
           "packages/db/src/sessions/emergency-stop.ts":
             'import { slackSessionStopParticipation } from "../surface/channel-stop.ts";',
@@ -4140,8 +4157,10 @@ describe("architecture", () => {
     ).toEqual([
       "Wache to a sessions internal: conversations/reader.ts -> sessions/close-control.ts",
       "Wache to a sessions internal: surface/caller.ts -> sessions/emergency-stop.ts",
-      "a surface part outside index.ts: access-control/bindings.ts -> slackSessionStopParticipation",
-      "a surface part outside index.ts: sessions/emergency-stop.ts -> slackSessionStopParticipation",
+      "a Wache part outside index.ts: access-control/bindings.ts -> slackSessionStopParticipation",
+      "a Wache part outside index.ts: sessions/emergency-stop.ts -> slackSessionStopParticipation",
+      "a Wache part outside index.ts: usage/reader.ts -> conversationSessionSourceParticipation",
+      "sessions to conversations: sessions/reader.ts -> conversations/index.ts",
       "sessions to surface: sessions/emergency-stop.ts -> surface/channel-stop.ts",
     ]);
   });

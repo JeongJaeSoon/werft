@@ -17,6 +17,7 @@ import { Pool } from "pg";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresCheckpointStore } from "./checkpoints/checkpoint-store.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
+import { createPostgresWorkerUnitOfWork } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   pushIntents,
@@ -27,7 +28,6 @@ import {
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
 import { launchSession } from "./testing/launches.ts";
 import {
   fixtureRelease,

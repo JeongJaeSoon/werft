@@ -34,17 +34,24 @@ import {
   type ControlResultEvent,
   logControlResult,
 } from "./control-observability.ts";
-import { closeParkedGroup } from "./parked-group.ts";
+import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { announceInputWaitEnded, inputWaitBefore } from "./session-events.ts";
+import { refuseWithoutSources } from "./source-participation.ts";
 import { interruptReceiptResult } from "./turn-interrupts.ts";
 
 const INTERRUPT = "interrupt";
 
+/**
+ * The interrupts, with the surface's part in what a parked turn another
+ * group carries on is stored with. Refused without it.
+ */
 export function createPostgresTurnInterrupts(
   db: Database,
+  sources: ContinuationSources,
   options: { logger?: StructuredLogger } = {},
 ): TurnInterrupts {
+  refuseWithoutSources(sources, ["continuedSources"]);
   return {
     async interruptAtomic(
       input: InterruptTurnInput,
@@ -187,11 +194,12 @@ export function createPostgresTurnInterrupts(
               { sessionId, turnRowId: turn.id },
               at,
             );
-            await closeParkedGroup(tx, session, {
-              by: "interrupt",
-              at,
-              actor: scope.actor,
-            });
+            await closeParkedGroup(
+              tx,
+              session,
+              { by: "interrupt", at, actor: scope.actor },
+              sources,
+            );
           }
         }
         await announceInputWaitEnded(tx, {

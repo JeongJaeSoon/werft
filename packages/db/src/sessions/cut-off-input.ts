@@ -4,13 +4,11 @@ import {
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { sourceSetOf } from "@werft-ai/platform";
 import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { followUpFact } from "../action/push-follow-ups.ts";
-import { lockedDeletedSource } from "../conversations/deleted-sources.ts";
-import { inputTexts } from "../conversations/input-texts.ts";
 import type { Database } from "../queries.ts";
 import { events, type PrependSkipReason, turns } from "../schema.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 
 /** The line before a cut-off turn's input, in the turn after it. */
 export const CUT_OFF_INPUT_LINE =
@@ -37,6 +35,12 @@ type DeliveredTurn = Pick<
 > &
   TurnInputRow;
 
+/** What reads a turn's input from where it came, from the surface's part. */
+export type InputSources = Pick<
+  SessionSourceParticipation,
+  "lockedDeletedSource" | "inputReadable"
+>;
+
 /**
  * A turn's input as the engine is given it, read where the turn keeps it:
  * today the turn row's text. Null when the web input it came from can no
@@ -45,14 +49,9 @@ type DeliveredTurn = Pick<
 export async function turnInputText(
   tx: Database,
   turn: TurnInputRow,
+  sources: Pick<InputSources, "inputReadable">,
 ): Promise<string | null> {
-  const web = sourceSetOf(turn.sources).direct.flatMap((key) =>
-    key.slack === null && key.inputId !== null ? [key.inputId] : [],
-  );
-  if (web.length > 0) {
-    const texts = await inputTexts(tx, web);
-    if (web.some((id) => !texts.has(id))) return null;
-  }
+  if (!(await sources.inputReadable(tx, turn.sources))) return null;
   // Turns queued before the follow-up wording became facts still hold the
   // old text; only a message equal to it is rewritten.
   return followUpFact(turn.message);
@@ -75,10 +74,12 @@ export async function deliveredTurnInput(
     workspaceId: string | null;
     redelivery: boolean;
   },
+  sources: InputSources,
 ): Promise<DeliveredInput> {
   const own =
-    (await turnInputText(tx, input.turn)) ?? followUpFact(input.turn.message);
-  const { text, record } = await cutOffInput(tx, input);
+    (await turnInputText(tx, input.turn, sources)) ??
+    followUpFact(input.turn.message);
+  const { text, record } = await cutOffInput(tx, input, sources);
   const stopped = await stoppedBackground(tx, input.turn);
   const message =
     text === null ? own : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${own}`;
@@ -184,6 +185,7 @@ async function cutOffInput(
     workspaceId: string | null;
     redelivery: boolean;
   },
+  sources: InputSources,
 ): Promise<{ text: string | null; record: CutOffRecord | null }> {
   const none = { text: null, record: null };
   const { turn } = input;
@@ -201,7 +203,7 @@ async function cutOffInput(
     if (cut === undefined) return none;
     // Deleted since the first delivery: what was given then stays given,
     // but it is not given again.
-    const read = await readCutOff(tx, cut, input.workspaceId);
+    const read = await readCutOff(tx, cut, input.workspaceId, sources);
     return { text: "text" in read ? read.text : null, record: null };
   }
   // Nothing recorded on a redelivery: its first delivery found no cut-off
@@ -242,7 +244,7 @@ async function cutOffInput(
       },
     };
   }
-  const read = await readCutOff(tx, cut, input.workspaceId);
+  const read = await readCutOff(tx, cut, input.workspaceId, sources);
   return {
     text: "text" in read ? read.text : null,
     record: {
@@ -262,10 +264,11 @@ async function readCutOff(
   tx: Database,
   cut: TurnInputRow,
   workspaceId: string | null,
+  sources: InputSources,
 ): Promise<{ text: string } | { skip: PrependSkipReason }> {
   if (workspaceId !== null) {
     const stored = cut.sources as { direct?: unknown } | null;
-    const deleted = await lockedDeletedSource(tx, {
+    const deleted = await sources.lockedDeletedSource(tx, {
       workspaceId,
       sessionId: null,
       sources: { direct: stored?.direct ?? [], inherited: [] },
@@ -273,6 +276,6 @@ async function readCutOff(
     });
     if (deleted !== null) return { skip: "deleted_source" };
   }
-  const text = await turnInputText(tx, cut);
+  const text = await turnInputText(tx, cut, sources);
   return text === null ? { skip: "unreadable_web_input" } : { text };
 }

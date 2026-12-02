@@ -15,6 +15,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import {
+  createPostgresTurnInterrupts,
+  createPostgresWorkerUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { attempts, sessions, turns } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
@@ -26,9 +30,7 @@ import {
   type LastHandedTurn,
   parseLastHandedTurn,
 } from "./egress-turn.ts";
-import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 /** Not turn statuses: one added later, a case slip, nothing at all. */
 const UNKNOWN_STATUSES = ["paused", "Interrupted", ""];

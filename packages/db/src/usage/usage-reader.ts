@@ -1382,10 +1382,12 @@ export function createPostgresUsageReader(db: Database): UsageReader {
     },
 
     usageToolCalls(filter, calls) {
-      return toolCallPage(db, filter, {
-        ...calls,
-        until: untilOf(calls.period),
-      });
+      return toolCallPage(
+        db,
+        filter,
+        { ...calls, until: untilOf(calls.period) },
+        { servedTitle },
+      );
     },
 
     usageToolDays(filter, tools) {

@@ -16,6 +16,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
 import { createPostgresAuditLogReader } from "../access-control/audit-events.ts";
 import { createPostgresAgentStore } from "../agents/agents.ts";
+import { createPostgresSessionReader } from "../index.ts";
 import { createBudgetLedger } from "../limits/budget-accounts.ts";
 import { resolveUnknownBudget } from "../limits/budget-unknown.ts";
 import { reconcileProviderExchanges } from "../limits/provider-exchanges.ts";
@@ -42,10 +43,7 @@ import {
   TEST_CONNECTION_ID,
 } from "../testing/spec-pins.ts";
 import { CODEX_PURGE_SETTING, purgeStoredCodex } from "./codex-purge.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 const CODEX_CONNECTION = "codex-main";
 const CODEX_MODEL = "gpt-5";

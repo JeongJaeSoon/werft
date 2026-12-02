@@ -14,8 +14,11 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSessionControl } from "../index.ts";
-import { createPostgresSchedulerStore } from "../scheduler/scheduler-store.ts";
+import {
+  createPostgresSchedulerStore,
+  createPostgresSessionControl,
+  createPostgresSessionReader,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   attempts,
@@ -39,10 +42,7 @@ import {
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
-import {
-  createPostgresSessionReader,
-  createPostgresSessionUnitOfWork,
-} from "./postgres-unit-of-work.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { RESUME_LAUNCH_LIMIT } from "./resume-control.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
