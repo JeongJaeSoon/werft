@@ -24,6 +24,7 @@ import {
   waitFor,
   write,
 } from "./harness.ts";
+import { leaseLossPassed } from "./lease-loss.ts";
 
 /**
  * The D2 completion gate: the product stack built from this
@@ -1107,7 +1108,7 @@ describe.skipIf(env === null)("D2 gate", () => {
           "a worker that was paused past its lease is refused and stops as lost",
         input:
           "docker pause for 40s (lease TTL 30s) under the periodic reconciler, one more pass by hand, docker unpause",
-        expected: `attempt lost; the worker's later gateway calls answered 401/409; worker.stopping lost; exit ${WORKER_EXIT_LEASE_LOST} without release`,
+        expected: `attempt lost; the worker's later gateway calls answered 401/409, or none when it gave the lease up itself on waking; worker.stopping lost; exit ${WORKER_EXIT_LEASE_LOST} without release`,
         actual: {
           attempts: lost,
           late_calls: late.map(
@@ -1130,17 +1131,12 @@ describe.skipIf(env === null)("D2 gate", () => {
             .filter((line) => line.includes(sessionId))
             .slice(0, 3),
         },
-        pass:
-          lost.some((a) => a.state === "lost") &&
-          late.length > 0 &&
-          late.every((entry) =>
-            [401, 409].includes(entry.upstreamStatus ?? 0),
-          ) &&
-          log.some(
-            (line) => line.event === "worker.stopping" && line.kind === "lost",
-          ) &&
-          !log.some((line) => line.event === "worker.released") &&
-          exitCode === WORKER_EXIT_LEASE_LOST,
+        pass: leaseLossPassed({
+          attempts: lost,
+          lateStatuses: late.map((entry) => entry.upstreamStatus),
+          log,
+          exitCode,
+        }),
       });
     } finally {
       await run(["docker", "unpause", worker.name], { allowFail: true });
