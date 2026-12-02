@@ -496,7 +496,6 @@ describe("the e2e compose overlay", () => {
     expect(stepValues("e2e", "E2E_COMPOSE_OVERRIDE")).toEqual([OVERLAY]);
     expect(stepValues("quickstart", "COMPOSE_FILE")).toEqual([
       `compose.yaml:${OVERLAY}:${CACHE_OVERLAY}`,
-      `compose.yaml:${OVERLAY}:${CACHE_OVERLAY}`,
     ]);
     expect(read("docs/quickstart.md")).not.toContain("ci-mirror");
     expect(
