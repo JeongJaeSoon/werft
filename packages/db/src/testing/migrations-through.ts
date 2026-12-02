@@ -21,7 +21,7 @@ export const ENGINE_SETTINGS_DROP = "0357_drop_engine_settings";
  * The migration that dropped `mcp_servers` and `agent_mcp_settings`. A test
  * of an earlier one that reads them back migrates to just before it.
  */
-export const CATALOG_MCP_DROP = "0426_drop_catalog_mcp";
+export const CATALOG_MCP_DROP = "0427_drop_catalog_mcp";
 
 /**
  * The migration that empties every binding's stored per_step and drops the
