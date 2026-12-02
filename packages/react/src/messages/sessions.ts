@@ -193,13 +193,13 @@ export const sessionsKo = {
   "session.control.sentRefused":
     "요청은 받았지만 멈춰 있던 턴은 이어지지 않았습니다. {reason}",
   "session.callerLimited.repository":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없어요",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 저장소로는 시작할 수 없습니다",
   "session.callerLimited.credential":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없어요",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 에이전트의 자격 설정을 쓸 수 없습니다",
   "session.callerLimited.mcp_server":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없어요",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션의 MCP 서버를 쓸 수 없습니다",
   "session.callerLimited.tool":
-    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없어요",
+    "이 에이전트를 쓰는 사람에게 걸린 제한 때문에 이 세션이 쓰는 도구를 쓸 수 없습니다",
 
   "session.control": "세션 제어",
   "session.control.interrupt": "지금 턴 멈추기",
