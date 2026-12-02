@@ -202,6 +202,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 작업이 승인을 기다리며 멈춰 있어요. 내일 {time}까지 답이 없으면 거절로 보고, 작업은 열려 있어 {continue}",
   approvalWaitContinueThread: "같은 스레드에서 이어 말하면 이어 가요.",
   approvalWaitContinueWeb: "웹의 세션에서 이어 말하면 이어 가요.",
+  // Its group lapsed unanswered: the turn goes on with the denials.
+  approvalWaitExpired:
+    "승인 요청에 답이 없어 거절로 보고 작업을 이어서 진행해요. 작업은 열려 있어 {continue}",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -359,6 +362,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この作業は承認を待って停止しています。明日の{time}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
     approvalWaitContinueThread: "同じスレッドで続けて話すと再開します。",
     approvalWaitContinueWeb: "Webのセッションで続けて話すと再開します。",
+    approvalWaitExpired:
+      "承認リクエストに回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -507,6 +512,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "you can carry on by writing in the same thread.",
     approvalWaitContinueWeb:
       "you can carry on by writing in its session on the web.",
+    approvalWaitExpired:
+      "Nobody answered the approval request, so it counts as declined and the task carries on. The task stays open, and {continue}",
   },
 };
 
@@ -618,32 +625,34 @@ const SLACK_PLACES: ReadonlySet<ApprovalPlace> = new Set([
  */
 export function approvalWaitText(
   locale: UserLocale,
-  input: {
-    stage: "parked" | "reminder" | "last";
-    expiresAt: Date;
-    place: ApprovalPlace;
-  },
+  input:
+    | {
+        stage: "parked" | "reminder" | "last";
+        expiresAt: Date;
+        place: ApprovalPlace;
+      }
+    | { stage: "expired"; place: ApprovalPlace },
 ): string {
   const messages = SLACK_NOTICE_MESSAGES[locale];
-  const seconds = Math.floor(input.expiresAt.getTime() / 1000);
-  const fallback = `${input.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  const time = `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
-  const text =
-    messages[
+  let text: string = messages.approvalWaitExpired;
+  if (input.stage !== "expired") {
+    const seconds = Math.floor(input.expiresAt.getTime() / 1000);
+    const fallback = `${input.expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    const time = `<!date^${seconds}^{date_short_pretty} {time}|${fallback}>`;
+    text = messages[
       input.stage === "parked"
         ? "approvalWaitParked"
         : input.stage === "last"
           ? "approvalWaitLastDay"
           : "approvalWaitReminder"
-    ];
-  return text
-    .replaceAll("{time}", time)
-    .replaceAll(
-      "{continue}",
-      messages[
-        SLACK_PLACES.has(input.place)
-          ? "approvalWaitContinueThread"
-          : "approvalWaitContinueWeb"
-      ],
-    );
+    ].replaceAll("{time}", time);
+  }
+  return text.replaceAll(
+    "{continue}",
+    messages[
+      SLACK_PLACES.has(input.place)
+        ? "approvalWaitContinueThread"
+        : "approvalWaitContinueWeb"
+    ],
+  );
 }

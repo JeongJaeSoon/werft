@@ -89,9 +89,9 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | セッション記録の保管: 保管ジョブの動作（`SESSION_ARCHIVE_DRY_RUN`） | 数えるだけ（`true`） | 数えるだけ・実際に移す。数えるだけなら、移す数をログに残すだけです。API の object store の設定から見て保管できないインストールなら、画面がそう知らせます | 該当なし |
 | 停止したセッションの作業領域（`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。`stopped` セッションの workspace（Docker volume、Kubernetes PVC）を stop から残しておく時間です。0 なら次の回収ですぐ回収します。scheduler は回収のたびに DB から読みます（[worker の作業領域](/run-server/self-hosting/reference/storage)） | scheduler が workspace を回収し、次の resume は checkpoint から復元します |
 | 一時停止したセッションの作業領域（`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`） | 86400（1 日） | 整数 0–315360000 秒（3650 日）。resume が受け付ける checkpoint のある `paused` セッションの workspace を、pause から残しておく時間です | 停止したセッションと同じ |
-| 時間 park（`timed_park_enabled`、画面にない） | オフ（`false`） | `true`・`false`。オンにすると、承認待ち checkpoint のある承認・質問リクエストが park までの待ち時間内に応答を受けないとき、その turn を park して worker を解放します。オフのとき、リクエストは人の応答の期間まで待ちます | park したセッションは `paused`（応答待ち）になり、グループの最後の応答が turn を続けます |
+| 時間 park（`timed_park_enabled`、画面にない） | オフ（`false`） | `true`・`false`。オンにすると、承認待ち checkpoint のある承認・質問リクエストが park までの待ち時間内に応答を受けないとき、その turn を park して worker を解放します。オフのとき、リクエストは人の応答の期間まで待ちます | park したセッションは `paused`（応答待ち）になり、グループの最後の応答が turn を続けます。グループのリクエストがすべて応答なしで期限切れになると、拒否として turn を続けます。作業は開いたままにし、依頼者にはセッションのスレッドの行か Slack DM で知らせます。人が引き継いだ pause と、オフの間に期限切れになったグループは、人の resume を待ちます |
 | park までの待ち時間（`pending_request_park_after_sec`、画面にない） | 300 | 整数 1–604800 秒。リクエストを登録してから park するまでの時間です。人が依頼していない turn（API キー、Slack ボット、エージェント）はすぐに park します。セッションの `permission_wait` は短くするだけです | 時間 park と同じ |
-| park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、拒否として閉じます |
+| park 後の有効期間（`parked_request_ttl_sec`、画面にない） | 604800（7 日） | 整数 1–604800 秒。park したリクエストが登録から応答を受け付ける期間です。セッションの `permission_wait` は短くするだけです | 応答のないリクエストは期限切れになり、拒否として閉じます。時間 park がオンなら、その拒否で turn を続けます |
 
 時間 park の三つのキーはまだ画面に欄がなく、`PATCH /v1/installation-config` でのみ保存します。park までの待ち時間が人の応答の期間より短く、人の応答の期間が park 後の有効期間より長くないときだけ、リクエストは park 時刻を受けます。そうでなければ、オンにしてもリクエストはこれまでどおり待って期限切れになります。オンにすると drain park も park 後の有効期間を受けます。オンの間に登録され park 時刻を受けたリクエストは、worker が終了するとき（drain）に park した turn でも park 後の有効期間まで応答を受け付けます。park 時刻を受けていないリクエスト（オフのときに登録したものを含む）は、drain park のあとも人の応答の期間で終わります。
 

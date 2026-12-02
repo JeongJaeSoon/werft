@@ -1,8 +1,12 @@
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import type { Database } from "./queries.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
-import { remindParkedGroups as remindParkedGroupsWith } from "./sessions/approval-reminders.ts";
+import {
+  remindParkedGroups as remindParkedGroupsWith,
+  tellParkExpired,
+} from "./sessions/approval-reminders.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { timedParksOn } from "./sessions/installation-config.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
 import { createPostgresPendingRequests as createPendingRequestsWith } from "./sessions/pending-requests.ts";
@@ -164,38 +168,48 @@ export {
 } from "./sessions/timed-park.ts";
 
 /**
- * The approval wait reminders, with Slack's part: who a person is in the
- * agent's live install, and a private channel's members as its cached list
- * reads them, never asking Slack while the pass waits.
+ * Slack's part of an approval wait's lines: who a person is in the agent's
+ * live install, and a private channel's members as its cached list reads
+ * them, never asking Slack while the pass waits.
  */
-export const remindParkedGroups = (
+const approvalWaitDeps = (
   db: Database,
-  options: Parameters<typeof remindParkedGroupsWith>[2],
-) => {
+): Parameters<typeof remindParkedGroupsWith>[1] => {
   const members = createChannelMemberStoreWith(db);
-  return remindParkedGroupsWith(
-    db,
-    {
-      subjects: (input) => members.subject(input),
-      notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
-      members: {
-        async answerMembership(question) {
-          const subject = await members.subject(question);
-          if (subject === null) return "unknowable";
-          const read = await members.cached(
-            subject.installationId,
-            question.channelId,
-          );
-          if (read.memberIds === null) return "unconfirmed";
-          return read.memberIds.includes(subject.slackUserId)
-            ? "member"
-            : "not_member";
-        },
+  return {
+    subjects: (input) => members.subject(input),
+    notices: { line: enqueueApprovalWaitLine, dm: enqueueApprovalWaitDm },
+    members: {
+      async answerMembership(question) {
+        const subject = await members.subject(question);
+        if (subject === null) return "unknowable";
+        const read = await members.cached(
+          subject.installationId,
+          question.channelId,
+        );
+        if (read.memberIds === null) return "unconfirmed";
+        return read.memberIds.includes(subject.slackUserId)
+          ? "member"
+          : "not_member";
       },
     },
-    options,
-  );
+  };
 };
+
+/**
+ * The approval wait reminders. Unless `enabled` is given, on only while
+ * timed parks are (`timedParksOn`): they go only for parks the clock made.
+ */
+export const remindParkedGroups = async (
+  db: Database,
+  options: Omit<Parameters<typeof remindParkedGroupsWith>[2], "enabled"> & {
+    enabled?: boolean;
+  },
+) =>
+  remindParkedGroupsWith(db, approvalWaitDeps(db), {
+    ...options,
+    enabled: options.enabled ?? (await timedParksOn(db)),
+  });
 
 /*
  * The session runtime's factories as the product runs them: with Slack's
@@ -257,7 +271,10 @@ export const createPostgresPendingRequests = (db: Database) =>
 export const expireParkedGroups = (
   db: Database,
   options: Parameters<typeof expireParkedGroupsWith>[2],
-) => expireParkedGroupsWith(db, sessionSources, options);
+) =>
+  expireParkedGroupsWith(db, sessionSources, options, (tx, input) =>
+    tellParkExpired(tx, approvalWaitDeps(tx), input),
+  );
 
 /** The interrupts: a parked turn carried on keeps its sources. */
 export const createPostgresTurnInterrupts = (

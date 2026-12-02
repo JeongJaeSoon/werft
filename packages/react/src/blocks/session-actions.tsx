@@ -537,6 +537,7 @@ export function PendingAnswers({
   meta,
   announceSent = true,
   status,
+  continueIn = "session",
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -556,6 +557,11 @@ export function PendingAnswers({
   readonly meta?: ((request: PendingRequest) => ReactNode) | undefined;
   /** False when the host says an answer went, as the inbox's heading does. */
   readonly announceSent?: boolean;
+  /**
+   * Where the work goes on once a parked group lapses: the Slack thread a
+   * session asked from Slack has, or else its session.
+   */
+  readonly continueIn?: "thread" | "session";
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
@@ -698,6 +704,21 @@ export function PendingAnswers({
       ? outcome.text
       : undefined;
   const expires = (at: string) => t("session.pending.expires", { at });
+  // A parked group expires together, at its earliest.
+  const parkedUntil = items
+    .filter((request) => request.state === "parked")
+    .map((request) => request.expires_at)
+    .sort()[0];
+  const goOn = t(
+    continueIn === "thread"
+      ? "session.pending.continueThread"
+      : "session.pending.continueSession",
+  );
+  // A parked request lapses into a denial the task carries on with.
+  const expiredFor = (request: PendingRequest) =>
+    request.state === "parked"
+      ? t("session.pending.parkExpired", { continue: goOn })
+      : t("session.pending.expired");
   const question = (
     request: Extract<PendingRequest, { kind: "question" }>,
     variant: "card" | "plain",
@@ -712,7 +733,7 @@ export function PendingAnswers({
       messages={{
         title: t("session.pending.question"),
         expires,
-        expired: t("session.pending.expired"),
+        expired: expiredFor(request),
         freeText: t("session.answer.freeText"),
         unanswered: t("session.answer.unanswered"),
         submit: t("session.answer.submit"),
@@ -750,6 +771,14 @@ export function PendingAnswers({
         }
       />
       {reason === undefined || summary ? null : <Reason text={reason} />}
+      {parkedUntil === undefined || summary ? null : (
+        <Reason
+          text={t("session.pending.parked", {
+            at: formatTimestamp(parkedUntil, locale),
+            continue: goOn,
+          })}
+        />
+      )}
       {items.length === 0 ? (
         showEmpty ? (
           <p className="m-0 text-muted-foreground text-body">
@@ -791,7 +820,7 @@ export function PendingAnswers({
                     summary: (verb) => t(verb.key, verb.params),
                     input: t("session.answer.input"),
                     expires,
-                    expired: t("session.pending.expired"),
+                    expired: expiredFor(request),
                     allow: t("session.answer.allow"),
                     deny: t("session.answer.deny"),
                     allowName: (tool) =>
@@ -829,7 +858,7 @@ export function PendingAnswers({
                     expires: expires(
                       formatTimestamp(request.expires_at, locale),
                     ),
-                    expired: t("session.pending.expired"),
+                    expired: expiredFor(request),
                   }}
                 >
                   {question(request, "plain")}

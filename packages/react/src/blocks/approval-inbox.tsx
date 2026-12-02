@@ -10,7 +10,7 @@ import {
   waitingSessionsByQuery,
   waitingSessionsQuery,
 } from "@werft-ai/core";
-import { Badge, cn, Skeleton } from "@werft-ai/ui";
+import { Badge, cn, formatTimestamp, Skeleton } from "@werft-ai/ui";
 import {
   type ReactNode,
   useEffect,
@@ -379,7 +379,7 @@ function WaitingSession({
   /** Why the session came to the reader, when a relation list names it. */
   readonly reason?: Reason | undefined;
 }) {
-  const { t } = useBlockText();
+  const { t, locale } = useBlockText();
   const { renderLink, client } = useWerft();
   const queryClient = useQueryClient();
   const read = useQuery({
@@ -428,6 +428,17 @@ function WaitingSession({
       { key: "agent", text: session.agent },
       { key: "id", text: title ? short : undefined, whole: true },
       { key: "waited", text: waited, whole: true },
+      ...(request.state === "parked"
+        ? [
+            { key: "parked", text: t("inbox.parked"), whole: true },
+            {
+              key: "answerBy",
+              text: t("inbox.answerBy", {
+                at: formatTimestamp(request.expires_at, locale),
+              }),
+            },
+          ]
+        : []),
       { key: "reason", text: reason && t(`inbox.why.${reason}`) },
     ].filter((part) => part.text !== undefined);
     return (

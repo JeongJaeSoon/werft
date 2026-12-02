@@ -1,4 +1,5 @@
 import {
+  type ADMISSION_STATE_VALUES,
   type CarriedFrom,
   MESSAGE_MAX_BYTES,
   type ParkedDelivery,
@@ -35,6 +36,7 @@ import {
   turns,
 } from "../schema.ts";
 import { enqueueWithin } from "./enqueue.ts";
+import { timedParksOn } from "./installation-config.ts";
 import { cancelParkedRequests } from "./pending-requests.ts";
 import { moveToResuming } from "./resume-control.ts";
 import { recordInputWaitStage } from "./session-events.ts";
@@ -75,8 +77,37 @@ export type ParkedGroupResult =
       waitingFor: number;
       // What a caller limit refused a turn this call would have carried on.
       refused?: CallerLimitDimension;
+      // The parked turns a timed park's lapse carried on with the denials.
+      expiredCarried?: number[];
     }
   | { outcome: "pending_requests_open"; waitingFor: number };
+
+export type ParkExpiryFacts = {
+  admission: (typeof ADMISSION_STATE_VALUES)[number];
+  pauseReason: string | null;
+  // `waiting`: a request of the group can still be answered. `answered`:
+  // none can and one was. `expired`: none can and none was.
+  group: "waiting" | "answered" | "expired";
+  timedParks: boolean;
+};
+
+/**
+ * What the platform closing its own park (an answer, an expiry, an
+ * interrupt, the execution gone) does with one group: `carry_on` queues the
+ * turn that goes on with its answers and denials, `hold` leaves it for a
+ * person's resume. A drain park (the session stayed active) carries any
+ * closed group on. A system park carries on an answered group and, while
+ * timed parks are on, an all-expired one too: nobody answering is the
+ * denial. A person's pause, or any other state, holds.
+ */
+export function parkExpiryOutcome(facts: ParkExpiryFacts): "carry_on" | "hold" {
+  if (facts.group === "waiting") return "hold";
+  if (facts.admission === "active") return "carry_on";
+  if (facts.admission !== "paused" || facts.pauseReason !== "awaiting_input") {
+    return "hold";
+  }
+  return facts.group === "answered" || facts.timedParks ? "carry_on" : "hold";
+}
 
 // A turn already carried on, or whose requests a close cancelled, is no
 // group any more.
@@ -186,8 +217,9 @@ async function expireLapsedParked(
  * answers is queued behind what the session already holds (turns run in
  * sequence order, which checkpoint coverage relies on), its allows become
  * grants, and a session the park paused goes `resuming` once no group is
- * left. A group that only expired under a pause stays as it is until a
- * person resumes it. The caller holds the session row lock.
+ * left. A group that only expired under a system park carries on with the
+ * denials while timed parks are on, and otherwise stays until a person
+ * resumes it (parkExpiryOutcome). The caller holds the session row lock.
  */
 export async function closeParkedGroup(
   tx: Database,
@@ -249,18 +281,28 @@ export async function closeParkedGroup(
   if (!(parkedBySystem || session.admissionState === "active")) {
     return { outcome: "ok", resumed: false, waitingFor };
   }
+  const timedParks = parkedBySystem && (await timedParksOn(tx));
   let continued = 0;
   let refused = 0;
   let refusedBy: CallerLimitDimension | undefined;
   let lastAnswered: GroupRow | undefined;
+  const expiredCarried: number[] = [];
   for (const [index, group] of groups.entries()) {
     const answered = group.rows
       .filter((row) => row.answeredAt !== null)
       .sort((a, b) => (a.answerSequence ?? 0) - (b.answerSequence ?? 0));
-    if (waiting[index] !== 0) continue;
-    // A pause holds an all-expired group for a person's resume; a drain
-    // park has no pause to resume, so it carries on with the denials.
-    if (answered.length === 0 && parkedBySystem) continue;
+    const outcome = parkExpiryOutcome({
+      admission: session.admissionState as ParkExpiryFacts["admission"],
+      pauseReason: session.pauseReason,
+      group:
+        waiting[index] !== 0
+          ? "waiting"
+          : answered.length > 0
+            ? "answered"
+            : "expired",
+      timedParks,
+    });
+    if (outcome === "hold") continue;
     const carried = await continueParkedTurn(
       tx,
       session,
@@ -275,7 +317,11 @@ export async function closeParkedGroup(
     }
     continued += 1;
     lastAnswered = answered.at(-1) ?? lastAnswered;
+    if (parkedBySystem && answered.length === 0) {
+      expiredCarried.push(group.turnRowId);
+    }
   }
+  const lapsed = expiredCarried.length === 0 ? {} : { expiredCarried };
   if (!parkedBySystem) {
     return {
       outcome: "ok",
@@ -291,7 +337,13 @@ export async function closeParkedGroup(
     continued + refused < groups.length ||
     (continued === 0 && !(await continuationQueued(tx, session.id)))
   ) {
-    return { outcome: "ok", resumed: false, waitingFor, ...refusal(refusedBy) };
+    return {
+      outcome: "ok",
+      resumed: false,
+      waitingFor,
+      ...refusal(refusedBy),
+      ...lapsed,
+    };
   }
   await moveToResuming(tx, session, {
     now: input.at,
@@ -300,7 +352,13 @@ export async function closeParkedGroup(
       (lastAnswered?.answeredBy as ReceiptActor | null | undefined) ??
       null,
   });
-  return { outcome: "ok", resumed: true, waitingFor, ...refusal(refusedBy) };
+  return {
+    outcome: "ok",
+    resumed: true,
+    waitingFor,
+    ...refusal(refusedBy),
+    ...lapsed,
+  };
 }
 
 function refusal(dimension: CallerLimitDimension | undefined) {
@@ -804,13 +862,18 @@ export async function abandonUndeliveredParked(
 /**
  * The reconciler's pass over parked requests whose deadline passed with no
  * worker left to deny them: each is settled expired and its group closed,
- * which carries the turn on when another request of it was answered.
- * Returns the sessions it touched.
+ * which carries the turn on when another request of it was answered, or,
+ * for a timed park, with the denials. `tellExpired` writes the line of the
+ * latter in the same transaction. Returns the sessions it touched.
  */
 export async function expireParkedGroups(
   db: Database,
   sources: ContinuationSources,
   options: { limit: number; dryRun: boolean },
+  tellExpired?: (
+    tx: Database,
+    input: { sessionId: string; turnRowId: number },
+  ) => Promise<unknown>,
 ): Promise<string[]> {
   const candidates = await db
     .selectDistinct({ sessionId: pendingRequests.sessionId })
@@ -847,7 +910,17 @@ export async function expireParkedGroups(
       const at = await dbNow(tx);
       const ids = await expireLapsedParked(tx, { sessionId, at });
       if (ids.length === 0) return false;
-      await closeParkedGroup(tx, session, { by: "expiry", at }, sources);
+      const closed = await closeParkedGroup(
+        tx,
+        session,
+        { by: "expiry", at },
+        sources,
+      );
+      if (closed.outcome === "ok" && tellExpired !== undefined) {
+        for (const turnRowId of closed.expiredCarried ?? []) {
+          await tellExpired(tx, { sessionId, turnRowId });
+        }
+      }
       return true;
     });
     if (expired) touched.push(sessionId);

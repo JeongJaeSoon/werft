@@ -139,6 +139,12 @@ export const sessionsKo = {
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
+  "session.pending.parked":
+    "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
+  "session.pending.parkExpired":
+    "답이 없어 거절로 보고 작업을 이어서 진행합니다. 작업은 열려 있어 {continue}",
+  "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
+  "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "요청 내용 보기",
   "session.answer.allow": "승인",
   "session.answer.deny": "거부",
@@ -253,6 +259,8 @@ export const sessionsKo = {
   "inbox.loading": "답을 기다리는 세션을 불러오는 중",
   "inbox.open": "세션 열기",
   "inbox.waited": "{minutes}분째 대기",
+  "inbox.parked": "일시 정지",
+  "inbox.answerBy": "{at}까지 답할 수 있음",
 
   "session.events": "이벤트",
   "session.events.empty": "아직 이벤트가 없습니다.",
@@ -489,6 +497,14 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
     "This request has expired and can no longer be answered.",
+  "session.pending.parked":
+    "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
+  "session.pending.parkExpired":
+    "Nobody answered, so it counts as declined and the task carries on. The task stays open, and {continue}",
+  "session.pending.continueThread":
+    "you can carry on by writing in the same thread.",
+  "session.pending.continueSession":
+    "you can carry on by writing in the session.",
   "session.answer.input": "Show request",
   "session.answer.allow": "Allow",
   "session.answer.deny": "Deny",
@@ -604,6 +620,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "inbox.loading": "Loading sessions waiting for an answer",
   "inbox.open": "Open session",
   "inbox.waited": "Waiting {minutes} min",
+  "inbox.parked": "Paused",
+  "inbox.answerBy": "answer by {at}",
 
   "session.events": "Events",
   "session.events.empty": "No events yet.",
@@ -838,6 +856,12 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
+  "session.pending.parked":
+    "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
+  "session.pending.parkExpired":
+    "回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
+  "session.pending.continueThread": "同じスレッドで続けて話すと再開します。",
+  "session.pending.continueSession": "セッションで続けて話すと再開します。",
   "session.answer.input": "リクエスト内容を表示",
   "session.answer.allow": "許可",
   "session.answer.deny": "拒否",
@@ -954,6 +978,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "inbox.loading": "回答待ちのセッションを読み込み中",
   "inbox.open": "セッションを開く",
   "inbox.waited": "{minutes} 分待機中",
+  "inbox.parked": "一時停止中",
+  "inbox.answerBy": "{at}まで回答できます",
 
   "session.events": "イベント",
   "session.events.empty": "イベントはまだありません。",
