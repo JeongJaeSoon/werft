@@ -12,7 +12,7 @@ outcome: "役割ごとの接続数とtimeoutを確認します"
 
 PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
 
-<a id="역할별-연결-수" />
+<a id="앱이-db에-붙는-role" />
 ## アプリが接続するrole
 
 アプリ（api・scheduler・reconciler・slack・maintenance）に必要なのは、表の行を読み書きする権限だけです。schemaを変えるのはmigrateだけです。アプリがsuperuserで接続すると、アプリを通ってDBに届いたSQLがDBサーバーのファイルを読んだり、roleを作ったりできます。
@@ -39,6 +39,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。サーバーのファイルの読み取りとroleの作成は拒否されます。
 
+<a id="역할별-연결-수" />
 ## 役割ごとの接続数
 
 すべての役割は同じ方法で DB プールを作ります。上限は役割ごとに異なります。

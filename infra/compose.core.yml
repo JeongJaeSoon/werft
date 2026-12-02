@@ -140,7 +140,6 @@ services:
       # The role the apps connect as (x-app-database-url). Migrate, as the
       # role that owns the tables, makes it and grants it rows and nothing
       # else, after every migration.
-      POSTGRES_APP_USER: werft_app
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
       # Read by no role any more. A value set the old way is carried into

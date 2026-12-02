@@ -4074,10 +4074,9 @@ describe("compose layers", () => {
         maintenance: app,
         slack: app,
       });
-      expect(services.migrate?.environment).toMatchObject({
-        POSTGRES_APP_USER: "werft_app",
-        POSTGRES_APP_PASSWORD: "dev-app",
-      });
+      expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
+        "dev-app",
+      );
       // The role step is a file of the checkout, mounted over the image's
       // own: the control-host image of the release before has none.
       expect((services.migrate?.command ?? []).join("\n")).toMatch(

@@ -12,7 +12,7 @@ outcome: "Check connection budgets and timeouts for each role"
 
 Use PostgreSQL 16. To investigate connection saturation, slow statements, or locks, follow [Diagnose database latency](/run-server/self-hosting/diagnose-database).
 
-<a id="역할별-연결-수" />
+<a id="앱이-db에-붙는-role" />
 ## The role the apps connect as
 
 The apps (api, scheduler, reconciler, slack, maintenance) need only to read and write rows. Only migrate changes the schema. When an app connects as a superuser, SQL that reaches the database through that app can read the database server's files or create a role.
@@ -39,6 +39,7 @@ When `werft_app` is a member of another role (`pg_read_server_files`, for exampl
 
 In this setup the role the apps connect as owns the tables, so it can alter or drop them. Reading server files and creating roles are refused.
 
+<a id="역할별-연결-수" />
 ## Connections by role
 
 Every role creates its pool the same way. Pool limits vary by role.

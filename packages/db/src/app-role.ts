@@ -29,6 +29,9 @@ export interface AppRoleOptions {
   readonly migratingPassword?: string;
 }
 
+/** The role compose's x-app-database-url names. */
+export const APP_ROLE = "werft_app";
+
 const ROLE_NAME = /^[a-z_][a-z0-9_]*$/;
 /** RFC 3986 unreserved: what a Compose-built DATABASE_URL carries unescaped. */
 const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
@@ -72,7 +75,7 @@ export async function ensureAppRole(
   const { role, password } = options;
   if (!ROLE_NAME.test(role))
     throw new AppRoleError(
-      "POSTGRES_APP_USER must be a lower-case role name (letters, digits and _)",
+      "the apps' role must have a lower-case name (letters, digits and _)",
     );
   if (!URL_SAFE.test(password))
     throw new AppRoleError(
@@ -124,7 +127,6 @@ if (import.meta.main) {
     return value;
   };
   const databaseUrl = required("DATABASE_URL");
-  const role = required("POSTGRES_APP_USER");
   const password = required("POSTGRES_APP_PASSWORD");
   const url = new URL(databaseUrl);
   // pg reads the URL's parameters last, over the limits set below.
@@ -142,7 +144,7 @@ if (import.meta.main) {
   await client.connect();
   try {
     await ensureAppRole(client, {
-      role,
+      role: APP_ROLE,
       password,
       migratingPassword: decodeURIComponent(url.password),
     });
@@ -154,7 +156,7 @@ if (import.meta.main) {
       level: "info",
       message: "db.app_role.ready",
       timestamp: new Date().toISOString(),
-      fields: { role },
+      fields: { role: APP_ROLE },
     }),
   );
 }

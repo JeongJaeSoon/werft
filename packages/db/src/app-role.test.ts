@@ -2,9 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { AppRoleError, ensureAppRole, scramVerifier } from "./app-role.ts";
+import {
+  APP_ROLE,
+  AppRoleError,
+  ensureAppRole,
+  scramVerifier,
+} from "./app-role.ts";
 
-const ROLE = "werft_app";
+const ROLE = APP_ROLE;
 const PASSWORD = "app-Password_1.~";
 const INSUFFICIENT_PRIVILEGE = "42501";
 
@@ -47,6 +52,15 @@ const stored = (db: PGlite, role = ROLE) =>
   ]).then((row) => (typeof row.secret === "string" ? row.secret : null));
 
 describe("the role the apps connect as", () => {
+  test("it is the one compose's apps name in their URL", async () => {
+    const compose = await Bun.file(
+      join(import.meta.dir, "../../../infra/compose.core.yml"),
+    ).text();
+    expect(compose).toContain(
+      `x-app-database-url: &app-database-url postgresql://${APP_ROLE}:`,
+    );
+  });
+
   test("its file stands on pg and Node's own modules alone: compose runs it inside the image of the release before, which has no other file of this one", async () => {
     const source = await Bun.file(join(import.meta.dir, "app-role.ts")).text();
     expect(
