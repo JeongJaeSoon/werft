@@ -128,6 +128,7 @@ import {
 } from "../access-control/session-shares.ts";
 import {
   pushFollowUpQueued,
+  pushFollowUpRefusal,
   pushFollowUpRequester,
 } from "../action/push-follow-ups.ts";
 import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
@@ -997,6 +998,15 @@ export function createPostgresSessionUnitOfWork(
           (await pushFollowUpQueued(tx, sessionId, platform.pushRequestId))
         ) {
           return { outcome: "already_queued" };
+        }
+        // No person sends the follow-up, so no sender's limit is read below;
+        // the person of the turn that pushed is held to theirs instead.
+        const followUpLimited =
+          platform === undefined
+            ? null
+            : await pushFollowUpRefusal(tx, sessionId, platform.pushRequestId);
+        if (followUpLimited !== null) {
+          return { outcome: "caller_limited", dimension: followUpLimited };
         }
         if (!(await keyReaches(tx, requester, session.agentReleaseId))) {
           return { outcome: "actor_inactive" };

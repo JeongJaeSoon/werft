@@ -7,7 +7,10 @@ export {
 } from "./action-notices.ts";
 export { reachesBeforePublishNow } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
-export { callerRefusalNow } from "./agent-caller-limits.ts";
+export {
+  callerRefusalNow,
+  recordCallerLimited,
+} from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
   revokeInstallationIdentities,
@@ -37,4 +40,5 @@ export {
   requestPlace,
   sessionVisibleTo,
   turnPlace,
+  turnRowPlace,
 } from "./session-shares.ts";

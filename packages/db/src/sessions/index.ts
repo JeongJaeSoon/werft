@@ -97,6 +97,7 @@ export {
 export { writeSystemReceipt } from "./system-receipts.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export { toolCallTotals, toolDescriptionsOf } from "./tool-calls.ts";
+export { carriedTurnRefusal } from "./turn-caller-limit.ts";
 export {
   type AfterTurnResultAlias,
   actorOfTurn,

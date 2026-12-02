@@ -67,6 +67,10 @@ import {
 } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
+import {
+  callerLimitedReceiptError,
+  carriedTurnRefusal,
+} from "./turn-caller-limit.ts";
 
 const RECOVERY_DECISION = "recovery_decision";
 // The terminal reason of an unknown turn a start_fresh runs again as a new turn.
@@ -659,7 +663,8 @@ export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcom
  * An unknown turn start_fresh runs again: it ends cancelled and its input
  * receipt fails, and a new queued turn at the end of the queue carries the
  * same input, from the same requester and sources. What the first run did
- * outside is not undone.
+ * outside is not undone. A caller limit that would refuse that input now
+ * leaves no new turn, and the receipt fails with its refusal; null then.
  */
 async function rerunUnknownTurn(
   tx: Database,
@@ -667,13 +672,16 @@ async function rerunUnknownTurn(
   sequence: number,
   reason: string,
   now: Date,
-): Promise<number> {
+): Promise<number | null> {
   const [old] = await tx
     .select()
     .from(turns)
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
     .limit(1);
   if (!old) throw new Error(`Turn ${sequence} of ${sessionId} vanished`);
+  // The input runs again for its requester, whom a caller limit set since
+  // may refuse as it would refuse that input now: it is then not run again.
+  const limited = await carriedTurnRefusal(tx, sessionId, old.id, "");
   const [last] = await tx
     .select({ sequence: sql<number>`max(${turns.sequence})` })
     .from(turns)
@@ -697,13 +705,17 @@ async function rerunUnknownTurn(
     .update(receipts)
     .set({
       status: "failed",
-      error: {
-        code: "CONTROL_SUPERSEDED",
-        message: `input run again as turn ${next} by a start_fresh decision; effects the first run had outside are not reverted`,
-      },
+      error:
+        limited === null
+          ? {
+              code: "CONTROL_SUPERSEDED",
+              message: `input run again as turn ${next} by a start_fresh decision; effects the first run had outside are not reverted`,
+            }
+          : callerLimitedReceiptError(limited),
       updatedAt: now,
     })
     .where(unknownInputReceiptOf(sessionId, sequence));
+  if (limited !== null) return null;
   const [turn] = await tx
     .insert(turns)
     .values({
