@@ -1107,8 +1107,10 @@ esac
     );
     expect(composeDowns(calls)).toEqual([
       "compose --profile apps --profile fake-model down --remove-orphans",
-      `compose --profile apps --profile fake-model -f compose.yaml -f ${runDir}/ports.yml -f infra/compose.fake-model.yml down --remove-orphans --rmi local`,
+      `compose --profile apps --profile fake-model -f compose.yaml -f ${runDir}/ports.yml -f infra/compose.fake-model.yml down --remove-orphans`,
     ]);
+    // --rmi local deletes by image id and takes other tags on that id with it.
+    expect(calls.filter((call) => call.includes("--rmi"))).toEqual([]);
     expect(calls).toContain("rm -f worker-1");
     expect(calls).toContain("network rm net-1");
     // Anonymous volumes go with their containers (compose rm -v above); no
