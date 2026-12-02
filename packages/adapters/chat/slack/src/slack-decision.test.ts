@@ -16,7 +16,11 @@ import {
   type LinkedSubject,
   type SurfaceBindingRecord,
 } from "@werft-ai/platform";
-import { authorizeSlackInput, type SlackInput } from "./slack-decision.ts";
+import {
+  authorizeSlackInput,
+  type SlackInput,
+  slackCallerOf,
+} from "./slack-decision.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a2";
@@ -217,7 +221,12 @@ const slackUser = (id: string, extra: Partial<SlackUser> = {}): SlackUser => ({
 type Binding = Partial<
   Pick<
     SurfaceBindingRecord,
-    "channelKind" | "ceiling" | "mode" | "agentId" | "status"
+    | "channelKind"
+    | "ceiling"
+    | "mode"
+    | "agentId"
+    | "status"
+    | "sharingObservedAt"
   >
 >;
 
@@ -646,6 +655,79 @@ describe("guests and Slack Connect", () => {
         actorUserId: null,
       });
     }
+  });
+});
+
+describe("the channel's sharing, told before a session's MCP calls are judged on it", () => {
+  const observer = () => {
+    const asked: string[] = [];
+    return {
+      asked,
+      observeSharing: async (agentId: string) => {
+        asked.push(agentId);
+      },
+    };
+  };
+
+  test("an allowed input in a channel Slack never told about asks once, for the agent", async () => {
+    link("U0B", 1);
+    const { asked, observeSharing } = observer();
+    await judge(
+      input(slackUser("U0B"), {
+        binding: { sharingObservedAt: null },
+        observeSharing,
+      }),
+    );
+    expect(asked).toEqual([AGENT]);
+  });
+
+  test("a channel already told, a store that does not read it, a refused input or a DM asks nothing", async () => {
+    link("U0B", 1);
+    const { asked, observeSharing } = observer();
+    await judge(
+      input(slackUser("U0B"), {
+        binding: { sharingObservedAt: new Date(0) },
+        observeSharing,
+      }),
+    );
+    await judge(input(slackUser("U0B"), { observeSharing }));
+    await judge(
+      input(slackUser("U0D"), {
+        binding: { sharingObservedAt: null },
+        observeSharing,
+      }),
+    );
+    bind(null, { sharingObservedAt: null });
+    await judge(
+      input(slackUser("U0B"), {
+        channel: { id: "D0DM", dm: true },
+        observeSharing,
+      }),
+    );
+    expect(asked).toEqual([]);
+  });
+
+  test("Slack not answering leaves the input decided as it was", async () => {
+    link("U0B", 1);
+    const decided = await judge(
+      input(slackUser("U0B"), {
+        binding: { sharingObservedAt: null },
+        observeSharing: async () => {
+          throw new Error("slack down");
+        },
+      }),
+    );
+    expect(decided.decision.outcome).toBe("allow");
+  });
+
+  test("the caller keeps who the person is to the workspace, for the turn's requester", async () => {
+    guestsEnabled = true;
+    link("U0G", 4);
+    link("U0B", 1);
+    const guest = await judge(input(slackUser("U0G", { is_restricted: true })));
+    expect(slackCallerOf(guest, "req-1").actor?.slackUserKind).toBe("guest");
+    const member = await judge(input(slackUser("U0B")));
+    expect(slackCallerOf(member, "req-2").actor?.slackUserKind).toBe("member");
   });
 });
 

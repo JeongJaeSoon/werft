@@ -51,6 +51,10 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
     "The egress proxy is older than the API and cannot reach this server; upgrade the proxy",
+  mcp_place_external:
+    "Workspace MCP servers are not called where another organization or a guest takes part: a channel shared with another organization, or a turn a Slack guest asked for",
+  mcp_place_unconfirmed:
+    "Workspace MCP servers are not called until Slack says whether the session's channel is shared with another organization, or who asked for the turn",
   address_not_allowed:
     "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
 };
@@ -135,6 +139,21 @@ export function createWorkspaceMcpEgress(deps: {
       );
     };
 
+    // Before anything of the server is read: no exchange at all where another
+    // organization or a guest takes part, or where that is not known.
+    if (
+      state.place === "external" ||
+      state.requesterSlackKind === "guest" ||
+      state.requesterSlackKind === "external"
+    ) {
+      return refuse("mcp_place_external");
+    }
+    if (
+      state.place === "unconfirmed" ||
+      state.requesterSlackKind === "unknown"
+    ) {
+      return refuse("mcp_place_unconfirmed");
+    }
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }

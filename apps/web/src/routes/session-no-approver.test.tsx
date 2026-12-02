@@ -8,6 +8,7 @@ const { renderAt, screen, waitFor } = await appHarness();
 
 const SESSION_ID = "0a000000-0000-4000-8000-0000000000a7";
 const AT = "2026-12-02T00:00:00.000Z";
+const LINK_NAME = "관리자 보기";
 
 const detail = {
   id: SESSION_ID,
@@ -98,11 +99,11 @@ describe("세션 화면: 승인할 사람이 없어 거절된 요청", () => {
         /이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다\. 에이전트 관리자를 지정해 주세요\./,
       ),
     ).toBeTruthy();
-    const link = await screen.findByRole("link", { name: "관리자 지정하기" });
+    const link = await screen.findByRole("link", { name: LINK_NAME });
     expect(link.getAttribute("href")).toBe(`/agents/${AGENT_ID}?tab=admins`);
-    expect(
-      screen.getAllByRole("link", { name: "관리자 지정하기" }),
-    ).toHaveLength(1);
+    // Counted, not compared as nodes: a failed matcher on a DOM node makes bun
+    // serialise the whole document and exit 133 instead of reporting.
+    expect(screen.getAllByRole("link", { name: LINK_NAME }).length).toBe(1);
   });
 
   test("비공개 채널에서 거절된 요청은 채널 문구로 말한다", async () => {
@@ -130,6 +131,6 @@ describe("세션 화면: 승인할 사람이 없어 거절된 요청", () => {
         ),
       ).toBe(true),
     );
-    expect(screen.queryByRole("link", { name: "관리자 지정하기" })).toBeNull();
+    expect(screen.queryAllByRole("link", { name: LINK_NAME }).length).toBe(0);
   });
 });
