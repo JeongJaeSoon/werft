@@ -2318,6 +2318,13 @@
       "when": 1796174504507,
       "tag": "0421_skill_repository_source_names",
       "breakpoints": true
+    },
+    {
+      "idx": 422,
+      "version": "7",
+      "when": 1796182590471,
+      "tag": "0422_skill_repository_access_installation",
+      "breakpoints": true
     }
   ]
 }
