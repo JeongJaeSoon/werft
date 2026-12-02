@@ -62,6 +62,7 @@ const record: SessionUsageRecord = {
   unreportedTurnCount: 0,
   openTurnCount: 0,
   queuedInputCount: 0,
+  openingTurn: null,
 };
 
 const WORKSPACE = crypto.randomUUID();
@@ -417,6 +418,28 @@ describe("usage service", () => {
       );
       expect(sessionUsageResponseSchema.parse(usage).cost.complete).toBe(
         complete,
+      );
+    }
+  });
+
+  test("the turn that opened the session reads as its cost and whether it is final, null when none did", async () => {
+    for (const [openingTurn, expected] of [
+      [null, null],
+      [
+        { costUsd: "0.250000", incompleteCallCount: 0 },
+        { cost_usd: "0.250000", complete: true },
+      ],
+      [
+        { costUsd: "0", incompleteCallCount: 2 },
+        { cost_usd: "0", complete: false },
+      ],
+    ] as const) {
+      const usage = await service({ ...record, openingTurn }).getSessionUsage(
+        testCaller("owner-a"),
+        record.sessionId,
+      );
+      expect(sessionUsageResponseSchema.parse(usage).opening_turn).toEqual(
+        expected,
       );
     }
   });

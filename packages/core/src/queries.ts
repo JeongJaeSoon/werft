@@ -24,6 +24,7 @@ import type {
   ListMyTeamsResponse,
   ListPendingRequestsResponse,
   ListPushRequestsResponse,
+  ListSessionOutcomesResponse,
   ListSessionsResponse,
   ListTakeoversResponse,
   ListTeamsResponse,
@@ -248,6 +249,7 @@ export function queryKeysOf(client: ApiClient) {
       ] as const,
     session: (id: string) => [s, "sessions", id] as const,
     sessionUsage: (id: string) => [s, "sessions", id, "usage"] as const,
+    sessionOutcomes: (id: string) => [s, "sessions", id, "outcomes"] as const,
     sessionShare: (id: string) => [s, "sessions", id, "share"] as const,
     pendingRequests: (id: string) =>
       [s, "sessions", id, "pending-requests"] as const,
@@ -926,6 +928,23 @@ export function sessionUsageQuery(client: ApiClient, id: string) {
       ) as Promise<SessionUsageResponse>,
     retry: false,
     refetchInterval: LIVE_REFETCH_MS,
+  });
+}
+
+// GitHub changes a pull request after the session has stopped, and the
+// server's refresher reads it once a minute, so no session event says when.
+const OUTCOMES_REFETCH_MS = 60_000;
+
+/** The session's pull requests and reviews, as last read from GitHub. */
+export function sessionOutcomesQuery(client: ApiClient, id: string) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).sessionOutcomes(id),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/{id}/outcomes", { params: { path: { id } } }),
+      ) as Promise<ListSessionOutcomesResponse>,
+    retry: false,
+    refetchInterval: OUTCOMES_REFETCH_MS,
   });
 }
 

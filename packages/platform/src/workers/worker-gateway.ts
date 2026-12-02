@@ -69,6 +69,7 @@ import {
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
   type RuntimeKind,
+  repositoryInstructionsOn,
   sanitizeToolDecision,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
@@ -479,6 +480,36 @@ function withRestoreExtensions(
     : {
         restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
           withExtensions(config, extensions),
+        ),
+      };
+}
+
+// A worker that announced `repository_instructions` is handed the project
+// settings switch by that name; any other gets `claude_md`, the only one it
+// parses. The value is the same, so no fingerprint moves with the name.
+export function withSettingsNamedFor(
+  config: RuntimeConfig,
+  neutral: boolean,
+): RuntimeConfig {
+  const settings = config.project_settings;
+  if (!neutral || settings === undefined) return config;
+  return {
+    ...config,
+    project_settings: {
+      repository_instructions: repositoryInstructionsOn(settings),
+    },
+  };
+}
+
+function withRestoreSettingsNamedFor(
+  restore: { restore_runtime_configs?: RuntimeConfig[] },
+  neutral: boolean,
+): { restore_runtime_configs?: RuntimeConfig[] } {
+  return restore.restore_runtime_configs === undefined
+    ? restore
+    : {
+        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
+          withSettingsNamedFor(config, neutral),
         ),
       };
 }
@@ -2361,29 +2392,34 @@ export function createWorkerGateway(deps: {
             runtime_config: current,
           };
           const extensions = claimedExtensionsOf(binding);
+          const neutralSettings =
+            request.capabilities?.repository_instructions === true;
           const resolved = {
             ...run,
-            runtime_config: {
-              ...withExtensions(
-                withMcp(run.runtime_config, mcp, mcpToken),
-                extensions,
-              ),
-              // Only for a worker that announced `user_env` (the claim
-              // refused otherwise), and absent when there are none.
-              ...(binding.env === undefined ? {} : { env: binding.env }),
-              // Only for a worker that announced `response_language`: an
-              // older one refuses the field, so it runs without the language
-              // rather than not at all. Outside every fingerprint.
-              ...(binding.releaseLanguage != null &&
-              request.capabilities?.response_language === true
-                ? { response_language: binding.releaseLanguage }
-                : {}),
-              // An older worker refuses the field; it runs with the check on.
-              ...(binding.skipWebFetchPreflight === true &&
-              request.capabilities?.web_fetch_preflight === true
-                ? { skip_web_fetch_preflight: true as const }
-                : {}),
-            },
+            runtime_config: withSettingsNamedFor(
+              {
+                ...withExtensions(
+                  withMcp(run.runtime_config, mcp, mcpToken),
+                  extensions,
+                ),
+                // Only for a worker that announced `user_env` (the claim
+                // refused otherwise), and absent when there are none.
+                ...(binding.env === undefined ? {} : { env: binding.env }),
+                // Only for a worker that announced `response_language`: an
+                // older one refuses the field, so it runs without the language
+                // rather than not at all. Outside every fingerprint.
+                ...(binding.releaseLanguage != null &&
+                request.capabilities?.response_language === true
+                  ? { response_language: binding.releaseLanguage }
+                  : {}),
+                // An older worker refuses the field; it runs with the check on.
+                ...(binding.skipWebFetchPreflight === true &&
+                request.capabilities?.web_fetch_preflight === true
+                  ? { skip_web_fetch_preflight: true as const }
+                  : {}),
+              },
+              neutralSettings,
+            ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
           const attribution = deps.attribution;
@@ -2425,15 +2461,18 @@ export function createWorkerGateway(deps: {
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
             ...resolved,
-            ...withRestoreExtensions(
-              restoreRuntimesOf(
-                binding,
-                current,
-                providerToken,
-                claimedFingerprintedMcp(builtinMcp, binding, worker),
-                mcpToken,
+            ...withRestoreSettingsNamedFor(
+              withRestoreExtensions(
+                restoreRuntimesOf(
+                  binding,
+                  current,
+                  providerToken,
+                  claimedFingerprintedMcp(builtinMcp, binding, worker),
+                  mcpToken,
+                ),
+                extensions,
               ),
-              extensions,
+              neutralSettings,
             ),
             packages: {
               access: { kind: "egress_token", token: packagesToken },
