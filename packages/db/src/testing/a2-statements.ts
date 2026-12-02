@@ -1815,14 +1815,17 @@ export async function a2Statements(
   });
   const reader = createPostgresSessionReader(db);
   const viewer = { userId: person, apiKeyId: null };
+  // A term that also passes as an id prefix keeps the id branch in the
+  // recorded statement; the dash sits where no uuid has one before its 9th
+  // character, so no other session id can match by chance.
   await db
     .update(sessions)
-    .set({ title: "a2 search", titleSource: "derived" })
+    .set({ title: "a2- search", titleSource: "derived" })
     .where(eq(sessions.id, answered));
   let searched = -1;
   await path("reader.listSessions (a title search)", async () => {
     searched = (
-      await reader.listSessions(ws, { limit: 10, q: "a2" } as never, viewer)
+      await reader.listSessions(ws, { limit: 10, q: "a2-" } as never, viewer)
     ).items.length;
   });
   let detailTurns = -1;
