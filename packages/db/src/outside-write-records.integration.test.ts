@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { SessionCatalog } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -12,7 +19,7 @@ import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
 import { createPostgresWorkspaceMcpEgressStore } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
-import { receipts, sessions } from "./schema.ts";
+import { attempts, receipts, sessions } from "./schema.ts";
 import { holdAttemptFence } from "./sessions/index.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { backendPid, waitsOn } from "./testing/lock-wait.ts";
@@ -161,6 +168,34 @@ integration("a write tool's record and the fence", () => {
     release();
     await bump;
     expect(await record(session)).toEqual({ outcome: "stale_epoch" });
+  });
+
+  test("the lease is judged on the database clock when the app's clock says otherwise", async () => {
+    const session = await running();
+    const now = Date.now();
+    const hours = (n: number) => new Date(now + n * 3_600_000);
+    try {
+      // Held for an hour by the database's clock; long gone by an app clock
+      // two hours ahead.
+      await db
+        .update(attempts)
+        .set({ leaseExpiresAt: sql`clock_timestamp() + interval '1 hour'` })
+        .where(eq(attempts.id, session.attemptId));
+      setSystemTime(hours(2));
+      expect((await record(session)).outcome).toBe("recorded");
+      // Ran out a second ago by the database's clock; still held by an app
+      // clock two hours behind.
+      setSystemTime();
+      await db
+        .update(attempts)
+        .set({ leaseExpiresAt: sql`clock_timestamp() - interval '1 second'` })
+        .where(eq(attempts.id, session.attemptId));
+      setSystemTime(hours(-2));
+      expect(await record(session)).toEqual({ outcome: "lease_expired" });
+    } finally {
+      setSystemTime();
+    }
+    expect(await recorded(session)).toHaveLength(1);
   });
 
   test("a workspace MCP call's record waits for the settle and writes nothing after it", async () => {
