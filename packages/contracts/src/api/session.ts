@@ -471,7 +471,7 @@ export const sessionExtensionSchema = z
     bundle_id: z.uuid(),
     name: z.string().min(1).meta({
       description:
-        "The bundle's plugin slug. Its skills reach the session as `<name>:<skill>`.",
+        "The skill's workspace name when the session pinned it: an upload's name, or a repository skill's `<source>:<name>`. The engine shows its skill as `<plugin>:<skill>`, from the plugin name the bundle stored.",
     }),
     digest: sha256HexSchema,
     scope: z.enum(SESSION_EXTENSION_SCOPE_VALUES).meta({

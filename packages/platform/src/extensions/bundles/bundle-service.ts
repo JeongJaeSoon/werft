@@ -25,6 +25,7 @@ import {
   checkSkillVersion,
   type HostExtractor,
 } from "../skills/skill-checks.ts";
+import { skillDirectoryOf } from "../skills/skill-names.ts";
 import {
   judgeRepositoryVersion,
   type RepositorySkillGate,
@@ -161,6 +162,9 @@ export function createExtensionBundleService(deps: {
      */
     async register(input: {
       principal: Principal;
+      /** The workspace's name for it; the slug when left out. */
+      name?: string;
+      /** The plugin name the engine reads. */
       slug: string;
       files: BundleInputFile[];
       label: string;
@@ -171,8 +175,13 @@ export function createExtensionBundleService(deps: {
     }): Promise<RegisterBundleResult> {
       const workspaceId = input.principal.ownerId;
       const skill = input.skill === true;
+      const name = input.name ?? input.slug;
       const validation = validateExtensionBundle(
-        { slug: input.slug, files: input.files },
+        {
+          slug: input.slug,
+          files: input.files,
+          ...(name === input.slug ? {} : { skill: skillDirectoryOf(name) }),
+        },
         limits,
         skill ? "upload" : "stored",
       );
@@ -225,7 +234,7 @@ export function createExtensionBundleService(deps: {
           // the baseline again under the lock. Content a version already
           // holds is judged as that version.
           const named = (await store.list(workspaceId)).filter(
-            (row) => row.name === bundle.slug,
+            (row) => row.name === name,
           );
           const same = named.find((row) => row.digest === bundle.digest);
           const baseline = checkBaseline(named, same?.id ?? null);
@@ -308,7 +317,7 @@ export function createExtensionBundleService(deps: {
         id: newId(),
         receiptId: newId(),
         workspaceId,
-        name: bundle.slug,
+        name,
         digest: bundle.digest,
         label: input.label,
         source: input.source,

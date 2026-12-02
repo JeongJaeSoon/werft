@@ -38,6 +38,7 @@ const REPOSITORY: SkillRepository = {
   id: ID,
   repositoryId: 7,
   repository: "anthropics/skills",
+  sourceName: "skills",
   ref: "main",
   access: "public",
   connectionId: CONNECTION,

@@ -759,6 +759,38 @@ describe("agent skills", () => {
     expect(detached.status).toBe(200);
   });
 
+  test("a repository skill's <source>:<name> is read from the path, written plain or encoded", async () => {
+    const put = (path: string) =>
+      send(
+        {
+          putAgentAttachment: async (_caller, agentId, name, request) => ({
+            name,
+            scope: "agent",
+            agent_id: agentId,
+            attachment: {
+              version_id: "version_id" in request ? request.version_id : null,
+              follows: !("version_id" in request),
+              mode: request.mode,
+            },
+            receipt_id: null,
+          }),
+        },
+        "PUT",
+        path,
+        body,
+      );
+    for (const name of ["skills:pdf", "skills%3Apdf", "skills%3apdf"]) {
+      const attached = await put(`${agentPath}/${name}`);
+      expect(attached.status).toBe(200);
+      expect(
+        skillAttachmentResponseSchema.parse(await attached.json()).name,
+      ).toBe("skills:pdf");
+    }
+    for (const name of ["a:skills:pdf", "Skills:pdf", ":pdf", "skills:"]) {
+      expect((await put(`${agentPath}/${name}`)).status).toBe(404);
+    }
+  });
+
   test("refusals", async () => {
     expect(
       (await send({ listAgent: fail("NOT_FOUND") }, "GET", agentPath)).status,
