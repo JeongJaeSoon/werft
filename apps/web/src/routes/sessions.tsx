@@ -48,6 +48,7 @@ import {
   useCursorPage,
 } from "../components/list-pages.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
+import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
@@ -679,6 +680,11 @@ export function SessionDetailScreen() {
             />
           </>
         )}
+        noApproverAction={(session) =>
+          session.agent ? (
+            <NoApproverAdminsLink agentId={session.agent.id} />
+          ) : null
+        }
         unavailable={unavailable}
         refusal={(error) => t(errorKey(error.code))}
       />

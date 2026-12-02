@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { fromSessions } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /**
@@ -14,7 +15,7 @@ export async function emergencyStopHolds(
   const [row] = rowsOf<{ held: boolean }>(
     await tx.execute(sql`
       SELECT EXISTS (
-        SELECT 1 FROM sessions s
+        SELECT 1 ${fromSessions("s")}
         -- Revoked or not: a stop holds until a save turns the channel on,
         -- whatever became of the binding it marked.
         JOIN surface_bindings b
@@ -82,7 +83,7 @@ export async function lockChannelBindingsBeforeSession(
   await tx.execute(sql`
             SELECT 1 FROM surface_bindings b
             WHERE b.agent_id = (
-                SELECT r.agent_id FROM sessions s
+                SELECT r.agent_id ${fromSessions("s")}
                 JOIN agent_releases r ON r.id = s.agent_release_id
                 WHERE s.id = ${input.sessionId}::uuid)
               AND b.surface = 'slack'

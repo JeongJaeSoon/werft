@@ -345,6 +345,11 @@ export class PendingRequestRegistry {
     this.poll();
   }
 
+  /** Whether a delivery for the request is still waiting for a poll to land. */
+  delivering(requestId: string): boolean {
+    return this.deliveries.has(requestId);
+  }
+
   /** How an attachment's fetch ended, resent until a poll lands. */
   reportAttached(result: RepositoryAttachResult): void {
     this.attachResults.set(result.receipt_id, result);
@@ -700,7 +705,7 @@ export class PendingRequestRegistry {
           on.refused();
           continue;
         }
-        // Only a request the gateway answered as refused wrote nothing.
+        // Only a request the gateway answered as refused wrote no request row.
         if (
           !(
             error instanceof WorkerGatewayRequestError &&

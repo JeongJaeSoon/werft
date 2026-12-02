@@ -384,6 +384,13 @@ const SESSION_ALLOWS_HELD = 100;
 const SESSION_ALLOW_UNDECIDED_BACKOFF_MS = [1_000, 2_000, 4_000];
 const SESSION_ALLOW_UNDECIDED_HOLD_MS = 20_000;
 
+/** What a held allow's check says of one call. */
+type AllowVerdict =
+  | { kind: "allowed" }
+  | { kind: "ask" }
+  | { kind: "limited"; message: string };
+const ASK: AllowVerdict = { kind: "ask" };
+
 /** What is left of a lease, counted from when the request it answered went out. */
 type ClaimedLease = { remainingMs: number; sentAt: number };
 const CHECKPOINT_PROCESS_GRACE_MS = 1_000;
@@ -592,6 +599,10 @@ export class WorkerHost {
   private turn: Turn | undefined;
   /** The claim's: allows the turn this attempt resumes may spend once each. */
   private grants: PermissionGrant[] = [];
+  // Grants taken for a call whose /allow-check has not answered yet; the
+  // turn's end reports them unused if the answer never comes back to spend
+  // them.
+  private grantsInCheck = new Set<PermissionGrant>();
   /**
    * Allows for the session, newest last. The engine never holds them: each
    * call one covers is put to the gateway first, which judges the person who
@@ -3426,66 +3437,90 @@ export class WorkerHost {
     };
     const pending = this.askable(answer);
     if (pending === undefined) return;
-    const grant = this.takeGrant(request);
-    if (grant !== undefined) {
-      pending.bind(request.localId, grant.request_id);
-      this.turn?.spans.granted(request.localId);
-      void answer({ kind: "selected", optionKind: "allow_once" }).then(
-        (result) => {
-          // As with a fresh answer: one the run never took allows nothing.
-          if (result === "applied" && grant.remember_offer !== undefined) {
-            this.holdSessionAllow({
-              requestId: grant.request_id,
-              rules: grant.remember_offer.map((rule) => ({
-                toolName: rule.tool_name,
-                ...(rule.rule_content === undefined
-                  ? {}
-                  : { ruleContent: rule.rule_content }),
-              })),
-            });
-          }
-          this.grantAnswered(grant, result);
-        },
-        () => this.grantAnswered(grant, "stale"),
-      );
-      return;
-    }
-    const allow = this.sessionAllowFor(request);
     const turnId = this.turn?.turnId;
-    if (allow === undefined || turnId === undefined) {
+    const grant = this.takeGrant(request);
+    const allow =
+      grant === undefined ? this.sessionAllowFor(request) : undefined;
+    const held =
+      grant !== undefined
+        ? { allow: "grant" as const, requestId: grant.request_id }
+        : allow !== undefined
+          ? { allow: "session" as const, requestId: allow.requestId }
+          : undefined;
+    if (held === undefined || turnId === undefined) {
       pending.request(request, answer, this.approvalCheckpointer(run));
       return;
     }
     const checked = { withdrawn: false };
     this.checking.set(request.localId, checked);
-    void this.sessionAllowStands(
-      request,
-      allow,
-      turnId,
-      () => checked.withdrawn,
-    ).then((stands) => {
-      this.checking.delete(request.localId);
-      // The run settled the call itself meanwhile: nothing is left to ask.
-      if (checked.withdrawn) return;
-      const now = this.askable(answer);
-      if (now === undefined) return;
-      if (this.turn?.turnId !== turnId) {
-        void answer({
-          kind: "cancelled",
-          reason: "interrupt",
-          message: "The turn ended before the call was allowed",
-        });
-        return;
-      }
-      if (!stands) {
-        this.dropSessionAllow(allow.requestId);
-        now.request(request, answer, this.approvalCheckpointer(run));
-        return;
-      }
-      now.bind(request.localId, allow.requestId);
-      this.turn?.spans.granted(request.localId);
-      void answer({ kind: "selected", optionKind: "allow_once" });
-    });
+    if (grant !== undefined) this.grantsInCheck.add(grant);
+    void this.allowStands(request, held, turnId, () => checked.withdrawn).then(
+      (verdict) => {
+        this.checking.delete(request.localId);
+        // The turn's end already reported it unused: nothing is left to spend.
+        if (grant !== undefined && !this.grantsInCheck.delete(grant)) return;
+        // A grant its call never spent stays for the next such call, or is
+        // reported unused once its turn is over.
+        const unspent = () => {
+          if (grant !== undefined) this.grantAnswered(grant, "stale");
+        };
+        // The run settled the call itself meanwhile: nothing is left to ask.
+        if (checked.withdrawn) return unspent();
+        const now = this.askable(answer);
+        if (now === undefined) return unspent();
+        if (this.turn?.turnId !== turnId) {
+          void answer({
+            kind: "cancelled",
+            reason: "interrupt",
+            message: "The turn ended before the call was allowed",
+          });
+          return unspent();
+        }
+        if (verdict.kind !== "allowed") {
+          // Given up here, and its call asked of a person or refused for the
+          // limit: never covered by a session allow instead.
+          if (grant !== undefined) {
+            this.pending?.deliver(grant.request_id, "grant_unused");
+          } else {
+            this.dropSessionAllow(held.requestId);
+          }
+          if (verdict.kind === "limited") {
+            void answer({
+              kind: "cancelled",
+              reason: "refused",
+              message: verdict.message,
+            });
+          } else {
+            now.request(request, answer, this.approvalCheckpointer(run));
+          }
+          return;
+        }
+        now.bind(request.localId, held.requestId);
+        this.turn?.spans.granted(request.localId);
+        if (grant === undefined) {
+          void answer({ kind: "selected", optionKind: "allow_once" });
+          return;
+        }
+        void answer({ kind: "selected", optionKind: "allow_once" }).then(
+          (result) => {
+            // As with a fresh answer: one the run never took allows nothing.
+            if (result === "applied" && grant.remember_offer !== undefined) {
+              this.holdSessionAllow({
+                requestId: grant.request_id,
+                rules: grant.remember_offer.map((rule) => ({
+                  toolName: rule.tool_name,
+                  ...(rule.rule_content === undefined
+                    ? {}
+                    : { ruleContent: rule.rule_content }),
+                })),
+              });
+            }
+            this.grantAnswered(grant, result);
+          },
+          () => this.grantAnswered(grant, "stale"),
+        );
+      },
+    );
   }
 
   /**
@@ -3560,53 +3595,72 @@ export class WorkerHost {
   }
 
   /**
-   * Anything but the gateway's yes is a no: the person is asked again. A
-   * check the gateway could not decide is asked again within the hold; an
-   * answer that comes after it is not taken.
+   * Anything but the gateway's yes is a no: the person is asked again, or
+   * the call refused when a caller limit refuses it. A gateway without the
+   * check (an older control-host) is a no too. A check the gateway could not
+   * decide is asked again within the hold; an answer that comes after it is
+   * not taken.
    */
-  private async sessionAllowStands(
+  private async allowStands(
     request: ApprovalRequested,
-    allow: SessionAllow,
+    allow: { allow: "session" | "grant"; requestId: string },
     turnId: string,
     withdrawn: () => boolean,
-  ): Promise<boolean> {
+  ): Promise<AllowVerdict> {
     const gateway = this.options.gateway;
-    if (gateway.sessionAllow === undefined) return false;
+    if (gateway.allowCheck === undefined) return ASK;
     const startedAt = performance.now();
     // Counted too, so a sleep that returns early cannot stretch the hold.
     let slept = 0;
     const left = () =>
-      SESSION_ALLOW_UNDECIDED_HOLD_MS -
+      (this.options.timeouts.allowCheckHoldMs ??
+        SESSION_ALLOW_UNDECIDED_HOLD_MS) -
       Math.max(performance.now() - startedAt, slept);
     const unconfirmed = (error: unknown) => {
-      this.logger.warn("worker.session_allow.unconfirmed", {
+      this.logger.warn("worker.allow_check.unconfirmed", {
+        allow: allow.allow,
         request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         error: describe(error),
       });
-      return false;
+      return ASK;
     };
+    // A session allow a grant left counts on the gateway only once the
+    // grant's spending has landed there.
+    if (
+      allow.allow === "session" &&
+      this.pending?.delivering(allow.requestId)
+    ) {
+      await this.pending.refresh(Math.max(0, left()));
+    }
     for (let asked = 0; ; asked += 1) {
       let failure: unknown;
       try {
-        const asking = gateway.sessionAllow({
+        const asking = gateway.allowCheck({
           ...this.scope,
           turn_id: turnId,
-          grant_request_id: allow.requestId,
+          allow: allow.allow,
+          request_id: allow.requestId,
           tool_call_id: request.toolCallId,
           input_hash: request.inputHash,
         });
-        const answer =
-          asked === 0 ? await asking : await within(asking, left());
-        if (answer === undefined || (asked > 0 && left() < 0)) {
+        const answer = await within(asking, left());
+        if (answer === undefined || left() < 0) {
           return unconfirmed("no answer within the hold");
         }
-        this.logger.info("worker.session_allow.checked", {
+        this.logger.info("worker.allow_check.checked", {
+          allow: allow.allow,
           request_id: allow.requestId,
           tool_call_id: request.toolCallId,
           allowed: answer.allowed,
+          ...(answer.caller_limited === undefined
+            ? {}
+            : { caller_limited: answer.caller_limited.dimension }),
         });
-        return answer.allowed;
+        if (answer.caller_limited !== undefined) {
+          return { kind: "limited", message: answer.caller_limited.message };
+        }
+        return answer.allowed ? { kind: "allowed" } : ASK;
       } catch (error) {
         failure = error;
       }
@@ -3625,7 +3679,8 @@ export class WorkerHost {
       ) {
         return unconfirmed(failure);
       }
-      this.logger.info("worker.session_allow.undecided", {
+      this.logger.info("worker.allow_check.undecided", {
+        allow: allow.allow,
         request_id: allow.requestId,
         tool_call_id: request.toolCallId,
         retry_in_ms: wait,
@@ -3807,6 +3862,11 @@ export class WorkerHost {
   /** What the turn did not spend is reported unused, once it is finalized. */
   private dropGrants(turnId: string): void {
     for (const grant of this.grants.filter((g) => g.turn_id === turnId)) {
+      this.pending?.deliver(grant.request_id, "grant_unused");
+    }
+    for (const grant of this.grantsInCheck) {
+      if (grant.turn_id !== turnId) continue;
+      this.grantsInCheck.delete(grant);
       this.pending?.deliver(grant.request_id, "grant_unused");
     }
     this.grants = this.grants.filter((grant) => grant.turn_id !== turnId);

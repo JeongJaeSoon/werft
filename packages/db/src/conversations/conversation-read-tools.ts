@@ -20,7 +20,12 @@ import {
 import { sql } from "drizzle-orm";
 import { channelKindOf, sessionVisibleTo } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
-import { sessionAlias } from "../sessions/index.ts";
+import {
+  firstTurnSources,
+  fromSessions,
+  sessionAlias,
+  shareScopeOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
@@ -356,9 +361,10 @@ export function createPostgresConversationReadToolStore(
 
     async openTasks({ turn, viewer, limit }) {
       // Qualified by the table's own name: sessionVisibleTo reads it so.
+      const s = sessionAlias("sessions");
       const visible =
         viewer === null
-          ? sql`coalesce((SELECT ss.scope FROM session_shares ss WHERE ss.session_id = sessions.id), 'workspace') IN ('workspace', 'private_channel')`
+          ? sql`${shareScopeOf("sessions")} IN ('workspace', 'private_channel')`
           : sessionVisibleTo(db, viewer);
       // A DM's person also sees their standalone sessions there.
       const person =
@@ -371,19 +377,16 @@ export function createPostgresConversationReadToolStore(
       // person's Slack account before a relink) is not this DM's to hand to.
       const ofConversation =
         turn.place.kind === "dm"
-          ? sql`(sessions.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(sql.raw("sessions"), turn.slackInstallationId, turn.thread?.channelId ?? null)})`
-          : sql`sessions.parent_conversation_id = ${turn.conversationId}::uuid`;
+          ? sql`(${s}.parent_conversation_id = ${turn.conversationId}::uuid AND ${dmTaskHere(s, turn.slackInstallationId, turn.thread?.channelId ?? null)})`
+          : sql`${s}.parent_conversation_id = ${turn.conversationId}::uuid`;
       const mine =
         person === null
           ? ofConversation
-          : sql`(${ofConversation} OR ${standaloneTaskOf(
-              sessionAlias("sessions"),
-              {
-                workspaceId: turn.workspaceId,
-                agentId: turn.agentId,
-                personUserId: person,
-              },
-            )})`;
+          : sql`(${ofConversation} OR ${standaloneTaskOf(s, {
+              workspaceId: turn.workspaceId,
+              agentId: turn.agentId,
+              personUserId: person,
+            })})`;
       const rows = rowsOf<{
         id: string;
         title: string | null;
@@ -392,21 +395,20 @@ export function createPostgresConversationReadToolStore(
         created_at: Date | string;
       }>(
         await db.execute(sql`
-          SELECT sessions.id, ${servedTitle("sessions")} AS title,
-            CASE WHEN sessions.title_source IN ('derived', 'generated') THEN (
-              SELECT tt.sources FROM turns tt
-              WHERE tt.session_id = sessions.id AND tt.sequence = 1
+          SELECT ${s}.id, ${servedTitle("sessions")} AS title,
+            CASE WHEN ${s}.title_source IN ('derived', 'generated') THEN (
+              ${firstTurnSources("sessions")}
             ) END AS title_sources,
-            sessions.status, sessions.created_at
-          FROM sessions
-          WHERE sessions.workspace_id = ${turn.workspaceId}::uuid
+            ${s}.status, ${s}.created_at
+          ${fromSessions("sessions")}
+          WHERE ${s}.workspace_id = ${turn.workspaceId}::uuid
             AND ${mine}
-            AND sessions.status::text NOT IN (${sql.join(
+            AND ${s}.status::text NOT IN (${sql.join(
               ENDED_SESSION_STATUSES.map((status) => sql`${status}`),
               sql`, `,
             )})
             AND ${visible}
-          ORDER BY sessions.created_at DESC, sessions.id DESC
+          ORDER BY ${s}.created_at DESC, ${s}.id DESC
           LIMIT ${limit}`),
       );
       return rows.map((row) => {

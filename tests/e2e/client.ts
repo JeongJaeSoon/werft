@@ -147,11 +147,14 @@ export async function e2eStack({
   needsMessages = true,
   connectionId = process.env.E2E_CONNECTION_ID,
   repositoryId = REPOSITORY_ID,
+  recover = true,
 }: {
   needsMessages?: boolean;
   connectionId?: string | undefined;
   /** The repository the release names. */
   repositoryId?: string;
+  /** Whether the key carries `sessions:recover`. */
+  recover?: boolean;
 } = {}): Promise<E2eEnv & { releaseId: string }> {
   const env = e2eEnv({ needsMessages });
   const cookie = await e2eOwnerCookie(env.apiUrl);
@@ -263,7 +266,7 @@ export async function e2eStack({
       "sessions:write",
       "sessions:approve",
       "sessions:control",
-      "sessions:recover",
+      ...(recover ? ["sessions:recover"] : []),
     ],
   });
   const approver = await web<{ secret: string }>(201, "POST", "/v1/api-keys", {

@@ -26,19 +26,27 @@ import {
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createDatabaseAgentAuthority } from "./access-control/agent-authority.ts";
+import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
+import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
+import type { Database } from "./queries.ts";
 import {
   launchFailedCause,
   quarantineLaunch,
 } from "./scheduler/launch-quarantine.ts";
 import * as schema from "./schema.ts";
 import {
+  agentCallerLimits,
+  agentReleases,
+  agentUsage,
   attempts,
   checkpoints,
   events,
   executions,
   idempotencyKeys,
+  memberships,
   pendingRequests,
   permissionGrants,
   pushIntents,
@@ -70,9 +78,12 @@ import {
 } from "./sessions/postgres-unit-of-work.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
 import { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.ts";
+import { joinFixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
+import { person } from "./testing/people.ts";
 import {
   fixtureRelease,
+  makeFixtureRelease,
   TEST_MODEL,
   testSessionCatalog,
 } from "./testing/spec-pins.ts";
@@ -2776,5 +2787,167 @@ integration("parked pending requests on PostgreSQL", () => {
       status: "unknown",
       error: { code: "REQUEST_STALE" },
     });
+  });
+
+  // The whole way a parked allow travels, on the policy the control host
+  // composes: the worker asks to park, finalizes and goes; another admin
+  // allows; the next attempt claims the turn that carries the park on with
+  // the grant; and /allow-check judges that grant on its giver as they are
+  // now.
+  test("a grant handed to the turn that carries a park on stands only while the admin who gave it still is one", async () => {
+    const store = db as unknown as Database;
+    const authorization = createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(store),
+      agents: createDatabaseAgentAuthority(store),
+      sessions: createPostgresSessionShareStore(store),
+    });
+    const judging = createWorkerGateway({
+      work: createPostgresWorkerUnitOfWork(db),
+      catalog,
+      checkpoints: {
+        async verify() {
+          return { status: "verified" };
+        },
+      },
+      pending: createPostgresWorkerPendingStore(db),
+      authorization,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 60_000,
+        sleep: async () => {},
+      },
+    });
+    const workspaceId = crypto.randomUUID();
+    const releaseId = await makeFixtureRelease(store, { workspaceId });
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    if (!release) throw new Error("no release");
+    await db
+      .insert(agentUsage)
+      .values({ agentId: release.agentId, workspaceId })
+      .onConflictDoNothing();
+    const starter = await person(store, workspaceId, "admin");
+    await joinFixtureTeam(store, workspaceId, starter.actor?.userId ?? "");
+    const accepted = await createPostgresSessionUnitOfWork(
+      db,
+    ).acceptInputAtomic({
+      limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+      principal: starter,
+      callerSubject: {
+        ...starter.subject,
+        surface: { ...starter.subject.surface, channel_id: "C0OPS" },
+      },
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: crypto.randomUUID(),
+      agentReleaseId: releaseId,
+      model: TEST_MODEL,
+      repository: "none",
+      message: "first input",
+    });
+    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+    const sessionId = accepted.response.session_id;
+    const { worker } = await claim(sessionId);
+    const requestId = await register(worker);
+
+    const opened = await gateway.requestPark(worker.principal, worker.scope);
+    expect((await poll(worker)).control).toMatchObject({
+      control_id: opened.pause_control_id,
+      kind: "park",
+    });
+    await finalizeParked(worker, "input_wait_parked");
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      turn_id: null,
+      reason: "parked",
+      stop_kind: "drain",
+    });
+    await executionGone(worker);
+    expect((await request(requestId)).parkedAt).not.toBeNull();
+    // As a turn kept before every turn kept its channel: only its Slack
+    // message has it.
+    await db
+      .update(turns)
+      .set({
+        callerChannel: null,
+        slackMessage: {
+          ts: "1792800000.000100",
+          team_id: "T0A1",
+          permalink: null,
+          thread_ts: null,
+          channel_id: "C0OPS",
+        },
+      })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+
+    const giver = await person(store, workspaceId, "admin");
+    expect(
+      await createPendingRequestService({
+        authorization,
+        store: createPostgresPendingRequests(db),
+      }).answer(giver, sessionId, {
+        idempotencyKey: crypto.randomUUID(),
+        body: { request_id: requestId, kind: "permission", decision: "allow" },
+      }),
+    ).toMatchObject({ resumed: true });
+    expect((await request(requestId)).allowSubject).toEqual(
+      JSON.parse(JSON.stringify(giver.subject)),
+    );
+    const [parkedTurn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+    const [carried] = await continuations(parkedTurn?.id ?? -1);
+    // The channel the parked input came from goes on with it.
+    expect(carried?.callerChannel).toBe("C0OPS");
+
+    const next = await claim(sessionId);
+    expect(next.input.turn_id).toBe(String(carried?.sequence));
+    expect(next.claimed.grants).toEqual([
+      expect.objectContaining({
+        request_id: requestId,
+        turn_id: String(carried?.sequence),
+        input_hash: HASH_A,
+      }),
+    ]);
+    const check = (inputHash = HASH_A) =>
+      judging.allowCheck(next.worker.principal, {
+        ...next.worker.scope,
+        allow: "grant",
+        request_id: requestId,
+        tool_call_id: "toolu_again",
+        input_hash: inputHash,
+      });
+    expect(await check()).toEqual({ allowed: true });
+    expect(await check(HASH_B)).toEqual({ allowed: false });
+
+    // A channel limit set now reaches the carrying turn through the parked
+    // turn's channel, should the carrying turn not hold it itself.
+    await db
+      .update(turns)
+      .set({ callerChannel: null })
+      .where(eq(turns.id, carried?.id ?? -1));
+    await db.insert(agentCallerLimits).values({
+      agentId: release.agentId,
+      workspaceId,
+      targetKind: "channel",
+      channelId: "C0OPS",
+      toolsDeny: ["Bash"],
+    });
+    expect(await check()).toMatchObject({
+      allowed: false,
+      caller_limited: { dimension: "tool" },
+    });
+    await db
+      .delete(agentCallerLimits)
+      .where(eq(agentCallerLimits.agentId, release.agentId));
+    expect(await check()).toEqual({ allowed: true });
+
+    await db
+      .update(memberships)
+      .set({ role: "member" })
+      .where(eq(memberships.userId, giver.actor?.userId ?? ""));
+    expect(await check()).toEqual({ allowed: false });
   });
 });

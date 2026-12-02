@@ -14,7 +14,10 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { receipts } from "../schema.ts";
-import { stopSessionsOnDeletedSource } from "../sessions/index.ts";
+import {
+  stopSessionsOnDeletedSource,
+  turnsNamingSource,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 /** What one admin delete removes, or would remove on a dry run. */
@@ -150,11 +153,14 @@ async function recordsOf(
                 WHERE (i.workspace_id, i.slack_team_id, i.slack_channel_id) = (${channel})
                   AND i.buffer_expires_at IS NULL AND i.slack_ts = m.ts)
               OR EXISTS (
-                SELECT 1 FROM turns st JOIN sessions ss ON ss.id = st.session_id
-                WHERE ss.workspace_id = ${c.workspace_id}::uuid
-                  AND st.sources @> jsonb_build_object('direct', jsonb_build_array(
-                    jsonb_build_object('team_id', ${c.team_id}::text,
-                      'channel_id', ${c.channel_id}::text, 'ts', m.ts))))`),
+                ${turnsNamingSource(
+                  {
+                    workspaceId: c.workspace_id,
+                    teamId: c.team_id,
+                    channelId: c.channel_id,
+                  },
+                  "m.ts",
+                )})`),
         ).map((row) => row.ts),
   );
   const [turns] = rowsOf<{ n: string }>(

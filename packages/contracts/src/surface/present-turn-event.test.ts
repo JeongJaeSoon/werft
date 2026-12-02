@@ -435,6 +435,38 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "cut" }], error: true });
   });
 
+  test("a request no one may answer says so, by the place it was asked", () => {
+    const refused = (place: string) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "no_approver",
+          request_id: "toolu_1",
+          place,
+        },
+      });
+    expect(refused("private_channel")).toMatchObject({
+      summary: [{ key: "session.event.noApproverChannel" }],
+      error: true,
+    });
+    for (const place of ["scheduled", "public_channel", "console", "api"]) {
+      expect(refused(place)).toMatchObject({
+        summary: [{ key: "session.event.noApprover" }],
+      });
+    }
+    // An engine's own system event of that name is not the refusal.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "no_approver" },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ text: "no_approver" }],
+    });
+  });
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({

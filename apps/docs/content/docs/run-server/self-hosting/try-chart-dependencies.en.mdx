@@ -98,7 +98,7 @@ In `values-test.yaml`, `endpointUrl` sends the api to LocalStack instead of AWS.
 <a id="확인" />
 ## Verify
 
-Run the rollout check in [Install on Kubernetes, 4. Install and roll out](/run-server/self-hosting/kubernetes#4-설치와-rollout) and the ready and docs check in [Verify](/run-server/self-hosting/kubernetes#확인) as they are. You are done when database, schema and config are ok in the ready body and `/readyz` and `/docs` return 200. For the first owner and keys, follow [Create the first owner and issue user keys](/run-server/self-hosting/users-and-keys).
+Run the rollout check in [Install on Kubernetes, 4. Install and roll out](/run-server/self-hosting/kubernetes#4-설치와-rollout) and the ready and docs check in [Verify](/run-server/self-hosting/kubernetes#확인) as they are. You are done when database, schema and config are ok in the ready body and `/readyz` and `/docs` return 200. For the first admin and keys, follow [Create the first admin and issue user keys](/run-server/self-hosting/users-and-keys).
 
 This check shows an empty test installation is ready. It does not prove backup and restore of a production database or the protection contract of a production bucket.
 
@@ -112,7 +112,7 @@ When only the bucket is empty, the api gives up the uncollected checkpoints the 
 - Sessions whose restore point was one of those checkpoints, closed ones aside, move to `recovery_required`.
 - One warning line in `kubectl -n werft logs deploy/werft-api`, starting with `The object store came back empty`, names the number of sessions and their ids.
 - `/readyz` still answers 200, and `detail.checkpoints_forgotten_on_boot` in its body carries that number of sessions.
-- The console shows owners and admins "Test installation: a restart lost the context of N sessions" at the top of every page. When one of them presses **Close**, it goes for all of them and `/readyz` stops counting those sessions. The sessions stay in `recovery_required`.
+- The console shows admins "Test installation: a restart lost the context of N sessions" at the top of every page. When one of them presses **Close**, it goes for all of them and `/readyz` stops counting those sessions. The sessions stay in `recovery_required`.
 
 A node restart restarts the api too, so there is nothing to do. If only the LocalStack Pod restarted, the api keeps running and cleans up nothing. Restart the api at once.
 

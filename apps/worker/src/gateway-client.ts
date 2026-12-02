@@ -1,6 +1,9 @@
 import {
+  type AllowCheckRequest,
+  type AllowCheckResponse,
   type AppendEventsRequest,
   type AppendEventsResponse,
+  allowCheckResponseSchema,
   apiErrorResponseSchema,
   appendEventsResponseSchema,
   type BootstrapClaimRequest,
@@ -46,9 +49,6 @@ import {
   repositoryPinsResponseSchema,
   requestBodyInvalidDetailsSchema,
   restorePlanResponseSchema,
-  type SessionAllowRequest,
-  type SessionAllowResponse,
-  sessionAllowResponseSchema,
   type WorkerCapabilities,
   type WorkerReadyRequest,
   type WorkerReadyResponse,
@@ -255,8 +255,8 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     return this.post("/repository-pins", request, repositoryPinsResponseSchema);
   }
 
-  sessionAllow(request: SessionAllowRequest): Promise<SessionAllowResponse> {
-    return this.post("/session-allow", request, sessionAllowResponseSchema);
+  allowCheck(request: AllowCheckRequest): Promise<AllowCheckResponse> {
+    return this.post("/allow-check", request, allowCheckResponseSchema);
   }
 
   restorePlan(request: RestorePlanRequest): Promise<RestorePlanResponse> {
