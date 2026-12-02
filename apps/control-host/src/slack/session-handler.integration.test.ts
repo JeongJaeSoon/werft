@@ -2236,6 +2236,40 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(notices[0]?.notice).toEqual({ message: "pendingApproval" });
   });
 
+  test("a private channel waiting for approval tells a mention outside a thread in the channel, and one in a thread in that thread", async () => {
+    const fixture = await agentInSlack("main", {
+      channelKind: "private_channel",
+    });
+    const { handle, notices } = handler();
+    await deliver(fixture, mention("100.000100"));
+    await deliver(fixture, mention("200.000200", { thread_ts: "200.000100" }));
+    await drain(handle);
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(
+      notices
+        .map(({ reason, notice, threadTs, slackUserId }) => ({
+          reason,
+          notice,
+          threadTs,
+          slackUserId,
+        }))
+        .sort((a, b) => a.threadTs.localeCompare(b.threadTs)),
+    ).toEqual([
+      {
+        reason: "pending_approval",
+        notice: { message: "pendingApproval" },
+        threadTs: "",
+        slackUserId: PERSON,
+      },
+      {
+        reason: "pending_approval",
+        notice: { message: "pendingApproval" },
+        threadTs: "200.000100",
+        slackUserId: PERSON,
+      },
+    ]);
+  });
+
   test("talk in a channel waiting for approval is not answered and not told", async () => {
     const fixture = await agentInSlack("main", {
       channelKind: "private_channel",
@@ -9462,6 +9496,30 @@ describe.each(ENGINES)(
           notice,
         }))
         .sort((a, b) => Number(a.threadTs) - Number(b.threadTs));
+    // A mention outside a thread is told in the channel itself (thread ""),
+    // so the day its once-a-day key ends with orders the lines.
+    const toldDaily = (
+      records: {
+        reason: string;
+        notice: unknown;
+        threadTs: string;
+        slackUserId: string;
+        onceKey: string;
+      }[],
+    ) =>
+      records
+        .map(({ reason, notice, threadTs, slackUserId, onceKey }) => ({
+          day: onceKey.slice(-10),
+          threadTs,
+          slackUserId,
+          reason,
+          notice,
+        }))
+        .sort((a, b) =>
+          `${a.day}:${a.slackUserId}`.localeCompare(
+            `${b.day}:${b.slackUserId}`,
+          ),
+        );
 
     for (const rollout of ["off", "shadow", "on"] as const) {
       test(`rollout ${rollout}: a mention in a channel with no binding tells its writer alone, once a UTC day per person, with no turn, call or session`, async () => {
@@ -9567,15 +9625,26 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("200.000100"));
       await deliver(fixture, mention("300.000100", { user: "U0OTHER" }));
       await deliver(fixture, mention("86500.000100"));
+      // In a thread, the line stays in that thread.
+      await deliver(
+        fixture,
+        mention("90000.000200", { thread_ts: "90000.000100", user: "U0OTHER" }),
+      );
       await drain(handle);
       const waiting = {
         reason: "pending_approval",
         notice: { message: "pendingApproval" },
       };
-      expect(told(notices)).toEqual([
-        { threadTs: "100.000100", slackUserId: PERSON, ...waiting },
-        { threadTs: "300.000100", slackUserId: "U0OTHER", ...waiting },
-        { threadTs: "86500.000100", slackUserId: PERSON, ...waiting },
+      expect(toldDaily(notices)).toEqual([
+        { day: "1970-01-01", threadTs: "", slackUserId: "U0OTHER", ...waiting },
+        { day: "1970-01-01", threadTs: "", slackUserId: PERSON, ...waiting },
+        {
+          day: "1970-01-02",
+          threadTs: "90000.000100",
+          slackUserId: "U0OTHER",
+          ...waiting,
+        },
+        { day: "1970-01-02", threadTs: "", slackUserId: PERSON, ...waiting },
       ]);
       expect(threadNotices).toEqual([]);
       expect(await chargesOf(fixture)).toEqual(NO_CHARGES);
@@ -9641,9 +9710,9 @@ describe.each(ENGINES)(
         reason: "pending_approval",
         notice: { message: "pendingApproval" },
       };
-      expect(told(notices)).toEqual([
-        { threadTs: "150.000100", slackUserId: PERSON, ...waiting },
-        { threadTs: "86500.000100", slackUserId: PERSON, ...waiting },
+      expect(toldDaily(notices)).toEqual([
+        { day: "1970-01-01", threadTs: "", slackUserId: PERSON, ...waiting },
+        { day: "1970-01-02", threadTs: "", slackUserId: PERSON, ...waiting },
       ]);
       expect(threadNotices).toEqual([]);
       expect(await chargesOf(fixture)).toEqual(NO_CHARGES);

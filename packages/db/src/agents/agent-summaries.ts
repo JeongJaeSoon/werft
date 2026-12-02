@@ -236,6 +236,18 @@ export async function agentSummaries(
             isNull(surfaceBindings.revokedAt),
           ),
         )})`,
+      pending: sql<boolean>`exists (${db
+        .select({ one: sql`1` })
+        .from(surfaceBindings)
+        .where(
+          and(
+            eq(surfaceBindings.workspaceId, slackApps.workspaceId),
+            eq(surfaceBindings.agentId, slackApps.agentId),
+            eq(surfaceBindings.surface, "slack"),
+            eq(surfaceBindings.status, "pending_approval"),
+            isNull(surfaceBindings.revokedAt),
+          ),
+        )})`,
     })
     .from(slackApps)
     .where(
@@ -283,7 +295,8 @@ export async function agentSummaries(
       row.agentId,
       // An uninstalled app keeps its events columns, which the tab no
       // longer shows; installed, the tab leads with an unverified URL's
-      // notice, then the home step, then Advanced's failed events row.
+      // notice, then the home step, then Advanced's failed events row, then a
+      // private channel waiting for its approval.
       !row.installed
         ? row.botToken
           ? "reinstall"
@@ -294,7 +307,9 @@ export async function agentSummaries(
             ? "home_unset"
             : row.eventsState === "failed"
               ? "events_failed"
-              : null,
+              : row.pending
+                ? "channel_pending"
+                : null,
     ]),
   );
 
