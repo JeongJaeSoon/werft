@@ -44,4 +44,22 @@ export const ACCEPTED: readonly {
     why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",
     proof: "packages/db/src/extensions/skills/plugin-names-claim.test.ts",
   },
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.classifier_approval: the receiver refuses this key (additionalProperties: false)",
+    why: "Set only for a worker that announced `classifier_approval`, which a baseline worker cannot send; without it the claim leaves the key out and the worker refuses auto mode's blocked calls as before.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].classifier_approval: the receiver refuses this key (additionalProperties: false)",
+    why: "Restore configs are rebuilt from the session's spec and stored legacy configs, never from a claim's runtime_config, and `classifier_approval` is added only to the claim's own runtime_config for a worker that announced it; a baseline worker cannot send that capability.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.grants[].policy_digest: the receiver refuses this key (additionalProperties: false)",
+    why: "Set only for a worker that announced `grant_policy`, which a baseline worker cannot send; without it each grant goes out as before, with no policy digest.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
 ];
