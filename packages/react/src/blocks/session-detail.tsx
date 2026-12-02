@@ -1,7 +1,9 @@
 import { isApiError } from "@werft-ai/client";
 import type {
+  ListSessionOutcomesResponse,
   PendingRequest,
   SessionDetail as SessionDetailData,
+  SessionOutcome,
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
@@ -41,6 +43,7 @@ import {
   OPERATIONS_MESSAGES,
   SessionStatusLabel,
   StatusLabel,
+  sessionRepositoriesOf,
   shortSessionId,
 } from "../components/index.ts";
 import { useFollowEnd } from "../components/session/follow-end.ts";
@@ -55,6 +58,7 @@ import {
   useRetryFailedReadsOnStatus,
   useSession,
   useSessionEvents,
+  useSessionOutcomes,
   useSessionShare,
   useSessionTurns,
   useSessionUsage,
@@ -178,6 +182,11 @@ export function SessionDetail({
   const detail = lostAccess ? undefined : session.data;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
+  // A session with no repository opens no pull request: nothing to read.
+  const withRepository =
+    detail !== undefined && sessionRepositoriesOf(detail).length > 0;
+  const outcomes = useSessionOutcomes(id, withRepository);
+  const counted = withRepository ? outcomes.data : NO_OUTCOMES;
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
@@ -475,6 +484,9 @@ export function SessionDetail({
           onListToggle={() => setStepsOpenFor(stepsOpen ? null : id)}
           usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         />
+        {usage.data && counted ? (
+          <CostPerOutcome usage={usage.data} outcomes={counted} />
+        ) : null}
         <SessionInputNeeded requests={mine} onShow={showRequests} />
         {steps && steps.steps.length > 0 ? (
           <SessionStepList
@@ -892,6 +904,56 @@ function UsageFigures({ usage }: { readonly usage: SessionUsageResponse }) {
       {t("session.info.tokens")}{" "}
       {new Intl.NumberFormat(locale).format(usage.token_count)}
     </span>
+  );
+}
+
+const NO_OUTCOMES: ListSessionOutcomesResponse = { items: [] };
+
+// The state each kind of outcome counts in.
+const COUNTED_OUTCOMES: Partial<Record<SessionOutcome["type"], string>> = {
+  github_pull_request: "merged",
+};
+
+/**
+ * What the session cost, with the conversation turn that opened it, against
+ * what it got merged: the same sum the usage outcomes divide.
+ */
+function CostPerOutcome({
+  usage,
+  outcomes,
+}: {
+  readonly usage: SessionUsageResponse;
+  readonly outcomes: ListSessionOutcomesResponse;
+}) {
+  const { t, locale } = useBlockText();
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const opening = usage.opening_turn;
+  const work = usage.cost.amount_usd;
+  const cost = usd(Number(work) + Number(opening?.cost_usd ?? 0));
+  const count = outcomes.items.filter(
+    (outcome) => COUNTED_OUTCOMES[outcome.type] === outcome.state,
+  ).length;
+  return (
+    <Text as="p" variant="meta" className="flex flex-col">
+      <span className="tabular-nums">
+        {count > 0
+          ? t("session.costOutcome", { cost, count })
+          : t("session.costOutcome.none", { cost })}
+      </span>
+      {opening ? (
+        <span className="text-caption text-muted-foreground tabular-nums">
+          {t("session.costOutcome.parts", {
+            work: usd(work),
+            talk: usd(opening.cost_usd),
+          })}
+        </span>
+      ) : null}
+      {usage.cost.complete && (opening?.complete ?? true) ? null : (
+        <span className="text-caption text-muted-foreground">
+          {t("session.costOutcome.notFinal")}
+        </span>
+      )}
+    </Text>
   );
 }
 
