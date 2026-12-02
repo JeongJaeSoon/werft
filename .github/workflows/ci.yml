@@ -1012,6 +1012,16 @@ jobs:
       # below reads as a pull. The guides build only the compose project's
       # werft-* images and pull none by that name; `scripts/local.sh down`
       # keeps them, so they go before the check.
+      # docs/quickstart.md ends by starting the stack again (its section on
+      # a reboot), and no later guide on this runner deletes it.
+      - if: '!cancelled()'
+        name: Delete the stack a guide left running
+        env:
+          COMPOSE_FILE: compose.yaml:tests/e2e/compose.ci-mirror.yml:tests/e2e/compose.ci-cache.yml
+        run: |
+          if [ -n "$(docker ps -aq --filter label=com.docker.compose.project=werft)" ]; then
+            scripts/local.sh down
+          fi
       - if: '!cancelled()'
         name: Remove the images the guides built
         run: |
