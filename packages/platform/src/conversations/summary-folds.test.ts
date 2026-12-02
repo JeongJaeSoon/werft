@@ -10,16 +10,16 @@ import {
   judgmentBatchIdSchema,
 } from "@werft-ai/contracts";
 import type {
-  ChannelSummary,
-  ChannelSummaryLine,
-} from "../ports/channel-summary-store.ts";
-import type {
   ConversationCallRequest,
   ConversationCallResult,
 } from "./conversation-call-executor.ts";
 import type { JudgmentBatch } from "./judgment-batches.ts";
 import type { M1Judgment, M1Release } from "./m1-judge.ts";
 import { createM1BatchJudge, type M1BatchWrite } from "./m1-judgments.ts";
+import type {
+  ChannelSummary,
+  ChannelSummaryLine,
+} from "./ports/channel-summary-store.ts";
 import {
   CHANNEL_SUMMARY_FOLD_BYTES,
   CHANNEL_SUMMARY_FOLD_KEEP_BYTES,
