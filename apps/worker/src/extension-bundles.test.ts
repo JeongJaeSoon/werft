@@ -532,3 +532,62 @@ describe("the bundle route's failures are retried by status, not by the body's f
     expect(requests()).toBe(1);
   });
 });
+
+describe("a bundle the claim renames", () => {
+  const NAME = "x-1a2b3c4d";
+  const renamed = (digest = digestOf(GOOD)) =>
+    join(home, ".ext", `${digest}.${NAME}`);
+
+  test("is given to the engine as a read-only copy whose manifest alone carries the new name", async () => {
+    const { run, calls } = options(async () => packBundleTar(GOOD), {
+      bundles: [{ name: "y:x", digest: digestOf(GOOD), plugin_name: NAME }],
+    });
+    expect(await run()).toEqual([renamed()]);
+    expect(
+      JSON.parse(
+        readFileSync(join(renamed(), ".claude-plugin/plugin.json"), "utf8"),
+      ),
+    ).toEqual({ name: NAME });
+    expect(readFileSync(join(renamed(), "skills/lint/SKILL.md"), "utf8")).toBe(
+      "lint it",
+    );
+    for (const path of [
+      renamed(),
+      join(renamed(), ".claude-plugin"),
+      join(renamed(), ".claude-plugin/plugin.json"),
+      join(renamed(), "skills/lint"),
+      join(renamed(), "skills/lint/SKILL.md"),
+    ]) {
+      expect(statSync(path).mode & 0o222).toBe(0);
+    }
+    expect(
+      statSync(join(renamed(), "skills/lint/run.sh")).mode & 0o111,
+    ).not.toBe(0);
+    // The bundle's own tree stays the bytes its digest names.
+    expect(
+      readFileSync(
+        join(home, ".ext", digestOf(GOOD), ".claude-plugin/plugin.json"),
+        "utf8",
+      ),
+    ).toBe("{}");
+    expect(leftovers()).toEqual([]);
+    expect(calls.fetch).toBe(1);
+    // A second start copies again from the verified tree, fetching nothing.
+    expect(await run()).toEqual([renamed()]);
+    expect(calls.fetch).toBe(1);
+  });
+
+  test("whose manifest is not an object is refused, and nothing is left behind", async () => {
+    const odd: Entry[] = [
+      { path: ".claude-plugin/plugin.json", mode: 0o644, bytes: text("[]") },
+      { path: "skills/lint/SKILL.md", mode: 0o644, bytes: text("lint it") },
+    ];
+    const { run } = options(
+      async () => packBundleTar(odd),
+      { bundles: [{ name: "y:x", digest: digestOf(odd), plugin_name: NAME }] },
+      digestOf(odd),
+    );
+    await expect(run()).rejects.toBeInstanceOf(ExtensionBundleError);
+    expect(readdirSync(join(home, ".ext"))).toEqual([digestOf(odd)]);
+  });
+});

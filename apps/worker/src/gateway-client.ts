@@ -72,6 +72,7 @@ const REFUSABLE_CAPABILITIES = [
   "workspace_mcp",
   "workspace_mcp_wide",
   "qualified_extension_names",
+  "renamed_extension_plugins",
   "werft_mcp",
   "session_allow_check",
 ] as const;

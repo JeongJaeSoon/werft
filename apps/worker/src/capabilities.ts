@@ -30,6 +30,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // The claim schema this image parses takes a repository skill's
   // `<source>:<name>`; extension names only label bundles here.
   qualified_extension_names: true,
+  // publishExtensionBundles gives the engine a renamed copy of a bundle whose
+  // claim names a `plugin_name`.
+  renamed_extension_plugins: true,
   // The adapters leave the built-in `werft` server out of the checkpoint
   // fingerprint and relay its instructions, resources and prompts.
   werft_mcp: true,

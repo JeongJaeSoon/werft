@@ -35,10 +35,25 @@ export class ExtensionBundleError extends Error {
   }
 }
 
-export type ExtensionBundleRef = { name: string; digest: string };
+export type ExtensionBundleRef = {
+  name: string;
+  digest: string;
+  /** The plugin name the engine is given in place of the manifest's own. */
+  plugin_name?: string | undefined;
+};
 
 export function publishedBundlePath(home: string, digest: string): string {
   return join(home, ".ext", digest);
+}
+
+/** The tree the engine loads: the bundle's own, or its renamed copy. */
+export function extensionBundlePath(
+  home: string,
+  bundle: Pick<ExtensionBundleRef, "digest" | "plugin_name">,
+): string {
+  return bundle.plugin_name === undefined
+    ? publishedBundlePath(home, bundle.digest)
+    : join(home, ".ext", `${bundle.digest}.${bundle.plugin_name}`);
 }
 
 export type PublishExtensionBundlesOptions = {
@@ -70,7 +85,9 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
  * Makes every bundle of the claim available read-only at
  * `<home>/.ext/<digest>/`. Each is staged in `.tmp-*`, its content hash is
  * recomputed from the bytes received, and only a match is renamed into place,
- * so a published directory is always the bundle the claim named.
+ * so a published directory is always the bundle the claim named. A bundle
+ * the claim renames is copied from that tree to
+ * `<home>/.ext/<digest>.<plugin name>/` with only its manifest's name changed.
  */
 export async function publishExtensionBundles(
   options: PublishExtensionBundlesOptions,
@@ -87,7 +104,14 @@ export async function publishExtensionBundles(
       const tar = await download(options, bundle);
       place(options.home, root, target, bundle, tar);
     }
-    published.push(target);
+    if (bundle.plugin_name === undefined) {
+      published.push(target);
+      continue;
+    }
+    const renamed = extensionBundlePath(options.home, bundle);
+    discard(renamed);
+    copyRenamed(options.home, root, target, renamed, bundle);
+    published.push(renamed);
   }
   return published;
 }
@@ -273,6 +297,78 @@ function place(
       chmodSync(at, file.mode === 0o755 ? 0o555 : 0o444);
     }
     for (const dir of [...dirs].sort((a, b) => b.length - a.length)) {
+      chmodSync(dir, 0o555);
+    }
+    renameSync(staged, target);
+    staged = target;
+    if (!realpathSync(target).startsWith(`${realpathSync(home)}${sep}`)) {
+      throw new ExtensionBundleError(`${label}: published outside ${home}`);
+    }
+    staged = undefined;
+  } catch (error) {
+    if (staged !== undefined) discard(staged);
+    if (error instanceof ExtensionBundleError) throw error;
+    throw new ExtensionBundleError(`${label}: ${messageOf(error)}`);
+  }
+}
+
+function copyRenamed(
+  home: string,
+  root: string,
+  source: string,
+  target: string,
+  bundle: ExtensionBundleRef,
+): void {
+  const label = `extension ${bundle.name} (${bundle.digest.slice(0, 12)})`;
+  let staged: string | undefined;
+  try {
+    staged = mkdtempSync(join(root, `.tmp-${randomBytes(4).toString("hex")}-`));
+    const dirs: string[] = [staged];
+    const copy = (from: string, to: string) => {
+      for (const entry of readdirSync(from, { withFileTypes: true })) {
+        const at = join(to, entry.name);
+        if (entry.isDirectory()) {
+          mkdirSync(at, { mode: 0o700 });
+          dirs.push(at);
+          copy(join(from, entry.name), at);
+        } else if (entry.isFile()) {
+          const mode = lstatSync(join(from, entry.name)).mode;
+          writeFileSync(at, readFileSync(join(from, entry.name)), {
+            flag: "wx",
+            mode: 0o600,
+          });
+          chmodSync(at, (mode & 0o111) !== 0 ? 0o555 : 0o444);
+        } else {
+          throw new ExtensionBundleError(
+            `${label}: ${entry.name} is not a regular file`,
+          );
+        }
+      }
+    };
+    copy(source, staged);
+    const manifestPath = join(staged, ".claude-plugin", "plugin.json");
+    let manifest: unknown;
+    try {
+      manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    } catch {
+      throw new ExtensionBundleError(`${label}: no readable plugin manifest`);
+    }
+    if (
+      typeof manifest !== "object" ||
+      manifest === null ||
+      Array.isArray(manifest)
+    ) {
+      throw new ExtensionBundleError(
+        `${label}: the plugin manifest is not an object`,
+      );
+    }
+    rmSync(manifestPath);
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({ ...manifest, name: bundle.plugin_name }),
+      { flag: "wx", mode: 0o444 },
+    );
+    for (const dir of dirs.sort((a, b) => b.length - a.length)) {
       chmodSync(dir, 0o555);
     }
     renameSync(staged, target);

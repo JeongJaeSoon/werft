@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { registeredSkillNameSchema } from "@werft-ai/contracts";
+import { createHash } from "node:crypto";
 import {
+  type GitHubRepositoryId,
+  registeredSkillNameSchema,
+  skillNameSchema,
+} from "@werft-ai/contracts";
+import {
+  pluginNameApart,
+  pluginNamesApart,
   pluginSlugOf,
   skillDirectoryOf,
   skillNameOf,
@@ -67,5 +74,54 @@ describe("a skill name's parts", () => {
       "pdf",
       "pdf",
     ]);
+  });
+});
+
+describe("plugin names two repositories would give the engine alike", () => {
+  const repo = (id: number) => id as GitHubRepositoryId;
+  const hex8 = (id: number) =>
+    createHash("sha256").update(String(id)).digest("hex").slice(0, 8);
+
+  test("the repository whose source name has the key keeps it; the other is given the key's start and 8 hex of its repository id", () => {
+    const pins = [
+      { name: "y:x", slug: "x", source: repo(11) },
+      { name: "x:x", slug: "x", source: repo(22) },
+    ];
+    expect([...pluginNamesApart(pins)]).toEqual([["y:x", `x-${hex8(11)}`]]);
+    expect([...pluginNamesApart([...pins].reverse())]).toEqual([
+      ["y:x", `x-${hex8(11)}`],
+    ]);
+  });
+
+  test("plugin names alike only by key are apart too; with no source name of that key the lowest repository id keeps it", () => {
+    expect([
+      ...pluginNamesApart([
+        { name: "a:x", slug: "x", source: repo(30) },
+        { name: "b:x", slug: "X", source: repo(20) },
+        { name: "c:x", slug: "x-", source: repo(40) },
+      ]),
+    ]).toEqual([
+      ["a:x", `x-${hex8(30)}`],
+      ["c:x", `x-${hex8(40)}`],
+    ]);
+  });
+
+  test("one repository's versions, and uploads, are never renamed", () => {
+    expect(
+      pluginNamesApart([
+        { name: "x:a", slug: "x", source: repo(7) },
+        { name: "x:b", slug: "x", source: repo(7) },
+        { name: "x", slug: "x", source: null },
+      ]).size,
+    ).toBe(0);
+  });
+
+  test("a renamed plugin is a plugin name the claim carries: the start is cut so the whole fits in 63, with no hyphen before the one it adds", () => {
+    const long = pluginNameApart("A".repeat(80), repo(5));
+    expect(long).toBe(`${"a".repeat(54)}-${hex8(5)}`);
+    expect(skillNameSchema.safeParse(long).success).toBe(true);
+    expect(pluginNameApart(`${"a".repeat(53)}-b`, repo(5))).toBe(
+      `${"a".repeat(53)}-${hex8(5)}`,
+    );
   });
 });

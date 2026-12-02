@@ -95,7 +95,9 @@ export type WorkerBinding = {
   // The session row's platform prompt as stored. Null, or absent, for a
   // revision 0 session.
   platformPrompt?: PlatformPrompt | null;
-  extensions?: readonly SessionExtension[] | null;
+  // `pluginName`: the plugin name the engine is given instead of the
+  // bundle's own (`pluginNamesApart`), worked out again at every claim.
+  extensions?: readonly (SessionExtension & { pluginName?: string })[] | null;
   // The allows a parked turn's answers left for the turn carrying it on,
   // not yet spent.
   grants?: readonly PermissionGrant[];
@@ -167,6 +169,10 @@ export type ClaimInput = {
   // a repository skill's `<source>:<name>` is not bound to one that did not:
   // that worker's claim schema refuses the name.
   qualifiedExtensionNames?: true;
+  // The worker announced `renamed_extension_plugins`. A session whose pinned
+  // sources give the engine one plugin name is not bound to one that did not:
+  // that worker would hand the engine both under it.
+  renamedExtensionPlugins?: true;
 };
 
 export type EgressPurpose =
@@ -308,6 +314,9 @@ export type ClaimResult =
   // The session pinned a `<source>:<name>` extension and this worker did not
   // announce `qualified_extension_names`. Nothing was bound and no token rotated.
   | { outcome: "qualified_extension_names_unsupported" }
+  // The session's pins need a plugin renamed and this worker did not announce
+  // `renamed_extension_plugins`. Nothing was bound and no token rotated.
+  | { outcome: "renamed_extension_plugins_unsupported" }
   // The worker runs another combination than its launch was reserved under:
   // the image's configured runtime is wrong. Nothing was bound and the
   // session is untouched; the launch was asked to go and the image refused

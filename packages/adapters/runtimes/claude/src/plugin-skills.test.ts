@@ -170,6 +170,28 @@ describe("expectedPluginSkills", () => {
     });
   });
 
+  test("refuses two trees that would give the engine one skill name, before the engine starts", () => {
+    const one = tree("x", ["x"]);
+    const two = tree("x", ["x"]);
+    expect(() =>
+      expectedPluginSkills([
+        { path: one, type: "local" },
+        { path: two, type: "local" },
+      ]),
+    ).toThrow(
+      new PluginTreeError(
+        "Two published trees give the engine a skill named x:x",
+      ),
+    );
+    const apart = tree("x-1a2b3c4d", ["x"]);
+    expect(
+      expectedPluginSkills([
+        { path: one, type: "local" },
+        { path: apart, type: "local" },
+      ]).all,
+    ).toEqual(["x-1a2b3c4d:x", "x:x"]);
+  });
+
   test("refuses a tree that cannot be read as a plugin", () => {
     const noManifest = tree(null, ["a"]);
     expect(() =>

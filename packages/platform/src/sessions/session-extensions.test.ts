@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { scopesForRole } from "@werft-ai/contracts";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
@@ -290,6 +291,44 @@ describe("POST /v1/sessions resolves extensions once", () => {
       },
     ]);
     expect(response.extensions).toEqual(accepted[0]?.extensions);
+  });
+
+  test("two repositories' plugins alike: the store is handed the renamed one for the receipt, and the session's pins and response stay as before", async () => {
+    const read = (n: number, name: string, repositoryId: number) => ({
+      ...bundle(n, name),
+      source: "github" as const,
+      manifest: { ...bundle(n, name).manifest, slug: "x" },
+      git: {
+        repositoryId,
+        path: "x",
+        ref: "main",
+        commit: "a".repeat(40),
+        trigger: { kind: "manual", userId: null },
+      } as ExtensionBundle["git"],
+    });
+    const old = read(6, "y:x", 11);
+    const other = read(7, "x:x", 22);
+    const { service, caller, accepted } = setup({
+      extensions: extensionDeps([
+        attach(old, "required"),
+        attach(other, "required"),
+      ]),
+    });
+    const response = await service.createSession(caller, {
+      idempotencyKey: "k",
+      body,
+    });
+    expect(accepted[0]?.extensionPlugins).toEqual([
+      {
+        name: "y:x",
+        plugin_name: `x-${createHash("sha256").update("11").digest("hex").slice(0, 8)}`,
+      },
+    ]);
+    expect(accepted[0]?.extensions?.map((e) => Object.keys(e).sort())).toEqual([
+      ["bundle_id", "digest", "name", "scope"],
+      ["bundle_id", "digest", "name", "scope"],
+    ]);
+    expect(response).not.toHaveProperty("extension_plugins");
   });
 
   test("a session with no bundles stores an empty list, not null", async () => {

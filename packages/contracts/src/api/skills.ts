@@ -114,6 +114,8 @@ export const githubRepositoryIdSchema = z
   .int()
   .positive()
   .max(Number.MAX_SAFE_INTEGER);
+/** A GitHub repository's numeric id; a type only, so no client carries a schema for it. */
+export type GitHubRepositoryId = number & z.core.$brand<"GitHubRepositoryId">;
 
 export const skillSyncTriggerSchema = z
   .object({

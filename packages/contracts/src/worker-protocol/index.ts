@@ -27,7 +27,10 @@ import {
   sessionRuntimeSchema,
   terminalTurnStatusSchema,
 } from "../api/session.ts";
-import { REGISTERED_SKILL_NAME_PATTERN } from "../api/skill-name.ts";
+import {
+  REGISTERED_SKILL_NAME_PATTERN,
+  SKILL_NAME_PATTERN,
+} from "../api/skill-name.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
@@ -155,6 +158,12 @@ export const workerCapabilitiesSchema = z
      * pins such a name.
      */
     qualified_extension_names: z.literal(true).optional(),
+    /**
+     * The worker gives the engine `runtime_config.extensions[].plugin_name`
+     * in place of the bundle's own plugin name. A worker without it is never
+     * handed a claim that carries one.
+     */
+    renamed_extension_plugins: z.literal(true).optional(),
     /**
      * `runtime_config.mcp_servers` may hold the built-in `werft` server. The
      * worker leaves that entry out of the checkpoint fingerprint, shows the
@@ -409,6 +418,9 @@ export const runtimeExtensionSchema = z
     name: z.string().regex(REGISTERED_SKILL_NAME_PATTERN),
     digest: sha256HexSchema,
     scope: z.enum(["workspace", "agent", "session"]),
+    // The plugin name the engine reads instead of the manifest's, when two
+    // pinned sources would give it the same one.
+    plugin_name: z.string().regex(SKILL_NAME_PATTERN).optional(),
   })
   .strict();
 
