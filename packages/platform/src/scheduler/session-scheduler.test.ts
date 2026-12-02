@@ -7,7 +7,7 @@ import {
   hashWorkerToken,
   launchNonceFingerprint,
 } from "../workers/worker-gateway.ts";
-import { CAPACITY_WAIT_LIMIT_MS } from "./options.ts";
+import { CAPACITY_WAIT_LIMIT_MS, type ProxyRefusal } from "./options.ts";
 import type {
   EnsureExecutionResult,
   ExecutionBackend,
@@ -1073,6 +1073,7 @@ function harness(
     engineOfKind?: (kind: string) => string | undefined;
     imageRuntime?: ImageRuntime;
     olderImages?: { image: string; runtime: ImageRuntime }[];
+    proxyRefusalNotice?: (refusal: ProxyRefusal) => string;
     resources?: ExecutionResources;
     retractedImages?: { image: string; runtime: ImageRuntime }[];
     stop?: AbortSignal;
@@ -1117,6 +1118,9 @@ function harness(
       ...(options.stopDeadlineMs === undefined
         ? {}
         : { stopDeadlineMs: options.stopDeadlineMs }),
+      ...(options.proxyRefusalNotice === undefined
+        ? {}
+        : { proxyRefusalNotice: options.proxyRefusalNotice }),
       store,
     });
   const reclaim = () =>
@@ -1983,7 +1987,9 @@ describe("runScheduler", () => {
     ]);
   });
 
-  test("a launch the egress proxy turned away says so, with the proxy's reason when the worker relayed it", async () => {
+  async function claimRefusalErrors(
+    proxyRefusalNotice?: (refusal: ProxyRefusal) => string,
+  ): Promise<string[]> {
     // What a v0.4.0 worker and a current one print when the proxy's
     // allowlist does not name the gateway.
     const tails = [
@@ -1996,7 +2002,10 @@ describe("runScheduler", () => {
       "WorkerGatewayRequestError: POST /bootstrap-claim failed with HTTP 403: <html>Access denied</html>\n",
       "WorkerGatewayRequestError: POST /bootstrap-claim failed with LAUNCH_FAILED: refused\n",
     ];
-    const { backend, records, run, store } = harness();
+    const { backend, records, run, store } = harness(
+      10,
+      proxyRefusalNotice === undefined ? {} : { proxyRefusalNotice },
+    );
     store.addUnassigned(tails.length);
     await run();
     const containers = [...backend.containers.values()];
@@ -2010,21 +2019,41 @@ describe("runScheduler", () => {
       };
     }
     await run();
-    const errors = records
+    return records
       .filter(
         (r) => r.message === "Launch attempt failed; retrying after a backoff",
       )
       .map((r) => (r.fields as { error: string }).error);
-    const see =
-      "See https://jeongjaesoon.github.io/werft/en/run-server/self-hosting/upgrade-compose/#the-release-that-moves-the-worker-gateway-to-port-3200";
-    const doc = `its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL. ${see}`;
-    const other = `resource exited before a worker claimed it (exit code 1, Error): the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason. ${see}`;
-    expect(errors).toEqual([
-      `resource exited before a worker claimed it (exit code 1, Error): the egress proxy refused the worker's bootstrap-claim (HTTP 403): ${doc}`,
-      `resource exited before a worker claimed it (exit code 1, Error): the egress proxy refused the worker's bootstrap-claim (destination is not allowlisted): ${doc}`,
+  }
+
+  test("a launch the egress proxy turned away says so, with the proxy's reason when the worker relayed it", async () => {
+    const exited =
+      "resource exited before a worker claimed it (exit code 1, Error)";
+    const doc =
+      "its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.";
+    const other = `${exited}: the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason.`;
+    expect(await claimRefusalErrors()).toEqual([
+      `${exited}: the egress proxy refused the worker's bootstrap-claim (HTTP 403): ${doc}`,
+      `${exited}: the egress proxy refused the worker's bootstrap-claim (destination is not allowlisted): ${doc}`,
       other,
       other,
-      "resource exited before a worker claimed it (exit code 1, Error)",
+      exited,
+    ]);
+  });
+
+  test("a proxy refusal is worded by the notice the scheduler was given, from the refusal alone", async () => {
+    const exited =
+      "resource exited before a worker claimed it (exit code 1, Error)";
+    expect(
+      await claimRefusalErrors(
+        (refusal) => `notice ${JSON.stringify(refusal)}`,
+      ),
+    ).toEqual([
+      `${exited}: notice {"kind":"not_allowlisted","said":"HTTP 403"}`,
+      `${exited}: notice {"kind":"not_allowlisted","said":"destination is not allowlisted"}`,
+      `${exited}: notice {"kind":"unconfirmed"}`,
+      `${exited}: notice {"kind":"unconfirmed"}`,
+      exited,
     ]);
   });
 
