@@ -4357,7 +4357,7 @@ export class WorkerHost {
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
-    if (this.owed === undefined) return "exit";
+    if (this.uncoveredTurn() === undefined) return "exit";
     const config = this.outsideTurn;
     const below = await this.descendantsNow();
     if (below === undefined) return "exit";
@@ -4394,7 +4394,7 @@ export class WorkerHost {
         await this.captureOwed(run, "before_idle_exit");
       }
     }
-    const owed = this.owed;
+    const owed = this.uncoveredTurn();
     if (owed === undefined || this.stopping !== undefined) return "exit";
     this.logger.warn("worker.idle.stop_blocked", {
       reason: "uncovered_turn",
@@ -4404,6 +4404,15 @@ export class WorkerHost {
       value: 1,
     });
     return "uncovered";
+  }
+
+  /**
+   * The finalized turn no committed checkpoint covers yet, if any. A release
+   * while there is one leaves the session to a recovery decision rather than
+   * to its next input, so a worker that could otherwise go stays on.
+   */
+  private uncoveredTurn(): OwedCheckpoint | undefined {
+    return this.owed;
   }
 
   /**

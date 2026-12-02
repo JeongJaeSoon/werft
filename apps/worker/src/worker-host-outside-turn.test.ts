@@ -1,4 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   type AgentRun,
   WorkerGatewayRequestError,
@@ -11,6 +15,7 @@ import {
   createMemoryCheckpointObjectStore,
   type MemoryCheckpointObjectStore,
 } from "@werft-ai/testkit/checkpoint-objects";
+import { isolatedGit } from "@werft-ai/testkit/git";
 
 import type { CaptureRefusal, WorkerCheckpointPort } from "./checkpoint.ts";
 import type { WorkerTimeouts } from "./config.ts";
@@ -25,6 +30,10 @@ import {
   WorkerHost,
   type WorkerLogger,
 } from "./worker-host.ts";
+import {
+  captureWorkspace,
+  DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+} from "./workspace-capture.ts";
 
 const SESSION_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -1424,3 +1433,118 @@ describe("WorkerHost holding a publish one stage of which fails", () => {
     expect(gateway.finalized[1]?.checkpoint?.revision).toBe(1);
   });
 });
+
+// Reading an untracked file needs procfs, which macOS lacks.
+describe.skipIf(!existsSync("/proc/self/fd"))(
+  "an untracked file over what a capture carries",
+  () => {
+    const LIMIT = 1024;
+    let scratch: string;
+    let root: string;
+    const git = isolatedGit(() => scratch);
+
+    beforeEach(async () => {
+      scratch = await mkdtemp(join(tmpdir(), "idle-uncovered-"));
+      root = join(scratch, "workspace");
+      await mkdir(join(root, "data"), { recursive: true });
+      await git(root, "init", "--quiet", "--initial-branch=main");
+      await writeFile(join(root, "README.md"), "hello\n");
+      await git(root, "add", "--all");
+      await git(root, "commit", "--quiet", "-m", "first");
+    });
+
+    afterEach(async () => {
+      await rm(scratch, { force: true, recursive: true });
+    });
+
+    /** Captures the real workspace, refusing as SessionCheckpoints does. */
+    function capturingPort(gateway: FakeWorkerGateway) {
+      const refusals: string[] = [];
+      let bundles = 0;
+      const port: WorkerCheckpointPort = {
+        restorePlan: async () => ({ mode: "new" }),
+        capture: async (preparation, context) => {
+          if (preparation.status !== "ready") {
+            context.refused?.({
+              reason: preparation.reason,
+              infrastructure: false,
+            });
+            return null;
+          }
+          const result = await captureWorkspace({
+            root,
+            bundlePath: join(scratch, `bundle-${bundles++}`),
+            signal: new AbortController().signal,
+            limits: {
+              ...DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+              maxUntrackedBytes: LIMIT,
+            },
+            keepBranches: true,
+          });
+          if (result.status === "refused") {
+            refusals.push(result.reason);
+            context.refused?.({
+              reason: "publish_failed",
+              infrastructure: false,
+            });
+            return null;
+          }
+          const revision = (gateway.checkpointRevision ?? -1) + 1;
+          return {
+            revision,
+            manifest_ref: `checkpoints/${revision}.json`,
+            manifest_sha256: "a".repeat(64),
+          };
+        },
+      };
+      return { port, refusals };
+    }
+
+    test("keeps the worker past the idle timeout, takes the next input on it, and goes once the file is gone", async () => {
+      await writeFile(
+        join(root, "data", "blob.bin"),
+        new Uint8Array(4 * LIMIT),
+      );
+      const gateway = new FakeWorkerGateway();
+      let refusals: string[] = [];
+      const { host, log } = harness(twoTurns, {
+        gateway,
+        port: (fake) => {
+          const capturing = capturingPort(fake);
+          refusals = capturing.refusals;
+          return capturing.port;
+        },
+      });
+      gateway.enqueue("write a file over the limit");
+
+      const loop = host.runLoop();
+      await untilLogged(log, "worker.idle.stop_blocked");
+      gateway.enqueue("carry on with it there");
+      await untilLogged(log, "worker.idle.stop_blocked", 2);
+      await rm(join(root, "data", "blob.bin"));
+      const summary = await loop;
+
+      expect(summary.outcome).toBe("idle");
+      expect(summary.turns.map((turn) => turn.status)).toEqual([
+        "completed",
+        "completed",
+      ]);
+      expect(
+        gateway.calls.filter((call) => call === "bootstrapClaim"),
+      ).toHaveLength(1);
+      expect(refusals).toContain(
+        `untracked file "data/blob.bin" is ${4 * LIMIT} bytes, over the ${LIMIT} left`,
+      );
+      expect(gateway.finalized.map((call) => call.checkpoint)).toEqual([
+        null,
+        null,
+      ]);
+      expect(
+        gateway.checkpointCommits.map((call) => [
+          call.turn_id,
+          call.checkpoint.revision,
+        ]),
+      ).toEqual([["2", 0]]);
+    });
+  },
+);
