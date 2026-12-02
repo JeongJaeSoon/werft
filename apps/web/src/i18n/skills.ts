@@ -29,7 +29,7 @@ export const skillsKo = {
   "skills.tabs.library": "라이브러리",
   "skills.tabs.repositories": "저장소",
   "skills.repos.description":
-    "GitHub 공개 저장소를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 관리자가 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
+    "GitHub 저장소(비공개 저장소는 Werft GitHub App을 설치한 뒤)를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 관리자가 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
   "skills.repos.add": "저장소 추가",
   "skills.repos.empty": "추가한 저장소가 없습니다.",
   "skills.repos.table": "스킬 저장소",
@@ -654,7 +654,7 @@ export const skillsEn = {
   "skills.tabs.library": "Library",
   "skills.tabs.repositories": "Repositories",
   "skills.repos.description":
-    "Add a public GitHub repository and every skill in it is listed, switched off. A skill you switch on shows in agent settings once a manager approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
+    "Add a GitHub repository (a private one once the Werft GitHub App is installed on it) and every skill in it is listed, switched off. A skill you switch on shows in agent settings once a manager approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
   "skills.repos.add": "Add repository",
   "skills.repos.empty": "No repository has been added.",
   "skills.repos.table": "Skill repositories",
@@ -1286,7 +1286,7 @@ export const skillsJa = {
   "skills.tabs.library": "ライブラリ",
   "skills.tabs.repositories": "リポジトリ",
   "skills.repos.description":
-    "GitHub の公開リポジトリを追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンを管理者が承認するとエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
+    "GitHub のリポジトリ（非公開リポジトリは Werft GitHub App をインストールしてから）を追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンを管理者が承認するとエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
   "skills.repos.add": "リポジトリを追加",
   "skills.repos.empty": "追加したリポジトリはありません。",
   "skills.repos.table": "スキルリポジトリ",
