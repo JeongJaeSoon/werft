@@ -265,6 +265,22 @@ describe("app Dockerfiles", () => {
     expect(basePins.worker.source).toMatch(/apt-get install .*\bxfsprogs\b/);
   });
 
+  // A session has no pip and no route to PyPI: what skill scripts import
+  // must already be in the image. image-smoke.sh imports them.
+  test("the worker carries the Python packages skill scripts import", () => {
+    const install = /apt-get install [^\n]*\\\n([^\n]*)/.exec(
+      shippedStage(basePins.worker.source),
+    );
+    for (const pkg of [
+      "python3-pypdf",
+      "python3-reportlab",
+      "poppler-utils",
+      "python3-openpyxl",
+      "python3-docx",
+    ])
+      expect(install?.[1]).toContain(pkg);
+  });
+
   // A session's LFS objects come through the repository route. Built from
   // upstream's pinned source with a patched x/net; the notices name the same
   // versions, and no Go reaches the runtime stage.

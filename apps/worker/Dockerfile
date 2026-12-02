@@ -150,11 +150,15 @@ FROM ${BUN_IMAGE} AS runtime
 # launch, as a short-lived helper that puts the inode ceiling on the session
 # volume (xfs_io, xfs_quota; packages/adapters/execution/local-docker
 # workspace-inodes.ts), so the daemon needs no second image for it.
+# The Python packages and pdftotext: what public skill repositories' scripts
+# (pdf, xlsx, docx) import. A session cannot add them itself: there is no
+# pip, and PyPI is not on the egress proxy's list.
 # The upgrade: see ARG APT_UPGRADE_KEY.
 ARG APT_UPGRADE_KEY=
 RUN apt-get update --error-on=any \
   && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --with-new-pkgs \
   && apt-get install -y --no-install-recommends ca-certificates git tini xfsprogs \
+    python3-pypdf python3-reportlab poppler-utils python3-openpyxl python3-docx \
   && rm -rf /var/lib/apt/lists/*
 # The author and committer of Claude's commits when neither the repository nor
 # the session sets one; without it git refuses to commit and Claude asks the
