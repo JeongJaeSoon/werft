@@ -52,6 +52,7 @@ import {
   users,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order
@@ -476,8 +477,15 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       return changeMember(db, input, true);
     },
 
+    // The trigger refuses only what the store's own count missed.
     removeMember(input) {
-      return changeMember(db, input, false);
+      return changeMember(db, input, false).catch((error: unknown) => {
+        const agentIds = emptiedByTrigger(error);
+        if (agentIds) {
+          return { outcome: "managing_team_emptied" as const, agentIds };
+        }
+        throw error;
+      });
     },
 
     setMemberRole(input) {
@@ -774,6 +782,16 @@ async function changeMember(
       // A disabled member's row stays as it was until they are reactivated.
       if (!people.some((p) => p.userId === userId && p.live)) {
         return { outcome: "member_disabled" };
+      }
+      // The team row is locked above, as the rule's trigger locks it.
+      const agentIds = await agentsLeftEmpty(
+        tx,
+        actor.workspaceId,
+        [team.id],
+        userId,
+      );
+      if (agentIds.length > 0) {
+        return { outcome: "managing_team_emptied", agentIds };
       }
       await tx
         .update(memberTeamMembers)

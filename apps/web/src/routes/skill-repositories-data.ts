@@ -87,7 +87,13 @@ export const SYNC_RESULT_LABEL = {
   source_missing: "skills.repos.sync.source_missing",
   rejected: "skills.repos.sync.rejected",
   owner_changed: "skills.repos.sync.owner_changed",
+  access_lost: "skills.repos.sync.access_lost",
+  access_changed: "skills.repos.sync.access_changed",
 } as const satisfies Record<SkillRepositorySyncResult, MessageKey>;
+
+/** A result an API newer than this console names reads as not known. */
+export const syncResultLabel = (result: string): MessageKey =>
+  known(SYNC_RESULT_LABEL, result) ?? "skills.repos.sync.unknown";
 
 /** What a listing that did not read the repository means for its skills. */
 export const SYNC_ALERT = {
@@ -95,10 +101,20 @@ export const SYNC_ALERT = {
   source_missing: "skills.repos.syncAlert.source_missing",
   rejected: "skills.repos.syncAlert.rejected",
   owner_changed: "skills.repos.syncAlert.owner_changed",
+  access_lost: "skills.repos.syncAlert.access_lost",
+  access_changed: "skills.repos.syncAlert.access_changed",
 } as const satisfies Record<
   Exclude<SkillRepositorySyncResult, "listed">,
   MessageKey
 >;
+
+export const syncAlertText = (result: string): MessageKey =>
+  known(SYNC_ALERT, result) ?? "skills.repos.syncAlert.unknown";
+
+export const ACCESS_LABEL = {
+  public: "skills.repos.access.public",
+  installation: "skills.repos.access.installation",
+} as const satisfies Record<SkillRepositoryView["access"], MessageKey>;
 
 const TRIGGER_LABEL = {
   register: "skills.repos.trigger.register",
@@ -111,7 +127,7 @@ const TRIGGER_LABEL = {
 export const syncText = (t: Translate, sync: SkillRepositorySync) =>
   t("skills.repos.syncValue", {
     trigger: t(TRIGGER_LABEL[sync.trigger.kind]),
-    result: t(SYNC_RESULT_LABEL[sync.result]),
+    result: t(syncResultLabel(sync.result)),
   });
 
 export const STATUS_LABEL = {
@@ -461,8 +477,12 @@ export function skillReasons(
 
 const REFUSALS = {
   no_installation: "skills.repos.refused.no_installation",
+  repository_not_reachable: "skills.repos.refused.repository_not_reachable",
+  // From an API before private repositories.
   repository_not_found: "skills.repos.refused.repository_not_found",
   repository_not_public: "skills.repos.refused.repository_not_public",
+  access_changed: "skills.repos.refused.access_changed",
+  owner_changed: "skills.repos.refused.owner_changed",
   ref_not_found: "skills.refused.ref_not_found",
   listing_refused: "skills.repos.refused.listing_refused",
   repository_already_registered:
@@ -497,6 +517,15 @@ export const unanswered = (error: ApiError) =>
   error.code === "BACKEND_UNAVAILABLE" ||
   error.code === "INTERNAL_ERROR" ||
   error.code === "NETWORK_ERROR";
+
+/** Refused because no installation of the workspace's App reads the repository. */
+export const refusedAsUnreachable = (error: ApiError) => {
+  const reason = (error.details as { reason_code?: unknown } | null)
+    ?.reason_code;
+  return (
+    reason === "repository_not_reachable" || reason === "repository_not_public"
+  );
+};
 
 /** Refused because the repository was removed meanwhile. */
 export const refusedAsRemoved = (error: ApiError) =>

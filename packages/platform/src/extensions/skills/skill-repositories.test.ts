@@ -249,6 +249,7 @@ function memoryStore() {
     Parameters<SkillRepositoryStore["recordSkillCheck"]>[0]["sourceCheck"]
   > = [];
   const extended: string[] = [];
+  const moved: Array<{ id: string; installationId: number }> = [];
   /** What the next daily pass is handed. */
   const due: Array<{ workspaceId: string; id: string }> = [];
   const dueAsked: Array<{ before: Date; limit: number; claimMs: number }> = [];
@@ -356,6 +357,7 @@ function memoryStore() {
         ref: input.ref,
         connectionId: input.connectionId,
         installationId: input.installationId,
+        access: input.access,
         license: input.read.license,
         generation: (existing?.generation ?? 0) + 1,
         listing: {
@@ -426,6 +428,45 @@ function memoryStore() {
         repository: view(row),
         receiptId: input.receiptId,
       };
+    },
+    async setAccess(input) {
+      const row = rows.get(input.id);
+      if (!row || row.removedAt !== null) return { outcome: "not_found" };
+      if (input.ifMatch !== undefined && row.generation !== input.ifMatch) {
+        return { outcome: "mismatch", current: row.generation };
+      }
+      if (row.access === "installation") {
+        return { outcome: "unchanged", repository: view(row) };
+      }
+      if (row.generation !== input.generation) return { outcome: "changed" };
+      row.access = "installation";
+      row.connectionId = input.connectionId;
+      row.installationId = input.installationId;
+      row.generation += 1;
+      receipts.push({
+        operation: "update_skill_repository_access",
+        id: input.receiptId,
+      });
+      return {
+        outcome: "updated",
+        repository: view(row),
+        receiptId: input.receiptId,
+      };
+    },
+    async moveInstallation(input) {
+      const row = rows.get(input.id);
+      if (
+        !row ||
+        row.removedAt !== null ||
+        row.generation !== input.generation ||
+        row.access !== "installation"
+      ) {
+        return null;
+      }
+      moved.push({ id: input.id, installationId: input.installationId });
+      row.installationId = input.installationId;
+      row.generation += 1;
+      return view(row);
     },
     async begin(_workspaceId, id, trigger) {
       const row = rows.get(id);
@@ -551,6 +592,7 @@ function memoryStore() {
     store,
     rows,
     receipts,
+    moved,
     owners,
     sourceChecks,
     extended,
@@ -559,9 +601,18 @@ function memoryStore() {
   };
 }
 
+/** An installation of an App that covers the repository, as GitHub answers it. */
+type Covering = {
+  id: number;
+  suspendedAt: Date | null;
+  permissions: Record<string, "read" | "write">;
+};
+
 function setup(
   options: {
     apps?: GitHubAppCredential[];
+    /** Which installation of each App (by App id) covers the repository; unset: none. */
+    covering?: Record<number, Covering | null>;
     installations?: Record<
       number,
       Array<{ id: number; suspendedAt: Date | null }>
@@ -571,6 +622,8 @@ function setup(
   const { reader, state } = fakeReader();
   const memory = memoryStore();
   const listedFor: number[] = [];
+  const covering: Record<number, Covering | null> = { ...options.covering };
+  const coverAsked: string[] = [];
   const registered: BundleInput[] = [];
   const failures: Array<{ error: unknown; fields: Record<string, unknown> }> =
     [];
@@ -616,6 +669,15 @@ function setup(
         ]
       );
     },
+    installationFor: async (app, repo) => {
+      coverAsked.push(`${app.appId} ${repo.owner}/${repo.name}`);
+      const found = covering[app.appId];
+      return found ? { id: found.id } : null;
+    },
+    installation: async (app, installationId) => {
+      const found = covering[app.appId];
+      return found && found.id === installationId ? found : null;
+    },
     bundles: {
       async register(input) {
         registered.push(input);
@@ -629,6 +691,8 @@ function setup(
   return {
     service,
     state,
+    covering,
+    coverAsked,
     listedFor,
     registered,
     failures,
@@ -685,7 +749,6 @@ describe("registering a skill repository", () => {
     // Asked whether it is public before its files are read, and again after.
     expect(state.calls).toEqual([
       "repository anthropics/skills",
-      "repositoryById",
       "resolve main",
       "tree a",
       "blobs",
@@ -750,7 +813,7 @@ describe("registering a skill repository", () => {
 
   test("is refused with the reason, and writes no row", async () => {
     const cases: Array<[string, string, (state: State) => Partial<State>]> = [
-      ["BAD_REQUEST", "repository_not_found", () => ({ repository: null })],
+      ["BAD_REQUEST", "repository_not_reachable", () => ({ repository: null })],
       [
         "BAD_REQUEST",
         "repository_not_public",
@@ -760,16 +823,8 @@ describe("registering a skill repository", () => {
       ["BAD_REQUEST", "ref_not_found", () => ({ trees: {} })],
       ["BAD_REQUEST", "listing_refused", (s) => cutShort(s, COMMIT_A)],
       // Public when found, not public once its files were read.
-      [
-        "BAD_REQUEST",
-        "repository_not_public",
-        () => ({ byId: [REPOSITORY, NOT_PUBLIC] }),
-      ],
-      [
-        "BAD_REQUEST",
-        "repository_not_public",
-        () => ({ byId: [REPOSITORY, null] }),
-      ],
+      ["BAD_REQUEST", "repository_not_public", () => ({ byId: [NOT_PUBLIC] })],
+      ["BAD_REQUEST", "repository_not_public", () => ({ byId: [null] })],
       [
         "GITHUB_UNAVAILABLE",
         "github_unavailable",
@@ -1712,7 +1767,7 @@ describe("a check of a repository whose skills are switched on", () => {
     expect(checked.repository).toMatchObject({
       last_commit: COMMIT_A,
       skill_count: 1,
-      last_sync: { result: "owner_changed", commit: COMMIT_B },
+      last_sync: { result: "owner_changed", commit: null },
     });
     expect(checked.skills).toMatchObject([
       {
@@ -1987,5 +2042,197 @@ describe("a check of a repository whose skills are switched on", () => {
     expect(await refusal(service.usage(caller(), crypto.randomUUID()))).toEqual(
       ["NOT_FOUND", undefined],
     );
+  });
+});
+
+describe("a repository an installation of the App covers", () => {
+  const COVERING: Covering = {
+    id: 60,
+    suspendedAt: null,
+    permissions: { contents: "read", metadata: "read" },
+  };
+
+  async function installed() {
+    const all = setup({ covering: { 1234: COVERING } });
+    all.state.repository = NOT_PUBLIC;
+    const { repository, skills } = await all.service.register(caller(), {
+      url: URL,
+    });
+    all.state.calls.length = 0;
+    all.state.asked.length = 0;
+    return { ...all, id: repository.id, skillId: skills[0]?.id ?? "" };
+  }
+
+  test("registers through that installation, private as it is, and lists nothing installations alone would read", async () => {
+    const { service, state, listedFor, coverAsked, receipts } = setup({
+      covering: { 1234: COVERING },
+    });
+    state.repository = NOT_PUBLIC;
+    const registered = await service.register(caller(), { url: URL });
+    expect(registered.repository).toMatchObject({
+      access: "installation",
+      installation_id: 60,
+      last_commit: COMMIT_A,
+    });
+    expect(registered.skills.map((skill) => skill.status)).toEqual(["off"]);
+    expect(new Set(state.asked)).toEqual(new Set([60]));
+    expect(coverAsked).toEqual(["1234 anthropics/skills"]);
+    expect(listedFor).toEqual([]);
+    expect(receipts.map((one) => one.operation)).toEqual([
+      "register_skill_repository",
+    ]);
+  });
+
+  test("one that is suspended or not granted contents refuses it as not reachable, and the public path is not tried", async () => {
+    for (const denied of [
+      { ...COVERING, suspendedAt: new Date(0) },
+      { ...COVERING, permissions: { metadata: "read" as const } },
+    ]) {
+      const { service, state, rows, listedFor } = setup({
+        covering: { 1234: denied },
+      });
+      expect(await refusal(service.register(caller(), { url: URL }))).toEqual([
+        "BAD_REQUEST",
+        "repository_not_reachable",
+      ]);
+      expect(state.calls).toEqual([]);
+      expect(listedFor).toEqual([]);
+      expect(rows.size).toBe(0);
+    }
+  });
+
+  test("a check after the installation went away, lost the contents grant or was suspended reads nothing and records access_lost", async () => {
+    const { service, state, covering, id } = await installed();
+    for (const after of [
+      null,
+      { ...COVERING, permissions: { metadata: "read" as const } },
+      { ...COVERING, suspendedAt: new Date(0) },
+    ]) {
+      covering[1234] = after;
+      const checked = await service.checkNow(caller(), id);
+      expect(checked.repository).toMatchObject({
+        installation_id: 60,
+        last_commit: COMMIT_A,
+        last_sync: { result: "access_lost", commit: null },
+      });
+      expect(state.calls).toEqual([]);
+    }
+    // Covered still, but GitHub no longer answers it to that installation.
+    covering[1234] = COVERING;
+    state.byId = [null];
+    const gone = await service.checkNow(caller(), id);
+    expect(gone.repository.last_sync).toMatchObject({
+      result: "access_lost",
+      commit: null,
+    });
+    expect(state.calls).toEqual(["repositoryById"]);
+  });
+
+  test("installed again under a new installation, a check moves the repository to it and reads with it", async () => {
+    const { service, state, covering, moved, id } = await installed();
+    covering[1234] = { ...COVERING, id: 61 };
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
+      "unreadable",
+    );
+    const checked = await service.checkNow(caller(), id);
+    expect(moved).toEqual([{ id, installationId: 61 }]);
+    expect(checked.repository).toMatchObject({
+      installation_id: 61,
+      last_sync: { result: "listed", commit: COMMIT_A },
+    });
+    expect(new Set(state.asked)).toEqual(new Set([61]));
+  });
+
+  test("a version waits for approval only while the installation it is read with still reads it", async () => {
+    const { service, state, covering, id, skillId } = await installed();
+    await service.setSwitch(caller(), id, skillId, true);
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
+      "readable",
+    );
+    covering[1234] = null;
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
+      "unreadable",
+    );
+    covering[1234] = COVERING;
+    state.repository = { ...NOT_PUBLIC, ownerId: 71 };
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).toBe(
+      "unreadable",
+    );
+  });
+});
+
+describe("a public repository an installation of the App comes to cover", () => {
+  const COVERING: Covering = {
+    id: 60,
+    suspendedAt: null,
+    permissions: { contents: "read" },
+  };
+
+  async function covered() {
+    const all = setup();
+    const { repository } = await all.service.register(caller(), { url: URL });
+    all.covering[1234] = COVERING;
+    all.state.calls.length = 0;
+    all.state.asked.length = 0;
+    return { ...all, id: repository.id };
+  }
+
+  test("is no longer read by the public path: a check records access_changed with nothing read, and its ref stays", async () => {
+    const { service, state, rows, id } = await covered();
+    const checked = await service.checkNow(caller(), id);
+    expect(checked.repository).toMatchObject({
+      access: "public",
+      installation_id: 40,
+      last_commit: COMMIT_A,
+      last_sync: { result: "access_changed", commit: null },
+    });
+    expect(state.calls).toEqual([]);
+    expect(await refusal(service.setRef(caller(), id, "v2"))).toEqual([
+      "BAD_REQUEST",
+      "access_changed",
+    ]);
+    expect(rows.get(id)?.ref).toBe("main");
+    expect(await service.readableForApproval(WORKSPACE, "skills:pdf")).not.toBe(
+      "readable",
+    );
+  });
+
+  test("is read with that installation once a manager says so, and checked with it", async () => {
+    const { service, state, receipts, id } = await covered();
+    const moved = await service.setAccess(caller(), id);
+    expect(moved.repository).toMatchObject({
+      access: "installation",
+      installation_id: 60,
+      last_sync: {
+        trigger: { kind: "manual", user_id: USER },
+        result: "listed",
+      },
+    });
+    expect(moved.receipt_id).not.toBeNull();
+    expect(moved.check).toBe("checked");
+    expect(receipts.at(-1)?.operation).toBe("update_skill_repository_access");
+    expect(new Set(state.asked)).toEqual(new Set([60]));
+    const again = await service.setAccess(caller(), id);
+    expect([again.receipt_id, again.check]).toEqual([null, null]);
+    expect(receipts.at(-1)?.operation).toBe("update_skill_repository_access");
+  });
+
+  test("is refused for a member, with no installation to read with, and under another owner", async () => {
+    const { service, state, covering, rows, id } = await covered();
+    expect((await refusal(service.setAccess(caller("member"), id)))[0]).toBe(
+      "FORBIDDEN",
+    );
+    covering[1234] = { ...COVERING, suspendedAt: new Date(0) };
+    expect(await refusal(service.setAccess(caller(), id))).toEqual([
+      "BAD_REQUEST",
+      "repository_not_reachable",
+    ]);
+    covering[1234] = COVERING;
+    state.repository = { ...REPOSITORY, ownerId: 71 };
+    expect(await refusal(service.setAccess(caller(), id))).toEqual([
+      "BAD_REQUEST",
+      "owner_changed",
+    ]);
+    expect(rows.get(id)?.access).toBe("public");
   });
 });

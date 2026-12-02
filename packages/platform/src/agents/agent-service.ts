@@ -45,6 +45,7 @@ import {
   type AuthorizationPolicy,
   type Caller,
   MANAGEMENT_ROLES,
+  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,
   type Principal,
@@ -1311,6 +1312,8 @@ export function createAgentService(deps: {
           throw TEAM_NOT_ALLOWED();
         case "team_holding":
           throw TEAM_HOLDING();
+        case "team_empty":
+          throw MANAGING_TEAM_EMPTIED([]);
         case "actor_inactive":
           throw ACTOR_INACTIVE();
         default:

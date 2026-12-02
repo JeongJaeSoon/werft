@@ -13,9 +13,9 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresSessionControl } from "./index.ts";
 import * as schema from "./schema.ts";
 import { sessions, turns } from "./schema.ts";
-import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,

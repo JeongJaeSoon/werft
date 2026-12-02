@@ -339,6 +339,8 @@ import {
   setSessionShareRequestSchema,
   setSessionShareResponseSchema,
   setSettingsCredentialRequestSchema,
+  setSkillRepositoryAccessRequestSchema,
+  setSkillRepositoryAccessResponseSchema,
   setTeamMemberRoleRequestSchema,
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
@@ -825,6 +827,8 @@ const responseComponents = {
   CheckSkillRepositoryResponse: checkSkillRepositoryResponseSchema,
   PutSkillRepositoryRefRequest: putSkillRepositoryRefRequestSchema,
   PutSkillRepositoryRefResponse: putSkillRepositoryRefResponseSchema,
+  SetSkillRepositoryAccessRequest: setSkillRepositoryAccessRequestSchema,
+  SetSkillRepositoryAccessResponse: setSkillRepositoryAccessResponseSchema,
   PutSkillRepositorySkillSwitchRequest:
     putSkillRepositorySkillSwitchRequestSchema,
   PutSkillRepositorySkillSwitchResponse:
@@ -1309,7 +1313,7 @@ const EXAMPLE_SKILL_REPOSITORY_DETAIL = {
 const SKILL_REPOSITORY_LISTING =
   "The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing.";
 const SKILL_REPOSITORY_CHECK =
-  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. A repository that follows a branch or a tag is also checked about once a day.";
+  "After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day.";
 const SKILL_MANAGERS =
   "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`.";
 const SKILL_REPOSITORY_IF_MATCH =
@@ -5835,7 +5839,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null).",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -5874,7 +5878,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Suspend an account",
     description:
-      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null).",
+      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -6119,12 +6123,12 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create an agent and its first card version",
     description:
-      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. API keys are refused.",
+      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused.",
     auth: "session",
     body: "CreateAgentRequest",
     success: { status: 201, schema: "SaveAgentResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    errorCodes: { 409: ["ALREADY_EXISTS", "LAST_AGENT_ADMIN"] },
     idempotent: false,
   },
   {
@@ -6786,7 +6790,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "registerSkillRepository",
     tag: "Workspace settings",
     summary: "Register a public GitHub repository for its skills",
-    description: `${SKILL_MANAGERS} Registering is the approval: no review follows. \`url\` is \`https://github.com/<owner>/<name>\`; \`ref\` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's \`visibility\` \`public\`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. ${SKILL_REPOSITORY_LISTING} Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (\`source_name\`): its name, lowered with dots and underscores as hyphens, or \`<owner>-<name>\` when another repository of the workspace holds that; each of its skills is named \`<source>:<SKILL.md name>\` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (\`outcome\` \`restored\`), at the ref given, with every switch off. Refused with 400 \`reason_code\` \`no_installation\`, \`repository_not_found\`, \`repository_not_public\`, \`ref_not_found\` or \`listing_refused\` (with \`details.issues\`); a repository the workspace already follows is 409 \`ALREADY_EXISTS\` \`repository_already_registered\`, and one whose two source names other repositories of the workspace hold, removed ones too, is 409 \`ALREADY_EXISTS\` \`source_name_taken\` with \`details.holders\` naming each of them once (\`skill_repository_id\`, \`repository\`, \`source_name\`). Two source names are the same when they match after Unicode NFC, lowering, turning each run of characters other than \`a-z0-9\` into one hyphen, dropping hyphens at either end and cutting to 63; GitHub unreachable or refusing the App is 502 \`GITHUB_UNAVAILABLE\`. Writes a \`register_skill_repository\` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.`,
+    description: `${SKILL_MANAGERS} Registering is the approval: no review follows. \`url\` is \`https://github.com/<owner>/<name>\`; \`ref\` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. An installation of the workspace's author Apps that covers the repository, is not suspended and grants contents reads it (\`access\` \`installation\`), public or private: the oldest such App's. With none covering it, the repository must be public (GitHub's \`visibility\` \`public\`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one (\`access\` \`public\`); an installation that covers it but is suspended or lacks contents is not passed over for that path. ${SKILL_REPOSITORY_LISTING} Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (\`source_name\`): its name, lowered with dots and underscores as hyphens, or \`<owner>-<name>\` when another repository of the workspace holds that; each of its skills is named \`<source>:<SKILL.md name>\` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (\`outcome\` \`restored\`), at the ref given, with every switch off. Refused with 400 \`reason_code\` \`no_installation\`, \`repository_not_reachable\` (GitHub answers no repository there that the App may read: one that is not there and a private one the App is not installed on look the same), \`repository_not_public\`, \`ref_not_found\` or \`listing_refused\` (with \`details.issues\`); a repository the workspace already follows is 409 \`ALREADY_EXISTS\` \`repository_already_registered\`, and one whose two source names other repositories of the workspace hold, removed ones too, is 409 \`ALREADY_EXISTS\` \`source_name_taken\` with \`details.holders\` naming each of them once (\`skill_repository_id\`, \`repository\`, \`source_name\`). Two source names are the same when they match after Unicode NFC, lowering, turning each run of characters other than \`a-z0-9\` into one hyphen, dropping hyphens at either end and cutting to 63; GitHub unreachable or refusing the App is 502 \`GITHUB_UNAVAILABLE\`. Writes a \`register_skill_repository\` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.`,
     auth: "session",
     body: "RegisterSkillRepositoryRequest",
     requestExample: { url: "https://github.com/acme/skills" },
@@ -6872,7 +6876,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "putSkillRepositoryRef",
     tag: "Workspace settings",
     summary: "Point a skill repository at another ref",
-    description: `${SKILL_MANAGERS} The repository must still be public (400 \`repository_not_public\`) and GitHub must resolve \`ref\` to a commit first (400 \`ref_not_found\`; GitHub not answering is 502 \`GITHUB_UNAVAILABLE\`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: \`check\` says whether it ended (\`checked\`), waits behind a running one (\`queued\`) or was taken over (\`lease_lost\`). Writes an \`update_skill_repository_ref\` receipt with the ref before and after; the ref it already follows answers \`receipt_id: null\` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, \`last_sync\` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at \`ref\`, 200 with \`receipt_id: null\`; restored or pointed elsewhere, 409 \`REVISION_CONFLICT\` (\`repository_changed\`) and nothing is written. Sent with \`If-Match\`, a \`generation\` the repository has moved past is 412 \`VERSION_MISMATCH\` instead, before GitHub is asked when it had already moved and even when the repository already follows \`ref\`, and nothing is written. An \`Idempotency-Key\` is not read: sending the call again is a new change. A removed repository is 400 \`repository_removed\`.`,
+    description: `${SKILL_MANAGERS} The repository must still read as its \`access\` says, asked as a check asks before the ref is resolved: read as \`public\`, still public (400 \`repository_not_public\`) and covered by no installation of its App (400 \`access_changed\`); read through \`installation\`, still covered by an installation of its App that may read it (400 \`repository_not_reachable\`); and under the account that owned it when it was registered (400 \`owner_changed\`). GitHub must then resolve \`ref\` to a commit first (400 \`ref_not_found\`; GitHub not answering is 502 \`GITHUB_UNAVAILABLE\`). The repository then follows it, a listing that was running at the old ref writes nothing, and the listing is read at the new one, with every skill switched on checked there: \`check\` says whether it ended (\`checked\`), waits behind a running one (\`queued\`) or was taken over (\`lease_lost\`). Writes an \`update_skill_repository_ref\` receipt with the ref before and after; the ref it already follows answers \`receipt_id: null\` and reads nothing. The listing starts even when the request's 30 seconds end just after the change commits; should the process stop between the two, or the deadline cut off the answer of the commit itself, \`last_sync\` is left as it was, and sending the same ref again reads nothing, so run a check. The repository may change while this call checks its ref: removed since, it answers 404; already at \`ref\`, 200 with \`receipt_id: null\`; restored or pointed elsewhere, 409 \`REVISION_CONFLICT\` (\`repository_changed\`) and nothing is written. Sent with \`If-Match\`, a \`generation\` the repository has moved past is 412 \`VERSION_MISMATCH\` instead, before GitHub is asked when it had already moved and even when the repository already follows \`ref\`, and nothing is written. An \`Idempotency-Key\` is not read: sending the call again is a new change. A removed repository is 400 \`repository_removed\`.`,
     auth: "session",
     body: "PutSkillRepositoryRefRequest",
     requestExample: { ref: "v2" },
@@ -6902,6 +6906,45 @@ export const API_ROUTE_DECLARATIONS = [
         "Here no key is read; nothing was changed, so send the request again.",
       BACKEND_UNAVAILABLE:
         "Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if its ref is still not the one wanted.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/workspace/skill-repositories/{id}/access",
+    operationId: "setSkillRepositoryAccess",
+    tag: "Workspace settings",
+    summary: "Read a skill repository with the App installation that covers it",
+    description: `${SKILL_MANAGERS} For a repository read as \`public\` whose last check found an installation of the App covering it (\`last_sync.result\` \`access_changed\`): from now on it is read with the oldest author App's installation that covers it, is not suspended and grants contents (\`access\` \`installation\`), the repository and its skills' source rows together under a new \`generation\`, and it is checked with that installation at once (\`check\`). The versions its skills have stay; content the check reads is stored only after the gate passes it, and waits for an admin's approval as any new version does. No installation of the workspace's author Apps covers it, or none of them may read it, is 400 \`repository_not_reachable\`; another account owning it than when it was registered is 400 \`owner_changed\`; GitHub not answering is 502 \`GITHUB_UNAVAILABLE\`. Writes an \`update_skill_repository_access\` receipt with the access before and after and the installation; a repository already read with an installation answers \`receipt_id: null\` and reads nothing. Restored, pointed elsewhere or read another way while this call looked its installation up, it is 409 \`REVISION_CONFLICT\` (\`repository_changed\`) and nothing is written; sent with \`If-Match\`, a \`generation\` the repository has moved past is 412 \`VERSION_MISMATCH\`. A removed repository is 400 \`repository_removed\`.`,
+    auth: "session",
+    body: "SetSkillRepositoryAccessRequest",
+    requestExample: { access: "installation" },
+    success: {
+      status: 200,
+      schema: "SetSkillRepositoryAccessResponse",
+      description: "The repository, read with the installation.",
+      example: {
+        ...EXAMPLE_SKILL_REPOSITORY_DETAIL,
+        repository: { ...EXAMPLE_SKILL_REPOSITORY, access: "installation" },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+        check: "checked",
+      },
+    },
+    ifMatchSent: SKILL_REPOSITORY_IF_MATCH,
+    errors: [400, 401, 403, 404, 409, 412, 502, 503],
+    errorCodes: {
+      409: ["REVISION_CONFLICT"],
+      412: ["VERSION_MISMATCH"],
+      502: ["GITHUB_UNAVAILABLE"],
+    },
+    errorNotes: {
+      VERSION_MISMATCH: SKILL_REPOSITORY_MISMATCH,
+      REVISION_CONFLICT:
+        "Here no revision is sent, and only a call without `If-Match` gets this (with one, a moved repository answers 412 first): the repository was restored, pointed at another ref or read another way while this call looked its installation up (`reason_code` `repository_changed`). Read it again and send the change again.",
+      REQUEST_TIMEOUT:
+        "Here no key is read; nothing was changed, so send the request again.",
+      BACKEND_UNAVAILABLE:
+        "Here no key is read, and a change this call committed before the deadline stands: read the repository again, and send the change again only if its `access` is still not `installation`.",
     },
     idempotent: false,
   },
@@ -8637,7 +8680,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Take a member out of a team",
     description:
-      "What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
+      "What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_ADMIN with those agents in `details.agent_ids`, nothing written; add another member first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
     auth: "session",
     success: {
       status: 200,
@@ -8654,7 +8697,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 409, 503],
-    errorCodes: { 409: ["MEMBER_DISABLED"] },
+    errorCodes: { 409: ["MEMBER_DISABLED", "LAST_AGENT_ADMIN"] },
     idempotent: false,
   },
   {
@@ -8664,7 +8707,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Make a team member a lead or a member",
     description:
-      "Admins. A `lead` administers every agent whose managing team this is, from their next request; a `member` works with those agents and does not administer them. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
+      "Admins. Every member administers the agents whose managing team this is, whatever the role; only in the holding team that took agents which had none does the role decide, where a `lead` administers them and a `member` does not. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetTeamMemberRoleRequest",
     requestExample: { role: "lead" },
@@ -8765,7 +8808,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop a person or a team administering an agent",
     description:
-      "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). Removing the agent's only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. Only the admin rows count here, not whether the people in them are still live members.",
+      "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). The managing team's members administer the agent whatever these rows say, so its last row may go. Only for an agent of the holding team that took agents which had none, removing its only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. There only the admin rows count, not whether the people in them are still live members.",
     auth: "session",
     success: {
       status: 200,
@@ -8787,7 +8830,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set an agent's managing team",
     description:
-      "The managing team's leads administer the agent; its other members do not. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. The former team's leads lose the agent from their next request. Writes a `set_agent_managing_team` receipt unless the team is unchanged (`receipt_id` null).",
+      "The managing team's members administer the agent. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team with no active member answers 409 LAST_AGENT_ADMIN with the agent in `details.agent_ids`, nothing written. The former team's members lose the agent from their next request. Writes a `set_agent_managing_team` receipt unless the team is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetAgentManagingTeamRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -8797,7 +8840,8 @@ export const API_ROUTE_DECLARATIONS = [
       description: "The agent with its managing team.",
       example: { agent: EXAMPLE_AGENT, receipt_id: EXAMPLE_RECEIPT_ID },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["LAST_AGENT_ADMIN"] },
     idempotent: false,
   },
   {

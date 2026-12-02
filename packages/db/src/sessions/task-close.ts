@@ -25,6 +25,10 @@ import {
   PULL_REQUEST_EVENT,
   taskClosePayloadHash,
 } from "./close-control.ts";
+import {
+  refuseCloseWithoutSurface,
+  type SessionCloseParticipation,
+} from "./close-participation.ts";
 import { STOP_BEFORE_START } from "./stop-control.ts";
 
 // A session that moves between the read and the close is read again.
@@ -46,6 +50,7 @@ class NotDue extends Error {}
 async function pullRequestReason(
   tx: Database,
   sessionId: string,
+  close: SessionCloseParticipation,
 ): Promise<TaskClosedReason> {
   const [rules] = await tx
     .select({
@@ -58,7 +63,7 @@ async function pullRequestReason(
   if (rules?.on !== true) throw new NotDue();
   const prs = rowsOf<{ state: string; since: boolean }>(
     await tx.execute(sql`
-      SELECT o.state, ${SETTLED_AS_TASK} AS since
+      SELECT o.state, ${settledAsTask(close)} AS since
       FROM session_outcomes o JOIN ${sessions} s ON s.id = o.session_id
       WHERE o.session_id = ${sessionId}::uuid
         AND o.type = 'github_pull_request'`),
@@ -76,20 +81,18 @@ async function pullRequestReason(
  * Whether pull request `o` of session `s` settled as its task's: any of a
  * task opened as one (it has an interpretation); of a standalone session
  * handed to from a DM, one merged or closed on GitHub at or
- * after its first primary link, the hand-off; with no link, any. An open
+ * after the hand-off; never handed off, any. An open
  * one still holds a cancel back, whenever it was opened.
  */
-const SETTLED_AS_TASK = sql`(
+const settledAsTask = (close: SessionCloseParticipation) => sql`(
   s.task_interpretation IS NOT NULL
-  OR NOT EXISTS (SELECT 1 FROM session_links fl
-    WHERE fl.session_id = s.id AND fl.role = 'primary')
+  OR ${close.notHandedOff("s")}
   OR CASE o.state
       WHEN 'merged' THEN coalesce(o.merged_at, o.state_changed_at)
       -- No close time on a closed one: a reopen not refreshed yet.
       WHEN 'closed' THEN o.closed_at
       ELSE o.state_changed_at
-    END >= (SELECT min(fl.created_at) FROM session_links fl
-      WHERE fl.session_id = s.id AND fl.role = 'primary'))`;
+    END >= ${close.handedOffAt("s")})`;
 
 /** Whether task `s`'s turns, or the time they ran (`a`), reached its limits. */
 const LIMITS_REACHED = sql`(
@@ -125,7 +128,7 @@ const TIME_RULE_STATES = sql`s.admission_state IN
 
 /**
  * A task's time rules, on the database clock, over sessions `s`
- * joined to their turns as `a` (`TURN_CLOCK`): no activity for the idle
+ * joined to their turns as `a` (`turnClock`): no activity for the idle
  * days of its closing rules, or for the quiet days once its turns or their
  * working hours reached its limits; only the idle days for one waiting on a
  * recovery decision. Never while a turn is queued or running, but for input
@@ -146,40 +149,21 @@ const TIME_RULE_DUE = sql`
 /**
  * A session's last activity, its turns, and the time they ran. Activity is
  * its creation, a turn queued, started or ended, a request of it answered,
- * an input taken into its thread's topic (a reply held for M1's judgment is
- * one before it is a turn, bound-replies.ts), and a post of its thread the
- * inbox took in, not a bot's: whatever M1 judges it, and whether or not the
- * inbox handed it on yet (a reply the buffer let go of waits there for its
- * retry). Dropped events and edits or deletes keep no thread. Through
- * its open link only: one closes after its session does. Turns and answers
- * are written under the session's lock; posts and events are not, so one
- * committed and still there, and still recent enough, when the close reads
- * under the lock is seen; one after may meet a task closing or closed (or
- * still active, if a later check refuses the close).
+ * and what its surface counts of its threads (threadActivityAt). Turns and
+ * answers are written under the session's lock; what comes into a thread is
+ * not, so one committed and still there, and still recent enough, when the
+ * close reads under the lock is seen; one after may meet a task closing or
+ * closed (or still active, if a later check refuses the close).
  */
-const TURN_CLOCK = sql`
+const turnClock = (close: SessionCloseParticipation) => sql`
   CROSS JOIN LATERAL (
     SELECT
       greatest(s.created_at, s.last_turn_at,
         max(greatest(t.created_at, t.started_at, t.ended_at)),
         (SELECT max(p.answered_at) FROM pending_requests p
-          WHERE p.session_id = s.id),
-        (SELECT max(i.received_at) FROM session_links l
-          JOIN slack_installations si ON si.id = l.installation_id
-          JOIN conversation_topics tp ON tp.agent_id = l.agent_id
-            AND tp.slack_team_id = si.team_id
-            AND tp.slack_channel_id = l.channel_id
-            AND tp.slack_thread_ts = l.thread_id
-          JOIN conversation_inputs i ON i.topic_id = tp.id
-          WHERE l.session_id = s.id AND l.closed_at IS NULL),
-        (SELECT max(e.received_at) FROM session_links l
-          JOIN slack_installations si ON si.id = l.installation_id
-          JOIN slack_apps sa ON sa.app_id = si.app_id
-          JOIN slack_inbound_events e ON e.team_id = si.team_id
-            AND e.from_bot IS NOT TRUE
-            AND e.conversation_key =
-              sa.id::text || ':' || l.channel_id || ':' || l.thread_id
-          WHERE l.session_id = s.id AND l.closed_at IS NULL)) AS at,
+          WHERE p.session_id = s.id)${sql.join(
+            close.threadActivityAt("s").map((at) => sql`, ${at}`),
+          )}) AS at,
       count(t.id) AS turns,
       coalesce(sum(t.ended_at - t.started_at), interval '0') AS worked
     FROM turns t WHERE t.session_id = s.id) a`;
@@ -188,10 +172,11 @@ const TURN_CLOCK = sql`
 async function timeRuleReason(
   tx: Database,
   sessionId: string,
+  close: SessionCloseParticipation,
 ): Promise<TaskClosedReason> {
   const due = rowsOf<{ id: string }>(
     await tx.execute(sql`
-      SELECT s.id FROM ${sessions} s ${TURN_CLOCK}
+      SELECT s.id FROM ${sessions} s ${turnClock(close)}
       WHERE s.id = ${sessionId}::uuid AND ${TIME_RULE_DUE}`),
   );
   if (due.length === 0) throw new NotDue();
@@ -208,7 +193,9 @@ async function closeTask(
   input: {
     principal: Principal | null;
     sessionId: string;
-    reason: TaskClosedReason | typeof pullRequestReason | typeof timeRuleReason;
+    reason:
+      | TaskClosedReason
+      | ((tx: Database, sessionId: string) => Promise<TaskClosedReason>);
     by?: typeof PULL_REQUEST_EVENT | typeof IDLE_RULE;
   },
 ): Promise<TaskCloseOutcome> {
@@ -272,7 +259,15 @@ async function closeTask(
   }
 }
 
-export function createPostgresTaskCloses(db: Database): TaskCloses {
+/**
+ * The task closes, with the part of the surface a task's threads are on.
+ * Refused without it, before any statement.
+ */
+export function createPostgresTaskCloses(
+  db: Database,
+  close: SessionCloseParticipation,
+): TaskCloses {
+  refuseCloseWithoutSurface(close);
   // Where the next pass goes on from, so tasks closeAtomic keeps refusing
   // never hold the ones after them out of every pass.
   let after: string | null = null;
@@ -301,8 +296,8 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
             AND (s.task_closing ->> 'eventRules')::boolean
             AND (${after}::uuid IS NULL OR s.id > ${after}::uuid)
           GROUP BY s.id
-          HAVING bool_or(o.state = 'merged' AND ${SETTLED_AS_TASK})
-            OR (bool_or(o.state = 'closed' AND ${SETTLED_AS_TASK})
+          HAVING bool_or(o.state = 'merged' AND ${settledAsTask(close)})
+            OR (bool_or(o.state = 'closed' AND ${settledAsTask(close)})
               AND NOT bool_or(o.state = 'open'))
           ORDER BY s.id
           LIMIT ${limit}`),
@@ -316,7 +311,7 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
           const outcome = await closeTask(db, {
             principal: null,
             sessionId: row.id,
-            reason: pullRequestReason,
+            reason: (tx, id) => pullRequestReason(tx, id, close),
             by: PULL_REQUEST_EVENT,
           });
           if (outcome === "closing" || outcome === "closed") closed += 1;
@@ -335,7 +330,7 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
       // pass.
       const due = rowsOf<{ id: string }>(
         await db.execute(sql`
-          SELECT s.id FROM ${sessions} s ${TURN_CLOCK}
+          SELECT s.id FROM ${sessions} s ${turnClock(close)}
           WHERE ${TIME_RULE_STATES}
             AND ${TIME_RULE_DUE}
           ORDER BY random()
@@ -348,7 +343,7 @@ export function createPostgresTaskCloses(db: Database): TaskCloses {
           const outcome = await closeTask(db, {
             principal: null,
             sessionId: row.id,
-            reason: timeRuleReason,
+            reason: (tx, id) => timeRuleReason(tx, id, close),
             by: IDLE_RULE,
           });
           if (outcome === "closing" || outcome === "closed") closed += 1;
@@ -373,6 +368,7 @@ const asDate = (value: Date | string): Date =>
 export async function readSessionTask(
   db: Database,
   sessionId: string,
+  close: SessionCloseParticipation,
 ): Promise<SessionTask | null> {
   const [row] = rowsOf<{
     closing: unknown;
@@ -397,7 +393,7 @@ export async function readSessionTask(
         (s.task_closing ->> 'quietAfterLimitDays')::int
           < (s.task_closing ->> 'idleDays')::int
           AND ${QUIET_RULE_STATES} AS quiet_first
-      FROM ${sessions} s ${TURN_CLOCK}
+      FROM ${sessions} s ${turnClock(close)}
       WHERE s.id = ${sessionId}::uuid AND s.task_closing IS NOT NULL`),
   );
   if (!row) return null;

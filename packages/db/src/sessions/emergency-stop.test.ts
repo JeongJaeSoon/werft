@@ -53,6 +53,7 @@ import {
 } from "../schema.ts";
 import { stopChannelWork } from "../surface/channel-stop.ts";
 import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
+import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
   registerSlackInstallation,
@@ -68,7 +69,10 @@ import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
-import { decideRecoveryAtomic, resumeAtomic } from "./recovery-control.ts";
+import {
+  decideRecoveryAtomic as decideRecoveryWith,
+  resumeAtomic as resumeWith,
+} from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
 // An emergency stop of one Slack channel: what runs there stops at once, what
@@ -100,6 +104,12 @@ const CHANNEL = "C0STOP";
 
 let client: PGlite;
 let db: Database;
+const decideRecoveryAtomic = (
+  on: Database,
+  input: Parameters<typeof decideRecoveryWith>[1],
+) => decideRecoveryWith(on, input, slackSessionInputParticipation);
+const resumeAtomic = (on: Database, input: Parameters<typeof resumeWith>[1]) =>
+  resumeWith(on, input, slackSessionInputParticipation);
 let gateway: WorkerGateway;
 
 beforeEach(async () => {
@@ -1805,6 +1815,7 @@ describe("a stop of a session without its surface's part", () => {
           turnsCut: async (_tx, id) => {
             told.push(id);
           },
+          queuedInputCancelled: async () => {},
         },
       ),
     );
@@ -1815,5 +1826,43 @@ describe("a stop of a session without its surface's part", () => {
       .from(turns)
       .where(eq(turns.sessionId, sessionId));
     expect(cut.map((turn) => turn.status)).toEqual(["failed"]);
+  });
+
+  test("two or more sessions are stopped and locked in id order, whatever order they come in", async () => {
+    const ids = [await running(), await running(), await running()];
+    const ascending = [...ids].sort();
+    // Each session's id as the stop first takes its row for update.
+    const locked: string[] = [];
+    const recording = drizzle(client, {
+      schema,
+      logger: {
+        logQuery(query, params) {
+          const id = String(params[0]);
+          if (
+            /from "sessions" .*for update/.test(query) &&
+            ids.includes(id) &&
+            !locked.includes(id)
+          ) {
+            locked.push(id);
+          }
+        },
+      },
+    }) as unknown as Database;
+    const told: string[] = [];
+    await recording.transaction((tx) =>
+      stopSessionsWork(
+        tx as unknown as Database,
+        [...ascending].reverse(),
+        { now: new Date(), attempt: 0 },
+        {
+          turnsCut: async (_tx, id) => {
+            told.push(id);
+          },
+          queuedInputCancelled: async () => {},
+        },
+      ),
+    );
+    expect(locked).toEqual(ascending);
+    expect(told).toEqual(ascending);
   });
 });

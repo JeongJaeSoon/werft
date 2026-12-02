@@ -11,6 +11,7 @@ import type {
   PutSkillRepositoryRefResponse,
   PutSkillRepositorySkillSwitchResponse,
   RemoveSkillRepositoryResponse,
+  SetSkillRepositoryAccessResponse,
   SkillRepositoryDetail,
   SkillRepositoryPendingVersionView,
   SkillRepositorySkillView,
@@ -72,6 +73,7 @@ import { formatBytes } from "./session-outputs.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 import { skillRefusalText } from "./settings-skills.tsx";
 import {
+  ACCESS_LABEL,
   APPROVAL_REFUSAL,
   awaitingApproval,
   discoveryText,
@@ -84,18 +86,19 @@ import {
   type SkillRepositoryId,
   STATUS_BADGE,
   STATUS_LABEL,
-  SYNC_ALERT,
-  SYNC_RESULT_LABEL,
   skillGroups,
   skillReasons,
   skillRepositoryKey,
   skillRepositoryQuery,
   skillRepositoryUsageKey,
   skillRepositoryUsageQuery,
+  syncAlertText,
+  syncResultLabel,
   syncText,
   unanswered,
   updateHeld,
 } from "./skill-repositories-data.ts";
+import { RepositoryInstallHelp } from "./skill-repository-install-help.tsx";
 import {
   digestShort,
   skillRepositoriesKey,
@@ -569,7 +572,7 @@ function Repository({
       {
         kind: "notice",
         text: t("skills.repos.check.observed", {
-          result: t(SYNC_RESULT_LABEL[syncResult]),
+          result: t(syncResultLabel(syncResult)),
         }),
       },
       generation,
@@ -991,7 +994,7 @@ function RepositoryInfo({
             text:
               answer.outcome === "checked" && sync !== null
                 ? t("skills.repos.check.checked", {
-                    result: t(SYNC_RESULT_LABEL[sync.result]),
+                    result: t(syncResultLabel(sync.result)),
                   })
                 : t(
                     answer.outcome === "lease_lost"
@@ -1004,6 +1007,48 @@ function RepositoryInfo({
       },
       onRefused: (text, error, { seen, generation }, overtaken) => {
         const upTo = refusedUpTo(error, generation);
+        if (refusedAsRemoved(error))
+          onRemoved({ kind: "error", text }, removedUpTo(generation));
+        else if (error.code === "VERSION_MISMATCH") {
+          onChanged({ kind: "error", text }, upTo, overtaken);
+        } else onOutcome({ kind: "error", text }, upTo);
+        if (unanswered(error)) onLeft(seen, upTo);
+      },
+    },
+  );
+  // "App 설치로 읽기": a repository read as public that the App now covers.
+  const setAccess = useRepositoryWrite(
+    ({
+      generation,
+    }: {
+      readonly seen: string | null;
+      readonly generation: SkillRepositoryView["generation"];
+    }) =>
+      unwrap(
+        client.POST("/v1/workspace/skill-repositories/{id}/access", {
+          params: { path, header: sentGeneration({ generation }) },
+          body: { access: "installation" },
+        }),
+      ) as Promise<SetSkillRepositoryAccessResponse>,
+    {
+      moves: true,
+      onStart: () => onOutcome(null),
+      onDone: (answer, { seen, generation }) => {
+        const upTo = answeredUpTo(
+          answer.repository.generation,
+          generation,
+          true,
+        );
+        if (outgrown(writes.generation(), upTo)) return;
+        if (unwritten(answer.check)) onLeft(seen, upTo);
+        else onRead();
+        onOutcome(
+          { kind: "notice", text: t("skills.repos.access.changed") },
+          upTo,
+        );
+      },
+      onRefused: (text, error, { seen, generation }, overtaken) => {
+        const upTo = refusedUpTo(error, generation, true);
         if (refusedAsRemoved(error))
           onRemoved({ kind: "error", text }, removedUpTo(generation));
         else if (error.code === "VERSION_MISMATCH") {
@@ -1099,7 +1144,14 @@ function RepositoryInfo({
     if (removed) setChanging(false);
   }, [removed]);
   const sync = repository.last_sync;
-  const busy = checking || changingRef;
+  const sentAccessAt = setAccess.variables?.generation;
+  const changingAccess =
+    setAccess.isPending &&
+    !outgrown(
+      read,
+      typeof sentAccessAt === "number" ? sentAccessAt + 1 : sentAccessAt,
+    );
+  const busy = checking || changingRef || changingAccess;
   return (
     <SettingsSection
       title={t("skills.repos.info.title")}
@@ -1143,6 +1195,10 @@ function RepositoryInfo({
                 </Code>
               )
             }
+          />
+          <SettingRow
+            title={t("skills.repos.info.access")}
+            meta={t(ACCESS_LABEL[repository.access])}
           />
           <SettingRow
             title={t("skills.repos.info.license")}
@@ -1210,7 +1266,29 @@ function RepositoryInfo({
       ) : sync !== null && sync.result !== "listed" ? (
         <Alert variant="amber" role="status">
           <AlertDescription>
-            {t(SYNC_ALERT[sync.result])}
+            {t(syncAlertText(sync.result))}
+            {sync.result === "access_lost" ? <RepositoryInstallHelp /> : null}
+            {sync.result === "access_changed" ? (
+              <div className="mt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-disabled={busy || undefined}
+                  onClick={() => {
+                    if (!busy)
+                      setAccess.mutate({
+                        seen: lastSyncAt(repository),
+                        generation: repository.generation,
+                      });
+                  }}
+                >
+                  {changingAccess
+                    ? t("skills.repos.access.pending")
+                    : t("skills.repos.access.read")}
+                </Button>
+              </div>
+            ) : null}
             {issueReasons(t, sync.issues).map((reason) => (
               <Text
                 key={[reason.text, ...reason.details].join("|")}

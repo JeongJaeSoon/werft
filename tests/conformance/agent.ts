@@ -45,6 +45,11 @@ export async function pushAgent(
   const team = await web<{ team: { id: string } }>("POST", "/v1/teams", {
     name: unique,
   });
+  // An agent's managing team needs an active member.
+  const me = await web<{ user: { id: string } }>("GET", "/v1/auth/me");
+  await web("POST", `/v1/teams/${team.body.team.id}/members`, {
+    user_id: me.body.user.id,
+  });
   const agent = await web<{
     agent: { id: string };
     versions: { id: string }[];

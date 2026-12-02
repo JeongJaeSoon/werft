@@ -58,6 +58,7 @@ const REPOSITORY: SkillRepository = {
 
 /** A store that answers every write `mismatch` (at generation 5), or lets it through. */
 function setup(answer: "mismatch" | "through") {
+  let covered = false;
   const handed: unknown[] = [];
   const unguarded: Record<string, unknown>[] = [];
   const asked: string[] = [];
@@ -76,6 +77,10 @@ function setup(answer: "mismatch" | "through") {
       handed.push(input.ifMatch);
       return told ?? { outcome: "unchanged", repository: REPOSITORY };
     },
+    setAccess: async (input) => {
+      handed.push(input.ifMatch);
+      return told ?? { outcome: "unchanged", repository: REPOSITORY };
+    },
     begin: async (_workspaceId, _id, _trigger, _leaseMs, ifMatch) => {
       handed.push(ifMatch);
       return told ?? { outcome: "queued" };
@@ -84,7 +89,7 @@ function setup(answer: "mismatch" | "through") {
   const reader: Partial<GitHubSkillReader> = {
     repositoryById: async () => {
       asked.push("repository");
-      return { public: true } as never;
+      return { public: true, ownerId: 70 } as never;
     },
     resolve: async () => {
       asked.push("resolve");
@@ -97,6 +102,16 @@ function setup(answer: "mismatch" | "through") {
     reader: reader as GitHubSkillReader,
     apps: async () => [{ id: CONNECTION } as never],
     installations: async () => [],
+    // Covered only while "App 설치로 읽기" runs; else read as public.
+    installationFor: async () => {
+      asked.push("installation");
+      return covered ? { id: 41 } : null;
+    },
+    installation: async () => ({
+      id: 41,
+      suspendedAt: null,
+      permissions: { contents: "read" },
+    }),
     bundles: {
       register: async () => {
         throw new Error("no version is written here");
@@ -109,6 +124,12 @@ function setup(answer: "mismatch" | "through") {
     () => service.setSwitch(who, ID, SKILL, true, ifMatch),
     () => service.checkNow(who, ID, ifMatch),
     () => service.setRef(who, ID, "v2", ifMatch),
+    () => {
+      covered = true;
+      return service.setAccess(who, ID, ifMatch).finally(() => {
+        covered = false;
+      });
+    },
   ];
   return { service, handed, unguarded, asked, writes };
 }
@@ -126,7 +147,7 @@ describe("the generation a repository write was read at", () => {
     const { handed, writes } = setup("through");
     for (const write of writes('"3"')) await write();
     for (const write of writes("3")) await write();
-    expect(handed).toEqual([3, 3, 3, 3, 3, 3]);
+    expect(handed).toEqual([3, 3, 3, 3, 3, 3, 3, 3]);
   });
 
   test("one the repository has left is 412 repository_changed, with the generation now", async () => {
@@ -152,12 +173,13 @@ describe("the generation a repository write was read at", () => {
   test("a write without one is not checked against a generation, and is logged as such", async () => {
     const { handed, unguarded, writes } = setup("through");
     for (const write of writes()) await write();
-    expect(handed).toEqual([undefined, undefined, undefined]);
+    expect(handed).toEqual([undefined, undefined, undefined, undefined]);
     expect(unguarded).toEqual(
       [
         "putSkillRepositorySkillSwitch",
         "checkSkillRepository",
         "putSkillRepositoryRef",
+        "setSkillRepositoryAccess",
       ].map((operation) => ({
         operation,
         workspace_id: WORKSPACE,

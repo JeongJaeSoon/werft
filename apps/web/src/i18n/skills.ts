@@ -29,7 +29,7 @@ export const skillsKo = {
   "skills.tabs.library": "라이브러리",
   "skills.tabs.repositories": "저장소",
   "skills.repos.description":
-    "GitHub 공개 저장소를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 관리자가 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
+    "GitHub 저장소(비공개 저장소는 Werft GitHub App을 설치한 뒤)를 추가하면 그 안의 스킬이 모두 나열되고 전부 꺼져 있습니다. 스위치를 켠 스킬은 자동 검사를 통과한 버전을 관리자가 승인하면 에이전트 설정 화면에 보이고, 쓸지는 에이전트마다 고릅니다. 새 버전도 승인해야 현재 버전이 됩니다.",
   "skills.repos.add": "저장소 추가",
   "skills.repos.empty": "추가한 저장소가 없습니다.",
   "skills.repos.table": "스킬 저장소",
@@ -48,6 +48,9 @@ export const skillsKo = {
   "skills.repos.sync.source_missing": "저장소나 ref가 없거나 공개가 아님",
   "skills.repos.sync.rejected": "목록을 거절함",
   "skills.repos.sync.owner_changed": "소유자가 바뀜",
+  "skills.repos.sync.access_lost": "App 설치로 읽지 못함",
+  "skills.repos.sync.access_changed": "App 설치가 저장소를 덮음",
+  "skills.repos.sync.unknown": "알 수 없는 상태",
   "skills.repos.trigger.register": "추가",
   "skills.repos.trigger.manual": "지금 확인",
   "skills.repos.trigger.ref": "ref 변경",
@@ -55,7 +58,7 @@ export const skillsKo = {
   "skills.repos.trigger.enable": "스킬 켜기",
   "skills.repos.addDialog.title": "스킬 저장소 추가",
   "skills.repos.addDialog.description":
-    "추가가 곧 승인입니다. 저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. 지금은 github.com의 공개 저장소만 추가할 수 있습니다.",
+    "추가가 곧 승인입니다. 저장소의 스킬이 모두 나열되고 전부 꺼진 채로 시작합니다. github.com의 공개 저장소를 추가할 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가할 수 있습니다.",
   "skills.repos.addDialog.repository": "GitHub 저장소",
   "skills.repos.addDialog.repositoryHint":
     "owner/name 또는 https://github.com/owner/name 주소를 적습니다. 예: anthropics/skills",
@@ -68,10 +71,19 @@ export const skillsKo = {
     "저장소는 owner/name 또는 https://github.com/owner/name 꼴로 적습니다.",
   "skills.repos.refused.no_installation":
     "이 워크스페이스의 GitHub App이 설치된 곳이 없어 GitHub를 읽을 수 없습니다. 워크스페이스 설정 > 연동 > GitHub에서 작성자 역할의 App을 계정이나 조직 한 곳에 설치한 뒤 다시 추가합니다. 추가하려는 저장소에 설치할 필요는 없습니다.",
+  "skills.repos.refused.repository_not_reachable":
+    "이 주소의 저장소를 읽지 못했습니다. 비공개 저장소라면 Werft GitHub App이 그 저장소에 설치되어 있어야 합니다. GitHub에서 App 설치에 이 저장소를 더한 뒤 다시 추가합니다. 공개 저장소라면 owner와 이름을 확인합니다.",
   "skills.repos.refused.repository_not_found":
     "GitHub에서 그 주소의 공개 저장소를 찾지 못했습니다. owner와 이름을 확인합니다.",
+  "skills.repos.refused.access_changed":
+    "이제 이 워크스페이스의 App 설치가 저장소를 덮습니다. 먼저 App 설치로 읽기를 누릅니다.",
+  "skills.repos.refused.owner_changed":
+    "저장소 소유자가 추가할 때와 다릅니다. 저장소를 제거한 뒤 다시 추가합니다.",
+  "skills.repos.install.app": "설치할 App: {name}",
+  "skills.repos.install.open": "GitHub에서 App 설치 열기",
+  "skills.repos.install.settings": "연동 > GitHub 열기",
   "skills.repos.refused.repository_not_public":
-    "공개 저장소만 따라갈 수 있습니다. private과 internal 저장소는 받지 않습니다.",
+    "App이 설치되지 않은 저장소는 공개 저장소만 따라갈 수 있습니다. 비공개 저장소는 Werft GitHub App을 그 저장소에 설치한 뒤 추가합니다.",
   "skills.repos.refused.listing_refused":
     "저장소의 skill 목록을 읽을 수 없습니다.",
   "skills.repos.refused.repository_already_registered":
@@ -98,6 +110,13 @@ export const skillsKo = {
   "skills.repos.info.changeRef": "ref 바꾸기",
   "skills.repos.info.commit": "마지막으로 읽은 커밋",
   "skills.repos.info.noCommit": "아직 없음",
+  "skills.repos.info.access": "읽는 방법",
+  "skills.repos.access.public": "공개 저장소",
+  "skills.repos.access.installation": "App 설치",
+  "skills.repos.access.read": "App 설치로 읽기",
+  "skills.repos.access.pending": "App 설치로 읽는 중…",
+  "skills.repos.access.changed":
+    "이제 App 설치로 읽습니다. 새로 읽은 내용은 승인을 기다립니다.",
   "skills.repos.info.license": "저장소 라이선스",
   "skills.repos.info.noLicense": "GitHub가 알려 주는 라이선스가 없습니다.",
   "skills.repos.info.discovery": "찾는 방법",
@@ -125,6 +144,12 @@ export const skillsKo = {
     "저장소 소유자가 추가할 때와 달라 업데이트를 멈췄습니다. 유효한 버전은 계속 씁니다. 다시 받으려면 저장소를 제거한 뒤 다시 추가합니다.",
   "skills.repos.syncAlert.rejected":
     "저장소의 skill 목록을 읽을 수 없어, 마지막 확인이 목록을 읽지 않았습니다.",
+  "skills.repos.syncAlert.access_lost":
+    "App 설치에서 이 저장소가 빠졌거나, 설치가 지워졌거나 정지됐거나, 내용 읽기 권한이 없습니다. 아무것도 읽지 않았습니다. 이미 승인한 버전은 계속 쓰고, 승인을 기다리는 버전은 승인할 수 없습니다.",
+  "skills.repos.syncAlert.access_changed":
+    "이제 이 워크스페이스의 App 설치가 저장소를 덮어, 공개 저장소로는 읽지 않았습니다. 유효한 버전은 계속 씁니다. App 설치로 읽기를 누르면 그 설치로 읽고, 새 내용은 승인을 기다립니다.",
+  "skills.repos.syncAlert.unknown":
+    "마지막 확인의 결과를 이 화면이 알지 못합니다. 웹과 API를 같은 판으로 올립니다.",
   "skills.repos.refDialog.title": "ref 바꾸기",
   "skills.repos.refDialog.description":
     "바꾸면 목록을 새 ref에서 다시 읽고, 켠 스킬은 새 ref의 내용으로 다시 자동 검사를 받습니다.",
@@ -629,7 +654,7 @@ export const skillsEn = {
   "skills.tabs.library": "Library",
   "skills.tabs.repositories": "Repositories",
   "skills.repos.description":
-    "Add a public GitHub repository and every skill in it is listed, switched off. A skill you switch on shows in agent settings once a manager approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
+    "Add a GitHub repository (a private one once the Werft GitHub App is installed on it) and every skill in it is listed, switched off. A skill you switch on shows in agent settings once a manager approves a version that passed the automatic check, and whoever sets an agent up chooses, agent by agent, whether it uses the skill. Each new version becomes current only once approved.",
   "skills.repos.add": "Add repository",
   "skills.repos.empty": "No repository has been added.",
   "skills.repos.table": "Skill repositories",
@@ -649,6 +674,9 @@ export const skillsEn = {
     "Repository or ref gone, or no longer public",
   "skills.repos.sync.rejected": "Listing refused",
   "skills.repos.sync.owner_changed": "Owner changed",
+  "skills.repos.sync.access_lost": "The App's installation no longer reads it",
+  "skills.repos.sync.access_changed": "The App's installation covers it",
+  "skills.repos.sync.unknown": "Unknown result",
   "skills.repos.trigger.register": "Added",
   "skills.repos.trigger.manual": "Check now",
   "skills.repos.trigger.ref": "Ref change",
@@ -656,7 +684,7 @@ export const skillsEn = {
   "skills.repos.trigger.enable": "Skill switched on",
   "skills.repos.addDialog.title": "Add a skill repository",
   "skills.repos.addDialog.description":
-    "Adding is the approval. Every skill in the repository is listed and starts switched off. Only public repositories on github.com can be added for now.",
+    "Adding is the approval. Every skill in the repository is listed and starts switched off. Public repositories on github.com can be added. A private repository can be added once the Werft GitHub App is installed on it.",
   "skills.repos.addDialog.repository": "GitHub repository",
   "skills.repos.addDialog.repositoryHint":
     "Enter owner/name or the address https://github.com/owner/name. Example: anthropics/skills",
@@ -669,10 +697,19 @@ export const skillsEn = {
     "Write the repository as owner/name or https://github.com/owner/name.",
   "skills.repos.refused.no_installation":
     "No GitHub App of this workspace is installed anywhere, so GitHub cannot be read. Install the author App on an account or organization under Workspace settings > Integrations > GitHub, then add the repository again. It does not have to be installed on the repository you add.",
+  "skills.repos.refused.repository_not_reachable":
+    "The repository at this address could not be read. A private repository needs the Werft GitHub App installed on it: add this repository to the App's installation on GitHub, then add it again. For a public repository, check the owner and the name.",
   "skills.repos.refused.repository_not_found":
     "GitHub shows no public repository at that address. Check the owner and the name.",
+  "skills.repos.refused.access_changed":
+    "An installation of this workspace's App covers the repository now. Choose Read with the App installation first.",
+  "skills.repos.refused.owner_changed":
+    "The repository's owner is not the one it had when it was added. Remove the repository and add it again.",
+  "skills.repos.install.app": "App to install: {name}",
+  "skills.repos.install.open": "Open the App's installation on GitHub",
+  "skills.repos.install.settings": "Open Integrations > GitHub",
   "skills.repos.refused.repository_not_public":
-    "Only a public repository can be followed. Private and internal repositories are refused.",
+    "A repository the App is not installed on can be followed only if it is public. For a private repository, install the Werft GitHub App on it, then add it.",
   "skills.repos.refused.listing_refused":
     "The repository's skill listing cannot be read.",
   "skills.repos.refused.repository_already_registered":
@@ -700,6 +737,13 @@ export const skillsEn = {
   "skills.repos.info.changeRef": "Change ref",
   "skills.repos.info.commit": "Last commit read",
   "skills.repos.info.noCommit": "None yet",
+  "skills.repos.info.access": "Read with",
+  "skills.repos.access.public": "Public repository",
+  "skills.repos.access.installation": "App installation",
+  "skills.repos.access.read": "Read with the App installation",
+  "skills.repos.access.pending": "Switching to the App installation…",
+  "skills.repos.access.changed":
+    "It is read with the App installation now. Content read anew waits for approval.",
   "skills.repos.info.license": "Repository license",
   "skills.repos.info.noLicense": "GitHub names no license.",
   "skills.repos.info.discovery": "Discovery",
@@ -726,6 +770,12 @@ export const skillsEn = {
     "The repository's owner is not the one it had when it was added, so updates have stopped. Active versions stay in use. To take updates again, remove the repository and add it again.",
   "skills.repos.syncAlert.rejected":
     "The repository's skill listing cannot be read, so the last check did not read it.",
+  "skills.repos.syncAlert.access_lost":
+    "The repository left the App's installation, the installation was removed or suspended, or it lacks the contents permission. Nothing was read. Approved versions stay in use; a version waiting for approval cannot be approved.",
+  "skills.repos.syncAlert.access_changed":
+    "An installation of this workspace's App covers the repository now, so it was not read as a public repository. The current version stays in use. Choose Read with the App installation to read it through that installation; new content waits for approval.",
+  "skills.repos.syncAlert.unknown":
+    "This screen does not know the last check's result. Upgrade the web console and the API to the same release.",
   "skills.repos.refDialog.title": "Change the ref",
   "skills.repos.refDialog.description":
     "The listing is read again at the new ref, and each skill that is switched on goes through the automatic check again with the content there.",
@@ -1236,7 +1286,7 @@ export const skillsJa = {
   "skills.tabs.library": "ライブラリ",
   "skills.tabs.repositories": "リポジトリ",
   "skills.repos.description":
-    "GitHub の公開リポジトリを追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンを管理者が承認するとエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
+    "GitHub のリポジトリ（非公開リポジトリは Werft GitHub App をインストールしてから）を追加すると、その中のスキルがすべて一覧に出て、すべてオフになっています。オンにしたスキルは、自動検査を通ったバージョンを管理者が承認するとエージェントの設定画面に表示され、使うかどうかはエージェントごとに選びます。新しいバージョンも承認して初めて現在のバージョンになります。",
   "skills.repos.add": "リポジトリを追加",
   "skills.repos.empty": "追加したリポジトリはありません。",
   "skills.repos.table": "スキルリポジトリ",
@@ -1255,6 +1305,9 @@ export const skillsJa = {
   "skills.repos.sync.source_missing": "リポジトリか ref がない、または非公開",
   "skills.repos.sync.rejected": "一覧を拒否",
   "skills.repos.sync.owner_changed": "所有者が変わった",
+  "skills.repos.sync.access_lost": "App のインストールで読めず",
+  "skills.repos.sync.access_changed": "App のインストールがリポジトリを含む",
+  "skills.repos.sync.unknown": "不明な状態",
   "skills.repos.trigger.register": "追加",
   "skills.repos.trigger.manual": "今すぐ確認",
   "skills.repos.trigger.ref": "ref の変更",
@@ -1262,7 +1315,7 @@ export const skillsJa = {
   "skills.repos.trigger.enable": "スキルをオン",
   "skills.repos.addDialog.title": "スキルリポジトリを追加",
   "skills.repos.addDialog.description":
-    "追加がそのまま承認です。リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。現在は github.com の公開リポジトリだけを追加できます。",
+    "追加がそのまま承認です。リポジトリのスキルがすべて一覧に出て、すべてオフの状態で始まります。github.com の公開リポジトリを追加できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加できます。",
   "skills.repos.addDialog.repository": "GitHub リポジトリ",
   "skills.repos.addDialog.repositoryHint":
     "owner/name または https://github.com/owner/name のアドレスを入力します。例: anthropics/skills",
@@ -1275,10 +1328,19 @@ export const skillsJa = {
     "リポジトリは owner/name または https://github.com/owner/name の形式で入力します。",
   "skills.repos.refused.no_installation":
     "このワークスペースの GitHub App がどこにもインストールされていないため、GitHub を読めません。ワークスペース設定 > 連携 > GitHub で作成者ロールの App をアカウントまたは組織のいずれかにインストールしてから、もう一度追加します。追加するリポジトリにインストールする必要はありません。",
+  "skills.repos.refused.repository_not_reachable":
+    "このアドレスのリポジトリを読めませんでした。非公開リポジトリなら、Werft GitHub App がそのリポジトリにインストールされている必要があります。GitHub で App のインストールにこのリポジトリを加えてから、もう一度追加します。公開リポジトリなら owner と名前を確認します。",
   "skills.repos.refused.repository_not_found":
     "GitHub にそのアドレスの公開リポジトリが見つかりませんでした。owner と名前を確認します。",
+  "skills.repos.refused.access_changed":
+    "このワークスペースの App のインストールがリポジトリを含むようになりました。先に「App のインストールで読む」を押します。",
+  "skills.repos.refused.owner_changed":
+    "リポジトリの所有者が追加したときと異なります。リポジトリを削除してから、もう一度追加します。",
+  "skills.repos.install.app": "インストールする App: {name}",
+  "skills.repos.install.open": "GitHub で App のインストールを開く",
+  "skills.repos.install.settings": "連携 > GitHub を開く",
   "skills.repos.refused.repository_not_public":
-    "追従できるのは公開リポジトリだけです。private と internal のリポジトリは受け付けません。",
+    "App がインストールされていないリポジトリは、公開リポジトリだけを追従できます。非公開リポジトリは、Werft GitHub App をそのリポジトリにインストールしてから追加します。",
   "skills.repos.refused.listing_refused":
     "リポジトリのスキル一覧を読めません。",
   "skills.repos.refused.repository_already_registered":
@@ -1306,6 +1368,13 @@ export const skillsJa = {
   "skills.repos.info.changeRef": "ref を変更",
   "skills.repos.info.commit": "最後に読んだコミット",
   "skills.repos.info.noCommit": "まだありません",
+  "skills.repos.info.access": "読み取り方法",
+  "skills.repos.access.public": "公開リポジトリ",
+  "skills.repos.access.installation": "App のインストール",
+  "skills.repos.access.read": "App のインストールで読む",
+  "skills.repos.access.pending": "App のインストールに切り替え中…",
+  "skills.repos.access.changed":
+    "App のインストールで読むようになりました。新たに読んだ内容は承認を待ちます。",
   "skills.repos.info.license": "リポジトリのライセンス",
   "skills.repos.info.noLicense": "GitHub が示すライセンスはありません。",
   "skills.repos.info.discovery": "検出方法",
@@ -1332,6 +1401,12 @@ export const skillsJa = {
     "リポジトリの所有者が追加時と異なるため、更新を止めました。有効なバージョンは引き続き使われます。再び受け取るには、リポジトリの登録を解除してから追加し直します。",
   "skills.repos.syncAlert.rejected":
     "リポジトリのスキル一覧を読めないため、最後の確認では一覧を読みませんでした。",
+  "skills.repos.syncAlert.access_lost":
+    "リポジトリが App のインストールから外れたか、インストールが削除または停止されたか、内容の読み取り権限がありません。何も読みませんでした。承認済みのバージョンは引き続き使い、承認待ちのバージョンは承認できません。",
+  "skills.repos.syncAlert.access_changed":
+    "このワークスペースの App のインストールがリポジトリを含むようになったため、公開リポジトリとしては読みませんでした。有効なバージョンは引き続き使います。「App のインストールで読む」を押すとそのインストールで読み、新しい内容は承認を待ちます。",
+  "skills.repos.syncAlert.unknown":
+    "この画面は最後の確認の結果を知りません。Web と API を同じリリースに上げます。",
   "skills.repos.refDialog.title": "ref を変更",
   "skills.repos.refDialog.description":
     "変更すると、新しい ref で一覧を読み直し、オンのスキルは新しい ref の内容でもう一度自動検査を受けます。",

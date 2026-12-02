@@ -14,6 +14,7 @@ import {
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createPostgresSessionControl } from "../index.ts";
 import { createPostgresSchedulerStore } from "../scheduler/scheduler-store.ts";
 import * as schema from "../schema.ts";
 import {
@@ -36,7 +37,6 @@ import {
   type PartitionedSession as Session,
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 import {

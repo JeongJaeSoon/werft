@@ -1,10 +1,12 @@
 import {
   type CheckSkillRepositoryResponse,
+  type GitHubAppPermissions,
   type PutSkillRepositoryRefResponse,
   type PutSkillRepositorySkillSwitchResponse,
   type RegisterSkillRepositoryRequest,
   type RegisterSkillRepositoryResponse,
   type RemoveSkillRepositoryResponse,
+  type SetSkillRepositoryAccessResponse,
   SKILL_REPOSITORY_URL,
   type SkillRepositoryDetail,
   type SkillRepositoryGeneration,
@@ -68,8 +70,9 @@ import {
   storable,
 } from "./skill-repository-listing.ts";
 
-// Skill repositories: an admin registers a public GitHub repository by its
-// address. Its SKILL.md directories are listed, each switched off.
+// Skill repositories: an admin registers a GitHub repository by its address,
+// a private one once the workspace's App is installed on it. Its SKILL.md
+// directories are listed, each switched off.
 // Registering, "지금 확인", a ref change and the daily pass all read the
 // listing the same way, and then check the skills switched on: each one's
 // files are read and judged by the gate, and what passes waits for a
@@ -87,6 +90,20 @@ export type SkillRepositoryServiceDeps = {
   installations: (
     app: AppKey,
   ) => Promise<Array<{ id: number; suspendedAt: Date | null }>>;
+  /** Which installation of the App covers `owner/name`; null when none does. */
+  installationFor: (
+    app: AppKey,
+    repo: { owner: string; name: string },
+  ) => Promise<{ id: number } | null>;
+  /** One installation of the App as GitHub has it now; null when it is gone. */
+  installation: (
+    app: AppKey,
+    installationId: number,
+  ) => Promise<{
+    id: number;
+    suspendedAt: Date | null;
+    permissions: GitHubAppPermissions;
+  } | null>;
   /** Registers a switched-on skill's content as a version once its gate passes it. */
   bundles: Pick<ReturnType<typeof createExtensionBundleService>, "register">;
   /** A check that failed outside GitHub, or a gate with no answer; never a secret or file content. */
@@ -103,6 +120,26 @@ export type SkillRepositoryServiceDeps = {
 
 /** How many repositories one daily pass checks, one after another. */
 const DAILY_BATCH = 10;
+
+/**
+ * Whether a repository may be read as its access says, asked before any of
+ * its data: `readable` names the installation whose token reads it.
+ */
+type Reach =
+  | {
+      kind: "readable";
+      installationId: number;
+      github: GitHubSkillRepository;
+    }
+  | { kind: "access_lost" | "access_changed" | "source_missing" }
+  | { kind: "owner_changed" }
+  | { kind: "unavailable"; error: unknown };
+
+const NOT_REACHABLE = () =>
+  refused(
+    "repository_not_reachable",
+    "No repository at that address can be read with the workspace's App: a private one needs the App installed on it",
+  );
 
 type Listing =
   | {
@@ -440,30 +477,118 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
   }
 
   /**
+   * The installation of `app` that covers `owner/name` and may read its
+   * contents: not suspended, and granted contents. `denied`: one covers it
+   * but may not read it; null: none covers it.
+   */
+  async function coveringInstallation(
+    app: AppKey,
+    repo: { owner: string; name: string },
+  ): Promise<{ id: number } | "denied" | null> {
+    const found = await deps.installationFor(app, repo);
+    if (found === null) return null;
+    const installation = await deps.installation(app, found.id);
+    const contents = installation?.permissions.contents;
+    if (
+      installation === null ||
+      installation.suspendedAt !== null ||
+      (contents !== "read" && contents !== "write")
+    ) {
+      return "denied";
+    }
+    return { id: installation.id };
+  }
+
+  /**
+   * Whether the repository may be read as its access says, asked before any
+   * of its data. Read through `installation`, an installation of its App
+   * must cover it, unsuspended and granted contents, and a reinstall names
+   * the new one. Read as `public`, no installation of its App may cover it:
+   * the public path's token is an installation's, and one that covers the
+   * repository would read it even once it turned private.
+   */
+  async function reach(
+    app: AppKey,
+    repository: SkillRepository,
+  ): Promise<Reach> {
+    const [owner = "", name = ""] = repository.repository.split("/");
+    try {
+      const covering = await coveringInstallation(app, { owner, name });
+      if (repository.access === "public") {
+        if (covering !== null) return { kind: "access_changed" };
+        const github = await reader.repositoryById(
+          app,
+          repository.installationId,
+          repository.repositoryId,
+        );
+        if (github?.public !== true) return { kind: "source_missing" };
+        if (github.ownerId !== repository.ownerId) {
+          return { kind: "owner_changed" };
+        }
+        return {
+          kind: "readable",
+          installationId: repository.installationId,
+          github,
+        };
+      }
+      if (covering === null || covering === "denied") {
+        return { kind: "access_lost" };
+      }
+      const github = await reader.repositoryById(
+        app,
+        covering.id,
+        repository.repositoryId,
+      );
+      if (github === null) return { kind: "access_lost" };
+      // Looked up under the name it was registered with: renamed since, the
+      // same installation must cover it under the name it has now.
+      if (
+        github.fullName.toLowerCase() !== repository.repository.toLowerCase()
+      ) {
+        const [nowOwner = "", nowName = ""] = github.fullName.split("/");
+        const now = await coveringInstallation(app, {
+          owner: nowOwner,
+          name: nowName,
+        });
+        if (now === null || now === "denied" || now.id !== covering.id) {
+          return { kind: "access_lost" };
+        }
+      }
+      if (github.ownerId !== repository.ownerId) {
+        return { kind: "owner_changed" };
+      }
+      return { kind: "readable", installationId: covering.id, github };
+    } catch (error) {
+      if (!(error instanceof GitHubAppCheckError)) throw error;
+      return { kind: "unavailable", error };
+    }
+  }
+
+  /**
    * The ref's commit, its whole tree and its SKILL.md files, read once.
-   * GitHub is asked whether the repository is public before the files and
-   * again after them: one that turned private is not read through the public
-   * path, even where the installation covers it.
+   * The caller has just read the repository as `access` says; GitHub is
+   * asked again after the files: one read as `public` that turned private is
+   * not listed through the public path.
    */
   async function listingOf(
     app: AppKey,
+    access: SkillRepository["access"],
     installationId: number,
     repositoryId: number,
     ref: string,
   ): Promise<Listing> {
     let commit: string | null = null;
-    const publicNow = async () => {
+    const readableNow = async () => {
       const github = await reader.repositoryById(
         app,
         installationId,
         repositoryId,
       );
-      return github?.public === true ? github : null;
+      return github !== null && (access === "installation" || github.public)
+        ? github
+        : null;
     };
     try {
-      if ((await publicNow()) === null) {
-        return { kind: "missing", commit, what: "repository" };
-      }
       commit = await reader.resolve(app, installationId, repositoryId, ref);
       if (commit === null) return { kind: "missing", commit, what: "ref" };
       const tree = await reader.tree(app, installationId, repositoryId, commit);
@@ -471,7 +596,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       const listing = await listSkillRepository(tree, (shas) =>
         reader.blobs(app, installationId, repositoryId, shas),
       );
-      const github = await publicNow();
+      const github = await readableNow();
       if (github === null) {
         return { kind: "missing", commit, what: "repository" };
       }
@@ -567,13 +692,19 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       );
       if (tree.kind === "files") {
         // Asked again after the files, as a listing does: what was read from
-        // a repository that turned private, or changed hands, is not stored.
+        // a repository the installation no longer reads, one read as public
+        // that turned private, or one that changed hands, is not stored.
         const github = await reader.repositoryById(
           app,
           repository.installationId,
           repository.repositoryId,
         );
-        if (github?.public !== true) return record("source_missing");
+        if (
+          github === null ||
+          (repository.access === "public" && !github.public)
+        ) {
+          return record("source_missing");
+        }
         // The repository's next check says so, and stops there.
         if (github.ownerId !== repository.ownerId) return true;
       }
@@ -667,8 +798,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     only: string | null,
   ): Promise<boolean> {
     // Read again each run: a ref change kept as a trigger runs at the new ref.
-    const repository = await store.find(workspaceId, id);
-    if (repository === null || repository.removedAt !== null) return true;
+    const found = await store.find(workspaceId, id);
+    if (found === null || found.removedAt !== null) return true;
+    // Moved to a new installation below once the App was installed again.
+    let repository: SkillRepository = found;
     const at = now();
     const record = (
       result: SkillRepositorySync["result"],
@@ -688,8 +821,31 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       (one) => one.id === repository.connectionId,
     );
     if (app === undefined) return record("github_unavailable", null);
+    // Nothing of it is asked for (no commit, no tree) before this.
+    const reached = await reach(app, repository);
+    switch (reached.kind) {
+      case "unavailable":
+        return record("github_unavailable", null);
+      case "access_lost":
+      case "access_changed":
+      case "source_missing":
+      case "owner_changed":
+        return record(reached.kind, null);
+    }
+    if (reached.installationId !== repository.installationId) {
+      const moved = await store.moveInstallation({
+        workspaceId,
+        id,
+        token,
+        generation: repository.generation,
+        installationId: reached.installationId,
+      });
+      if (moved === null) return false;
+      repository = moved;
+    }
     const listing = await listingOf(
       app,
+      repository.access,
       repository.installationId,
       repository.repositoryId,
       repository.ref,
@@ -698,7 +854,12 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       case "unavailable":
         return record("github_unavailable", listing.commit);
       case "missing":
-        return record("source_missing", listing.commit);
+        return record(
+          listing.what === "repository" && repository.access === "installation"
+            ? "access_lost"
+            : "source_missing",
+          listing.commit,
+        );
       case "refused":
         return record("rejected", listing.commit, listing.issues);
     }
@@ -922,8 +1083,11 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
 
     /**
      * Asked right before a manager approves a version of the skill `name`:
-     * whether GitHub still answers for its repository as its checks read it,
-     * public and under the owner it was registered with. `not_repository`
+     * whether GitHub still answers for its repository as its checks read it:
+     * through the installation it is read with, or public and covered by no
+     * installation of its App, and under the owner it was registered with.
+     * An App installed again reads only once a check moved the repository to
+     * the new installation. `not_repository`
      * for a name no registered repository's skill holds.
      */
     async readableForApproval(
@@ -940,19 +1104,11 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         (one) => one.id === repository.connectionId,
       );
       if (app === undefined) return "unreadable";
-      try {
-        const github = await reader.repositoryById(
-          app,
-          repository.installationId,
-          repository.repositoryId,
-        );
-        return github?.public === true && github.ownerId === repository.ownerId
-          ? "readable"
-          : "unreadable";
-      } catch (error) {
-        if (!(error instanceof GitHubAppCheckError)) throw error;
-        return "unreadable";
-      }
+      const reached = await reach(app, repository);
+      return reached.kind === "readable" &&
+        reached.installationId === repository.installationId
+        ? "readable"
+        : "unreadable";
     },
 
     /** Who uses the repository's skills now, removed or not. */
@@ -999,7 +1155,11 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     /**
      * Registers the repository at `url`, which approves it: its listing is
      * read and written with the row. A removed row of the same GitHub
-     * repository is brought back instead.
+     * repository is brought back instead. An installation of an author App
+     * that covers it reads it (`installation`), public or private; with
+     * none, a public repository is read with any installation (`public`).
+     * One that covers it but may not read it is not passed over for the
+     * public path.
      */
     async register(
       caller: Caller,
@@ -1008,17 +1168,40 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       await manager(caller);
       const [, owner = "", name = ""] =
         SKILL_REPOSITORY_URL.exec(request.url) ?? [];
-      let reading: { app: GitHubAppCredential; installationId: number } | null =
-        null;
+      let reading: {
+        app: GitHubAppCredential;
+        installationId: number;
+        access: SkillRepository["access"];
+      } | null = null;
+      let denied = false;
       let github: GitHubSkillRepository | null = null;
       try {
-        // The oldest author connection with an installation to read with.
-        for (const app of await deps.apps(caller.ownerId)) {
+        const apps = await deps.apps(caller.ownerId);
+        // The oldest author connection installed on the repository.
+        for (const app of apps) {
+          const covering = await coveringInstallation(app, { owner, name });
+          if (covering === "denied") {
+            denied = true;
+          } else if (covering !== null) {
+            reading = {
+              app,
+              installationId: covering.id,
+              access: "installation",
+            };
+            break;
+          }
+        }
+        // Else the oldest author connection with an installation to read with.
+        for (const app of reading === null && !denied ? apps : []) {
           const installation = publicReadingInstallation(
             await deps.installations(app),
           );
           if (installation !== null) {
-            reading = { app, installationId: installation.id };
+            reading = {
+              app,
+              installationId: installation.id,
+              access: "public",
+            };
             break;
           }
         }
@@ -1035,26 +1218,25 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         throw unavailable(error);
       }
       if (reading === null) {
+        if (denied) throw NOT_REACHABLE();
         throw refused(
           "no_installation",
           "No author App of the workspace has an installation to read GitHub with",
         );
       }
-      if (github === null) {
-        throw refused(
-          "repository_not_found",
-          "GitHub shows no public repository at that address",
-        );
-      }
+      // GitHub answers a repository that is not there and a private one the
+      // token may not read alike.
+      if (github === null) throw NOT_REACHABLE();
       const notPublic = () =>
         refused(
           "repository_not_public",
-          "Only a public repository can be registered",
+          "A repository no installation of the workspace's App covers must be public",
         );
-      if (!github.public) throw notPublic();
+      if (reading.access === "public" && !github.public) throw notPublic();
       const ref = request.ref ?? github.defaultBranch;
       const listing = await listingOf(
         reading.app,
+        reading.access,
         reading.installationId,
         github.id,
         ref,
@@ -1065,7 +1247,9 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         case "missing":
           throw listing.what === "ref"
             ? refused("ref_not_found", "The ref names no commit")
-            : notPublic();
+            : reading.access === "public"
+              ? notPublic()
+              : NOT_REACHABLE();
         case "refused":
           throw refused(
             "listing_refused",
@@ -1089,6 +1273,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         ref,
         connectionId: reading.app.id,
         installationId: reading.installationId,
+        access: reading.access,
         read: listing.read,
         at: now(),
       });
@@ -1222,31 +1407,40 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       if (app === undefined) {
         throw unavailable(new GitHubAppCheckError("github_rejected"));
       }
-      let github: GitHubSkillRepository | null;
-      let commit: string | null = null;
-      try {
-        github = await reader.repositoryById(
-          app,
-          before.installationId,
-          before.repositoryId,
-        );
-        if (github?.public === true) {
-          commit = await reader.resolve(
-            app,
-            before.installationId,
-            before.repositoryId,
-            ref,
+      // Asked as a check asks, before the ref is resolved.
+      const reached = await reach(app, before);
+      switch (reached.kind) {
+        case "unavailable":
+          throw unavailable(reached.error);
+        case "access_lost":
+          throw NOT_REACHABLE();
+        case "access_changed":
+          throw refused(
+            "access_changed",
+            "An installation of the App covers the repository now; read it with that installation first",
           );
-        }
+        case "source_missing":
+          throw refused(
+            "repository_not_public",
+            "The repository is no longer public",
+          );
+        case "owner_changed":
+          throw refused(
+            "owner_changed",
+            "Another account owns the repository than when it was registered; remove it and register it again",
+          );
+      }
+      let commit: string | null;
+      try {
+        commit = await reader.resolve(
+          app,
+          reached.installationId,
+          before.repositoryId,
+          ref,
+        );
       } catch (error) {
         if (!(error instanceof GitHubAppCheckError)) throw error;
         throw unavailable(error);
-      }
-      if (github?.public !== true) {
-        throw refused(
-          "repository_not_public",
-          "The repository is no longer public",
-        );
       }
       if (commit === null) {
         throw refused("ref_not_found", "The ref names no commit");
@@ -1285,6 +1479,110 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
           };
         case "updated": {
           const ran = await check(caller.ownerId, id, { kind: "ref", userId });
+          const repository =
+            (await store.find(caller.ownerId, id)) ?? result.repository;
+          return {
+            ...(await detail(repository)),
+            receipt_id: result.receiptId,
+            check: ran === "not_found" ? null : ran,
+          };
+        }
+      }
+    },
+
+    /**
+     * "App 설치로 읽기": a repository read as public that an installation of an
+     * author App covers now is read with that installation from now on, and
+     * checked with it. Its skills' versions stay; content the check reads
+     * waits for a manager's approval as any new version does.
+     */
+    async setAccess(
+      caller: Caller,
+      id: string,
+      ifMatch?: string,
+    ): Promise<SetSkillRepositoryAccessResponse> {
+      const userId = await manager(caller);
+      const before = await active(caller, id);
+      const sent = sentGeneration(
+        ifMatch,
+        "setSkillRepositoryAccess",
+        caller,
+        id,
+      );
+      if (sent !== undefined && before.generation !== sent) {
+        throw MISMATCH(before.generation);
+      }
+      if (before.access === "installation") {
+        return { ...(await detail(before)), receipt_id: null, check: null };
+      }
+      const [owner = "", name = ""] = before.repository.split("/");
+      let reading: { app: GitHubAppCredential; installationId: number } | null =
+        null;
+      let github: GitHubSkillRepository | null = null;
+      try {
+        for (const app of await deps.apps(caller.ownerId)) {
+          const covering = await coveringInstallation(app, { owner, name });
+          if (covering !== null && covering !== "denied") {
+            reading = { app, installationId: covering.id };
+            break;
+          }
+        }
+        if (reading !== null) {
+          github = await reader.repositoryById(
+            reading.app,
+            reading.installationId,
+            before.repositoryId,
+          );
+        }
+      } catch (error) {
+        if (!(error instanceof GitHubAppCheckError)) throw error;
+        throw unavailable(error);
+      }
+      if (reading === null || github === null) throw NOT_REACHABLE();
+      if (github.ownerId !== before.ownerId) {
+        throw refused(
+          "owner_changed",
+          "Another account owns the repository than when it was registered; remove it and register it again",
+        );
+      }
+      const result = await store.setAccess({
+        workspaceId: caller.ownerId,
+        id,
+        generation: before.generation,
+        ifMatch: sent,
+        connectionId: reading.app.id,
+        installationId: reading.installationId,
+        receiptId: newId(),
+        principal: caller,
+        managerRoles: EXTENSION_MANAGER_ROLES,
+      });
+      switch (result.outcome) {
+        case "mismatch":
+          throw MISMATCH(result.current);
+        case "changed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "The repository changed while its installation was looked up; send the change again",
+            undefined,
+            { reason_code: "repository_changed" },
+          );
+        case "not_found":
+          throw NOT_FOUND();
+        case "actor_inactive":
+          throw ACTOR_INACTIVE();
+        case "outranked":
+          throw OUTRANKED();
+        case "unchanged":
+          return {
+            ...(await detail(result.repository)),
+            receipt_id: null,
+            check: null,
+          };
+        case "updated": {
+          const ran = await check(caller.ownerId, id, {
+            kind: "manual",
+            userId,
+          });
           const repository =
             (await store.find(caller.ownerId, id)) ?? result.repository;
           return {

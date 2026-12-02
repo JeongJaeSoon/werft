@@ -391,6 +391,12 @@ export const setAccessResponseSchema = z
     member: memberViewSchema,
     /** Null when the state already was what was asked: nothing was written. */
     receipt_id: receiptIdSchema.nullable(),
+    agents_left_without_admin: z
+      .array(z.object({ id: agentIdSchema, name: z.string() }).strict())
+      .meta({
+        description:
+          "Agents of this workspace whose managing team this disable left with no active member, so with no admin through it; empty otherwise. A disable is never refused for this: add someone active to each team.",
+      }),
   })
   .strict();
 

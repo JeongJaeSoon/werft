@@ -779,6 +779,7 @@ describe.each([
         created_at: "2026-10-11T00:00:00.000Z",
       },
       receipt_id: RECEIPT,
+      agents_left_without_admin: [],
     });
     expect(asked).toMatchObject({
       actor: { userId: OWNER_USER },
@@ -838,6 +839,33 @@ describe.each([
   });
 
   if (disabled) {
+    test("a disable that leaves agents with no admin still succeeds and names them", async () => {
+      const agent = {
+        id: "0b6f4c5e-8a39-4d6a-9f0e-6c1a2b3d4e5f",
+        name: "재무 분석가",
+      };
+      const response = await post(
+        answering({
+          outcome: "changed",
+          member: MEMBER,
+          receiptId: RECEIPT,
+          effects: {
+            disabled: true,
+            revokedWebSessions: 0,
+            revokedPersonalKeys: 0,
+            revokedLinkedAccounts: 0,
+            sessionsAwaitingTakeover: 0,
+            agentsLeftWithoutAdmin: [agent],
+          },
+        }),
+      );
+      expect(response.status).toBe(200);
+      expect(
+        setAccessResponseSchema.parse(await response.json())
+          .agents_left_without_admin,
+      ).toEqual([agent]);
+    });
+
     test("yourself cannot be disabled", async () => {
       const self = await post(answering({ outcome: "self_protected" }));
       expect(self.status).toBe(403);

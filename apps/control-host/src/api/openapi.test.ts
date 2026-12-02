@@ -573,6 +573,7 @@ describe("OpenAPI document", () => {
         "/v1/workspace/mcp-servers/{id}/tools/refresh",
         "/v1/workspace/skill-repositories",
         "/v1/workspace/skill-repositories/{id}",
+        "/v1/workspace/skill-repositories/{id}/access",
         "/v1/workspace/skill-repositories/{id}/check",
         "/v1/workspace/skill-repositories/{id}/ref",
         "/v1/workspace/skill-repositories/{id}/skills/{skill_id}/switch",

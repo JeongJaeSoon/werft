@@ -129,7 +129,6 @@ function AdminList({
     !everywhere && removing?.kind === "users" && removing.id === me?.user?.id;
   const pickerId = useId();
   const hintId = useId();
-  const lastId = useId();
 
   const change = useMutation<
     AgentAdminChangeResponse,
@@ -285,15 +284,12 @@ function AdminList({
       date: `${parts.get("month")}/${parts.get("day")}`,
     });
   };
-  // Every agent keeps an admin; the server refuses the last one's removal too.
-  const onlyOne = admins.data.users.length + admins.data.teams.length === 1;
   // A quiet action like the repository and channel lists use; the confirm
   // dialog still stands between it and the change.
   const removeButton = (kind: AgentAdminKind, id: string, name: string) =>
     manages ? (
       <RowAction
-        disabled={change.isPending || onlyOne}
-        aria-describedby={onlyOne ? lastId : undefined}
+        disabled={change.isPending}
         aria-label={t("agentAdmins.removeFor", { name })}
         onClick={() => setRemoving({ kind, id, name })}
       >
@@ -343,11 +339,6 @@ function AdminList({
           ))}
         </RowList>
       )}
-      {manages && onlyOne ? (
-        <Text id={lastId} variant="meta">
-          {t("agentAdmins.lastAdmin")}
-        </Text>
-      ) : null}
       {manages ? (
         // A form so the pointer and focus listeners sit on an element that may
         // carry them; Enter never submits it (the picker takes the key).

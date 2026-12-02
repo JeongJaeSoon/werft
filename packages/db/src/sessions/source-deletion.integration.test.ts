@@ -9,6 +9,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import {
+  createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "../index.ts";
@@ -26,7 +27,6 @@ import {
   type PartitionedSession as Session,
 } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
 import { createPostgresWorkerPendingStore } from "./pending-control.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

@@ -703,7 +703,7 @@ async function registerRepositoryVersion(
       name,
       connectionId: repository.connectionId,
       installationId: repository.installationId,
-      access: "public",
+      access: repository.access,
       repositoryId: repository.repositoryId,
       repository: repository.repository,
       path: skill.path,
@@ -722,6 +722,7 @@ async function registerRepositoryVersion(
       .set({
         connectionId: repository.connectionId,
         installationId: repository.installationId,
+        access: repository.access,
         repository: repository.repository,
         ref: git.location.ref,
         updatedAt: DB_NOW,
