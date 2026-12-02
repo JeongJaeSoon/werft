@@ -42,6 +42,11 @@ import {
   lockSessionForSources,
   recordSourceInput,
 } from "../conversations/turn-sources.ts";
+import {
+  createPostgresSessionControl,
+  createPostgresSessionStops,
+  createPostgresTaskCloses,
+} from "../index.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
@@ -55,15 +60,10 @@ import {
   turns,
   users,
 } from "../schema.ts";
-import { createPostgresSessionControl } from "../sessions/control-unit-of-work.ts";
 import { CLOSE } from "../sessions/drain.ts";
 import { stopJoiningSession } from "../sessions/emergency-stop.ts";
 import { stopSessionsOnDeletedSource } from "../sessions/source-deletion.ts";
-import { createPostgresSessionStops } from "../sessions/stop-control.ts";
-import {
-  createPostgresTaskCloses,
-  readSessionTask,
-} from "../sessions/task-close.ts";
+import { readSessionTask } from "../sessions/task-close.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { createPostgresBoundReplyStore } from "../surface/bound-replies.ts";
 import {
@@ -91,6 +91,7 @@ import {
   lockChannelBindingsBeforeSession,
 } from "../surface/emergency-stop-hold.ts";
 import { createPostgresM1JudgmentStore } from "../surface/m1-judgments.ts";
+import { slackSessionCloseParticipation } from "../surface/session-close-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { createPostgresSlackThreadStatusStore } from "../surface/slack-thread-status.ts";
@@ -1733,7 +1734,7 @@ export async function a2Statements(
     stateChangedAt: new Date(Date.now() + 60_000),
   });
   await path("readSessionTask (a handed-off task)", () =>
-    readSessionTask(db, handed),
+    readSessionTask(db, handed, slackSessionCloseParticipation),
   );
   let closedOnMerge = 0;
   await path(

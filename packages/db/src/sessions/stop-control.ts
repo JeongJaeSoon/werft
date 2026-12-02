@@ -12,7 +12,7 @@ import {
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessionStops, type sessions, turns } from "../schema.ts";
-import { touchSlackThreadStatus } from "../surface/slack-thread-status.ts";
+import type { SessionStopParticipation } from "./emergency-stop.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { cancelQueuedInput, closeSessionRow } from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
@@ -21,7 +21,17 @@ import { recordTaskClosedReason } from "./task-fields.ts";
 /** Who closed it, on the session_closed event and the status event. */
 export const STOP_BEFORE_START = "stop_before_start";
 
-export function createPostgresSessionStops(db: Database): SessionStops {
+/**
+ * The requester's stops, with the part of the surface the session works on.
+ * Refused without it, before any statement.
+ */
+export function createPostgresSessionStops(
+  db: Database,
+  participation: Pick<SessionStopParticipation, "queuedInputCancelled">,
+): SessionStops {
+  if (typeof participation?.queuedInputCancelled !== "function") {
+    throw new Error("a stop of a session needs its surface's part");
+  }
   return {
     async stoppedIn({ sessionIds, idempotencyKey }) {
       if (sessionIds.length === 0) return false;
@@ -116,7 +126,9 @@ export function createPostgresSessionStops(db: Database): SessionStops {
         if (closed) {
           await closeUnstartedTask(tx, session, now, cancelled.length);
         }
-        if (cancelled.length > 0) await touchSlackThreadStatus(tx, sessionId);
+        if (cancelled.length > 0) {
+          await participation.queuedInputCancelled(tx, sessionId);
+        }
         const result = {
           cancelled: cancelled.length,
           runningTurnId:

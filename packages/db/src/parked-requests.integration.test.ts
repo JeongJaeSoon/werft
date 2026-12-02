@@ -31,6 +31,7 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresPushIntents } from "./action/push-intents.ts";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
+import { createPostgresSessionControl } from "./index.ts";
 import type { Database } from "./queries.ts";
 import {
   launchFailedCause,
@@ -58,7 +59,6 @@ import {
   unassignedSessions,
   users,
 } from "./schema.ts";
-import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,

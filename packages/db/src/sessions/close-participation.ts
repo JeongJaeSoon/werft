@@ -1,0 +1,46 @@
+import { type SQL, sql } from "drizzle-orm";
+
+/**
+ * The part a surface has in closing tasks: the activity of a task's threads,
+ * and when the task was handed to its first one. Each is SQL over the
+ * sessions row the close names `s`, so it reads in the close's own
+ * statement.
+ */
+export type SessionCloseParticipation = {
+  /**
+   * When something came into the session's open threads that keeps its task
+   * alive, one value per kind (null when none came); none for a surface with
+   * no threads.
+   */
+  threadActivityAt(session: "s"): readonly SQL[];
+  /** Whether the session was handed to no thread of its own (boolean). */
+  notHandedOff(session: "s"): SQL;
+  /** When it was handed to its first thread of its own (null for never). */
+  handedOffAt(session: "s"): SQL;
+};
+
+/** For an installation no surface takes part in: no thread, no hand-off. */
+export const closeWithoutSurface: SessionCloseParticipation = {
+  threadActivityAt() {
+    return [];
+  },
+  notHandedOff() {
+    return sql`TRUE`;
+  },
+  handedOffAt() {
+    return sql`NULL`;
+  },
+};
+
+/** Refuses a close without its surface's part, before any statement. */
+export function refuseCloseWithoutSurface(
+  close: SessionCloseParticipation,
+): void {
+  if (
+    typeof close?.threadActivityAt !== "function" ||
+    typeof close.notHandedOff !== "function" ||
+    typeof close.handedOffAt !== "function"
+  ) {
+    throw new Error("a task close needs its surface's part");
+  }
+}

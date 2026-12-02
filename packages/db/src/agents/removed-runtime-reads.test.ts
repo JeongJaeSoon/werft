@@ -18,9 +18,9 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresCredentialBindingStore } from "../access-control/credential-bindings.ts";
 import { createDatabaseIdentityReader } from "../access-control/identity-reader.ts";
+import { createPostgresSessionControl } from "../index.ts";
 import * as schema from "../schema.ts";
 import { agentReleases, sessions } from "../schema.ts";
-import { createPostgresSessionControl } from "../sessions/control-unit-of-work.ts";
 import {
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,

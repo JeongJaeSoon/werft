@@ -23,6 +23,7 @@ import {
 import { createPostgresSessionShareStore } from "./access-control/session-shares.ts";
 import { createPostgresPullRequests } from "./action/pull-requests.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
+import { createPostgresSessionControl } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
@@ -36,7 +37,6 @@ import {
   users,
   workspaces,
 } from "./schema.ts";
-import { createPostgresSessionControl } from "./sessions/control-unit-of-work.ts";
 import { createPostgresPendingRequests } from "./sessions/pending-requests.ts";
 import {
   createPostgresSessionReader,

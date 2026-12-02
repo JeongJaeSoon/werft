@@ -11,6 +11,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
+  createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
 } from "../index.ts";
@@ -25,7 +26,6 @@ import {
 } from "../schema.ts";
 import { createPostgresSlackSourceMarkStore } from "../surface/slack-source-marks.ts";
 import { fixtureRelease, TEST_MODEL } from "../testing/spec-pins.ts";
-import { createPostgresSessionControl } from "./control-unit-of-work.ts";
 import { createPostgresPendingRequests } from "./pending-requests.ts";
 import { sourceDeletedTransition } from "./source-deletion.ts";
 
