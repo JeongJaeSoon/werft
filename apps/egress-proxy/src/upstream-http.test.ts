@@ -306,6 +306,7 @@ describe("what is asked once the connection stands", () => {
     port: number,
     beforeRequest: () => Promise<void>,
     signal = AbortSignal.timeout(5_000),
+    body: Parameters<typeof upstreamExchange>[1]["body"] = Buffer.from("{}"),
   ) =>
     upstreamExchange(
       { address: "127.0.0.1", port, tls: null, beforeRequest },
@@ -316,7 +317,7 @@ describe("what is asked once the connection stands", () => {
           ["host", "upstream.test"],
           ["authorization", "Bearer k"],
         ],
-        body: Buffer.from("{}"),
+        body,
         signal,
       },
     );
@@ -368,11 +369,32 @@ describe("what is asked once the connection stands", () => {
     expect(up.bytes()).toBe(0);
   });
 
-  test("an exchange that ended while it was asked writes nothing though the answer then passes", async () => {
+  test("a connection that never stands is asked nothing", async () => {
+    // A port nothing listens on: taken, then let go.
+    const gone = await counting();
+    await new Promise<void>((closed) => {
+      const server = servers.pop();
+      server?.close(() => closed());
+    });
+    let asks = 0;
+    let failure: unknown = null;
+    try {
+      await asked(gone.port, async () => {
+        asks += 1;
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failedBeforeRequest(failure)).toBe(true);
+    expect(asks).toBe(0);
+  });
+
+  test("an exchange that ended while it was asked writes nothing and reads none of its body, though the answer then passes", async () => {
     const up = await counting();
     const stop = new AbortController();
     let pass: () => void = () => {};
     let asking = false;
+    let read = 0;
     const exchange = asked(
       up.port,
       () =>
@@ -381,6 +403,19 @@ describe("what is asked once the connection stands", () => {
           pass = resolve;
         }),
       stop.signal,
+      {
+        stream: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              read += 1;
+              controller.enqueue(new TextEncoder().encode("{}"));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        length: 2,
+      },
     );
     let failure: unknown = null;
     exchange.catch((error: unknown) => {
@@ -393,5 +428,6 @@ describe("what is asked once the connection stands", () => {
     await Bun.sleep(30);
     expect(wroteNothing(failure)).toBe(true);
     expect(up.bytes()).toBe(0);
+    expect(read).toBe(0);
   });
 });
