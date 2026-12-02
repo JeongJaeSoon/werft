@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import { receiptIdParamsSchema } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -79,6 +80,9 @@ describe("recordPackageHold", () => {
     await seed({ token: "wek_live" });
     const first = await recordPackageHold(db, report("wek_live"));
     expect(first.outcome).toBe("recorded");
+    // GET /v1/receipts/{id} answers 404 to an id that is not an RFC 9562 UUID.
+    const id = first.outcome === "recorded" ? first.receiptId : "";
+    expect(receiptIdParamsSchema.safeParse({ id }).success).toBe(true);
     expect(await recordPackageHold(db, report("wek_live"))).toEqual({
       outcome: "duplicate",
     });
