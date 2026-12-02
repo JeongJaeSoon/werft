@@ -5,6 +5,7 @@ import {
 import { eq, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { queueMessages, sessions, unassignedSessions } from "../schema.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 
 export type EnqueueInput = {
   sessionId: string;
@@ -60,6 +61,7 @@ export async function enqueueWithin(
       .insert(unassignedSessions)
       .values({ sessionId: input.sessionId, partition: session.partition })
       .onConflictDoNothing({ target: unassignedSessions.sessionId });
+    await wakeScheduler(tx, "queued");
   }
   // Delivered on commit: a worker waiting in nextInput reads the queue again
   // now rather than at its next interval. In the stored spelling, which is
