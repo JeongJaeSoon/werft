@@ -17,7 +17,7 @@ import {
   lockChannelSessions,
   moveChannelSessionScope,
   readChannelScopePlan,
-} from "./sessions/private-channel-scope.ts";
+} from "./surface/channel-scope.ts";
 import { createPostgresSessionLinkStore } from "./surface/session-links.ts";
 import { makeFixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 

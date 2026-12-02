@@ -154,7 +154,6 @@ export const createPostgresSessionUnitOfWork = (db: Database) =>
 /** The acceptance alone, for an installation no surface takes part in. */
 export { createSessionUnitOfWorkWithoutSurface };
 
-export * from "./sessions/private-channel-scope.ts";
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
 export * from "./sessions/session-attribution.ts";
@@ -180,6 +179,7 @@ export { createPostgresWorkerUnitOfWork } from "./sessions/worker-unit-of-work.t
 export * from "./sessions/workspace-mcp-egress.ts";
 export { notDeleted } from "./soft-delete.ts";
 export * from "./surface/bound-replies.ts";
+export * from "./surface/channel-scope.ts";
 export * from "./surface/conversation-reactions.ts";
 export * from "./surface/conversation-records.ts";
 export * from "./surface/conversation-replies.ts";

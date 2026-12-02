@@ -51,6 +51,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { stopChannelWork } from "../surface/channel-stop.ts";
 import { emergencyStopHolds } from "../surface/emergency-stop-hold.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -66,7 +67,7 @@ import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { stopChannelWork } from "./emergency-stop.ts";
+import { stopJoiningSession, stopSessionsWork } from "./emergency-stop.ts";
 import { decideRecoveryAtomic, resumeAtomic } from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
@@ -1751,5 +1752,68 @@ describe("two installs of one Slack team in the channel", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("a stop of a session without its surface's part", () => {
+  async function running() {
+    const session = await claimedSession(db, gateway, OWNER);
+    const next = await gateway.nextInput(session.principal, session.scope);
+    if (!next.input) throw new Error("no input delivered");
+    return session.sessionId;
+  }
+
+  test("is refused before it issues any statement", async () => {
+    // A transaction that records anything asked of it: a refused stop asks
+    // nothing.
+    const asked: string[] = [];
+    const tx = new Proxy(
+      {},
+      {
+        get: (_target, name) => {
+          asked.push(String(name));
+          throw new Error("the transaction was used");
+        },
+      },
+    ) as Database;
+    const sessionId = randomUUID();
+    for (const participation of [undefined, null, {}, { turnsCut: 1 }]) {
+      await expect(
+        stopSessionsWork(
+          tx,
+          [sessionId],
+          { now: new Date(), attempt: 0 },
+          participation as never,
+        ),
+      ).rejects.toThrow("a stop of a session needs its surface's part");
+      await expect(
+        stopJoiningSession(tx, sessionId, participation as never),
+      ).rejects.toThrow("a stop of a session needs its surface's part");
+    }
+    expect(asked).toEqual([]);
+  });
+
+  test("with it, the surface hears of each session whose turns the stop cut", async () => {
+    const sessionId = await running();
+    const told: string[] = [];
+    const counts = await db.transaction((tx) =>
+      stopSessionsWork(
+        tx as unknown as Database,
+        [sessionId],
+        { now: new Date(), attempt: 0 },
+        {
+          turnsCut: async (_tx, id) => {
+            told.push(id);
+          },
+        },
+      ),
+    );
+    expect(counts).toEqual({ sessions: 1, turns: 1 });
+    expect(told).toEqual([sessionId]);
+    const cut = await db
+      .select({ status: turns.status })
+      .from(turns)
+      .where(eq(turns.sessionId, sessionId));
+    expect(cut.map((turn) => turn.status)).toEqual(["failed"]);
   });
 });

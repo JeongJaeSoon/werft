@@ -12,6 +12,7 @@ export {
   recordCallerLimited,
 } from "./agent-caller-limits.ts";
 export {
+  agentIdentityOfInstall,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
