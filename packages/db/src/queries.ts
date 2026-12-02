@@ -32,6 +32,7 @@ import {
   workers,
   workspaces,
 } from "./schema.ts";
+import { wakeScheduler } from "./sessions/scheduler-wake.ts";
 
 export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
@@ -440,6 +441,7 @@ export async function reconcileOrphanedSessions(
             partition: current.partition,
           })
           .onConflictDoNothing({ target: unassignedSessions.sessionId });
+        await wakeScheduler(tx, "queued");
       } else {
         await tx
           .delete(unassignedSessions)

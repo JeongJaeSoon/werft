@@ -21,15 +21,17 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 |---|---|---|
 | api | 10 + readiness probe 1 + アドレス通知 2 + LISTEN 1（conversation runtime有効時は2） | リクエストを並列処理します。probeは専用プール（上限1）を使い、通常のリクエストと競合しません。自分のinterfaceアドレスを知らせ、他のコンポーネントが知らせたアドレスを読むプール（上限2、`api-addresses`）も別に持ちます。イベント通知用LISTEN接続（`werft:api-listen`）はプール外に1本あります。conversation runtimeを有効にしたapiは、会話ターンのキューの通知を受けるLISTEN接続（`werft:api-listen-turns`）をもう1本持ちます。LISTENは、DBセッションを1つ保ち続ける接続でだけ通知を受け取ります。transactionモードのpoolerを経由すると通知は届きません。その場合apiは警告 `Conversation turn notices do not arrive on the listening connection` を1回記録し、キューを250 msごとに読みます |
 | metrics | 10 | 1回のscrapeで7つの集計を並列に読みます |
-| scheduler | 4 + アドレス通知 1 | pass内のSQLは逐次実行ですが、pass lockが別の接続を保持します。passを動かすloopプロセスが、自分のinterfaceアドレスを知らせる接続を1本持ちます |
+| scheduler | 4 + アドレス通知 1 + LISTEN 1 | pass内のSQLは逐次実行ですが、pass lockが別の接続を保持します。passを動かすloopプロセスが、自分のinterfaceアドレスを知らせる接続を1本と、passを起こす通知を受けるLISTEN接続（`werft:scheduler-listen`）をプール外に1本持ちます |
 | reconciler | 4 + アドレス通知 1 | pass内のSQLを逐次実行します。アドレス通知はschedulerと同じです |
 | slack | 7 + アドレス通知 1 | inboxのイベントをチャンネルごとに1つずつ、同時に4つまで処理してからoutboxを処理します。処理中の1つが接続を1つ使うことがあります。アドレス通知はschedulerと同じです |
 | checkpoint GC、session archive、upgrade check、migrate、運用CLI（`keys`・`grants`など） | 10 | 1回実行して終了します。既定値（`DEFAULT_POOL_MAX`）を使います |
 
-Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）では、常時開き得る接続はapi 28 + scheduler 5 + reconciler 5 + slack 8 = 46です。conversation runtimeを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 14 + scheduler 5 + reconciler 5 + slack 8 = 32です。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに14、slackは8を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
+Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）では、常時開き得る接続はapi 28 + scheduler 6 + reconciler 5 + slack 8 = 47です。conversation runtimeを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 14 + scheduler 6 + reconciler 5 + slack 8 = 33です。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに14、slackは8を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
 
 <a id="연결마다-거는-세션-설정" />
 イベント通知用LISTEN接続（`werft:api-listen`）の通知は、セッションのイベントストリームと、次の入力を待つアイドル中のworkerのリクエストを起こします。通知が届くと、apiはそのリクエストをすぐに読み直します。通知がない間は5秒ごとに読み直します。キューの先頭の入力が待機中で、まだ渡せないセッション（引き継ぎが必要なセッションなど）は、250 msごとに読み直します。接続が切れると、再接続した時点で待機中のリクエストをすべて起こします。再接続できない間は、切断から遅くとも5秒後以降、250 msごとに読み直します。transactionモードのpoolerを経由すると、この接続でもLISTENは成功しますが、通知は届きません。会話ターンのキューと違い、apiはこれを検知しないため、アイドル中のworkerが新しい入力を受け取るまで最大5秒かかります。
+
+schedulerのLISTEN接続（`werft:scheduler-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、セッションがworkerを待つ列に並んだとき（workerのいないセッションに入力が届いたとき、再開や復旧がセッションを列に戻したとき）と、workerが終了したときです。workerの終了を知らせる通知では、0.5秒後にもう一度passを回します。コンテナの終了が少し遅れても、次の周期を待たずにslotを取り戻すためです。100 ms以内に続けて届いた通知は1回のpassにまとめます。passの実行中に届いた通知では、そのpassの終了後にもう1回だけpassを回します。passが失敗した後は、通知が届いても周期を守ります。通知がなくても、passは `SCHEDULER_INTERVAL_SEC`（既定5秒）ごとに動きます。接続するたびに短い接続をもう1本開いて通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように通知が届かない場合は、警告 `Pass wake notices do not arrive on the listening connection; passes run at the interval only` を1回記録し、周期だけでpassを回します。接続が切れると1秒後に再接続し、再接続したらpassを1回回します。
 
 ## 接続ごとのセッション設定
 

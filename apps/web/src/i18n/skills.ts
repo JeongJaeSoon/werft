@@ -196,6 +196,8 @@ export const skillsKo = {
     "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
     "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+  "skills.repos.reason.currentUnchecked":
+    "현재 버전은 아직 자동 검사를 받지 않았습니다. 마지막 검사 결과는 다른 버전의 것이라 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.",
   "skills.repos.issue.name_changed":
     "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
   "skills.repos.issue.tree_truncated":
@@ -732,6 +734,8 @@ export const skillsEn = {
     "The page stopped reading again. A check may not have ended yet. What shows is the state last read; opening the page again reads it anew.",
   "skills.repos.reason.noVersion":
     "There is no current version. If one passed before, a manager rejected or archived it. A new one comes once the source changes and a check passes.",
+  "skills.repos.reason.currentUnchecked":
+    "The current version has not been checked yet. The last check was of another version, so its result is not shown. The next check reads the current version.",
   "skills.repos.issue.name_changed":
     "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switched on again, it goes by the name it shows now.",
   "skills.repos.issue.tree_truncated":
@@ -1274,6 +1278,8 @@ export const skillsJa = {
     "画面は読み直しを止めました。確認や検査がまだ終わっていない可能性があります。表示されているのは最後に読んだ状態で、画面を開き直すと新しく読みます。",
   "skills.repos.reason.noVersion":
     "現在のバージョンがありません。以前に通ったバージョンがあったなら、管理者が却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
+  "skills.repos.reason.currentUnchecked":
+    "現在のバージョンはまだ自動検査を受けていません。最後の検査結果は別のバージョンのものなので表示しません。次の確認で現在のバージョンを検査します。",
   "skills.repos.issue.name_changed":
     "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。もう一度オンにすると、現在表示されている名前でオンになります。",
   "skills.repos.issue.tree_truncated":

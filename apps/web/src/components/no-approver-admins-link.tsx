@@ -35,7 +35,7 @@ function AdminsLink({ agent }: { readonly agent: Agent }) {
           params={{ id: agent.id }}
           search={{ tab: "admins" }}
         >
-          {t("agent.ownerless.toAdmins")}
+          {t("agent.noApprover.toAdmins")}
         </Link>
       </TextLink>
     </>

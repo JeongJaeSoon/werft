@@ -1,3 +1,4 @@
+import type { TurnContextReport } from "@werft-ai/contracts";
 import type { TokenUsage, TurnEnded } from "@werft-ai/runtime-core";
 
 import type { NativeSdkMessage } from "./driver.ts";
@@ -43,6 +44,7 @@ export function turnEndedOf(
   result: NativeSdkMessage,
   accounting: TurnAccounting,
   latestInput: string | undefined,
+  context?: TurnContextReport,
 ): TurnEnded {
   const inputs = consumedInputs(result);
   const settlesTurn =
@@ -81,6 +83,7 @@ export function turnEndedOf(
     ...(result.usage === undefined || result.usage === null
       ? {}
       : { usage: result.usage as TokenUsage }),
+    ...(context === undefined ? {} : { context }),
     ...(typeof result.session_id === "string"
       ? { engineSessionId: result.session_id }
       : {}),

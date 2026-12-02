@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import type { EgressUpstream } from "../../catalog/index.ts";
-import type { McpEgressStore, RefusalRecord } from "../ports/mcp-egress.ts";
+import type {
+  McpCallRefusalReason,
+  McpCallRefusalRecord,
+  McpEgressStore,
+  RefusalRecord,
+} from "../ports/mcp-egress.ts";
 
 export type McpEgressRequest = {
   /** The `<name>` of the proxy's `/mcp/<name>` route. */
@@ -39,20 +44,6 @@ export type McpEgressDecision =
   /** Not decided this once (a private server's deny list); asked again. */
   | { kind: "unavailable"; reasonCode: string; message: string };
 
-// The JSON-RPC methods a tool call takes. Resources, prompts, completions
-// and the rest would reach the service account's data past the tool pins.
-const ALLOWED_MCP_METHODS: ReadonlySet<string> = new Set([
-  "initialize",
-  "ping",
-  "tools/list",
-  "tools/call",
-]);
-
-/** Whether the egress routes a JSON-RPC method at all; a notification always passes. */
-export function mcpMethodRouted(method: string): boolean {
-  return ALLOWED_MCP_METHODS.has(method) || method.startsWith("notifications/");
-}
-
 const CATALOG_MOVED_MESSAGE =
   "The MCP server changed in the catalog since this attempt was claimed";
 
@@ -84,7 +75,7 @@ export async function recordAndRefuse<Result>(
   record: RefusalRecord<Result>,
   deps: { onReceiptError?: (error: unknown) => void },
 ): Promise<McpEgressDecision> {
-  const { id, message } = record;
+  const { id, code, message } = record;
   let recorded = true;
   try {
     await store.recordRefusal(record);
@@ -95,7 +86,7 @@ export async function recordAndRefuse<Result>(
   return {
     kind: "refused",
     status: 403,
-    code: "CREDENTIAL_UNBOUND",
+    code,
     message,
     ...(recorded ? { receiptId: id } : {}),
   };
@@ -103,6 +94,68 @@ export async function recordAndRefuse<Result>(
 
 export function forbidden(message: string): McpEgressDecision {
   return { kind: "refused", status: 403, code: "FORBIDDEN", message };
+}
+
+/** Who and what a session's MCP refusal names in its receipt. */
+export type McpRefusalSubject = {
+  ownerId: string;
+  agentId: string;
+  releaseId: string;
+  turnId: string | null;
+  actor: RefusalRecord<unknown>["actor"];
+};
+
+/**
+ * A refusal by the server's own rule or setting: FORBIDDEN with its message,
+ * as without a receipt, and a receipt naming the server, the reason and the
+ * called tool, never its arguments. The same refusal in the same turn,
+ * asked again, names one receipt.
+ */
+export function refuseMcpCall(
+  store: {
+    recordRefusal(record: McpCallRefusalRecord): Promise<void>;
+  },
+  subject: McpRefusalSubject,
+  fenced: { sessionId: string; attemptId: string },
+  request: McpEgressRequest,
+  refusal: { reason: McpCallRefusalReason; message: string },
+  deps: { onReceiptError?: (error: unknown) => void },
+): Promise<McpEgressDecision> {
+  const { tool } = request.rpc;
+  const status = request.regrant ? "unknown" : "failed";
+  const id = uuidV5(
+    JSON.stringify([
+      fenced.attemptId,
+      request.server,
+      refusal.reason,
+      request.rpc.method,
+      tool,
+      subject.turnId,
+      status,
+    ]),
+  );
+  return recordAndRefuse(
+    store,
+    {
+      id,
+      code: "FORBIDDEN",
+      ownerId: subject.ownerId,
+      sessionId: fenced.sessionId,
+      turnId: subject.turnId,
+      status,
+      actor: subject.actor,
+      result: {
+        attempt_id: fenced.attemptId,
+        agent_id: subject.agentId,
+        release_id: subject.releaseId,
+        server_id: request.server,
+        reason: refusal.reason,
+        ...(tool === null ? {} : { tool }),
+      },
+      message: refusal.message,
+    },
+    deps,
+  );
 }
 
 /**
@@ -145,6 +198,7 @@ export function createMcpEgress(deps: {
       store,
       {
         id: receiptId,
+        code: "CREDENTIAL_UNBOUND",
         ownerId: state.ownerId,
         sessionId: fenced.sessionId,
         turnId: state.turnId,

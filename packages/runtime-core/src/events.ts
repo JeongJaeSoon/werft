@@ -1,4 +1,4 @@
-import type { SessionEvent } from "@werft-ai/contracts";
+import type { SessionEvent, TurnContextReport } from "@werft-ai/contracts";
 
 import type { ApprovalOutcome, ApprovalRequested } from "./approval.ts";
 
@@ -25,6 +25,8 @@ export interface TurnEnded {
    */
   cost: { deltaUsd?: number; countRestarted: boolean; unknown: boolean };
   usage?: TokenUsage;
+  /** What the model's context held at the end; absent when the turn made no call. */
+  context?: TurnContextReport;
   engineSessionId?: string;
   /** The inputs the engine says this turn consumed; empty when it names none. */
   inputs: readonly string[];

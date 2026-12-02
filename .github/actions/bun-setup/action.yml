@@ -1,18 +1,11 @@
 name: Bun setup
-description: Pin the Bun version and, for a scope that asks, restore the matching ~/.bun/install/cache.
+description: Pin the Bun version and, for a job that asks, restore ~/.bun/install/cache.
 
 inputs:
-  cache-scope:
-    description: >-
-      Which set of lockfiles this job installs. `root` covers bun.lock alone;
-      `agent-sdk-compat` covers bun.lock plus scripts/agent-sdk-compat/bun.lock.
-      The scope picks the cache key, so a key never promises more than its
-      writer installed.
-    default: root
   save-cache:
     description: >-
-      One job per scope writes its cache; the rest restore it, so that parallel
-      jobs never race on the same key. Pull requests always restore only.
+      One job writes the cache; the rest restore it, so that parallel jobs
+      never race on the same key. Pull requests always restore only.
     default: "false"
   restore-cache:
     description: >-
@@ -46,16 +39,10 @@ runs:
       env:
         BUN_VERSION: ${{ steps.bun.outputs.bun-version }}
         PLATFORM: ${{ runner.os }}-${{ runner.arch }}
-        SCOPE: ${{ inputs.cache-scope }}
         ROOT_HASH: ${{ hashFiles('bun.lock') }}
-        COMPAT_HASH: ${{ hashFiles('bun.lock', 'scripts/agent-sdk-compat/bun.lock') }}
       run: |
         : "${BUN_VERSION:?setup-bun reported no version}"
-        if [ "$SCOPE" = agent-sdk-compat ]; then
-          prefix="bun-agent-sdk-compat-${PLATFORM}-${BUN_VERSION}-" hash="$COMPAT_HASH"
-        else
-          prefix="bun-root-${PLATFORM}-${BUN_VERSION}-" hash="$ROOT_HASH"
-        fi
+        prefix="bun-root-${PLATFORM}-${BUN_VERSION}-" hash="$ROOT_HASH"
         echo "cache=${prefix}${hash}" >>"$GITHUB_OUTPUT"
         echo "restore=${prefix}" >>"$GITHUB_OUTPUT"
 

@@ -58,11 +58,7 @@ export {
   withoutDeniedTools,
   workspaceMcpBinding,
 } from "./catalog.ts";
-export {
-  mcpToolDenied,
-  mcpToolPermitted,
-  visibleMcpTools,
-} from "./mcp-tool-decision.ts";
+export { mcpToolDenied, visibleMcpTools } from "./mcp-tool-decision.ts";
 export {
   type ClaimCatalog,
   claimCatalogOf,

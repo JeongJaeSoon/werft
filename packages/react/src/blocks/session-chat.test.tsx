@@ -27,6 +27,8 @@ const turn = (
   terminal_reason: null,
   prepended_turn_id: null,
   checkpoint_revision: null,
+  context: null,
+  timing: null,
   created_at: `2026-11-23T01:0${turn_id}:00.000Z`,
   started_at: null,
   ended_at: null,
@@ -355,6 +357,41 @@ describe("chatItems for background work stopped while idle", () => {
         format,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("chatItems for a restore that went back to an earlier checkpoint", () => {
+  const fallback = (id: string, data: Record<string, unknown>) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "checkpoint_restore_fallback",
+        ...data,
+      },
+    });
+
+  test("is one notice line saying what was lost", () => {
+    expect(
+      chatItems(
+        [
+          fallback("5", {
+            attempt_id: "att-2",
+            pointer_revision: 3,
+            restored_revision: 2,
+            skipped: [{ revision: 3, reason: "manifest object is missing" }],
+          }),
+        ],
+        [],
+        (part) => part.key,
+      ),
+    ).toMatchObject([
+      { kind: "notice", text: "session.event.checkpointRestoreFallback" },
+    ]);
+  });
+
+  test("is no line for an event of that name without the revision it restored", () => {
+    expect(chatItems([fallback("6", {})], [], (part) => part.key)).toEqual([]);
   });
 });
 
