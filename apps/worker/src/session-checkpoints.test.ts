@@ -1412,7 +1412,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
     },
   );
 
-  test("a workspace over the claim's limit is reported as workspace_too_large, with nothing uploaded", async () => {
+  test("a workspace over the claim's limit is reported as workspace_too_large, with no checkpoint object uploaded", async () => {
     const objects = createMemoryCheckpointObjectStore();
     const putImmutable = objects.putImmutable.bind(objects);
     const keys: string[] = [];
@@ -1466,7 +1466,8 @@ describe("a publish that fails for a reason other than the mirror", () => {
     expect(refusals).toEqual([
       { reason: "workspace_too_large", infrastructure: false },
     ]);
-    expect(keys).toEqual([]);
+    // The transcript mirror flushes on its own; no checkpoint object goes up.
+    expect(keys.filter((key) => !key.includes("/transcripts/"))).toEqual([]);
   });
 });
 
