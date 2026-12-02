@@ -97,7 +97,7 @@ const names = async (table: string) =>
 
 beforeAll(async () => {
   client = new PGlite();
-  before = migrationsThrough("0420_skill_repository_source_names", {
+  before = migrationsThrough("0421_skill_repository_source_names", {
     exclusive: true,
   });
   await migrate(drizzle(client), { migrationsFolder: before });
@@ -167,7 +167,7 @@ afterAll(async () => {
   rmSync(before, { recursive: true, force: true });
 });
 
-describe("0420 skill repository source names", () => {
+describe("0421 skill repository source names", () => {
   test("each repository takes its name, then <owner>-<name>, earlier first; past both, its id's start and a count past one that holds it", async () => {
     const rows = (
       await client.query<{ id: string; source_name: string }>(
