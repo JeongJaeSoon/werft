@@ -262,7 +262,7 @@ describe("waitForReceipt and waitForPushRequest", () => {
   });
 
   for (const status of ["failed", "unknown"] as const) {
-    test(`ends on a ${status} receipt, not only a succeeded one`, async () => {
+    test(`ends on a receipt that is ${status}, not only succeeded`, async () => {
       const api = fakeApi(() =>
         json(200, {
           id: "r1",
