@@ -26,7 +26,7 @@ function handler(record?: () => Promise<{ outcome: string }>) {
       recorded.push(report);
       return record === undefined ? { outcome: "recorded" } : record();
     },
-    logger: new StructuredLogger(new MemoryLogSink()),
+    logger: new StructuredLogger({ sinks: [new MemoryLogSink()] }),
     token: PROXY_BEARER,
   });
   const post = (body: unknown, bearer = PROXY_BEARER) =>
