@@ -1,6 +1,7 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -30,8 +31,10 @@ import {
   agentAdminsQuery,
   agentListsFilter,
   memberPagesQuery,
+  myTeamsQuery,
   queryKeysOf,
   teamPagesQuery,
+  teamQuery,
 } from "../api/queries.ts";
 import {
   permissionReason,
@@ -117,6 +120,17 @@ function AdminList({
     ...teamPagesQuery(client, q),
     enabled: listsTeams && picking,
   });
+  // An agent admin who cannot list the workspace still names a person, as
+  // the API lets them: from the teams they belong to, whose members they may
+  // read.
+  const readsMates = !listsMembers && picking;
+  const myTeams = useQuery({ ...myTeamsQuery(client), enabled: readsMates });
+  const mateTeams = useQueries({
+    queries: (readsMates ? (myTeams.data?.items ?? []) : []).map((team) =>
+      teamQuery(client, team.id),
+    ),
+  });
+  const mateError = [myTeams, ...mateTeams].find((read) => read.error)?.error;
   const [removing, setRemoving] = useState<{
     kind: AgentAdminKind;
     id: string;
@@ -205,12 +219,34 @@ function AdminList({
 
   const userIds = new Set(admins.data.users.map((user) => user.user_id));
   const teamIds = new Set(admins.data.teams.map((row) => row.team_id));
-  const people =
-    members.data?.pages
-      .flatMap((page) => page.items)
+  // The managing team's members already administer the agent.
+  const managing = new Set(
+    mateTeams
+      .find((read) => read.data?.id === managingTeamId)
+      ?.data?.members.map((member) => member.user_id),
+  );
+  const mates = new Map(
+    mateTeams
+      .flatMap((read) => read.data?.members ?? [])
       .filter(
-        (member) => member.disabled_at === null && !userIds.has(member.user_id),
-      ) ?? [];
+        (member) =>
+          member.disabled_at === null &&
+          !userIds.has(member.user_id) &&
+          !managing.has(member.user_id) &&
+          `${member.display_name ?? ""} ${member.email}`
+            .toLowerCase()
+            .includes(q?.toLowerCase() ?? ""),
+      )
+      .map((member) => [member.user_id, member] as const),
+  );
+  const people = listsMembers
+    ? (members.data?.pages
+        .flatMap((page) => page.items)
+        .filter(
+          (member) =>
+            member.disabled_at === null && !userIds.has(member.user_id),
+        ) ?? [])
+    : [...mates.values()];
   const groups =
     teams.data?.pages
       .flatMap((page) => page.items)
@@ -219,7 +255,7 @@ function AdminList({
   const options = [
     ...people.map((member) => ({
       value: `users:${member.user_id}`,
-      label: member.display_name,
+      label: member.display_name ?? member.email,
       description: member.email,
     })),
     ...groups.map((row) => ({
@@ -228,10 +264,12 @@ function AdminList({
       description: t("agentAdmins.team"),
     })),
   ];
-  // Picking needs the member and team lists, which only admins
-  // read; an agent's own admin sees why the picker stays closed.
+  // Listing the workspace's people is for admins; an agent's own admin picks
+  // from their teams' members and is told so.
   const personReason = !listsMembers
-    ? permissionReason(t, "member.manage", role)
+    ? mateError
+      ? refusalText(t, mateError as ApiError, "agent.admin.manage", role)
+      : undefined
     : members.error
       ? refusalText(t, members.error as ApiError, "member.manage", role)
       : undefined;
@@ -273,9 +311,13 @@ function AdminList({
             ? t("agentAdmins.nothingLeft")
             : undefined
       : undefined;
-  // Said under the picker: the whole reason when neither half can be picked
-  // (the picker is shut), else the part that failed or ran out.
-  const hint = addReason ?? partial;
+  // Said under the picker: the whole reason when neither half can be read,
+  // else the part that failed or ran out, else what an agent admin who cannot
+  // list the workspace may pick.
+  const hint =
+    addReason ??
+    partial ??
+    (listsMembers ? undefined : t("agentAdmins.pickMyTeams"));
   const since = (at: string) => {
     const parts = new Map(
       DAY.formatToParts(new Date(at)).map((p) => [p.type, p.value] as const),
@@ -361,7 +403,7 @@ function AdminList({
               maxLength={SEARCH_MAX}
               // Locked while a change is in flight: the picker clears its query on
               // select, so a choice made now would be dropped with nothing to retry.
-              disabled={change.isPending || (!listsMembers && !listsTeams)}
+              disabled={change.isPending}
               filter="none"
               onQueryChange={setTerm}
               debounceMs={SEARCH_SETTLE_MS}
@@ -379,7 +421,12 @@ function AdminList({
                 change.mutate({ add: true, kind, id, name: option.label });
               }}
               placeholder={t("agentAdmins.pickPlaceholder")}
-              loading={members.isFetching || teams.isFetching}
+              loading={
+                members.isFetching ||
+                teams.isFetching ||
+                myTeams.isFetching ||
+                mateTeams.some((read) => read.isFetching)
+              }
               loadingMessage={t("agentAdmins.pickLoading")}
               emptyMessage={t(
                 nothingLeft
