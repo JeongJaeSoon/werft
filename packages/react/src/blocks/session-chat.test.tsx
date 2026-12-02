@@ -27,6 +27,8 @@ const turn = (
   terminal_reason: null,
   prepended_turn_id: null,
   checkpoint_revision: null,
+  context: null,
+  timing: null,
   created_at: `2026-11-23T01:0${turn_id}:00.000Z`,
   started_at: null,
   ended_at: null,

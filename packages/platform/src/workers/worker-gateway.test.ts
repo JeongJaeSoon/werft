@@ -3277,10 +3277,12 @@ describe("a conversation call's usage report", () => {
     };
     const store: ConversationCallStore = {
       issueAtomic: unused,
+      peekAuthorize: unused,
       authorizeAtomic: unused,
       issueTurnPermitAtomic: unused,
       issueMentionTurnAtomic: unused,
       issueUnsolicitedTurnAtomic: unused,
+      peekTurnCall: unused,
       authorizeTurnCallAtomic: unused,
       endTurnAtomic: unused,
       boundTurnPermitAtomic: unused,

@@ -1691,7 +1691,7 @@ export interface paths {
         };
         /**
          * Estimated cost of a session and whether every turn reported it
-         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.
+         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -7288,6 +7288,47 @@ export interface components {
             created_at: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+             * @default null
+             */
+            context: {
+                /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                tokens: number;
+                /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                window: number | null;
+                /** @description The model that made that last call; null when unknown. */
+                model: string | null;
+                /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                compacted_from_tokens: number | null;
+                /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                compaction: {
+                    /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                    threshold_tokens: number | null;
+                    /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                    max_tokens: number;
+                } | null;
+            } | null;
+            /**
+             * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+             * @default null
+             */
+            timing: {
+                /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                queued_ms: number;
+                /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                startup_ms: number;
+                /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                model_ms: number | null;
+                /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                tool_ms: number | null;
+                /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                approval_wait_ms: number | null;
+                /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                finishing_ms: number | null;
+                /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                total_ms: number | null;
+            } | null;
         };
         TurnDetail: {
             turn_id: string;
@@ -7345,6 +7386,47 @@ export interface components {
             created_at: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+             * @default null
+             */
+            context: {
+                /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                tokens: number;
+                /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                window: number | null;
+                /** @description The model that made that last call; null when unknown. */
+                model: string | null;
+                /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                compacted_from_tokens: number | null;
+                /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                compaction: {
+                    /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                    threshold_tokens: number | null;
+                    /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                    max_tokens: number;
+                } | null;
+            } | null;
+            /**
+             * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+             * @default null
+             */
+            timing: {
+                /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                queued_ms: number;
+                /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                startup_ms: number;
+                /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                model_ms: number | null;
+                /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                tool_ms: number | null;
+                /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                approval_wait_ms: number | null;
+                /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                finishing_ms: number | null;
+                /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                total_ms: number | null;
+            } | null;
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -11090,6 +11172,10 @@ export interface components {
             budget_exceeded: boolean;
             queued_input_count: number;
             queued_input_limit: number;
+            opening_turn: {
+                cost_usd: string;
+                complete: boolean;
+            } | null;
         };
         ListSessionOutputsResponse: {
             /** Format: uuid */
@@ -14491,7 +14577,7 @@ export interface components {
             }[];
             /** @description Null when the switch already was in that state. */
             receipt_id: string | null;
-            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
+            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
             check: ("checked" | "queued" | "lease_lost") | null;
             /** @description Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it. */
             detached_agents?: {
@@ -27687,7 +27773,11 @@ export interface operations {
                      *       },
                      *       "budget_exceeded": false,
                      *       "queued_input_count": 1,
-                     *       "queued_input_limit": 20
+                     *       "queued_input_limit": 20,
+                     *       "opening_turn": {
+                     *         "cost_usd": "0.0124",
+                     *         "complete": true
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["SessionUsageResponse"];

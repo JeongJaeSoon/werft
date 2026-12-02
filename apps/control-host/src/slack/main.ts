@@ -239,6 +239,8 @@ export function slackSessionHandler(deps: {
   notices: SlackNoticeSink;
   slackApiUrl?: string;
   inbox?: Pick<SurfaceInboundEventStore, "renew" | "followers">;
+  /** What a stop word interrupts a running turn with. */
+  interrupts?: Pick<ReturnType<typeof createInterruptService>, "interrupt">;
   /** The pass's catalog, already read. No timer reads it again. */
   catalog?: ReturnType<typeof slackCatalog>;
   /** Slack's answers about channels and people, kept across passes. */
@@ -309,10 +311,12 @@ export function slackSessionHandler(deps: {
     stops: createSessionStop({
       authorization,
       stops: createPostgresSessionStops(db),
-      interrupts: createInterruptService({
-        authorization,
-        store: createPostgresTurnInterrupts(db, { logger }),
-      }),
+      interrupts:
+        deps.interrupts ??
+        createInterruptService({
+          authorization,
+          store: createPostgresTurnInterrupts(db, { logger }),
+        }),
     }),
     agentDetails: agentStore,
     releaseRepositoryUnusable: async (workspaceId, releaseId) => {

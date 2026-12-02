@@ -421,6 +421,7 @@ export const agentsKo = {
     "나 자신을 빼면 관리 권한을 잃습니다. 내가 속한 팀이 관리자가 아니면 이 에이전트를 더 바꿀 수 없고, 나를 다시 추가할 수도 없습니다.",
   "agentAdmins.pick": "관리자로 추가할 사람이나 팀",
   "agentAdmins.pickPlaceholder": "이름·이메일·팀 이름으로 찾기",
+  "agentAdmins.pickPeoplePlaceholder": "이름·이메일로 찾기",
   "agentAdmins.pickLoading": "사람과 팀을 불러오는 중…",
   "agentAdmins.pickMyTeams":
     "내가 속한 팀의 사람만 고를 수 있습니다. 팀을 관리자로 붙이려면 팀 관리 권한이 필요합니다.",
@@ -431,6 +432,8 @@ export const agentsKo = {
     "담당 팀이기도 합니다. 담당 팀 구성원은 이 줄이 없어도 모두 관리자입니다",
   "agentAdmins.nothingLeft":
     "추가할 수 있는 사람이나 팀이 없습니다. 활성 구성원과 팀이 모두 이미 관리자입니다.",
+  "agentAdmins.nothingLeftMyTeams":
+    "추가할 수 있는 사람이 없습니다. 내가 속한 팀의 활성 구성원이 모두 이미 관리자입니다.",
   "agentAdmins.since": "{date}부터 관리자",
   "agentAdmins.added": "{name}을(를) 관리자로 추가했습니다.",
   "agentAdmins.removed": "{name}을(를) 관리자에서 뺐습니다.",
@@ -953,6 +956,7 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
     "Removing yourself takes away your admin rights. Unless a team you are in is an admin, you can no longer change this agent or add yourself back.",
   "agentAdmins.pick": "Person or team to add as admin",
   "agentAdmins.pickPlaceholder": "Search by name, email or team",
+  "agentAdmins.pickPeoplePlaceholder": "Search by name or email",
   "agentAdmins.pickLoading": "Loading people and teams…",
   "agentAdmins.pickMyTeams":
     "You can pick people from the teams you belong to. Adding a team as an admin needs team management permission.",
@@ -963,6 +967,8 @@ export const agentsEn: Record<keyof typeof agentsKo, string> = {
     "Also the responsible team: its members are all admins even without this row",
   "agentAdmins.nothingLeft":
     "There is no one left to add. Every active member and team is already an admin.",
+  "agentAdmins.nothingLeftMyTeams":
+    "There is no one left to add. Every active member of your teams is already an admin.",
   "agentAdmins.since": "Admin since {date}",
   "agentAdmins.added": "Added {name} as an admin.",
   "agentAdmins.removed": "{name} is no longer an admin.",
@@ -1469,6 +1475,7 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
     "自分を外すと、管理者権限がなくなります。所属チームが管理者でない限り、このエージェントを変更することも、自分を再追加することもできなくなります。",
   "agentAdmins.pick": "管理者に追加する人またはチーム",
   "agentAdmins.pickPlaceholder": "名前・メール・チーム名で検索",
+  "agentAdmins.pickPeoplePlaceholder": "名前・メールで検索",
   "agentAdmins.pickLoading": "人とチームを読み込み中…",
   "agentAdmins.pickMyTeams":
     "所属しているチームの人だけ選べます。チームを管理者に追加するには、チーム管理の権限が必要です。",
@@ -1479,6 +1486,8 @@ export const agentsJa: Record<keyof typeof agentsKo, string> = {
     "担当チームでもあり、担当チームのメンバーはこの行がなくても全員が管理者です",
   "agentAdmins.nothingLeft":
     "追加できる人やチームがいません。有効なメンバーとチームはすべて管理者です。",
+  "agentAdmins.nothingLeftMyTeams":
+    "追加できる人がいません。所属しているチームの有効なメンバーはすべて管理者です。",
   "agentAdmins.since": "{date}から管理者",
   "agentAdmins.added": "{name}を管理者に追加しました。",
   "agentAdmins.removed": "{name}を管理者から外しました。",

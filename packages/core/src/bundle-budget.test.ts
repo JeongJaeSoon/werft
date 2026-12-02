@@ -79,9 +79,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // skill repository through the App's installation and its access route,
   // merged with main's changes, put ./schemas 67 bytes over 163, so it moves
   // to 164. The carried turn's caller-limit refusal on the answer, resume and
-  // recovery decision responses add to it under that.
+  // recovery decision responses add to it under that. The turn's context
+  // and timing, with the finalize's context and phases they come from, put
+  // ./forms 344 bytes over 161 (1,030 bytes over main), so it moves to 162;
+  // ./schemas takes its 998 bytes under 164.
   "./schemas": 164 * 1024,
-  "./forms": 161 * 1024,
+  "./forms": 162 * 1024,
 };
 
 test("every entry has a budget", () => {

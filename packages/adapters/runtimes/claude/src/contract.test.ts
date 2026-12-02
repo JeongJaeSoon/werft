@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionEvent } from "@werft-ai/contracts";
+import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -1305,5 +1305,77 @@ describe("the judgment a person's answer comes to", () => {
     });
     expect(await decision).toEqual({ behavior: "allow" });
     script.end();
+  });
+});
+
+describe("the turn's context", () => {
+  const frame = (message: NativeSdkMessage, cursor: string) =>
+    frameFromNativeMessage(message, "c", cursor);
+
+  async function endedWith(
+    compaction?: () => Promise<TurnCompactionReport | null>,
+  ) {
+    const script = scriptedDriver();
+    let asked = 0;
+    const run = claudeContractRun((hooks) => {
+      const driver = script.start(hooks);
+      if (compaction !== undefined) {
+        driver.compaction = () => {
+          asked += 1;
+          return compaction();
+        };
+      }
+      return driver;
+    });
+    const events = run.events()[Symbol.asyncIterator]();
+    script.push(
+      frame(
+        {
+          type: "assistant",
+          message: {
+            model: "claude-a",
+            content: [{ type: "text", text: "done" }],
+            usage: { input_tokens: 100, output_tokens: 20 },
+          },
+          parent_tool_use_id: null,
+        },
+        "a1",
+      ),
+    );
+    script.push(frame({ type: "result", subtype: "success" }, "r1"));
+    for (;;) {
+      const next = await events.next();
+      if (next.done === true) throw new Error("no turn.ended");
+      if (next.value.type === "turn.ended") {
+        return { ended: next.value.turn as TurnEnded, asked };
+      }
+    }
+  }
+
+  test("asks the engine where it summarizes as the turn ends, once", async () => {
+    const compaction = { threshold_tokens: 167_000, max_tokens: 200_000 };
+    const { ended, asked } = await endedWith(async () => compaction);
+
+    expect(asked).toBe(1);
+    expect(ended.context).toEqual({
+      tokens: 120,
+      window: null,
+      model: "claude-a",
+      compacted_from_tokens: null,
+      compaction,
+    });
+  });
+
+  test("an engine that could not say leaves it unknown, the rest still reported", async () => {
+    const { ended } = await endedWith(async () => null);
+
+    expect(ended.context).toMatchObject({ tokens: 120, compaction: null });
+  });
+
+  test("a driver that cannot ask reports the rest", async () => {
+    const { ended, asked } = await endedWith();
+
+    expect(asked).toBe(0);
+    expect(ended.context?.compaction).toBeNull();
   });
 });

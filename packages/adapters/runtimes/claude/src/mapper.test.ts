@@ -338,3 +338,38 @@ describe("native SDK message mapping", () => {
     });
   });
 });
+
+describe("the engine's status", () => {
+  test("says what the engine is busy with, such as summarizing, and when it is done", () => {
+    const busy = frameFromNativeMessage(
+      { type: "system", subtype: "status", status: "compacting" },
+      "correlation-status",
+      "status-1",
+    );
+    const done = frameFromNativeMessage(
+      { type: "system", subtype: "status", status: null },
+      "correlation-status",
+      "status-2",
+    );
+
+    expect(busy.events[0]?.data).toEqual({
+      type: "system",
+      subtype: "status",
+      status: "compacting",
+    });
+    expect(done.events[0]?.data).toMatchObject({ status: null });
+    for (const item of [...busy.events, ...done.events]) {
+      expect(sessionEventSchema.parse(item)).toEqual(item);
+    }
+  });
+
+  test("another system message carries no status of its own", () => {
+    const frame = frameFromNativeMessage(
+      { type: "system", subtype: "api_retry", status: "compacting" },
+      "correlation-status",
+      "status-3",
+    );
+
+    expect(frame.events[0]?.data).not.toHaveProperty("status");
+  });
+});
