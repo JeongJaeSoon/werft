@@ -428,6 +428,16 @@ describe("a grant judged again on /allow-check", () => {
     expect(await check("grant")).toEqual({ allowed: false });
   });
 
+  test("a session allow whose turn is over allows nothing", async () => {
+    const { sessionId, check } = await allowedRequest("session");
+    expect(await check("session")).toEqual({ allowed: true });
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, sessionId));
+    expect(await check("session")).toEqual({ allowed: false });
+  });
+
   test("a parked allow kept for the session covers later calls only once its grant was spent", async () => {
     const { requestId, check, grantIt } = await allowedRequest("session");
     await grantIt();

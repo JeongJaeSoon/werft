@@ -740,6 +740,19 @@ export async function turnPlace(
   return placeOf(row, channels);
 }
 
+/** The place of stored turn `turnRowId`, whichever attempt ran it, if any. */
+export async function turnRowPlace(
+  db: Database,
+  channels: (
+    ownerId: string,
+    sessionId: string,
+  ) => Promise<PrivateChannelPlace[]>,
+  turnRowId: number,
+): Promise<RequestPlace | null> {
+  const [row] = await placeRows(db, eq(turns.id, turnRowId));
+  return placeOf(row, channels);
+}
+
 /** SessionShareStore.approverCandidates. */
 export async function approverCandidates(
   db: Database,

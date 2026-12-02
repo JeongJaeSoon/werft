@@ -1,6 +1,12 @@
 import { type SQL, sql } from "drizzle-orm";
 import { agentReleases, agents } from "../schema.ts";
 
+/** The agent a release belongs to, for a release id column or value. */
+export const agentIdOfRelease = (releaseId: SQL | unknown) =>
+  sql<
+    string | null
+  >`(SELECT r.agent_id FROM ${agentReleases} r WHERE r.id = ${releaseId})`;
+
 /** The name of the agent a release belongs to, for a release id column or value. */
 export const agentNameOfRelease = (releaseId: SQL | unknown) =>
   sql<

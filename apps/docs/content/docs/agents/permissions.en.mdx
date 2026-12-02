@@ -196,6 +196,18 @@ curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[
 
 Removing a binding (`DELETE /v1/agents/{id}/credential-bindings/{binding_id}`) does not stop running sessions. It blocks starting with the next session. To block immediately, revoke that credential at the external service.
 
+## Blocking a tool in a hurry
+
+There are two ways to block a tool in a hurry: block it with a caller limit, or close the session with **Terminate session**.
+
+When an agent administrator blocks a tool with a caller limit (`PUT /v1/agents/{id}/caller-limits`), the following stops at once for the people the limit covers, in sessions that can use that tool:
+
+- New sessions and new inputs: refused with `403 FORBIDDEN` (`reason_code: caller_limited`).
+- An "allow for this session" already given, and an allow given to a parked turn: the call it covered is refused with the words of an input refusal. It is not asked again on a card.
+- Turns the platform makes to carry that person's work on: the turn that carries a parked turn on after an answer, a resume or an expiry, the follow-up turn after a push approval, and the input a recovery `start_fresh` runs again. The turn is not made. The parked turn's requests close as `cancelled`, and the answer's receipt, or the receipt of the input that was to run again, ends `failed` with the same `FORBIDDEN` and words as an input refusal. The refusal is kept in the audit record as an input refusal is. A session the platform parked on a timer stays paused until a person resumes or closes it.
+
+Calls a running turn makes without asking (ones the permission mode or rules allow) are not stopped: a session keeps the limit it started with. To stop those at once too, close the session with **Terminate session** (`POST /v1/sessions/{id}/terminate`). A widened limit applies from new sessions on.
+
 ## Next steps
 
 - [Waiting for approval and resuming](/sessions/waiting-and-resume): Answer a permission request
