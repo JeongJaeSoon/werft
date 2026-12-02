@@ -2360,6 +2360,13 @@
       "when": 1796238868408,
       "tag": "0427_drop_catalog_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 430,
+      "version": "7",
+      "when": 1796245821903,
+      "tag": "0430_agent_memory_folder",
+      "breakpoints": true
     }
   ]
 }

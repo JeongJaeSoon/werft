@@ -355,14 +355,14 @@ integration("context assembler (G1, 9-2 leak table)", () => {
     const line = await summed(channelKey(channel));
     // Memory a reader could pick up: active with a clean revision, the
     // agent's own and its requester's.
-    for (const [scope, column, owner] of [
-      ["agent", "agent_id", agentId],
-      ["personal", "subject_user_id", requester],
+    for (const [scope, column, owner, path] of [
+      ["agent", "agent_id", agentId, "deploys.md"],
+      ["personal", "subject_user_id", requester, null],
     ] as const) {
       const id = randomUUID();
       await pool.query(
-        `INSERT INTO memory_documents (id, workspace_id, scope, ${column}, state) VALUES ($1, $2, $3, $4, 'candidate')`,
-        [id, workspaceId, scope, owner],
+        `INSERT INTO memory_documents (id, workspace_id, scope, ${column}, path, state) VALUES ($1, $2, $3, $4, $5, 'candidate')`,
+        [id, workspaceId, scope, owner, path],
       );
       await pool.query(
         "INSERT INTO memory_revisions (document_id, revision, title, body, body_sha256, scan_status, author_user_id) VALUES ($1, 1, 'deploy notes', 'deploys go out on Friday', $2, 'clean', $3)",
