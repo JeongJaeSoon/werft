@@ -9,14 +9,10 @@ import {
   recordCallerLimited,
   turnRowPlace,
 } from "../access-control/index.ts";
+import { agentIdOfRelease } from "../agents/index.ts";
 import { parseTurnSequence } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
-import {
-  agentReleases,
-  sessions,
-  turnContinuations,
-  turns,
-} from "../schema.ts";
+import { sessions, turnContinuations, turns } from "../schema.ts";
 
 // What the caller limits refuse the requester of turn `turnId` now, on the
 // channel that turn came from; a turn carrying a parked one on has the
@@ -59,15 +55,12 @@ export async function carriedTurnRefusal(
   );
   const { dimension, session, channelId } = found;
   if (dimension === null || session === undefined) return dimension;
-  const [release] =
-    session.agentReleaseId === null
-      ? []
-      : await tx
-          .select({ agentId: agentReleases.agentId })
-          .from(agentReleases)
-          .where(eq(agentReleases.id, session.agentReleaseId))
-          .limit(1);
-  if (release !== undefined && session.agentReleaseId !== null) {
+  const [release] = await tx
+    .select({ agentId: agentIdOfRelease(sessions.agentReleaseId) })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (release?.agentId != null && session.agentReleaseId !== null) {
     const kind = from.channel ?? session.channel ?? "api";
     // The platform queues the turn, so no principal asked; the person it
     // carries on for is the one limited.
