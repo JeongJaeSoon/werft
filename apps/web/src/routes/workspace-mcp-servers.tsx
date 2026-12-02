@@ -407,6 +407,13 @@ function ServerRow({
             </AlertDescription>
           </Alert>
         )}
+        {supported && oauth && manages && connection.state === "none" ? (
+          <Alert variant="blue" className="max-w-3xl">
+            <AlertDescription>
+              {t("workspaceMcp.identityNotice")}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {supported && connection.state !== "none" ? (
           <Alert
             role="region"
@@ -936,9 +943,7 @@ function RegisterServer({
       }}
     >
       <Alert variant="blue">
-        <AlertDescription>
-          {t("workspaceMcp.register.identityNotice")}
-        </AlertDescription>
+        <AlertDescription>{t("workspaceMcp.identityNotice")}</AlertDescription>
       </Alert>
       <Field>
         <FieldLabel>{t("workspaceMcp.register.url")}</FieldLabel>

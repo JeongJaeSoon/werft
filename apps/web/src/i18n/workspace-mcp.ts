@@ -89,8 +89,8 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.title": "원격 MCP 서버 등록",
   "workspaceMcp.register.description":
     "URL을 넣고 탐색하면 서버가 요구하는 인증을 보여 줍니다. 등록한 URL은 바꿀 수 없습니다.",
-  "workspaceMcp.register.identityNotice":
-    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 연결만 등록하세요.",
+  "workspaceMcp.identityNotice":
+    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
   "workspaceMcp.register.url": "서버 URL",
   "workspaceMcp.register.urlHint":
     "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 운영자가 사설 목록에 둔 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
@@ -307,8 +307,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.title": "Register a remote MCP server",
   "workspaceMcp.register.description":
     "Enter the URL and discover what the server asks for. A registered URL cannot be changed.",
-  "workspaceMcp.register.identityNotice":
-    "Every agent reads and writes with this connection's identity (its account's permissions). Register only connections whose data every workspace member may see.",
+  "workspaceMcp.identityNotice":
+    "Every agent reads and writes with this connection's identity (its account's permissions). Connect only an account whose data every workspace member may see.",
   "workspaceMcp.register.url": "Server URL",
   "workspaceMcp.register.urlHint":
     "An https address must be a host name, not an IP address, and every address it resolves to must be public. The only exception is a host name the operator put on the private allowlist, which may use http and private addresses.",
@@ -529,8 +529,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.title": "リモート MCP サーバーを登録",
   "workspaceMcp.register.description":
     "URL を入れて探索すると、サーバーが求める認証を表示します。登録した URL は変更できません。",
-  "workspaceMcp.register.identityNotice":
-    "この接続の身元（アカウントの権限）で、すべてのエージェントが読み書きします。ワークスペースのメンバー全員が見てよい情報に届く接続だけを登録してください。",
+  "workspaceMcp.identityNotice":
+    "この接続の身元（アカウントの権限）で、すべてのエージェントが読み書きします。ワークスペースのメンバー全員が見てよい情報に届くアカウントだけを接続してください。",
   "workspaceMcp.register.url": "サーバー URL",
   "workspaceMcp.register.urlHint":
     "https のアドレスは IP アドレスではなくホスト名で、解決されるアドレスがすべて公開アドレスである必要があります。例外は運用者がプライベート許可リストに入れたホスト名だけで、このホストは http とプライベートアドレスを使えます。",
