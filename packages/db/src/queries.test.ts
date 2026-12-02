@@ -23,6 +23,7 @@ import {
   workers,
   workspaces,
 } from "./schema.ts";
+import { SCHEDULER_WAKE_CHANNEL } from "./sessions/scheduler-wake.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 
@@ -188,9 +189,16 @@ describe("session queries", () => {
       sessionId,
     });
 
+    const woken: string[] = [];
+    await client.listen(SCHEDULER_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
     expect(await reconcileOrphanedSessions(db, { now })).toEqual([
       expect.objectContaining({ action: "requeued", sessionId }),
     ]);
+    // Back in line: the scheduler is woken to launch for it.
+    await client.query("SELECT 1");
+    expect(woken).toEqual(["queued"]);
     expect(
       await db
         .select({ partition: unassignedSessions.partition })

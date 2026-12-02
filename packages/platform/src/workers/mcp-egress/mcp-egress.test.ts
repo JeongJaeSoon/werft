@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type {
+  McpCallRefusalRecord,
   McpEgressStore,
   McpRefusalRecord,
   McpSessionState,
@@ -26,7 +27,7 @@ function egress(
   current: Partial<McpSessionState> | null = {},
   options: { failRecord?: boolean } = {},
 ) {
-  const recorded: McpRefusalRecord[] = [];
+  const recorded: (McpRefusalRecord | McpCallRefusalRecord)[] = [];
   const store: McpEgressStore = {
     async sessionState() {
       return current === null ? null : { ...state, ...current };

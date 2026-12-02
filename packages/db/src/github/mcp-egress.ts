@@ -15,6 +15,7 @@ import {
   claimedCatalogServer,
   type GitHubMcpStore,
   type GitHubToolCallOutcome,
+  type McpCallRefusalRecord,
   type McpEgressStore,
   type McpRefusalRecord,
   type McpSessionState,
@@ -298,7 +299,7 @@ export async function recordMcpRefusal(
         },
         status: record.status,
         result: record.result,
-        error: { code: "CREDENTIAL_UNBOUND", message: record.message },
+        error: { code: record.code, message: record.message },
         actor: record.actor,
       })
       .onConflictDoNothing({ target: receipts.id });
@@ -358,6 +359,7 @@ export function createPostgresMcpEgressStore(db: Database): McpEgressStore {
       };
     },
 
-    recordRefusal: (record: McpRefusalRecord) => recordMcpRefusal(db, record),
+    recordRefusal: (record: McpRefusalRecord | McpCallRefusalRecord) =>
+      recordMcpRefusal(db, record),
   };
 }

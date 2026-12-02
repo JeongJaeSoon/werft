@@ -16,7 +16,11 @@ import type {
 import type { WorkerPendingStore } from "../sessions/ports/pending-requests.ts";
 import { testBinding, testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import type { McpEgressStore, McpRefusalRecord } from "./ports/mcp-egress.ts";
+import type {
+  McpCallRefusalRecord,
+  McpEgressStore,
+  McpRefusalRecord,
+} from "./ports/mcp-egress.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpSessionState,
@@ -351,7 +355,7 @@ describe("the MCP egress route of a workspace server", () => {
   ) {
     const catalogAsked: string[] = [];
     const workspaceAsked: string[] = [];
-    const refusals: McpRefusalRecord[] = [];
+    const refusals: (McpRefusalRecord | McpCallRefusalRecord)[] = [];
     const workspaceStore: WorkspaceMcpEgressStore = {
       async sessionState(input) {
         workspaceAsked.push(input.server);

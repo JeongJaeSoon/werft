@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
+import type { McpCallRefusalRecord } from "../ports/mcp-egress.ts";
 import type {
   WorkspaceMcpCallRecord,
   WorkspaceMcpEgressStore,
@@ -56,7 +57,7 @@ function egress(
     credentialError?: unknown;
   } = {},
 ) {
-  const recorded: WorkspaceMcpRefusalRecord[] = [];
+  const recorded: (WorkspaceMcpRefusalRecord | McpCallRefusalRecord)[] = [];
   const calls: WorkspaceMcpCallRecord[] = [];
   const asked: Array<{ server: string }> = [];
   const credentialCalls: Array<[string, string]> = [];
@@ -222,19 +223,52 @@ describe("createWorkspaceMcpEgress", () => {
     expect(calls.map((record) => record.result.tool)).toEqual(["search"]);
   });
 
-  test("a tool outside the current list, or a method outside the allowlist, is refused without a receipt", async () => {
+  test("a tool outside the current list, or a method outside the allowlist, is refused FORBIDDEN with one receipt per refusal of the turn", async () => {
     const { decide, recorded, credentialCalls } = egress();
-    for (const request of [
+    const requests = [
       call("delete_everything"),
       call(null),
       call(null, "resources/read"),
       call(null, "prompts/get"),
-    ]) {
-      const decision = await decide(fenced, request);
-      expect(decision?.kind).toBe("refused");
-      expect(decision?.kind === "refused" && decision.code).toBe("FORBIDDEN");
+    ];
+    const messages = [
+      "The workspace does not allow this MCP tool",
+      "The workspace does not allow this MCP tool",
+      "JSON-RPC method resources/read is not routed",
+      "JSON-RPC method prompts/get is not routed",
+    ];
+    // An agent looping on the same refused call in one turn.
+    for (let round = 0; round < 3; round++) {
+      for (const [i, request] of requests.entries()) {
+        const decision = await decide(fenced, request);
+        expect(decision?.kind === "refused" && decision).toMatchObject({
+          code: "FORBIDDEN",
+          message: messages[i],
+          receiptId: expect.any(String),
+        });
+      }
     }
-    expect(recorded).toEqual([]);
+    expect(new Set(recorded.map((record) => record.id)).size).toBe(4);
+    expect(recorded.slice(0, 4).map((record) => record.result)).toEqual([
+      {
+        attempt_id: "att-1",
+        agent_id: "agent-1",
+        release_id: "rel-1",
+        server_id: "docs",
+        reason: "tool_not_allowed",
+        tool: "delete_everything",
+      },
+      ...(
+        ["tool_not_allowed", "method_not_routed", "method_not_routed"] as const
+      ).map((reason) => ({
+        attempt_id: "att-1",
+        agent_id: "agent-1",
+        release_id: "rel-1",
+        server_id: "docs",
+        reason,
+      })),
+    ]);
+    expect(recorded.every((record) => record.code === "FORBIDDEN")).toBe(true);
     expect(credentialCalls).toEqual([]);
   });
 
