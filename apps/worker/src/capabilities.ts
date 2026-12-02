@@ -27,6 +27,9 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   workspace_mcp: true,
   // The claim schema this image parses takes as many as a session may hold.
   workspace_mcp_wide: true,
+  // The claim schema this image parses takes a repository skill's
+  // `<source>:<name>`; extension names only label bundles here.
+  qualified_extension_names: true,
   // The adapters leave the built-in `werft` server out of the checkpoint
   // fingerprint and relay its instructions, resources and prompts.
   werft_mcp: true,

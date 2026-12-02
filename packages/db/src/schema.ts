@@ -7679,7 +7679,7 @@ export const extensionBundles = pgTable(
     ),
     check(
       "extension_bundles_name_check",
-      sql`${table.name} ~ '^[a-z0-9][a-z0-9-]{0,63}$'`,
+      sql`${table.name} ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'`,
     ),
     check(
       "extension_bundles_label_check",
@@ -7789,7 +7789,14 @@ export const skillGitSources = pgTable(
     index("skill_git_sources_due_idx").on(table.lastCheckedAt),
     check(
       "skill_git_sources_name_check",
-      sql`${table.name} ~ '^[a-z0-9][a-z0-9-]{0,63}$'`,
+      sql`${table.name} ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'`,
+    ),
+    // A registered repository's skill is named `<source>:<name>`, a skill
+    // registered on its own never is: a host from before that computes a
+    // bare name for a repository's directory fails here.
+    check(
+      "skill_git_sources_repository_name_check",
+      sql`(${table.repositorySourceId} IS NULL) = (strpos(${table.name}, ':') = 0)`,
     ),
     check(
       "skill_git_sources_ids_check",
@@ -7827,6 +7834,9 @@ export const skillRepositories = pgTable(
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
     // `owner/name` when it was registered; the id is what is matched.
     repository: text().notNull(),
+    // Its skills are named `<source>:<name>`. Taken once, kept through a
+    // rename upstream and a removal: removed versions and pins hold it too.
+    sourceName: text("source_name").notNull(),
     ref: text().notNull(),
     access: text().notNull().default("public"),
     // The author App connection and the installation whose access reads it;
@@ -7865,6 +7875,14 @@ export const skillRepositories = pgTable(
     uniqueIndex("skill_repositories_workspace_repository_uniq").on(
       table.workspaceId,
       table.repositoryId,
+    ),
+    uniqueIndex("skill_repositories_workspace_source_name_uniq").on(
+      table.workspaceId,
+      table.sourceName,
+    ),
+    check(
+      "skill_repositories_source_name_check",
+      sql`${table.sourceName} ~ '^[a-z0-9][a-z0-9-]{0,62}$'`,
     ),
     check(
       "skill_repositories_access_check",
@@ -8109,7 +8127,7 @@ export const extensionAttachments = pgTable(
     ),
     check(
       "extension_attachments_name_check",
-      sql`${table.name} ~ '^[a-z0-9][a-z0-9-]{0,63}$'`,
+      sql`${table.name} ~ '^([a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$'`,
     ),
   ],
 );

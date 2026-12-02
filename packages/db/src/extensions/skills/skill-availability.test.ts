@@ -9,6 +9,8 @@ import {
   EXTENSION_MANAGER_ROLES,
   type ExtensionBundle,
   plainTextHostExtractor,
+  pluginSlugOf,
+  skillDirectoryOf,
 } from "@werft-ai/platform";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -107,6 +109,7 @@ async function workspace() {
     workspaceId,
     repositoryId: 7,
     repository: "anthropics/skills",
+    sourceName: "skills",
     ref: "main",
     connectionId,
     installationId: 40,
@@ -118,8 +121,9 @@ async function workspace() {
   async function version(name: string): Promise<ExtensionBundle> {
     const result = await service.register({
       principal: owner,
-      slug: name,
-      files: files(name),
+      name,
+      slug: pluginSlugOf(name),
+      files: files(skillDirectoryOf(name)),
       label: name,
       source: "upload",
       skill: true,
@@ -139,17 +143,17 @@ async function workspace() {
     return { ...result.bundle, review: "approved", current: true };
   }
 
-  /** `name` as a skill of the repository, under `skills/<name>`. */
+  /** `name`, `skills:<dir>`, as a skill of the repository under `skills/<dir>`. */
   async function fromRepository(
     name: string,
     enabled: boolean,
-    path = `skills/${name}`,
+    path = `skills/${skillDirectoryOf(name)}`,
   ) {
     await db.insert(skillRepositorySkills).values({
       id: randomUUID(),
       skillRepositoryId: repositoryId,
-      path: `skills/${name}`,
-      name,
+      path: `skills/${skillDirectoryOf(name)}`,
+      name: skillDirectoryOf(name),
       treeSha: "c".repeat(40),
       fileCount: 1,
       totalBytes: 10,
@@ -202,7 +206,7 @@ async function workspace() {
       .where(
         and(
           eq(skillRepositorySkills.skillRepositoryId, repositoryId),
-          eq(skillRepositorySkills.name, name),
+          eq(skillRepositorySkills.name, skillDirectoryOf(name)),
         ),
       );
   const removeRepository = () =>
@@ -258,9 +262,9 @@ async function workspace() {
 describe("what an attachment of a repository skill offers a new session", () => {
   test("ok while switched on, hidden while off, withdrawn once the repository is removed; an upload is ok", async () => {
     const ws = await workspace();
-    const pdf = await ws.version("pdf");
+    const pdf = await ws.version("skills:pdf");
     const notes = await ws.version("notes");
-    await ws.fromRepository("pdf", true);
+    await ws.fromRepository("skills:pdf", true);
     expect((await ws.attach(pdf)).outcome).toBe("recorded");
     expect((await ws.attach(notes, { mode: "required" })).outcome).toBe(
       "recorded",
@@ -274,33 +278,39 @@ describe("what an attachment of a repository skill offers a new session", () => 
           })
         ).map((row) => [row.name, row.availability]),
       );
-    expect(await availability()).toEqual({ notes: "ok", pdf: "ok" });
+    expect(await availability()).toEqual({ notes: "ok", "skills:pdf": "ok" });
     // An upload is no repository's skill.
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "ok"]]),
+      new Map([["skills:pdf", "ok"]]),
     );
 
-    await ws.setEnabled("pdf", false);
-    expect(await availability()).toEqual({ notes: "ok", pdf: "hidden" });
+    await ws.setEnabled("skills:pdf", false);
+    expect(await availability()).toEqual({
+      notes: "ok",
+      "skills:pdf": "hidden",
+    });
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "hidden"]]),
+      new Map([["skills:pdf", "hidden"]]),
     );
 
     // Removal withdraws whatever the switch says.
-    await ws.setEnabled("pdf", true);
+    await ws.setEnabled("skills:pdf", true);
     await ws.removeRepository();
-    expect(await availability()).toEqual({ notes: "ok", pdf: "withdrawn" });
+    expect(await availability()).toEqual({
+      notes: "ok",
+      "skills:pdf": "withdrawn",
+    });
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "withdrawn"]]),
+      new Map([["skills:pdf", "withdrawn"]]),
     );
   });
 
   test("a source whose directory the listing does not hold is hidden", async () => {
     const ws = await workspace();
-    await ws.version("pdf");
-    await ws.fromRepository("pdf", true, "skills/elsewhere");
+    await ws.version("skills:pdf");
+    await ws.fromRepository("skills:pdf", true, "skills/elsewhere");
     expect(await ws.store.repositorySkills(ws.workspaceId)).toEqual(
-      new Map([["pdf", "hidden"]]),
+      new Map([["skills:pdf", "hidden"]]),
     );
   });
 });
@@ -308,11 +318,11 @@ describe("what an attachment of a repository skill offers a new session", () => 
 describe("attaching a repository skill", () => {
   test("off or withdrawn, a new attachment is refused; forbidding it and taking one back are not", async () => {
     const ws = await workspace();
-    const pdf = await ws.version("pdf");
-    await ws.fromRepository("pdf", true);
+    const pdf = await ws.version("skills:pdf");
+    await ws.fromRepository("skills:pdf", true);
     expect((await ws.attach(pdf)).outcome).toBe("recorded");
 
-    await ws.setEnabled("pdf", false);
+    await ws.setEnabled("skills:pdf", false);
     for (const over of [
       { mode: "optional" as const },
       { mode: "required" as const },
@@ -350,15 +360,15 @@ describe("attaching a repository skill", () => {
 
   test("the workspace scope is refused in every mode, switched on or not; an upload is attached there", async () => {
     const ws = await workspace();
-    const pdf = await ws.version("pdf");
+    const pdf = await ws.version("skills:pdf");
     const notes = await ws.version("notes");
-    await ws.fromRepository("pdf", true);
+    await ws.fromRepository("skills:pdf", true);
     for (const mode of ["required", "optional", "forbidden"] as const) {
       expect(await ws.attach(pdf, { scope: "workspace", mode })).toEqual({
         outcome: "repository_skill_workspace",
       });
     }
-    await ws.setEnabled("pdf", false);
+    await ws.setEnabled("skills:pdf", false);
     expect(
       await ws.attach(pdf, { scope: "workspace", mode: "forbidden" }),
     ).toEqual({ outcome: "repository_skill_workspace" });
@@ -372,9 +382,11 @@ describe("attaching a repository skill", () => {
 describe("a session that pinned a repository skill", () => {
   test("keeps it once the skill is switched off and its repository removed: a new claim names it and the worker is served it", async () => {
     const ws = await workspace();
-    const pdf = await ws.version("pdf");
-    await ws.fromRepository("pdf", true);
+    const pdf = await ws.version("skills:pdf");
+    await ws.fromRepository("skills:pdf", true);
     const pinned = [
+      // A pin taken before the release keeps the name it took; the worker
+      // is served the bundle by its digest.
       {
         bundle_id: pdf.id,
         name: "pdf",
@@ -400,7 +412,7 @@ describe("a session that pinned a repository skill", () => {
       extensions: pinned,
     });
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    await ws.setEnabled("pdf", false);
+    await ws.setEnabled("skills:pdf", false);
     await ws.removeRepository();
 
     // Resuming a paused session launches it again and the new worker claims

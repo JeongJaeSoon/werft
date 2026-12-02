@@ -49,6 +49,7 @@ import {
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 import {
   autoApproveOn,
+  engineTwinOf,
   gitVersionJson,
   gitVersionOf,
   lockedManagers,
@@ -464,15 +465,60 @@ async function registerRepositoryVersion(
   // The name is this directory's when its source row says so, and free when
   // nothing of the workspace carries it. Anything else is another skill's:
   // an upload, a GitHub skill, another repository's or directory's.
+  // So is one the engine calls by the same name: a bare `x` beside `x:x`,
+  // or a version whose stored plugin name and directory are this content's
+  // under another workspace name (one the migration to qualified names kept).
   const named = await tx
     .select({ version: extensionBundles.version })
     .from(extensionBundles)
     .where(ofSkill(workspaceId, name));
+  const twin = engineTwinOf(name);
+  const twinHeld =
+    twin !== null &&
+    ((
+      await tx
+        .select({ id: extensionBundles.id })
+        .from(extensionBundles)
+        .where(ofSkill(workspaceId, twin))
+        .limit(1)
+    ).length > 0 ||
+      (
+        await tx
+          .select({ name: skillGitSources.name })
+          .from(skillGitSources)
+          .where(
+            and(
+              eq(skillGitSources.workspaceId, workspaceId),
+              eq(skillGitSources.name, twin),
+            ),
+          )
+          .limit(1)
+      ).length > 0);
+  const [existing] = await tx
+    .select()
+    .from(extensionBundles)
+    .where(
+      and(
+        eq(extensionBundles.workspaceId, workspaceId),
+        eq(extensionBundles.digest, input.digest),
+      ),
+    )
+    .limit(1);
+  const elsewhere =
+    existing !== undefined &&
+    (existing.name !== name || existing.version === null);
+  const owned =
+    source !== undefined &&
+    source.repositorySourceId === repository.id &&
+    source.path === skill.path;
+  // An update of a skill this directory holds keeps its switch and current
+  // version: only this content, which another name's version carries, waits.
+  if (owned && elsewhere) {
+    await checked("name_conflict", null);
+    return { outcome: "name_conflict" };
+  }
   const taken =
-    source === undefined
-      ? named.length > 0
-      : source.repositorySourceId !== repository.id ||
-        source.path !== skill.path;
+    elsewhere || (source === undefined ? named.length > 0 || twinHeld : !owned);
   if (taken) {
     await tx
       .update(skillRepositorySkills)
@@ -580,21 +626,7 @@ async function registerRepositoryVersion(
     return reread(tx, row.id);
   };
 
-  const [existing] = await tx
-    .select()
-    .from(extensionBundles)
-    .where(
-      and(
-        eq(extensionBundles.workspaceId, workspaceId),
-        eq(extensionBundles.digest, input.digest),
-      ),
-    )
-    .limit(1);
   if (existing) {
-    // A digest covers the skill's directory name, so it is this skill's.
-    if (existing.name !== name || existing.version === null) {
-      throw new Error("a repository skill's digest names another bundle");
-    }
     // What a manager rejected or archived stays out, whatever upstream holds.
     if (existing.review === "rejected" || existing.archivedAt !== null) {
       await checked("withheld", existing.id);
@@ -1119,6 +1151,21 @@ export function createPostgresExtensionBundleStore(
           if (source && source.repositorySourceId !== null) {
             return { outcome: "source_mismatch" };
           }
+          // Nor one whose name the engine calls a repository's skill by.
+          const twin = engineTwinOf(input.name);
+          if (twin !== null) {
+            const [held] = await tx
+              .select({ name: skillGitSources.name })
+              .from(skillGitSources)
+              .where(
+                and(
+                  eq(skillGitSources.workspaceId, input.workspaceId),
+                  eq(skillGitSources.name, twin),
+                ),
+              )
+              .limit(1);
+            if (held) return { outcome: "source_mismatch" };
+          }
           if ((git === undefined || git.newSource) && source) {
             return { outcome: "source_mismatch" };
           }
@@ -1153,6 +1200,11 @@ export function createPostgresExtensionBundleStore(
             return { outcome: "source_mismatch" };
           }
           const existing = await sameDigest();
+          // The same bytes under another name are that skill's: the engine
+          // calls both by the plugin name and directory they hold.
+          if (existing && existing.name !== input.name) {
+            return { outcome: "source_mismatch" };
+          }
           if (existing) {
             // A version still waiting is judged as a new one would be.
             const waiting =

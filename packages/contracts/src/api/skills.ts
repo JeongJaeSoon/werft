@@ -7,6 +7,7 @@ import {
   userIdSchema,
 } from "../shared/index.ts";
 import { REQUEST_BODY_MAX_BYTES } from "./session.ts";
+import { registeredSkillNameSchema, skillNameSchema } from "./skill-name.ts";
 
 // Skills a workspace registers, approves and attaches. A skill is one `SKILL.md` directory; each
 // registration of new content is its next version. Every write comes from a
@@ -23,9 +24,7 @@ export const SKILL_UPLOAD_BODY_MAX_BYTES = REQUEST_BODY_MAX_BYTES * 2;
 export const SKILL_UPLOAD_FILES_MAX = 255;
 export const SKILL_UPLOAD_PATH_MAX = 1024;
 
-export const skillNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, {
-  message: "must be lowercase letters, digits and dashes, 1-64 characters",
-});
+export { registeredSkillNameSchema, skillNameSchema };
 export const skillVersionIdSchema = z.uuid();
 export const skillReviewSchema = z.enum([
   "pending",
@@ -277,7 +276,7 @@ export type SkillGitSource = z.infer<typeof skillGitSourceSchema>;
 export const skillVersionSchema = z
   .object({
     id: skillVersionIdSchema,
-    name: skillNameSchema,
+    name: registeredSkillNameSchema,
     version: z.number().int().positive().nullable().meta({
       description:
         "The registration order of this name: 1, 2, … Null on a bundle registered before skills, which no new version can join.",
@@ -324,7 +323,10 @@ export const skillWorkspaceAttachmentSchema = z
 
 export const skillSchema = z
   .object({
-    name: skillNameSchema,
+    name: registeredSkillNameSchema.meta({
+      description:
+        "An upload's name, or a repository skill's `<source>:<name>`: the repository's source name and its `SKILL.md` name.",
+    }),
     /** Fixed by the first registration: a GitHub skill takes no upload. */
     source: z.enum(["upload", "github"]),
     /** The repository, path and ref and how its sync stands; null for an upload skill. */
@@ -448,10 +450,10 @@ export const skillVersionParamsSchema = z
   .object({ id: skillVersionIdSchema })
   .strict();
 export const skillNameParamsSchema = z
-  .object({ name: skillNameSchema })
+  .object({ name: registeredSkillNameSchema })
   .strict();
 export const agentSkillParamsSchema = z
-  .object({ id: z.uuid(), name: skillNameSchema })
+  .object({ id: z.uuid(), name: registeredSkillNameSchema })
   .strict();
 
 export const reviewSkillVersionRequestSchema = z
@@ -502,7 +504,7 @@ export type PutSkillAttachmentRequest = z.infer<
 
 export const skillAttachmentResponseSchema = z
   .object({
-    name: skillNameSchema,
+    name: registeredSkillNameSchema,
     scope: z.enum(["workspace", "agent"]),
     agent_id: z.uuid().nullable(),
     attachment: skillWorkspaceAttachmentSchema.nullable().meta({
@@ -523,7 +525,7 @@ export const agentSkillListSchema = z
     items: z.array(
       z
         .object({
-          name: skillNameSchema,
+          name: registeredSkillNameSchema,
           scope: z.enum(["workspace", "agent"]),
           mode: skillAttachmentModeSchema,
           follows: z.boolean(),
@@ -555,7 +557,7 @@ export type PutSkillAutoApproveRequest = z.infer<
 
 export const revertSkillResponseSchema = z
   .object({
-    name: skillNameSchema,
+    name: registeredSkillNameSchema,
     from: skillVersionSchema,
     to: skillVersionSchema,
     receipt_id: receiptIdSchema,

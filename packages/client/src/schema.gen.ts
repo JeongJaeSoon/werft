@@ -3274,7 +3274,7 @@ export interface paths {
         put?: never;
         /**
          * Upload a skill as its next version
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Content the workspace already has answers 200 with `already_registered` and that version, archived or not; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `files` is one skill directory: `SKILL.md` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 `reason_code` `skill_invalid` and `details.issues` (each with the uploaded `path` and a `code`): a second `SKILL.md` (`multiple_skills`), an engine manifest such as `.claude-plugin/plugin.json` (`engine_manifest`), a frontmatter `name` other than the request's `name` (`bad_frontmatter`), `allowed-tools` or any key outside `name`, `description`, `license`, `compatibility`, `metadata`, `disable-model-invocation` and `user-invocable`, or both `disable-model-invocation: true` and `user-invocable: false`, which leave a skill no one can call (`bad_frontmatter`). `metadata` is a one-level map of one-line strings, up to 32 keys. Content the workspace already has under this name answers 200 with `already_registered` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill `<name>:<name>` by is 409 `ALREADY_EXISTS` `source_mismatch`; a name an older multi-skill bundle holds is 409 `ALREADY_EXISTS`. A new version is `pending` until another manager reviews it, and writes a `register_extension` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3296,7 +3296,7 @@ export interface paths {
         put?: never;
         /**
          * Register a skill from a GitHub repository
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Reads `path` of `repository` at `ref` (a branch, a tag or a commit SHA) with the workspace's author App: `connection_id` names the connection, and may be left out while the workspace has one. The ref is resolved to a commit through the GitHub API and the directory at that commit is checked as an upload is; the version records the repository id, path, ref and commit. The source is fixed per skill: a name that already has versions is 409 `ALREADY_EXISTS` `source_mismatch`, and an upload to a GitHub skill is refused the same way. Refused with 400 `reason_code` `connection_required`, `connection_not_found`, `repository_not_installed` (the App cannot read it), `ref_not_found`, `path_not_found` or `skill_invalid` (with `details.issues`); GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Afterwards a push webhook, a daily check and POST …/sync/check each make the next `pending` version when the content changed. Writes a `register_extension` receipt.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Reads `path` of `repository` at `ref` (a branch, a tag or a commit SHA) with the workspace's author App: `connection_id` names the connection, and may be left out while the workspace has one. The ref is resolved to a commit through the GitHub API and the directory at that commit is checked as an upload is; the version records the repository id, path, ref and commit. The source is fixed per skill: a name that already has versions, the name the engine calls a repository skill `<name>:<name>` by, or content another name already has as a version is 409 `ALREADY_EXISTS` `source_mismatch`, and an upload to a GitHub skill is refused the same way. Refused with 400 `reason_code` `connection_required`, `connection_not_found`, `repository_not_installed` (the App cannot read it), `ref_not_found`, `path_not_found` or `skill_invalid` (with `details.issues`); GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Afterwards a push webhook, a daily check and POST …/sync/check each make the next `pending` version when the content changed. Writes a `register_extension` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3390,7 +3390,7 @@ export interface paths {
         put?: never;
         /**
          * Register a public GitHub repository for its skills
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. Registering is the approval: no review follows. `url` is `https://github.com/<owner>/<name>`; `ref` is a branch, a tag or a commit SHA, and left out it is the repository's default branch as it is named now, kept by that name. The repository must be public (GitHub's `visibility` `public`; private and internal are refused) and is read with an installation of the workspace's oldest author App that has one, whether or not that installation covers it. The listing reads the tree of the ref's commit once. A repository with `.claude-plugin/marketplace.json` at its root lists only the skill directories its plugins name (`discovery` `marketplace`): each plugin's `source` is a path in the repository and its `skills` are paths under it, or, without `skills`, every directory `skills/*` under the source holding a `SKILL.md` file; a path two plugins name is one entry. A plugin whose source is not a path (a GitHub repository, a URL, a package) names no skill and is kept by its name with `plugins[].external` true. A named path with no `SKILL.md`, or that is no directory, is listed with `missing_skill_file`, and one through a symlink or a submodule with `unsupported_entry_kind`. A marketplace file over 64 KiB by the tree's size (`marketplace_too_large`, not fetched); one that is no regular file or sits under a `.claude-plugin` that is a symlink or a submodule, not JSON in UTF-8, without a `plugins` array, with more than 200 plugins, or with a plugin lacking a `name` or a `source` (`marketplace_invalid`); or a path that is absolute or holds a `..` step, a backslash or a NUL (`path_outside_repository`) refuses the whole listing, which never falls back to the folders. Without the file (no `.claude-plugin` directory, or a plain file of that name) every directory holding a `SKILL.md` is one entry (`discovery` `folders`). Of the contents only that file and the `SKILL.md` files are read, with the parser an upload meets: each entry has its `name`, `description` and `license`. What the tree alone refuses is judged before any `SKILL.md` is fetched and listed in the entry's `issues` (`status` `unavailable` while it is switched off): a symlink or a submodule (by the entry's mode), a path the checker never accepts, another `SKILL.md` below it, more than 255 files, a file over 1 MiB, more than 8 MiB together, or a `SKILL.md` over 64 KiB, which is not fetched. A name another skill of the workspace holds is `conflict`. A tree GitHub cut short, more than 200 skill directories (or more than 1000 paths the plugins of a marketplace file name together, each plugin's counted), a skill directory whose path is over 1024 bytes (`path_too_long`), or more than 4 MiB of `SKILL.md` files to fetch (by the tree's sizes; one over 64 KiB is not fetched and not counted) refuse the whole listing. Every skill is listed switched off, so registering makes no skill version; a skill is switched on by its own call. The repository takes a source name for good (`source_name`): its name, lowered with dots and underscores as hyphens, or `<owner>-<name>` when another repository of the workspace holds that; each of its skills is named `<source>:<SKILL.md name>` in the workspace and in sessions, and the engine calls a version written under that name by it too. Registering a repository that was removed brings the same row back (`outcome` `restored`), at the ref given, with every switch off. Refused with 400 `reason_code` `no_installation`, `repository_not_found`, `repository_not_public`, `ref_not_found` or `listing_refused` (with `details.issues`); a repository the workspace already follows is 409 `ALREADY_EXISTS` `repository_already_registered`, and one whose two source names other repositories of the workspace hold is 409 `ALREADY_EXISTS` `source_name_taken`; GitHub unreachable or refusing the App is 502 `GITHUB_UNAVAILABLE`. Writes a `register_skill_repository` receipt with the address, the repository's and its owner's GitHub ids, the ref, the commit and the license GitHub names.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -6794,7 +6794,7 @@ export interface components {
             extensions?: {
                 /** Format: uuid */
                 bundle_id: string;
-                /** @description The bundle's plugin slug. Its skills reach the session as `<name>:<skill>`. */
+                /** @description The skill's workspace name when the session pinned it: an upload's name, or a repository skill's `<source>:<name>`. The engine shows its skill as `<plugin>:<skill>`, from the plugin name the bundle stored. */
                 name: string;
                 digest: string;
                 /**
@@ -6945,7 +6945,7 @@ export interface components {
             extensions?: {
                 /** Format: uuid */
                 bundle_id: string;
-                /** @description The bundle's plugin slug. Its skills reach the session as `<name>:<skill>`. */
+                /** @description The skill's workspace name when the session pinned it: an upload's name, or a repository skill's `<source>:<name>`. The engine shows its skill as `<plugin>:<skill>`, from the plugin name the bundle stored. */
                 name: string;
                 digest: string;
                 /**
@@ -7104,7 +7104,7 @@ export interface components {
             extensions?: {
                 /** Format: uuid */
                 bundle_id: string;
-                /** @description The bundle's plugin slug. Its skills reach the session as `<name>:<skill>`. */
+                /** @description The skill's workspace name when the session pinned it: an upload's name, or a repository skill's `<source>:<name>`. The engine shows its skill as `<plugin>:<skill>`, from the plugin name the bundle stored. */
                 name: string;
                 digest: string;
                 /**
@@ -12756,6 +12756,7 @@ export interface components {
         };
         SkillList: {
             items: {
+                /** @description An upload's name, or a repository skill's `<source>:<name>`: the repository's source name and its `SKILL.md` name. */
                 name: string;
                 /** @enum {string} */
                 source: "upload" | "github";
@@ -12946,6 +12947,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -13013,6 +13016,8 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
+                skill_name: string | null;
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
@@ -13025,7 +13030,7 @@ export interface components {
                 }[];
                 /** @description The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null. */
                 name_owner: ("upload" | "github") | null;
-                /** @description This directory is in the repository and another listed directory, in this or another registered repository, reads the same name. */
+                /** @description This directory is in the repository and another of its listed directories reads the same name. */
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
@@ -13177,6 +13182,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -13243,6 +13250,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -13310,6 +13319,8 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
+                skill_name: string | null;
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
@@ -13322,7 +13333,7 @@ export interface components {
                 }[];
                 /** @description The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null. */
                 name_owner: ("upload" | "github") | null;
-                /** @description This directory is in the repository and another listed directory, in this or another registered repository, reads the same name. */
+                /** @description This directory is in the repository and another of its listed directories reads the same name. */
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
@@ -13467,6 +13478,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -13535,6 +13548,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -13602,6 +13617,8 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
+                skill_name: string | null;
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
@@ -13614,7 +13631,7 @@ export interface components {
                 }[];
                 /** @description The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null. */
                 name_owner: ("upload" | "github") | null;
-                /** @description This directory is in the repository and another listed directory, in this or another registered repository, reads the same name. */
+                /** @description This directory is in the repository and another of its listed directories reads the same name. */
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
@@ -13767,6 +13784,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -13834,6 +13853,8 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
+                skill_name: string | null;
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
@@ -13846,7 +13867,7 @@ export interface components {
                 }[];
                 /** @description The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null. */
                 name_owner: ("upload" | "github") | null;
-                /** @description This directory is in the repository and another listed directory, in this or another registered repository, reads the same name. */
+                /** @description This directory is in the repository and another of its listed directories reads the same name. */
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
@@ -13998,6 +14019,8 @@ export interface components {
                 id: string;
                 repository_id: number;
                 repository: string;
+                /** @description What its skills' names start with, `<source_name>:<name>`: the repository's name, or `<owner>-<name>` when another repository of the workspace took that first. Taken at the first registration and kept through a rename on GitHub and a removal. */
+                source_name: string;
                 ref: string;
                 /** @description Rises when the repository is removed, registered again or pointed at another ref. Send it as `If-Match` with a change, so a change made from what was read before is refused. */
                 generation: number;
@@ -14065,6 +14088,8 @@ export interface components {
                 path: string;
                 /** @description The `SKILL.md` frontmatter `name`; null when it could not be read. */
                 name: string | null;
+                /** @description The workspace skill's name: the one its first version took, else the one switching it on takes, `<source_name>:<name>`. Null when `name` is and no version took one. */
+                skill_name: string | null;
                 description: string | null;
                 license: string | null;
                 /** @enum {string} */
@@ -14077,7 +14102,7 @@ export interface components {
                 }[];
                 /** @description The source of the workspace skill that holds this name; null when none does. On a directory in the repository that switching on would move the skill to (the directory holding the name is gone from this repository) it is null too, unless this directory is the source of a skill of another name: then `github`, and the move is refused. On a gone directory that let the name go it is null. */
                 name_owner: ("upload" | "github") | null;
-                /** @description This directory is in the repository and another listed directory, in this or another registered repository, reads the same name. */
+                /** @description This directory is in the repository and another of its listed directories reads the same name. */
                 name_shared: boolean;
                 /** @description False once the directory is gone from the repository. */
                 present: boolean;
@@ -38368,7 +38393,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 201 with the new version; 200 with `already_registered` when the workspace has that content. */
+            /** @description 201 with the new version; 200 with `already_registered` when the workspace has that content under this name. */
             201: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -39178,6 +39203,7 @@ export interface operations {
                      *           "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *           "repository_id": 123456789,
                      *           "repository": "acme/skills",
+                     *           "source_name": "skills",
                      *           "ref": "main",
                      *           "generation": 1,
                      *           "access": "public",
@@ -39304,6 +39330,7 @@ export interface operations {
                      *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *         "repository_id": 123456789,
                      *         "repository": "acme/skills",
+                     *         "source_name": "skills",
                      *         "ref": "main",
                      *         "generation": 1,
                      *         "access": "public",
@@ -39345,6 +39372,7 @@ export interface operations {
                      *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
                      *           "path": "skills/release-notes",
                      *           "name": "release-notes",
+                     *           "skill_name": "skills:release-notes",
                      *           "description": "Drafts release notes from merged pull requests.",
                      *           "license": "Apache-2.0",
                      *           "status": "off",
@@ -39503,6 +39531,7 @@ export interface operations {
                      *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *         "repository_id": 123456789,
                      *         "repository": "acme/skills",
+                     *         "source_name": "skills",
                      *         "ref": "main",
                      *         "generation": 1,
                      *         "access": "public",
@@ -39544,6 +39573,7 @@ export interface operations {
                      *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
                      *           "path": "skills/release-notes",
                      *           "name": "release-notes",
+                     *           "skill_name": "skills:release-notes",
                      *           "description": "Drafts release notes from merged pull requests.",
                      *           "license": "Apache-2.0",
                      *           "status": "off",
@@ -39659,6 +39689,7 @@ export interface operations {
                      *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *         "repository_id": 123456789,
                      *         "repository": "acme/skills",
+                     *         "source_name": "skills",
                      *         "ref": "main",
                      *         "generation": 1,
                      *         "access": "public",
@@ -39811,6 +39842,7 @@ export interface operations {
                      *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *         "repository_id": 123456789,
                      *         "repository": "acme/skills",
+                     *         "source_name": "skills",
                      *         "ref": "main",
                      *         "generation": 1,
                      *         "access": "public",
@@ -39852,6 +39884,7 @@ export interface operations {
                      *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
                      *           "path": "skills/release-notes",
                      *           "name": "release-notes",
+                     *           "skill_name": "skills:release-notes",
                      *           "description": "Drafts release notes from merged pull requests.",
                      *           "license": "Apache-2.0",
                      *           "status": "off",
@@ -40023,6 +40056,7 @@ export interface operations {
                      *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *         "repository_id": 123456789,
                      *         "repository": "acme/skills",
+                     *         "source_name": "skills",
                      *         "ref": "v2",
                      *         "generation": 1,
                      *         "access": "public",
@@ -40064,6 +40098,7 @@ export interface operations {
                      *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
                      *           "path": "skills/release-notes",
                      *           "name": "release-notes",
+                     *           "skill_name": "skills:release-notes",
                      *           "description": "Drafts release notes from merged pull requests.",
                      *           "license": "Apache-2.0",
                      *           "status": "off",
@@ -40269,6 +40304,7 @@ export interface operations {
                      *         "id": "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79",
                      *         "repository_id": 123456789,
                      *         "repository": "acme/skills",
+                     *         "source_name": "skills",
                      *         "ref": "main",
                      *         "generation": 1,
                      *         "access": "public",
@@ -40310,6 +40346,7 @@ export interface operations {
                      *           "id": "0e4a7c19-3b5d-4f82-9a6c-1d2e3f4a5b6c",
                      *           "path": "skills/release-notes",
                      *           "name": "release-notes",
+                     *           "skill_name": "skills:release-notes",
                      *           "description": "Drafts release notes from merged pull requests.",
                      *           "license": "Apache-2.0",
                      *           "status": "on",
