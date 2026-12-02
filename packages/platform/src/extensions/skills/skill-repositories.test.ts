@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import type { SkillRepositoryId } from "@werft-ai/contracts";
 import {
   callerFor,
   createAuthorizationPolicy,
@@ -21,6 +22,7 @@ import type {
   GitHubTreeEntry,
 } from "./skill-git-sync.ts";
 import { createSkillRepositoryService } from "./skill-repositories.ts";
+import { sourceKeyOf } from "./skill-names.ts";
 
 // The store's transactions, locks and receipts are in packages/db's
 // skill-repositories.test.ts; this file holds what the service
@@ -317,11 +319,25 @@ function memoryStore() {
       if (existing && existing.removedAt === null) {
         return { outcome: "already_registered", repository: view(existing) };
       }
-      const taken = new Set([...rows.values()].map((one) => one.sourceName));
+      const holderOf = (name: string) =>
+        [...rows.values()].find(
+          (one) => sourceKeyOf(one.sourceName) === sourceKeyOf(name),
+        );
       const sourceName =
         existing?.sourceName ??
-        input.sourceNames.find((one) => !taken.has(one));
-      if (sourceName === undefined) return { outcome: "source_name_taken" };
+        input.sourceNames.find((one) => holderOf(one) === undefined);
+      if (sourceName === undefined) {
+        const holders = input.sourceNames
+          .map(holderOf)
+          .filter((one) => one !== undefined)
+          .filter((one, at, all) => all.indexOf(one) === at)
+          .map((one) => ({
+            id: one.id as SkillRepositoryId,
+            repository: one.repository,
+            sourceName: one.sourceName,
+          }));
+        return { outcome: "source_name_taken", holders };
+      }
       const row: Row = {
         ...(existing ?? {
           workspaceId: input.workspaceId,
@@ -825,10 +841,32 @@ describe("registering a skill repository", () => {
       repositoryId: 99,
       sourceName: "anthropics-skills",
     });
-    expect(await refusal(service.register(caller(), { url: URL }))).toEqual([
-      "ALREADY_EXISTS",
-      "source_name_taken",
-    ]);
+    const error = (await service
+      .register(caller(), { url: URL })
+      .catch((caught: unknown) => caught)) as {
+      code: string;
+      message: string;
+      details: unknown;
+    };
+    expect(error.code).toBe("ALREADY_EXISTS");
+    expect(error.details).toEqual({
+      reason_code: "source_name_taken",
+      holders: [
+        {
+          skill_repository_id: first.repository.id,
+          repository: "anthropics/skills",
+          source_name: "skills",
+        },
+        {
+          skill_repository_id: "taken",
+          repository: "anthropics/skills",
+          source_name: "anthropics-skills",
+        },
+      ],
+    });
+    expect(error.message).toBe(
+      "Other repositories of the workspace hold both names this one's skills could start with: anthropics/skills (skills), anthropics/skills (anthropics-skills)",
+    );
     expect(rows.size).toBe(2);
   });
 });

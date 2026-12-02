@@ -2,6 +2,7 @@ import type {
   SkillRepositoryCheckResult,
   SkillRepositoryDiscovery,
   SkillRepositoryGeneration,
+  SkillRepositoryId,
   SkillRepositorySyncResult,
   SkillRepositoryTriggerKind,
   WorkspaceRole,
@@ -209,6 +210,13 @@ type Sent = { ifMatch?: SkillRepositoryGeneration | undefined };
 /** Sent with another generation than the repository's now. */
 type Mismatch = { outcome: "mismatch"; current: number };
 
+/** A repository, removed or not, whose source name a registration would overlap. */
+export type SourceNameHolder = {
+  id: SkillRepositoryId;
+  repository: string;
+  sourceName: string;
+};
+
 export type RegisterSkillRepositoryResult =
   | {
       outcome: "registered" | "restored";
@@ -217,8 +225,11 @@ export type RegisterSkillRepositoryResult =
     }
   /** The workspace already follows that GitHub repository. */
   | { outcome: "already_registered"; repository: SkillRepository }
-  /** Another repository of the workspace holds every source name offered. */
-  | { outcome: "source_name_taken" }
+  /**
+   * Other repositories of the workspace hold a source name with the key of
+   * every one offered: each of them, once, in the order of the names offered.
+   */
+  | { outcome: "source_name_taken"; holders: SourceNameHolder[] }
   | Refused;
 
 export type RemoveSkillRepositoryResult =
@@ -282,8 +293,8 @@ export interface SkillRepositoryStore {
       url: string;
       github: { repositoryId: number; repository: string; ownerId: number };
       /**
-       * The source names a new row may take, the first one free; a restored
-       * row keeps its own.
+       * The source names a new row may take, the first whose `sourceKeyOf`
+       * no other row's source name has; a restored row keeps its own.
        */
       sourceNames: string[];
       ref: string;
