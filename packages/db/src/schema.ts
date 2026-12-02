@@ -4883,54 +4883,6 @@ export const agentGitHubSettings = pgTable(
   ],
 );
 
-// The remote MCP server an agent calls and the credential names it needs,
-// read at every use and in no version: access, not behavior, so a change
-// makes no release. No row: the agent's sessions follow their release's
-// card and pins. `updated_by` is set only by a person's save; a row copied
-// from a release leaves it null and does not narrow that release's sessions.
-export const agentMcpSettings = pgTable(
-  "agent_mcp_settings",
-  {
-    agentId: uuid("agent_id").primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    // The catalog id of the one server, or null for none.
-    server: text(),
-    // Full `mcp__<server>__<tool>` names the agent may call.
-    allowedTools: jsonb("allowed_tools").$type<string[]>().notNull(),
-    // Names only; the grant is `credential_bindings`.
-    credentialRefs: jsonb("credential_refs").$type<string[]>().notNull(),
-    revision: integer().notNull().default(1),
-    /** No foreign key: the row outlives the account. */
-    updatedBy: uuid("updated_by"),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    foreignKey({
-      name: "agent_mcp_settings_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    check(
-      "agent_mcp_settings_allowed_tools_check",
-      // Strings of at most 128 characters that name a tool of the row's
-      // server, and none without one. `strict` keeps a nested array from
-      // being unwrapped and passing as its elements.
-      sql`jsonb_typeof(${table.allowedTools}) = 'array' AND NOT jsonb_path_exists(${table.allowedTools}, 'strict $[*] ? (@.type() != "string")') AND (${table.server} IS NOT NULL OR jsonb_array_length(${table.allowedTools}) = 0) AND (${table.server} IS NULL OR NOT jsonb_path_exists(${table.allowedTools}, 'strict $[*] ? (!(@ starts with $p) || @ == $p || @ like_regex "^.{129,}$")', jsonb_build_object('p', 'mcp__' || ${table.server} || '__')))`,
-    ),
-    check(
-      "agent_mcp_settings_credential_refs_check",
-      // Uniqueness is the writer's: a CHECK cannot compare elements.
-      sql`jsonb_typeof(${table.credentialRefs}) = 'array' AND jsonb_array_length(${table.credentialRefs}) <= 32 AND NOT jsonb_path_exists(${table.credentialRefs}, 'strict $[*] ? (@.type() != "string")') AND NOT jsonb_path_exists(${table.credentialRefs}, 'strict $[*] ? (!(@ like_regex "^[a-z0-9][a-z0-9._:/-]{0,127}$"))')`,
-    ),
-    check(
-      "agent_mcp_settings_server_check",
-      sql`${table.server} IS NULL OR ${table.server} ~ '^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$'`,
-    ),
-  ],
-);
-
 // A remote MCP server a workspace registered. `url` and `auth_kind` never change: delete and register again. The
 // credential is the connection's, below, and its values are secrets.
 export const workspaceMcpServers = pgTable(
@@ -8757,46 +8709,6 @@ export const providerConnections = pgTable(
       "provider_connections_origin_check",
       sql`${table.origin} IN ('import', 'console')`,
     ),
-  ],
-);
-
-/**
- * Remote MCP servers an agent card may name. `url`, `credential_ref` and the
- * credential go into a session's MCP binding or its route, so they never
- * change; only the workspaces allowed to use one may.
- */
-export const mcpServers = pgTable(
-  "mcp_servers",
-  {
-    id: text().primaryKey(),
-    url: text().notNull(),
-    credentialRef: text("credential_ref").notNull(),
-    auth: jsonb().$type<Record<string, unknown>>().notNull(),
-    credentialSource: text("credential_source")
-      .$type<SettingsCredentialSource>()
-      .notNull(),
-    carriedAuth: jsonb("carried_auth").$type<Record<string, unknown>>(),
-    // By slug, as the catalog matches them: an import may run before the
-    // workspace exists, and a slug never changes.
-    workspaces: jsonb().$type<string[]>().notNull(),
-    origin: text().$type<SettingsOrigin>().notNull(),
-    disabledAt: timestamp("disabled_at", { withTimezone: true }),
-    disabledBy: uuid("disabled_by").references(() => users.id),
-    createdBy: uuid("created_by").references(() => users.id),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    check(
-      "mcp_servers_credential_source_check",
-      sql`${table.credentialSource} = 'stored' AND COALESCE(${table.auth} ? 'stored' AND NOT ${table.auth} ?| array['value_env', 'secret_id'], false)`,
-    ),
-    check(
-      "mcp_servers_origin_check",
-      sql`${table.origin} IN ('import', 'console')`,
-    ),
-    check("mcp_servers_github_reserved_check", sql`${table.id} <> 'github'`),
   ],
 );
 

@@ -23,6 +23,11 @@ services:
       args: *apt-key
       cache_from:
         - type=gha,scope=images-control-host-amd64
+  fake-mcp:
+    build:
+      args: *apt-key
+      cache_from:
+        - type=gha,scope=images-control-host-amd64
   egress-proxy:
     build:
       args: *apt-key
