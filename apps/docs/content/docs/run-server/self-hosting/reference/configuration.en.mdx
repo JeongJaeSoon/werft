@@ -70,6 +70,12 @@ Set the following only to send GitHub Packages bot tokens to another host, such 
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | github-npm upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | github-rubygems upstream |
 
+How many days a public registry's new release waits before a session can install it is the API's value below; `0` turns the wait off. Anything but a whole number from 0 to 3650 stops the API at startup. It applies to npm for now; see [isolation](/run-server/self-hosting/explanation/isolation) for the behavior.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | Releases younger than this many days are left out of listings and refused for download |
+
 <a id="웹에서-정하는-실행-한도" />
 ## Execution limits set on the web
 

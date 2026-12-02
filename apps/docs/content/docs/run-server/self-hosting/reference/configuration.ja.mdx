@@ -70,6 +70,12 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `github-rubygems` route の upstream |
 
+公開 registry の新しいバージョンを何日待ってからセッションに渡すかは、API の次の値で決めます。`0` なら待ちません。0〜3650 の整数でなければ API は起動しません。今は npm に適用され、動作は[分離の説明](/run-server/self-hosting/explanation/isolation)にあります。
+
+| 変数 | 既定値 | 意味 |
+|---|---|---|
+| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | 公開からこの日数に満たないバージョンは一覧から外れ、取得を拒否されます |
+
 <a id="웹에서-정하는-실행-한도" />
 ## Web で決める実行の上限
 

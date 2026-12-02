@@ -1,0 +1,136 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
+import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { recordPackageHold } from "./package-holds.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // Only the rows the hold reads; their foreign keys are not under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const SESSION = "4f1c2b3a-5d6e-4f70-8a91-b2c3d4e5f607";
+const USER = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const hashOf = (token: string) =>
+  new Uint8Array(createHash("sha256").update(token).digest());
+
+async function seed(credential: {
+  token: string;
+  purpose?: string;
+  revokedAt?: Date | null;
+  expiresAt?: Date;
+}): Promise<void> {
+  await db.insert(sessions).values({
+    id: SESSION,
+    ownerId: "owner-holds",
+    repoUrl: "https://github.com/acme/app.git",
+    branch: "main",
+    repositoryId: "app",
+    checkpointRevision: 1,
+    ...sessionPinColumns(),
+    createdByUserId: USER,
+  });
+  await db.insert(attempts).values({
+    id: "att-holds",
+    sessionId: SESSION,
+    executionId: "exec-holds",
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
+    state: "running",
+    leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+  });
+  await db.insert(workerCredentials).values({
+    tokenHash: hashOf(credential.token),
+    attemptId: "att-holds",
+    purpose: credential.purpose ?? "packages",
+    binding: "public",
+    expiresAt: credential.expiresAt ?? new Date("2030-01-01T00:00:00Z"),
+    revokedAt: credential.revokedAt ?? null,
+  });
+}
+
+const report = (token: string, version = "2.0.0") => ({
+  tokenHash: hashOf(token),
+  registry: "npm",
+  package: "left-pad",
+  version,
+  publishedAt: new Date("2026-12-01T09:00:00.000Z"),
+  minReleaseAgeDays: 7,
+});
+
+describe("recordPackageHold", () => {
+  test("a held release is one failed fetch_package receipt per attempt, naming the release and when it is taken", async () => {
+    await seed({ token: "wek_live" });
+    const first = await recordPackageHold(db, report("wek_live"));
+    expect(first.outcome).toBe("recorded");
+    expect(await recordPackageHold(db, report("wek_live"))).toEqual({
+      outcome: "duplicate",
+    });
+    const rows = await db
+      .select()
+      .from(receipts)
+      .where(eq(receipts.operation, "fetch_package"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      ownerId: "owner-holds",
+      status: "failed",
+      targetRef: { session_id: SESSION, turn_id: null, request_id: null },
+      result: {
+        attempt_id: "att-holds",
+        agent_id: null,
+        registry: "npm",
+        package: "left-pad",
+        version: "2.0.0",
+        published_at: "2026-12-01T09:00:00.000Z",
+        available_at: "2026-12-08T09:00:00.000Z",
+        min_release_age_days: 7,
+        reason_code: "release_too_new",
+      },
+      error: { code: "FORBIDDEN" },
+      actor: {
+        principal: { kind: "user", id: USER },
+        actor_user_id: USER,
+        agent_id: null,
+      },
+    });
+    expect(
+      (await recordPackageHold(db, report("wek_live", "2.0.1"))).outcome,
+    ).toBe("recorded");
+  });
+
+  test("a token of another purpose, a revoked one or an expired one records nothing", async () => {
+    for (const credential of [
+      { token: "wek_other", purpose: "provider" },
+      { token: "wek_revoked", revokedAt: new Date("2026-01-01T00:00:00Z") },
+      { token: "wek_expired", expiresAt: new Date("2020-01-01T00:00:00Z") },
+    ]) {
+      await client.exec(
+        "DELETE FROM worker_credentials; DELETE FROM attempts; DELETE FROM sessions;",
+      );
+      await seed(credential);
+      expect(await recordPackageHold(db, report(credential.token))).toEqual({
+        outcome: "invalid_token",
+      });
+    }
+    expect(await recordPackageHold(db, report("wek_unknown"))).toEqual({
+      outcome: "invalid_token",
+    });
+    expect(await db.select().from(receipts)).toEqual([]);
+  });
+});
