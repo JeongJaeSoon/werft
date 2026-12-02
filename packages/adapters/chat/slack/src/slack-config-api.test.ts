@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { createSlackConfigApi, SlackApiError } from "./slack-config-api.ts";
+import {
+  createSlackBotApi,
+  createSlackConfigApi,
+  SlackApiError,
+} from "./slack-config-api.ts";
 
 const INPUT = {
   clientId: "9000.1",
@@ -35,6 +39,39 @@ async function failureOf(
     answered: error.answered,
   };
 }
+
+describe("chat.postEphemeral", () => {
+  async function bodyOf(threadTs: string) {
+    const bodies: unknown[] = [];
+    await createSlackBotApi({
+      apiUrl: "http://slack.invalid/api",
+      fetch: (async (_url: string, init: RequestInit) => {
+        bodies.push(JSON.parse(String(init.body)));
+        return Response.json({ ok: true, message_ts: "200.000200" });
+      }) as unknown as typeof fetch,
+    }).postEphemeral("xoxb-fixture", {
+      channelId: "C0OPS",
+      userId: "U0READER",
+      threadTs,
+      text: "This channel is waiting for approval.",
+    });
+    return bodies[0];
+  }
+
+  test("goes in the thread it names", async () => {
+    expect(await bodyOf("100.000100")).toMatchObject({
+      channel: "C0OPS",
+      user: "U0READER",
+      thread_ts: "100.000100",
+    });
+  });
+
+  test("names no thread for the channel itself", async () => {
+    const body = await bodyOf("");
+    expect(body).toMatchObject({ channel: "C0OPS", user: "U0READER" });
+    expect(body).not.toHaveProperty("thread_ts");
+  });
+});
 
 describe("the bot token's scopes", () => {
   const scopesOf = (headers: Record<string, string>) =>

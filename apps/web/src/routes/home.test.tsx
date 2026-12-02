@@ -718,6 +718,7 @@ describe("홈 요약", () => {
         | "install"
         | "reinstall"
         | "home_unset"
+        | "channel_pending"
         | null
       )[],
       next_cursor: string | null = null,
@@ -813,6 +814,7 @@ describe("홈 요약", () => {
       ["install", "앱 설치"],
       ["reinstall", "앱 다시 설치"],
       ["home_unset", "홈 채널 고르기"],
+      ["channel_pending", "채널 승인"],
     ] as const)(
       "%s 행의 버튼은 Slack 탭에서 할 일을 %s(으)로 말한다",
       async (action, label) => {
@@ -830,6 +832,21 @@ describe("홈 요약", () => {
         );
       },
     );
+
+    test("승인을 기다리는 비공개 채널이 있는 에이전트는 채널 승인 대기 행으로 보이고, 승인 전에는 답하지 않는다고 적는다", async () => {
+      renderAt("/", {
+        ...homeRoutes(),
+        "GET /v1/agents": listed(["channel_pending"]),
+      });
+      const todo = await screen.findByRole("region", { name: "지금 할 일" });
+      expect(todoRows(todo)).toEqual([
+        {
+          title: "Slack 채널 승인 대기",
+          note: "에이전트 0 · 승인 전에는 그 채널에서 답하지 않습니다.",
+          fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+        },
+      ]);
+    });
 
     test("목록 뒤에 더 있으면 건수는 읽은 만큼 이상이라고 한다", async () => {
       renderAt("/", {

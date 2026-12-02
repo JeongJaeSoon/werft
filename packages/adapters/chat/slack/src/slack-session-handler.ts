@@ -2339,6 +2339,13 @@ export function createSlackSessionHandler(
       deps.logger.info("Slack bot is gone or no bot; mention ignored", ids);
       return;
     }
+    // A channel waiting for approval tells a mention outside any thread
+    // beside it in the channel: an ephemeral line in the thread the mention
+    // would start shows nowhere its writer looks.
+    const noticeThreadTs = (message: SlackNotice["message"]) =>
+      message === "pendingApproval" && event.thread_ts === undefined
+        ? ""
+        : threadTs;
     const notice = async (
       reason: string,
       text: SlackNotice,
@@ -2355,7 +2362,7 @@ export function createSlackSessionHandler(
         slackAppId: claim.slackAppId,
         teamId: claim.teamId,
         channelId: event.channel,
-        threadTs,
+        threadTs: noticeThreadTs(text.message),
         slackUserId: event.user,
         reason,
         notice: text,
@@ -2386,7 +2393,7 @@ export function createSlackSessionHandler(
         slackAppId: claim.slackAppId,
         teamId: claim.teamId,
         channelId: event.channel,
-        threadTs,
+        threadTs: noticeThreadTs(message),
         slackUserId: event.user,
         reason,
         notice: {
