@@ -6,7 +6,8 @@
     {
       "text": {
         "text": "저장소는 2개입니다. &lt;!here&gt; *굵게*\n",
-        "type": "mrkdwn"
+        "type": "mrkdwn",
+        "verbatim": true
       },
       "type": "section"
     },
@@ -55,8 +56,9 @@
     },
     {
       "text": {
-        "text": "끝: 문서 (https://docs.example/a)\n\n<@U0ASKER> yes, &lt;@U0ELSE&gt; no",
-        "type": "mrkdwn"
+        "text": "끝: 문서 (<https://docs.example/a>)\n\n<@U0ASKER> yes, &lt;@U0ELSE&gt; no",
+        "type": "mrkdwn",
+        "verbatim": true
       },
       "type": "section"
     },

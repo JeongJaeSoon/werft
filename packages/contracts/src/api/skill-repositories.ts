@@ -51,6 +51,8 @@ export const SKILL_REPOSITORY_TRIGGER_VALUES = [
   "daily",
   // A skill's switch turned on, by a person: that skill is checked.
   "enable",
+  // A push the App's webhook delivered for the ref the repository follows.
+  "push",
 ] as const;
 export type SkillRepositoryTriggerKind =
   (typeof SKILL_REPOSITORY_TRIGGER_VALUES)[number];

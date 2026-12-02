@@ -4386,7 +4386,7 @@ export interface paths {
         put?: never;
         /**
          * GitHub's webhook URL for the workspaces' GitHub Apps
-         * @description Called by GitHub, not by people: an App's webhook points here (`<webhook_public_url>/v1/github/webhook`, saved with PUT /v1/github-webhook-settings), one URL for every App. `X-GitHub-Hook-Installation-Target-ID` names the App; the raw body, read up to 64 KiB (413 above that), must carry an `X-Hub-Signature-256` that one stored webhook secret of that App verifies, compared in constant time, before anything in it is read. A missing or wrong signature, or an App with no secret stored, answers 401 and starts nothing. A signed `push` is read only for `installation.id`, `repository.id` and `ref`, and starts a check of every Git skill whose sync is on with that installation, repository (by id) and ref, for the workspaces whose secret verified it; the check resolves the ref through the GitHub API again and never uses the commit or files the body names. It answers 202 before the checks run. Any other event answers 202 and is ignored. Deliveries are not deduplicated by `X-GitHub-Delivery`: the check gives the same result however often a push arrives. Rate limited per App and overall before any database read (429).
+         * @description Called by GitHub, not by people: an App's webhook points here (`<webhook_public_url>/v1/github/webhook`, saved with PUT /v1/github-webhook-settings), one URL for every App. `X-GitHub-Hook-Installation-Target-ID` names the App; the raw body, read up to 64 KiB (413 above that), must carry an `X-Hub-Signature-256` that one stored webhook secret of that App verifies, compared in constant time, before anything in it is read. A missing or wrong signature, or an App with no secret stored, answers 401 and starts nothing. A signed `push` is read only for `installation.id`, `repository.id` and `ref`, and wakes the check of every skill repository read through `installation` of a connection whose secret verified it, with that installation and repository (by id), following the branch or tag `ref` names, with a skill switched on and not last stopped by `access_lost` or `owner_changed`; a repository read as `public` takes no push. The check is the one **Check now** runs, with `last_sync.trigger.kind` `push`: it asks GitHub again, before any of the repository's data, whether an installation of its App still covers it, unsuspended and granted contents, resolves the ref itself and never uses the commit or files the body names, and what passes waits for an admin's approval. Pushes that arrive while a check of the repository runs fold into one more run. It answers 202 before the checks run. Any other event, or a push that matches no repository, answers 202 and wakes nothing. Deliveries are not deduplicated by `X-GitHub-Delivery`: a check reads the repository as it is now, however often a push arrives. Rate limited per App and overall before any database read (429): past the App's rate every push of that App is refused, and its repositories find new versions at the daily check or **Check now**.
          *
          *     **Auth:** public; no credential. **Idempotency-Key:** ignored.
          */
@@ -12931,7 +12931,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13078,7 +13078,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -13170,7 +13170,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13242,7 +13242,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13389,7 +13389,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -13474,7 +13474,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13548,7 +13548,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13695,7 +13695,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -13788,7 +13788,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -13935,7 +13935,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -14031,7 +14031,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -14178,7 +14178,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
@@ -14270,7 +14270,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the ref named; null when it was not resolved. */
@@ -14417,7 +14417,7 @@ export interface components {
                     at: string;
                     trigger: {
                         /** @enum {string} */
-                        kind: "register" | "manual" | "ref" | "daily" | "enable";
+                        kind: "register" | "manual" | "ref" | "daily" | "enable" | "push";
                         user_id: string | null;
                     };
                     /** @description The commit the content was read at; null when none was. */
