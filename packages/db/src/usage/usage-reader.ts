@@ -26,7 +26,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
-import { servedTitle } from "../conversations/index.ts";
+import { servedTitle, turnsOpening } from "../conversations/index.ts";
 import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -499,6 +499,8 @@ type OutcomeRow = {
   closed_pr_count: number;
   cost_of_merged_sessions_usd: string;
   cost_per_merged_pr_usd: string | null;
+  conversation_cost_usd: string;
+  conversation_incomplete: number;
 };
 
 type AchievementTotalsRow = {
@@ -1038,6 +1040,19 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           WHERE ${turns.sessionId} IN (SELECT id FROM s) AND ${incomplete}
           GROUP BY ${turns.sessionId}
         ),
+        -- The turns that opened these sessions, each once however many it
+        -- opened, and their calls: the conversation's share of the outcome.
+        ct AS (${turnsOpening(sql`SELECT id FROM s`)}),
+        c AS (
+          SELECT ${conversationCalls.agentId} AS agent_id,
+                 grouping(${conversationCalls.agentId}) = 1 AS total,
+                 coalesce(sum(${talkCost}), 0) AS cost_usd,
+                 count(*) FILTER (WHERE ${talkIncomplete}) AS incomplete
+          FROM ${talkFrom}
+          JOIN ct ON ct.turn_id = ${conversationCalls.conversationTurnId}
+          WHERE ${conversationCalls.state} <> 'released'
+          GROUP BY GROUPING SETS ((${conversationCalls.agentId}), ())
+        ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
                  count(s.id)::int AS session_count,
@@ -1061,9 +1076,14 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                g.sessions_with_pr, g.sessions_with_merged_pr, g.pr_count,
                g.merged_pr_count, g.closed_pr_count,
                g.cost_of_merged_sessions_usd::text AS cost_of_merged_sessions_usd,
+               coalesce(c.cost_usd, 0)::text AS conversation_cost_usd,
+               coalesce(c.incomplete, 0)::int AS conversation_incomplete,
                CASE WHEN g.merged_pr_count > 0
-                 THEN round(g.cost_usd / g.merged_pr_count, 6)::text END AS cost_per_merged_pr_usd
+                 THEN round((g.cost_usd + coalesce(c.cost_usd, 0)) / g.merged_pr_count, 6)::text
+               END AS cost_per_merged_pr_usd
         FROM g
+        LEFT JOIN c ON c.total = g.total
+          AND (g.total OR c.agent_id = g.agent_id)
         LEFT JOIN ${agents} ON ${agents.id} = g.agent_id
         ORDER BY g.total DESC, g.cost_usd DESC, key NULLS LAST`,
       );
@@ -1079,6 +1099,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         closedPrCount: row.closed_pr_count,
         costOfMergedSessionsUsd: row.cost_of_merged_sessions_usd,
         costPerMergedPrUsd: row.cost_per_merged_pr_usd,
+        conversationCostUsd: row.conversation_cost_usd,
+        conversationIncompleteCallCount: row.conversation_incomplete,
       });
       const total = rows.find((row) => row.total);
       if (!total) throw new Error("usage outcomes read returned no total");

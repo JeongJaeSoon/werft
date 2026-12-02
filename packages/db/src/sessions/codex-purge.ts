@@ -173,6 +173,7 @@ export const CODEX_PURGE_STEPS: readonly CodexPurgeStep[] = [
 export const CODEX_PURGE_CASCADED: readonly string[] = [
   "checkpoint_bundle_verdicts",
   "conversation_turn_permits",
+  "conversation_turn_sessions",
   "conversation_turn_queue",
   "memory_candidate_releases",
   "memory_candidates",

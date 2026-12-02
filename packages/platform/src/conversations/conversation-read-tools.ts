@@ -11,18 +11,18 @@ import {
   type ConversationTurnLeaseId,
   conversationDecisionTools,
 } from "@werft-ai/contracts";
-import type {
-  ConversationReadToolStore,
-  ConversationThreadMessage,
-  ConversationThreadReader,
-  ConversationToolTurn,
-} from "../ports/conversation-read-tool-store.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type {
   ChannelMemberQuestion,
   ChannelMembership,
 } from "../surface/ports/channel-member-checkable.ts";
 import { type TopicTurnContexts, truncatePost } from "./context-assembler.ts";
+import type {
+  ConversationReadToolStore,
+  ConversationThreadMessage,
+  ConversationThreadReader,
+  ConversationToolTurn,
+} from "./ports/conversation-read-tool-store.ts";
 import { placeSource, type SourceKey } from "./source-sets.ts";
 
 export type ConversationDecisionToolOutcome =

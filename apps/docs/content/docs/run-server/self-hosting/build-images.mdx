@@ -59,7 +59,9 @@ jq -n --arg commit "$(git rev-parse HEAD)" --arg control "$CONTROL_IMAGE" \
 
 ### 3. 패키지 runtime을 추가하는 파생 worker
 
-출하 worker 이미지에는 Bun(Node 호환 shim 포함)과 engine, 그리고 스킬 스크립트가 흔히 쓰는 Python 3 패키지(`pypdf`·`pdfplumber`·`reportlab`·`openpyxl`·`python-docx`·`python-pptx`)와 `pdftotext`(poppler-utils)가 있다. npm·pnpm·yarn·Ruby·Bundler·Go와 pip는 없고, PyPI는 `packages` route의 레지스트리가 아니다. 세션에서 이 도구로 의존 패키지를 설치하려면 운영자가 `WORKER_IMAGE`를 이 이미지에서 파생한 이미지로 바꾼다. 파생 이미지는 `/workspace` 외의 `VOLUME`을 선언하지 않아야 하고(실행 기반 문서의 이미지 계약), engine·SDK·CLI 조합을 바꾸지 않아야 한다. 레지스트리 접근은 이미지와 상관없이 egress proxy의 `packages` route로만 된다([실행 기반 § egress](/run-server/self-hosting/explanation/isolation)). worker가 claim 때 HOME에 npm·Bundler·Go user 설정을 쓰므로 파생 이미지에 레지스트리 설정을 넣을 필요는 없다.
+출하 worker 이미지에는 Bun(Node 호환 shim 포함)과 engine, 그리고 Python 3와 그 패키지(`pypdf`·`pdfplumber`·`pypdfium2`·`reportlab`·`openpyxl`·`XlsxWriter`·`python-docx`·`python-pptx`·`lxml`·`defusedxml`·`Pillow`·`pdf2image`), `pdftotext`·`pdftoppm`(poppler-utils)가 있다. npm·pnpm·yarn·Ruby·Bundler·Go와 pip는 없고, PyPI는 `packages` route의 레지스트리가 아니다. 세션에서 이 도구로 의존 패키지를 설치하려면 운영자가 `WORKER_IMAGE`를 이 이미지에서 파생한 이미지로 바꾼다. 파생 이미지는 `/workspace` 외의 `VOLUME`을 선언하지 않아야 하고(실행 기반 문서의 이미지 계약), engine·SDK·CLI 조합을 바꾸지 않아야 한다. 레지스트리 접근은 이미지와 상관없이 egress proxy의 `packages` route로만 된다([실행 기반 § egress](/run-server/self-hosting/explanation/isolation)). worker가 claim 때 HOME에 npm·Bundler·Go user 설정을 쓰므로 파생 이미지에 레지스트리 설정을 넣을 필요는 없다.
+
+skill 파일은 읽기 전용으로 설치된다. Python의 `shutil`로 skill 폴더 밖에 만든 사본에는 템플릿을 고쳐 쓸 수 있게 소유자 쓰기 권한을 더하고 원본은 그대로 둔다. shell의 `cp`나 Node의 `copyFile`로 만든 사본은 읽기 전용으로 남으므로 고치려면 `chmod u+w`가 필요하다.
 
 worker가 쓰는 npm 설정은 user 수준이라, 저장소의 `.npmrc`가 `registry=`를 정하면 그쪽이 이긴다. 그 레지스트리 host에는 forward proxy로 닿지 않으므로 설치가 `403`으로 실패한다. 파생 이미지의 `config get registry` 우선순위는 아래와 같다(저장소 `.npmrc`에 `registry=https://registry.npmjs.org/`, user 설정에 route).
 
