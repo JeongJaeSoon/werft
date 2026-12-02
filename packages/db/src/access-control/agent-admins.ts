@@ -247,7 +247,10 @@ async function setManagingTeam(
     // The destination is locked as the rule's trigger locks it, before
     // managingTeamAllowed share-locks it: taking the stronger lock second
     // would deadlock two moves to the same team.
-    if (UUID.test(input.teamId) && input.teamId.toLowerCase() !== before?.teamId) {
+    if (
+      UUID.test(input.teamId) &&
+      input.teamId.toLowerCase() !== before?.teamId
+    ) {
       await lockTeamsForRule(tx, [input.teamId.toLowerCase()]);
     }
     const allowed = await managingTeamAllowed(

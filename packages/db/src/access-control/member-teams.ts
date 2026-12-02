@@ -52,10 +52,7 @@ import {
   users,
 } from "../schema.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import {
-  agentsLeftEmpty,
-  emptiedByTrigger,
-} from "./managing-team-keep-one.ts";
+import { agentsLeftEmpty, emptiedByTrigger } from "./managing-team-keep-one.ts";
 
 // Teams. Lock order, everywhere here: the people involved (users, then
 // memberships, in user_id order), the team, then team member rows — the order

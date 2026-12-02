@@ -276,7 +276,11 @@ export function findPgError(
   code: string,
 ): { constraint?: unknown; detail?: unknown } | undefined {
   for (let e = error; typeof e === "object" && e !== null; ) {
-    const found = e as { code?: unknown; constraint?: unknown; detail?: unknown };
+    const found = e as {
+      code?: unknown;
+      constraint?: unknown;
+      detail?: unknown;
+    };
     if (found.code === code) return found;
     e = (e as { cause?: unknown }).cause;
   }

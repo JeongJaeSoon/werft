@@ -332,7 +332,11 @@ describe("an agent of the holding team keeps an admin row", () => {
     expect(await rowsOf(bySql)).toEqual({ users: [], teams: [] });
 
     const teamId = await team();
-    const byStore = await agent({ users: [only], teams: [teamId] }, null, false);
+    const byStore = await agent(
+      { users: [only], teams: [teamId] },
+      null,
+      false,
+    );
     const store = createPostgresAgentAdminStore(db);
     for (const subject of [
       { kind: "user" as const, id: idOf(only) },

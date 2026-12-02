@@ -840,7 +840,10 @@ describe.each([
 
   if (disabled) {
     test("a disable that leaves agents with no admin still succeeds and names them", async () => {
-      const agent = { id: "0b6f4c5e-8a39-4d6a-9f0e-6c1a2b3d4e5f", name: "재무 분석가" };
+      const agent = {
+        id: "0b6f4c5e-8a39-4d6a-9f0e-6c1a2b3d4e5f",
+        name: "재무 분석가",
+      };
       const response = await post(
         answering({
           outcome: "changed",

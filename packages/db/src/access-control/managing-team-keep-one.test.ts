@@ -77,14 +77,12 @@ describe("an agent's managing team keeps an active member, who administers it", 
 
   async function holdingTeam(ws: string) {
     const id = randomUUID();
-    await db
-      .insert(memberTeams)
-      .values({
-        id,
-        workspaceId: ws,
-        name: `held-${id}`,
-        holdsUnassigned: true,
-      });
+    await db.insert(memberTeams).values({
+      id,
+      workspaceId: ws,
+      name: `held-${id}`,
+      holdsUnassigned: true,
+    });
     return id;
   }
 
