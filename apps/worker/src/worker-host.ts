@@ -451,8 +451,8 @@ export type OutsideTurnCheckpoint = typeof OUTSIDE_TURN_CHECKPOINT;
  * The checkpoint the last finalized turn went without. `hold`: the publish
  * infrastructure failed, and input stays queued while it is retried.
  * `quiet`: taken once the run has gone quiet. `deferred`: the capture itself
- * refused, or the hold ran out; tried once more before a pause or an idle
- * exit.
+ * refused, or the hold ran out; tried once more before a pause, and at every
+ * idle timeout, whose exit waits for it.
  */
 type OwedCheckpoint = {
   turnId: string;
@@ -1795,7 +1795,13 @@ export class WorkerHost {
             idleFor - this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
-          if (!ready) continue;
+          if (ready === "uncovered") {
+            // Tried again one idle timeout on, not on every poll: a capture
+            // the workspace refuses costs a full read of it each time.
+            lastInputAt = performance.now();
+            continue;
+          }
+          if (ready === "wait") continue;
           this.stop({
             kind: "idle",
             reason: `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
@@ -4359,21 +4365,24 @@ export class WorkerHost {
   /**
    * Whether an idle worker may exit now. Background work is given the grace
    * and then stopped (or waited out, by `afterIdleGrace`), so the capture
-   * that follows is of a workspace nothing is writing to; an exit without it
-   * leaves the last turn uncovered and the session to a recovery decision.
+   * that follows is of a workspace nothing is writing to. An exit with the
+   * last turn still uncovered would leave the session to a recovery
+   * decision, so the worker stays on (`uncovered`) and the session's next
+   * input carries on here; the debt is tried again at the next idle
+   * timeout, and once a capture lands, or a turn's own does, it may go.
    */
   private async readyToIdleOut(
     run: AgentRun,
     overMs: number,
-  ): Promise<boolean> {
+  ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
-    if (this.owed === undefined) return true;
+    if (this.uncoveredTurn() === undefined) return "exit";
     const config = this.outsideTurn;
     const below = await this.descendantsNow();
-    if (below === undefined) return true;
+    if (below === undefined) return "exit";
     const verdict = await this.quietVerdict(run);
-    if (verdict === undefined) return true;
+    if (verdict === undefined) return "exit";
     const background =
       below.length > 0 ||
       (verdict.status === "rejected" && verdict.reason === "background_writer");
@@ -4390,10 +4399,10 @@ export class WorkerHost {
             processes: below.length,
           });
         }
-        return false;
+        return "wait";
       }
       await this.stopBackground(run, below);
-      if (this.stopping !== undefined) return true;
+      if (this.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
     await this.captureOwed(run, "before_idle_exit");
@@ -4405,7 +4414,25 @@ export class WorkerHost {
         await this.captureOwed(run, "before_idle_exit");
       }
     }
-    return true;
+    const owed = this.uncoveredTurn();
+    if (owed === undefined || this.stopping !== undefined) return "exit";
+    this.logger.warn("worker.idle.stop_blocked", {
+      reason: "uncovered_turn",
+      turn_id: owed.turnId,
+      failures: owed.failures,
+      metric: "idle_stop_blocked_total",
+      value: 1,
+    });
+    return "uncovered";
+  }
+
+  /**
+   * The finalized turn no committed checkpoint covers yet, if any. A release
+   * while there is one leaves the session to a recovery decision rather than
+   * to its next input, so a worker that could otherwise go stays on.
+   */
+  private uncoveredTurn(): OwedCheckpoint | undefined {
+    return this.owed;
   }
 
   /**

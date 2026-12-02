@@ -4423,10 +4423,11 @@ describe("WorkerHost checkpoint publishing", () => {
 
   test("a manifest the gateway refuses is dropped, and the turn is recorded without it", async () => {
     const warnings: string[] = [];
+    let refusing = true;
     const gateway = new FakeWorkerGateway({
       checkpoints: {
         commit: async () => {
-          throw refused();
+          if (refusing) throw refused();
         },
         requestCheckpoint: async () => ({
           status: "blocked",
@@ -4449,8 +4450,14 @@ describe("WorkerHost checkpoint publishing", () => {
     });
     gateway.enqueue("a turn whose manifest is refused");
 
-    const summary = await host.runLoop();
+    const loop = host.runLoop();
+    // The idle exit's try is refused too, so the worker stays on; the next
+    // idle timeout's try lands and lets it go.
+    while (!warnings.includes("worker.idle.stop_blocked")) await Bun.sleep(2);
+    refusing = false;
+    const summary = await loop;
 
+    expect(summary.outcome).toBe("idle");
     expect(summary.turns).toEqual([
       { turnId: "1", status: "completed", reason: null },
     ]);
@@ -4458,7 +4465,7 @@ describe("WorkerHost checkpoint publishing", () => {
     expect(gateway.calls.filter((call) => call === "finalize").length).toBe(2);
     expect(warnings).toContain("worker.checkpoint.failed");
     // The session shows the turn went without its checkpoint, and so does
-    // the one try the idle exit makes to commit it outside the turn.
+    // the try the idle exit made to commit it outside the turn.
     expect(recorded).toEqual([
       {
         detail: "Checkpoint manifest rejected: bundle digest mismatch",
@@ -4470,6 +4477,7 @@ describe("WorkerHost checkpoint publishing", () => {
       },
     ]);
     expect(gateway.checkpointCommits.map((call) => call.turn_id)).toEqual([
+      "1",
       "1",
     ]);
   });
