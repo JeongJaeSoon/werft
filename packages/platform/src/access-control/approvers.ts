@@ -13,6 +13,12 @@ import type {
   ChannelMemberCheckable,
 } from "../surface/ports/channel-member-checkable.ts";
 
+/** The one membership question the approver table asks of a channel. */
+export type AnswerMembershipCheck = Pick<
+  ChannelMemberCheckable,
+  "answerMembership"
+>;
+
 export type ApproverRule = {
   /** The person who asked for the turn; for a key's turn, the key's creator. */
   requester: boolean;
@@ -97,7 +103,7 @@ function named(at: RequestPlace, person: ApproverCandidate): boolean {
 async function membershipIn(
   at: RequestPlace,
   userId: string,
-  channelMembers: ChannelMemberCheckable | undefined,
+  channelMembers: AnswerMembershipCheck | undefined,
 ): Promise<AnswerMembership> {
   // No channel to be in, or no way to ask: nobody passes, now or later.
   if (at.workspaceId === null || at.channels.length === 0) return "not_member";
@@ -126,7 +132,7 @@ async function membershipIn(
 async function mayAnswer(
   at: RequestPlace,
   person: ApproverCandidate,
-  channelMembers: ChannelMemberCheckable | undefined,
+  channelMembers: AnswerMembershipCheck | undefined,
 ): Promise<"yes" | "no" | "unknown"> {
   if (!named(at, person)) return "no";
   if (!APPROVERS[at.place].inChannel) return "yes";
@@ -151,7 +157,7 @@ export async function approves(
     role: WorkspaceRole;
     isAgentAdmin: () => Promise<boolean>;
   },
-  channelMembers: ChannelMemberCheckable | undefined,
+  channelMembers: AnswerMembershipCheck | undefined,
 ): Promise<boolean> {
   const rule = APPROVERS[at.place];
   const agentAdmin =
@@ -179,7 +185,7 @@ const CHANNEL_CHECKS_AT_ONCE = 8;
 export async function anyApprover(
   at: RequestPlace,
   candidates: readonly ApproverCandidate[],
-  channelMembers: ChannelMemberCheckable | undefined,
+  channelMembers: AnswerMembershipCheck | undefined,
 ): Promise<boolean> {
   for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
     const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
@@ -228,4 +234,27 @@ export async function turnHasApprover(
   turn: { sessionId: string; attemptId: string; turnId: string },
 ): Promise<boolean> {
   return (await turnNoApprover(deps, turn)) === null;
+}
+
+/**
+ * The candidates who may answer the request now, judged as an answer is:
+ * only a yes, so someone whose channel membership cannot be confirmed is
+ * left out. For telling people a request waits on them.
+ */
+export async function approversOf(
+  at: RequestPlace,
+  candidates: readonly ApproverCandidate[],
+  channelMembers: AnswerMembershipCheck | undefined,
+): Promise<ApproverCandidate[]> {
+  const may: ApproverCandidate[] = [];
+  for (let from = 0; from < candidates.length; from += CHANNEL_CHECKS_AT_ONCE) {
+    const batch = candidates.slice(from, from + CHANNEL_CHECKS_AT_ONCE);
+    const answers = await Promise.all(
+      batch.map((person) => mayAnswer(at, person, channelMembers)),
+    );
+    batch.forEach((person, index) => {
+      if (answers[index] === "yes") may.push(person);
+    });
+  }
+  return may;
 }

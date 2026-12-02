@@ -189,6 +189,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
   noApproverChannel:
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
+  // A parked turn's approval wait: the line when it parks, and the reminder
+  // its approvers get later. Neither names the agent or the product.
+  approvalWaitParked:
+    "승인을 기다리다 작업을 일시 정지했어요. 웹의 세션에서 요청에 답하면 이어져요.",
+  approvalWaitReminder:
+    "이 작업이 승인을 기다리며 멈춰 있어요. 웹의 세션에서 요청에 답하면 이어져요.",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -338,6 +344,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
       "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
+    approvalWaitParked:
+      "承認を待ったまま作業を一時停止しました。Webのセッションでリクエストに答えると続きます。",
+    approvalWaitReminder:
+      "この作業は承認を待って停止しています。Webのセッションでリクエストに答えると続きます。",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -476,6 +486,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:
       "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
+    approvalWaitParked:
+      "This task paused while waiting for approval. It continues once the request is answered in its session on the web.",
+    approvalWaitReminder:
+      "This task is paused, waiting for approval. It continues once the request is answered in its session on the web.",
   },
 };
 

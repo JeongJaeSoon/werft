@@ -90,6 +90,10 @@ describe("reconciler run", () => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return ["session-f"];
       },
+      remindParked: async (options) => {
+        expect(options).toEqual({ dryRun: false, limit: 12 });
+        return ["session-r"];
+      },
       announceInputReturns: async (options) => {
         expect(options).toEqual({ dryRun: false, limit: 12 });
         return [{ sessionId: "session-e", phase: "running" }];
@@ -165,6 +169,7 @@ describe("reconciler run", () => {
     expect(result.terminationsOverdue).toBe(2);
     expect(result.parkedDue).toEqual(["session-p"]);
     expect(result.parkedExpired).toEqual(["session-f"]);
+    expect(result.reminded).toEqual(["session-r"]);
     expect(result.decisionsExpired).toBe(5);
     expect(result.toolAuditsExpired).toBe(7);
     expect(result.webSessionsDeleted).toBe(6);
@@ -388,6 +393,10 @@ describe("reconciler run", () => {
         seen.push(dryRun);
         return [];
       },
+      remindParked: async ({ dryRun }) => {
+        seen.push(dryRun);
+        return [];
+      },
       announceInputReturns: async ({ dryRun }) => {
         seen.push(dryRun);
         return [];
@@ -469,6 +478,7 @@ describe("reconciler run", () => {
       true,
       true,
       true,
+      true,
     ]);
     expect(run.toolCalls).toBeNull();
     expect(run.tasksClosedIdle).toBeNull();
@@ -522,6 +532,7 @@ describe("reconciler run", () => {
         expireTerminations: async () => 0,
         parkDue: async () => [],
         expireParked: async () => [],
+        remindParked: async () => [],
         announceInputReturns: async () => [],
         expireDecisions: async () => 0,
         expireToolAudits: async () => 0,
@@ -584,6 +595,10 @@ describe("reconciler run", () => {
         later.push("expireParked");
         return [];
       },
+      remindParked: async () => {
+        later.push("remindParked");
+        throw new Error("approver table unreadable");
+      },
       announceInputReturns: async () => {
         later.push("announceInputReturns");
         return [];
@@ -620,11 +635,20 @@ describe("reconciler run", () => {
       }),
     });
     expect(result.parkedDue).toEqual([]);
-    expect(later).toEqual(["expireParked", "announceInputReturns"]);
+    expect(result.reminded).toEqual([]);
+    expect(later).toEqual([
+      "expireParked",
+      "remindParked",
+      "announceInputReturns",
+    ]);
     expect(sink.records.filter((record) => record.level === "warn")).toEqual([
       expect.objectContaining({
         message: "Unanswered requests not parked",
         fields: { dry_run: false, error: "installation settings unreadable" },
+      }),
+      expect.objectContaining({
+        message: "Parked approval waits not reminded",
+        fields: { dry_run: false, error: "approver table unreadable" },
       }),
     ]);
   });
@@ -638,6 +662,7 @@ describe("reconciler run", () => {
     const expireTerminations = async () => 0;
     const parkDue = async () => [];
     const expireParked = async () => [];
+    const remindParked = async () => [];
     const announceInputReturns = async () => [];
     const expireDecisions = async () => 0;
     const expireToolAudits = async () => 0;
@@ -688,6 +713,7 @@ describe("reconciler run", () => {
           expireTerminations,
           parkDue,
           expireParked,
+          remindParked,
           announceInputReturns,
           expireDecisions,
           expireToolAudits,
@@ -718,6 +744,7 @@ describe("reconciler run", () => {
         expireTerminations,
         parkDue,
         expireParked,
+        remindParked,
         announceInputReturns,
         expireDecisions,
         expireToolAudits,
@@ -746,6 +773,7 @@ describe("reconciler run", () => {
         expireTerminations,
         parkDue,
         expireParked,
+        remindParked,
         announceInputReturns,
         expireDecisions,
         expireToolAudits,

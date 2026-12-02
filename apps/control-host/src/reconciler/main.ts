@@ -24,6 +24,7 @@ import {
   reconcileOrphanedSessions,
   reconcileOverdueInterrupts,
   reconcileProviderExchanges,
+  remindParkedGroups,
   settleDeadUnknownBudget,
   syncHandOffClosing,
   unknownBudgetByAccount,
@@ -173,6 +174,14 @@ export function reconcileOnce(
             .timed_park_enabled === true,
       }),
     expireParked: (options) => expireParkedGroups(db, options),
+    // Reminders go only for parks the clock made, so off with them.
+    remindParked: async (options) =>
+      remindParkedGroups(db, {
+        ...options,
+        enabled:
+          (await createPostgresInstallationConfigStore(db).readAll())
+            .timed_park_enabled === true,
+      }),
     announceInputReturns: (options) => announceLapsedInputWaits(db, options),
     expireDecisions: (options) => expireAuthzDecisions(db, options),
     expireToolAudits: (options) => expireToolCallAudits(db, options),

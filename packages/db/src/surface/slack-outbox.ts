@@ -62,6 +62,7 @@ import {
   createPostgresPushRequests,
   toolSummaryContext,
 } from "../action/push-requests.ts";
+import { administers } from "../access-control/index.ts";
 import { releaseSuperseded } from "../agents/agents.ts";
 import { UUID } from "../control-shared.ts";
 import {
@@ -370,7 +371,8 @@ const addressed = (
     WHERE ${stopCovers(row)} AND b.emergency_stopped_at IS NOT NULL
   ))
   AND (${row}.kind <> 'channel_notice' OR ${channelNoticeCurrent(row, noticeVersions)})
-  AND (${row}.session_id IS NULL OR EXISTS (
+  -- An approval wait's direct message goes to a person, not to a thread.
+  AND (${row}.session_id IS NULL OR ${row}.kind = 'approval_dm' OR EXISTS (
     SELECT 1 FROM session_links l
     WHERE l.id = ${row}.session_link_id AND ${linkTakes(row)}
   ) OR (${row}.session_link_id IS NULL AND EXISTS (
@@ -541,6 +543,40 @@ const outboxRow = (alias: OutboxAlias) =>
         ? sql.raw("c")
         : sql.raw('"slack_outbox"');
 
+// An approval wait's row (approvalWaitDedupeKey) goes while its group still
+// waits: a parked request of the turn unanswered, and the session paused by
+// the platform on it, not by a person. A direct message also needs its
+// person still the agent's admin (or, told as the requester, still a member)
+// with the Slack account it goes to still linked. Whether they are in a
+// private channel was read when it was written, from the cached list.
+const approvalWaits = (db: Database, row: SQL) => sql`(
+  ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
+  AND EXISTS (
+    SELECT 1 FROM pending_requests pr
+    JOIN sessions s ON s.id = pr.session_id
+    WHERE pr.session_id = ${row}.session_id
+      AND pr.turn_id = split_part(${row}.dedupe_key, ':', 2)::bigint
+      AND pr.parked_at IS NOT NULL
+      AND pr.resolved_at IS NULL
+      AND s.admission_state = 'paused'
+      AND s.pause_reason = 'awaiting_input'
+  )
+  AND (${row}.kind <> 'approval_dm' OR EXISTS (
+    SELECT 1 FROM memberships m
+    JOIN users u ON u.id = m.user_id AND u.disabled_at IS NULL
+    JOIN linked_accounts la ON la.user_id = m.user_id
+      AND la.workspace_id = m.workspace_id
+      AND la.provider = 'slack'
+      AND la.status = 'active'
+      AND la.external_user_id = ${row}.channel_id
+    WHERE m.workspace_id = ${row}.workspace_id
+      AND m.user_id = split_part(${row}.dedupe_key, ':', 4)::uuid
+      AND m.disabled_at IS NULL
+      AND (${row}.body->>'approver_as' = 'requester'
+        OR ${administers(db, sql`m.workspace_id`, sql`m.user_id`, sql`${row}.agent_id`)})
+  ))
+)`;
+
 // An input notice's request still waits on a person: a card's own request,
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
@@ -556,7 +592,8 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
       AND p.state = 'requested'
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
-  ) ELSE true END
+  ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
+  ELSE true END
 )`;
 };
 
@@ -1010,7 +1047,7 @@ export function createPostgresSlackOutboxStore(
     threadStatus: createPostgresSlackThreadStatusStore(db),
 
     async enqueue(input, whileHome) {
-      if (slackOutboxChannelRefused(input.channelId)) {
+      if (slackOutboxChannelRefused(input)) {
         throw new SlackOutboxUserChannelError(input.kind);
       }
       // A row held for a web input's post takes that post's thread later.

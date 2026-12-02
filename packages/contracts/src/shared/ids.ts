@@ -9,6 +9,11 @@ export const brandedSessionIdSchema = z.guid().brand<"SessionId">();
 export type SessionId = z.infer<typeof brandedSessionIdSchema>;
 export const parseSessionId = (value: string): SessionId =>
   brandedSessionIdSchema.parse(value);
+/** A users row's id, checked once where it enters a command of its owner. */
+export const brandedUserIdSchema = z.guid().brand<"UserId">();
+export type UserId = z.infer<typeof brandedUserIdSchema>;
+export const parseUserId = (value: string): UserId =>
+  brandedUserIdSchema.parse(value);
 export const turnIdSchema = z.string().min(1);
 export const attemptIdSchema = z.string().min(1);
 export const executionIdSchema = z.string().min(1);

@@ -243,6 +243,7 @@ export const SLACK_AI_LABELLED_KINDS: Readonly<
   reaction: false,
   conversation_reply: true,
   emergency_stop_notice: true,
+  approval_dm: true,
 };
 
 /**

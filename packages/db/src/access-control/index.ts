@@ -7,7 +7,12 @@ export {
   sessionNoticeThread,
 } from "./action-notices.ts";
 export {
+  enqueueApprovalWaitDm,
+  enqueueApprovalWaitLine,
+} from "./approval-wait-notices.ts";
+export {
   adminByManagingRole,
+  administers,
   reachesBeforePublishNow,
 } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";
@@ -43,8 +48,10 @@ export {
   type Requester,
 } from "./requester-locks.ts";
 export {
+  approverCandidates,
   behindPrivateChannel,
   channelKindOf,
+  createPostgresSessionShareStore,
   requestPlace,
   sessionVisibleTo,
   turnPlace,

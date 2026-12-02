@@ -1,0 +1,195 @@
+import {
+  parseSessionId,
+  SLACK_NOTICE_MESSAGES,
+  type SessionId,
+  type SlackNoticeMessage,
+} from "@werft-ai/contracts";
+import {
+  type AnswerMembershipCheck,
+  type ApprovalReminderStage,
+  approversOf,
+  remindersDue,
+  reminderRecipients,
+} from "@werft-ai/platform";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  approverCandidates,
+  createPostgresSessionShareStore,
+  enqueueApprovalWaitDm,
+  enqueueApprovalWaitLine,
+  turnRowPlace,
+} from "../access-control/index.ts";
+import { dbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import { pendingRequests, sessions } from "../schema.ts";
+
+/** Where a person's Slack account is, in the agent's live install. */
+export type ApprovalWaitSubjects = (input: {
+  workspaceId: string;
+  agentId: string;
+  userId: string;
+}) => Promise<{ installationId: string; slackUserId: string } | null>;
+
+// The words of each stage. The day before expiry says what the others do
+// until its own line is decided.
+const STAGE_MESSAGE = (stage: ApprovalReminderStage): SlackNoticeMessage =>
+  stage === "parked" ? "approvalWaitParked" : "approvalWaitReminder";
+
+// A line in the session's own thread reaches only the people of its
+// channel, so the channel's membership does not hold it back.
+const inThread: AnswerMembershipCheck = {
+  answerMembership: async () => "member",
+};
+
+// A parked request of a timed park its group still waits on.
+const waitingRow = and(
+  isNotNull(pendingRequests.parkAt),
+  isNotNull(pendingRequests.parkedAt),
+  isNull(pendingRequests.resolvedAt),
+);
+
+const pausedOnIt = and(
+  eq(sessions.admissionState, "paused"),
+  eq(sessions.pauseReason, "awaiting_input"),
+);
+
+/**
+ * The reconciler's pass over turns parked on the clock whose requests still
+ * wait: each group gets the line of the stage it is at (`remindersDue`),
+ * once per stage and person: the requester in the session's thread, or
+ * else in a direct message, and the agent's admins in a direct message, for
+ * a person with a linked Slack account. Who is told is who may answer the
+ * request where it was asked (`approversOf`), a private channel's members
+ * as the cached list reads them (`members`). Off while timed parks are.
+ * Returns the sessions told anything (a dry run: those with a group due).
+ */
+export async function remindParkedGroups(
+  db: Database,
+  deps: { members: AnswerMembershipCheck; subjects: ApprovalWaitSubjects },
+  options: { limit: number; dryRun: boolean; enabled: boolean },
+): Promise<SessionId[]> {
+  if (!options.enabled) return [];
+  const groups = await db
+    .select({
+      sessionId: pendingRequests.sessionId,
+      turnRowId: pendingRequests.turnId,
+      parkedAt: sql<Date>`min(${pendingRequests.parkedAt})`.mapWith(
+        pendingRequests.parkedAt,
+      ),
+      expiresAt: sql<Date>`min(${pendingRequests.expiresAt})`.mapWith(
+        pendingRequests.expiresAt,
+      ),
+    })
+    .from(pendingRequests)
+    .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
+    .where(and(waitingRow, pausedOnIt))
+    .groupBy(pendingRequests.sessionId, pendingRequests.turnId)
+    .orderBy(asc(sql`min(${pendingRequests.parkedAt})`))
+    .limit(options.limit);
+  const now = await dbNow(db);
+  const due = groups.filter(
+    (group) =>
+      group.turnRowId !== null &&
+      remindersDue({ ...group, now, waiting: true }).length > 0,
+  );
+  if (options.dryRun) {
+    return [...new Set(due.map((group) => parseSessionId(group.sessionId)))];
+  }
+  const shares = createPostgresSessionShareStore(db);
+  const told = new Set<SessionId>();
+  for (const group of due) {
+    const turnRowId = group.turnRowId as number;
+    const stages = remindersDue({ ...group, now, waiting: true });
+    const at = await turnRowPlace(
+      db,
+      (owner, session) => shares.privateChannels(owner, session),
+      turnRowId,
+    );
+    if (at === null || at.workspaceId === null || at.agentId === null) {
+      continue;
+    }
+    const candidates = await approverCandidates(
+      db,
+      at.workspaceId,
+      at.agentId,
+      at.requesterUserId,
+    );
+    const [inChannel, anywhere] = await Promise.all([
+      approversOf(at, candidates, inThread),
+      approversOf(at, candidates, deps.members),
+    ]);
+    const workspaceId = at.workspaceId;
+    const agentId = at.agentId;
+    // Read outside the session's lock: Slack's rows only, no session state.
+    const sends = await Promise.all(
+      stages.flatMap((stage) =>
+        reminderRecipients(stage, {
+          place: at.place,
+          requesterUserId: at.requesterUserId,
+          approvers: inChannel,
+        }).map(async (recipient) => ({
+          stage,
+          recipient,
+          direct: anywhere.some(
+            (person) => person.userId.toLowerCase() === recipient.userId,
+          ),
+          subject: await deps.subjects({
+            workspaceId,
+            agentId,
+            userId: recipient.userId,
+          }),
+        })),
+      ),
+    );
+    const sent = await db.transaction(async (tx) => {
+      // Judged again under the session row: an answer or a person's pause
+      // since the read above tells no one.
+      const [still] = await tx
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.id, group.sessionId), pausedOnIt))
+        .limit(1)
+        .for("share");
+      if (!still) return false;
+      const [open] = await tx
+        .select({ one: sql<number>`1` })
+        .from(pendingRequests)
+        .where(
+          and(
+            eq(pendingRequests.sessionId, group.sessionId),
+            eq(pendingRequests.turnId, turnRowId),
+            waitingRow,
+          ),
+        )
+        .limit(1);
+      if (!open) return false;
+      let wrote = false;
+      for (const { stage, recipient, direct, subject } of sends) {
+        const row = {
+          sessionId: group.sessionId,
+          turnRowId,
+          stage,
+          recipient,
+          text: (locale: keyof typeof SLACK_NOTICE_MESSAGES) =>
+            SLACK_NOTICE_MESSAGES[locale][STAGE_MESSAGE(stage)],
+        };
+        if (recipient.as === "requester") {
+          const line = await enqueueApprovalWaitLine(tx, row);
+          if (line === "enqueued") wrote = true;
+          if (line !== "no_thread") continue;
+        }
+        if (!direct || subject === null) continue;
+        const dm = await enqueueApprovalWaitDm(tx, {
+          ...row,
+          workspaceId,
+          agentId,
+          subject,
+        });
+        if (dm === "enqueued") wrote = true;
+      }
+      return wrote;
+    });
+    if (sent) told.add(parseSessionId(group.sessionId));
+  }
+  return [...told];
+}
