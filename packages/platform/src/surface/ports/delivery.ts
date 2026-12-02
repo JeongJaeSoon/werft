@@ -3,7 +3,8 @@ export type NoticeRowKind =
   | "notice"
   | "failure_notice"
   | "action_notice"
-  | "model_notice";
+  | "model_notice"
+  | "approval_dm";
 
 /** The row an `Approvable` is handed. */
 export type DecisionRequestRowKind = "input_notice";

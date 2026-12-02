@@ -10,10 +10,13 @@ const TAG = "0309_slack_outbox_channel";
 
 let client: PGlite;
 let before: string;
+let through: string | undefined;
 
 afterEach(async () => {
   await client.close();
   rmSync(before, { recursive: true, force: true });
+  if (through) rmSync(through, { recursive: true, force: true });
+  through = undefined;
 });
 
 async function beforeIt(rows: { kind: string; channelId: string }[]) {
@@ -94,9 +97,11 @@ describe("0309 slack_outbox_channel_check", () => {
     const kept = await constraintIds();
 
     // The operator deletes the row and runs migrate again: the same
-    // constraint is validated, never dropped and added anew.
+    // constraint is validated, never dropped and added anew. (A later
+    // migration widens it by dropping and adding; this stops before that.)
     await client.exec("DELETE FROM slack_outbox");
-    await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+    through = migrationsThrough(TAG);
+    await migrate(drizzle(client), { migrationsFolder: through });
     expect(await validated()).toEqual([true]);
     expect(await constraintIds()).toEqual(kept);
   });

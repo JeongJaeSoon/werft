@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { APPROVAL_PLACE_VALUES } from "../api/event.ts";
 import { USER_LOCALE_VALUES } from "./auth.ts";
 import {
   AUTHORIZATION_REASON_VALUES,
@@ -6,7 +7,11 @@ import {
   authorizationSurfaceSchema,
   slackUserKindOf,
 } from "./authorization.ts";
-import { SLACK_NOTICE_MESSAGES, slackNoticeFor } from "./slack-notices.ts";
+import {
+  approvalWaitText,
+  SLACK_NOTICE_MESSAGES,
+  slackNoticeFor,
+} from "./slack-notices.ts";
 
 const links = { connectUrl: "https://app.example/settings/accounts" };
 const deny = (reason_code: AuthorizationReason) => ({
@@ -225,5 +230,49 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
       }
       expect(m.failed.toLowerCase()).toContain(later);
     });
+  }
+});
+
+describe("approvalWaitText", () => {
+  const expiresAt = new Date("2026-12-09T03:04:59.900Z");
+  const date =
+    "<!date^1796785499^{date_short_pretty} {time}|2026-12-09 03:04 UTC>";
+  const slack = new Set(["public_channel", "private_channel", "dm"]);
+
+  for (const locale of USER_LOCALE_VALUES) {
+    const m = SLACK_NOTICE_MESSAGES[locale];
+    test.each(APPROVAL_PLACE_VALUES.map((place) => [place]))(
+      `${locale}: a request asked in %s says to carry on where it was asked`,
+      (place) => {
+        const go = slack.has(place)
+          ? m.approvalWaitContinueThread
+          : m.approvalWaitContinueWeb;
+        const other = slack.has(place)
+          ? m.approvalWaitContinueWeb
+          : m.approvalWaitContinueThread;
+        const said = (stage: "parked" | "reminder" | "last") =>
+          approvalWaitText(locale, { stage, expiresAt, place });
+        expect(said("parked")).toBe(
+          m.approvalWaitParked
+            .replace("{time}", date)
+            .replace("{continue}", go),
+        );
+        expect(said("last")).toBe(
+          m.approvalWaitLastDay
+            .replace("{time}", date)
+            .replace("{continue}", go),
+        );
+        expect(said("reminder")).toBe(
+          m.approvalWaitReminder.replace("{time}", date),
+        );
+        for (const stage of ["parked", "reminder", "last"] as const) {
+          expect(said(stage)).toContain(date);
+          expect(said(stage)).not.toContain(other);
+          expect(said(stage).replace(date, "")).not.toMatch(
+            /\{(time|continue)\}/,
+          );
+        }
+      },
+    );
   }
 });

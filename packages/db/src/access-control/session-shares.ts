@@ -624,7 +624,7 @@ const sessionKey = alias(apiKeys, "session_key");
 const turnKey = alias(apiKeys, "turn_key");
 const rootKey = alias(apiKeys, "root_key");
 
-function placeRows(db: Database, where: SQL) {
+function placeQuery(db: Database, where: SQL) {
   return db
     .select({
       ownerId: sessions.ownerId,
@@ -668,9 +668,10 @@ function placeRows(db: Database, where: SQL) {
       eq(conversations.id, sessions.parentConversationId),
     )
     .leftJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
-    .where(where)
-    .limit(1);
+    .where(where);
 }
+
+const placeRows = (db: Database, where: SQL) => placeQuery(db, where).limit(1);
 
 async function placeOf(
   row: PlaceRow | undefined,
@@ -751,6 +752,26 @@ export async function turnRowPlace(
 ): Promise<RequestPlace | null> {
   const [row] = await placeRows(db, eq(turns.id, turnRowId));
   return placeOf(row, channels);
+}
+
+/**
+ * The places of every turn `where` picks (given the turn row's id), in one
+ * read, each with its session. No private channel's list is read: its
+ * members are Slack's to say, so a judgement of who may answer there finds
+ * no one.
+ */
+export async function turnPlacesWithoutChannels(
+  db: Database,
+  where: (turnRowId: SQL) => SQL,
+): Promise<(RequestPlace & { sessionId: string })[]> {
+  return (await placeQuery(db, where(sql`${turns.id}`))).map((row) => ({
+    sessionId: row.sessionId,
+    workspaceId: row.workspaceId,
+    agentId: row.agentId,
+    place: approvalPlaceOf(row),
+    requesterUserId: requesterOfPlace(row),
+    channels: [],
+  }));
 }
 
 /** SessionShareStore.approverCandidates. */

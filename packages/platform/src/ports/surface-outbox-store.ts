@@ -55,6 +55,11 @@ import type {
  * `emergency_stop_notice`: the one line telling a channel its agent was
  * stopped in an emergency, outside any thread (`threadTs` ""), with no
  * session; the only row the channel takes while it is stopped.
+ * `approval_dm`: a parked turn's approval wait told to one approver in their
+ * direct message with the agent (`channelId` is their Slack user id,
+ * `threadTs` ""), with a link to the session. Sent only while the turn's
+ * group is open, its session paused waiting on it, and that person may still
+ * answer it.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -71,6 +76,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "reaction",
   "conversation_reply",
   "emergency_stop_notice",
+  "approval_dm",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -149,6 +155,11 @@ export type SurfaceOutboxBody = {
    */
   held_from_ts?: string;
   held_turns?: number;
+  /**
+   * On an `approval_dm`: whether its person was told as the requester or as
+   * one of the agent's admins, which is checked again before it goes.
+   */
+  approver_as?: "requester" | "agent_admin";
 };
 
 export type SurfaceOutboxEntry = {

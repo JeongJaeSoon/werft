@@ -65,6 +65,43 @@
 | 사람이 넘겨받은 pause의 묶음이 만료로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다 | `packages/db/src/timed-park.test.ts`의 `on: a park a person took over stays paused when its requests expire` |
 | 꺼진 동안 답 없이 모두 만료된 시스템 park가 거절로 이어 감 | 잇지 않는다. 사람의 resume을 기다린다(바뀌기 전과 같다) | 같은 파일의 `off (nothing saved): an all-expired system park stays paused for a person's resume, as before`, `off (saved false): an all-expired system park stays paused for a person's resume, as before` |
 
+#### park된 묶음의 알림
+
+시간 park로 멈춘 turn의 요청 묶음(`park_at`과 `parked_at`이 있고 답이 없는 요청)이 답을 기다리는 동안 reconciler pass(`remindParkedGroups`, `packages/db/src/sessions/approval-reminders.ts`)가 승인자에게 알린다. 설치 키 `timed_park_enabled`가 꺼져 있으면 읽지도 쓰지도 않는다. 단계는 park 확정 시각(`parked_at`)과 묶음의 가장 이른 만료(`expires_at`)로 정한다(`reminderStage`, `packages/platform/src/sessions/approval-reminders.ts`).
+
+| 단계 | 시작 | 받는 사람 |
+| --- | --- | --- |
+| `parked` | park 확정 | 요청자. 요청자를 두지 않는 자리(예약 실행)는 에이전트 관리자 |
+| `first` | park + 4시간 | 에이전트 관리자. 관리자를 두지 않는 자리(DM)는 요청자 |
+| `day_N` | park + 4시간 + N일 | 요청자와 에이전트 관리자 |
+| `last` | 만료 1일 전 | 요청자와 에이전트 관리자 |
+| 없음 | 만료, 또는 묶음이 더는 기다리지 않음 | 아무도 |
+
+- 단계는 앞으로만 간다. 남은 수명이 하루보다 짧으면 park 때부터 `last`다.
+- pass가 늦으면 지금 단계 하나만 보내고 건너뛴 단계는 보내지 않는다. `parked`는 아직 보내지 않았으면 함께 보낸다.
+- 받는 사람은 승인자 표(`approversOf`)가 그 자리에서 답할 수 있다고 한 사람 가운데 요청자와 그 에이전트의 관리자다. 둘 다 아닌 작업 공간 관리자는 받지 않는다. 요청자이면서 관리자인 사람은 요청자로 한 번 받는다.
+- 요청자는 세션의 Slack 스레드가 있으면 그 스레드에 한 줄을 받고, 없으면 연결된 Slack 계정으로 DM(`approval_dm`)을 받는다. 에이전트 관리자는 DM으로 받는다. 연결된 Slack 계정이 없는 사람에게는 Slack으로 보내지 않는다. 비공개 채널 자리의 DM은 채널 멤버 캐시가 멤버라고 확인한 사람에게만 간다.
+- 줄은 묶음의 가장 이른 만료를 Slack 날짜로 적어 받는 사람의 시간대로 보이고, 그때까지 답이 없으면 거절로 본다고 말한다. `parked`와 `last` 줄은 작업이 열려 있어 이어 말할 수 있다고 덧붙이며, 이어 말할 곳은 요청한 자리로 나뉜다. Slack(공개·비공개 채널, DM)에서 한 요청은 같은 스레드, 콘솔·API·예약 실행은 웹의 세션이다(`approvalWaitText`, `packages/contracts/src/access-control/slack-notices.ts`. 시험은 `slack-notices.test.ts`의 `approvalWaitText`).
+- 관리자 홈 '지금 할 일'의 멈춘 세션 건수(`parked_wait_count`, `agentSummaries`)는 보는 사람이 관리하는 에이전트의 세션 가운데 그 묶음을 보는 사람이 승인할 수 있는 것만 센다. 판정은 알림 받는 사람을 정하는 `approversOf`와 같다. 그래서 Slack DM에서 한 요청은 요청자에게만 세고, 비공개 채널에서 한 요청은 아무에게도 세지 않는다. 비공개 채널의 멤버는 Slack에 물어야 알 수 있는데(멤버 캐시는 TTL 동안만 남는다) 홈을 그릴 때는 묻지 않기 때문이다. 시험은 `packages/db/src/approval-reminders.test.ts`의 `a request asked in %s counts for the agent's admins who may approve it there, and no other`(콘솔, 공개 채널, 비공개 채널, DM)다.
+- 한 사람은 한 단계를 한 번만 받는다. dedupe 키는 `approval_wait:<turn 행 id>:<단계>:<사람>`이고, 스레드 줄은 `:<link id>`를 더한다.
+- 보내기 직전(outbox claim)에 묶음이 아직 열려 있는지(답 없는 park 요청이 남았는지)와 세션이 `paused(awaiting_input)`인지 다시 본다. DM은 받는 사람이 아직 그 작업 공간의 활성 사용자인지, 그 Slack 계정 연결이 살아 있는지, 요청자이거나 아직 에이전트 관리자인지도 본다. 하나라도 아니면 보내지 않고 `not_addressed`로 닫는다.
+- `approval_dm`은 Slack 사용자 id를 채널로 쓰는 유일한 kind다. 다른 kind는 DB(`slack_outbox_channel_check`)와 전달(`user_channel`)에서 거절된다.
+
+판정표 전체를 `packages/platform/src/sessions/approval-reminders.test.ts`의 `reminderStage, every case`와 `reminderRecipients, every place and stage`가 고정한다.
+
+막을 전이:
+
+| 막을 전이 | 답 | 시험 |
+| --- | --- | --- |
+| 같은 사람에게 같은 단계를 두 번 | 한 번만 보낸다 | `packages/db/src/approval-reminders.test.ts`의 `the park tells its requester, four hours on its agent's admin, each day after and the day before expiry both: each once, in a DM, to no one else` |
+| 놓친 단계를 몰아서 | 지금 단계와 park 줄만 보낸다 | 같은 파일의 `a pass after an outage sends the stage it finds and the park's line, not the stages it missed`, `packages/platform/src/sessions/approval-reminders.test.ts`의 `a late pass sends the stage it finds, not the ones it missed, and the park's line if it never went` |
+| 시간 park가 꺼진 동안 알림 | 읽지도 쓰지도 않는다 | `packages/db/src/approval-reminders.test.ts`의 `while timed parks are off nothing is read or written` |
+| park 시각이 없는 묶음에 알림 | 보내지 않는다 | 같은 파일의 `a group the clock did not park (no park time) is not reminded` |
+| 모든 요청에 답한 뒤 다음 단계 | 쓰지 않고, 아직 보내지 않은 행은 `not_addressed`로 닫는다 | 같은 파일의 `an answer to every request: no later stage is told, and a row not yet sent is closed unsent` |
+| 사람이 resume했거나 직접 pause한 세션에 알림 | 쓰지 않고, 아직 보내지 않은 행은 닫는다 | 같은 파일의 `a person who took the pause over (resumed, or paused it themselves) stops the reminders` |
+| 관리자 자리를 잃었거나 Slack 연결을 끊은 사람에게 이미 쓴 DM | 보내지 않는다 | 같은 파일의 `an admin who is the agent's admin no more, or unlinked the account, is not sent the DM written before` |
+| 다른 kind의 행이 Slack 사용자 id를 채널로 | 거절한다 | 같은 파일의 `an approval wait's DM may name a Slack user as its channel; no other kind may`, `packages/contracts/src/access-control/slack-outbox-channel.test.ts`의 `refuses a Slack user id as the channel, but for an approval wait's direct message` |
+
 요청을 만드는 것은 둘이다.
 
 - 질문 요청: 에이전트가 사람에게 묻는 질문.
@@ -397,7 +434,7 @@ terminate는 사람이 세션을 강제로 끝내는 제어다(`POST /v1/session
 - 공유 채널에서는 내부 사람이 일으킨 안내를 다른 조직 사람도 같은 스레드에서 본다.
 - 판정은 inbox가 이벤트를 처리할 때의 상태로 한다. 안내를 큐에 넣은 뒤 에이전트가 다시 켜지거나 바인딩이 바뀌어도 그 안내는 취소하지 않는다.
 - dedupe 키는 설치·채널·사람·문구·이벤트의 UTC 날짜다. 한 판정에 듣기 `off`와 에이전트 정지가 겹치면 정지 안내가 이긴다. 같은 날 다른 판정에서 다른 문구가 나오면 문구마다 한 번씩 나간다.
-- 바인딩 없는 채널과 승인 대기 채널의 안내는 멘션한 사람에게만 보이는 ephemeral이다(outbox kind `notice`). 인가 판정을 만들지 않는다. 다른 조직 사람에게는 쓰지 않는다. 문구는 채널이나 에이전트 이름을 넣지 않는다. 바인딩 없는 채널의 안내에는 그 사람이 이 워크스페이스의 활성 사용자에 연결돼 있을 때만 콘솔의 에이전트 목록 링크를 단다. rollout `on`에서 Slack이 공개 채널을 이제 비공개라고 알려 승인 대기로 바뀔 때의 `pendingApproval`도 같은 하루 한 번 키를 쓰고, 다른 조직 사람에게는 쓰지 않는다. rollout `off`·`shadow`의 승인 대기 채널과 묶인 스레드의 안내는 지금처럼 인가 판정이 스레드 키로 단다(하루 한 번이 아니라 스레드마다 한 번). rollout `on`에서 처리표가 에이전트 정지를 본 채널이 비공개로 바뀌면 승인 대기로만 바꾸고 아무것도 달지 않는다. 그래서 같은 사람이 같은 날 그 채널에서 다시 멘션해도 승인 대기 안내는 한 번이다. 앞의 다른 성질(승인 시각, 다시 읽은 바인딩, 채널 종류 확인, 공유 채널에서 함께 봄)은 스레드 공개 줄의 것이다.
+- 바인딩 없는 채널과 승인 대기 채널의 안내는 멘션한 사람에게만 보이는 ephemeral이다(outbox kind `notice`). 승인 대기 안내는 스레드 밖 멘션이면 채널 수준(`thread_ts` 없음)에, 스레드 안 멘션이면 그 스레드에 단다. 멘션이 열 스레드는 아무도 열어 보지 않아 거기 단 ephemeral은 보이지 않기 때문이다. 인가 판정을 만들지 않는다. 다른 조직 사람에게는 쓰지 않는다. 문구는 채널이나 에이전트 이름을 넣지 않는다. 바인딩 없는 채널의 안내에는 그 사람이 이 워크스페이스의 활성 사용자에 연결돼 있을 때만 콘솔의 에이전트 목록 링크를 단다. rollout `on`에서 Slack이 공개 채널을 이제 비공개라고 알려 승인 대기로 바뀔 때의 `pendingApproval`도 같은 하루 한 번 키를 쓰고, 다른 조직 사람에게는 쓰지 않는다. rollout `off`·`shadow`의 승인 대기 채널과 묶인 스레드의 안내는 지금처럼 인가 판정이 스레드 키로 단다(하루 한 번이 아니라 스레드마다 한 번). rollout `on`에서 처리표가 에이전트 정지를 본 채널이 비공개로 바뀌면 승인 대기로만 바꾸고 아무것도 달지 않는다. 그래서 같은 사람이 같은 날 그 채널에서 다시 멘션해도 승인 대기 안내는 한 번이다. 앞의 다른 성질(승인 시각, 다시 읽은 바인딩, 채널 종류 확인, 공유 채널에서 함께 봄)은 스레드 공개 줄의 것이다.
 - 웹에서 `mode` `off`로 끈 바인딩은 이 안내를 받지 않는다. rollout `on`에서는 조용하고, `off`·`shadow`에서는 지금처럼 인가 판정의 거절 안내가 나간다.
 - 소유자 없음이 되기 전에 버퍼에 담긴 글은 지우지 않는다. 버퍼의 수명(10분)이 지나면 사라진다. 비활성은 버퍼의 정리 길이 따로 지운다.
 

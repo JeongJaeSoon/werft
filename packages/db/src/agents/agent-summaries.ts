@@ -7,10 +7,25 @@ import {
   storedAgentCapabilitiesSchema,
 } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
-import { IN_FLIGHT_STATUSES } from "@werft-ai/platform";
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
-import { insideAgent } from "../access-control/administers.ts";
-import { sessionVisibleTo } from "../access-control/session-shares.ts";
+import { approversOf, IN_FLIGHT_STATUSES } from "@werft-ai/platform";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import {
+  agentsAdministeredBy,
+  insideAgent,
+} from "../access-control/administers.ts";
+import {
+  sessionVisibleTo,
+  turnPlacesWithoutChannels,
+} from "../access-control/session-shares.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -29,6 +44,7 @@ import {
   surfaceBindings,
   users,
 } from "../schema.ts";
+import { parkedGroupWaits } from "../sessions/index.ts";
 import { actionableOfSession } from "../sessions/pending-status.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
@@ -56,7 +72,7 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 
 /**
- * The summaries of a page of agents in eight statements whatever its size,
+ * The summaries of a page of agents in nine statements whatever its size,
  * matching what the agent, admins, bindings, session list and Slack reads
  * would show one by one.
  */
@@ -236,6 +252,18 @@ export async function agentSummaries(
             isNull(surfaceBindings.revokedAt),
           ),
         )})`,
+      pendingChannels: sql<number>`(${db
+        .select({ count: sql`count(*)::int` })
+        .from(surfaceBindings)
+        .where(
+          and(
+            eq(surfaceBindings.workspaceId, slackApps.workspaceId),
+            eq(surfaceBindings.agentId, slackApps.agentId),
+            eq(surfaceBindings.surface, "slack"),
+            eq(surfaceBindings.status, "pending_approval"),
+            isNull(surfaceBindings.revokedAt),
+          ),
+        )})`,
     })
     .from(slackApps)
     .where(
@@ -295,6 +323,49 @@ export async function agentSummaries(
             : row.eventsState === "failed"
               ? "events_failed"
               : null,
+    ]),
+  );
+  // Apart from the steps above, which would hide it, and only for those who
+  // may approve the channels: anyone else would be sent to a tab with no
+  // approve button.
+  const approves = await agentsAdministeredBy(db, workspaceId, userId, found);
+  // The sessions parked waiting on an approval the viewer may give,
+  // whatever their stored status (a parked session may read as idle).
+  // Judged as a reminder's recipients are (approversOf), for an agent the
+  // viewer administers, as the row is an agent admin's: so a Slack DM's
+  // request counts for its requester only, and a private channel's for no
+  // one, its members being Slack's to say.
+  const parked = new Map<string, Set<string>>();
+  // The role adds nothing: an agent admin may answer wherever a workspace
+  // manager may.
+  const viewerAsAdmin = { userId, role: "member" as const, agentAdmin: true };
+  for (const at of await turnPlacesWithoutChannels(
+    db,
+    (turnRowId) =>
+      and(
+        eq(sessions.ownerId, workspaceId),
+        inArray(
+          agentReleases.agentId,
+          found.filter((id) => approves.has(id)),
+        ),
+        sessionVisibleTo(db, viewer),
+        parkedGroupWaits(sql`"sessions"."id"`, turnRowId),
+      ) as SQL,
+  )) {
+    if (at.agentId === null) continue;
+    if ((await approversOf(at, [viewerAsAdmin], undefined)).length === 0) {
+      continue;
+    }
+    const sessionIds = parked.get(at.agentId) ?? new Set<string>();
+    sessionIds.add(at.sessionId);
+    parked.set(at.agentId, sessionIds);
+  }
+  const pendingChannels = new Map(
+    slackRows.map((row) => [
+      row.agentId,
+      row.installed && row.agentId !== null && approves.has(row.agentId)
+        ? row.pendingChannels
+        : 0,
     ]),
   );
 
@@ -380,7 +451,9 @@ export async function agentSummaries(
       admins: admins.get(version.agentId) ?? [],
       needs_input_count: live.get(version.agentId)?.needsInput ?? 0,
       running_count: live.get(version.agentId)?.running ?? 0,
+      parked_wait_count: parked.get(version.agentId)?.size ?? 0,
       slack_action: slack.get(version.agentId) ?? null,
+      pending_channel_count: pendingChannels.get(version.agentId) ?? 0,
       engine: engines.get(version.agentId) ?? null,
       channels: channelsOf(
         slackInstalled.has(version.agentId),

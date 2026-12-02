@@ -4,6 +4,7 @@ import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   Agent,
   AgentListItem,
+  AgentSlackAction,
   ApiKeyView,
   InstallationLimitsResponse,
   ListSessionsResponse,
@@ -67,7 +68,7 @@ import {
   Link as LinkIcon,
   List,
 } from "lucide-react";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, Fragment, type ReactNode, useState } from "react";
 import {
   administeredAgentsQuery,
   agentCountsQuery,
@@ -195,9 +196,11 @@ export function HomeScreen() {
     enabled: managesAgents,
   });
   const pendingSkills = usePendingSkillCount();
+  // An agent's admins act on its Slack tab too, approving its channels the
+  // workspace role alone does not let them.
   const slackActions = useQuery({
     ...agentSlackActionsQuery(client),
-    enabled: managesAgents,
+    enabled: managesAgents || managed.length > 0,
   });
   const sessions = useSessions();
   const waiting = useQuery(waitingSessionsQuery(client));
@@ -954,7 +957,8 @@ function ArrowLink({
 const TODO_LIMIT = 3;
 
 /**
- * What the agents' Slack tabs ask a person to do, each row opening that tab.
+ * What the agents' Slack tabs ask a person to do, each row opening that tab,
+ * and the agents' sessions parked waiting on approval.
  * Hidden when nothing is asked; the agents list shows every one.
  */
 function SlackTodo({
@@ -1005,41 +1009,87 @@ function SlackTodo({
         ) : null}
         {agents.slice(0, TODO_LIMIT).map((agent) => {
           const action = agent.summary?.slack_action;
-          if (!action) return null;
-          const title = t("home.todo.slack", {
-            reason: t(`agents.slackAction.${action}`),
-          });
+          const parked = agent.summary?.parked_wait_count ?? 0;
+          const pending = (agent.summary?.pending_channel_count ?? 0) > 0;
           return (
-            <RowListItem key={agent.id}>
-              <RowLines>
-                <Heading level={3} className="font-medium text-control">
-                  {title}
-                </Heading>
-                <Text variant="meta" className="[overflow-wrap:anywhere]">
-                  {t("home.todo.note", {
-                    agent: agent.name,
-                    effect: t(`home.todo.effect.${action}`),
-                  })}
-                </Text>
-              </RowLines>
-              <RowAction asChild>
-                <Link
-                  to="/agents/$id"
-                  params={{ id: agent.id }}
-                  search={{ tab: "slack" }}
-                  aria-label={t("home.todo.ctaName", {
-                    action: t(`home.todo.cta.${action}`),
-                    agent: agent.name,
-                  })}
-                >
-                  {t(`home.todo.cta.${action}`)}
-                </Link>
-              </RowAction>
-            </RowListItem>
+            <Fragment key={agent.id}>
+              {action ? <SlackTodoRow agent={agent} action={action} /> : null}
+              {pending && action !== "channel_pending" ? (
+                <SlackTodoRow agent={agent} action="channel_pending" />
+              ) : null}
+              {parked > 0 ? (
+                <RowListItem>
+                  <RowLines>
+                    <Heading level={3} className="font-medium text-control">
+                      {t("home.todo.parked", { count: parked })}
+                    </Heading>
+                    <Text variant="meta" className="[overflow-wrap:anywhere]">
+                      {t("home.todo.note", {
+                        agent: agent.name,
+                        effect: t("home.todo.effect.parked"),
+                      })}
+                    </Text>
+                  </RowLines>
+                  <RowAction asChild>
+                    <Link
+                      to="/sessions"
+                      search={{ status: "needs_input" }}
+                      aria-label={t("home.todo.ctaName", {
+                        action: t("home.todo.cta.parked"),
+                        agent: agent.name,
+                      })}
+                    >
+                      {t("home.todo.cta.parked")}
+                    </Link>
+                  </RowAction>
+                </RowListItem>
+              ) : null}
+            </Fragment>
           );
         })}
       </RowList>
     </Section>
+  );
+}
+
+/** One thing an agent's Slack tab asks, opening that tab. */
+function SlackTodoRow({
+  agent,
+  action,
+}: {
+  readonly agent: AgentListItem;
+  readonly action: AgentSlackAction;
+}) {
+  const { t } = useI18n();
+  return (
+    <RowListItem>
+      <RowLines>
+        <Heading level={3} className="font-medium text-control">
+          {t("home.todo.slack", {
+            reason: t(`agents.slackAction.${action}`),
+          })}
+        </Heading>
+        <Text variant="meta" className="[overflow-wrap:anywhere]">
+          {t("home.todo.note", {
+            agent: agent.name,
+            effect: t(`home.todo.effect.${action}`),
+          })}
+        </Text>
+      </RowLines>
+      <RowAction asChild>
+        <Link
+          to="/agents/$id"
+          params={{ id: agent.id }}
+          search={{ tab: "slack" }}
+          aria-label={t("home.todo.ctaName", {
+            action: t(`home.todo.cta.${action}`),
+            agent: agent.name,
+          })}
+        >
+          {t(`home.todo.cta.${action}`)}
+        </Link>
+      </RowAction>
+    </RowListItem>
   );
 }
 

@@ -21,6 +21,10 @@ export {
   werftBotUserIds,
 } from "./agent-identities.ts";
 export { holdsRight, lockedRole } from "./api-keys.ts";
+export {
+  approvalWaitRecipientHolds,
+  userLocale,
+} from "./approval-wait-recipients.ts";
 export { expireByAuditRetention } from "./authz-decisions.ts";
 export {
   lockTeamsForRule,
@@ -43,8 +47,10 @@ export {
   type Requester,
 } from "./requester-locks.ts";
 export {
+  approverCandidates,
   behindPrivateChannel,
   channelKindOf,
+  createPostgresSessionShareStore,
   requestPlace,
   sessionVisibleTo,
   turnPlace,

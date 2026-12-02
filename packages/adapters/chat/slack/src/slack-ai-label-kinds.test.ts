@@ -25,6 +25,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   welcome: true,
   action_notice: true,
   model_notice: true,
+  approval_dm: true,
   channel_notice: true,
   progress: true,
   conversation_reply: true,

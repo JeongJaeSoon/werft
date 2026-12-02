@@ -82,12 +82,18 @@ export const homeKo = {
   "home.todo.cta.install": "앱 설치",
   "home.todo.cta.reinstall": "앱 다시 설치",
   "home.todo.cta.home_unset": "홈 채널 고르기",
+  "home.todo.cta.channel_pending": "채널 승인",
+  "home.todo.cta.parked": "요청 보기",
+  "home.todo.parked": "승인을 기다리며 멈춘 세션 {count}개",
+  "home.todo.effect.parked": "답하면 이어서 하고, 답이 없으면 만료됩니다.",
   "home.todo.effect.events_failed": "멘션을 받지 못하고 있습니다",
   "home.todo.effect.events_unverified":
     "Slack이 주소를 확인할 때까지 멘션을 받지 못합니다",
   "home.todo.effect.install": "설치해야 Slack에서 쓸 수 있습니다",
   "home.todo.effect.reinstall": "봇 연결이 끊겨 Slack에서 답하지 않습니다",
   "home.todo.effect.home_unset": "홈 채널을 고르면 채널을 연결할 수 있습니다",
+  "home.todo.effect.channel_pending":
+    "승인 전에는 그 채널에서 답하지 않습니다.",
   "home.requests.title": "답이 필요한 요청",
   "home.requests.all": "전체 보기",
   "home.requests.more": "다른 세션 {count}개 더 보기",
@@ -186,6 +192,10 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.install": "Install app",
   "home.todo.cta.reinstall": "Reinstall app",
   "home.todo.cta.home_unset": "Choose home channel",
+  "home.todo.cta.channel_pending": "Approve channel",
+  "home.todo.cta.parked": "View requests",
+  "home.todo.parked": "{count} sessions paused, waiting for approval",
+  "home.todo.effect.parked": "Answer to continue; with no answer, it expires.",
   "home.todo.effect.events_failed": "Mentions are not reaching it",
   "home.todo.effect.events_unverified":
     "Mentions will not reach it until Slack verifies the URL",
@@ -194,6 +204,8 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "The bot was disconnected, so it does not answer in Slack",
   "home.todo.effect.home_unset":
     "Pick a home channel before connecting channels",
+  "home.todo.effect.channel_pending":
+    "It won't answer in that channel until approved.",
   "home.requests.title": "Requests waiting on you",
   "home.requests.all": "View all",
   "home.requests.more": "{count} more sessions",
@@ -293,6 +305,11 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.install": "アプリをインストール",
   "home.todo.cta.reinstall": "アプリを再インストール",
   "home.todo.cta.home_unset": "ホームチャンネルを選ぶ",
+  "home.todo.cta.channel_pending": "チャンネルを承認",
+  "home.todo.cta.parked": "リクエストを見る",
+  "home.todo.parked": "承認待ちで停止中のセッション {count} 件",
+  "home.todo.effect.parked":
+    "回答すると続きます。回答がなければ期限切れになります。",
   "home.todo.effect.events_failed": "メンションを受け取れていません",
   "home.todo.effect.events_unverified":
     "Slack が URL を確認するまでメンションを受け取れません",
@@ -300,6 +317,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.effect.reinstall": "ボットの接続が切れ、Slack で応答しません",
   "home.todo.effect.home_unset":
     "ホームチャンネルを選ぶとチャンネルを接続できます",
+  "home.todo.effect.channel_pending":
+    "承認するまでそのチャンネルでは応答しません。",
   "home.requests.title": "対応が必要なリクエスト",
   "home.requests.all": "すべて表示",
   "home.requests.more": "ほか {count} 件のセッション",

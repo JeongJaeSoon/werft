@@ -92,8 +92,10 @@ const listed = (
     bound_credential_refs: [],
     admins: ["Owner"],
     slack_action: null,
+    pending_channel_count: 0,
     engine: null,
     channels: [],
+    parked_wait_count: 0,
     ...counts,
   },
 });

@@ -1,0 +1,278 @@
+import { describe, expect, test } from "bun:test";
+import { parseUserId } from "@werft-ai/contracts";
+import { approversOf } from "../access-control/approvers.ts";
+import type { AnswerMembership } from "../surface/ports/channel-member-checkable.ts";
+import {
+  APPROVAL_REMINDER_EVERY_MS,
+  APPROVAL_REMINDER_FIRST_MS,
+  APPROVAL_REMINDER_LAST_MS,
+  type ApprovalReminderStage,
+  approvalWaitDedupeKey,
+  reminderRecipients,
+  reminderStage,
+  remindersDue,
+} from "./approval-reminders.ts";
+import type {
+  ApprovalPlace,
+  ApproverCandidate,
+  RequestPlace,
+} from "./ports/session-share-store.ts";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const REGISTERED = Date.parse("2026-12-01T09:00:00Z");
+const PARKED = REGISTERED + 5 * MINUTE;
+const EXPIRES = REGISTERED + 7 * DAY;
+
+const at = (ms: number, waiting = true, expires = EXPIRES) =>
+  reminderStage({
+    parkedAt: new Date(PARKED),
+    expiresAt: new Date(expires),
+    now: new Date(ms),
+    waiting,
+  });
+
+// The order the stages come in; "last" closes it, and none comes back.
+const rank = (stage: ApprovalReminderStage): number =>
+  stage === "parked"
+    ? 0
+    : stage === "first"
+      ? 1
+      : stage === "last"
+        ? Number.MAX_SAFE_INTEGER
+        : 1 + Number(stage.slice("day_".length));
+
+describe("reminderStage, every case", () => {
+  test("at each boundary the wait is at one stage, the next one starting on it", () => {
+    const cases: [number, ApprovalReminderStage | null][] = [
+      [PARKED, "parked"],
+      [PARKED + APPROVAL_REMINDER_FIRST_MS - 1, "parked"],
+      [PARKED + APPROVAL_REMINDER_FIRST_MS, "first"],
+      [
+        PARKED + APPROVAL_REMINDER_FIRST_MS + APPROVAL_REMINDER_EVERY_MS - 1,
+        "first",
+      ],
+      [
+        PARKED + APPROVAL_REMINDER_FIRST_MS + APPROVAL_REMINDER_EVERY_MS,
+        "day_1",
+      ],
+      [
+        PARKED + APPROVAL_REMINDER_FIRST_MS + 2 * APPROVAL_REMINDER_EVERY_MS,
+        "day_2",
+      ],
+      [EXPIRES - APPROVAL_REMINDER_LAST_MS - 1, "day_5"],
+      [EXPIRES - APPROVAL_REMINDER_LAST_MS, "last"],
+      [EXPIRES - 1, "last"],
+      [EXPIRES, null],
+      [EXPIRES + DAY, null],
+    ];
+    expect(cases.map(([ms]) => at(ms))).toEqual(
+      cases.map(([, stage]) => stage),
+    );
+  });
+
+  test("over the whole wait, minute by minute, stages only move on and each comes in order", () => {
+    let previous = -1;
+    const seen: ApprovalReminderStage[] = [];
+    for (let ms = PARKED; ms < EXPIRES; ms += MINUTE) {
+      const stage = at(ms);
+      if (stage === null) throw new Error(`no stage at ${ms - PARKED}`);
+      expect(rank(stage)).toBeGreaterThanOrEqual(previous);
+      if (rank(stage) !== previous) seen.push(stage);
+      previous = rank(stage);
+    }
+    expect(seen).toEqual([
+      "parked",
+      "first",
+      "day_1",
+      "day_2",
+      "day_3",
+      "day_4",
+      "day_5",
+      "last",
+    ]);
+  });
+
+  test("a group no longer waiting is at no stage, whenever it is asked", () => {
+    for (let ms = PARKED - HOUR; ms <= EXPIRES + HOUR; ms += 15 * MINUTE) {
+      expect(at(ms, false)).toBeNull();
+    }
+  });
+
+  test("a parked lifetime under a day is at its last stage from the park", () => {
+    const short = PARKED + 2 * HOUR;
+    expect(at(PARKED, true, short)).toBe("last");
+    expect(at(short, true, short)).toBeNull();
+  });
+});
+
+describe("remindersDue", () => {
+  test("a late pass sends the stage it finds, not the ones it missed, and the park's line if it never went", () => {
+    const late = (ms: number) =>
+      remindersDue({
+        parkedAt: new Date(PARKED),
+        expiresAt: new Date(EXPIRES),
+        now: new Date(ms),
+        waiting: true,
+      });
+    expect(late(PARKED)).toEqual(["parked"]);
+    expect(late(PARKED + 3 * DAY)).toEqual(["parked", "day_2"]);
+    expect(late(EXPIRES - HOUR)).toEqual(["parked", "last"]);
+    expect(late(EXPIRES)).toEqual([]);
+    expect(
+      remindersDue({
+        parkedAt: new Date(PARKED),
+        expiresAt: new Date(EXPIRES),
+        now: new Date(PARKED + DAY),
+        waiting: false,
+      }),
+    ).toEqual([]);
+  });
+});
+
+const REQUESTER = "019a0000-0000-7000-8000-0000000000c1";
+const ADMIN = "019a0000-0000-7000-8000-0000000000c3";
+const MANAGER = "019a0000-0000-7000-8000-0000000000c2";
+const ADMIN_REQUESTER = "019a0000-0000-7000-8000-0000000000c5";
+
+const person = (
+  userId: string,
+  agentAdmin: boolean,
+  role: ApproverCandidate["role"] = "member",
+): ApproverCandidate => ({ userId, role, agentAdmin });
+
+describe("reminderRecipients, every place and stage", () => {
+  const approvers = [
+    person(REQUESTER, false),
+    person(ADMIN, true),
+    person(MANAGER, false, "admin"),
+  ];
+  const told = (place: ApprovalPlace, stage: ApprovalReminderStage) =>
+    reminderRecipients(stage, { place, requesterUserId: REQUESTER, approvers })
+      .map((recipient) => `${recipient.as}:${recipient.userId}`)
+      .sort();
+  const r = `requester:${REQUESTER}`;
+  const a = `agent_admin:${ADMIN}`;
+  const places: ApprovalPlace[] = [
+    "public_channel",
+    "private_channel",
+    "dm",
+    "console",
+    "api",
+    "scheduled",
+  ];
+  const stages: ApprovalReminderStage[] = ["parked", "first", "day_3", "last"];
+
+  test("the park tells the requester, the first reminder the agent's admins, later ones both; a workspace admin who is neither none", () => {
+    const table = Object.fromEntries(
+      places.map((place) => [
+        place,
+        Object.fromEntries(stages.map((stage) => [stage, told(place, stage)])),
+      ]),
+    );
+    const both = [a, r].sort();
+    expect(table).toEqual({
+      public_channel: { parked: [r], first: [a], day_3: both, last: both },
+      private_channel: { parked: [r], first: [a], day_3: both, last: both },
+      // A DM names no admin: its requester takes their part.
+      dm: { parked: [r], first: [r], day_3: both, last: both },
+      console: { parked: [r], first: [a], day_3: both, last: both },
+      api: { parked: [r], first: [a], day_3: both, last: both },
+      // A scheduled run names no requester: its admins take that part.
+      scheduled: { parked: [a], first: [a], day_3: both, last: both },
+    });
+  });
+
+  test("a requester who is also the agent's admin is told once, as the requester", () => {
+    expect(
+      reminderRecipients("day_1", {
+        place: "console",
+        requesterUserId: ADMIN_REQUESTER.toUpperCase(),
+        approvers: [person(ADMIN_REQUESTER, true), person(ADMIN, true)],
+      }),
+    ).toEqual([
+      { userId: parseUserId(ADMIN_REQUESTER), as: "requester" },
+      { userId: parseUserId(ADMIN), as: "agent_admin" },
+    ]);
+  });
+
+  test("no one who may answer: no one is told", () => {
+    for (const stage of stages) {
+      expect(
+        reminderRecipients(stage, {
+          place: "console",
+          requesterUserId: REQUESTER,
+          approvers: [],
+        }),
+      ).toEqual([]);
+    }
+  });
+});
+
+describe("approversOf", () => {
+  const candidates = [
+    person(REQUESTER, false),
+    person(ADMIN, true),
+    person(MANAGER, false, "admin"),
+    person("019a0000-0000-7000-8000-0000000000c9", false),
+  ];
+  const privateAt: RequestPlace = {
+    workspaceId: "019a0000-0000-7000-8000-0000000000a1",
+    agentId: "019a0000-0000-7000-8000-00000000a0a1",
+    place: "private_channel",
+    requesterUserId: REQUESTER,
+    channels: [
+      {
+        conversationId: "019a0000-0000-7000-8000-0000000000d1",
+        agentId: "019a0000-0000-7000-8000-00000000a0a1",
+        channelId: "C0PRIV",
+      },
+    ],
+  };
+  const members = (answers: Record<string, AnswerMembership>) => ({
+    answerMembership: async (question: { userId: string }) =>
+      answers[question.userId] ?? "not_member",
+  });
+
+  test("only the people the table names who are surely in the channel: unconfirmed is out", async () => {
+    const may = await approversOf(
+      privateAt,
+      candidates,
+      members({
+        [REQUESTER]: "member",
+        [ADMIN]: "unconfirmed",
+        [MANAGER]: "member",
+      }),
+    );
+    expect(may.map((p) => p.userId)).toEqual([REQUESTER, MANAGER]);
+  });
+
+  test("outside a private channel the table alone decides", async () => {
+    const may = await approversOf(
+      { ...privateAt, place: "console", channels: [] },
+      candidates,
+      undefined,
+    );
+    expect(may.map((p) => p.userId)).toEqual([REQUESTER, ADMIN, MANAGER]);
+  });
+});
+
+describe("approvalWaitDedupeKey", () => {
+  test("one key per group, stage and person, and per thread for a thread's line", () => {
+    const userId = parseUserId(ADMIN);
+    expect(
+      approvalWaitDedupeKey({ turnRowId: 42, stage: "day_2", userId }),
+    ).toBe(`approval_wait:42:day_2:${ADMIN}`);
+    expect(
+      approvalWaitDedupeKey({
+        turnRowId: 42,
+        stage: "parked",
+        userId,
+        sessionLinkId: "019a0000-0000-7000-8000-0000000000e1",
+      }),
+    ).toBe(
+      `approval_wait:42:parked:${ADMIN}:019a0000-0000-7000-8000-0000000000e1`,
+    );
+  });
+});

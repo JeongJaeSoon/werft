@@ -176,6 +176,7 @@ export async function drainSlackOutbox(deps: {
       case "failure_notice":
       case "action_notice":
       case "model_notice":
+      case "approval_dm":
         return deps.delivery.notifiable.notify(input);
       case "input_notice":
         return deps.delivery.approvable.requestDecision(input);
