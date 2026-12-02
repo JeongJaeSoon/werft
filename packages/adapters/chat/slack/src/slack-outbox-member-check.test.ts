@@ -1,0 +1,230 @@
+import { describe, expect, test } from "bun:test";
+import type {
+  ChannelMemberStore,
+  SurfaceOutboxClaim,
+  SurfaceOutboxSettle,
+  SurfaceOutboxStore,
+} from "@werft-ai/platform";
+import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
+import { createRowDelivery } from "./outbox-delivery.ts";
+import { createSlackChannelMembers } from "./slack-channel-members.ts";
+import { createSlackBotApi } from "./slack-config-api.ts";
+import { drainSlackOutbox } from "./slack-outbox.ts";
+import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
+
+/**
+ * An approval wait's direct message the reconciler wrote while the private
+ * channel's cached list was cold carries the channel (`member_of`): the
+ * slack role reads Slack's list before it sends, and sends only to a member.
+ */
+
+const WORKSPACE = "019a0000-0000-7000-8000-0000000000f1";
+const AGENT = "019a0000-0000-7000-8000-0000000000c1";
+const INSTALL = "019a0000-0000-7000-8000-0000000000e1";
+const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
+const APP_ID = "A0MEMBERCHK";
+const CREDENTIAL = "test-bot-credential";
+
+function setup(options: { botToken?: boolean } = {}) {
+  const slack = createFakeSlackWebApi();
+  slack.apps.set(APP_ID, {
+    appId: APP_ID,
+    clientId: "1.1",
+    clientSecret: "test-client",
+    signingSecret: "test-signing",
+    manifest: {},
+    botTokens: [CREDENTIAL],
+  });
+  const [inside, outside] = slack.seedChannels([
+    { name: "incident", isPrivate: true, members: [APP_ID], people: ["U0ADMIN"] },
+    { name: "secret", isPrivate: true, members: [APP_ID], people: [] },
+  ]);
+  if (!inside || !outside) throw new Error("seed failed");
+  const api = createSlackBotApi({
+    apiUrl: "http://slack.test/api",
+    fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
+      (await slack.handle(new Request(input, init))) ??
+      new Response("not found", { status: 404 })) as typeof fetch,
+  });
+  // Nothing cached: the list a reconciler pass found cold.
+  const kept = new Map<string, string[]>();
+  const store: ChannelMemberStore = {
+    async subject(input) {
+      return input.agentId === AGENT && input.userId === ADMIN
+        ? { installationId: INSTALL, slackUserId: "U0ADMIN" }
+        : null;
+    },
+    async cached(installationId, channelId) {
+      return {
+        memberIds: kept.get(`${installationId}/${channelId}`) ?? null,
+        checkedAt: new Date(),
+        fetchedAt: null,
+      };
+    },
+    async remember(installationId, channelId, memberIds) {
+      kept.set(`${installationId}/${channelId}`, [...memberIds]);
+      return true;
+    },
+    async forget() {},
+  };
+  const members = createSlackChannelMembers({
+    store,
+    slack: api,
+    botToken: async () => (options.botToken === false ? null : CREDENTIAL),
+    logger: { warn: () => {} },
+  });
+  return { slack, api, inside, outside, members, kept };
+}
+
+const dm = (
+  over: Partial<SurfaceOutboxClaim> & { channelOf?: string } = {},
+): SurfaceOutboxClaim => ({
+  id: "outbox-dm-1",
+  claimToken: "claim-1",
+  workspaceId: WORKSPACE,
+  agentId: AGENT,
+  slackAppId: "app-1",
+  installationId: INSTALL,
+  kind: "approval_dm",
+  channelId: "U0ADMIN",
+  threadTs: "",
+  slackUserId: null,
+  sessionId: "session-1",
+  sessionLinkId: null,
+  body: {
+    text: "This task is paused waiting on approval.",
+    approver_as: "agent_admin",
+    ...(over.channelOf === undefined
+      ? {}
+      : {
+          member_of: {
+            user_id: ADMIN,
+            channels: [{ agent_id: AGENT, channel_id: over.channelOf }],
+          },
+        }),
+  },
+  dedupeKey: `approval_wait:7:first:${ADMIN}`,
+  attempts: 1,
+  ...over,
+});
+
+async function drain(
+  t: ReturnType<typeof setup>,
+  row: SurfaceOutboxClaim,
+  withMembers = true,
+) {
+  const settlements: SurfaceOutboxSettle[] = [];
+  const begun: string[] = [];
+  const batches = [[row], []];
+  const outbox: SurfaceOutboxStore = {
+    enqueue: async () => "enqueued",
+    readerLocale: async () => null,
+    aiLabelFor: async () => null,
+    advanceAnswered: async () => 0,
+    closeFinishedLinks: async () => 0,
+    unpostedInstructions: async () => [],
+    unmirroredInputs: async () => [],
+    unansweredTurns: async () => [],
+    afterTurnReplies: async () => [],
+    promptCard: async () => null,
+    progressLink: async () => null,
+    postedCard: async () => null,
+    unpromptedRequests: async () => [],
+    expireSending: async () => [],
+    closeUnaddressed: async () => [],
+    closeOverdueHeld: async () => 0,
+    matchMirrorEcho: async () => "no_candidate",
+    untoldUncertain: async () => [],
+    claim: async () => batches.shift() ?? [],
+    beginSend: async (fence) => {
+      begun.push(fence.id);
+      return true;
+    },
+    settle: async (_fence, outcome) => {
+      settlements.push(outcome);
+      return true;
+    },
+  };
+  const botToken = async () => CREDENTIAL;
+  const before = t.slack.messages.length;
+  await drainSlackOutbox({
+    outbox,
+    slack: t.api,
+    botToken,
+    delivery: createRowDelivery({
+      slack: t.api,
+      botToken,
+      consoleOrigin: "https://console.example",
+    }),
+    ...(withMembers ? { members: t.members } : {}),
+    logger: { info: () => {}, warn: () => {} },
+    consoleOrigin: "https://console.example",
+    batchSize: 10,
+    leaseMs: 30_000,
+    deadline: 1_000,
+    now: () => 0,
+  });
+  return {
+    settlements,
+    begun,
+    posted: t.slack.messages.slice(before).map((message) => message.channelId),
+    memberReads: t.slack.calls.filter(
+      (call) => call.method === "conversations.members",
+    ).length,
+  };
+}
+
+describe("an approval wait's DM that carries its private channel", () => {
+  test("a cold list is read from Slack before the send, and a member is sent the DM", async () => {
+    const t = setup();
+    const sent = await drain(t, dm({ channelOf: t.inside.id }));
+    expect(sent.memberReads).toBe(1);
+    expect(sent.posted).toEqual(["U0ADMIN"]);
+    expect(sent.settlements).toMatchObject([{ status: "sent" }]);
+    // The list read is kept for the next pass, the reconciler's included.
+    expect(t.kept.get(`${INSTALL}/${t.inside.id}`)).toContain("U0ADMIN");
+  });
+
+  test("someone Slack does not list in the channel is not sent it, and the row closes", async () => {
+    const t = setup();
+    const sent = await drain(t, dm({ channelOf: t.outside.id }));
+    expect(sent.posted).toEqual([]);
+    expect(sent.begun).toEqual([]);
+    expect(sent.settlements).toEqual([
+      { status: "failed", errorCode: "not_member" },
+    ]);
+  });
+
+  test("a list Slack cannot read now waits and tries again, then gives up unsent", async () => {
+    const t = setup({ botToken: false });
+    const first = await drain(t, dm({ channelOf: t.inside.id }));
+    expect(first.posted).toEqual([]);
+    expect(first.settlements).toMatchObject([
+      { status: "pending", errorCode: "member_unconfirmed" },
+    ]);
+    const last = await drain(
+      t,
+      dm({ channelOf: t.inside.id, attempts: SLACK_SEND_MAX_ATTEMPTS }),
+    );
+    expect(last.posted).toEqual([]);
+    expect(last.settlements).toEqual([
+      { status: "failed", errorCode: "member_unconfirmed" },
+    ]);
+  });
+
+  test("without a way to ask Slack, it is not sent", async () => {
+    const t = setup();
+    const sent = await drain(t, dm({ channelOf: t.inside.id }), false);
+    expect(sent.posted).toEqual([]);
+    expect(sent.settlements).toMatchObject([
+      { status: "pending", errorCode: "member_unconfirmed" },
+    ]);
+  });
+
+  test("a DM with no channel to check goes without asking Slack for a list", async () => {
+    const t = setup();
+    const sent = await drain(t, dm());
+    expect(sent.memberReads).toBe(0);
+    expect(sent.posted).toEqual(["U0ADMIN"]);
+  });
+});

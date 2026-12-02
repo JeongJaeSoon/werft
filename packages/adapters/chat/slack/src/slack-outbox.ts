@@ -1,5 +1,6 @@
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import type {
+  ChannelMemberCheckable,
   DeliveryOutcome,
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
@@ -12,8 +13,9 @@ import {
   settleSlackCards,
 } from "./slack-card-settle.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
+import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
-import type { SlackInboxLogger } from "./slack-inbox.ts";
+import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 import {
   enqueueSlackAfterTurnReplies,
   enqueueSlackCapacityWaits,
@@ -109,6 +111,12 @@ export async function drainSlackOutbox(deps: {
   delivery: RowDelivery;
   /** Told when Slack no longer finds a channel a row was sent to. */
   bindings?: Pick<SurfaceBindingStore, "channelNotFound">;
+  /**
+   * Whether a person is in a private channel now, read from Slack when the
+   * cached list is cold. Without it, a direct message that needs it is not
+   * sent.
+   */
+  members?: Pick<ChannelMemberCheckable, "membership">;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -168,15 +176,53 @@ export async function drainSlackOutbox(deps: {
       sourcesTurn: row.sourcesTurn ?? null,
     });
   };
+  // An approval wait's direct message whose person's place in the request's
+  // private channels the reconciler's cached list could not tell goes only
+  // to a member of each, as Slack says now; null lets it go.
+  const notMember = async (
+    input: RowDeliveryInput,
+  ): Promise<DeliveryOutcome | null> => {
+    const asked = input.row.body.member_of;
+    if (asked === undefined) return null;
+    const members = deps.members;
+    const answers =
+      members === undefined
+        ? ["unconfirmed" as const]
+        : await Promise.all(
+            asked.channels.map((channel) =>
+              members.membership({
+                workspaceId: input.row.workspaceId,
+                agentId: channel.agent_id,
+                channelId: channel.channel_id,
+                userId: asked.user_id,
+              }),
+            ),
+          );
+    if (answers.includes("not_member")) {
+      return { kind: "failed", code: "not_member" };
+    }
+    if (!answers.includes("unconfirmed")) return null;
+    return input.attempts >= SLACK_SEND_MAX_ATTEMPTS
+      ? { kind: "failed", code: "member_unconfirmed" }
+      : {
+          kind: "retry",
+          code: "member_unconfirmed",
+          retryAfterMs: slackInboundBackoffMs(input.attempts),
+        };
+  };
   // The notice kinds go through Notifiable, a decision request through
   // Approvable; the rest the sender posts itself.
-  const deliver = (input: RowDeliveryInput) => {
+  const deliver = async (input: RowDeliveryInput) => {
     switch (input.row.kind) {
+      case "approval_dm":
+        return (
+          (await notMember(input)) ??
+          deps.delivery.notifiable.notify(input)
+        );
       case "notice":
       case "failure_notice":
       case "action_notice":
       case "model_notice":
-      case "approval_dm":
         return deps.delivery.notifiable.notify(input);
       case "input_notice":
         return deps.delivery.approvable.requestDecision(input);

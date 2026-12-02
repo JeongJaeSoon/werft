@@ -714,11 +714,20 @@ export function PendingAnswers({
       ? "session.pending.continueThread"
       : "session.pending.continueSession",
   );
-  // A parked request lapses into a denial the task carries on with.
+  // A parked request lapses into a denial the task carries on with only
+  // where the server says so; elsewhere (timed parks off, a person's pause,
+  // an older server) the session stays paused for a person's resume.
+  const carriesOn = (request: PendingRequest) =>
+    request.on_expiry === "carry_on";
+  const parkHeld = items.some(
+    (request) => request.state === "parked" && !carriesOn(request),
+  );
   const expiredFor = (request: PendingRequest) =>
-    request.state === "parked"
-      ? t("session.pending.parkExpired", { continue: goOn })
-      : t("session.pending.expired");
+    request.state !== "parked"
+      ? t("session.pending.expired")
+      : carriesOn(request)
+        ? t("session.pending.parkExpired", { continue: goOn })
+        : t("session.pending.parkExpiredHeld");
   const question = (
     request: Extract<PendingRequest, { kind: "question" }>,
     variant: "card" | "plain",
@@ -773,10 +782,16 @@ export function PendingAnswers({
       {reason === undefined || summary ? null : <Reason text={reason} />}
       {parkedUntil === undefined || summary ? null : (
         <Reason
-          text={t("session.pending.parked", {
-            at: formatTimestamp(parkedUntil, locale),
-            continue: goOn,
-          })}
+          text={
+            parkHeld
+              ? t("session.pending.parkedHeld", {
+                  at: formatTimestamp(parkedUntil, locale),
+                })
+              : t("session.pending.parked", {
+                  at: formatTimestamp(parkedUntil, locale),
+                  continue: goOn,
+                })
+          }
         />
       )}
       {items.length === 0 ? (

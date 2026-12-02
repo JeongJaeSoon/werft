@@ -811,11 +811,12 @@ describe("ApprovalInbox", () => {
     expect(second?.textContent).not.toContain("Paused");
   });
 
-  test("세션 화면의 요청 목록은 park된 묶음이 언제 거절로 보는지와, 작업이 열려 있어 Slack에서 연 세션은 같은 스레드, 그 밖은 세션에서 이어 말하면 된다고 한 줄로 말한다", async () => {
+  test("세션 화면의 요청 목록은 만료 뒤 이어 가는(carry_on) park 묶음이 언제 거절로 보는지와, 작업이 열려 있어 Slack에서 연 세션은 같은 스레드, 그 밖은 세션에서 이어 말하면 된다고 한 줄로 말한다", async () => {
     const parked: PendingRequest = {
       ...permission("req_1", "Bash"),
       state: "parked",
       expires_at: "2099-10-28T00:59:00.000Z",
+      on_expiry: "carry_on",
     };
     for (const [continueIn, where] of [
       ["thread", "in the same thread"],
@@ -871,6 +872,54 @@ describe("ApprovalInbox", () => {
     await waiting.findByText("Permission request: Bash");
     expect(waiting.queryByText(/Paused while waiting/)).toBeNull();
   });
+
+  for (const [label, onExpiry] of [
+    ["hold", "hold"],
+    ["칸 없음(옛 서버)", undefined],
+  ] as const) {
+    test(`만료 뒤 멈춰 있는 park 묶음(${label})은 거절로 보고 이어 간다고 말하지 않고, 누군가 다시 시작할 때까지 멈춰 있다고 말한다`, async () => {
+      const parked: PendingRequest = {
+        ...permission("req_1", "Bash"),
+        state: "parked",
+        expires_at: "2099-10-28T00:59:00.000Z",
+        ...(onExpiry === undefined ? {} : { on_expiry: onExpiry }),
+      };
+      const view = renderInbox({
+        open: [],
+        body: (
+          <PendingAnswers
+            sessionId={SESSION_ID}
+            items={[parked]}
+            continueIn="session"
+          />
+        ),
+      });
+      expect(
+        (
+          await view.findByText(
+            /^Paused while waiting for an answer. An answer by /,
+          )
+        ).textContent,
+      ).toMatch(/ carries it on; with none, it stays paused until someone resumes it.$/);
+      expect(view.queryByText(/counts as declined/)).toBeNull();
+      view.unmount();
+      const lapsed = renderInbox({
+        open: [],
+        body: (
+          <PendingAnswers
+            sessionId={SESSION_ID}
+            items={[{ ...parked, expires_at: "2020-01-01T00:00:00.000Z" }]}
+            continueIn="session"
+          />
+        ),
+      });
+      await lapsed.findByText(
+        "Nobody answered, so the request expired. The session stays paused until someone resumes it.",
+      );
+      expect(lapsed.queryByText(/carries on/)).toBeNull();
+      lapsed.unmount();
+    });
+  }
 
   test("대기 목록을 다시 읽으면 내게 온 이유도 다시 읽는다", async () => {
     const view = renderInbox({

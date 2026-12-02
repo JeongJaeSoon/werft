@@ -143,6 +143,10 @@ export const sessionsKo = {
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
     "답이 없어 거절로 보고 작업을 이어서 진행합니다. 작업은 열려 있어 {continue}",
+  "session.pending.parkedHeld":
+    "답을 기다리며 일시 정지했습니다. {at}까지 답하면 이어 갑니다. 답이 없으면 누군가 다시 시작할 때까지 멈춰 있습니다.",
+  "session.pending.parkExpiredHeld":
+    "답이 없어 요청이 만료되었습니다. 세션은 누군가 다시 시작할 때까지 멈춰 있습니다.",
   "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
   "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "요청 내용 보기",
@@ -337,6 +341,10 @@ export const sessionsKo = {
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
+  "session.event.inputWaitParked":
+    "답을 기다리는 동안 작업을 멈췄습니다. 요청에 답하면 이어 갑니다.",
+  "session.event.inputWaitExpired":
+    "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -501,6 +509,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
     "Nobody answered, so it counts as declined and the task carries on. The task stays open, and {continue}",
+  "session.pending.parkedHeld":
+    "Paused while waiting for an answer. An answer by {at} carries it on; with none, it stays paused until someone resumes it.",
+  "session.pending.parkExpiredHeld":
+    "Nobody answered, so the request expired. The session stays paused until someone resumes it.",
   "session.pending.continueThread":
     "you can carry on by writing in the same thread.",
   "session.pending.continueSession":
@@ -700,6 +712,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Skipped the retired catalog MCP server {server}",
   "session.event.noApprover":
     "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+  "session.event.inputWaitParked":
+    "Stopped the work while it waits for an answer. Answering the request carries it on.",
+  "session.event.inputWaitExpired":
+    "Nobody answered the request before it expired, so it counts as declined.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -860,6 +876,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
     "回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
+  "session.pending.parkedHeld":
+    "回答を待って一時停止しました。{at}までに回答があれば再開します。回答がなければ、誰かが再開するまで停止したままです。",
+  "session.pending.parkExpiredHeld":
+    "回答がなかったため、リクエストは期限切れになりました。誰かが再開するまでセッションは停止したままです。",
   "session.pending.continueThread": "同じスレッドで続けて話すと再開します。",
   "session.pending.continueSession": "セッションで続けて話すと再開します。",
   "session.answer.input": "リクエスト内容を表示",
@@ -1051,6 +1071,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.noApprover":
     "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
+  "session.event.inputWaitParked":
+    "回答を待つ間、作業を止めました。リクエストに回答すると再開します。",
+  "session.event.inputWaitExpired":
+    "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

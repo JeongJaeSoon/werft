@@ -56,6 +56,8 @@ export type TurnEventMessageKey =
   | "session.event.catalogMcpSkipped"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
+  | "session.event.inputWaitParked"
+  | "session.event.inputWaitExpired"
   | "session.event.init"
   | "session.event.vcsChanged"
   | "session.event.thinkingTokens"
@@ -290,6 +292,22 @@ function toolResult(
  * it, told apart by the fields only it writes: an engine's own system event
  * of the same name carries neither.
  */
+/**
+ * The stage of the control plane's record that a turn's requests parked or
+ * lapsed unanswered, the two a reader of the session is told of; null for
+ * anything else, a lost wait included.
+ */
+export function inputWaitNoticeStage(
+  data: Record<string, unknown>,
+): "parked" | "expired" | null {
+  return data.subtype === "input_wait" &&
+    eventEngineEvent(data) === null &&
+    Array.isArray(data.request_ids) &&
+    (data.stage === "parked" || data.stage === "expired")
+    ? data.stage
+    : null;
+}
+
 export function isNoApproverNotice(data: Record<string, unknown>): boolean {
   return (
     data.subtype === "no_approver" &&
@@ -385,6 +403,19 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
           message("session.event.catalogMcpSkipped", {
             server: clip(data.server),
           }),
+        ],
+      };
+    }
+    const waited = inputWaitNoticeStage(data);
+    if (waited !== null) {
+      return {
+        label,
+        summary: [
+          message(
+            waited === "parked"
+              ? "session.event.inputWaitParked"
+              : "session.event.inputWaitExpired",
+          ),
         ],
       };
     }

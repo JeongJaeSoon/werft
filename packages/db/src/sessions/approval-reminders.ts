@@ -55,6 +55,12 @@ export type ApprovalWaitNotices = {
       workspaceId: string;
       agentId: string;
       subject: { installationId: string; slackUserId: string };
+      /**
+       * The private channels the person's membership is checked in by the
+       * sender before it goes: the cached list could not say. Absent when it
+       * did.
+       */
+      memberOf?: { agentId: string; channelId: string }[];
     },
   ): Promise<"enqueued" | "duplicate" | "no_app">;
 };
@@ -64,6 +70,15 @@ export type ApprovalWaitNotices = {
 const inThread: AnswerMembershipCheck = {
   answerMembership: async () => "member",
 };
+
+// A cold cached list counts its person in; the direct message then carries
+// the channels and Slack's own list decides before it goes.
+const unlessRefused = (members: AnswerMembershipCheck): AnswerMembershipCheck => ({
+  answerMembership: async (question) => {
+    const answer = await members.answerMembership(question);
+    return answer === "unconfirmed" ? "member" : answer;
+  },
+});
 
 // A parked request of a timed park its group still waits on.
 const waitingRow = and(
@@ -109,10 +124,17 @@ async function recipientsOf(
     at.agentId,
     at.requesterUserId,
   );
-  const [inChannel, anywhere] = await Promise.all([
+  const [inChannel, anywhere, unconfirmed] = await Promise.all([
     approversOf(at, candidates, inThread),
     approversOf(at, candidates, deps.members),
+    approversOf(at, candidates, unlessRefused(deps.members)),
   ]);
+  const among = (people: typeof anywhere, userId: string) =>
+    people.some((person) => person.userId.toLowerCase() === userId);
+  const channels = at.channels.map((channel) => ({
+    agentId: channel.agentId,
+    channelId: channel.channelId,
+  }));
   const workspaceId = at.workspaceId;
   const agentId = at.agentId;
   const sends = await Promise.all(
@@ -124,9 +146,8 @@ async function recipientsOf(
       }).map(async (recipient) => ({
         stage,
         recipient,
-        direct: anywhere.some(
-          (person) => person.userId.toLowerCase() === recipient.userId,
-        ),
+        direct: among(unconfirmed, recipient.userId),
+        memberOf: among(anywhere, recipient.userId) ? undefined : channels,
         subject: await deps.subjects({
           workspaceId,
           agentId,
@@ -154,7 +175,8 @@ async function tell(
   },
 ): Promise<boolean> {
   let wrote = false;
-  for (const { stage, recipient, direct, subject } of input.to.sends) {
+  for (const { stage, recipient, direct, memberOf, subject } of input.to
+    .sends) {
     const row = {
       sessionId: input.sessionId,
       turnRowId: input.turnRowId,
@@ -173,6 +195,7 @@ async function tell(
       workspaceId: input.to.workspaceId,
       agentId: input.to.agentId,
       subject,
+      ...(memberOf === undefined ? {} : { memberOf }),
     });
     if (dm === "enqueued") wrote = true;
   }
@@ -186,7 +209,9 @@ async function tell(
  * else in a direct message, and the agent's admins in a direct message, for
  * a person with a linked Slack account. Who is told is who may answer the
  * request where it was asked (`approversOf`), a private channel's members
- * as the cached list reads them (`members`). Off while timed parks are.
+ * as the cached list reads them (`members`); one it cannot say of yet gets
+ * the direct message with the channels, for the sender to ask Slack before
+ * it goes. Off while timed parks are.
  * Returns the sessions told anything (a dry run: those with a group due).
  */
 export async function remindParkedGroups(

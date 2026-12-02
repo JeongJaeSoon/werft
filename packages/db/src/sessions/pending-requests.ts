@@ -59,7 +59,12 @@ import {
   turns,
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import { closeParkedGroup, continuationMessage } from "./parked-group.ts";
+import { timedParksOn } from "./installation-config.ts";
+import {
+  closeParkedGroup,
+  continuationMessage,
+  parkExpiryOutcome,
+} from "./parked-group.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import {
   actionable,
@@ -512,6 +517,8 @@ function openRows(
       expiresAt: pendingRequests.expiresAt,
       parkAt: pendingRequests.parkAt,
       parkedAt: pendingRequests.parkedAt,
+      admission: sessions.admissionState,
+      pauseReason: sessions.pauseReason,
     })
     .from(pendingRequests)
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
@@ -534,8 +541,23 @@ function openRows(
 async function listedRequest(
   db: Database,
   row: Awaited<ReturnType<typeof openRows>>[number],
+  timedParks: boolean,
 ): Promise<PendingRequest> {
-  const item = publicPendingRequest(row);
+  const listed = publicPendingRequest(row);
+  // Asked as if the whole group lapsed unanswered: the case a parked card's
+  // words are about.
+  const item: PendingRequest =
+    row.parkedAt === null
+      ? listed
+      : {
+          ...listed,
+          on_expiry: parkExpiryOutcome({
+            admission: row.admission,
+            pauseReason: row.pauseReason,
+            group: "expired",
+            timedParks,
+          }),
+        };
   if (item.kind !== "permission") return item;
   const context = await toolSummaryContext(
     db,
@@ -724,7 +746,10 @@ export function createPostgresPendingRequests(
         sources,
         actionablePendingWhere(sessionId),
       );
-      return Promise.all(rows.map((row) => listedRequest(db, row)));
+      const timedParks = await timedParksOn(db);
+      return Promise.all(
+        rows.map((row) => listedRequest(db, row, timedParks)),
+      );
     },
 
     async listOpenAcross(ownerId, limit) {
@@ -734,12 +759,13 @@ export function createPostgresPendingRequests(
         and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
         limit,
       );
+      const timedParks = await timedParksOn(db);
       return Promise.all(
         rows.map(async (row) => ({
           sessionId: row.sessionId,
           sessionTitle: row.sessionTitle,
           agentName: row.agentName,
-          request: await listedRequest(db, row),
+          request: await listedRequest(db, row, timedParks),
         })),
       );
     },

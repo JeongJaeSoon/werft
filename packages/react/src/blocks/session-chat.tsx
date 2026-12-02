@@ -2,6 +2,7 @@ import {
   eventToolCall,
   eventToolResult,
   isCutOffTurnReason,
+  inputWaitNoticeStage,
   isNoApproverNotice,
   presentTurnEvent,
   stoppedBackgroundCommands,
@@ -69,7 +70,8 @@ export type ChatItem =
   | {
       /**
        * A line written into the session: background work the worker stopped,
-       * or a request refused because no one may answer it.
+       * a turn that parked or whose requests lapsed unanswered, or a request
+       * refused because no one may answer it.
        */
       readonly kind: "notice";
       readonly id: string;
@@ -193,6 +195,16 @@ export function chatItems(
           id: frame.id,
           at: frame.occurredAt,
           text,
+        });
+      } else if (inputWaitNoticeStage(payload.data) !== null) {
+        items.push({
+          kind: "notice",
+          id: frame.id,
+          at: frame.occurredAt,
+          text: turnSummaryText(
+            presentTurnEvent(payload).summary,
+            formatMessage,
+          ),
         });
       } else if (isNoApproverNotice(payload.data)) {
         items.push({

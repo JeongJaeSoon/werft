@@ -698,6 +698,15 @@ export async function main(
       botToken,
       delivery,
       bindings: createPostgresSurfaceBindingStore(db),
+      // An approval wait's direct message the reconciler could not place in
+      // a private channel asks Slack here, where Slack may be asked.
+      members: wireSlackChannelMembers({
+        apiUrl: slackApiUrlFrom(environment),
+        appStore: createPostgresSlackAppStore(db, secretKey),
+        secrets: () => createPostgresSecretStore(db, secretKey),
+        store: createPostgresChannelMemberStore(db),
+        logger,
+      }),
       logger,
       consoleOrigin,
       batchSize: settings.batchSize,
