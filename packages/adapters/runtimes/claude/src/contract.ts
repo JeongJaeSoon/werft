@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import type { SessionEvent } from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
@@ -402,6 +403,8 @@ export const claudeRuntimeModule: RuntimeModule = {
       restorableSchemes: CLAUDE_RESTORABLE_SCHEMES,
     } satisfies ImageRuntime),
   openTranscriptStore: (options) => new ClaudeSessionStore(options),
+  // `CLAUDE_CONFIG_DIR`/projects, where the CLI writes a session's transcript.
+  transcriptsDirectory: (stateDir) => join(stateDir, "projects"),
 };
 
 /**

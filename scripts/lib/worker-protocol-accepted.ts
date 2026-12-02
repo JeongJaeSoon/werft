@@ -44,4 +44,28 @@ export const ACCEPTED: readonly {
     why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",
     proof: "packages/db/src/extensions/skills/plugin-names-claim.test.ts",
   },
+  {
+    problem:
+      '/bootstrap-claim response $.runtime_config.project_settings<1>: the receiver requires "claude_md"; the sender may leave it out',
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.project_settings<1>.repository_instructions: the receiver refuses this key (additionalProperties: false)",
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      '/bootstrap-claim response $.restore_runtime_configs[].project_settings<1>: the receiver requires "claude_md"; the sender may leave it out',
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].project_settings<1>.repository_instructions: the receiver refuses this key (additionalProperties: false)",
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
 ];

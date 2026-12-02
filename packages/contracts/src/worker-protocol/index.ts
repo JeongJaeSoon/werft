@@ -178,6 +178,11 @@ export const workerCapabilitiesSchema = z
      * `remember`, in answers or grants.
      */
     session_allow_check: z.literal(true).optional(),
+    /**
+     * `runtime_config.project_settings` may name its switch
+     * `repository_instructions` in place of the engine's `claude_md`.
+     */
+    repository_instructions: z.literal(true).optional(),
   })
   .strict();
 
@@ -313,9 +318,24 @@ export const runtimeProviderSchema = z.discriminatedUnion("kind", [
 // a worker built before the field refuses unknown keys, and off is what that
 // worker already does. When it is on, such a worker refuses the claim — the
 // right answer from a worker that could not honour it.
-export const projectSettingsSchema = z
-  .object({ claude_md: z.boolean() })
-  .strict();
+//
+// The switch is `repository_instructions` for a worker that announced that
+// capability, and `claude_md`, the name a worker before it parses, for any
+// other. Either way it is the one key.
+export const projectSettingsSchema = z.union([
+  z.object({ claude_md: z.boolean() }).strict(),
+  z.object({ repository_instructions: z.boolean() }).strict(),
+]);
+
+/** Whether the repository's own instruction file is let in, by either name. */
+export function repositoryInstructionsOn(
+  settings: z.infer<typeof projectSettingsSchema> | undefined,
+): boolean {
+  if (settings === undefined) return false;
+  return "repository_instructions" in settings
+    ? settings.repository_instructions
+    : settings.claude_md;
+}
 
 // Everything the engine needs beyond the identity in `runtime`: resolved by
 // the server from the spec the session was created with. The provider
