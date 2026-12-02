@@ -10,9 +10,9 @@ import type { AgentUsageScope } from "@werft-ai/contracts";
  * - `public`: the agent is open to the workspace.
  * - `team`: a live member of a team the private agent lists.
  * - `workspace`: a workspace admin.
- * - `agent_admin`: the agent's admin, directly, through a lent team, or as
- *   lead of its managing team.
- * - `manager`: a live member of its managing team.
+ * - `agent_admin`: the agent's admin, directly, through a lent team, or as a
+ *   member of its managing team (only its lead in the holding team).
+ * - `manager`: a live member of its managing team who is not its admin.
  * - `agent_key`: a key bound to this very agent.
  */
 export const USAGE_BASIS_VALUES = [
@@ -42,8 +42,8 @@ export type UsageFacts = {
   usageTeams: readonly string[];
   /** Live teams lent to the agent as admins that the requester is in. */
   adminTeams: readonly string[];
-  /** The live managing team, when the requester leads it. */
-  managingLead: string | null;
+  /** The live managing team, when the requester is in it as its admin. */
+  managingAdmin: string | null;
   /** The live managing team, when the requester is in it. */
   managingMember: string | null;
 };
@@ -76,8 +76,8 @@ export function decideUsage(facts: UsageFacts): UsageDecision {
       teamId: first(facts.adminTeams),
     };
   }
-  if (facts.managingLead !== null) {
-    return { allowed: true, basis: "agent_admin", teamId: facts.managingLead };
+  if (facts.managingAdmin !== null) {
+    return { allowed: true, basis: "agent_admin", teamId: facts.managingAdmin };
   }
   if (facts.managingMember !== null) {
     return { allowed: true, basis: "manager", teamId: facts.managingMember };

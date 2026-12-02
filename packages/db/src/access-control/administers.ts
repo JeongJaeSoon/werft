@@ -32,13 +32,26 @@ import { RELEASE_CARD_REFS } from "./release-card-refs.ts";
 // Aliased: callers pass an outer `agents.id` as `agentId`.
 const managed = alias(agents, "managed_agent");
 
-// The agent's managing team, live, and the person's live row in it.
+/**
+ * Whether a live row of `role` in an agent's managing team makes one of its
+ * admins: any role, save in the holding team of migration 0243, whose members
+ * hold its agents' old sessions only and where just a lead administers.
+ */
+export function adminByManagingRole(
+  role: string,
+  holdsUnassigned: boolean,
+): boolean {
+  return role === "lead" || !holdsUnassigned;
+}
+
+// The agent's managing team, live, and the person's live row in it; with
+// `admin`, only a row that makes them its admin (adminByManagingRole).
 function inManagingTeam(
   db: Database,
   workspaceId: string | SQLWrapper,
   userId: string | SQLWrapper,
   agentId: string | SQLWrapper,
-  lead: boolean,
+  admin: boolean,
 ): SQL {
   return exists(
     db
@@ -56,7 +69,12 @@ function inManagingTeam(
         and(
           eq(memberTeamMembers.teamId, managed.managingTeamId),
           isNull(memberTeamMembers.removedAt),
-          lead ? eq(memberTeamMembers.role, "lead") : undefined,
+          admin
+            ? or(
+                eq(memberTeamMembers.role, "lead"),
+                eq(memberTeams.holdsUnassigned, false),
+              )
+            : undefined,
         ),
       )
       .where(
@@ -84,8 +102,8 @@ export const liveAdminTeamMember = () =>
 
 /**
  * True where `userId` administers `agentId` in `workspaceId`: an admin row of
- * their own, a live admin team they are a live member of, or the lead of the
- * agent's live managing team. Team membership is read here, at the decision,
+ * their own, a live admin team they are a live member of, or a live member of
+ * the agent's live managing team (`adminByManagingRole`). Team membership is read here, at the decision,
  * never cached. Whether the person is still a live member of the workspace is
  * the caller's to join.
  */

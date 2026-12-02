@@ -24,6 +24,7 @@ export {
 export {
   ACTOR_INACTIVE,
   AuthorizationUndecidedError,
+  MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,
   SECRET_STORE_OFF,

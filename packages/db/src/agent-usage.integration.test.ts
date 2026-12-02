@@ -28,7 +28,13 @@ import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 import { withAdminTeam } from "./testing/fixture-agent.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
-import { acting, cast as agentCast, idOf, newTeam } from "./testing/people.ts";
+import {
+  acting,
+  cast as agentCast,
+  idOf,
+  newTeam,
+  person,
+} from "./testing/people.ts";
 import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";
 import { createPostgresAgentUsageStore } from "./usage/agent-usage.ts";
 
@@ -300,9 +306,10 @@ integration("agent usage on PostgreSQL", () => {
     expect(await receiptsOf(agentId)).toHaveLength(1);
   });
 
-  test("a plain member is refused; an agent's admin lists only teams they are in, and may remove any", async () => {
-    const { agentId, owner, lead, member, managing, other } = await cast();
-    expect(await put(member, agentId, "private", [managing], 1)).toEqual({
+  test("a member outside the managing team is refused; an agent's admin lists only teams they are in, and may remove any", async () => {
+    const { workspaceId, agentId, owner, lead, managing, other } = await cast();
+    const plain = await person(db, workspaceId, "member");
+    expect(await put(plain, agentId, "private", [managing], 1)).toEqual({
       outcome: "actor_inactive",
     });
     expect(await rowsOf(agentId)).toEqual([
@@ -409,7 +416,7 @@ integration("agent usage on PostgreSQL", () => {
 
   test("a PUT by someone who stopped administering the agent while it waited is refused and changes nothing", async () => {
     const { agentId, lead, owner, managing } = await cast();
-    // The team's demotion: the team row, then the member row.
+    // The lead leaving the team: the team row, then the member row.
     const result = await raced(
       async (client) => {
         await client.query(
@@ -417,7 +424,7 @@ integration("agent usage on PostgreSQL", () => {
           [managing],
         );
         await client.query(
-          "UPDATE member_team_members SET role = 'member' WHERE team_id = $1 AND user_id = $2 AND removed_at IS NULL",
+          "UPDATE member_team_members SET removed_at = now() WHERE team_id = $1 AND user_id = $2 AND removed_at IS NULL",
           [managing, idOf(lead)],
         );
       },

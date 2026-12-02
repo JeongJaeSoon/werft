@@ -5835,7 +5835,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Disable a member of the workspace",
     description:
-      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null).",
+      "In the same transaction: the membership is disabled, every web session of the person is revoked (open event streams end), their personal keys in the workspace are revoked, and the sessions they asked for wait for an admin's takeover (a `private_channel` session's, for a current member of its channel). Agent keys are untouched. Disabling yourself answers 403 SELF_PROTECTED, the last live admin 409 LAST_ADMIN. When several apply, the first answers: no `member.manage` (403 FORBIDDEN), no such member (404), yourself (403 SELF_PROTECTED), already disabled (200, nothing written), the last live admin (409), the emergency admin (409 REVISION_CONFLICT). Writes a `disable_member` receipt unless the membership was already disabled (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names them, and their approval requests answer as no one can approve until their managing team has an active member again.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -5874,7 +5874,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Members",
     summary: "Suspend an account",
     description:
-      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null).",
+      "Allowed only when every live membership of the account is in a workspace the caller administers; otherwise 403 FORBIDDEN. The account cannot sign in anywhere, and the same cut-off as disabling a member applies in each of its workspaces. Suspending yourself answers 403 SELF_PROTECTED. Suspending the emergency admin answers 409. Writes a `disable_user` receipt unless the account was already suspended (`receipt_id` null). Never refused for the agents it leaves with no admin: `agents_left_without_admin` names those of the caller's workspace.",
     auth: "session",
     body: "SetAccessRequest",
     success: { status: 200, schema: "SetAccessResponse" },
@@ -6119,12 +6119,12 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Create an agent and its first card version",
     description:
-      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. API keys are refused.",
+      "Without `connection_id` nothing is released or activated. With it the save makes the first release on that connection and activates it, as `PATCH /v1/agents/{id}` does; the card's `model` must be one the connection offers (`GET /v1/connections`). The agent and its card are kept when the release is refused: `release.status` is then `failed` with the reason, and the agent's `draft` holds the request until a new save. The creator administers the agent. `managing_team_id` is required (400 BAD_REQUEST with a `details.issues` entry at `managing_team_id` when absent): an admin names any live team (404 when there is none by that id), anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A slug already used in the workspace answers 409 ALREADY_EXISTS. A team with no active member answers 409 LAST_AGENT_ADMIN (`details.agent_ids` empty): its members would be the agent's admins, and there would be none. API keys are refused.",
     auth: "session",
     body: "CreateAgentRequest",
     success: { status: 201, schema: "SaveAgentResponse" },
     errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["ALREADY_EXISTS"] },
+    errorCodes: { 409: ["ALREADY_EXISTS", "LAST_AGENT_ADMIN"] },
     idempotent: false,
   },
   {
@@ -8637,7 +8637,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Take a member out of a team",
     description:
-      "What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
+      "What the person held through the team ends from their next request. A disabled member is not changed: 409 MEMBER_DISABLED, nothing written; reactivate them first. Taking out the last active member of a team that manages a live agent answers 409 LAST_AGENT_ADMIN with those agents in `details.agent_ids`, nothing written; add another member first. Writes a `remove_team_member` receipt naming the person, unless they were not in (`receipt_id` null).",
     auth: "session",
     success: {
       status: 200,
@@ -8654,7 +8654,7 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [401, 403, 404, 409, 503],
-    errorCodes: { 409: ["MEMBER_DISABLED"] },
+    errorCodes: { 409: ["MEMBER_DISABLED", "LAST_AGENT_ADMIN"] },
     idempotent: false,
   },
   {
@@ -8664,7 +8664,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Teams",
     summary: "Make a team member a lead or a member",
     description:
-      "Admins. A `lead` administers every agent whose managing team this is, from their next request; a `member` works with those agents and does not administer them. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
+      "Admins. Every member administers the agents whose managing team this is, whatever the role; only in the holding team that took agents which had none does the role decide, where a `lead` administers them and a `member` does not. People join a team as `member`. A person not in the team is 404; a disabled member is 409 MEMBER_DISABLED with nothing written. Writes a `set_team_member_role` receipt naming the person, unless the role is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetTeamMemberRoleRequest",
     requestExample: { role: "lead" },
@@ -8765,7 +8765,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Stop a person or a team administering an agent",
     description:
-      "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). Removing the agent's only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. Only the admin rows count here, not whether the people in them are still live members.",
+      "`kind` is `users` or `teams`. Writes a `remove_agent_admin` receipt unless they were not one (`receipt_id` null). The managing team's members administer the agent whatever these rows say, so its last row may go. Only for an agent of the holding team that took agents which had none, removing its only admin, a person or a team, answers 409 LAST_AGENT_ADMIN and changes nothing; add another first. There only the admin rows count, not whether the people in them are still live members.",
     auth: "session",
     success: {
       status: 200,
@@ -8787,7 +8787,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set an agent's managing team",
     description:
-      "The managing team's leads administer the agent; its other members do not. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. The former team's leads lose the agent from their next request. Writes a `set_agent_managing_team` receipt unless the team is unchanged (`receipt_id` null).",
+      "The managing team's members administer the agent. Admins and the agent's own admins. An admin names any live team; anyone else only a team they are in (403 FORBIDDEN, `details.reason_code` `team_not_allowed`). A team that is not in the workspace or is deleted is 404 for an admin. `team_id` cannot be null: every agent has a managing team, and this changes which one. A team with no active member answers 409 LAST_AGENT_ADMIN with the agent in `details.agent_ids`, nothing written. The former team's members lose the agent from their next request. Writes a `set_agent_managing_team` receipt unless the team is unchanged (`receipt_id` null).",
     auth: "session",
     body: "SetAgentManagingTeamRequest",
     requestExample: { team_id: EXAMPLE_TEAM_ID },
@@ -8797,7 +8797,8 @@ export const API_ROUTE_DECLARATIONS = [
       description: "The agent with its managing team.",
       example: { agent: EXAMPLE_AGENT, receipt_id: EXAMPLE_RECEIPT_ID },
     },
-    errors: [400, 401, 403, 404, 413, 503],
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["LAST_AGENT_ADMIN"] },
     idempotent: false,
   },
   {

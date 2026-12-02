@@ -195,8 +195,8 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       .update(agents)
       .set({ activeReleaseId: releaseX2, activationRevision: 0 })
       .where(eq(agents.id, agentX));
-    // bob is on the managing team of both, inside them without
-    // administering either.
+    // bob is on the managing team of both, so he administers both: neither
+    // being unpublished hides his own sessions on it from him.
     await joinFixtureTeam(db, workspaceId, people.bob.id);
     // alice administers X directly, dave through a team; nobody Y.
     await db
@@ -390,8 +390,8 @@ integration("session list relations, search and counts on PostgreSQL", () => {
       ["dave", agentX, ["bobWorkspaceX", "mine"]],
       // alice is outside Y: its filter finds nothing, not even toAlice.
       ["alice", agentY, []],
-      // Y was never published, and bob administers none of it.
-      ["bob", agentY, []],
+      // Y was never published; bob administers it through its managing team.
+      ["bob", agentY, ["toAlice"]],
       ["dave", agentY, []],
       ["alice", randomUUID(), []],
     ];
@@ -456,7 +456,7 @@ integration("session list relations, search and counts on PostgreSQL", () => {
     });
   });
 
-  test("a member inside an agent who administers none reads only its id, name and version on someone else's session", async () => {
+  test("a member of the managing team reads only the agent's id, name and version on someone else's session", async () => {
     const page = await reader().listSessions(
       workspaceId,
       { limit: 50, q: "100%" },

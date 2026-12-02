@@ -34,6 +34,7 @@ import * as schema from "./schema.ts";
 import {
   conversationCalls,
   memberships,
+  memberTeamMembers,
   memberTeams,
   users,
   workspaces,
@@ -112,6 +113,13 @@ integration("an agent's judgment model on PostgreSQL", () => {
       id: teamId,
       workspaceId: owner.ownerId,
       name: "team",
+    });
+    // An agent's managing team keeps an active member.
+    await db.insert(memberTeamMembers).values({
+      id: randomUUID(),
+      workspaceId: owner.ownerId,
+      teamId,
+      userId: owner.actor?.userId ?? "",
     });
   }, 60_000);
 

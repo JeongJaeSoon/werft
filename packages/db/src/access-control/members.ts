@@ -41,6 +41,7 @@ import { decidedTransaction } from "./authz-decisions.ts";
 import { memberColumns, memberRecord } from "./invites.ts";
 import { revokeUserLinkedAccounts } from "./linked-accounts.ts";
 import { keepsAdminSignIn, lockLoginSettings } from "./login-settings.ts";
+import { agentsEmptiedByDisable } from "./managing-team-keep-one.ts";
 
 const TAKEOVER = "takeover";
 
@@ -302,8 +303,21 @@ async function setAccess(
         .set({ disabledAt: disabled ? DB_NOW : null })
         .where(eq(users.id, userId));
     }
+    // A disable is never refused for the agents it leaves with no admin; it
+    // names them instead, those of this workspace.
     const effects = disabled
-      ? await cutOff(tx, userId, scope === "membership" ? workspaceId : null)
+      ? {
+          ...(await cutOff(
+            tx,
+            userId,
+            scope === "membership" ? workspaceId : null,
+          )),
+          agentsLeftWithoutAdmin: await agentsEmptiedByDisable(
+            tx,
+            workspaceId,
+            userId,
+          ),
+        }
       : await release(tx, userId, scope === "membership" ? workspaceId : null);
     const [member] = await tx
       .select(memberColumns)
@@ -331,6 +345,9 @@ async function setAccess(
             revoked_personal_keys: effects.revokedPersonalKeys,
             revoked_linked_accounts: effects.revokedLinkedAccounts,
             sessions_awaiting_takeover: effects.sessionsAwaitingTakeover,
+            agents_left_without_admin: effects.agentsLeftWithoutAdmin.map(
+              (agent) => agent.id,
+            ),
           }
         : { reason: input.reason, sessions_released: effects.sessionsReleased },
     });

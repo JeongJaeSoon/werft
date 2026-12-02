@@ -225,13 +225,13 @@ describe("관리자 탭의 담당 팀", () => {
     expect(row("Owner").textContent).toContain("사람");
     expect(row("영업").textContent).toContain("팀");
     expect(row("재무").textContent).toContain(
-      "담당 팀이기도 합니다. 팀 관리자만이 아니라 구성원 모두가 관리자입니다",
+      "담당 팀이기도 합니다. 담당 팀 구성원은 이 줄이 없어도 모두 관리자입니다",
     );
     expect(row("영업").textContent).not.toContain("담당 팀이기도 합니다");
     expect(row("Owner").textContent).not.toContain("담당 팀이기도 합니다");
   });
 
-  test("담당 팀에 팀 관리자가 없으면 그렇다고 알린다", async () => {
+  test("담당 팀에 활성 구성원이 없으면 그렇다고 알린다", async () => {
     const server = await managedServer();
     renderAt(ADMINS_TAB, {
       ...meAs(me()),
@@ -239,23 +239,75 @@ describe("관리자 탭의 담당 팀", () => {
       [`GET /v1/teams/${TEAM_ID}`]: () => json(200, { ...TEAM, members: [] }),
     });
     expect(
-      await screen.findByText("이 담당 팀에는 팀 관리자가 없습니다."),
+      await screen.findByText(
+        "이 담당 팀에는 활성 구성원이 없어 이 에이전트를 관리할 사람이 없습니다. 팀에 구성원을 추가하세요.",
+      ),
     ).toBeDefined();
+  });
+
+  const teamOfOne = (disabledAt: string | null) => ({
+    [`GET /v1/teams/${TEAM_ID}`]: () =>
+      json(200, {
+        ...TEAM,
+        members: [
+          {
+            user_id: USER_ID,
+            email: "member@example.com",
+            display_name: "Member",
+            role: "member",
+            added_by: USER_ID,
+            added_at: AT,
+            disabled_at: disabledAt,
+          },
+        ],
+      }),
+  });
+  const NO_ACTIVE = /이 담당 팀에는 활성 구성원이 없어/;
+
+  test("비활성 구성원만 남은 담당 팀도 그렇다고 알린다", async () => {
+    const server = await managedServer();
+    renderAt(ADMINS_TAB, {
+      ...meAs(me()),
+      ...server.routes,
+      ...teamOfOne(AT),
+    });
+    expect(await screen.findByText(NO_ACTIVE)).toBeDefined();
+  });
+
+  test("팀 관리자가 없어도 활성 구성원이 있으면 알리지 않는다", async () => {
+    const server = await managedServer();
+    const { api } = renderAt(ADMINS_TAB, {
+      ...meAs(me()),
+      ...server.routes,
+      ...teamOfOne(null),
+    });
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (c) => c.method === "GET" && c.path.includes(`/v1/teams/${TEAM_ID}`),
+        ),
+      ).toBe(true),
+    );
+    // Let the answer render before saying nothing showed.
+    await act(async () => {
+      await Bun.sleep(50);
+    });
+    expect(screen.queryByText(NO_ACTIVE)).toBeNull();
   });
 });
 
 describe("담당 팀 구성원과 바깥 구성원", () => {
-  test("담당 팀 구성원은 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
+  test("담당 팀 밖에서 에이전트를 읽는 구성원은 설정을 읽기만 하고 바꾸는 버튼은 보지 못한다", async () => {
     const server = await managedServer();
     const routes = {
       ...meAs(memberMe()),
       ...server.routes,
-      "GET /v1/my-teams": () => myTeams("member"),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
     };
     const { api } = renderAt(`${DETAIL}?tab=card`, routes);
     expect(
       await screen.findByText(
-        "담당 팀 구성원은 이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 팀 관리자와 에이전트 관리자입니다.",
+        "이 에이전트의 설정을 볼 수만 있습니다. 바꾸는 것은 담당 팀 구성원과 에이전트 관리자입니다.",
       ),
     ).toBeDefined();
     expect(
@@ -276,23 +328,23 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
     expect(api.calls.filter((c) => c.method !== "GET")).toEqual([]);
   });
 
-  test("담당 팀의 팀 관리자는 같은 화면에서 설정을 고칠 수 있다", async () => {
-    const server = await managedServer();
-    renderAt(`${DETAIL}?tab=card`, {
-      ...meAs(memberMe()),
-      ...server.routes,
-      "GET /v1/my-teams": () => myTeams("lead"),
+  for (const role of ["lead", "member"] as const) {
+    test(`담당 팀 구성원은 역할(${role})과 상관없이 같은 화면에서 설정을 고칠 수 있다`, async () => {
+      const server = await managedServer();
+      renderAt(`${DETAIL}?tab=card`, {
+        ...meAs(memberMe()),
+        ...server.routes,
+        "GET /v1/my-teams": () => myTeams(role),
+      });
+      expect(
+        await screen.findByRole("button", {
+          name: "상세 설정 편집",
+          hidden: true,
+        }),
+      ).toBeDefined();
+      expect(screen.queryByText(/설정을 볼 수만/)).toBeNull();
     });
-    expect(
-      await screen.findByRole("button", {
-        name: "상세 설정 편집",
-        hidden: true,
-      }),
-    ).toBeDefined();
-    expect(
-      screen.queryByText(/담당 팀 구성원은 이 에이전트의 설정을 볼 수만/),
-    ).toBeNull();
-  });
+  }
 
   test("개인 관리자는 내 팀 목록을 못 읽어도 설정을 고칠 수 있다", async () => {
     const server = await managedServer();

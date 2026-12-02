@@ -27,7 +27,13 @@ import { createDatabaseIdentityReader } from "./access-control/identity-reader.t
 import { createPostgresTeamStore } from "./access-control/member-teams.ts";
 import { createPostgresAgentStore } from "./agents/agents.ts";
 import * as schema from "./schema.ts";
-import { acting, cast as agentCast, idOf, newTeam } from "./testing/people.ts";
+import {
+  acting,
+  cast as agentCast,
+  idOf,
+  newTeam,
+  person,
+} from "./testing/people.ts";
 import { TEST_RUNTIMES, testSessionCatalog } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -273,10 +279,11 @@ integration("agent caller limits on PostgreSQL", () => {
     expect(await receiptsOf(agentId)).toHaveLength(1);
   });
 
-  test("a plain member is refused; an agent's admin adds a rule only for a team they are in, and may remove any", async () => {
-    const { agentId, owner, lead, member, managing, other } = await cast();
+  test("a member outside the managing team is refused; an agent's admin adds a rule only for a team they are in, and may remove any", async () => {
+    const { workspaceId, agentId, owner, lead, managing, other } = await cast();
+    const plain = await person(db, workspaceId, "member");
     expect(
-      await put(member, agentId, [rule({ kind: "team", id: managing })], 1),
+      await put(plain, agentId, [rule({ kind: "team", id: managing })], 1),
     ).toEqual({ outcome: "actor_inactive" });
     expect(await rowsOf(agentId)).toEqual([]);
 

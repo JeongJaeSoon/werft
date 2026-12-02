@@ -36,6 +36,8 @@ export const membersKo = {
   "members.disableConsequence":
     "이 사람의 웹 로그인과 개인 API 키가 바로 끊기고, 이 사람이 시작한 세션은 오너가 넘겨받을 때까지 멈춥니다. 다시 활성화해도 끊긴 로그인과 키는 돌아오지 않습니다.",
   "members.disabled": "{name} 계정을 비활성화했습니다.",
+  "members.disabledLeftWithoutAdmin":
+    "{name} 계정을 비활성화했습니다. 이제 관리자가 없어 승인 요청을 받을 사람이 없는 에이전트: {agents}. 담당 팀에 활성 구성원을 추가하세요.",
   "members.enable": "다시 활성화",
   "members.enabled":
     "{name} 계정을 다시 활성화했습니다. 이제 다시 로그인할 수 있습니다.",
@@ -132,6 +134,8 @@ export const membersEn: Record<keyof typeof membersKo, string> = {
   "members.disableConsequence":
     "Their web logins and personal API keys stop working right away, and sessions they started wait until an owner takes them over. Re-enabling them does not restore those logins or keys.",
   "members.disabled": "{name} is disabled.",
+  "members.disabledLeftWithoutAdmin":
+    "{name} is disabled. These agents now have no admin, so no one can answer their approval requests: {agents}. Add an active member to their responsible team.",
   "members.enable": "Re-enable",
   "members.enabled": "{name} is re-enabled and can log in again.",
   "members.invite.title": "Invite",
@@ -227,6 +231,8 @@ export const membersJa: Record<keyof typeof membersKo, string> = {
   "members.disableConsequence":
     "この人の Web ログインと個人 API キーはすぐに使えなくなり、この人が開始したセッションはオーナーが引き継ぐまで停止します。再有効化しても、切断されたログインとキーは元に戻りません。",
   "members.disabled": "{name}のアカウントを無効化しました。",
+  "members.disabledLeftWithoutAdmin":
+    "{name}のアカウントを無効化しました。次のエージェントは管理者がいなくなり、承認リクエストに答える人がいません: {agents}。担当チームに有効なメンバーを追加してください。",
   "members.enable": "再有効化",
   "members.enabled":
     "{name}のアカウントを再有効化しました。再びログインできます。",
