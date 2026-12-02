@@ -3296,6 +3296,10 @@ describe("a session waiting on a recovery decision", () => {
     },
   } as SessionDetail;
   const RETRY = { name: "복원 다시 시도" };
+  // Compared here, not by a matcher: handed a node of this harness's page,
+  // bun's matcher can pass over a button that is there, or run out of memory.
+  const offered = (button: { name: string }) =>
+    screen.queryByRole("button", button) !== null;
   const RETRY_HINT =
     "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.";
 
@@ -3321,11 +3325,11 @@ describe("a session waiting on a recovery decision", () => {
       screen.getByText(RETRY_HINT).id,
     );
     expect(screen.getByRole("button", FRESH)).toBeTruthy();
-    expect(screen.queryByRole("button", ABANDON)).toBeNull();
+    expect(offered(ABANDON)).toBe(false);
     // Closing stays the session's own control.
     expect(screen.getByRole("button", { name: "세션 종료" })).toBeTruthy();
     await user.click(retry);
-    await waitFor(() => expect(screen.queryByRole("button", RETRY)).toBeNull());
+    await waitFor(() => expect(offered(RETRY)).toBe(false));
     expect(posts(api).map((call) => [call.path, call.body])).toEqual([
       [
         decisionPath,
@@ -3346,7 +3350,7 @@ describe("a session waiting on a recovery decision", () => {
       scopes: ["sessions:read", "sessions:write", "sessions:control"],
     });
     expect(await screen.findByRole("button", FRESH)).toBeTruthy();
-    expect(screen.queryByRole("button", RETRY)).toBeNull();
+    expect(offered(RETRY)).toBe(false);
   });
 
   test("a restore given up on offers no fresh start the server says it would refuse", async () => {
@@ -3356,7 +3360,7 @@ describe("a session waiting on a recovery decision", () => {
       turns: [ran],
     });
     expect(await screen.findByRole("button", RETRY)).toBeTruthy();
-    expect(screen.queryByRole("button", FRESH)).toBeNull();
+    expect(offered(FRESH)).toBe(false);
   });
 
   const undecidable: [string, SessionDetail, unknown[]][] = [
@@ -3365,7 +3369,7 @@ describe("a session waiting on a recovery decision", () => {
       {
         ...restoreGivenUp,
         admission_state: "active",
-        status: "queued",
+        status: "idle",
         attention: {
           code: "RESTORE_FAILED",
           reason: "execution_gone",
@@ -3401,8 +3405,9 @@ describe("a session waiting on a recovery decision", () => {
       expect((await screen.findAllByText(ran.message)).length).toBeGreaterThan(
         0,
       );
-      expect(screen.queryByRole("button", ABANDON)).toBeNull();
-      expect(screen.queryByRole("button", FRESH)).toBeNull();
+      expect(offered(ABANDON)).toBe(false);
+      expect(offered(RETRY)).toBe(false);
+      expect(offered(FRESH)).toBe(false);
     });
   }
 
@@ -6443,7 +6448,8 @@ describe("session steps", () => {
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, {
           ...detail,
-          status: retryAt === null ? "failed" : "queued",
+          // A restore backing off leaves the stored status at rest.
+          status: retryAt === null ? "failed" : "idle",
           admission_state: retryAt === null ? "recovery_required" : "active",
           current_turn_id: null,
           pending_request_count: 0,
@@ -6465,8 +6471,12 @@ describe("session steps", () => {
     expect(line.className).toContain("text-muted-foreground");
     expect(line.className).not.toContain("text-destructive");
     // No "cannot start" lead and no failure: nothing is for anyone to fix.
-    expect(screen.queryByText(/다음 단계를 시작하지 못합니다/)).toBeNull();
-    expect(screen.queryByText(/체크포인트에서 복원하지 못했습니다/)).toBeNull();
+    const said = (text: RegExp) => screen.queryByText(text) !== null;
+    expect(said(/다음 단계를 시작하지 못합니다/)).toBe(false);
+    expect(said(/체크포인트에서 복원하지 못했습니다/)).toBe(false);
+    const head = () => screen.getByRole("heading", { level: 1 }).textContent;
+    expect(head()).toContain("다시 여는 중");
+    expect(head()).not.toContain("쉬는 중");
 
     retryAt = null;
     await act(async () => {
@@ -6476,7 +6486,9 @@ describe("session steps", () => {
       "다음 단계를 시작하지 못합니다. 체크포인트에서 복원하지 못했습니다. 관리자의 복구 결정을 기다립니다.",
     );
     expect(given.className).toContain("text-destructive");
-    expect(screen.queryByText(reopening)).toBeNull();
+    expect(screen.queryByText(reopening) === null).toBe(true);
+    expect(head()).toContain("실패");
+    expect(head()).not.toContain("다시 여는 중");
   });
 
   test("a blocked step's reason shows closed, and only in its step once open", async () => {
