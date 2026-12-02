@@ -950,9 +950,16 @@ integration("user variables on PostgreSQL", () => {
             name: p.name,
             digest: p.digest,
             label: p.name,
-            source: "upload",
+            source: "github",
             sizeBytes: 1,
-            manifest: { schema: 1, slug: "x", skills: [] },
+            manifest: { schema: 1, slug: p.name.split(":")[0], skills: [] },
+            git: {
+              repository_id: 1,
+              path: "x",
+              ref: "main",
+              commit: "a".repeat(40),
+              trigger: { kind: "manual", user_id: null },
+            },
           })),
         );
         await db
