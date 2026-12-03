@@ -107,6 +107,7 @@ function app(
 ) {
   const build = (policy: AuthorizationPolicy) =>
     createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -1215,6 +1216,7 @@ describe("POST /v1/sessions/{id}/recovery-decisions validation", () => {
     let reached = 0;
     const asked: string[] = [];
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

@@ -1388,6 +1388,7 @@ describe("receipts naming a purged row", () => {
       },
     ) as never;
     const service = createSessionService({
+      place: { observe: async () => {} },
       authorization: createAuthorizationPolicy({
         agents: createDatabaseAgentAuthority(db),
       }),
@@ -1405,6 +1406,7 @@ describe("receipts naming a purged row", () => {
     }
     // A key bound to the agent whose session is gone is refused cleanly.
     const agentKey = createSessionService({
+      place: { observe: async () => {} },
       authorization: createAuthorizationPolicy({
         identity: {
           reread: async (subject) => ({

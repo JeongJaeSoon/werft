@@ -176,7 +176,10 @@ export const mcpStartSchema = z.object({
 });
 export type McpStart = z.infer<typeof mcpStartSchema>;
 
-/** How many workspace servers the API lets an agent have on. */
+/**
+ * How many workspace servers a reader older than SESSION_WORKSPACE_MCP_SERVERS_MAX
+ * takes from a snapshot or a claim. Agents are no longer held to it.
+ */
 export const AGENT_WORKSPACE_MCP_SERVERS_MAX = 8;
 
 /**

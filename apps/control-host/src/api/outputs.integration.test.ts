@@ -136,6 +136,7 @@ integration("session outputs over HTTP on PostgreSQL", () => {
       decisions: createPostgresDecisionLog(db),
     });
     const sessions = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

@@ -126,6 +126,7 @@ integration("sessions API on PostgreSQL", () => {
     }) => {
       const build = (authorization: AuthorizationPolicy) =>
         createSessionService({
+          place: { observe: async () => {} },
           limits,
           authorization,
           inputs: createPostgresSessionUnitOfWork(db),
@@ -1415,6 +1416,7 @@ integration("sessions API on PostgreSQL", () => {
     const lost = { connections: {}, repositories: catalog.repositories };
     const build = (authorization: AuthorizationPolicy) =>
       createSessionService({
+        place: { observe: async () => {} },
         limits: {
           queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,

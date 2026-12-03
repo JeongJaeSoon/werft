@@ -131,6 +131,7 @@ function setup(options: {
     credentials: { unboundRefs: async () => [] },
   });
   const service = createSessionService({
+    place: { observe: async () => {} },
     authorization: policy,
     catalog: options.catalog ?? catalog,
     releases: {

@@ -133,6 +133,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
       runtimes: TEST_RUNTIMES,
     });
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

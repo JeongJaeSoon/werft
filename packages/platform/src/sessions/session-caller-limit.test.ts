@@ -47,6 +47,7 @@ function setup(options: {
   const accepted: AcceptSessionInput[] = [];
   const appended: AppendMessageInput[] = [];
   const service = createSessionService({
+    place: { observe: async () => {} },
     ...(options.plainWords ? {} : { originWording: slackWords }),
     authorization: {
       async authorize() {

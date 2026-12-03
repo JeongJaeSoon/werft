@@ -384,6 +384,7 @@ describe("after apply, over HTTP", () => {
     });
     const catalog = testCatalog();
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

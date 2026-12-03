@@ -144,6 +144,7 @@ test("a session whose stored spec runs a removed runtime reads in the list and a
     })
     .where(eq(sessions.id, sessionId));
   const service = createSessionService({
+    place: { observe: async () => {} },
     authorization: createAuthorizationPolicy(),
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db),
