@@ -143,6 +143,53 @@ describe("inspectedAddresses", () => {
     ).toEqual([]);
   });
 
+  test("a paused container still holds its addresses, and they are told", async () => {
+    // Not running, and no one to answer for now; resumed, it answers at
+    // the same addresses.
+    expect(
+      (
+        await inspectedAddresses(
+          {
+            listContainers: async () => [
+              container(
+                "werft",
+                "maintenance",
+                {
+                  werft_default: { IPAddress: "172.30.1.9" },
+                  extra: { IPAddress: "172.31.7.2" },
+                },
+                "paused",
+              ),
+            ],
+          },
+          target,
+        )
+      ).sort(),
+    ).toEqual(["172.30.1.9", "172.31.7.2"]);
+  });
+
+  test("read again once a network is detached, the address held there is not told: a read is of now, and keeps nothing of the one before", async () => {
+    let listing = [
+      container("werft", "maintenance", {
+        werft_default: { IPAddress: "172.30.1.9" },
+        extra: { IPAddress: "172.31.7.2" },
+      }),
+    ];
+    const docker = { listContainers: async () => listing };
+    expect((await inspectedAddresses(docker, target)).sort()).toEqual([
+      "172.30.1.9",
+      "172.31.7.2",
+    ]);
+    // Told on, 172.31.7.2 would stay refused for the operator's server
+    // that takes it next.
+    listing = [
+      container("werft", "maintenance", {
+        werft_default: { IPAddress: "172.30.1.9" },
+      }),
+    ];
+    expect(await inspectedAddresses(docker, target)).toEqual(["172.30.1.9"]);
+  });
+
   test("a running container whose networks the listing does not hold is not told as one with none", async () => {
     const { NetworkSettings: _, ...bare } = container(
       "werft",

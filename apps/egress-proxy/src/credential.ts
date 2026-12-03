@@ -684,6 +684,13 @@ export type EgressGrant = {
    */
   deny?: readonly string[];
   /**
+   * On a `private` grant, the authorizer's word that it tells its own
+   * hosts again when asked: they are then asked for once the connection to
+   * the upstream stands, before the request is written. Absent from an
+   * authorizer before that, which is asked nothing more.
+   */
+  recheck?: true;
+  /**
    * The one request the grant covers (a session title call or a
    * conversation call), when it says.
    */
@@ -846,7 +853,7 @@ export function parseGrant(
     requestLimits?.maxRequestBytes !== undefined;
   if (!session && !judgment && !conversationCall) return null;
   if (typeof upstream !== "object" || upstream === null) return null;
-  const { url, headers, target, allow, deny } = upstream as Record<
+  const { url, headers, target, allow, deny, recheck } = upstream as Record<
     string,
     unknown
   >;
@@ -906,6 +913,9 @@ export function parseGrant(
     builtin,
     ...(allow === "public_https" || allow === "private" ? { allow } : {}),
     ...(denied === undefined ? {} : { deny: denied }),
+    ...(allow === "private" && recheck === true
+      ? { recheck: true as const }
+      : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
     ...(min_release_age_days === undefined
       ? {}
@@ -1536,6 +1546,7 @@ export function startCredentialProxy(
   });
   const usageUrl = new URL("/usage", options.authorizer.url);
   const exchangesUrl = new URL("/exchanges", options.authorizer.url);
+  const privateDenyUrl = new URL("/private-deny", options.authorizer.url);
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
   const maxBodyBytes =
@@ -1750,6 +1761,39 @@ export function startCredentialProxy(
       return { kind: "refused", status: 503 };
     }
     return { kind: "granted", grant };
+  }
+
+  /**
+   * The installation's own hosts as the authorizer tells them now, or null
+   * when it does not: asked once a connection to a registered private
+   * upstream stands. No token goes with it, so a call whose one grant used
+   * its token up (a session title) is asked about as any other.
+   */
+  async function deniedNow(): Promise<string[] | null> {
+    try {
+      const response = await fetch(privateDenyUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.authorizer.token}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+        redirect: "error",
+        signal: AbortSignal.timeout(
+          options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS,
+        ),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        return null;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      const deny = denyOf((body as { deny?: unknown } | null)?.deny);
+      // A list that names nothing is not one: the API always holds itself.
+      return deny === null || deny.length === 0 ? null : deny;
+    } catch {
+      return null;
+    }
   }
 
   // What one Messages call used goes to the API, which prices it and adds it
@@ -2195,12 +2239,15 @@ export function startCredentialProxy(
     at: Dialable,
     exchange: Parameters<typeof upstreamExchange>[1],
     connectTimeoutMs?: number,
+    // Asked once the connection stands, before the request is written.
+    beforeRequest?: () => Promise<void>,
   ): Promise<Response> {
     return upstreamExchange(
       {
         address: at.address,
         port: at.port,
         ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
+        ...(beforeRequest === undefined ? {} : { beforeRequest }),
         tls:
           upstream.protocol === "https:"
             ? {
@@ -2611,7 +2658,13 @@ export function startCredentialProxy(
     // upstream: the body is waited for after the upstream is judged, and an
     // address any of them held off meanwhile is not dialled. `unsure`: the
     // newest of them got no answer, so its deny list may be behind.
-    since?: { denied: () => readonly string[]; unsure: () => boolean },
+    // `again` asks the authorizer for its hosts as they are now and takes
+    // what it holds off; false when it could not tell them.
+    since?: {
+      denied: () => readonly string[];
+      unsure: () => boolean;
+      again?: () => Promise<boolean>;
+    },
     // Told of a download refused for its release's age.
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
   ): Promise<Response> {
@@ -2760,6 +2813,23 @@ export function startCredentialProxy(
           });
           return undecidedReply(route.purpose);
         }
+        // A registered private upstream is asked about once more when the
+        // connection stands, of an authorizer that says it answers: an
+        // address a component took since the last grant is on no list this
+        // exchange holds, a connection waiting on an address no one held
+        // goes through the moment one takes it, and nothing has been
+        // written yet. No answer, nothing is written.
+        const refusal = at.refusal;
+        const again = since?.again;
+        const atConnection =
+          refusal === undefined || again === undefined || grant.recheck !== true
+            ? undefined
+            : async () => {
+                const renewed = await again();
+                const verdict = refusal();
+                if (verdict !== null) throw new RefusedAtConnection(verdict);
+                if (!renewed) throw new UnrenewedAtConnection();
+              };
         try {
           response = await send(
             upstream,
@@ -2771,6 +2841,7 @@ export function startCredentialProxy(
                   Math.min(BUILTIN_CONNECT_TIMEOUT_MS, deadline - Date.now()),
                 )
               : undefined,
+            atConnection,
           );
           dialled = at;
           break;
@@ -2802,6 +2873,16 @@ export function startCredentialProxy(
       if (wroteNothing(error)) ledger?.release();
       if (error instanceof BodyTooLargeError) {
         return reply(413, "request body too large", route.purpose);
+      }
+      if (error instanceof RefusedAtConnection) {
+        return refusedPrivate(error.verdict, fields, route.purpose);
+      }
+      if (error instanceof UnrenewedAtConnection) {
+        logger.warn(
+          "Credential route held: the installation's addresses could not be told at the connection",
+          { ...fields },
+        );
+        return undecidedReply(route.purpose);
       }
       // The stall ended the exchange: its signal carries it to whatever
       // the upstream call was waiting on, a write that is not draining too.
@@ -3474,7 +3555,16 @@ export function startCredentialProxy(
           streamed,
           exchangeId,
           ledger,
-          { denied: () => [...deniedSince], unsure: () => unsure },
+          {
+            denied: () => [...deniedSince],
+            unsure: () => unsure,
+            again: async () => {
+              const now = await deniedNow();
+              if (ended || now === null) return false;
+              for (const host of now) deniedSince.add(host);
+              return true;
+            },
+          },
           options.reportPackageHold === undefined
             ? undefined
             : (hold) =>
@@ -3523,6 +3613,19 @@ export function startCredentialProxy(
 }
 
 class BodyTooLargeError extends Error {}
+
+/**
+ * A registered private upstream that the lists as they are once the
+ * connection stands hold off: nothing was written to it.
+ */
+class RefusedAtConnection extends Error {
+  constructor(readonly verdict: PrivateVerdict) {
+    super(verdict.reason);
+  }
+}
+
+/** The authorizer could not tell its hosts when asked at the connection. */
+class UnrenewedAtConnection extends Error {}
 
 /** A request body that sent nothing for as long as a request may be held. */
 class BodyStalledError extends Error {}
