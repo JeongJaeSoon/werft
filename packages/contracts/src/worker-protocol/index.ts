@@ -1417,8 +1417,10 @@ const memoryHarvestPathSchema = z
 // server reads the turn's own row for whether it may write, never the
 // worker's word. `unread` names a file by path, size and hash without its
 // body, for the record of what was not taken: one too large for a request
-// (`size`), or every file of a turn that changed more than the folder holds
-// (`file_count`, `folder_size`).
+// (`size`), every file of a turn that changed more than the folder holds
+// (`file_count`, `folder_size`), or what the folder holds under a name or at
+// a depth no memory file has (`path`: a name that is no UTF-8 written with
+// `%XX` for each such byte, a directory by its path and a slash).
 export const memoryHarvestRequestSchema = workerScopeSchema
   .extend({
     turn_id: turnIdSchema,
@@ -1440,7 +1442,7 @@ export const memoryHarvestRequestSchema = workerScopeSchema
             path: memoryHarvestPathSchema,
             bytes: z.number().int().nonnegative(),
             body_sha256: sha256HexSchema,
-            reason: z.enum(["size", "file_count", "folder_size"]),
+            reason: z.enum(["size", "file_count", "folder_size", "path"]),
           })
           .strict(),
       )

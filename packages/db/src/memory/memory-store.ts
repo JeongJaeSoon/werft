@@ -2,10 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   type AgentId,
   type AttemptId,
+  MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_TITLE_MAX_LENGTH,
   type MemoryAccess,
   type MemoryDocumentId,
   type MemoryHarvestRefusalReason,
+  type MemoryHarvestTurnRefusal,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
@@ -151,17 +153,22 @@ async function revisionBody(
 const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
 
 /**
- * The path a refusal row keeps: without control characters (PostgreSQL text
- * cannot hold a NUL), cut to the path limit in code points. A lone surrogate
- * has no UTF-8 form, so it is kept as U+FFFD: sent as it is, the row would
- * lose its end or be refused whole.
+ * The path a refusal row keeps, cut to the path limit in code points. A
+ * control character is written as the `%XX` of its UTF-8 bytes (PostgreSQL
+ * text cannot hold a NUL), so that two names that differ only in one stay
+ * two. A lone surrogate has no UTF-8 form, so it is kept as U+FFFD: sent as
+ * it is, the row would lose its end or be refused whole.
  */
 function refusalPath(path: string): string {
   const kept = [...path].flatMap((char) => {
     const code = char.codePointAt(0) ?? 0;
     // Iterated by code point, so a surrogate left on its own is a lone one.
     if (code >= 0xd800 && code <= 0xdfff) return [REPLACEMENT_CHARACTER];
-    return code > 0x1f && (code < 0x7f || code > 0x9f) ? [char] : [];
+    if (code > 0x1f && (code < 0x7f || code > 0x9f)) return [char];
+    return [...Buffer.from(char)].flatMap((byte) => [
+      ..."%",
+      ...byte.toString(16).toUpperCase().padStart(2, "0"),
+    ]);
   });
   return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
 }
@@ -173,7 +180,7 @@ async function recordRefusal(
     turn: MemoryTurnRef;
     path: string;
     bodySha256: string;
-    reason: MemoryHarvestRefusalReason;
+    reason: MemoryHarvestRefusalReason | MemoryHarvestTurnRefusal;
   },
 ): Promise<void> {
   const values = {
@@ -209,13 +216,37 @@ async function harvestIn(
 ): Promise<MemoryHarvestResult> {
   const row = await memoryTurnOf(tx, turn.sessionId, turn.turn);
   if (row === null || row.workspaceId === null) return { refused: "no_turn" };
+  const workspaceId = row.workspaceId;
+  // A turn refused whole leaves one line under its session's agent, however
+  // many requests it is refused over: what it wrote was not taken, and no
+  // file's refusal says so.
+  const refusedWhole = async (
+    refused: MemoryHarvestTurnRefusal,
+  ): Promise<MemoryHarvestResult> => {
+    if (row.agentId !== null) {
+      const agentId = row.agentId as AgentId;
+      try {
+        await tx.transaction((savepoint) =>
+          recordRefusal(savepoint, {
+            workspaceId,
+            turn: { ...turn, agentId },
+            path: MEMORY_HARVEST_WHOLE_TURN_PATH,
+            bodySha256: sha256(`${turn.sessionId}:${turn.turn}`),
+            reason: refused,
+          }),
+        );
+      } catch {
+        // The row only records the refusal; the answer still says it.
+      }
+    }
+    return { refused };
+  };
   // Only the attempt the turn was handed to, and only for the last turn its
   // session handed out: an earlier turn's name would carry what a later,
   // narrower one wrote.
   if (row.attemptId !== turn.attemptId || row.later) {
-    return { refused: "no_turn" };
+    return refusedWhole("no_turn");
   }
-  const workspaceId = row.workspaceId;
   const [levels] = rowsOf<{
     agent_access: string | null;
     ceiling: string | null;
@@ -232,7 +263,7 @@ async function harvestIn(
     turnAccess: row.memoryAccess as MemoryAccess | null,
     mounted: row.mounted,
   });
-  if (refused !== null) return { refused };
+  if (refused !== null) return refusedWhole(refused);
 
   const turnSources = sourceSetOf(row.sources);
   const whole: MemoryHarvestRefusalReason | null = turnSources.overflow

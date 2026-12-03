@@ -16,7 +16,7 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
@@ -28,6 +28,7 @@ import {
   agentReleases,
   agents,
   attempts,
+  memoryHarvestRefusals,
   memoryMounts,
   memoryWorkspaceSettings,
   sessionShares,
@@ -881,6 +882,22 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(
       await handIn(gateway, older, olderTurn, [note("from-older.md")]),
     ).toEqual({ refused: "memory_not_mounted" });
+    // Asked again, as a harvest of several requests is: still one line.
+    expect(
+      await handIn(gateway, older, olderTurn, [note("from-older-2.md")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(
+      await db
+        .select({
+          path: memoryHarvestRefusals.path,
+          reason: memoryHarvestRefusals.reason,
+          turn: memoryHarvestRefusals.turnId,
+        })
+        .from(memoryHarvestRefusals)
+        .where(eq(memoryHarvestRefusals.sessionId, older.sessionId)),
+    ).toEqual([
+      { path: "(turn)", reason: "memory_not_mounted", turn: Number(olderTurn) },
+    ]);
     expect(await own(older)).toEqual([]);
 
     const newer = await mountedSession(gateway);
@@ -894,6 +911,47 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       ],
     });
     expect(await own(newer)).toEqual(["from-newer.md"]);
+  });
+
+  test("an attempt that no longer owns its session hands nothing in: its lease run out, or the session another epoch's", async () => {
+    const gateway = gatewayAt();
+    const lapsed = await mountedSession(gateway);
+    const lapsedTurn = await ended(gateway, lapsed);
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(attempts.id, lapsed.scope.attempt_id));
+    await expect(
+      handIn(gateway, lapsed, lapsedTurn, [note("lapsed.md")]),
+    ).rejects.toMatchObject({ status: 409, code: "LEASE_EXPIRED" });
+
+    const fenced = await mountedSession(gateway);
+    const fencedTurn = await ended(gateway, fenced);
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, fenced.sessionId));
+    await expect(
+      handIn(gateway, fenced, fencedTurn, [note("fenced.md")]),
+    ).rejects.toMatchObject({ status: 409, code: "STALE_EPOCH" });
+
+    expect(
+      (await kept(fenced)).filter(
+        (path) => path === "lapsed.md" || path === "fenced.md",
+      ),
+    ).toEqual([]);
+    // Refused before the turn was read: no line says a turn was refused.
+    expect(
+      await db
+        .select({ path: memoryHarvestRefusals.path })
+        .from(memoryHarvestRefusals)
+        .where(
+          inArray(memoryHarvestRefusals.sessionId, [
+            lapsed.sessionId,
+            fenced.sessionId,
+          ]),
+        ),
+    ).toEqual([]);
   });
 
   test("a gateway that serves no memory takes no harvest", async () => {

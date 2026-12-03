@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   chmodSync,
   lstatSync,
@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,6 +16,7 @@ import {
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_HARVEST_PATH_MAX_LENGTH,
   MEMORY_HARVEST_UNREAD_MAX_FILES,
+  MEMORY_PATH_MAX_DEPTH,
   type MemoryAccess,
   type MemoryFilesRequest,
   type MemoryHarvestRequest,
@@ -41,6 +43,11 @@ export type MemoryChange = {
   path: string;
   baseRevision: number | null;
   body: Buffer | null;
+  /**
+   * Set for what stands in the folder and is no memory file a request could
+   * name: it is never handed in, only named for the server's record.
+   */
+  refused?: "path";
 };
 
 type HarvestScope = Omit<MemoryHarvestRequest, "files" | "unread">;
@@ -74,7 +81,8 @@ export function harvestsTurn(turn: {
  * The requests that hand a turn's changes in, each within what one request
  * may carry. A turn that wrote more than the folder holds hands no body in,
  * and a file too large for a request never does: such a file is named by its
- * path, size and hash, for the server's record of what it did not take. A
+ * path, size and hash, for the server's record of what it did not take, as
+ * is what the folder holds under a name or at a depth no memory file has. A
  * path longer than a request names is not handed in at all.
  */
 export function harvestCalls(
@@ -84,7 +92,9 @@ export function harvestCalls(
   const named = changes.filter(
     (change) => change.path.length <= MEMORY_HARVEST_PATH_MAX_LENGTH,
   );
-  const written = named.filter((change) => change.body !== null);
+  const written = named.filter(
+    (change) => change.body !== null && change.refused === undefined,
+  );
   const bytes = written.reduce(
     (sum, change) => sum + (change.body?.length ?? 0),
     0,
@@ -103,7 +113,9 @@ export function harvestCalls(
   // Nothing of a turn that wrote too much is taken, its deletions neither.
   for (const change of tooMuch === null
     ? named
-    : written.slice(0, MEMORY_HARVEST_UNREAD_MAX_FILES)) {
+    : named
+        .filter((change) => change.body !== null)
+        .slice(0, MEMORY_HARVEST_UNREAD_MAX_FILES)) {
     const file = {
       path: change.path,
       base_revision: change.baseRevision,
@@ -111,6 +123,7 @@ export function harvestCalls(
     };
     // One byte more for the comma before it.
     const reason: MemoryHarvestRequest["unread"][number]["reason"] | null =
+      change.refused ??
       tooMuch ??
       (empty + sized(file) + 1 > REQUEST_BODY_MAX_BYTES ? "size" : null);
     const unread = reason !== null && {
@@ -149,22 +162,72 @@ function lstatOrNull(path: string) {
   }
 }
 
-/** Every directory and file under `root`, itself first; links are not followed. */
-function tree(root: string): { path: string; directory: boolean }[] {
-  const info = lstatOrNull(root);
-  if (info === null || info.isSymbolicLink()) return [];
-  if (!info.isDirectory()) return [{ path: root, directory: false }];
-  // A closed directory cannot be listed by a path under it being opened.
-  chmodSync(root, 0o700);
-  return [
-    { path: root, directory: true },
-    ...readdirSync(root).flatMap((name) => tree(join(root, name))),
-  ];
+const SLASH = Buffer.of(0x2f);
+const MD = Buffer.from(".md");
+const NOTHING = Buffer.alloc(0);
+
+/**
+ * A path under `directory`, by the name's own bytes: a name that is no
+ * UTF-8 has no string that finds it again.
+ */
+const under = (directory: Buffer, name: Uint8Array) =>
+  Buffer.concat([directory, SLASH, name]);
+
+/** A name's text when its bytes are UTF-8; null when no request could carry it. */
+function textOf(name: Buffer): string | null {
+  const text = name.toString("utf8");
+  return Buffer.from(text).equals(name) ? text : null;
 }
 
-/** Opens the folder under `home` to writes, so that it can be written or removed. */
+/**
+ * A name that is no UTF-8, for the record of what was not taken: each byte
+ * that is none is written `%XX`, and a percent sign `%25`, so that two
+ * such names stay two.
+ */
+function shownName(name: Buffer): string {
+  const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  let shown = "";
+  for (let at = 0; at < name.length; ) {
+    const lead = name[at] ?? 0;
+    const length = lead < 0xc0 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
+    try {
+      const text = strict.decode(name.subarray(at, at + length));
+      shown += text === "%" ? "%25" : text;
+      at += length;
+    } catch {
+      shown += `%${lead.toString(16).toUpperCase().padStart(2, "0")}`;
+      at += 1;
+    }
+  }
+  return shown;
+}
+
+/**
+ * Every directory and file under `root`, itself first; links are not
+ * followed. What cannot be named or listed, a path too long for one, is
+ * left out with all that is under it.
+ */
+function tree(root: Buffer): { path: Buffer; directory: boolean }[] {
+  try {
+    const info = lstatSync(root);
+    if (info.isSymbolicLink()) return [];
+    if (!info.isDirectory()) return [{ path: root, directory: false }];
+    // A closed directory cannot be listed by a path under it being opened.
+    chmodSync(root, 0o700);
+    return [
+      { path: root, directory: true },
+      ...readdirSync(root, { encoding: "buffer" }).flatMap((name) =>
+        tree(under(root, name)),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+
+/** Opens the folder under `home` to writes, so that it can be written. */
 export function openMemoryFolder(home: string): void {
-  for (const entry of tree(memoryFolderPath(home))) {
+  for (const entry of tree(Buffer.from(memoryFolderPath(home)))) {
     chmodSync(entry.path, entry.directory ? 0o700 : 0o600);
   }
 }
@@ -204,10 +267,7 @@ export class MemoryFolder {
 
   /** Lays the files out afresh and closes the folder. */
   layOut(): void {
-    // Whatever stands there goes, a link included: it is removed, never
-    // followed, so the files land in a directory of this worker's own.
-    openMemoryFolder(this.home);
-    rmSync(this.path, { recursive: true, force: true });
+    this.discard();
     mkdirSync(this.path, { mode: 0o700 });
     const root = realpathSync(this.path);
     if (!root.startsWith(`${realpathSync(this.home)}${sep}`)) {
@@ -231,21 +291,57 @@ export class MemoryFolder {
    * What stands in the folder other than it was laid out. Only a regular
    * file named `.md` is a memory file: a link is never followed, so no
    * other file's content is handed in under a memory file's name.
+   *
+   * One thing that is no memory file costs only itself. A name that is no
+   * UTF-8, a directory deeper than a memory file's path goes, and what
+   * cannot be read are each named as refused, and the walk goes on: it
+   * never steps into such a directory, so no path it names grows past what
+   * the system takes.
    */
   changes(): MemoryChange[] {
     const found = new Map<string, Buffer>();
-    const walk = (directory: string, prefix: string): void => {
-      for (const name of readdirSync(directory)) {
-        const path = join(directory, name);
-        const info = lstatSync(path);
-        if (info.isDirectory()) walk(path, `${prefix}${name}/`);
-        else if (info.isFile() && name.endsWith(".md")) {
-          found.set(`${prefix}${name}`, readFileSync(path));
+    const refused = new Map<string, Buffer>();
+    // What could not be read: a file the folder had there is not known gone.
+    const unread: string[] = [];
+    const refuse = (path: string, body = NOTHING) => {
+      if (refused.size < MEMORY_HARVEST_UNREAD_MAX_FILES) {
+        refused.set(path.slice(0, MEMORY_HARVEST_PATH_MAX_LENGTH), body);
+      }
+    };
+    // `depth` is how many segments the path of a file right in `directory` has.
+    const walk = (directory: Buffer, prefix: string, depth: number): void => {
+      let names: Buffer[];
+      try {
+        names = readdirSync(directory, { encoding: "buffer" });
+      } catch {
+        unread.push(prefix);
+        if (prefix !== "") refuse(prefix);
+        return;
+      }
+      for (const listed of names) {
+        const bytes = Buffer.from(listed);
+        const path = under(directory, bytes);
+        const name = textOf(bytes);
+        const shown = `${prefix}${name ?? shownName(bytes)}`;
+        try {
+          const info = lstatSync(path);
+          if (info.isDirectory()) {
+            if (name === null || depth === MEMORY_PATH_MAX_DEPTH) {
+              refuse(`${shown}/`);
+            } else walk(path, `${shown}/`, depth + 1);
+          } else if (info.isFile() && bytes.subarray(-MD.length).equals(MD)) {
+            const body = readFileSync(path);
+            if (name === null) refuse(shown, body);
+            else found.set(shown, body);
+          }
+        } catch {
+          unread.push(shown, `${shown}/`);
+          refuse(shown);
         }
       }
     };
     const root = lstatOrNull(this.path);
-    if (root?.isDirectory() === true) walk(this.path, "");
+    if (root?.isDirectory() === true) walk(Buffer.from(this.path), "", 1);
     const changes: MemoryChange[] = [];
     for (const [path, body] of found) {
       const had = this.files.get(path);
@@ -254,9 +350,16 @@ export class MemoryFolder {
       }
     }
     for (const [path, had] of this.files) {
-      if (!found.has(path)) {
+      const unknown = unread.some(
+        (at) =>
+          at === "" || path === at || (at.endsWith("/") && path.startsWith(at)),
+      );
+      if (!found.has(path) && !unknown) {
         changes.push({ path, baseRevision: had.revision, body: null });
       }
+    }
+    for (const [path, body] of refused) {
+      changes.push({ path, baseRevision: null, body, refused: "path" });
     }
     return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
@@ -296,9 +399,30 @@ export class MemoryFolder {
     this.layOut();
   }
 
+  /**
+   * Takes whatever stands in the folder's place out of it, a link included:
+   * it is moved aside whole, never followed, so the files land in a
+   * directory of this worker's own whatever a turn left there. Only the
+   * folder's own place is read as memory, so what cannot then be removed
+   * from beside it, a tree too deep to name, is none.
+   */
+  private discard(): void {
+    if (lstatOrNull(this.path) === null) return;
+    const aside = `${this.path}-discarded-${randomUUID()}`;
+    renameSync(this.path, aside);
+    try {
+      for (const entry of tree(Buffer.from(aside))) {
+        chmodSync(entry.path, entry.directory ? 0o700 : 0o600);
+      }
+      rmSync(aside, { recursive: true, force: true });
+    } catch {
+      // It stays beside the folder, where nothing reads it.
+    }
+  }
+
   private close(): void {
     // Children first: `tree` opened each directory to list it.
-    for (const entry of tree(this.path).reverse()) {
+    for (const entry of tree(Buffer.from(this.path)).reverse()) {
       chmodSync(entry.path, entry.directory ? 0o555 : 0o444);
     }
   }

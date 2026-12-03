@@ -105,7 +105,7 @@ integration("a memory harvest on PostgreSQL", () => {
     });
     expect(await pathsOf(ref.agentId)).toEqual(["good.md"]);
     expect(await refusalsOf(ref.agentId)).toEqual([
-      { path: "bad.md", reason: "path" },
+      { path: "bad%00.md", reason: "path" },
       { path: "note.md", reason: "check_failed" },
     ]);
   });

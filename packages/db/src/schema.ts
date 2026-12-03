@@ -119,6 +119,7 @@ import {
   MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
+  MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   MEMORY_PATH_MAX_DEPTH,
   MEMORY_SCAN_STATUS_VALUES,
   MEMORY_SCOPE_VALUES,
@@ -9320,7 +9321,10 @@ export const memoryWorkspaceSettings = pgTable(
 
 // A file of a turn's harvest that was not taken: its path, why, and a hash
 // of its body, never the body. The same body again only moves `last_at`.
-// The session and turn are a record, not a key.
+// The session and turn are a record, not a key. A harvest refused whole is
+// one row too, under the path that names no file and with the turn's refusal
+// as its reason. No body is named, so its hash is of the session and turn,
+// and the turn asked again only moves `last_at`.
 export const memoryHarvestRefusals = pgTable(
   "memory_harvest_refusals",
   {
@@ -9353,7 +9357,7 @@ export const memoryHarvestRefusals = pgTable(
     }).onDelete("cascade"),
     check(
       "memory_harvest_refusals_reason_check",
-      sql`${table.reason} IN (${sqlLiterals(MEMORY_HARVEST_REFUSAL_REASON_VALUES)})`,
+      sql`${table.reason} IN (${sqlLiterals([...MEMORY_HARVEST_REFUSAL_REASON_VALUES, ...MEMORY_HARVEST_TURN_REFUSAL_VALUES])})`,
     ),
     check(
       "memory_harvest_refusals_path_check",
