@@ -35,6 +35,7 @@ import {
   sessionUrl,
   slackAgentSender,
   slackAiLabelSuffix,
+  slackGuardSource,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
@@ -407,7 +408,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const emptied = (text: string) => changed && isBlank(text);
     const empty =
       SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
-    const kept = row.body.blocks === undefined ? guard(row.body.text) : "";
+    // Cut before the guard: past what a post's blocks can show, nothing more
+    // can be shown, and the guard's time grows with what it reads.
+    const kept =
+      row.body.blocks === undefined
+        ? guard(slackGuardSource(row.body.text))
+        : "";
     const claim =
       row.body.blocks !== undefined
         ? row
