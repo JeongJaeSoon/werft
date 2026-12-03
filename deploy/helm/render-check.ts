@@ -284,7 +284,8 @@ function check(
   }
   for (const service of manifests.filter((m) => m.kind === "Service")) {
     if (
-      service.spec.ports.some((p: Port) => p.port === 3100) &&
+      // A Service may carry nothing: the conversation runtime's has no port.
+      (service.spec.ports ?? []).some((p: Port) => p.port === 3100) &&
       service.spec.type !== "ClusterIP"
     ) {
       fail(service, "the authorizer must stay ClusterIP");
@@ -306,7 +307,8 @@ function check(
   }
   const internalServices = manifests.filter(
     (m) =>
-      m.kind === "Service" && m.spec.ports.some((p: Port) => p.port === 3200),
+      m.kind === "Service" &&
+      (m.spec.ports ?? []).some((p: Port) => p.port === 3200),
   );
   const internalService = internalServices[0];
   if (
@@ -585,11 +587,28 @@ function checkConversationRuntime(
       (m) => m.kind === kind && componentOf(m) === "conversation-runtime",
     );
   const want = enabled ? 1 : 0;
-  for (const kind of ["Deployment", "NetworkPolicy"]) {
+  for (const kind of ["Deployment", "NetworkPolicy", "Service"]) {
     const got = ofRuntime(kind).length;
     if (got !== want) {
       errors.push(
         `${label}: expected ${want} conversation runtime ${kind}, got ${got}`,
+      );
+    }
+  }
+  // Its Pod reports no address of its own: a name that answers with it,
+  // unready or not, and carries nothing to it is how the API holds its
+  // address off a private upstream (checkComponentHosts holds the name to
+  // the list).
+  for (const service of ofRuntime("Service")) {
+    if (
+      service.spec.clusterIP !== "None" ||
+      service.spec.publishNotReadyAddresses !== true ||
+      service.spec.ports !== undefined ||
+      service.spec.selector?.["app.kubernetes.io/component"] !==
+        "conversation-runtime"
+    ) {
+      errors.push(
+        `${label}: the conversation runtime's Service is not headless over its own Pods, unready ones included, with no port`,
       );
     }
   }
@@ -1057,7 +1076,7 @@ function checkApiMetrics(
     (m) =>
       m.kind === "Service" &&
       isApi(m) &&
-      m.spec.ports.some((p: Port) => p.port === port),
+      (m.spec.ports ?? []).some((p: Port) => p.port === port),
   );
   if (metricsServices.length !== (enabled ? 1 : 0)) {
     errors.push(
@@ -1580,6 +1599,17 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     `INSTALLATION_PROXY_ADDRESSES_URL through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
     ["-f", ciDigests, "--set", set],
     /INSTALLATION_PROXY_ADDRESSES_URL must not be set through extraEnv or config\.limits/,
+  ]),
+  // Compose's alone: here no scheduler reads another Pod's addresses, and
+  // an API given it would wait on a report that never comes.
+  ...[
+    "api.extraEnv.INSTALLATION_INSPECTED_SERVICES=maintenance",
+    "scheduler.extraEnv.INSTALLATION_INSPECTED_SERVICES=maintenance",
+    "config.limits.INSTALLATION_INSPECTED_SERVICES=x",
+  ].map((set): [string, string[], RegExp] => [
+    `INSTALLATION_INSPECTED_SERVICES through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
+    ["-f", ciDigests, "--set", set],
+    /INSTALLATION_INSPECTED_SERVICES must not be set through extraEnv or config\.limits/,
   ]),
   ...[
     "scheduler.extraEnv.WORKER_IMAGE=reg/worker@sha256:x",

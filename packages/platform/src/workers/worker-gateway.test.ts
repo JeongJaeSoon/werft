@@ -42,11 +42,13 @@ import {
 } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { releasePolicy } from "../testing/github-fakes.ts";
+import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
   hashWorkerToken,
   WorkerGatewayError,
+  withSettingsNamedFor,
 } from "./worker-gateway.ts";
 
 const scope = {
@@ -1834,6 +1836,147 @@ describe("WorkerGateway", () => {
     expect(asked).toEqual([scope.session_id]);
   });
 
+  test("bootstrapClaim names the project settings switch repository_instructions only for a worker that announced it", async () => {
+    const binding = testBinding({
+      spec: testSpecSource({ project_settings: { claude_md: true } }),
+      repository: {
+        id: "app",
+        url: "https://example.invalid/team/app.git",
+        branch: "main",
+      },
+    });
+    const claimWith = (capabilities?: { repository_instructions: true }) =>
+      createWorkerGateway({
+        work: work({
+          claimAtomic: async () => ({ outcome: "claimed", binding }),
+        }),
+        catalog: testCatalog(),
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      }).bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+          ...(capabilities === undefined ? {} : { capabilities }),
+        },
+      );
+    const older = await claimWith();
+    const newer = await claimWith({ repository_instructions: true });
+    expect(older.runtime_config.project_settings).toEqual({ claude_md: true });
+    expect(newer.runtime_config.project_settings).toEqual({
+      repository_instructions: true,
+    });
+    expect(bootstrapClaimResponseSchema.safeParse(older).success).toBe(true);
+    expect(bootstrapClaimResponseSchema.safeParse(newer).success).toBe(true);
+  });
+
+  test("bootstrapClaim names the switch in every restore config for either kind of worker, and gives them the run's MCP servers in order", async () => {
+    const docs = {
+      releaseId: "rel-1",
+      serverId: "6f9a2d4e-1b3c-4d5e-8f70-123456789abc",
+      name: "docs",
+      url: "https://docs.example.test/mcp",
+      tools: ["mcp__docs__search"],
+    };
+    // Recorded as default and claimed as auto, so one restore config differs
+    // from the running one in its mode alone.
+    const binding = testBinding({
+      spec: testSpecSource({
+        permission_mode: "default",
+        project_settings: { claude_md: true },
+      }),
+      repository: {
+        id: "app",
+        url: "https://example.invalid/team/app.git",
+        branch: "main",
+      },
+      restore: {
+        revision: 1,
+        manifest_ref: "m",
+        manifest_sha256: "0".repeat(64),
+      },
+      workspaceMcp: [docs],
+      githubMcp: { releaseId: "rel-1", tools: ["mcp__github__request_push"] },
+    });
+    const claimWith = async (neutral: boolean) => {
+      const response = await createWorkerGateway({
+        work: work({
+          claimAtomic: async () => ({ outcome: "claimed", binding }),
+        }),
+        catalog: testCatalog(),
+        checkpoints: acceptAllCheckpoints,
+        werftMcp: { grantKey: new Uint8Array(32).fill(7), tools: [] },
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      }).bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: "e",
+          execution_generation: 1,
+          credential: { kind: "launch_nonce", nonce: "n" },
+          capabilities: {
+            platform_tool_trust: true,
+            workspace_mcp: true,
+            werft_mcp: true,
+            ...(neutral ? { repository_instructions: true as const } : {}),
+          },
+        },
+      );
+      expect(bootstrapClaimResponseSchema.safeParse(response).success).toBe(
+        true,
+      );
+      return response;
+    };
+    const restored: unknown[] = [];
+    for (const neutral of [false, true]) {
+      const response = await claimWith(neutral);
+      const settings = neutral
+        ? { repository_instructions: true }
+        : { claude_md: true };
+      const running = response.runtime_config.mcp_servers ?? [];
+      expect(running.map((server) => server.name)).toEqual([
+        "docs",
+        "github",
+        "werft",
+      ]);
+      const restores = response.restore_runtime_configs ?? [];
+      expect(response.runtime_config.project_settings).toEqual(settings);
+      expect(restores.map((config) => config.project_settings)).toEqual(
+        restores.map(() => settings),
+      );
+      // `werft` is in no checkpoint fingerprint, so no restore config names it.
+      expect(
+        restores.find((config) => config.permission_mode === "default")
+          ?.mcp_servers,
+      ).toEqual(running.filter((server) => server.name !== "werft"));
+      restored.push(
+        restores.map((config) => [
+          config.permission_mode,
+          config.mcp_servers?.map((server) => [server.name, server.binding]),
+        ]),
+      );
+    }
+    expect(restored[1]).toEqual(restored[0]);
+  });
+
+  test("withSettingsNamedFor renames only the switch, keeps its value, and leaves a config without one alone", () => {
+    const without = runtimeConfigOfSpec(testSpecSource({}), "egress", true);
+    const config = { ...without, project_settings: { claude_md: false } };
+    expect(withSettingsNamedFor(config, false)).toBe(config);
+    expect(withSettingsNamedFor(config, true)).toEqual({
+      ...without,
+      project_settings: { repository_instructions: false },
+    });
+    expect(withSettingsNamedFor(without, true)).toBe(without);
+  });
+
   test("a session without a repository is claimed with no workspace repository token and no CLAUDE.md", async () => {
     const binding = testBinding({
       spec: testSpecSource({ project_settings: { claude_md: true } }),
@@ -3277,10 +3420,12 @@ describe("a conversation call's usage report", () => {
     };
     const store: ConversationCallStore = {
       issueAtomic: unused,
+      peekAuthorize: unused,
       authorizeAtomic: unused,
       issueTurnPermitAtomic: unused,
       issueMentionTurnAtomic: unused,
       issueUnsolicitedTurnAtomic: unused,
+      peekTurnCall: unused,
       authorizeTurnCallAtomic: unused,
       endTurnAtomic: unused,
       boundTurnPermitAtomic: unused,

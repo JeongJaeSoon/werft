@@ -25,7 +25,7 @@ const config: Pick<WorkerConfig, "egressCredentialUrl" | "runtime"> = {
   },
 };
 
-const access = { kind: "egress_token" as const, token: "golden-token" };
+const access = { kind: "egress_token" as const, token: "[REDACTED]" };
 
 const base: RuntimeConfig = {
   model: "claude-sonnet-5",
@@ -114,3 +114,38 @@ async function expectGolden(path: string, scheme: number) {
   }
   expect(text).toBe(await Bun.file(path).text());
 }
+
+test("a claim that names the switch repository_instructions is fingerprinted as one that names it claude_md", () => {
+  const principal = { owner_scope: "owner-a" };
+  const repository = {
+    id: "sample-app",
+    url: "https://example.invalid/team/app.git",
+    branch: "main",
+  };
+  for (const scheme of [1, 2]) {
+    const fingerprint = claudeClaimFingerprint(config, scheme);
+    for (const on of [true, false]) {
+      const older = {
+        ...base,
+        project_settings: { claude_md: on },
+      } satisfies RuntimeConfig;
+      const newer = {
+        ...base,
+        project_settings: { repository_instructions: on },
+      } satisfies RuntimeConfig;
+      expect(
+        fingerprint({
+          principal,
+          runtime_config: newer,
+          workspace: { repository },
+        }),
+      ).toEqual(
+        fingerprint({
+          principal,
+          runtime_config: older,
+          workspace: { repository },
+        }),
+      );
+    }
+  }
+});

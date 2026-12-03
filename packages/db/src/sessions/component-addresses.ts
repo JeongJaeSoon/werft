@@ -14,6 +14,14 @@ export const REPORTING_COMPONENTS = [
 ] as const;
 export type ReportingComponent = (typeof REPORTING_COMPONENTS)[number];
 
+/**
+ * The component a scheduler reports under for the containers that say
+ * nothing themselves: what it read of them from the container runtime.
+ * Not one of `REPORTING_COMPONENTS`: no name answers with it, so its rows
+ * add addresses to hold off and stand for no process at any of them.
+ */
+export const INSPECTED_COMPONENT = "inspected";
+
 /** The most addresses one report holds; a host with more has not reported. */
 export const MAX_REPORTED_ADDRESSES = 1024;
 
@@ -48,7 +56,7 @@ export async function reportComponentAddresses(
   db: Database,
   report: {
     instanceId: string;
-    component: ReportingComponent;
+    component: ReportingComponent | typeof INSPECTED_COMPONENT;
     addresses: readonly string[];
     stopped?: boolean;
   },

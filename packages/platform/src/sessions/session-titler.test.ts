@@ -46,6 +46,7 @@ function harness(options: {
       issuedHashes.push(input.tokenHash);
       return options.issue ?? issued;
     },
+    peekAuthorize: async () => null,
     authorizeAtomic: async () => ({ outcome: "invalid_token" }),
     async settleAtomic(input) {
       settled.push({ tokenHash: input.tokenHash, title: input.title });

@@ -527,7 +527,23 @@ describe("skill revert", () => {
 
 describe("agent skills", () => {
   const one = `${agentPath}/research`;
-  const body = JSON.stringify({ version_id: VERSION_ID, mode: "optional" });
+  const body = JSON.stringify({ version_id: VERSION_ID, mode: "required" });
+
+  test("the removed optional mode is 400 skill_mode_removed on either scope, saying to send required, and reaches no service", async () => {
+    for (const [path, request] of [
+      [one, { version_id: VERSION_ID, mode: "optional" }],
+      [`${base}/research/attachment`, { follow: true, mode: "optional" }],
+    ] as const) {
+      const answer = await send({}, "PUT", path, JSON.stringify(request));
+      expect(answer.status).toBe(400);
+      const { error } = (await answer.json()) as {
+        error: { code: string; message: string; details: unknown };
+      };
+      expect(error.code).toBe("BAD_REQUEST");
+      expect(error.details).toEqual({ reason_code: "skill_mode_removed" });
+      expect(error.message).toContain('Send "required"');
+    }
+  });
 
   test("lists, attaches and takes back by the agent and name in the path", async () => {
     const listed = await send(
