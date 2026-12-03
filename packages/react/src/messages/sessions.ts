@@ -317,6 +317,7 @@ export const sessionsKo = {
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
+  "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
   "session.recovery.abandon": "이 턴을 버리고 이어 가기",
   "session.recovery.abandon.hint":
@@ -692,6 +693,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
+  "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.abandon": "Discard this turn and continue",
   "session.recovery.abandon.hint":
@@ -1057,6 +1059,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",
+  "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.abandon": "このターンを破棄して続ける",
   "session.recovery.abandon.hint":

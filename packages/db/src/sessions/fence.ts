@@ -72,6 +72,19 @@ function prefixed<T extends Record<string, PgColumn>>(
  * them: a write recorded under it lands before any epoch bump, or not at all.
  * Null while the attempt is current and its lease held.
  */
+/** When the attempt started; null for one this database does not hold. */
+export async function attemptStartedAt(
+  tx: Database,
+  attemptId: string,
+): Promise<Date | null> {
+  const [row] = await tx
+    .select({ startedAt: attempts.startedAt })
+    .from(attempts)
+    .where(eq(attempts.id, attemptId))
+    .limit(1);
+  return row?.startedAt ?? null;
+}
+
 export async function holdAttemptFence(
   tx: Database,
   input: { sessionId: string; attemptId: string },
