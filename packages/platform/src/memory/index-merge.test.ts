@@ -20,7 +20,10 @@ const lineSet = (text: string) => new Set(text.split("\n").filter(Boolean));
 /** Two sessions' edits of one base: each drops some lines and adds its own. */
 function edits(seed: number) {
   const next = random(seed);
-  const base = Array.from({ length: Math.floor(next() * 8) }, (_, i) => `- base ${i}`);
+  const base = Array.from(
+    { length: Math.floor(next() * 8) },
+    (_, i) => `- base ${i}`,
+  );
   const side = (name: string) => {
     const kept = base.filter(() => next() > 0.3);
     const added = Array.from(

@@ -50,45 +50,47 @@ const gone: MemoryFileMove = { to: "absent" };
 const refused: MemoryFileMove = { refused: true };
 
 // docs/architecture/state-machines.md, "기억 파일", holds the same table.
-const MOVES: Record<MemoryFileState, Record<MemoryFileEvent, MemoryFileMove>> =
-  {
-    absent: {
-      harvest_clean: write("active"),
-      harvest_quarantined: keep("quarantined"),
-      harvest_delete: refused,
-      release: refused,
-      revert: refused,
-      purge: refused,
-      source_deleted: refused,
-    },
-    active: {
-      harvest_clean: write("active"),
-      harvest_quarantined: keep("active"),
-      harvest_delete: keep("deleted"),
-      release,
-      revert: write("active"),
-      purge: gone,
-      source_deleted: gone,
-    },
-    quarantined: {
-      harvest_clean: write("active"),
-      harvest_quarantined: keep("quarantined"),
-      harvest_delete: refused,
-      release,
-      revert: refused,
-      purge: gone,
-      source_deleted: gone,
-    },
-    deleted: {
-      harvest_clean: write("active"),
-      harvest_quarantined: keep("deleted"),
-      harvest_delete: refused,
-      release,
-      revert: write("active"),
-      purge: gone,
-      source_deleted: gone,
-    },
-  };
+const MOVES: Record<
+  MemoryFileState,
+  Record<MemoryFileEvent, MemoryFileMove>
+> = {
+  absent: {
+    harvest_clean: write("active"),
+    harvest_quarantined: keep("quarantined"),
+    harvest_delete: refused,
+    release: refused,
+    revert: refused,
+    purge: refused,
+    source_deleted: refused,
+  },
+  active: {
+    harvest_clean: write("active"),
+    harvest_quarantined: keep("active"),
+    harvest_delete: keep("deleted"),
+    release,
+    revert: write("active"),
+    purge: gone,
+    source_deleted: gone,
+  },
+  quarantined: {
+    harvest_clean: write("active"),
+    harvest_quarantined: keep("quarantined"),
+    harvest_delete: refused,
+    release,
+    revert: refused,
+    purge: gone,
+    source_deleted: gone,
+  },
+  deleted: {
+    harvest_clean: write("active"),
+    harvest_quarantined: keep("deleted"),
+    harvest_delete: refused,
+    release,
+    revert: write("active"),
+    purge: gone,
+    source_deleted: gone,
+  },
+};
 
 export function memoryFileMove(
   state: MemoryFileState,

@@ -1,9 +1,9 @@
 import type { SkillCheckFinding, SkillCheckRule } from "@werft-ai/contracts";
+import { HIDDEN, INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
 import {
   type CanonicalBundleFile,
   runsAsScript,
 } from "../bundles/bundle-validator.ts";
-import { HIDDEN, INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
 
 // Fixed-rule checks of one skill version against the approved version

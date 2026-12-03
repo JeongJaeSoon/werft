@@ -1,4 +1,5 @@
 import { WERFT_MCP_SERVER } from "@werft-ai/contracts";
+import { maskSecretsIn } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 import type {
   WerftMcpCall,
@@ -6,7 +7,6 @@ import type {
   WerftMcpPrompt,
   WerftMcpTool,
 } from "./part.ts";
-import { maskSecretsIn } from "../../text-checks.ts";
 
 /**
  * The built-in `werft` MCP server: what Werft tells the agents that run on it

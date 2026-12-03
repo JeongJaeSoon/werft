@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
+import { MASKED } from "../../text-checks.ts";
 import { WERFT_MCP_INSTRUCTIONS } from "./instructions.ts";
 import { type WerftMcpPart, werftTool } from "./part.ts";
 import { docsPart } from "./parts/docs.ts";
 import { guidePart } from "./parts/guide.ts";
 import { statusPart } from "./parts/status.ts";
-import { MASKED } from "../../text-checks.ts";
 import {
   createWerftMcpServer,
   WERFT_MCP_METHODS,

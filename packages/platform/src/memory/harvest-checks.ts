@@ -3,7 +3,12 @@ import {
   type MemoryHarvestRefusalReason,
   memoryPathSchema,
 } from "@werft-ai/contracts";
-import { HIDDEN, INSTRUCTION_PATTERNS, maskSecrets, nfkc } from "../text-checks.ts";
+import {
+  HIDDEN,
+  INSTRUCTION_PATTERNS,
+  maskSecrets,
+  nfkc,
+} from "../text-checks.ts";
 import { MEMORY_VARIABLE_MIN_LENGTH } from "./limits.ts";
 
 export type MemoryFileVerdict =
