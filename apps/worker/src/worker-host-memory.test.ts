@@ -40,6 +40,9 @@ function setup(
     memoryHarvestMs?: number;
     /** What each harvest leaves for the next turn to be told. */
     notice?: (turnId: string) => string | undefined;
+    heartbeatIntervalMs?: number;
+    /** Run as the folder is opened or closed for a turn. */
+    turnStarts?: () => void;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -58,6 +61,7 @@ function setup(
     },
     turnStarts: (access) => {
       seen.push(`turn starts ${access}`);
+      options.turnStarts?.();
     },
     harvest: async (scope) => {
       // Asked only once the turn's finalize was taken.
@@ -113,10 +117,15 @@ function setup(
         },
       }),
     },
-    timeouts:
-      options.memoryHarvestMs === undefined
-        ? timeouts
-        : { ...timeouts, memoryHarvestMs: options.memoryHarvestMs },
+    timeouts: {
+      ...timeouts,
+      ...(options.memoryHarvestMs === undefined
+        ? {}
+        : { memoryHarvestMs: options.memoryHarvestMs }),
+      ...(options.heartbeatIntervalMs === undefined
+        ? {}
+        : { heartbeatIntervalMs: options.heartbeatIntervalMs }),
+    },
     workspace: noWorkspace,
     ...(options.port === false ? {} : { memory }),
   });
@@ -326,6 +335,62 @@ describe("the agent's memory folder through the worker host", () => {
       "input two",
       "turn ended",
     ]);
+  });
+
+  test("an attempt that lost its session while its turn's finalize was out hands nothing in, though the finalize was taken", async () => {
+    const { gateway, worker, seen, harvests } = setup({
+      agentMemory: true,
+      heartbeatIntervalMs: 5,
+    });
+    const finalize = gateway.finalize.bind(gateway);
+    gateway.finalize = async (request) => {
+      const taken = await finalize(request);
+      // The lease goes while the answer is on its way back.
+      gateway.heartbeatFailure = "STALE_EPOCH";
+      await new Promise((done) => setTimeout(done, 80));
+      return taken;
+    };
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    await worker.runLoop().catch(() => {});
+
+    expect(gateway.finalized.map((taken) => taken.turn_id)).toEqual(["1"]);
+    expect(harvests).toEqual([]);
+    expect(seen.slice(2)).toEqual([
+      "turn starts read_write",
+      "input one",
+      "turn ended",
+    ]);
+  });
+
+  test("a folder that cannot be opened or closed for a turn fails nothing: the turn runs, and so does the next", async () => {
+    let failing = true;
+    const { gateway, worker, seen, warned } = setup({
+      agentMemory: true,
+      turnStarts: () => {
+        if (!failing) return;
+        failing = false;
+        throw new Error("ENAMETOOLONG: name too long");
+      },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_only" });
+    gateway.enqueue("two", { memoryAccess: "read_only" });
+    const summary = await worker.runLoop();
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(seen.slice(2)).toEqual([
+      "turn starts read_only",
+      "input one",
+      "turn ended",
+      "turn starts read_only",
+      "input two",
+      "turn ended",
+    ]);
+    expect(
+      warned.filter((event) => event === "worker.memory.not_opened"),
+    ).toHaveLength(1);
   });
 
   test("a turn that failed hands nothing in, though it might write: what it left is put back", async () => {

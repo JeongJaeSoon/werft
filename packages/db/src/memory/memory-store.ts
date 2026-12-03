@@ -153,17 +153,22 @@ async function revisionBody(
 const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
 
 /**
- * The path a refusal row keeps: without control characters (PostgreSQL text
- * cannot hold a NUL), cut to the path limit in code points. A lone surrogate
- * has no UTF-8 form, so it is kept as U+FFFD: sent as it is, the row would
- * lose its end or be refused whole.
+ * The path a refusal row keeps, cut to the path limit in code points. A
+ * control character is written as the `%XX` of its UTF-8 bytes (PostgreSQL
+ * text cannot hold a NUL), so that two names that differ only in one stay
+ * two. A lone surrogate has no UTF-8 form, so it is kept as U+FFFD: sent as
+ * it is, the row would lose its end or be refused whole.
  */
 function refusalPath(path: string): string {
   const kept = [...path].flatMap((char) => {
     const code = char.codePointAt(0) ?? 0;
     // Iterated by code point, so a surrogate left on its own is a lone one.
     if (code >= 0xd800 && code <= 0xdfff) return [REPLACEMENT_CHARACTER];
-    return code > 0x1f && (code < 0x7f || code > 0x9f) ? [char] : [];
+    if (code > 0x1f && (code < 0x7f || code > 0x9f)) return [char];
+    return [...Buffer.from(char)].flatMap((byte) => [
+      ..."%",
+      ...byte.toString(16).toUpperCase().padStart(2, "0"),
+    ]);
   });
   return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
 }

@@ -730,6 +730,225 @@ describe("the agent's memory folder on a worker", () => {
     expect(told?.[21]).toBe("- and 2 more");
   });
 
+  describe("what is no memory file costs only itself", () => {
+    // A lone surrogate's bytes: no UTF-8, so no string names the file again.
+    const NO_UTF8 = Buffer.from([0xed, 0xa0, 0x80]);
+
+    /**
+     * A chain of `levels` directories with leaf.md at its end, built from the
+     * bottom up so that no path it is made by is long, then moved to `at`.
+     */
+    function deepTree(at: string, levels: number): void {
+      let below: string | undefined;
+      for (let made = 0; made < levels; made += 100) {
+        const top = join(root ?? "", `chunk-${made}`);
+        const chain = Array.from(
+          { length: Math.min(100, levels - made) },
+          () => "dddddddd",
+        );
+        mkdirSync(join(top, ...chain), { recursive: true });
+        if (below === undefined) {
+          writeFileSync(join(top, ...chain, "leaf.md"), "leaf\n");
+        } else renameSync(below, join(top, ...chain, "dddddddd"));
+        below = top;
+      }
+      renameSync(below as string, at);
+    }
+
+    /** A host's folder holding MEMORY.md at revision 3, whose gateway takes every file it is handed. */
+    async function hostFolder(at: string) {
+      const asked: MemoryHarvestRequest[] = [];
+      const port = sessionMemoryFolder(at, {
+        memoryFiles: async () => ({
+          files: [
+            {
+              path: "MEMORY.md",
+              body: "- index\n",
+              revision: 3,
+              body_sha256: "0".repeat(64),
+            },
+          ],
+        }),
+        memoryHarvest: async (request) => {
+          asked.push(request);
+          return {
+            files: request.files.map((file) => ({
+              path: file.path,
+              outcome: "accepted" as const,
+              revision: 4,
+              body: null,
+            })),
+          };
+        },
+      });
+      const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+      return { asked, port, path };
+    }
+
+    test.skipIf(process.platform !== "linux")(
+      "a file whose name is no UTF-8 is named as refused; the clean files beside it are handed in, and the next turn's folder is whole",
+      async () => {
+        const at = home();
+        const { asked, port, path } = await hostFolder(at);
+        port.turnStarts("read_write");
+        writeFileSync(join(path, "MEMORY.md"), "- edited\n");
+        writeFileSync(join(path, "project_deploy.md"), "deploy\n");
+        writeFileSync(
+          Buffer.concat([
+            Buffer.from(join(path, "bad")),
+            NO_UTF8,
+            Buffer.from("name.md"),
+          ]),
+          "bad\n",
+        );
+        // A directory of such a name is not stepped into.
+        const directory = Buffer.concat([
+          Buffer.from(join(path, "dir")),
+          Buffer.from([0xff]),
+        ]);
+        mkdirSync(directory);
+        writeFileSync(
+          Buffer.concat([directory, Buffer.from("/in.md")]),
+          "in\n",
+        );
+
+        expect(await port.harvest(SCOPE as never)).toEqual({
+          changed: 4,
+          taken: 2,
+          unread: 2,
+        });
+        expect(asked).toEqual([
+          {
+            ...SCOPE,
+            files: [
+              { path: "MEMORY.md", base_revision: 3, body: "- edited\n" },
+              {
+                path: "project_deploy.md",
+                base_revision: null,
+                body: "deploy\n",
+              },
+            ],
+            unread: [
+              {
+                path: "bad%ED%A0%80name.md",
+                bytes: 4,
+                body_sha256:
+                  "1d7a363ce12430881ec56c9cf1409c49c491043618e598c356e2959040872f5a",
+                reason: "path",
+              },
+              {
+                path: "dir%FF/",
+                bytes: 0,
+                body_sha256:
+                  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                reason: "path",
+              },
+            ],
+          } as never,
+        ]);
+        // Laid out again from what was taken: the two that were not are gone.
+        expect(readdirSync(path).sort()).toEqual([
+          "MEMORY.md",
+          "project_deploy.md",
+        ]);
+        expect(readdirSync(at)).toEqual([".memory"]);
+        port.turnStarts("read_write");
+        expect(await port.harvest(SCOPE as never)).toEqual({
+          changed: 0,
+          taken: 0,
+          unread: 0,
+        });
+      },
+    );
+
+    test("a directory deeper than a memory file's path goes is named as refused and not stepped into; the clean file beside it is handed in, and the next turn's folder is whole", async () => {
+      const at = home();
+      const { asked, port, path } = await hostFolder(at);
+      port.turnStarts("read_write");
+      writeFileSync(join(path, "beside_deep.md"), "beside\n");
+      deepTree(join(path, "deep"), 500);
+
+      expect(await port.harvest(SCOPE as never)).toEqual({
+        changed: 2,
+        taken: 1,
+        unread: 1,
+      });
+      expect(asked).toEqual([
+        {
+          ...SCOPE,
+          files: [
+            { path: "beside_deep.md", base_revision: null, body: "beside\n" },
+          ],
+          unread: [
+            {
+              path: "deep/dddddddd/dddddddd/",
+              bytes: 0,
+              body_sha256:
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              reason: "path",
+            },
+          ],
+        } as never,
+      ]);
+      expect(readdirSync(path).sort()).toEqual(["MEMORY.md", "beside_deep.md"]);
+      expect(readdirSync(at)).toEqual([".memory"]);
+      port.turnStarts("read_write");
+      expect(await port.harvest(SCOPE as never)).toEqual({
+        changed: 0,
+        taken: 0,
+        unread: 0,
+      });
+      // On macOS the runtime takes seconds to remove a tree this deep.
+    }, 60_000);
+
+    test("a tree too deep to name, left in the folder, fails no turn's start, and the turn's end puts the folder back", () => {
+      const at = home();
+      const folder = new MemoryFolder(at, FILES);
+      folder.layOut();
+      folder.turnStarts("read_write");
+      deepTree(join(folder.path, "deep"), 500);
+
+      folder.turnStarts("read_only");
+      folder.turnStarts("read_write");
+      folder.turnEnded();
+      expect(readdirSync(folder.path).sort()).toEqual([
+        "MEMORY.md",
+        "notes",
+        "project_deploys.md",
+      ]);
+      expect(readdirSync(at)).toEqual([".memory"]);
+      expect(folder.changes()).toEqual([]);
+    }, 60_000);
+
+    test.skipIf(process.getuid?.() === 0)(
+      "a directory that cannot be listed is named as refused, and the files the folder had in it are not taken for deleted",
+      () => {
+        const folder = new MemoryFolder(
+          home(),
+          FILES.map((file, index) => ({ ...file, revision: index + 3 })),
+        );
+        folder.layOut();
+        folder.turnStarts("read_write");
+        writeFileSync(join(folder.path, "fresh.md"), "fresh\n");
+        chmodSync(join(folder.path, "notes"), 0o000);
+
+        expect(
+          folder.changes().map((change) => ({
+            ...change,
+            body: change.body?.toString("utf8") ?? null,
+          })),
+        ).toEqual([
+          { path: "fresh.md", baseRevision: null, body: "fresh\n" },
+          { path: "notes/", baseRevision: null, body: "", refused: "path" },
+        ]);
+        folder.turnEnded();
+        expect(readFileSync(join(folder.path, "notes/deep/a.md"), "utf8")).toBe(
+          "deep\n",
+        );
+      },
+    );
+  });
+
   test("a path that would leave the folder is refused before anything is written to it", () => {
     const folder = new MemoryFolder(home(), [
       { path: "../outside.md", body: "x" },

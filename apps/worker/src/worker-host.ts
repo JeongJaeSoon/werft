@@ -2191,7 +2191,16 @@ export class WorkerHost {
       // An input that says nothing of it comes from an older control host:
       // the folder stays closed.
       if (this.memoryDirectory !== undefined) {
-        this.options.memory?.turnStarts(input.memory_access);
+        try {
+          this.options.memory?.turnStarts(input.memory_access);
+        } catch (error) {
+          // The turn runs all the same: what it leaves in the folder is put
+          // back at its end, and handed in only if it might write.
+          this.logger.warn("worker.memory.not_opened", {
+            turn_id: input.turn_id,
+            reason: describe(error),
+          });
+        }
       }
       unwatch = await this.armQuota(run, turn);
       const lines = [this.unrestoredLine, this.unmergedLine].filter(

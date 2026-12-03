@@ -407,6 +407,70 @@ describe("an agent's memory folder in the database", () => {
     ]);
   });
 
+  test("a file named without its body whose record the database will not take costs only its own line: the files handed in with it are kept, and the next line is written", async () => {
+    const { agentId, turn } = await agentWithSession();
+    await client.exec(`
+      CREATE FUNCTION refuse_unread_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = 'unread.md' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_unread_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_unread_record();`);
+    try {
+      expect(
+        await memory.harvest(
+          await turn(),
+          [put("a.md", "- one\n")],
+          [
+            {
+              path: "unread.md",
+              bytes: 10,
+              bodySha256: "1".repeat(64),
+              reason: "size",
+            },
+            {
+              path: "bad%ED%A0%80name.md",
+              bytes: 4,
+              bodySha256: "2".repeat(64),
+              reason: "path",
+            },
+          ],
+        ),
+      ).toEqual({
+        files: [
+          { path: "a.md", outcome: "accepted", revision: 1, body: null },
+          { path: "unread.md", outcome: "refused", reason: "size" },
+          { path: "bad%ED%A0%80name.md", outcome: "refused", reason: "path" },
+        ],
+      });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_unread_record ON memory_harvest_refusals; DROP FUNCTION refuse_unread_record();",
+      );
+    }
+    expect((await folder(agentId)).map((file) => file.path)).toEqual(["a.md"]);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "bad%ED%A0%80name.md", reason: "path", turn_id: "1" },
+    ]);
+  });
+
+  test("two refused paths that differ only in a control character keep a line each, the character written out", async () => {
+    const { agentId, turn } = await agentWithSession();
+    const named = (code: number) =>
+      put(`ctl${String.fromCharCode(code)}name.md`, "- same body\n");
+    const result = await memory.harvest(await turn(), [named(1), named(2)]);
+    expect(
+      "files" in result
+        ? result.files.map((file) => file.outcome === "refused" && file.reason)
+        : result,
+    ).toEqual(["path", "path"]);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "ctl%01name.md", reason: "path", turn_id: "1" },
+      { path: "ctl%02name.md", reason: "path", turn_id: "1" },
+    ]);
+  });
+
   test("a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body", async () => {
     const { agentId, turn } = await agentWithSession();
     const files = [
@@ -840,7 +904,7 @@ describe("an agent's memory folder in the database", () => {
       [agentId],
     );
     expect(rows).toEqual([
-      { path: "bad.md", reason: "path" },
+      { path: "bad%00.md", reason: "path" },
       { path: "note.md", reason: "check_failed" },
     ]);
   });

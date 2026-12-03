@@ -16,7 +16,7 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
@@ -911,6 +911,47 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       ],
     });
     expect(await own(newer)).toEqual(["from-newer.md"]);
+  });
+
+  test("an attempt that no longer owns its session hands nothing in: its lease run out, or the session another epoch's", async () => {
+    const gateway = gatewayAt();
+    const lapsed = await mountedSession(gateway);
+    const lapsedTurn = await ended(gateway, lapsed);
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 60_000) })
+      .where(eq(attempts.id, lapsed.scope.attempt_id));
+    await expect(
+      handIn(gateway, lapsed, lapsedTurn, [note("lapsed.md")]),
+    ).rejects.toMatchObject({ status: 409, code: "LEASE_EXPIRED" });
+
+    const fenced = await mountedSession(gateway);
+    const fencedTurn = await ended(gateway, fenced);
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, fenced.sessionId));
+    await expect(
+      handIn(gateway, fenced, fencedTurn, [note("fenced.md")]),
+    ).rejects.toMatchObject({ status: 409, code: "STALE_EPOCH" });
+
+    expect(
+      (await kept(fenced)).filter(
+        (path) => path === "lapsed.md" || path === "fenced.md",
+      ),
+    ).toEqual([]);
+    // Refused before the turn was read: no line says a turn was refused.
+    expect(
+      await db
+        .select({ path: memoryHarvestRefusals.path })
+        .from(memoryHarvestRefusals)
+        .where(
+          inArray(memoryHarvestRefusals.sessionId, [
+            lapsed.sessionId,
+            fenced.sessionId,
+          ]),
+        ),
+    ).toEqual([]);
   });
 
   test("a gateway that serves no memory takes no harvest", async () => {
