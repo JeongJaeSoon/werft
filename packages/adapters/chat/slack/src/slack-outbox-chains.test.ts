@@ -348,12 +348,36 @@ const referenceNestText = fc
     return text;
   });
 
+// A link whose text opens a group control that a reference taken out of its
+// target closes only after the link: the shape one closing read leaves.
+const acrossLinkText = fc
+  .tuple(
+    fc.constantFrom("", "[", "a ["),
+    fc.constantFrom(
+      ["", "<!subteam^", ""],
+      ["<!channel[<#", "<!subteam^", ""],
+      ["<!s", "<!subteam^", "ubteam^>"],
+      ["@ever<#[", "<!subteam^", "yone"],
+    ),
+    fc.constantFrom(
+      "<#<#C0999999999>>",
+      "<#C08AW<#C0999999999>AY222>",
+      "C08AW<#C0999999999>AY222",
+    ),
+    fc.constantFrom("", "2"),
+    fc.constantFrom(")>", ")>>", "2)>", ")>>](2)>"),
+  )
+  .map(([lead, [head, open, tail], reference, after, close]) => {
+    const bracket = lead.includes("[") || head.includes("[") ? "" : "[";
+    return `${lead}${head}${bracket}${open}](${reference}${after}${close}${tail}`;
+  });
+
 describe("the guard's output is a fixed point", () => {
   test("guarded again it stays as it is, and Slack draws no group mention in it", () => {
     assertProperty(
       fc.property(
         claim,
-        fc.oneof(referenceNestText, EVERY_TEXT),
+        fc.oneof(referenceNestText, acrossLinkText, EVERY_TEXT),
         (claim, text) => {
           const guarded = slackOutboxGuard(claim).guard(text);
           expect(slackOutboxGuard(claim).guard(guarded)).toBe(guarded);
