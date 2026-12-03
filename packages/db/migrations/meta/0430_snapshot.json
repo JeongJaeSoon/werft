@@ -1,6 +1,6 @@
 {
-  "id": "a6068087-999e-4a87-b47a-170edc2a810d",
-  "prevId": "b3fffb5f-c620-4b63-b66c-cf69bc971c38",
+  "id": "6b661296-c6f4-4749-abcf-2e2f2314fc4f",
+  "prevId": "cf792abb-90cd-4c65-85a8-bba0db846816",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9231,7 +9231,7 @@
         },
         "extension_attachments_mode_check": {
           "name": "extension_attachments_mode_check",
-          "value": "\"extension_attachments\".\"mode\" IN ('required', 'optional', 'forbidden')"
+          "value": "\"extension_attachments\".\"mode\" IN ('required', 'forbidden')"
         },
         "extension_attachments_follows_check": {
           "name": "extension_attachments_follows_check",
