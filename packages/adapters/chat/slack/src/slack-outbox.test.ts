@@ -97,7 +97,12 @@ describe("createOutboxSlackNoticeSink", () => {
       onceKey: "installation-1:C0OPS:100.000100:U0A",
     });
     expect(asked).toEqual([
-      { workspaceId: "ws-1", teamId: "T0ACME", slackUserId: "U0A" },
+      {
+        workspaceId: "ws-1",
+        teamId: "T0ACME",
+        slackUserId: "U0A",
+        agentId: "agent-1",
+      },
     ]);
     return enqueued[0]?.body;
   };

@@ -31,6 +31,7 @@ A session calls its model through the model connection its agent release chose. 
    - LiteLLM shows the list its proxy returns as it is.
    - A saved model the provider no longer lists stays checked and is marked **Not listed**. Nothing drops it on its own; uncheck it and save.
    - The server sends the key only to hosts on the egress credential allowlist (`EGRESS_CREDENTIAL_ALLOWLIST`, or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` for a private server). When the allowlist is empty, the host is not on it, or the provider refuses the key or cannot be reached, the dialog says which. The saved list can still be saved when the list cannot be read. Neither the key nor the provider's answer body appears in a response or a log.
+   - A model server whose name resolves to addresses on the installation's internal network is created only when the request body has `acknowledge_private: true`; without it the request is refused as `private_address_unacknowledged`. **Add connection** in the web console does not send that value, so create such a connection through the API (`POST /v1/installation/settings/connections`).
    - When a model taken off the list has a later version of its series on the list, agents and sessions on it move to that one (`model_families`).
 3. When you create an agent, choose this connection in the **Release** step ([Create](/agents/create)). Releases on this connection run the `auto` permission mode.
 

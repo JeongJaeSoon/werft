@@ -215,9 +215,14 @@ export function createPushExecutor(deps: {
           ...(reasonCode === undefined ? {} : { reason_code: reasonCode }),
         });
         const refusal = refuse(pushed.refusal, remote, reasonCode);
-        return pushed.mismatches === undefined || refusal.state !== "failed"
-          ? refusal
-          : { ...refusal, mismatches: pushed.mismatches };
+        if (refusal.state !== "failed") return refusal;
+        return {
+          ...refusal,
+          ...(pushed.mismatches === undefined
+            ? {}
+            : { mismatches: pushed.mismatches }),
+          ...(pushed.files === undefined ? {} : { files: pushed.files }),
+        };
       }
       return {
         state: "pushed",

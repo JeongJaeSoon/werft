@@ -6,8 +6,10 @@
 #   scripts/test-ops.sh deploy <manifest>       preflight, then start a release on an empty host
 #   scripts/test-ops.sh upgrade <manifest> [--approve-sessions <file>]
 #                                              preflight, then move to another release. A worker image
-#                                              change is refused while any checkpoint is uncollected,
-#                                              unless <file> lists exactly the affected sessions
+#                                              change is refused while a session has an uncollected
+#                                              checkpoint the new image cannot restore (every session with
+#                                              one when that cannot be checked), unless <file> lists
+#                                              exactly the affected sessions
 #   scripts/test-ops.sh stop                    take the deployed release down; the volumes stay (never -v)
 #   scripts/test-ops.sh start                   bring the deployed release back on the same volumes, after a
 #                                              stop, a compose down, or a host restart that left it down; on a

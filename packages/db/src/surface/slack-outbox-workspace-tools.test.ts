@@ -1,0 +1,152 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { sessions } from "../schema.ts";
+import { sessionPinColumns } from "../testing/spec-pins.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+// The line a thread's answer carries when the turn left the workspace's MCP
+// servers unused for where it ran or who asked: read from the egress's
+// refusal receipts of that turn.
+
+const WORKSPACE = "00000000-0000-4000-8000-0000000000b1";
+const OTHER_WORKSPACE = "00000000-0000-4000-8000-0000000000b2";
+
+type Scene = {
+  requesterAuth?: Record<string, unknown>;
+  /** The reason of a call_mcp receipt the egress wrote for the turn. */
+  refused?: string;
+  /** The receipt names another turn of the session. */
+  otherTurn?: boolean;
+  /** The receipt is another workspace's. */
+  otherOwner?: boolean;
+};
+
+const member = { method: "slack_link", slack_user_kind: "member" };
+const SCENES: Record<string, Scene> = {
+  "no refusal": { requesterAuth: member },
+  "a shared channel": { requesterAuth: member, refused: "mcp_place_external" },
+  "a guest asked": {
+    requesterAuth: { method: "slack_link", slack_user_kind: "guest" },
+    refused: "mcp_place_external",
+  },
+  "a push decision following a person of another organization": {
+    requesterAuth: {
+      method: "push_decision",
+      root: {
+        requester_auth: { method: "slack_link", slack_user_kind: "external" },
+      },
+    },
+    refused: "mcp_place_external",
+  },
+  "unconfirmed only": {
+    requesterAuth: member,
+    refused: "mcp_place_unconfirmed",
+  },
+  "another turn's refusal": {
+    requesterAuth: member,
+    refused: "mcp_place_external",
+    otherTurn: true,
+  },
+  "another workspace's receipt": {
+    requesterAuth: member,
+    refused: "mcp_place_external",
+    otherOwner: true,
+  },
+};
+
+let client: PGlite;
+let db: Database;
+const sessionOf = new Map<string, string>();
+
+beforeAll(async () => {
+  client = await migratedPGlite();
+  // Only the rows the outbox reads; their foreign keys are not under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+  const agentId = randomUUID();
+  const installationId = randomUUID();
+  await db.execute(sql`
+    INSERT INTO slack_apps (id, workspace_id, kind, agent_id, state, app_id,
+      client_id, redirect_url)
+    VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, 'agent', ${agentId}::uuid,
+      'created', 'A0B1TOOLS', '1.b1tools',
+      'https://example.invalid/slack/callback')`);
+  await db.execute(sql`
+    INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+    VALUES (${installationId}::uuid, ${WORKSPACE}::uuid, 'A0B1TOOLS', 'T0B1')`);
+  let thread = 0;
+  for (const [name, scene] of Object.entries(SCENES)) {
+    const sessionId = randomUUID();
+    sessionOf.set(name, sessionId);
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId: WORKSPACE,
+      workspaceId: WORKSPACE,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      agentReleaseId: `rel-${agentId}`,
+      admissionState: "active",
+      status: "idle",
+      ...sessionPinColumns(),
+    });
+    thread += 1;
+    const ts = `800.${String(thread).padStart(6, "0")}`;
+    await db.execute(sql`
+      INSERT INTO session_links (id, workspace_id, owner_id, session_id,
+        installation_id, surface_binding_id, surface_ref, channel_id,
+        thread_id, opened_by_ts, agent_id, release_id, created_at)
+      VALUES (gen_random_uuid(), ${WORKSPACE}::uuid, ${WORKSPACE},
+        ${sessionId}::uuid, ${installationId}::uuid, gen_random_uuid(),
+        ${`C0B1:${ts}`}, 'C0B1', ${ts}, ${ts}, ${agentId}::uuid,
+        ${`rel-${agentId}`}, now() - interval '1 hour')`);
+    await db.execute(sql`
+      INSERT INTO turns (session_id, sequence, message, status,
+        delivery_started_at, ended_at, requester_auth, created_at)
+      VALUES (${sessionId}::uuid, 1, 'turn 1', 'completed', now(), now(),
+        ${JSON.stringify(scene.requesterAuth ?? null)}::jsonb,
+        now() - interval '1 minute')`);
+    if (scene.refused !== undefined) {
+      await db.execute(sql`
+        INSERT INTO receipts (id, owner_id, operation, target_ref, status,
+          result, error)
+        VALUES (gen_random_uuid(),
+          ${scene.otherOwner ? OTHER_WORKSPACE : WORKSPACE}, 'call_mcp',
+          ${JSON.stringify({
+            session_id: sessionId,
+            turn_id: scene.otherTurn ? "2" : "1",
+            request_id: null,
+          })}::jsonb, 'failed',
+          ${JSON.stringify({ reason: scene.refused })}::jsonb,
+          '{"code":"CREDENTIAL_UNBOUND"}'::jsonb)`);
+    }
+  }
+}, 60_000);
+
+afterAll(() => client.close());
+
+test("a turn's answer says why it left the workspace's MCP servers unused: the place, or who asked", async () => {
+  const rows = await createPostgresSlackOutboxStore(db).unansweredTurns(100);
+  const said = Object.fromEntries(
+    [...sessionOf].map(([name, sessionId]) => [
+      name,
+      rows
+        .filter((row) => row.sessionId === sessionId)
+        .map((row) => row.workspaceToolsSkipped ?? null),
+    ]),
+  );
+  expect(said).toEqual({
+    "no refusal": [null],
+    "a shared channel": ["shared_channel"],
+    "a guest asked": ["requester"],
+    "a push decision following a person of another organization": ["requester"],
+    "unconfirmed only": [null],
+    "another turn's refusal": [null],
+    "another workspace's receipt": [null],
+  });
+});

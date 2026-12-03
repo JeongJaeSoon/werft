@@ -28,6 +28,8 @@ Linux 한 대에 게시 이미지를 digest로 고정해 설치하고 `/readyz`�
 
 설치 방법은 둘이다. 기본은 `v*` 릴리스의 GitHub Release에 붙은 번들(`werft-test-ops-<tag>.tar.gz`)이며, checkout과 호스트 Bun 없이 설치한다. 저장소 checkout은 모든 게시 태그(`main-<12>`, `v<버전>`)에 쓸 수 있다. 어느 쪽이든 compose 파일과 `scripts/test-ops.sh`를 받은 디렉터리에서 읽고, 이미지는 빌드하지 않는다. 번들은 `upgrade`, `backup`, `reseed`, `restore-drill`을 거부한다. 이 명령은 같은 env 파일과 상태 디렉터리를 두고 그 릴리스의 `source_commit`을 checkout한 저장소에서 실행한다.
 
+번들에는 `compose.fake-model.yml`과 `compose.mock-slack.yml`이 없다. 이 둘은 저장소의 `infra/`에만 있으므로 fake 모델이나 mock Slack으로 시험하려면 checkout을 쓴다. Docker Engine과 Compose를 설치하는 절차는 이 문서에 없다. [Docker 공식 문서](https://docs.docker.com/engine/install/)로 위 표의 버전 이상을 먼저 설치한다. 번들로 설치한 호스트도 올릴 때는 checkout과 Bun이 필요하다([단일 서버 업그레이드](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)).
+
 - 먼저 [XFS 디스크](/run-server/self-hosting/prepare-xfs)와 [checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket)을 준비한다.
 - 원격 bootstrap 전에 [접속 경로](/run-server/self-hosting/access)를 정한다.
 - 설치마다 별도 project·설치 id·비밀 파일·상태 디렉터리를 쓴다.
@@ -153,6 +155,8 @@ env 파일을 직접 쓰려면 받은 디렉터리의 `infra/test-ops.env.exampl
 `preflight`는 범위 밖 포트, 두 서비스가 같은 포트를 쓰는 값, 형식이 틀린 URL을 거부한다. 설치한 뒤 포트를 바꾸려면 env 파일을 고치고 `scripts/test-ops.sh start`로 같은 release를 다시 적용한다. 터널과 `curl`의 포트도 함께 바꾼다. `TEST_OPS_LOCALSTACK_PORT`를 바꾸면 LocalStack 컨테이너가 다시 만들어져 object가 모두 사라지므로, `preflight`가 실행 중인 포트와 다른 값을 거부한다. `scripts/test-ops.sh backup --stop`으로 백업하고 env 파일을 고친 뒤 그 백업으로 `reseed`를 부른다.
 
 env 파일을 `/etc/werft/test-ops.env`가 아닌 곳에 두면 스크립트를 부를 때마다 `TEST_OPS_ENV_FILE`에 그 경로를 준다.
+
+스크립트는 compose를 `env -i`로 불러, 셸에 준 환경 변수를 버리고 env 파일의 값만 쓴다. 넘기는 것은 `PATH`와 `HOME`, 설정돼 있을 때의 `DOCKER_HOST`·`DOCKER_CONTEXT`·`DOCKER_CONFIG`·`DOCKER_CERT_PATH`·`DOCKER_TLS_VERIFY`, release의 이미지(`API_IMAGE`·`WORKER_IMAGE`·`EGRESS_PROXY_IMAGE`와 worker runtime 값)뿐이다. 그래서 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` 같은 값을 `export`하거나 명령 앞에 붙여도 적용되지 않는다. env 파일에 적고 `scripts/test-ops.sh start`로 같은 release를 다시 적용한다.
 
 모델 키는 설치 뒤 콘솔의 모델 연결에서 넣으므로 `ANTHROPIC_API_KEY`는 비워 둔다. 단, `v0.1.0` 태그는 compose가 이 값을 필수로 요구해 비어 있으면 `preflight`가 exit 1로 끝나므로, env 파일에 모델 키나 나중에 콘솔에서 바꿀 자리 값을 넣는다. `PLATFORM_SECRET_KEY`를 잃으면 저장한 자격 증명을 읽지 못하므로 별도로 안전하게 백업한다.
 

@@ -66,6 +66,7 @@ export const sessionsKo = {
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
   "session.usage.budgetExceeded": "한도에 도달해 새 턴을 시작하지 않습니다.",
   "session.costOutcome": "이 세션 {cost} → 병합된 PR {count}개",
+  "session.costOutcome.one": "이 세션 {cost} → 병합된 PR 1개",
   "session.costOutcome.none": "이 세션 {cost} → 아직 병합된 PR이 없습니다",
   "session.costOutcome.parts": "작업 {work} + 이 세션을 연 대화 {talk}",
   "session.costOutcome.notFinal": "아직 확정되지 않은 비용입니다",
@@ -98,6 +99,24 @@ export const sessionsKo = {
   "session.steps.openAgent": "에이전트 설정 열기",
   "session.steps.continue": "이 단계 이어서 하기",
   "session.steps.empty": "아직 단계가 없습니다.",
+  "session.context.label": "컨텍스트",
+  "session.context.usage": "{percent}% · {tokens}/{max}",
+  "session.context.tokens": "{tokens} 토큰",
+  "session.context.unknown": "알 수 없음",
+  "session.context.warn": "곧 앞부분을 요약합니다.",
+  "session.turn.tokens": "토큰 {tokens}",
+  "session.turn.tokensUnknown": "토큰 알 수 없음",
+  "session.turn.summarized": "앞부분 요약함",
+  "session.turn.noRecord": "기록 없음",
+  "session.timing.label": "단계별 시간",
+  "session.timing.total": "총 {total}",
+  "session.timing.longest": "가장 긴 단계: {part} {duration}",
+  "session.timing.queued": "대기",
+  "session.timing.startup": "시작",
+  "session.timing.model": "모델",
+  "session.timing.tool": "도구",
+  "session.timing.approvalWait": "승인 대기",
+  "session.timing.finishing": "마무리",
   "session.blocked.contextGap":
     "체크포인트가 덮지 못한 턴이 있어 복구 결정을 기다립니다.",
   "session.blocked.catalogMismatch":
@@ -316,6 +335,7 @@ export const sessionsKo = {
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
+  "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
   "session.recovery.abandon": "이 턴을 버리고 이어 가기",
   "session.recovery.abandon.hint":
@@ -430,6 +450,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A turn ended without reporting its cost, so the real total may be higher",
   "session.usage.budgetExceeded": "A limit was reached, so no new turn starts.",
   "session.costOutcome": "This session {cost} → {count} merged pull requests",
+  "session.costOutcome.one": "This session {cost} → 1 merged pull request",
   "session.costOutcome.none":
     "This session {cost} → no merged pull request yet",
   "session.costOutcome.parts":
@@ -466,6 +487,24 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.openAgent": "Open agent settings",
   "session.steps.continue": "Continue this step",
   "session.steps.empty": "No steps yet.",
+  "session.context.label": "Context",
+  "session.context.usage": "{percent}% · {tokens}/{max}",
+  "session.context.tokens": "{tokens} tokens",
+  "session.context.unknown": "Unknown",
+  "session.context.warn": "The earlier part will be summarized soon.",
+  "session.turn.tokens": "{tokens} tokens",
+  "session.turn.tokensUnknown": "Tokens unknown",
+  "session.turn.summarized": "Earlier part summarized",
+  "session.turn.noRecord": "Not recorded",
+  "session.timing.label": "Time by phase",
+  "session.timing.total": "Total {total}",
+  "session.timing.longest": "Longest phase: {part} {duration}",
+  "session.timing.queued": "Queued",
+  "session.timing.startup": "Startup",
+  "session.timing.model": "Model",
+  "session.timing.tool": "Tools",
+  "session.timing.approvalWait": "Approval wait",
+  "session.timing.finishing": "Finishing",
   "session.blocked.contextGap":
     "A turn ran that no checkpoint covers, so the session waits for a recovery decision.",
   "session.blocked.catalogMismatch":
@@ -690,6 +729,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
+  "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.abandon": "Discard this turn and continue",
   "session.recovery.abandon.hint":
@@ -805,6 +845,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.usage.budgetExceeded":
     "上限に達したため、新しいターンは開始しません。",
   "session.costOutcome": "このセッション {cost} → マージされたPR {count}件",
+  "session.costOutcome.one": "このセッション {cost} → マージされたPR 1件",
   "session.costOutcome.none":
     "このセッション {cost} → マージされたPRはまだありません",
   "session.costOutcome.parts":
@@ -841,6 +882,24 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.openAgent": "エージェント設定を開く",
   "session.steps.continue": "このステップを続ける",
   "session.steps.empty": "まだステップがありません。",
+  "session.context.label": "コンテキスト",
+  "session.context.usage": "{percent}% · {tokens}/{max}",
+  "session.context.tokens": "{tokens} トークン",
+  "session.context.unknown": "不明",
+  "session.context.warn": "まもなく前半を要約します。",
+  "session.turn.tokens": "トークン {tokens}",
+  "session.turn.tokensUnknown": "トークン不明",
+  "session.turn.summarized": "前半を要約済み",
+  "session.turn.noRecord": "記録なし",
+  "session.timing.label": "段階別の時間",
+  "session.timing.total": "合計 {total}",
+  "session.timing.longest": "最長の段階: {part} {duration}",
+  "session.timing.queued": "待機",
+  "session.timing.startup": "起動",
+  "session.timing.model": "モデル",
+  "session.timing.tool": "ツール",
+  "session.timing.approvalWait": "承認待ち",
+  "session.timing.finishing": "仕上げ",
   "session.blocked.contextGap":
     "チェックポイントが記録していないターンがあるため、復旧の判断を待っています。",
   "session.blocked.catalogMismatch":
@@ -1054,6 +1113,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",
+  "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.abandon": "このターンを破棄して続ける",
   "session.recovery.abandon.hint":

@@ -61,12 +61,12 @@ export const PUSH_REFUSAL_ERRORS: Record<
   },
   already_resolved: {
     code: "PUSH_REQUEST_RESOLVED",
-    message: "The push request was already approved or rejected",
+    message: "The push request has already ended",
   },
   // Only in older receipts; nothing refuses with it now.
   already_decided: {
     code: "PUSH_REQUEST_RESOLVED",
-    message: "The push request was already approved or rejected",
+    message: "The push request has already ended",
   },
   checkpoint_moved: {
     code: "CHECKPOINT_MOVED",
@@ -124,6 +124,12 @@ export const PUSH_REFUSAL_ERRORS: Record<
     code: "FORBIDDEN",
     message:
       "A commit lacks the author or trailers the platform issues for this session; details lists the commits",
+  },
+  // The agent reads this text in `get_push_request`: it says what to do.
+  internal_registry_address: {
+    code: "FORBIDDEN",
+    message:
+      "A file in the push (files lists them) holds the installation's internal package registry address, which means nothing outside it. Make the lockfile again with `bun install --frozen-lockfile`, or put the public registry's address back, commit, and call request_push again",
   },
   // The agent reads this text: it says what to do, and that the retry comes a
   // turn later because a checkpoint is taken when a turn ends.
@@ -247,6 +253,8 @@ export type PushOutcome =
       reasonCode?: PushReasonCode;
       /** `attribution_mismatch` only. */
       mismatches?: AttributionMismatchDetail[];
+      /** `internal_registry_address` only: paths, never their lines. */
+      files?: string[];
       /** Set once the remote is known, so the receipt can name it. */
       remoteUrl?: string;
       remoteRef?: string;

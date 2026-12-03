@@ -191,6 +191,12 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
   rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.",
+  // Under a turn's answer, once: the workspace's MCP servers were not
+  // used where another organization or a guest takes part.
+  workspaceToolsSharedChannel:
+    "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  workspaceToolsRequester:
+    "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Once per request no one may answer where it was asked: in a private
   // channel no one in it may, elsewhere the agent has no one to.
   noApprover:
@@ -361,6 +367,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
+    workspaceToolsSharedChannel:
+      "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+    workspaceToolsRequester:
+      "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     noApprover:
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
@@ -513,6 +523,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
+    workspaceToolsSharedChannel:
+      "This channel is shared with another organization, so tools connected to the workspace were not used",
+    workspaceToolsRequester:
+      "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     noApprover:
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:

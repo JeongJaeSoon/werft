@@ -10,6 +10,7 @@ import {
   type McpRefusalCap,
   type SessionWorkspaceMcp,
   visibleMcpTools,
+  type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
   type WorkspaceMcpRefusalRecord,
@@ -27,15 +28,17 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { holdAttemptFence } from "./fence.ts";
 
 const SUBJECT = "workspace";
 
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,
  * or for a push decision the requester of the turn it follows. Null when the
- * requester is no Slack person; `unknown` when the turn did not keep it.
+ * requester is no Slack person; `unknown` when the turn did not keep it,
+ * and for a push decision that names no turn's requester to follow.
  */
-function requesterSlackKindOf(
+export function requesterSlackKindOf(
   value: unknown,
 ): SlackUserKind | "unknown" | null {
   const parsed = requesterAuthSchema.safeParse(value);
@@ -44,7 +47,7 @@ function requesterSlackKindOf(
   if (parsed.data.method === "push_decision") {
     const root = parsed.data.root?.requester_auth;
     return root === undefined || root === null
-      ? null
+      ? "unknown"
       : requesterSlackKindOf(root);
   }
   return parsed.data.method === "slack_link"
@@ -286,8 +289,17 @@ export function createPostgresWorkspaceMcpEgressStore(
       cap?: McpRefusalCap,
     ) => recordMcpRefusal(db, record, cap),
 
-    async recordCall(record: WorkspaceMcpCallRecord): Promise<boolean> {
+    async recordCall(
+      record: WorkspaceMcpCallRecord,
+    ): Promise<WorkspaceMcpCallOutcome> {
       return await db.transaction(async (tx) => {
+        // The session and attempt rows first, in a fence's order: an epoch
+        // bump waits for the receipt, and a call after it records nothing.
+        const rejected = await holdAttemptFence(tx, {
+          sessionId: record.sessionId,
+          attemptId: record.result.attempt_id,
+        });
+        if (rejected) return "fenced";
         // Held until the receipt is in: a reconnect waits, so the
         // generation named is the one whose credential was read.
         const [connection] = await tx
@@ -308,7 +320,7 @@ export function createPostgresWorkspaceMcpEgressStore(
             ),
           )
           .for("share");
-        if (connection === undefined) return false;
+        if (connection === undefined) return "reconnected";
         await tx.insert(receipts).values({
           id: record.id,
           ownerId: record.ownerId,
@@ -322,7 +334,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           result: record.result,
           actor: record.actor,
         });
-        return true;
+        return "recorded";
       });
     },
   };

@@ -201,7 +201,7 @@ export const slackKo = {
     "조용히 듣기를 먼저 켜야 부르면 답하기를 고를 수 있습니다.",
   "slack.rollout.confirmTitle": "부르면 답하기를 켤까요?",
   "slack.rollout.confirm": "켜기",
-  "slack.rollout.adminOnly": "워크스페이스 owner·admin만 바꿀 수 있습니다.",
+  "slack.rollout.adminOnly": "워크스페이스 admin만 바꿀 수 있습니다.",
   "slack.rollout.savedOn": "부르면 답하기를 켰습니다.",
   "slack.rollout.savedShadow": "조용히 듣기로 바꿨습니다.",
   "slack.rollout.savedOff": "대화 스위치를 껐습니다.",
