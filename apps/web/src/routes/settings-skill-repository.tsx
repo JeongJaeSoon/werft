@@ -554,6 +554,9 @@ function Repository({
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;
   const syncResult = sync?.result ?? null;
+  // `last_sync` is written before the skills are checked: the check has
+  // ended only once nothing holds the repository.
+  const holding = detail.data?.repository.checking === true;
   const generation = readUpTo(detail.data?.repository.generation);
   // A check left running before the repository was removed and registered
   // again is not waited on: what the page reads now is another's.
@@ -562,7 +565,7 @@ function Repository({
       ? waiting.left
       : null;
   useEffect(() => {
-    if (!left || waiting === null || state !== "active") return;
+    if (!left || waiting === null || state !== "active" || holding) return;
     if (syncAt === null || syncResult === null || syncAt === left.seen) return;
     // A read from before the call shows an older check: nothing new.
     if (left.seen !== null && Date.parse(syncAt) < Date.parse(left.seen))
@@ -578,7 +581,7 @@ function Repository({
       },
       generation,
     );
-  }, [left, waiting, state, syncAt, syncResult, generation, say, t]);
+  }, [left, waiting, state, holding, syncAt, syncResult, generation, say, t]);
   // Reading ends with nothing to show for what it read for.
   const unsettled =
     waiting !== null &&

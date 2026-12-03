@@ -1,6 +1,7 @@
 import {
   answerTextInputSchema,
   type PendingQuestion,
+  type PermissionClassifier,
   type QuestionAnswer,
   questionAnswerMismatch,
   SLACK_INTERACTION_ACTIONS,
@@ -26,6 +27,8 @@ export type SlackPrompt =
       context: ToolSummaryContext;
       /** Present, the card also offers to allow these rules for the session. */
       rememberOffer?: readonly { toolName: string; ruleContent?: string }[];
+      /** Auto mode refused the call; an allow is good for one more call. */
+      classifier?: PermissionClassifier;
       expiresAt: string;
     }
   | {
@@ -69,6 +72,14 @@ type PromptCopy = {
   allowSession: string;
   /** The confirm dialog's text; `{rule}` is the rules, in plain words. */
   allowSessionConfirm: string;
+  /** Beside the session button: what it gives up. `{rule}` as above. */
+  allowSessionWarning: string;
+  /** A call auto mode refused, by its verdict. */
+  classifierTitle: Record<PermissionClassifier["verdict"], string>;
+  /** `{reason}` is the engine's own words. */
+  classifierReason: string;
+  /** What an allow does for such a call. */
+  classifierOnce: string;
   deny: string;
   approve: string;
   reject: string;
@@ -123,6 +134,15 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     allowSession: "이 세션 동안 허용",
     allowSessionConfirm:
       "이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: {rule}",
+    allowSessionWarning:
+      "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: {rule}",
+    classifierTitle: {
+      blocked: "자동 모드가 막은 도구 사용이에요",
+      unavailable: "자동 모드가 판단하지 못한 도구 사용이에요",
+    },
+    classifierReason: "자동 모드가 든 이유: {reason}",
+    classifierOnce:
+      "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있어요",
     deny: "거부",
     approve: "승인",
     reject: "거절",
@@ -190,6 +210,15 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     allowSession: "このセッション中は許可",
     allowSessionConfirm:
       "このセッションが終わるまで、次を確認せずに許可します: {rule}",
+    allowSessionWarning:
+      "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: {rule}",
+    classifierTitle: {
+      blocked: "自動モードがブロックしたツールの使用です",
+      unavailable: "自動モードが判断できなかったツールの使用です",
+    },
+    classifierReason: "自動モードの理由: {reason}",
+    classifierOnce:
+      "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます",
     deny: "拒否",
     approve: "承認",
     reject: "却下",
@@ -257,6 +286,15 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
     allowSession: "Allow for session",
     allowSessionConfirm:
       "Until this session ends, this is allowed without asking: {rule}",
+    allowSessionWarning:
+      'With "Allow for session", the same command is not asked about again in this session: {rule}',
+    classifierTitle: {
+      blocked: "Auto mode blocked a tool call",
+      unavailable: "Auto mode could not judge a tool call",
+    },
+    classifierReason: "Auto mode's reason: {reason}",
+    classifierOnce:
+      "If allowed, the agent may run the same call once more in this turn",
     deny: "Deny",
     approve: "Approve",
     reject: "Reject",
@@ -717,6 +755,14 @@ function guardedPrompt(
         tool: kept(prompt.tool),
         input: guardedStrings(prompt.input, kept),
         context: guardedStrings(prompt.context, kept) as ToolSummaryContext,
+        ...(prompt.classifier === undefined
+          ? {}
+          : {
+              classifier: {
+                ...prompt.classifier,
+                reason: kept(prompt.classifier.reason),
+              },
+            }),
         ...(prompt.rememberOffer === undefined
           ? {}
           : {
@@ -834,7 +880,11 @@ export function slackPromptMessage(
   const prompt = guardedPrompt(asked, options.guard);
   const copy = SLACK_PROMPT_MESSAGES[options.locale];
   const title =
-    prompt.kind === "permission" ? copy.permissionTitle : copy.questionTitle;
+    prompt.kind === "permission"
+      ? prompt.classifier === undefined
+        ? copy.permissionTitle
+        : copy.classifierTitle[prompt.classifier.verdict]
+      : copy.questionTitle;
   const who =
     options.requesterSlackUserId === null
       ? ""
@@ -853,6 +903,9 @@ export function slackPromptMessage(
   let line: string;
 
   if (prompt.kind === "permission") {
+    // A call auto mode refused is allowed once, never for the session.
+    const offer =
+      prompt.classifier === undefined ? prompt.rememberOffer : undefined;
     const summary = summarizeToolRequest(
       prompt.tool,
       prompt.input,
@@ -862,6 +915,19 @@ export function slackPromptMessage(
     line = summaryLine(summary);
     blocks.push({ type: "section", text: plain(line) });
     if (summary.excerpt !== null) blocks.push(preformatted(summary.excerpt));
+    const refused = prompt.classifier;
+    if (refused !== undefined) {
+      blocks.push({
+        type: "section",
+        text: plain(
+          copy.classifierReason.replace("{reason}", () => refused.reason),
+        ),
+      });
+      blocks.push({
+        type: "context",
+        elements: [plain(copy.classifierOnce, CONTEXT_TEXT_MAX)],
+      });
+    }
     const preview = inputPreview(
       options.guard === undefined
         ? prompt.input
@@ -886,9 +952,9 @@ export function slackPromptMessage(
         ),
         // Agreeing covers every offered rule, so the dialog must be able to
         // name all of them; a longer offer gets no button.
-        ...(prompt.rememberOffer === undefined ||
-        prompt.rememberOffer.length === 0 ||
-        ruleSentence(prompt.rememberOffer).length > RULE_SENTENCE_MAX
+        ...(offer === undefined ||
+        offer.length === 0 ||
+        ruleSentence(offer).length > RULE_SENTENCE_MAX
           ? []
           : [
               button(
@@ -902,7 +968,7 @@ export function slackPromptMessage(
                     // A function, so `$'` or `$$` in a rule is not read as a
                     // replacement pattern.
                     copy.allowSessionConfirm.replace("{rule}", () =>
-                      ruleSentence(prompt.rememberOffer ?? []),
+                      ruleSentence(offer),
                     ),
                     300,
                   ),
@@ -922,15 +988,17 @@ export function slackPromptMessage(
     // The rules the session button keeps, in the card itself and not only in
     // the dialog behind the button.
     if (
-      prompt.rememberOffer !== undefined &&
-      prompt.rememberOffer.length > 0 &&
-      ruleSentence(prompt.rememberOffer).length <= RULE_SENTENCE_MAX
+      offer !== undefined &&
+      offer.length > 0 &&
+      ruleSentence(offer).length <= RULE_SENTENCE_MAX
     ) {
       blocks.push({
         type: "context",
         elements: [
           plain(
-            `${copy.allowSession}: ${copy.allowSessionConfirm.replace("{rule}", () => ruleSentence(prompt.rememberOffer ?? []))}`,
+            copy.allowSessionWarning.replace("{rule}", () =>
+              ruleSentence(offer),
+            ),
             300,
           ),
         ],

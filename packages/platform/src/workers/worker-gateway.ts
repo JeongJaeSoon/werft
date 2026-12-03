@@ -194,6 +194,7 @@ import type {
   RepositoryAttachmentStore,
   RepositoryPinStore,
 } from "../sessions/ports/repository-attachments.ts";
+import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import {
@@ -847,6 +848,8 @@ export function createWorkerGateway(deps: {
     operatorListed?: (url: string) => "public" | "private" | null;
     /** A server registered as public, judged again on every exchange. */
     publicUpstream?: PublicUpstreamGate;
+    /** Asks Slack again about a session's channels told so long ago. */
+    observePlace?: SessionPlaceObserver;
   };
   onMcpReceiptError?: (error: unknown) => void;
   // Called when the note on why a model was cut could not be written; the
@@ -2446,6 +2449,10 @@ export function createWorkerGateway(deps: {
                 request.capabilities?.web_fetch_preflight === true
                   ? { skip_web_fetch_preflight: true as const }
                   : {}),
+                // An older worker refuses the field; its refusals stand.
+                ...(request.capabilities?.classifier_approval === true
+                  ? { classifier_approval: true as const }
+                  : {}),
               },
               neutralSettings,
             ),
@@ -2542,11 +2549,22 @@ export function createWorkerGateway(deps: {
                   // Only an image that keeps the allow bound to its giver
                   // gets the rules, as withoutUnparsedRemember.
                   grants: binding.grants.map(
-                    ({ remember_offer: offer, ...grant }) =>
-                      request.capabilities?.session_allow_check === true &&
+                    ({
+                      remember_offer: offer,
+                      policy_digest: digest,
+                      ...grant
+                    }) => ({
+                      ...grant,
+                      ...(request.capabilities?.session_allow_check === true &&
                       offer !== undefined
-                        ? { ...grant, remember_offer: offer }
-                        : grant,
+                        ? { remember_offer: offer }
+                        : {}),
+                      // An older worker's strict grant refuses the field.
+                      ...(request.capabilities?.grant_policy === true &&
+                      digest !== undefined
+                        ? { policy_digest: digest }
+                        : {}),
+                    }),
                   ),
                 }),
             ...(git === undefined

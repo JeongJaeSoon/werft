@@ -306,6 +306,7 @@ export function skillRepositoryView(
             result: sync.result,
             issues: sync.issues,
           },
+    checking: repository.checking,
     discovery: repository.listing?.discovery ?? null,
     plugins: (repository.listing?.plugins ?? []).map(
       ({ name, external, paths }) => ({ name, external, paths }),

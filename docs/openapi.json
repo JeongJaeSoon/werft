@@ -9123,6 +9123,29 @@
                         "excerpt"
                       ],
                       "additionalProperties": false
+                    },
+                    "classifier": {
+                      "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -9444,6 +9467,29 @@
                             "verb",
                             "target",
                             "excerpt"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "classifier": {
+                          "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "blocked",
+                                "unavailable"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "reason"
                           ],
                           "additionalProperties": false
                         }
@@ -36885,6 +36931,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -36991,6 +37041,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -37963,6 +38014,10 @@
                     }
                   ]
                 },
+                "checking": {
+                  "type": "boolean",
+                  "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+                },
                 "discovery": {
                   "anyOf": [
                     {
@@ -38069,6 +38124,7 @@
                 "state",
                 "last_commit",
                 "last_sync",
+                "checking",
                 "discovery",
                 "plugins",
                 "skill_count",
@@ -38267,6 +38323,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -38373,6 +38433,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -39328,6 +39389,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -39434,6 +39499,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -39645,6 +39711,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -39751,6 +39821,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -40732,6 +40803,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -40838,6 +40913,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -41839,6 +41915,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -41945,6 +42025,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -42944,6 +43025,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -43050,6 +43135,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -97116,6 +97202,7 @@
                         "result": "listed",
                         "issues": []
                       },
+                      "checking": false,
                       "discovery": "marketplace",
                       "plugins": [
                         {
@@ -97329,6 +97416,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -97693,6 +97781,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -97961,6 +98050,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -98254,6 +98344,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -98652,6 +98743,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -99122,6 +99214,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -99603,6 +99696,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {

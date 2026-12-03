@@ -201,6 +201,7 @@ describe("registering", () => {
         result: "listed",
         issues: [],
       },
+      checking: false,
       listing: { discovery: "folders", plugins: [] },
       skillCount: 2,
       createdBy: owner.userId,
@@ -951,6 +952,23 @@ describe("a listing's lease and what it may write", () => {
     expect((await store.begin(workspaceId, id, manual, 60_000)).outcome).toBe(
       "started",
     );
+  });
+
+  test("the repository reads as checking while a check holds it, the kept trigger's run too, and not once the hold ends or passes", async () => {
+    const { workspaceId, id } = await registered();
+    const checking = async () => (await store.find(workspaceId, id))?.checking;
+    expect(await checking()).toBe(false);
+    const begun = await store.begin(workspaceId, id, manual, 60_000);
+    if (begun.outcome !== "started") throw new Error(begun.outcome);
+    expect(await checking()).toBe(true);
+    await store.begin(workspaceId, id, { kind: "ref", userId: "u" }, 60_000);
+    await store.finish(workspaceId, id, 60_000, begun.token);
+    expect(await checking()).toBe(true);
+    await store.finish(workspaceId, id, 60_000, begun.token);
+    expect(await checking()).toBe(false);
+    // A host that stopped holding it: the hold has passed.
+    await store.begin(workspaceId, id, manual, 0);
+    expect(await checking()).toBe(false);
   });
 
   test("a lease that passed is taken over, and its holder then writes nothing", async () => {

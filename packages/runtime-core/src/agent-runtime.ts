@@ -105,6 +105,13 @@ export type RuntimeStartConfig = RuntimeMode & {
    * stays on. Never part of a checkpoint's fingerprint.
    */
   skipWebFetchPreflight?: true;
+  /**
+   * A call auto mode refuses is put to a person, who may let the same call
+   * through once (`runtime_config.classifier_approval`). Absent: the
+   * refusal stands as the engine gave it. Never part of a checkpoint's
+   * fingerprint.
+   */
+  classifierApproval?: true;
   tools: readonly string[];
 };
 

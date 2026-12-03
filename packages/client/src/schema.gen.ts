@@ -7779,6 +7779,12 @@ export interface components {
                     target: string | null;
                     excerpt: string | null;
                 };
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                classifier?: {
+                    /** @enum {string} */
+                    verdict: "blocked" | "unavailable";
+                    reason: string;
+                };
             } | {
                 request_id: string;
                 turn_id: string;
@@ -7866,6 +7872,12 @@ export interface components {
                         };
                         target: string | null;
                         excerpt: string | null;
+                    };
+                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                    classifier?: {
+                        /** @enum {string} */
+                        verdict: "blocked" | "unavailable";
+                        reason: string;
                     };
                 } | {
                     request_id: string;
@@ -13093,6 +13105,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13340,6 +13354,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13412,6 +13428,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13652,6 +13670,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13726,6 +13746,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13974,6 +13996,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -14225,6 +14249,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -14472,6 +14498,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -38909,6 +38937,7 @@ export interface operations {
                      *             "result": "listed",
                      *             "issues": []
                      *           },
+                     *           "checking": false,
                      *           "discovery": "marketplace",
                      *           "plugins": [
                      *             {
@@ -39036,6 +39065,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39237,6 +39267,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39395,6 +39426,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39548,6 +39580,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39762,6 +39795,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -40008,6 +40042,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -40256,6 +40291,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {

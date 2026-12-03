@@ -150,6 +150,15 @@ An installation upgrading to `v0.6.5` follows, on top of these, the sections [Re
 
 Migration `0417_merge_owner_into_admin` of `v0.6.5` turns every owner into an admin. If you attach a `v0.6.4` or earlier control-host to this database, it reads a former owner as an admin and refuses what only an owner did. Writing the installation settings (`installation.settings.manage`) answering 403 is one example; the changelog's `v0.6.5` table lists what is refused.
 
+<a id="slack-채널-공유를-turn마다-다시-묻는-릴리스" />
+### Release that asks Slack again on every turn whether a channel is shared
+
+From this release, a session tied to a Slack channel asks Slack again, for every turn it takes, whether another organization shares that channel. This holds for a Slack post and also for a web message, an API key, a continued turn, and the turn after a push decision. The egress that calls the workspace's MCP servers also asks again, and only then calls, when Slack's word that the channel is not shared is more than 5 minutes old. Calls between turns are the same. When Slack does not answer (a 429 included), the channel is refused with `mcp_place_unconfirmed` until Slack answers again, and the turn's answer carries one line saying why.
+
+- No migration.
+- **Upgrade the Slack role (the `slack` service) before the API role, or together with it.** In Compose both run the control-host image, so they change together in step 2 of [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서). While an earlier Slack role still runs, a Slack post it takes is not asked about again as it comes. In a channel shared with no `channel_shared` event, the workspace's MCP servers can then be called. The new API's egress asks again once Slack's word is more than 5 minutes old, so that gap lasts at most 5 minutes after Slack last answered.
+- `conversations.info` is Slack Tier 3: about 50 calls per minute per app and workspace. It is called once per allowed Slack post, and once per channel for each web or API input of a session tied to Slack channels. A session that calls MCP servers between turns calls it once more every 5 minutes. Past about 50 a minute across the workspace, Slack answers 429, and the channel's MCP calls are refused meanwhile.
+
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### Release that stores untracked files by content, in parts
 

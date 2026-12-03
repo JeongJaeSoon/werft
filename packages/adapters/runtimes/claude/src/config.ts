@@ -91,6 +91,13 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * fingerprint.
    */
   skipWebFetchPreflight?: true;
+  /**
+   * A call auto mode refuses is put to a person through `onPermission`
+   * from the engine's PermissionDenied hook; an allow lets the same call
+   * through once when the model makes it again. Not part of the checkpoint
+   * fingerprint.
+   */
+  classifierApproval?: true;
   /** Put into the engine's environment as it is; never into its arguments. */
   gitEnvironment?: GitEnvironment;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */

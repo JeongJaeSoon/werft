@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { AGENT_WORKSPACE_MCP_SERVERS_MAX } from "@werft-ai/contracts";
+import {
+  AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  SLACK_CHANNEL_INTERNAL_FRESH_MS,
+} from "@werft-ai/contracts";
 import {
   type EgressIssue,
   hashWorkerToken,
@@ -16,6 +19,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
 import {
+  createPostgresSessionPlaceChannels,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
 } from "./index.ts";
@@ -991,6 +995,40 @@ integration("workspace MCP servers in the claim and the egress", () => {
         // A failed ask never undoes a share.
         await bindings.unconfirmExternalShared(agentId, "C5", at(0));
         expect(await placeOf(sessionId)).toBe("external");
+      });
+
+      test("a channel told not shared longer ago than that word holds is stale until asked again; a share stays a share; the channels to ask are the session's own", async () => {
+        const { sessionId, workspaceId, agentId, releaseId } = await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        const bindings = createPostgresSurfaceBindingStore(db);
+        const old = new Date(
+          Date.now() - SLACK_CHANNEL_INTERNAL_FRESH_MS - 60_000,
+        );
+        const channel = await slack.binding("public_channel", "C6", {
+          shared: false,
+          at: old,
+        });
+        await slack.link(sessionId, releaseId, channel, "C6");
+        expect(await placeOf(sessionId)).toBe("stale");
+        expect(
+          (await createPostgresSessionPlaceChannels(db)(sessionId)).map(
+            (row) => [row.workspaceId, row.agentId, row.channelId],
+          ),
+        ).toEqual([[workspaceId, agentId, "C6"]]);
+        // Asked again on a turn: still not shared.
+        expect(
+          await bindings.recordExternalShared(agentId, "C6", false, new Date()),
+        ).toBe(true);
+        expect(await placeOf(sessionId)).toBe("internal");
+        // A share told long ago is still a share.
+        const other = await setup();
+        const otherSlack = await slackOf(other.workspaceId, other.agentId);
+        const shared = await otherSlack.binding("public_channel", "C7", {
+          shared: true,
+          at: old,
+        });
+        await otherSlack.link(other.sessionId, other.releaseId, shared, "C7");
+        expect(await placeOf(other.sessionId)).toBe("external");
       });
 
       test("a parent conversation's channel counts through the agent's binding of it, and is unconfirmed without one", async () => {

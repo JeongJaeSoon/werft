@@ -5,6 +5,7 @@ import type {
   ConversationKind,
   ConversationTurnId,
   PendingQuestion,
+  PermissionClassifier,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -335,9 +336,10 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * Why the turn did not use the workspace's MCP servers, said under its
    * answer: `shared_channel`, its place is shared with another organization;
    * `requester`, a Slack guest or a person of another organization asked
-   * for it. Null or absent when none of its exchanges was refused so.
+   * for it; `unconfirmed`, Slack could not tell either. Null or absent when
+   * none of its exchanges was refused so.
    */
-  workspaceToolsSkipped?: "shared_channel" | "requester" | null;
+  workspaceToolsSkipped?: "shared_channel" | "requester" | "unconfirmed" | null;
   /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.
@@ -497,6 +499,8 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
          * worker that registered it announced it can take the answer.
          */
         rememberOffer?: { toolName: string; ruleContent?: string }[];
+        /** Auto mode refused the call: its allow is good for one more call. */
+        classifier?: PermissionClassifier;
         expiresAt: string;
       }
     | {

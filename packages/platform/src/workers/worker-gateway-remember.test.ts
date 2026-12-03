@@ -39,6 +39,7 @@ const principal = {
 const catalog = testCatalog();
 
 const OFFER = [{ tool_name: "Read" }];
+const POLICY = "d".repeat(64);
 
 // The schemas of a worker image from before `remember`: every object strict,
 // as they were. A field they do not know refuses the whole message.
@@ -185,6 +186,7 @@ function wired(
         tool: "Read",
         input_hash: HASH,
         remember_offer: OFFER,
+        policy_digest: POLICY,
       },
       { request_id: "req_plain", turn_id: "1", tool: "Read", input_hash: HASH },
     ],
@@ -303,6 +305,35 @@ describe("an answer remembered for the session, across worker versions", () => {
   test("a claim with approval_remember alone carries no rules", async () => {
     const claimed = await wired().claim({ approval_remember: true });
     expect(claimed.grants?.every((g) => !("remember_offer" in g))).toBe(true);
+  });
+
+  test("a claim that announces grant_policy names the policy each grant was allowed under", async () => {
+    const claimed = bootstrapClaimResponseSchema.parse(
+      await wired().claim({ grant_policy: true }),
+    );
+    expect(claimed.grants?.map((grant) => grant.policy_digest)).toEqual([
+      POLICY,
+      undefined,
+    ]);
+    for (const response of [
+      await wired().claim(BOUND),
+      await wired().claim(),
+    ]) {
+      expect(response.grants?.every((g) => !("policy_digest" in g))).toBe(true);
+    }
+  });
+
+  test("only a claim that announces classifier_approval is told to ask a person for a call auto mode refused", async () => {
+    const announced = bootstrapClaimResponseSchema.parse(
+      await wired().claim({ classifier_approval: true }),
+    );
+    expect(announced.runtime_config.classifier_approval).toBe(true);
+    for (const response of [
+      await wired().claim(BOUND),
+      await wired().claim(),
+    ]) {
+      expect(response.runtime_config).not.toHaveProperty("classifier_approval");
+    }
   });
 
   test("an older claimer gets grants its strict parser takes", async () => {

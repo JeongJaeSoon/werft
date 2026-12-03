@@ -77,7 +77,12 @@ function host(
   return { gateway, log, worker };
 }
 
-function ask(run: ScriptedRun, sent: AgentInput, id: string): void {
+function ask(
+  run: ScriptedRun,
+  sent: AgentInput,
+  id: string,
+  refused?: { verdict: "blocked"; reason: string },
+): void {
   const input = { command: `run ${id}` };
   run.push(
     {
@@ -100,6 +105,7 @@ function ask(run: ScriptedRun, sent: AgentInput, id: string): void {
         askedAt: performance.now(),
         kind: "permission",
         display: input,
+        ...(refused === undefined ? {} : { classifier: refused }),
       },
     },
   );
@@ -165,6 +171,30 @@ describe("WorkerHost approval-wait checkpoints", () => {
     // Void once: later admissions pass straight through.
     expect(run.admissionGuard).toBeUndefined();
     await end();
+  });
+
+  test("a call auto mode refused registers with no checkpoint, and none is tried: the engine waits in a hook no checkpoint holds", async () => {
+    const run = checkpointingRun();
+    let captures = 0;
+    const { gateway, worker } = host(run, async () => {
+      captures += 1;
+      return REF;
+    });
+    let sent: AgentInput | undefined;
+    run.onSend = (input) => {
+      sent = input;
+      ask(run, input, "c1", { verdict: "blocked", reason: "Looks risky" });
+    };
+    gateway.enqueue("go");
+    const loop = worker.runLoop();
+    await waitFor(() => gateway.registrations.length === 1, "the registration");
+
+    expect(gateway.registrations[0]).not.toHaveProperty("checkpoint");
+    expect(gateway.registrations[0]).not.toHaveProperty("checkpoint_failure");
+    expect(captures).toBe(0);
+    expect(run.heldApprovalLeases).toBe(0);
+    if (sent !== undefined) finish(run, sent);
+    await loop;
   });
 
   test("refuses the next tool when the checkpoint cannot be voided", async () => {

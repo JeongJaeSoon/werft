@@ -388,6 +388,30 @@ describe("markdownToSlackMrkdwn", () => {
         for (const run of sent.matchAll(urlRun)) {
           expect(run[0]).not.toMatch(/`[^`\p{P}]/u);
         }
+        // Nor does a zero-width space follow code that needs none: only a URL
+        // ending the span, with a letter after it, would run on.
+        let end = 0;
+        mapCodeAndText(
+          converted,
+          (part) => {
+            end += part.length;
+            return part;
+          },
+          (part) => {
+            end += part.length;
+            if (!part.startsWith("```") && converted[end] === ZW) {
+              const next = converted[end + 1];
+              expect({
+                part,
+                needed:
+                  endsInUrl(part.slice(1, -1)) &&
+                  next !== undefined &&
+                  !/[\s\p{P}]/u.test(next),
+              }).toEqual({ part, needed: true });
+            }
+            return part;
+          },
+        );
       }),
     );
   });

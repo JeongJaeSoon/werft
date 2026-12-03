@@ -12,6 +12,10 @@ import { type JSX, type ReactNode, useId } from "react";
 
 import { AnswerForms, useAnswerForm } from "./answer-form.tsx";
 import { Busy } from "./busy.tsx";
+import {
+  ClassifierNote,
+  type ClassifierNoteMessages,
+} from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { inputText } from "./input-text.ts";
 import { RequestCard } from "./request-card.tsx";
@@ -25,6 +29,8 @@ export interface ApprovalCardMessages {
   readonly heading?: string | undefined;
   /** Words the verb of the request's `summary`; without it no summary shows. */
   readonly summary?: ((verb: ToolVerbMessage) => string) | undefined;
+  /** Words a call auto mode refused; without it no such note shows. */
+  readonly classifier?: ClassifierNoteMessages | undefined;
   /** Names the folded view of the tool input. */
   readonly input: string;
   /** Takes the formatted expiry time. */
@@ -118,6 +124,10 @@ export function ApprovalCard({
           )}
         </div>
       ) : null}
+      <ClassifierNote
+        classifier={request.classifier}
+        messages={messages.classifier}
+      />
       <details className="group/input min-w-0">
         <summary className="w-fit cursor-pointer rounded-control py-0.5 text-caption text-muted-foreground hover:text-foreground">
           {messages.input}
