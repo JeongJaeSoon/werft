@@ -326,6 +326,24 @@ describe("dispatching a workflow", () => {
     expect(JSON.stringify(dispatches)).not.toContain("staging");
   });
 
+  test("an agent's tool call names its request id to the gate and on the receipt; the session API names none", async () => {
+    const tool = harness();
+    await tool.service.dispatch(
+      { ...actor, toolCallRequestId: "req-tool" },
+      SESSION,
+      { workflow: "ci.yml", ref: "main" },
+    );
+    expect(tool.works[0]).toMatchObject({ requestId: "req-tool" });
+    expect(tool.dispatches[0]).toMatchObject({ requestId: "req-tool" });
+    const api = harness();
+    await api.service.dispatch(actor, SESSION, {
+      workflow: "ci.yml",
+      ref: "main",
+    });
+    expect(api.works[0]).not.toHaveProperty("requestId");
+    expect(api.dispatches[0]).not.toHaveProperty("requestId");
+  });
+
   test("a run GitHub does not name is recorded without a run row", async () => {
     const { service, dispatches } = harness({ run: null });
     expect(

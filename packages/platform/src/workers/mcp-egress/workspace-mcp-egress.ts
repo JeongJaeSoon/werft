@@ -20,6 +20,7 @@ import {
   registeredUpstream,
 } from "../private-upstream.ts";
 import {
+  forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
   recordAndRefuse,
@@ -312,9 +313,18 @@ export function createWorkspaceMcpEgress(deps: {
           tool,
         },
       });
+      // Fenced out since the token was judged: nothing was recorded, and
+      // nothing goes upstream, as for a token whose attempt lost its session.
+      if (recorded === "fenced") {
+        return forbidden(
+          "The attempt this token belongs to no longer owns its session",
+        );
+      }
       // Reconnected since the state was read: the credential may be the
       // new connection's, which the receipt would not name.
-      if (!recorded) return refuse("credential_unavailable");
+      if (recorded === "reconnected") {
+        return refuse("credential_unavailable");
+      }
     }
     return {
       kind: "granted",

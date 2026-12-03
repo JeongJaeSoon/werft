@@ -51,6 +51,8 @@ export type GitHubWork = {
    * clone has no caller). Null: no one (the push executor).
    */
   actor?: ReceiptActor | null;
+  /** An agent's GitHub tool call: its request id, for the receipts. */
+  requestId?: string | null;
 };
 
 /**
@@ -221,6 +223,8 @@ export interface GitHubReleaseReadGate {
 export type GitHubGateReceipt = {
   ownerId: string;
   actor: ReceiptActor | null;
+  /** The agent's GitHub tool call it was written for; null otherwise. */
+  requestId?: string | null;
   operation:
     | "mint_github_token"
     | "dispatch_workflow"
