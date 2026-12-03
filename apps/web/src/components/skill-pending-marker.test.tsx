@@ -39,6 +39,7 @@ const repositories = (...counts: number[]) => ({
         state: "active",
         last_commit: null,
         last_sync: null,
+        checking: false,
         discovery: null,
         plugins: [],
         skill_count: attention_count,
