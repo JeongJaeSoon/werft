@@ -218,6 +218,7 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
+import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,
   type ContinuationSources,
@@ -261,7 +262,10 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
-import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
+import {
+  type SessionPlaceParticipation,
+  sessionWorkspaceMcpOf,
+} from "./workspace-mcp-egress.ts";
 
 type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
 
@@ -2446,7 +2450,9 @@ function authorizeEgressLocked(
 }
 
 /** The surface's part a worker's side of a session reads sources through. */
-export type WorkerSources = InputSources & ContinuationSources;
+export type WorkerSources = InputSources &
+  ContinuationSources &
+  SessionPlaceParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2463,6 +2469,10 @@ export function createPostgresWorkerUnitOfWork(
     "inputReadable",
     "continuedSources",
   ]);
+  // Without it a turn's memory access could not be judged on its place.
+  if (typeof sources.place !== "function") {
+    throw new Error("the session runtime needs its surface's part in sources");
+  }
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -3316,6 +3326,14 @@ export function createPostgresWorkerUnitOfWork(
           { turn, workspaceId: fenced.session.workspaceId, redelivery },
           sources,
         );
+        // Judged once, when first handed out: a redelivery keeps it.
+        const memoryAccess = redelivery
+          ? null
+          : await memoryAccessAtHandOut(
+              tx,
+              { session: fenced.session, turn },
+              sources,
+            );
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
@@ -3337,6 +3355,7 @@ export function createPostgresWorkerUnitOfWork(
               attemptId: fence.attemptId,
               startedAt: now,
               deliveryStartedAt,
+              ...(memoryAccess === null ? {} : { memoryAccess }),
             })
             .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")));
           const [continued] = await tx
