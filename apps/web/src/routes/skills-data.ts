@@ -126,16 +126,11 @@ export function versionLabel(t: Translate, version: SkillVersion): string {
 
 export const MODE_LABEL = {
   required: "skills.mode.required",
-  optional: "skills.mode.optional",
   forbidden: "skills.mode.forbidden",
 } as const satisfies Record<string, MessageKey>;
 
 export type AttachMode = PutSkillAttachmentRequest["mode"];
-export const MODES = [
-  "required",
-  "optional",
-  "forbidden",
-] as const satisfies AttachMode[];
+export const MODES = ["required", "forbidden"] as const satisfies AttachMode[];
 
 /**
  * The versions a scope can name, newest first. `forbidden` only keeps the

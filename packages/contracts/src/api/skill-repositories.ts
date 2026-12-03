@@ -593,14 +593,14 @@ export const putSkillRepositorySkillSwitchResponseSchema =
           z
             .object({
               agent_id: agentIdSchema,
-              mode: z.enum(["required", "optional"]),
+              mode: z.enum(["required"]),
             })
             .strict(),
         )
         .optional()
         .meta({
           description:
-            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
+            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent that had the skill required. A forbidding attachment stays. Give it to them again to have them use it.",
         }),
     })
     .strict();
