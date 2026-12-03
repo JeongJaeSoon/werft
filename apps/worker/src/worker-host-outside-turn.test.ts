@@ -1484,7 +1484,10 @@ describe.skipIf(!existsSync("/proc/self/fd"))(
           if (result.status === "refused") {
             refusals.push(result.reason);
             context.refused?.({
-              reason: "publish_failed",
+              reason:
+                result.overLimit === true
+                  ? "workspace_too_large"
+                  : "publish_failed",
               infrastructure: false,
             });
             return null;
@@ -1533,7 +1536,7 @@ describe.skipIf(!existsSync("/proc/self/fd"))(
         gateway.calls.filter((call) => call === "bootstrapClaim"),
       ).toHaveLength(1);
       expect(refusals).toContain(
-        `untracked file "data/blob.bin" is ${4 * LIMIT} bytes, over the ${LIMIT} left`,
+        `the untracked files are over the ${LIMIT} bytes this checkpoint has left`,
       );
       expect(gateway.finalized.map((call) => call.checkpoint)).toEqual([
         null,

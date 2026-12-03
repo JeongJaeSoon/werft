@@ -7,6 +7,8 @@ import {
 import {
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
+  checkpointStorageLimitDedupeKey,
+  checkpointStorageLimitNoticeText,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
@@ -151,6 +153,27 @@ export function enqueueCheckpointFallbackNotices(
         input.sessionId,
         input.pointerRevision,
         input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session keeps its worker because the workspace
+ * is over what one checkpoint may pin; once until a checkpoint commits again.
+ */
+export function enqueueCheckpointStorageLimitNotices(
+  tx: Database,
+  input: { sessionId: string; pointerRevision: number; limitBytes: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) =>
+      checkpointStorageLimitNoticeText(locale, input.limitBytes),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointStorageLimitDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.pointerRevision,
         linkId,
       ),
   });

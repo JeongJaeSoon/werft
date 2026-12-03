@@ -767,6 +767,10 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   remaining_budget_usd: z.number().nonnegative().nullable(),
   // Applied at claim time; older workers drop this top-level field.
   workspace_enforce: workspaceEnforceSchema.optional(),
+  // The installation's checkpoint_workspace_limit_bytes at the claim: what
+  // one checkpoint may pin of the workspace. Absent from an older API; the
+  // worker then holds to the setting's default.
+  checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
   // The answers the turn this attempt resumes was parked on, as allows it
   // may apply once each: a permission request of that turn whose tool and
   // input hash match a grant is answered allow_once without asking, and the
@@ -876,6 +880,7 @@ export const checkpointBlockReasonSchema = z.enum([
   "transcript_part_too_large",
   "transcript_too_large",
   "turn_in_flight",
+  "workspace_too_large",
 ]);
 
 // The worker's view of its transcript mirror, reported with each heartbeat.
@@ -1415,6 +1420,8 @@ export const restoreArtifactSchema = z.discriminatedUnion("kind", [
         path: z.string().min(1),
         // Absent for a file restored without execute bits.
         executable: z.literal(true).exactOptional(),
+        // Where in the file at `path` this part starts; absent for the start.
+        offset: z.number().int().positive().exactOptional(),
       }),
     ),
   }),

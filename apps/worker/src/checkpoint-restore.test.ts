@@ -1075,7 +1075,10 @@ describe("a workspace made before the markers were renamed", () => {
     expect((await readdir(target)).sort()).toEqual([".git", "a.txt"]);
     expect(await readFile(join(target, "a.txt"), "utf8")).toBe("edited\n");
     for (const file of first.untracked) {
-      await writeFile(join(target, file.path), file.bytes);
+      await writeFile(
+        join(target, file.path),
+        await readFile(join(root, file.path)),
+      );
     }
     expect(await readFile(join(target, "notes.txt"), "utf8")).toBe(
       "only here\n",

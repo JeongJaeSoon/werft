@@ -33,10 +33,20 @@ import {
   CHECKPOINT_WORKTREE_REF,
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+  LARGE_NEW_FILE_BYTES,
   type WorkspaceCapture,
 } from "./workspace-capture.ts";
 
 const procfs = existsSync("/proc/self/fd");
+
+/** The one part a file of `text` is stored as. */
+function partOf(text: string) {
+  return {
+    bytes: Buffer.byteLength(text),
+    offset: 0,
+    sha256: createHash("sha256").update(text).digest("hex"),
+  };
+}
 const linux = process.platform === "linux";
 
 let scratch: string;
@@ -997,14 +1007,9 @@ exit 91`);
 
       const result = await captured();
 
-      expect(
-        result.untracked.map(({ bytes, path }) => [
-          path,
-          new TextDecoder().decode(bytes),
-        ]),
-      ).toEqual([
-        ["notes/todo.md", "todo\n"],
-        ["z.txt", "z\n"],
+      expect(result.untracked.map(({ parts, path }) => [path, parts])).toEqual([
+        ["notes/todo.md", [partOf("todo\n")]],
+        ["z.txt", [partOf("z\n")]],
       ]);
     });
 
@@ -1015,12 +1020,9 @@ exit 91`);
 
       const result = await captured();
 
-      expect(
-        result.untracked.map(({ bytes, path }) => [
-          path,
-          new TextDecoder().decode(bytes),
-        ]),
-      ).toEqual([["\ufeffsecrets.txt", "untracked\n"]]);
+      expect(result.untracked.map(({ parts, path }) => [path, parts])).toEqual([
+        ["\ufeffsecrets.txt", [partOf("untracked\n")]],
+      ]);
     });
 
     test("keeps whether an untracked file is executable", async () => {
@@ -1060,15 +1062,100 @@ exit 91`);
       expect(result.untracked.map(({ path }) => path)).toEqual(["plain"]);
     });
 
-    test("refuses untracked files over the byte budget", async () => {
+    test("refuses untracked files over the byte budget, unread", async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "x"), "12345");
+      await writeFile(join(root, "y"), "123456");
+
+      expect(await capture({ limits: { maxUntrackedBytes: 8 } })).toEqual({
+        status: "refused",
+        reason:
+          "the untracked files are over the 8 bytes this checkpoint has left",
+        overLimit: true,
+      });
+    });
+
+    test("refuses a file of a size seen before once its bytes are new", async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "x"), "12345");
+      await writeFile(join(root, "y"), "abcde");
+
+      expect(await capture({ limits: { maxUntrackedBytes: 8 } })).toEqual({
+        status: "refused",
+        reason:
+          "the untracked files are over the 8 bytes this checkpoint has left",
+        overLimit: true,
+      });
+    });
+
+    test("counts the same content once against the byte budget", async () => {
       await commitFiles({ "a.txt": "a\n" });
       await writeFile(join(root, "x"), "12345");
       await writeFile(join(root, "y"), "12345");
 
-      expect(await capture({ limits: { maxUntrackedBytes: 8 } })).toEqual({
-        status: "refused",
-        reason: 'untracked file "y" is 5 bytes, over the 3 left',
+      const result = await capture({ limits: { maxUntrackedBytes: 8 } });
+      if (result.status !== "captured") throw new Error(result.reason);
+      expect(
+        result.capture.untracked.map(({ parts, path }) => [path, parts]),
+      ).toEqual([
+        ["x", [partOf("12345")]],
+        ["y", [partOf("12345")]],
+      ]);
+    });
+
+    test.each([
+      ["one byte short of a part", 3, ["abc"]],
+      ["exactly one part", 4, ["abcd"]],
+      ["one byte past a part", 5, ["abcd", "e"]],
+      ["several parts", 10, ["abcd", "efgh", "ij"]],
+      ["empty", 0, [""]],
+    ])(
+      "cuts a file %s into parts of partBytes",
+      async (_label, size, slices) => {
+        await commitFiles({ "a.txt": "a\n" });
+        await writeFile(join(root, "big"), "abcdefghij".slice(0, size));
+
+        const result = await capture({ limits: { partBytes: 4 } });
+        if (result.status !== "captured") throw new Error(result.reason);
+        let offset = 0;
+        expect(result.capture.untracked).toEqual([
+          {
+            path: "big",
+            bytes: size,
+            executable: false,
+            parts: slices.map((slice) => {
+              const part = { ...partOf(slice), offset };
+              offset += slice.length;
+              return part;
+            }),
+          },
+        ]);
+      },
+    );
+
+    test("a session without a repository sends a large new file untracked, a small one in the bundle", async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "small.txt"), "small\n");
+      await writeFile(
+        join(root, "large.bin"),
+        new Uint8Array(LARGE_NEW_FILE_BYTES),
+      );
+
+      const result = await captureWorkspace({
+        root,
+        bundlePath: bundlePath(),
+        signal: new AbortController().signal,
+        limits: DEFAULT_WORKSPACE_CAPTURE_LIMITS,
+        markNewFiles: true,
       });
+      if (result.status !== "captured") throw new Error(result.reason);
+
+      expect(result.capture.untracked.map(({ path }) => path)).toEqual([
+        "large.bin",
+      ]);
+      expect(await git(root, "ls-files", "--", "small.txt", "large.bin")).toBe(
+        "small.txt\n",
+      );
     });
   });
 });

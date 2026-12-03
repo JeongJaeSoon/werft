@@ -15,6 +15,7 @@ import {
   sessionTime,
 } from "./session-steps.ts";
 import { type BlockText, useBlockText } from "./text.ts";
+import { TurnFigures } from "./turn-figures.tsx";
 
 const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   queued: "session.steps.state.queued",
@@ -434,9 +435,12 @@ function StepRow({
       : turn.message;
   const started = turn.started_at ? Date.parse(turn.started_at) : null;
   const ended = turn.ended_at ? Date.parse(turn.ended_at) : null;
-  // A turn the session no longer runs has an end the turns read lacks.
+  // A turn the session no longer runs has an end the turns read lacks; an
+  // ended turn's recorded parts say its time below, to the second.
   const time =
-    started === null || (ended === null && state === "unknown")
+    started === null ||
+    (ended === null && state === "unknown") ||
+    (ended !== null && turn.timing?.total_ms != null)
       ? null
       : ended === null
         ? t("session.steps.since", {
@@ -527,6 +531,7 @@ function StepRow({
               .join(" · ")}
           </Text>
         ) : null}
+        <TurnFigures turn={turn} />
         {approvals.map((request) => (
           <Text
             key={request.request_id}

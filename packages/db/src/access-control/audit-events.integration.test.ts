@@ -336,6 +336,65 @@ integration("audit log reader on PostgreSQL", () => {
     expect((await readAll(ownerId, 2)).length).toBe(3);
   });
 
+  test("an agent's GitHub write lists as one line; its start record stays when nothing of the same call stands beside it", async () => {
+    const ownerId = await workspace();
+    const otherOwner = await workspace();
+    const at = instant(1, "000000");
+    const sessionId = randomUUID();
+    const target = { session_id: sessionId, turn_id: null, request_id: null };
+    const start = (requestId: string, serverId = "github") =>
+      receipt(ownerId, at, {
+        operation: "call_mcp",
+        status: "accepted",
+        targetRef: {
+          session_id: sessionId,
+          turn_id: "2",
+          request_id: requestId,
+        },
+        result: {
+          attempt_id: "att-1",
+          server_id: serverId,
+          tool: "comment_pull_request",
+        },
+        requestId,
+      });
+    // Went through: the service's receipt names the same call.
+    const written = await start("req-written");
+    const comment = await receipt(ownerId, at, {
+      operation: "comment_pull_request",
+      targetRef: target,
+      requestId: "req-written",
+    });
+    // Cut off before the service wrote anything.
+    const cutOff = await start("req-cut");
+    // A workspace server's call is no GitHub write, whatever stands beside it.
+    const tracker = await start("req-tracker", "tracker");
+    const trackerRefusal = await receipt(ownerId, at, {
+      operation: "call_mcp",
+      status: "failed",
+      targetRef: target,
+      requestId: "req-tracker",
+    });
+    // The same request id under another owner is not this call's.
+    const elsewhere = await start("req-elsewhere");
+    await receipt(otherOwner, at, {
+      operation: "comment_pull_request",
+      targetRef: target,
+      requestId: "req-elsewhere",
+    });
+
+    const listed = (await readAll(ownerId, 2)).map((row) => row.id);
+    expect(listed).not.toContain(written);
+    expect(new Set(listed)).toEqual(
+      new Set([comment, cutOff, tracker, trackerRefusal, elsewhere]),
+    );
+    expect(listed).toHaveLength(5);
+    expect(await reader().count(ownerId, {}, 1000)).toEqual({
+      decision: 0,
+      receipt: 5,
+    });
+  });
+
   test("stops counting at the limit it is given", async () => {
     const ownerId = await workspace();
     const at = instant(1, "000000");

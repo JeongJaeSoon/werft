@@ -2,6 +2,7 @@ import {
   AUDIT_RETENTION_DEFAULT_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
   type AuditEvent,
+  GITHUB_MCP_SERVER,
 } from "@werft-ai/contracts";
 import type { AuditLogFilter, AuditLogReader } from "@werft-ai/platform";
 import { and, desc, eq, type SQL, sql } from "drizzle-orm";
@@ -92,6 +93,23 @@ function before(
     : undefined;
 }
 
+// An agent's GitHub write leaves a start record before GitHub is called and
+// the service's own receipt after, both with the call's request id: listed as
+// one line, the service's. A start record with nothing beside it, a call cut
+// off before the service wrote anything, stays listed.
+const notPairedGitHubStart = sql`NOT (
+  ${receipts.operation} = 'call_mcp'
+  AND ${receipts.status} = 'accepted'
+  AND ${receipts.result} ->> 'server_id' = ${GITHUB_MCP_SERVER}
+  AND ${receipts.requestId} IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM ${receipts} AS same_call
+    WHERE same_call.owner_id = ${receipts.ownerId}
+      AND same_call.request_id = ${receipts.requestId}
+      AND same_call.id <> ${receipts.id}
+  )
+)`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
@@ -131,6 +149,7 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             filter.outcome
               ? sql`${receipts.status}::text = ${filter.outcome}`
               : undefined,
+            notPairedGitHubStart,
           ),
   };
 }

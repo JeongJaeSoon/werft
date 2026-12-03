@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import type { SessionCatalog } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -9,18 +16,20 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
+import { createPostgresWorkspaceMcpEgressStore } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
-import { receipts, sessions } from "./schema.ts";
+import { attempts, receipts, sessions } from "./schema.ts";
 import { holdAttemptFence } from "./sessions/index.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { backendPid, waitsOn } from "./testing/lock-wait.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
 
-// A GitHub write tool's record against a fence on another connection: the
-// two take the session row in the same order, so one waits for the other
-// and the record is either before the epoch bump or not written (R37).
+// A GitHub write tool's record, and a workspace MCP call's, against a fence
+// on another connection: they take the session row in the same order, so
+// one waits for the other and the record is either before the epoch bump or
+// not written (R37).
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 
@@ -159,5 +168,81 @@ integration("a write tool's record and the fence", () => {
     release();
     await bump;
     expect(await record(session)).toEqual({ outcome: "stale_epoch" });
+  });
+
+  test("the lease is judged on the database clock when the app's clock says otherwise", async () => {
+    const session = await running();
+    const now = Date.now();
+    const hours = (n: number) => new Date(now + n * 3_600_000);
+    try {
+      // Held for an hour by the database's clock; long gone by an app clock
+      // two hours ahead.
+      await db
+        .update(attempts)
+        .set({ leaseExpiresAt: sql`clock_timestamp() + interval '1 hour'` })
+        .where(eq(attempts.id, session.attemptId));
+      setSystemTime(hours(2));
+      expect((await record(session)).outcome).toBe("recorded");
+      // Ran out a second ago by the database's clock; still held by an app
+      // clock two hours behind.
+      setSystemTime();
+      await db
+        .update(attempts)
+        .set({ leaseExpiresAt: sql`clock_timestamp() - interval '1 second'` })
+        .where(eq(attempts.id, session.attemptId));
+      setSystemTime(hours(-2));
+      expect(await record(session)).toEqual({ outcome: "lease_expired" });
+    } finally {
+      setSystemTime();
+    }
+    expect(await recorded(session)).toHaveLength(1);
+  });
+
+  test("a workspace MCP call's record waits for the settle and writes nothing after it", async () => {
+    const session = await running();
+    let settled = false;
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let fencer = 0;
+    const locked = new Promise<void>((resolve) => {
+      void db
+        .transaction(async (tx) => {
+          fencer = await backendPid(tx);
+          await tx
+            .update(sessions)
+            .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+            .where(eq(sessions.id, session.sessionId));
+          resolve();
+          await held;
+        })
+        .then(() => {});
+    });
+    await locked;
+    const call = createPostgresWorkspaceMcpEgressStore(db)
+      .recordCall({
+        id: crypto.randomUUID(),
+        ownerId: session.ownerId,
+        sessionId: session.sessionId,
+        turnId: null,
+        actor: null,
+        result: {
+          attempt_id: session.attemptId,
+          agent_id: "agent-1",
+          release_id: "rel-1",
+          server_id: "tracker",
+          workspace_server_id: crypto.randomUUID(),
+          connection_generation: 1,
+          tool: "create",
+        },
+      })
+      .finally(() => {
+        settled = true;
+      });
+    expect(await waitsOn(db, fencer, () => settled)).toBe(true);
+    release();
+    expect(await call).toBe("fenced");
+    expect(await recorded(session)).toEqual([]);
   });
 });

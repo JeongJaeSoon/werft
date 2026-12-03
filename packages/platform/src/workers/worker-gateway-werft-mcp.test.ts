@@ -308,7 +308,7 @@ describe("the built-in werft server's egress route", () => {
       },
       async recordRefusal() {},
       async recordCall() {
-        return true;
+        return "recorded" as const;
       },
     };
     const gateway = gatewayWith(
