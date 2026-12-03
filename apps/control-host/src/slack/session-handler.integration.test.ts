@@ -11712,7 +11712,7 @@ describe.each(ENGINES)(
         }
       });
 
-      test("a quiet reply whose author Slack does not tell about by the time a member's request takes it makes the turn a person of another organization's, for the workspace's MCP servers", async () => {
+      test("a quiet reply whose author Slack does not tell about by the time a member's request takes it leaves the turn's kind unknown, never a member's, for the workspace's MCP servers", async () => {
         const UNREAD = "U0UNREAD";
         slack.users.set(UNREAD, {});
         try {
@@ -11780,7 +11780,12 @@ describe.each(ENGINES)(
                 (row.auth as { slack_user_kind?: string } | null)
                   ?.slack_user_kind,
             ),
-          ).toEqual(["member", "external"]);
+          ).toEqual(["member", undefined]);
+          // Still a linked Slack person's turn, of a kind not known: the MCP
+          // egress refuses it as unconfirmed, and says so.
+          expect(
+            (kinds.at(-1)?.auth as { method?: string } | null)?.method,
+          ).toBe("slack_link");
         } finally {
           slack.users.delete(UNREAD);
         }
