@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type BudgetChoice,
+  budgetRootOfTurn,
+  chooseBudgetAccount,
   type ProviderUsage,
   reservationCostUsd,
   reservationTokens,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -83,9 +87,13 @@ const web = (userId: string): Requester => ({
 
 /** A session of an agent whose managing team is `teamId`, with an attempt. */
 async function sessionOf(
-  options: { teamArchived?: boolean; workspaceId?: string | null } = {},
+  options: {
+    teamArchived?: boolean;
+    workspaceId?: string | null;
+    teamId?: string;
+  } = {},
 ) {
-  const teamId = crypto.randomUUID();
+  const teamId = options.teamId ?? crypto.randomUUID();
   const agentId = crypto.randomUUID();
   const releaseId = `rel-${agentId}`;
   await db.insert(memberTeams).values({
@@ -212,6 +220,506 @@ async function reservationOf(exchangeId: string) {
   return row;
 }
 
+describe("the account any turn's call is held on", () => {
+  type Kind =
+    | "web"
+    | "continued"
+    | "oldUser"
+    | "personalKey"
+    | "agentKey"
+    | "serviceKey"
+    | "slackBot"
+    | "agentOwn"
+    | "push"
+    | "pushNoRoot"
+    | "robot"
+    | "blank";
+  type Turn = {
+    kind: Kind;
+    attempt: "this" | "other";
+    status: "running" | "completed" | "ended";
+    person?: string;
+  };
+  type Setup = {
+    teamArchived: boolean;
+    noWorkspace: boolean;
+    teamLimit: "none" | "some" | "zero";
+    title: boolean;
+    teamId?: string;
+  };
+  type Expected = {
+    choice: BudgetChoice | undefined;
+    turnId: string | null;
+    outcome: string;
+  };
+
+  function requesterOf(kind: Kind, person: string, agentId: string): Requester {
+    switch (kind) {
+      case "web":
+        return web(person);
+      case "continued":
+        return {
+          ...web(person),
+          requesterAuth: {
+            method: "web_session",
+            web_session_id: crypto.randomUUID(),
+            carried_from: { turn: "1", reason: "continuation" },
+          },
+        };
+      case "oldUser":
+        return {
+          requesterKind: "user",
+          requesterId: person,
+          requesterAuth: null,
+        };
+      case "personalKey":
+        return {
+          requesterKind: "user",
+          requesterId: person,
+          requesterAuth: {
+            method: "personal_key",
+            api_key_id: crypto.randomUUID(),
+          },
+        };
+      case "agentKey":
+      case "serviceKey":
+        return {
+          requesterKind: "api_key",
+          requesterId: crypto.randomUUID(),
+          requesterAuth:
+            kind === "agentKey"
+              ? { method: "agent_key", agent_id: agentId }
+              : { method: "service_key" },
+        };
+      case "slackBot":
+        return {
+          requesterKind: "slack_bot",
+          requesterId: "U0BOT",
+          requesterAuth: {
+            method: "slack_bot",
+            installation_id: crypto.randomUUID(),
+            agent_id: agentId,
+          },
+        };
+      case "agentOwn":
+        return {
+          requesterKind: "agent",
+          requesterId: agentId,
+          requesterAuth: null,
+        };
+      case "push":
+      case "pushNoRoot": {
+        const asked = web(person);
+        return {
+          requesterKind: "agent",
+          requesterId: agentId,
+          requesterAuth: {
+            method: "push_decision",
+            push_request_id: crypto.randomUUID(),
+            decision: "approve",
+            ...(kind === "push"
+              ? {
+                  root: {
+                    requester_kind: asked.requesterKind,
+                    requester_id: asked.requesterId,
+                    requester_auth: asked.requesterAuth,
+                    via: [],
+                  },
+                }
+              : {}),
+          },
+        };
+      }
+      case "robot":
+        return {
+          requesterKind: "robot",
+          requesterId: "r-1",
+          requesterAuth: null,
+        };
+      case "blank":
+        return { requesterKind: null, requesterId: null, requesterAuth: null };
+    }
+  }
+
+  // Whom each kind of requester is charged to, written out. `team` is the
+  // agent's team, null once archived.
+  function chargedAs(
+    kind: Kind,
+    person: string,
+    team: string | null,
+  ): BudgetChoice | undefined {
+    const teamOwner =
+      team === null ? null : { kind: "team" as const, teamId: team };
+    const personOwner = { kind: "user" as const, userId: person };
+    switch (kind) {
+      case "web":
+      case "continued":
+      case "oldUser":
+      case "push":
+        return { rootKind: "user", owner: personOwner };
+      case "personalKey":
+        return { rootKind: "key", owner: personOwner };
+      case "agentKey":
+      case "serviceKey":
+        return { rootKind: "key", owner: teamOwner };
+      case "slackBot":
+        return { rootKind: "slack_bot", owner: teamOwner };
+      case "agentOwn":
+        return { rootKind: "none", owner: teamOwner };
+      default:
+        return undefined;
+    }
+  }
+
+  // The turn a call is charged as: the attempt's running turn; between
+  // turns the one it ended last; else, and for a title call, the first.
+  function chargedTurn(turns: Turn[], title: boolean): number | undefined {
+    const running = turns.findIndex(
+      (t) => t.status === "running" && t.attempt === "this",
+    );
+    if (!title && running >= 0) return running;
+    const ended = turns.reduce(
+      (last, t, i) => (t.status === "ended" && t.attempt === "this" ? i : last),
+      -1,
+    );
+    if (!title && ended >= 0) return ended;
+    return turns.length > 0 ? 0 : undefined;
+  }
+
+  const turn: fc.Arbitrary<Turn> = fc.record({
+    // The kinds charged to the team come twice as often.
+    kind: fc.constantFrom<Kind>(
+      "agentKey",
+      "serviceKey",
+      "slackBot",
+      "agentOwn",
+      "web",
+      "continued",
+      "oldUser",
+      "personalKey",
+      "agentKey",
+      "serviceKey",
+      "slackBot",
+      "agentOwn",
+      "push",
+      "pushNoRoot",
+      "robot",
+      "blank",
+    ),
+    attempt: fc.constantFrom<Turn["attempt"]>("this", "this", "other"),
+    status: fc.constantFrom<Turn["status"]>("running", "completed", "ended"),
+  });
+  // At most the last turn runs.
+  const turnLists = fc
+    .array(turn, { minLength: 1, maxLength: 3 })
+    .map((list) =>
+      list.map((t, i) =>
+        i < list.length - 1 && t.status === "running"
+          ? { ...t, status: "completed" as const }
+          : t,
+      ),
+    );
+  const setup: fc.Arbitrary<Setup> = fc.record({
+    teamArchived: fc.boolean(),
+    noWorkspace: fc.constantFrom(false, false, false, false, true),
+    teamLimit: fc.constantFrom<Setup["teamLimit"]>("none", "some", "zero"),
+    title: fc.constantFrom(false, false, false, true),
+  });
+
+  const person = (n: number) => `00000000-0000-4000-8000-00000000a00${n}`;
+  const TEAM = (n: number) => `c000000${n}-0000-4000-8000-000000000000`;
+  const plain = {
+    teamArchived: false,
+    noWorkspace: false,
+    teamLimit: "none",
+    title: false,
+  } as const;
+
+  test("the account a call is held on is the one its turn's requester is charged to, and a replay keeps it", async () => {
+    const examples: [Setup, Turn[], Expected | undefined][] = [
+      // A call between turns continues the turn this attempt ended last.
+      [
+        { ...plain, teamId: TEAM(1) },
+        [
+          { kind: "web", attempt: "this", status: "ended", person: person(1) },
+          { kind: "web", attempt: "this", status: "ended", person: person(2) },
+        ],
+        {
+          choice: {
+            rootKind: "user",
+            owner: { kind: "user", userId: person(2) },
+          },
+          turnId: null,
+          outcome: "created",
+        },
+      ],
+      // Another attempt's ended turns: the session's first.
+      [
+        { ...plain, teamId: TEAM(2) },
+        [
+          { kind: "web", attempt: "other", status: "ended", person: person(3) },
+          { kind: "web", attempt: "other", status: "ended", person: person(4) },
+        ],
+        {
+          choice: {
+            rootKind: "user",
+            owner: { kind: "user", userId: person(3) },
+          },
+          turnId: null,
+          outcome: "created",
+        },
+      ],
+      [
+        { ...plain, teamId: TEAM(3) },
+        [
+          {
+            kind: "personalKey",
+            attempt: "this",
+            status: "running",
+            person: person(5),
+          },
+        ],
+        {
+          choice: {
+            rootKind: "key",
+            owner: { kind: "user", userId: person(5) },
+          },
+          turnId: "1",
+          outcome: "created",
+        },
+      ],
+      // A title call is the first turn's, whoever runs now.
+      [
+        { ...plain, title: true, teamId: TEAM(4) },
+        [
+          {
+            kind: "push",
+            attempt: "this",
+            status: "completed",
+            person: person(6),
+          },
+          {
+            kind: "web",
+            attempt: "this",
+            status: "running",
+            person: person(7),
+          },
+        ],
+        {
+          choice: {
+            rootKind: "user",
+            owner: { kind: "user", userId: person(6) },
+          },
+          turnId: null,
+          outcome: "created",
+        },
+      ],
+      [
+        { ...plain, teamArchived: true, teamId: TEAM(5) },
+        [{ kind: "agentKey", attempt: "this", status: "running" }],
+        {
+          choice: { rootKind: "key", owner: null },
+          turnId: "1",
+          outcome: "created",
+        },
+      ],
+      [
+        { ...plain, teamId: TEAM(6) },
+        [{ kind: "slackBot", attempt: "this", status: "running" }],
+        {
+          choice: {
+            rootKind: "slack_bot",
+            owner: { kind: "team", teamId: TEAM(6) },
+          },
+          turnId: "1",
+          outcome: "created",
+        },
+      ],
+      // The agent's own work needs a team limit.
+      [
+        { ...plain, teamId: TEAM(7) },
+        [{ kind: "agentOwn", attempt: "this", status: "running" }],
+        {
+          choice: {
+            rootKind: "none",
+            owner: { kind: "team", teamId: TEAM(7) },
+          },
+          turnId: "1",
+          outcome: "budget_exceeded",
+        },
+      ],
+      [
+        { ...plain, teamLimit: "some", teamId: TEAM(8) },
+        [{ kind: "agentOwn", attempt: "this", status: "running" }],
+        {
+          choice: {
+            rootKind: "none",
+            owner: { kind: "team", teamId: TEAM(8) },
+          },
+          turnId: "1",
+          outcome: "created",
+        },
+      ],
+      // Unreadable or absent: the session's limit alone, even at a team
+      // limit of 0.
+      [
+        { ...plain, teamLimit: "zero", teamId: TEAM(9) },
+        [{ kind: "pushNoRoot", attempt: "this", status: "running" }],
+        { choice: undefined, turnId: "1", outcome: "created" },
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(
+        setup,
+        turnLists,
+        fc.constant<Expected | undefined>(undefined),
+        async (given, list, expected) => {
+          const who = await sessionOf({
+            teamArchived: given.teamArchived,
+            ...(given.noWorkspace ? { workspaceId: null } : {}),
+            ...(given.teamId === undefined ? {} : { teamId: given.teamId }),
+          });
+          if (given.teamLimit !== "none") {
+            await saveBudgetLimit(
+              db,
+              WORKSPACE,
+              { kind: "team", teamId: who.teamId },
+              given.teamLimit === "some"
+                ? { costUsd: 1_000, tokens: null }
+                : { costUsd: 0, tokens: 0 },
+            );
+          }
+          const people = list.map((t) => t.person ?? crypto.randomUUID());
+          const stored = list.map((t, i) =>
+            requesterOf(t.kind, people[i] as string, who.agentId),
+          );
+          for (const [i, t] of list.entries()) {
+            await db.insert(turns).values({
+              sessionId: who.sessionId,
+              sequence: i + 1,
+              message: `turn ${i + 1}`,
+              status: t.status === "running" ? "running" : "completed",
+              ...(t.status === "ended" ? { endedAt: new Date() } : {}),
+              attemptId: t.attempt === "this" ? who.attemptId : "att-earlier",
+              ...stored[i],
+            });
+          }
+          const team = given.teamArchived ? null : who.teamId;
+          const charged = chargedTurn(list, given.title);
+          const running = list.findIndex(
+            (t) => t.status === "running" && t.attempt === "this",
+          );
+          const choice =
+            given.noWorkspace || charged === undefined
+              ? undefined
+              : chargedAs(
+                  list[charged]?.kind as Kind,
+                  people[charged] as string,
+                  team,
+                );
+          const refused =
+            choice !== undefined &&
+            ((choice.owner?.kind === "team" && given.teamLimit === "zero") ||
+              (choice.rootKind === "none" &&
+                (choice.owner === null || given.teamLimit === "none")));
+          const want: Expected = {
+            choice,
+            turnId:
+              running >= 0 && (given.noWorkspace || !given.title)
+                ? String(running + 1)
+                : null,
+            outcome: refused ? "budget_exceeded" : "created",
+          };
+          if (expected !== undefined) expect(want).toEqual(expected);
+
+          const exchangeId = crypto.randomUUID();
+          const ids = {
+            exchangeId,
+            sessionId: who.sessionId,
+            attemptId: who.attemptId,
+          };
+          const chosen = await budgetChoiceOfCall(db, {
+            ...ids,
+            title: given.title,
+          });
+          const call = { ...ids, reserve: RESERVE };
+          const opened = await ledger().open(
+            chosen.choice === undefined
+              ? call
+              : { ...call, budget: chosen.choice },
+          );
+          const got: Expected = { ...chosen, outcome: opened.outcome };
+          expect(got).toEqual(want);
+          // (d) the account the database chose is chooseBudgetAccount's
+          if (choice !== undefined && charged !== undefined) {
+            const root = budgetRootOfTurn(stored[charged] as Requester);
+            expect(
+              root === null ? undefined : chooseBudgetAccount(root, team),
+            ).toEqual(choice);
+          }
+          const reservation = await reservationOf(exchangeId);
+          if (refused || choice === undefined) {
+            expect(reservation).toBeUndefined();
+            return;
+          }
+          const [account] =
+            reservation?.accountId == null
+              ? []
+              : await db
+                  .select()
+                  .from(budgetAccounts)
+                  .where(eq(budgetAccounts.id, reservation.accountId));
+          expect({
+            rootKind: reservation?.rootKind,
+            owner:
+              account === undefined
+                ? null
+                : { kind: account.ownerKind, id: account.ownerId },
+            reservedTokens: account?.reservedTokens ?? null,
+          }).toEqual({
+            rootKind: choice.rootKind,
+            owner:
+              choice.owner === null
+                ? null
+                : {
+                    kind: choice.owner.kind,
+                    id:
+                      choice.owner.kind === "user"
+                        ? choice.owner.userId
+                        : choice.owner.teamId,
+                  },
+            reservedTokens: choice.owner === null ? null : 33_968,
+          });
+          // Another person's turn starts: the same open again keeps the account.
+          await db
+            .update(turns)
+            .set({ status: "completed" })
+            .where(eq(turns.sessionId, who.sessionId));
+          await db.insert(turns).values({
+            sessionId: who.sessionId,
+            sequence: list.length + 1,
+            message: "next",
+            status: "running",
+            attemptId: who.attemptId,
+            ...web(crypto.randomUUID()),
+          });
+          const again = await budgetChoiceOfCall(db, ids);
+          const reopened = await ledger().open(
+            again.choice === undefined
+              ? call
+              : { ...call, budget: again.choice },
+          );
+          expect({ choice: again.choice, outcome: reopened.outcome }).toEqual({
+            choice,
+            outcome: "open",
+          });
+        },
+      ),
+      { runs: 30, examples },
+    );
+  }, 15_000);
+});
+
 describe("the account a running turn's calls are held on", () => {
   test("a person's turn: their account, a call past its limit refused, the account settled to the turn's use", async () => {
     const who = await sessionOf();
@@ -289,139 +797,6 @@ describe("the account a running turn's calls are held on", () => {
     );
   });
 
-  test("the running turn's id comes with the choice; none without a running turn", async () => {
-    const who = await sessionOf();
-    const call = () =>
-      budgetChoiceOfCall(db, {
-        exchangeId: crypto.randomUUID(),
-        sessionId: who.sessionId,
-        attemptId: who.attemptId,
-      });
-    expect(await call()).toEqual({ choice: undefined, turnId: null });
-    await who.run(web(crypto.randomUUID()));
-    await who.run(web(crypto.randomUUID()));
-    expect((await call()).turnId).toBe("2");
-  });
-
-  test("a call between turns is charged as the turn the attempt ended last, not as the session's first", async () => {
-    const who = await sessionOf();
-    const [ana, ben] = [crypto.randomUUID(), crypto.randomUUID()];
-    await who.run(web(ana));
-    await who.run(web(ben));
-    // Both ended: what the engine does now continues the second.
-    await db
-      .update(turns)
-      .set({ status: "completed", endedAt: new Date() })
-      .where(eq(turns.sessionId, who.sessionId));
-
-    const between = await open(who);
-
-    expect(between.opened).toEqual({ outcome: "created" });
-    expect((await reservationOf(between.exchangeId))?.accountId).toBe(
-      (await accountOf(ben))?.id,
-    );
-    expect(await accountOf(ana)).toBeUndefined();
-    // No turn is running, so the choice names none for the refusal's record.
-    expect(
-      (
-        await budgetChoiceOfCall(db, {
-          exchangeId: crypto.randomUUID(),
-          sessionId: who.sessionId,
-          attemptId: who.attemptId,
-        })
-      ).turnId,
-    ).toBeNull();
-  });
-
-  test("a turn another attempt ended is not what this attempt's call between turns continues", async () => {
-    const who = await sessionOf();
-    const [ana, ben] = [crypto.randomUUID(), crypto.randomUUID()];
-    await db.insert(turns).values([
-      {
-        sessionId: who.sessionId,
-        sequence: 1,
-        message: "turn 1",
-        status: "completed",
-        endedAt: new Date(),
-        attemptId: "att-earlier",
-        ...web(ana),
-      },
-      {
-        sessionId: who.sessionId,
-        sequence: 2,
-        message: "turn 2",
-        status: "completed",
-        endedAt: new Date(),
-        attemptId: "att-earlier",
-        ...web(ben),
-      },
-    ]);
-
-    // This attempt has ended none: its call is the session's, as before.
-    const call = await open(who);
-
-    expect(call.opened).toEqual({ outcome: "created" });
-    expect((await reservationOf(call.exchangeId))?.accountId).toBe(
-      (await accountOf(ana))?.id,
-    );
-    expect(await accountOf(ben)).toBeUndefined();
-  });
-
-  test("an open's replay keeps the first open's account after its turn ends or the next one starts", async () => {
-    const who = await sessionOf();
-    const [ana, ben] = [crypto.randomUUID(), crypto.randomUUID()];
-    await who.run(web(ana));
-    const first = await open(who);
-    expect(first.opened).toEqual({ outcome: "created" });
-    // The turn ended: a new open would choose the first turn's account.
-    await db
-      .update(turns)
-      .set({ status: "completed" })
-      .where(eq(turns.sessionId, who.sessionId));
-    const ended = await open(who, first.exchangeId);
-    expect(ended.budget).toEqual(first.budget);
-    expect(ended.opened).toEqual({ outcome: "open" });
-    // The next turn is another person's.
-    await who.run(web(ben));
-    const next = await open(who, first.exchangeId);
-    expect(next.budget).toEqual(first.budget);
-    expect(next.opened).toEqual({ outcome: "open" });
-    expect((await reservationOf(first.exchangeId))?.accountId).toBe(
-      (await accountOf(ana))?.id,
-    );
-    expect(await accountOf(ben)).toBeUndefined();
-  });
-
-  test("an open held on the session's limit alone is replayed so after a turn starts", async () => {
-    const who = await sessionOf();
-    const first = await open(who);
-    expect(first.budget).toBeUndefined();
-    await who.run(web(crypto.randomUUID()));
-    const again = await open(who, first.exchangeId);
-    expect(again.budget).toBeUndefined();
-    expect(again.opened).toEqual({ outcome: "open" });
-  });
-
-  test("a team's reservation is replayed on the team, a team-less key's on no account", async () => {
-    for (const teamArchived of [false, true]) {
-      const who = await sessionOf({ teamArchived });
-      await who.run({
-        requesterKind: "api_key",
-        requesterId: crypto.randomUUID(),
-        requesterAuth: { method: "agent_key", agent_id: who.agentId },
-      });
-      const first = await open(who);
-      expect(first.budget).toEqual({
-        rootKind: "key",
-        owner: teamArchived ? null : { kind: "team", teamId: who.teamId },
-      });
-      await who.run(web(crypto.randomUUID()));
-      const again = await open(who, first.exchangeId);
-      expect(again.budget).toEqual(first.budget);
-      expect(again.opened).toEqual({ outcome: "open" });
-    }
-  });
-
   test("two people's turns in one session are each charged to their own account", async () => {
     const who = await sessionOf();
     const [ana, ben] = [crypto.randomUUID(), crypto.randomUUID()];
@@ -437,45 +812,6 @@ describe("the account a running turn's calls are held on", () => {
     );
     expect((await accountOf(ana))?.reservedTokens).toBe(TOKENS);
     expect((await accountOf(ben))?.reservedTokens).toBe(TOKENS);
-  });
-
-  test("a push follow-up and a continuation are charged to the root's person, as user", async () => {
-    const who = await sessionOf();
-    const person = crypto.randomUUID();
-    const asked = web(person);
-    await who.run({
-      requesterKind: "agent",
-      requesterId: who.agentId,
-      requesterAuth: {
-        method: "push_decision",
-        push_request_id: crypto.randomUUID(),
-        decision: "approve",
-        root: {
-          requester_kind: asked.requesterKind,
-          requester_id: asked.requesterId,
-          requester_auth: asked.requesterAuth,
-          via: [],
-        },
-        carried_from: { turn: "1", reason: "push_follow_up" },
-      },
-    });
-    const followUp = await open(who);
-    await who.run({
-      ...asked,
-      requesterAuth: {
-        ...(asked.requesterAuth as object),
-        carried_from: { turn: "2", reason: "continuation" },
-      },
-    });
-    const continued = await open(who);
-    const account = await accountOf(person);
-    for (const call of [followUp, continued]) {
-      expect(call.opened).toEqual({ outcome: "created" });
-      expect(await rowOf(call.exchangeId)).toMatchObject({
-        budgetRootKind: "user",
-        budgetAccountId: account?.id,
-      });
-    }
   });
 
   test("a personal key's turn: root kind key, the account of the person who made it", async () => {
@@ -539,196 +875,6 @@ describe("the account a running turn's calls are held on", () => {
     expect(await rowOf(unlimited.exchangeId)).toMatchObject({
       budgetRootKind: "key",
       budgetAccountId: (await accountOf(open_.teamId))?.id,
-    });
-  });
-
-  test("a key turn of an agent whose team is archived runs with no account, its root kind kept", async () => {
-    const who = await sessionOf({ teamArchived: true });
-    await who.run({
-      requesterKind: "api_key",
-      requesterId: crypto.randomUUID(),
-      requesterAuth: { method: "agent_key", agent_id: who.agentId },
-    });
-    const call = await open(who);
-    expect(call.budget).toEqual({ rootKind: "key", owner: null });
-    expect(call.opened).toEqual({ outcome: "created" });
-    expect(await rowOf(call.exchangeId)).toMatchObject({
-      budgetRootKind: "key",
-      budgetAccountId: null,
-    });
-    expect((await reservationOf(call.exchangeId))?.accountId).toBeNull();
-  });
-
-  test("an allowed Slack bot's turn: the agent's team as slack_bot, running with no team limit", async () => {
-    const who = await sessionOf();
-    await who.run({
-      requesterKind: "slack_bot",
-      requesterId: "U0BOT",
-      requesterAuth: {
-        method: "slack_bot",
-        installation_id: crypto.randomUUID(),
-        agent_id: who.agentId,
-      },
-    });
-    const call = await open(who);
-    expect(call.opened).toEqual({ outcome: "created" });
-    expect(await rowOf(call.exchangeId)).toMatchObject({
-      budgetRootKind: "slack_bot",
-      budgetAccountId: (await accountOf(who.teamId))?.id,
-    });
-  });
-
-  test("the agent's own work (root none) is refused with no team limit, and held with one", async () => {
-    const who = await sessionOf();
-    await who.run({
-      requesterKind: "agent",
-      requesterId: who.agentId,
-      requesterAuth: null,
-    });
-    const refused = await open(who);
-    expect(refused.budget).toEqual({
-      rootKind: "none",
-      owner: { kind: "team", teamId: who.teamId },
-    });
-    expect(refused.opened).toMatchObject({
-      outcome: "budget_exceeded",
-      by: "account",
-    });
-    expect(await rowOf(refused.exchangeId)).toBeUndefined();
-
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "team", teamId: who.teamId },
-      { costUsd: COST * 1.5, tokens: null },
-    );
-    const held = await open(who);
-    expect(held.opened).toEqual({ outcome: "created" });
-    expect((await rowOf(held.exchangeId))?.budgetRootKind).toBe("none");
-  });
-
-  // Before 94S-2019 both were held on the session's limit alone.
-  test("a call no running turn serves, and a title call, are charged as the session's first turn", async () => {
-    const who = await sessionOf();
-    const [ana, ben] = [crypto.randomUUID(), crypto.randomUUID()];
-    const ofAna = {
-      rootKind: "user" as const,
-      owner: { kind: "user" as const, userId: ana },
-    };
-    await who.run(web(ana));
-    await who.run(web(ben));
-    const title = () =>
-      budgetChoiceOfCall(db, {
-        exchangeId: crypto.randomUUID(),
-        sessionId: who.sessionId,
-        attemptId: who.attemptId,
-        title: true,
-      });
-    // Ben's turn runs: his calls are his, the title call is still Ana's.
-    expect((await open(who)).budget).toEqual({
-      rootKind: "user",
-      owner: { kind: "user", userId: ben },
-    });
-    expect(await title()).toEqual({ choice: ofAna, turnId: null });
-    // Between turns, a call is the session's.
-    await db
-      .update(turns)
-      .set({ status: "completed" })
-      .where(eq(turns.sessionId, who.sessionId));
-    const between = await open(who);
-    expect(between.budget).toEqual(ofAna);
-    expect(between.opened).toEqual({ outcome: "created" });
-    expect((await reservationOf(between.exchangeId))?.accountId).toBe(
-      (await accountOf(ana))?.id,
-    );
-  });
-
-  test("a session made with a personal key charges its between-turn calls to the key's maker", async () => {
-    const who = await sessionOf();
-    const maker = crypto.randomUUID();
-    await who.run({
-      requesterKind: "user",
-      requesterId: maker,
-      requesterAuth: {
-        method: "personal_key",
-        api_key_id: crypto.randomUUID(),
-      },
-    });
-    await db
-      .update(turns)
-      .set({ status: "completed" })
-      .where(eq(turns.sessionId, who.sessionId));
-    expect((await open(who)).budget).toEqual({
-      rootKind: "key",
-      owner: { kind: "user", userId: maker },
-    });
-  });
-
-  test("an old person's turn with no credential recorded is still that person's", async () => {
-    const who = await sessionOf();
-    const person = crypto.randomUUID();
-    await who.run({
-      requesterKind: "user",
-      requesterId: person,
-      requesterAuth: null,
-    });
-    expect((await open(who)).budget).toEqual({
-      rootKind: "user",
-      owner: { kind: "user", userId: person },
-    });
-  });
-
-  describe("held on the session's limit alone, as before accounts, even with a team limit of 0", () => {
-    const cases: [string, Requester | null][] = [
-      [
-        "a turn with no requester recorded",
-        { requesterKind: null, requesterId: null, requesterAuth: null },
-      ],
-      [
-        "a requester kind this build does not know",
-        { requesterKind: "robot", requesterId: "r-1", requesterAuth: null },
-      ],
-      [
-        "a push follow-up whose push request's turn was not found",
-        {
-          requesterKind: "agent",
-          requesterId: "agent-1",
-          requesterAuth: {
-            method: "push_decision",
-            push_request_id: crypto.randomUUID(),
-            decision: "approve",
-          },
-        },
-      ],
-      ["a session with no turn yet, so no first turn to charge", null],
-    ];
-    for (const [name, requester] of cases) {
-      test(name, async () => {
-        const who = await sessionOf();
-        await saveBudgetLimit(
-          db,
-          WORKSPACE,
-          { kind: "team", teamId: who.teamId },
-          { costUsd: 0, tokens: 0 },
-        );
-        if (requester !== null) await who.run(requester);
-        const call = await open(who);
-        expect(call.budget).toBeUndefined();
-        expect(call.opened).toEqual({ outcome: "created" });
-        expect(await rowOf(call.exchangeId)).toMatchObject({
-          budgetRootKind: null,
-          budgetAccountId: null,
-        });
-        expect(await reservationOf(call.exchangeId)).toBeUndefined();
-      });
-    }
-
-    test("a session with no workspace", async () => {
-      const who = await sessionOf({ workspaceId: null });
-      await who.run(web(crypto.randomUUID()));
-      const call = await open(who);
-      expect(call.budget).toBeUndefined();
-      expect(call.opened).toEqual({ outcome: "created" });
     });
   });
 });

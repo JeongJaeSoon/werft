@@ -205,6 +205,7 @@ jobs:
           name="${REGISTRY}/$(echo "$PREFIX" | tr '[:upper:]' '[:lower:]')-${APP}"
           echo "name=${name}" >>"$GITHUB_OUTPUT"
           echo "tags=${name}:sha-${GITHUB_SHA::12}" >>"$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
           # The Dockerfiles' APT_UPGRADE_KEY: a new day misses the
           # cached `apt-get upgrade` layer, so the daily run scans that day's
           # Debian fixes rather than the first build's.
@@ -234,6 +235,15 @@ jobs:
           target: release
           platforms: linux/${{ matrix.arch }}
           tags: ${{ steps.meta.outputs.tags }}
+          # Over the bun base image's own, which would name bun and its commit.
+          # Here, not a Dockerfile LABEL: a commit and a build time would have
+          # to come in as build args.
+          labels: |
+            org.opencontainers.image.title=werft-${{ matrix.app }}
+            org.opencontainers.image.description=Werft ${{ matrix.app }} image
+            org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
           load: true
           push: false
           provenance: false
@@ -257,6 +267,13 @@ jobs:
           APP: ${{ matrix.app }}
           NAME: ${{ steps.meta.outputs.name }}
         run: .github/scripts/image-smoke.sh "$APP" "${NAME}:sha-${GITHUB_SHA::12}"
+
+      - name: OCI labels of the image
+        if: matrix.app != 'none'
+        env:
+          APP: ${{ matrix.app }}
+          NAME: ${{ steps.meta.outputs.name }}
+        run: .github/scripts/image-labels.sh "$APP" "${NAME}:sha-${GITHUB_SHA::12}"
 
       # THIRD_PARTY_NOTICES.md against what the image really holds.
       - name: Licenses of what the image ships
@@ -444,6 +461,7 @@ jobs:
           name="${REGISTRY}/$(echo "$PREFIX" | tr '[:upper:]' '[:lower:]')-${APP}"
           echo "name=${name}" >>"$GITHUB_OUTPUT"
           echo "staging=${name}:staging-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${ARCH}" >>"$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
           echo "apt-upgrade-key=$(date -u +%F)" >>"$GITHUB_OUTPUT"
           if [ -z "$VERSION" ]; then
             echo "::error::the image-version job gave no version"
@@ -475,6 +493,12 @@ jobs:
           target: release
           platforms: linux/${{ matrix.arch }}
           tags: ${{ steps.meta.outputs.staging }}
+          labels: |
+            org.opencontainers.image.title=werft-${{ matrix.app }}
+            org.opencontainers.image.description=Werft ${{ matrix.app }} image
+            org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.meta.outputs.created }}
           push: true
           provenance: false
           cache-from: type=gha,scope=images-${{ matrix.app }}-${{ matrix.arch }}
@@ -537,6 +561,7 @@ jobs:
             echo "::error::control-host@${DIGEST} does not run as WERFT_VERSION=${VERSION}"
             exit 1
           fi
+          .github/scripts/image-labels.sh "$APP" "${NAME}@${DIGEST}"
           base="$(sed -n 's/^ARG BUN_IMAGE=//p' "apps/${APP}/Dockerfile")"
           runtime=null
           if [ "$APP" = worker ]; then

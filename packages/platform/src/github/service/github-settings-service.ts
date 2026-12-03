@@ -1,4 +1,5 @@
 import {
+  DEFAULT_PULL_REQUEST_SETTINGS,
   GITHUB_APP_ROLE_VALUES,
   type GitHubAppRole,
   type GitHubOAuth,
@@ -7,8 +8,6 @@ import {
   githubPermissionsMissing,
   type PutGitHubOAuthClientSecretRequest,
   type PutGitHubOAuthClientSecretResponse,
-  type PutGitHubPullRequestSettingsRequest,
-  type PutGitHubPullRequestSettingsResponse,
   type PutGitHubSettingsRequest,
   type PutGitHubUserLinkAppRequest,
   type PutGitHubUserLinkAppResponse,
@@ -26,8 +25,6 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import { prepareTemplateText } from "../../action/index.ts";
-import type { PullRequestSettingsStore } from "../../action/ports/pull-request-settings.ts";
 import {
   type GitHubAppCredential,
   type GitHubAppDirectory,
@@ -64,7 +61,6 @@ const noAuthorApp = () =>
 export function createGitHubSettingsService(deps: {
   authorization: AuthorizationPolicy;
   store: GitHubSettingsStore;
-  pullRequestSettings: Pick<PullRequestSettingsStore, "get" | "put">;
   oauth: GitHubOAuthStore;
   /** Null when the console has no origin to be called back on. */
   callbackUrl: string | null;
@@ -318,19 +314,20 @@ export function createGitHubSettingsService(deps: {
     workspaceId: string,
     manager: boolean,
   ): Promise<GitHubSettingsResponse> {
-    const [settings, pullRequest, agentsUsing, apps, oauth, connections] =
-      await Promise.all([
+    const [settings, agentsUsing, apps, oauth, connections] = await Promise.all(
+      [
         store.get(workspaceId),
-        deps.pullRequestSettings.get(workspaceId),
         store.agentsUsing(workspaceId),
         store.appPermissions(workspaceId),
         oauthOf(workspaceId),
         connectionsOf(workspaceId, manager),
-      ]);
+      ],
+    );
     return {
       ...settings,
-      pull_request: pullRequest.settings,
-      pull_request_revision: pullRequest.revision,
+      // Retired: answered as never saved until the fields are removed.
+      pull_request: DEFAULT_PULL_REQUEST_SETTINGS,
+      pull_request_revision: 0,
       agents_using: agentsUsing,
       oauth,
       connections,
@@ -408,55 +405,6 @@ export function createGitHubSettingsService(deps: {
           throw ACTOR_INACTIVE();
         default:
           throw NOT_FOUND();
-      }
-    },
-
-    async putPullRequest(
-      caller: Caller,
-      workspaceId: string,
-      readBody: () => Promise<PutGitHubPullRequestSettingsRequest>,
-    ): Promise<PutGitHubPullRequestSettingsResponse> {
-      const principal = await requireConsoleManager(
-        caller,
-        workspaceId,
-        "The pull request settings",
-      );
-      const body = await readBody();
-      const template = body.pull_request.default_template;
-      if (template !== null) {
-        const prepared = prepareTemplateText(template);
-        if (!prepared.ok) {
-          throw new SessionServiceError(
-            "BAD_REQUEST",
-            "The pull request template cannot be used",
-            undefined,
-            { reason_code: `template_${prepared.reason}` },
-          );
-        }
-      }
-      const actor = receiptActorOf(caller);
-      if (actor === null) throw ACTOR_INACTIVE();
-      const result = await deps.pullRequestSettings.put({
-        workspaceId,
-        settings: body.pull_request,
-        revision: body.revision,
-        updatedBy: principal.id,
-        actor,
-      });
-      switch (result.outcome) {
-        case "stored":
-          return {
-            pull_request: result.settings,
-            pull_request_revision: result.revision,
-            receipt_id: result.receiptId,
-          };
-        case "revision_conflict":
-          throw new SessionServiceError(
-            "REVISION_CONFLICT",
-            "The pull request settings changed since they were read",
-          );
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
       }
     },
 
