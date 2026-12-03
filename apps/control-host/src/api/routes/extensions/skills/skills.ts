@@ -16,13 +16,40 @@ import {
   skillVersionParamsSchema,
 } from "@werft-ai/contracts";
 import type { SkillService } from "@werft-ai/platform";
+import type { Context } from "hono";
+import { z } from "zod";
 import {
+  type ApiEnvironment,
+  ApiHttpError,
   type ApiRouter,
   apiRoute,
   jsonWithSchema,
   parseJsonBody,
 } from "../../../app.ts";
 import { mapped, requireParams } from "../../errors.ts";
+
+// Only matched so a client still sending the removed mode is told what to send.
+const removedOptionalModeSchema = z
+  .object({ mode: z.literal("optional") })
+  .loose();
+
+async function attachmentBody(context: Context<ApiEnvironment>) {
+  const body = await parseJsonBody(
+    context,
+    z.union([putSkillAttachmentRequestSchema, removedOptionalModeSchema]),
+  );
+  if (body.mode === "optional") {
+    throw new ApiHttpError(
+      400,
+      "BAD_REQUEST",
+      'Mode "optional" was removed: a skill is on or off for an agent. Send "required" to give the skill, on the workspace for every agent or on each agent that uses it.',
+      false,
+      undefined,
+      { reason_code: "skill_mode_removed" },
+    );
+  }
+  return body;
+}
 
 export function registerSkillRoutes(router: ApiRouter, service: SkillService) {
   apiRoute(router, "listSkills", async (context) => {
@@ -82,7 +109,7 @@ export function registerSkillRoutes(router: ApiRouter, service: SkillService) {
 
   apiRoute(router, "putWorkspaceSkillAttachment", async (context) => {
     const params = requireParams(context, skillNameParamsSchema);
-    const body = await parseJsonBody(context, putSkillAttachmentRequestSchema);
+    const body = await attachmentBody(context);
     const attached = await mapped(() =>
       service.putWorkspaceAttachment(context.get("caller"), params.name, body),
     );
@@ -107,7 +134,7 @@ export function registerSkillRoutes(router: ApiRouter, service: SkillService) {
 
   apiRoute(router, "putAgentSkillAttachment", async (context) => {
     const params = requireParams(context, agentSkillParamsSchema);
-    const body = await parseJsonBody(context, putSkillAttachmentRequestSchema);
+    const body = await attachmentBody(context);
     const attached = await mapped(() =>
       service.putAgentAttachment(
         context.get("caller"),

@@ -990,7 +990,7 @@ integration("skill repositories against fake GitHub", () => {
       bundleId: versionId,
       scope: "agent",
       agentId: agent.id,
-      mode: "optional",
+      mode: "required",
       kind: "attach",
       principal: caller,
       managerRoles: EXTENSION_MANAGER_ROLES,
