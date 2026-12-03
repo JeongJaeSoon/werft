@@ -1678,6 +1678,7 @@ const EXAMPLE_AGENT = {
   active_release_id: null,
   activation_revision: -1,
   auto_model_migration: true,
+  packages_enabled: false,
   model_migration_failure: null,
   ownerless: false,
   ownerless_since: null,

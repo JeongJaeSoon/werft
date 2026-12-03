@@ -710,6 +710,9 @@ class ClaudeContractRun implements AgentRun {
     answer: ApprovalAnswer,
   ): void {
     if (approval.kind !== "permission" || answer.kind === "answered") return;
+    // A call cut for a park never ran and nobody has judged it: what comes of
+    // the request is on its row, and the resumed turn reports the call it makes.
+    if (answer.kind === "cancelled" && answer.reason === "park") return;
     // The refused call never runs: the call an allow lets through is
     // reported when it does.
     if (

@@ -62,6 +62,7 @@ import {
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
+  EGRESS_PACKAGES_OFF_REASON,
   EGRESS_TURN_STOPPED_REASON,
   ENGINE_COAUTHOR_EMAILS,
   GITHUB_MCP_SERVER,
@@ -890,6 +891,10 @@ export function createWorkerGateway(deps: {
   // Absent or 0, the public registries are relayed as they answer; else
   // the proxy holds back releases younger than this many days.
   packagesMinReleaseAgeDays?: number;
+  // Whether the session's agent has the public registries on, asked on
+  // every request so a switch turned off holds at the next one. Absent,
+  // every session reaches them.
+  packagesEnabled?: (sessionId: string) => Promise<boolean>;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -2781,6 +2786,19 @@ export function createWorkerGateway(deps: {
           upstream: decision.upstream,
         };
       }
+      if (
+        deps.packagesEnabled !== undefined &&
+        !(await deps.packagesEnabled(result.sessionId))
+      ) {
+        throw new WorkerGatewayError(
+          403,
+          "FORBIDDEN",
+          "The public package registries are off for this session's agent",
+          false,
+          undefined,
+          EGRESS_PACKAGES_OFF_REASON,
+        );
+      }
       return {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
@@ -4040,6 +4058,10 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         restoredRevision: request.restored_revision,
+        ...(request.unrestored_paths === undefined ||
+        request.restored_revision === null
+          ? {}
+          : { unrestoredPaths: request.unrestored_paths }),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(

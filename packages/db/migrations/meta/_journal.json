@@ -2406,8 +2406,8 @@
     {
       "idx": 436,
       "version": "7",
-      "when": 1796288978388,
-      "tag": "0436_workspace_mcp_default_on",
+      "when": 1796288300654,
+      "tag": "0436_agent_packages_enabled",
       "breakpoints": true
     }
   ]

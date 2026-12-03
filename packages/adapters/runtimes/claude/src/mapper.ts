@@ -252,12 +252,15 @@ function answerText(question: PendingQuestion, answer: QuestionAnswer): string {
 // prompt past this length does not fit one.
 const QUESTION_PROMPT_MAX_CODE_POINTS = 2000;
 const HIDDEN_CONTROL = /(?![\t\n\r])\p{Cc}/u;
+// A NUL hides nothing on a card: the API stores each as the replacement
+// character, so a question holding one is still asked.
+const NUL = String.fromCharCode(0);
 
 function unreadable(question: PendingQuestion): boolean {
   return (
     [...question.prompt].length > QUESTION_PROMPT_MAX_CODE_POINTS ||
     [question.prompt, ...question.options.map((option) => option.label)].some(
-      (text) => HIDDEN_CONTROL.test(text),
+      (text) => HIDDEN_CONTROL.test(text.replaceAll(NUL, "")),
     )
   );
 }

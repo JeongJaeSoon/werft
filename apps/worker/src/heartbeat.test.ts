@@ -627,7 +627,7 @@ describe("Heartbeat", () => {
     /** How much earlier than asked each timer fires, in turn. */
     early?: number[];
   }) {
-    const answers: { sentAt: number; status: number }[] = [];
+    const answers: { sentAt: number; at: number; status: number }[] = [];
     const early = input.early ?? [];
     let wakes = 0;
     const lost: { at: number; reason: string }[] = [];
@@ -639,7 +639,7 @@ describe("Heartbeat", () => {
             at >= input.startsAt && at < input.startsAt + input.lastsMs;
           await timer.sleep(down(sentAt) ? 1_000 : 20);
           if (down(sentAt)) {
-            answers.push({ sentAt, status: 503 });
+            answers.push({ sentAt, at: timer.now(), status: 503 });
             throw new WorkerGatewayRequestError(
               503,
               "BACKEND_UNAVAILABLE",
@@ -647,7 +647,7 @@ describe("Heartbeat", () => {
               true,
             );
           }
-          answers.push({ sentAt, status: 200 });
+          answers.push({ sentAt, at: timer.now(), status: 200 });
           return answer(30_000);
         },
       },
@@ -731,6 +731,26 @@ describe("Heartbeat", () => {
           );
           if (lastsMs >= 2 * WORKER_HEARTBEAT_INTERVAL_MS) {
             expect(answers.some(({ status }) => status === 503)).toBe(true);
+          }
+          // While the lease is fresh (before the outage, and once a beat sent
+          // after it has landed accepted) the beat after an accepted one waits
+          // out the interval, less what an early timer takes off it.
+          const back = answers.find(
+            ({ sentAt, status }) =>
+              status === 200 && sentAt >= 10_000 + phase + lastsMs,
+          )?.at;
+          const sends = answers
+            .map(({ sentAt }) => sentAt)
+            .sort((a, b) => a - b);
+          for (const { sentAt, status } of answers) {
+            const fresh =
+              sentAt < 10_000 + phase || (back !== undefined && sentAt >= back);
+            const next = sends.find((at) => at > sentAt);
+            if (status === 200 && fresh && next !== undefined) {
+              expect(next - sentAt).toBeGreaterThanOrEqual(
+                WORKER_HEARTBEAT_INTERVAL_MS - Math.max(0, ...early),
+              );
+            }
           }
         },
       ),

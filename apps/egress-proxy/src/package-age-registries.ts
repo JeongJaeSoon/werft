@@ -65,7 +65,7 @@ export function agedReadOf(registry: string, raw: string): AgedRead | null {
  * registry may still answer it with a young release.
  */
 export function unjudgedPackagePath(registry: string, path: string): boolean {
-  if (registry === "npm") return /\.tgz$/i.test(path);
+  if (registry === "npm") return /\.tgz/i.test(path);
   if (registry === "rubygems")
     return /^\/(?:info|gems|downloads)\//i.test(path);
   if (registry === "go") return /\/@(?:v\/|latest)/i.test(path);

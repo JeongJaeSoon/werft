@@ -1,5 +1,5 @@
 {
-  "id": "1699bfa3-1086-4faa-a19d-4c213356bdf7",
+  "id": "a7caf025-35cf-4d72-8c1e-01833fa82f9b",
   "prevId": "cddf692f-0f21-4062-b2d9-544f895be70a",
   "version": "7",
   "dialect": "postgresql",
@@ -2311,13 +2311,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         }
       },
       "indexes": {
@@ -2449,6 +2442,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": true
+        },
+        "packages_enabled": {
+          "name": "packages_enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "auto_model_migration": {
           "name": "auto_model_migration",

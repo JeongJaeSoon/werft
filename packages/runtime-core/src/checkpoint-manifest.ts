@@ -99,6 +99,18 @@ export type UntrackedFile = {
 };
 
 /**
+ * Beside a checkpoint's manifest, never named by it: the paths .gitignore
+ * kept out of that checkpoint, as `{ paths, count }` JSON, so a restore can
+ * say what it did not bring back. Not in the manifest because a worker that
+ * predates it decodes manifests strictly and could then restore nothing
+ * written after it; such a worker never reads this object. Kept by the
+ * collector for as long as its manifest is.
+ */
+export function ignoredPathsKey(manifestRef: string): string {
+  return `${manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1)}ignored.json`;
+}
+
+/**
  * The files `untracked` restores, or why it does not describe files: each
  * file's artifacts are consecutive, the first without an offset and every
  * later one non-empty, starting where the one before it ended, with the

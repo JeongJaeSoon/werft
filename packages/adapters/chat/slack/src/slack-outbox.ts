@@ -1,17 +1,21 @@
 import { DEFAULT_USER_LOCALE } from "@werft-ai/contracts";
 import type {
-  ChannelMemberCheckable,
   DeliveryOutcome,
   SurfaceOutboxLost,
   SurfaceOutboxSettle,
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
 import { messageOf, type SurfaceBindingStore } from "@werft-ai/platform";
-import type { RowDelivery, RowDeliveryInput } from "./outbox-delivery.ts";
+import {
+  type RowDelivery,
+  type RowDeliveryInput,
+  SLACK_RETRY_AFTER_MAX_MS,
+} from "./outbox-delivery.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
 } from "./slack-card-settle.ts";
+import type { SlackChannelMembers } from "./slack-channel-members.ts";
 import { enqueueSlackChannelNotices } from "./slack-channel-notice.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
@@ -116,7 +120,7 @@ export async function drainSlackOutbox(deps: {
    * cached list is cold. Without it, a direct message that needs it is not
    * sent.
    */
-  members?: Pick<ChannelMemberCheckable, "membership">;
+  members?: Pick<SlackChannelMembers, "membership">;
   logger: SlackInboxLogger;
   consoleOrigin: string | null;
   batchSize: number;
@@ -185,17 +189,21 @@ export async function drainSlackOutbox(deps: {
     const asked = input.row.body.member_of;
     if (asked === undefined) return null;
     const members = deps.members;
+    const waits: number[] = [];
     const answers =
       members === undefined
         ? ["unconfirmed" as const]
         : await Promise.all(
             asked.channels.map((channel) =>
-              members.membership({
-                workspaceId: input.row.workspaceId,
-                agentId: channel.agent_id,
-                channelId: channel.channel_id,
-                userId: asked.user_id,
-              }),
+              members.membership(
+                {
+                  workspaceId: input.row.workspaceId,
+                  agentId: channel.agent_id,
+                  channelId: channel.channel_id,
+                  userId: asked.user_id,
+                },
+                (seconds) => waits.push(seconds),
+              ),
             ),
           );
     if (answers.includes("not_member")) {
@@ -207,7 +215,10 @@ export async function drainSlackOutbox(deps: {
       : {
           kind: "retry",
           code: "member_unconfirmed",
-          retryAfterMs: slackInboundBackoffMs(input.attempts),
+          retryAfterMs:
+            waits.length === 0
+              ? slackInboundBackoffMs(input.attempts)
+              : Math.min(SLACK_RETRY_AFTER_MAX_MS, Math.max(...waits) * 1000),
         };
   };
   // The notice kinds go through Notifiable, a decision request through

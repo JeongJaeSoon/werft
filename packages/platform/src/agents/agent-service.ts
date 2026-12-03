@@ -832,6 +832,7 @@ export function createAgentService(deps: {
       name?: string;
       description?: string | null;
       auto_model_migration?: boolean;
+      packages_enabled?: boolean;
       card?: AgentCard;
       connection_id?: string;
       activate?: boolean;
@@ -856,6 +857,9 @@ export function createAgentService(deps: {
       ...(fields.auto_model_migration === undefined
         ? {}
         : { autoModelMigration: fields.auto_model_migration }),
+      ...(fields.packages_enabled === undefined
+        ? {}
+        : { packagesEnabled: fields.packages_enabled }),
     } as const;
     const versionOfCard = (
       record: AgentRecord,
@@ -1352,6 +1356,9 @@ export function createAgentService(deps: {
         ...(request.auto_model_migration === undefined
           ? {}
           : { auto_model_migration: request.auto_model_migration }),
+        ...(request.packages_enabled === undefined
+          ? {}
+          : { packages_enabled: request.packages_enabled }),
         ...(request.card === undefined ? {} : { card: request.card }),
         ...(request.connection_id === undefined
           ? {}

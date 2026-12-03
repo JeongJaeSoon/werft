@@ -12,3 +12,14 @@ export const agentNameOfRelease = (releaseId: SQL | unknown) =>
   sql<
     string | null
   >`(SELECT a.name FROM ${agents} a JOIN ${agentReleases} r ON r.agent_id = a.id WHERE r.id = ${releaseId})`;
+
+/**
+ * The switch on the public package registries of the agent a release belongs
+ * to. A deleted or inactive agent reads as off: its switch can no longer be
+ * turned off, and its running sessions would otherwise keep fetching. A
+ * deleted agent is archived (agents_deleted_check), so status covers it.
+ */
+export const packagesEnabledOfRelease = (releaseId: SQL | unknown) =>
+  sql<
+    boolean | null
+  >`(SELECT a.packages_enabled AND a.status = 'active' FROM ${agents} a JOIN ${agentReleases} r ON r.agent_id = a.id WHERE r.id = ${releaseId})`;

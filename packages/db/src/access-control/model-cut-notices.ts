@@ -9,6 +9,8 @@ import {
   checkpointFallbackNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
+  checkpointUnrestoredDedupeKey,
+  checkpointUnrestoredNoticeText,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
@@ -175,6 +177,30 @@ export function enqueueCheckpointStorageLimitNotices(
         workspaceId,
         input.sessionId,
         input.pointerRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears which paths a restore left out because .gitignore kept
+ * them from the checkpoint; once per revision brought back.
+ */
+export function enqueueCheckpointUnrestoredNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    restoredRevision: number;
+    unrestored: { paths: readonly string[]; count: number };
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => checkpointUnrestoredNoticeText(locale, input.unrestored),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointUnrestoredDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.restoredRevision,
         linkId,
       ),
   });

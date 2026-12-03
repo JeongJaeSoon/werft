@@ -232,6 +232,38 @@ exec "$REAL_GIT" "$@"`);
     }
   });
 
+  test("counts the paths .gitignore keeps out, a directory as one, and names only those safe to show", async () => {
+    await commitFiles({
+      ".gitignore": "node_modules/\ndist/\n*.log\n",
+      "tracked.txt": "a\n",
+    });
+    await mkdir(join(root, "node_modules", "left-pad"), { recursive: true });
+    await writeFile(join(root, "node_modules", "left-pad", "index.js"), "x\n");
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "out.js"), "x\n");
+    await writeFile(join(root, "build output.log"), "x\n");
+    // The platform writes these and keeps them out through info/exclude.
+    await writeFile(
+      join(root, ".git", "info", "exclude"),
+      "AGENTS.md\nCLAUDE.md\n",
+    );
+    await writeFile(join(root, "AGENTS.md"), "# agents\n");
+    await writeFile(join(root, "CLAUDE.md"), "# claude\n");
+
+    const result = await captured();
+
+    expect(result.ignored).toEqual({
+      count: 3,
+      paths: ["dist/", "node_modules/"],
+    });
+  });
+
+  test("a workspace .gitignore leaves nothing out of is captured with no ignored paths", async () => {
+    await commitFiles({ "tracked.txt": "a\n" });
+
+    expect((await captured()).ignored).toEqual({ count: 0, paths: [] });
+  });
+
   test("pins HEAD itself when the working tree matches it, and bundles the branch", async () => {
     const head = await commitFiles({ "a.txt": "a\n", "src/b.txt": "b\n" });
     const before = await fingerprint();
@@ -752,6 +784,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "the workspace bundle is over the 10 bytes the control plane verifies",
+        overLimit: true,
       });
     });
 
@@ -885,6 +918,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
       // An unchanged checkout stages nothing, whatever the limit.
       await writeFile(join(root, "a.txt"), "a\n");
@@ -897,6 +931,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -908,6 +943,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -926,6 +962,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -939,6 +976,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -948,6 +986,7 @@ exit 91`);
       expect(await capture({ limits: { maxFileBytes: 50 } })).toEqual({
         status: "refused",
         reason: "big.bin is 100 bytes, over the 50 a checkpoint restores",
+        overLimit: true,
       });
       expect((await capture({ limits: { maxFileBytes: 100 } })).status).toBe(
         "captured",
@@ -972,6 +1011,7 @@ exit 91`);
         expect(await capture()).toEqual({
           status: "refused",
           reason: `the workspace bundle is over the ${DEFAULT_WORKSPACE_CAPTURE_LIMITS.maxBundleBytes} bytes the control plane verifies`,
+          overLimit: true,
         });
       } finally {
         restorePath();

@@ -2110,12 +2110,12 @@ describe("session detail", () => {
     [
       "workspace_too_large",
       "active",
-      "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+      "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
     ],
     [
       "publish_failed",
       "active",
-      "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 쓰며, 저장은 다시 시도합니다.",
+      "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
     ],
     // Paused, the worker is gone: nothing is held.
     ["workspace_too_large", "paused", null],
@@ -4052,8 +4052,53 @@ describe("session runtime", () => {
       session: { ...detail, status: "idle", current_turn_id: null },
       items: [],
     }));
-    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement === document.body).toBe(false);
     expect(document.activeElement?.textContent).toBe("답변 대기 요청");
+    const title = document.activeElement as HTMLElement;
+    // A window losing focus: the keyboard is still on the title.
+    act(() => {
+      title.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(title.isConnected).toBe(true);
+    // Once the keyboard moves on, an empty list has no title left.
+    act(() => title.blur());
+    expect(waitingTitleShown()).toEqual(NO_TITLE);
+  });
+
+  // Booleans: a failing matcher that is handed a DOM node serialises the page.
+  const waitingTitleShown = () => ({
+    heading: screen.queryByRole("heading", { name: "답변 대기 요청" }) !== null,
+    region: screen.queryByRole("region", { name: "답변 대기 요청" }) !== null,
+    text: screen.queryByText("답변 대기 요청") !== null,
+  });
+  const NO_TITLE = { heading: false, region: false, text: false };
+
+  test("the waiting requests' title leaves with the last of them", async () => {
+    let open: ListPendingRequestsResponse["items"] = [
+      { ...pending.items[0], expires_at: LATER },
+    ] as ListPendingRequestsResponse["items"];
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: open }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    await screen.findByRole("article", { name: "권한 요청: Bash" });
+    expect(waitingTitleShown()).toEqual({
+      heading: true,
+      region: true,
+      text: true,
+    });
+    // Expired or answered elsewhere: the server lists it no more.
+    open = [];
+    act(() => stream.emit("ev_1", "status", { phase: "idle" }));
+    // The stream batches its refetches; let the reads land.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(
+      screen.queryByRole("article", { name: "권한 요청: Bash" }) === null,
+    ).toBe(true);
+    expect(waitingTitleShown()).toEqual(NO_TITLE);
   });
 
   test("the sent notice leaves when a new request arrives, which takes the keyboard", async () => {

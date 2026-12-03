@@ -72,17 +72,22 @@ export class SlackRateLimitedError extends SlackApiError {
   constructor(
     method: string,
     readonly retryAfterSeconds: number,
+    /** False when the 429 named no readable wait and a default stands in. */
+    readonly retryAfterStated = true,
   ) {
     super(method, "ratelimited", true, { httpStatus: 429 });
     this.name = "SlackRateLimitedError";
   }
 }
 
-function retryAfterOf(response: Response): number {
+function rateLimitedBy(
+  method: string,
+  response: Response,
+): SlackRateLimitedError {
   const seconds = Number(response.headers.get("retry-after"));
   return Number.isSafeInteger(seconds) && seconds > 0
-    ? seconds
-    : DEFAULT_RETRY_AFTER_SECONDS;
+    ? new SlackRateLimitedError(method, seconds)
+    : new SlackRateLimitedError(method, DEFAULT_RETRY_AFTER_SECONDS, false);
 }
 
 export interface SlackConfigApi {
@@ -262,7 +267,7 @@ function slackCaller(options?: SlackApiOptions) {
     }
     if (response.status === 429) {
       await response.body?.cancel();
-      throw new SlackRateLimitedError(method, retryAfterOf(response));
+      throw rateLimitedBy(method, response);
     }
     let text: string;
     try {

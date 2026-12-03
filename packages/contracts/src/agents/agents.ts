@@ -439,6 +439,13 @@ export const agentSchema = z
      */
     auto_model_migration: z.boolean(),
     /**
+     * Whether the agent's sessions reach the public package registries (npm,
+     * RubyGems, Go) through the egress proxy. Off: every registry request is
+     * refused with the reason. Applies at once, not through a release; a new
+     * agent starts off.
+     */
+    packages_enabled: z.boolean(),
+    /**
      * The last automatic model move that failed, while the activation it
      * tried to move from is still the current one; null otherwise. `reason` is the code a
      * failed save reports. The move is tried again after
@@ -1642,6 +1649,8 @@ export const updateAgentRequestSchema = z
     description: agentDescriptionInputSchema.nullable().optional(),
     /** Changes the row only, at once; no release is made. */
     auto_model_migration: z.boolean().optional(),
+    /** Changes the row only, at once; no release is made. */
+    packages_enabled: z.boolean().optional(),
     card: agentCardRequestSchema.optional(),
     /** Absent: the connection the agent's draft names, else the one it runs on. */
     connection_id: z.string().min(1).max(128).optional(),
