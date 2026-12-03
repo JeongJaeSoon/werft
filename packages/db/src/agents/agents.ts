@@ -140,6 +140,7 @@ export function agentOf(
     active_release_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
     auto_model_migration: row.autoModelMigration,
+    packages_enabled: row.packagesEnabled,
     model_migration_failure:
       row.modelMigrationFailedRevision === row.activationRevision &&
       row.modelMigrationFailure !== null &&
@@ -835,6 +836,23 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             switched = input.autoModelMigration;
           }
         }
+        let packages: boolean | null = null;
+        if (input.packagesEnabled !== undefined) {
+          const flipped = await tx
+            .update(agents)
+            .set({ packagesEnabled: input.packagesEnabled, updatedAt: DB_NOW })
+            .where(
+              and(
+                eq(agents.id, agent.id),
+                sql`${agents.packagesEnabled} IS DISTINCT FROM ${input.packagesEnabled}`,
+              ),
+            )
+            .returning({ id: agents.id });
+          if (flipped.length > 0) {
+            changed = true;
+            packages = input.packagesEnabled;
+          }
+        }
         if (input.card !== undefined) {
           const [latest] = await tx
             .select({ versionNo: max(agentVersions.versionNo) })
@@ -917,9 +935,18 @@ export function createPostgresAgentStore(db: Database): AgentStore {
             operation: "update_agent",
             workspaceId: input.workspaceId,
             agentId: agent.id,
-            ...(switched === null
+            ...(switched === null && packages === null
               ? {}
-              : { result: { auto_model_migration: switched } }),
+              : {
+                  result: {
+                    ...(switched === null
+                      ? {}
+                      : { auto_model_migration: switched }),
+                    ...(packages === null
+                      ? {}
+                      : { packages_enabled: packages }),
+                  },
+                }),
           });
         }
         const detail = await detailOf(tx, input.workspaceId, agent.id);

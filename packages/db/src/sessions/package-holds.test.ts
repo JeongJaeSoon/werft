@@ -7,9 +7,16 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
-import { sessionPinColumns } from "../testing/spec-pins.ts";
-import { recordPackageHold } from "./package-holds.ts";
+import {
+  agentReleases,
+  agents,
+  attempts,
+  receipts,
+  sessions,
+  workerCredentials,
+} from "../schema.ts";
+import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
+import { recordPackageHold, sessionPackagesEnabled } from "./package-holds.ts";
 
 let client: PGlite;
 let db: Database;
@@ -136,5 +143,31 @@ describe("recordPackageHold", () => {
       outcome: "invalid_token",
     });
     expect(await db.select().from(receipts)).toEqual([]);
+  });
+});
+
+describe("sessionPackagesEnabled", () => {
+  test("reads the switch of the session's agent as it stands; a session with no agent, or no session, is off", async () => {
+    await seed({ token: "switch-token" });
+    expect(await sessionPackagesEnabled(db, SESSION)).toBe(false);
+    const releaseId = await makeFixtureRelease(db);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: releaseId })
+      .where(eq(sessions.id, SESSION));
+    // A new agent starts with them off.
+    expect(await sessionPackagesEnabled(db, SESSION)).toBe(false);
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    await db
+      .update(agents)
+      .set({ packagesEnabled: true })
+      .where(eq(agents.id, release?.agentId ?? ""));
+    expect(await sessionPackagesEnabled(db, SESSION)).toBe(true);
+    expect(
+      await sessionPackagesEnabled(db, "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"),
+    ).toBe(false);
   });
 });

@@ -234,6 +234,21 @@ describe("the packages route's wait on new releases", () => {
     expect(npm.seen.filter((seen) => seen.path.includes("%"))).toEqual([]);
   });
 
+  test("a tarball path in another case or with a parameter is refused, never relayed", async () => {
+    const npm = registry();
+    const { get } = proxy(npm.port);
+    for (const path of [
+      "/left-pad/-/left-pad-2.0.0.TGZ",
+      "/left-pad/-/left-pad-2.0.0.tgz;",
+      "/left-pad/-/left-pad-2.0.0.tgz;x=1",
+    ]) {
+      const response = await get(path);
+      await response.body?.cancel();
+      expect({ path, status: response.status }).toEqual({ path, status: 403 });
+    }
+    expect(npm.seen.filter((seen) => seen.path.includes(";"))).toEqual([]);
+  });
+
   test("a revalidation with the filtered document's validator is answered 304", async () => {
     const npm = registry();
     const { get } = proxy(npm.port);

@@ -252,6 +252,7 @@ export interface AgentStore {
       /** `null` clears it. */
       description?: string | null;
       autoModelMigration?: boolean;
+      packagesEnabled?: boolean;
       card?: { card: AgentCard; contentSha256: string };
       /**
        * Makes the save a change of behavior (needs `card`): it takes a
