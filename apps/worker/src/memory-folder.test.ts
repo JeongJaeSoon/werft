@@ -738,21 +738,33 @@ describe("the agent's memory folder on a worker", () => {
      * A chain of `levels` directories with leaf.md at its end, built from the
      * bottom up so that no path it is made by is long, then moved to `at`.
      */
-    function deepTree(at: string, levels: number): void {
+    function deepTree(at: string, levels: number, closed = false): void {
       let below: string | undefined;
-      for (let made = 0; made < levels; made += 100) {
+      for (let made = 0; made < levels; made += 80) {
         const top = join(root ?? "", `chunk-${made}`);
-        const chain = Array.from(
-          { length: Math.min(100, levels - made) },
-          () => "dddddddd",
-        );
+        const chain = links(Math.min(80, levels - made));
         mkdirSync(join(top, ...chain), { recursive: true });
         if (below === undefined) {
           writeFileSync(join(top, ...chain, "leaf.md"), "leaf\n");
+          // Closed to its owner, where no path reaches to open it again.
+          if (closed) chmodSync(join(top, ...chain), 0o000);
         } else renameSync(below, join(top, ...chain, "dddddddd"));
         below = top;
       }
       renameSync(below as string, at);
+    }
+    const links = (count: number) =>
+      Array.from({ length: count }, () => "dddddddd");
+
+    /** Takes a chain of `levels` apart from its top, eighty at a time, and opens the directory at its end. */
+    function takeApart(top: string, levels: number): void {
+      let at = top;
+      for (let left = levels; left > 80; left -= 80) {
+        const next = join(root ?? "", `apart-${left}`);
+        renameSync(join(at, ...links(left % 80 || 80), "dddddddd"), next);
+        at = next;
+      }
+      chmodSync(join(at, ...links(80)), 0o700);
     }
 
     /** A host's folder holding MEMORY.md at revision 3, whose gateway takes every file it is handed. */
@@ -919,6 +931,38 @@ describe("the agent's memory folder on a worker", () => {
       expect(readdirSync(at)).toEqual([".memory"]);
       expect(folder.changes()).toEqual([]);
     }, 60_000);
+
+    test.skipIf(process.getuid?.() === 0)(
+      "what cannot be removed is moved out of the folder's place: the folder is laid out whole, and nothing left of the turn is read as memory",
+      () => {
+        const at = home();
+        const folder = new MemoryFolder(at, FILES);
+        folder.layOut();
+        folder.turnStarts("read_write");
+        writeFileSync(join(folder.path, "planted.md"), "planted\n");
+        deepTree(join(folder.path, "deep"), 480, true);
+
+        folder.turnEnded();
+        const beside = readdirSync(at).filter((name) => name !== ".memory");
+        try {
+          expect(readdirSync(folder.path).sort()).toEqual([
+            "MEMORY.md",
+            "notes",
+            "project_deploys.md",
+          ]);
+          expect(folder.changes()).toEqual([]);
+          // How much of it the runtime could remove differs by system; the
+          // tree it could not is there, under a name that is not the folder's.
+          expect(
+            beside.map((name) => name.replace(/[0-9a-f-]{36}$/, "<id>")),
+          ).toEqual([".memory-discarded-<id>"]);
+          expect(readdirSync(join(at, beside[0] ?? ""))).toContain("deep");
+        } finally {
+          takeApart(join(at, beside[0] ?? ".memory", "deep"), 480);
+        }
+      },
+      60_000,
+    );
 
     test.skipIf(process.getuid?.() === 0)(
       "a directory that cannot be listed is named as refused, and the files the folder had in it are not taken for deleted",
