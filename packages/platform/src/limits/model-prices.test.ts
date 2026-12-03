@@ -966,13 +966,16 @@ describe("what a call costs, whatever it used", () => {
   };
 
   test("a call nothing prices has no amount, a priced one pays no less for more tokens, and a settlement is the dearer of two priced models or has none", () => {
+    // Mostly one part grown at a time, so another's drop shows.
+    const grow = (most: number) =>
+      fc.oneof({ weight: 2, arbitrary: fc.constant(0) }, fc.nat(most));
     const more = fc.record({
-      inputTokens: fc.nat(300_000),
-      outputTokens: fc.nat(300_000),
-      cacheCreationInputTokens: fc.nat(300_000),
-      cacheCreation1hInputTokens: fc.nat(300_000),
-      cacheReadInputTokens: fc.nat(300_000),
-      webSearchRequests: fc.nat(5),
+      inputTokens: grow(300_000),
+      outputTokens: grow(300_000),
+      cacheCreationInputTokens: grow(300_000),
+      cacheCreation1hInputTokens: grow(300_000),
+      cacheReadInputTokens: grow(300_000),
+      webSearchRequests: grow(5),
     });
     const unknownModel = `${NOTHING_PRICES}model`;
     assertProperty(

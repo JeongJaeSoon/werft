@@ -344,13 +344,14 @@ describe("admitsBudgetReserve", () => {
                     .integer({ min: 0, max: 120 })
                     .map((percent) => (BigInt(limit) * BigInt(percent)) / 100n),
                 ),
-                fc.double({ min: 0, max: 1, noNaN: true }),
-                fc.double({ min: 0, max: 1, noNaN: true }),
+                fc.integer({ min: 0, max: 1_000_000 }),
+                fc.integer({ min: 0, max: 1_000_000 }),
               )
               .map(([total, p, q]): [bigint, bigint, bigint] => {
                 // Each part a safe integer, however large the total.
+                // A share in millionths.
                 const part = (of: bigint, share: number) =>
-                  (of * BigInt(Math.round(share * 1_000_000))) / 1_000_000n;
+                  (of * BigInt(share)) / 1_000_000n;
                 const a = clamp(
                   part(total, p),
                   atLeast0(total - 2n * MAX),
