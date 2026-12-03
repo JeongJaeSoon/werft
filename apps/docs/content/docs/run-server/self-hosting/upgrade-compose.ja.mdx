@@ -87,7 +87,7 @@ status の適用 release、サービス health、ready を確認します。既�
 
 上書きした CSS 名も変更履歴の運用者作業と照合し、新名に変えます。以前のメトリクス・CSS 名に alias があるとは考えないでください。
 
-upgrade 後は、開いたままのコンソールのタブを再読み込みします。再読み込みするまで、タブは以前のバージョンの画面のままです。web と API は一緒に上げます。`v0.6.5` までの web が新しい API から、最後の確認結果が `access_lost`・`access_changed` であるか push で始まったリポジトリを読み取ると、スキルリポジトリの画面(一覧と詳細)がエラー画面になります。スキルライブラリ画面の一覧の話ではありません。
+upgrade 後は、開いたままのコンソールのタブを再読み込みします。再読み込みするまで、タブは以前のバージョンの画面のままです。web と API は一緒に上げます。`v0.6.5` までの web が新しい API から、最後の確認結果が `access_lost`・`access_changed` であるか push で始まったリポジトリを読み取ると、スキルリポジトリの画面(一覧と詳細)がエラー画面になります。スキルライブラリ画面の一覧の話ではありません。`v0.6.4` 以前に開いたタブでは、メンバーの編集を押すとダイアログではなく画面全体がエラー画面になります。再読み込みすれば戻り、データは変わりません。
 
 <a id="자주-막히는-곳" />
 ## よくある問題
@@ -150,13 +150,36 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.5` の migration `0417_merge_owner_into_admin` は owner をすべて admin に変えます。この DB に `v0.6.4` 以前の control-host をつなぐと、その control-host は元の owner を admin として読み、owner だけが行っていた操作を拒否します。インストール設定の書き込み(`installation.settings.manage`)が 403 になるのはその一例で、拒否される操作は変更履歴の `v0.6.5` の節の表にあります。
 
+`v0.6.6` へ上げるインストールは、これに加えて[前の worker の checkpoint を直前のイメージでだけ続けるリリース](#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)から[アプリが superuser ではない role で DB に接続するリリース](#앱이-superuser가-아닌-role로-db에-붙는-릴리스)までの節に従い、そのほかの作業は変更履歴の `v0.6.6` の節で読みます。control-host を先に上げ、worker を後に上げます。以前の API に新しい worker がつながると、モデルが NUL や対のない surrogate を出したターンで worker のイベント報告(`append-events`)が 500 で拒否され、そのセッションは `recovery_required` になります。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えばそうなります。このリリースから api もほかの常駐サービスと同じく `restart: unless-stopped` で、OOM や crash の後に再び起動します。api を意図して止めておくには `docker compose stop api` で止めます。戻すときは前の release ファイルで `upgrade` をもう一度呼び、compose ファイルとイメージを一緒に戻します。migration `0424_skill_path_sources_removed` と `0429_skill_optional_mode_removed` が削除した指定は戻らず、前の control-host のパスでの登録と任意の指定の書き込みは失敗します。データまで戻す必要があれば、アップグレード前のバックアップから DB を復元します。
+
+<a id="앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스" />
+### 前の worker の checkpoint を直前のイメージでだけ続けるリリース
+
+このリリース(`v0.6.6`)の worker は Claude Agent SDK 0.3.334(エンジン 2.1.334)を載せます。`v0.6.5` の worker(0.3.319)が残した checkpoint は新しい worker が復元せず(`INCOMPATIBLE_CHECKPOINT`)、`v0.6.5` の worker イメージが直前のイメージとして残っている間だけ、そのイメージで続けます([Compose 専用 checkpoint 検査](#compose-전용-checkpoint-검사))。
+
+- **checkpoint を残したセッション(一時停止したセッションを含む)があれば、`scripts/test-ops.sh upgrade` で上げます。** upgrade は入れ替える前の worker イメージを状態ディレクトリの `previous-worker` ファイルに残し、scheduler に `WORKER_IMAGE_PREVIOUS` として渡します。compose ファイルとイメージだけを入れ替えると直前のイメージがなく、そのセッションは再開するときに `recovery_required`(`incompatible_checkpoint`)になります。
+- すでにそうして止まったセッションは、`v0.6.5` の worker イメージを直前のイメージの設定に戻し、`retry_restore` でやり直します。
+- サポート範囲は一リリースです。次に worker イメージを変える upgrade では、`v0.6.5` の checkpoint に残ったセッションが再び影響一覧に入るので、その前に続けるか閉じます。
+- 0.3.319 で作った release はリリースし直さなくても新しいセッションを受け付け、新しいセッションは起動した worker イメージのエンジンで動きます([runtime バージョンの共通準備](#runtime-버전의-공통-준비))。新しいエンジンで変わる動作は変更履歴の `v0.6.6` の節にあります。
+
+<a id="공개-패키지-레지스트리를-에이전트마다-끄고-켜는-릴리스" />
+### 公開パッケージレジストリをエージェントごとにオン・オフするリリース
+
+このリリース(`v0.6.6`)から、セッションが公開の npm・RubyGems・Go レジストリから取得することを、エージェントごとにオン・オフします。エージェント詳細の **アクセス** タブの **パッケージレジストリ**(`PATCH /v1/agents/{id}` の `packages_enabled`)です。オフのエージェントのセッションは、その要求が `403`(`packages_off`)で拒否されます。オンのエージェントでも、公開から 7 日経っていない版は取得しません(API の `PACKAGES_MIN_RELEASE_AGE_DAYS`、既定 `7`)。
+
+- migration `0436_agent_packages_enabled` は既存のエージェントをオンのまま残し、その後に作るエージェントをオフで作ります。新しいエージェントがパッケージを取得する必要があれば、そのエージェントの管理者がオンにします。
+- 削除された、または一時停止(paused)したエージェントのセッションは、スイッチがオンでもオフとみなします。エージェントなしで始まった古いセッションもオフです。
+- オフにすると、動いているセッションも次の要求から拒否されます。オフにする前に始まったダウンロードは最後まで受け取ります。
+- **いつもの順序で上げます。** migrate が終わってからアプリのコンテナが新しいイメージに替わるまでの隙間と、前の release に戻している間は、スイッチは効きません。その間はすべてのエージェントがオンと同じで、その隙間に以前の API で作ったエージェント(値はオフ)のセッションも取得します。アプリが替われば、保存された値のとおりに拒否します。
+
 <a id="slack-채널-공유를-turn마다-다시-묻는-릴리스" />
 ### Slack チャンネルの共有をターンごとに確認し直すリリース
 
 このリリースから、Slack チャンネルにつながったセッションは、ターンを受けるたびにそのチャンネルが他の組織と共有されたかを Slack に確認し直します。Slack の投稿だけでなく、Web のメッセージ、API key、続行、push 決定のあとのターンも同じです。ワークスペースの MCP サーバーを呼ぶ egress も、「共有なし」という答えが 5 分より古ければ確認し直してから呼びます。ターンの間の呼び出しも同じです。Slack が答えないと（429 を含む）、そのチャンネルは次の答えを得るまで `mcp_place_unconfirmed` で拒否され、そのターンの回答の下に理由が一行付きます。
 
 - migration はありません。
-- **Slack ロール（`slack` サービス）を API ロールより先に、または同時に上げます。** Compose では両方とも control-host イメージなので、[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)の 2 段階目で同時に変わります。以前の Slack ロールが残っている間、そのロールが受けた Slack の投稿は受けたときに共有を確認し直しません。そのため `channel_shared` イベントなしに共有されたチャンネルで、ワークスペースの MCP サーバーが呼ばれることがあります。新しい API の egress が 5 分を過ぎた答えを確認し直すので、その隙間は最後の答えから最大 5 分です。
+- **Slack ロール（`slack` サービス）を API ロールより先に、または同時に上げます。** Compose では両方とも control-host イメージなので、[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)の 2 段階目で同時に変わります。以前の Slack ロールが残っている間、そのロールが受けた Slack の投稿は受けたときに共有を確認し直しません。そのため `channel_shared` イベントなしに共有されたチャンネルで、ワークスペースの MCP サーバーが呼ばれることがあります。新しい API の egress が 5 分を過ぎた答えを確認し直すので、その隙間は最後の答えから最大 5 分です。以前の Slack ロールは、一つのターンにまとめた投稿のうち黙って置いた投稿の書き手と、Slack が種類を教えなかった書き手を外部のユーザーとして数えないので、そのロールが残っている間は、そうした書き手を含むターンでもワークスペースの MCP サーバーが呼ばれることがあります。
+- **上げた後も、最後の「共有なし」の答えから最大 5 分は開いたままのことがあります。** `channel_shared` イベントなしに共有されたチャンネルでは、ターンの中の MCP 呼び出しは「共有なし」の答えが 5 分より古くなり、egress が確認し直したときに初めて拒否されます。共有が解かれたチャンネルは、Slack の投稿ならすぐに、Web・API の入力なら「共有あり」の答えから最大 5 分たって再び開きます。
 - `conversations.info` は Slack の Tier 3 で、アプリ・ワークスペースごとに毎分約 50 回までです。許可された Slack の投稿一つに 1 回、Slack チャンネルにつながったセッションの Web・API 入力一つにそのチャンネル数だけ呼びます。ターンなしに MCP を呼ぶセッションは 5 分に一度さらに呼びます。ワークスペース全体で毎分約 50 件を超えると Slack が 429 で答え、その間そのチャンネルの MCP 呼び出しは拒否されます。
 
 <a id="앱-role이-감사-행을-지우지-못하는-릴리스" />
@@ -164,9 +187,9 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 このリリースから、Compose インストールのアプリの role `werft_app` は、監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）の行を削除できません（[アプリが接続するrole](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。保存期間を過ぎた行は、このリリースの migration が作る二つの関数が削除します。Kubernetes（チャート）のインストールでは権限は変わりません。
 
-- **いつもの順序で上げます。** 前の control-host イメージを残す中間の release では、`receipts` の `DELETE` だけが取り消され、`authz_decisions` と `tool_call_audits` の `DELETE` は残ります。前の reconciler がその行を直接削除するからです。control-host を上げると、migrate が関数を作り、二つの表の `DELETE` も取り消します。
+- **いつもの順序で上げます。** 前の control-host イメージを残す中間の release では、`receipts` の `DELETE` だけが取り消され、`authz_decisions` と `tool_call_audits` の `DELETE` は残ります。前の reconciler がその行を直接削除するからです。control-host を上げると、migrate が関数を作り、二つの表の `DELETE` も取り消します。その migrate が終わってからアプリのコンテナが新しいイメージに替わるまでは、前の reconciler の pass が権限の拒否で失敗します(`Reconciler pass failed`、postgres のログの `permission denied for table authz_decisions`)。pass 一つではなく、その隙間が続く間 pass ごと(10 秒)に失敗し、3 回続くと reconciler が再起動します。アプリが替われば止まります。
 - **`werft_app` に保存した設定は移します。** migrate はこのリリースから、動くたびに role に保存された設定（`ALTER ROLE werft_app SET …`）と接続数の上限を既定値に戻します。必要な値は DB の設定（`ALTER DATABASE … SET`）かサーバーの設定に置きます。
-- **戻し方。** 前の release に戻すと、その release の migrate が `DELETE` の権限をもう一度与えます。関数は残りますが、呼ばれません。
+- **戻し方。** 前の release ファイルで `upgrade` をもう一度呼び、compose ファイルとイメージを一緒に戻します。前の release に戻すと、アプリはまた superuser で接続し、保存期間を過ぎた行を直接削除します。role と関数は残りますが、前の release は使いません。新しい compose ファイルを残したまま control-host のイメージだけを前のものにすると、その compose ファイルの migrate が権限をそのまま取り消すため、前の reconciler が pass ごとに権限の拒否で失敗し、再起動を繰り返します。
 
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### untracked ファイルを内容のアドレスで分けてアップロードするリリース
