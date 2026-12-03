@@ -60,8 +60,12 @@ function egress(
     credentialError?: unknown;
     // The turn already holds its cap of refusal receipts.
     full?: boolean;
+    // Slack asked again about the session's channels: the place it reads
+    // after; absent, nothing is there to ask with.
+    observed?: Partial<WorkspaceMcpSessionState>;
   } = {},
 ) {
+  const observations: unknown[] = [];
   const recorded: (WorkspaceMcpRefusalRecord | McpCallRefusalRecord)[] = [];
   const caps: McpRefusalCap[] = [];
   const calls: WorkspaceMcpCallRecord[] = [];
@@ -70,7 +74,13 @@ function egress(
   const store: WorkspaceMcpEgressStore = {
     async sessionState(input) {
       asked.push({ server: input.server });
-      return current === null ? null : { ...state, ...current };
+      return current === null
+        ? null
+        : {
+            ...state,
+            ...current,
+            ...(observations.length > 0 ? options.observed : {}),
+          };
     },
     async recordRefusal(record, cap) {
       if (options.failRecord) throw new Error("db down");
@@ -105,9 +115,27 @@ function egress(
     ...(options.publicGate === undefined
       ? {}
       : { publicUpstream: options.publicGate }),
+    ...(options.observed === undefined
+      ? {}
+      : {
+          observePlace: {
+            observe: async (sessionId, input) => {
+              observations.push({ sessionId, ...input });
+            },
+          },
+        }),
     onReceiptError: (error) => errors.push(error),
   });
-  return { decide, recorded, caps, calls, asked, credentialCalls, errors };
+  return {
+    decide,
+    recorded,
+    caps,
+    calls,
+    asked,
+    credentialCalls,
+    errors,
+    observations,
+  };
 }
 
 describe("createWorkspaceMcpEgress", () => {
@@ -410,6 +438,53 @@ describe("createWorkspaceMcpEgress", () => {
       expect((await decide(fenced, call("search")))?.kind).toBe("granted");
       expect(recorded).toEqual([]);
     }
+  });
+
+  test("a channel Slack told is not shared longer ago than that word holds is asked about again before any exchange, between turns too: granted while it is still not shared", async () => {
+    for (const turnId of ["7", null]) {
+      const { decide, recorded, observations } = egress(
+        { place: "stale", turnId },
+        { observed: { place: "internal" } },
+      );
+      expect((await decide(fenced, call("search")))?.kind).toBe("granted");
+      expect(observations).toEqual([
+        { sessionId: "sess-1", asked: [], staleOnly: true },
+      ]);
+      expect(recorded).toEqual([]);
+    }
+  });
+
+  test("an old word asked about again: shared since is refused as shared, no answer as unconfirmed, before the credential is read", async () => {
+    for (const [after, reason] of [
+      ["external", "mcp_place_external"],
+      ["unconfirmed", "mcp_place_unconfirmed"],
+      ["stale", "mcp_place_unconfirmed"],
+    ] as const) {
+      const { decide, recorded, credentialCalls, observations } = egress(
+        { place: "stale" },
+        { observed: { place: after } },
+      );
+      expect(await decide(fenced, call("search"))).toMatchObject({
+        kind: "refused",
+        code: "CREDENTIAL_UNBOUND",
+      });
+      expect(observations).toHaveLength(1);
+      expect(recorded.map((record) => record.result.reason)).toEqual([reason]);
+      expect(credentialCalls).toEqual([]);
+    }
+  });
+
+  test("an old word with nothing to ask Slack with is unconfirmed; a fresh one is not asked about", async () => {
+    const old = egress({ place: "stale" });
+    expect(await old.decide(fenced, call("search"))).toMatchObject({
+      kind: "refused",
+      code: "CREDENTIAL_UNBOUND",
+    });
+    expect(old.recorded[0]?.result.reason).toBe("mcp_place_unconfirmed");
+    expect(old.credentialCalls).toEqual([]);
+    const fresh = egress({}, { observed: { place: "external" } });
+    expect((await fresh.decide(fenced, call("search")))?.kind).toBe("granted");
+    expect(fresh.observations).toEqual([]);
   });
 
   test("a gone server in a shared channel is refused for its place first", async () => {

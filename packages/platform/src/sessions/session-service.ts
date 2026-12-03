@@ -92,6 +92,7 @@ import type {
   RecoveryDecisionResult,
   SessionControl,
 } from "./ports/session-control.ts";
+import type { SessionPlaceObserver } from "./ports/session-place-observer.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {
   AcceptSessionTask,
@@ -384,6 +385,9 @@ export function createSessionService(deps: {
   // Read once per admission or detail, which then holds that one read.
   // Throws InstallationConfigUnavailableError while a limit cannot be read.
   limits: Setting<SessionLimits>;
+  // Asks Slack again about the channels a session's answers land in, before
+  // a turn is queued on it. Absent, the MCP egress alone asks.
+  place?: SessionPlaceObserver;
   now?: () => Date;
 }) {
   const { authorization, inputs, controls, reader, catalog } = deps;
@@ -414,6 +418,18 @@ export function createSessionService(deps: {
     return reached.join(" and its ");
   }
   const now = deps.now ?? (() => new Date());
+  // Before a turn is queued, whatever surface it came from: a channel the
+  // session answers in may have been shared since with no event to say so.
+  // Slack not answering unconfirms the channel, which refuses the turn's MCP
+  // calls; it refuses no input.
+  async function observePlace(
+    sessionId: string,
+    asked: readonly string[] = [],
+  ): Promise<void> {
+    await deps.place
+      ?.observe(sessionId, { asked, staleOnly: false })
+      .catch(() => undefined);
+  }
 
   /**
    * Why no worker of this host would take the session, in words the reader
@@ -1304,6 +1320,8 @@ export function createSessionService(deps: {
         traceContext?: string;
         /** As `AppendMessageInput.conversationTurnId`. */
         conversationTurnId?: ConversationTurnId;
+        /** Channels the input's own surface asked Slack about as it came. */
+        placeObserved?: readonly string[];
       },
     ): Promise<PostSessionMessageResponse> {
       // A private agent's refusal is kept for the write: a retry of an input
@@ -1320,6 +1338,9 @@ export function createSessionService(deps: {
           throw error;
         },
       );
+      if (agentPrivate === null) {
+        await observePlace(sessionId, input.placeObserved);
+      }
       const result = await inputs.appendInputAtomic({
         principal: actor,
         sessionId,
@@ -1367,6 +1388,7 @@ export function createSessionService(deps: {
           throw error;
         },
       );
+      if (agentPrivate === null) await observePlace(sessionId);
       const result = await inputs.appendInputAtomic({
         principal: actor,
         sessionId,
@@ -1403,6 +1425,7 @@ export function createSessionService(deps: {
         id: sessionId,
       });
       const turnId = String(input.turnId);
+      await observePlace(sessionId);
       const result = await controls.decideRecoveryAtomic({
         principal: actor,
         sessionId,
@@ -1439,6 +1462,7 @@ export function createSessionService(deps: {
       },
     ): Promise<PostSessionMessageResponse | null> {
       const body = { message: input.message, mode: "enqueue" as const };
+      await observePlace(sessionId);
       const result = await inputs.appendInputAtomic({
         principal: {
           ownerId,
@@ -1698,6 +1722,7 @@ export function createSessionService(deps: {
         kind: "session",
         id: sessionId,
       });
+      await observePlace(sessionId);
       const result = await controls.resumeAtomic({
         principal: actor,
         sessionId,

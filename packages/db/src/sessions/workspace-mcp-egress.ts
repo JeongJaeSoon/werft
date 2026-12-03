@@ -161,6 +161,22 @@ export async function sessionWorkspaceMcpOf(
   });
 }
 
+type SessionPlaceInput = {
+  sessionId: string;
+  agentId: string;
+  parentConversationId: string | null;
+};
+
+/** A channel of a session's place, to ask Slack about. */
+export type SessionPlaceChannel = {
+  workspaceId: string;
+  agentId: string;
+  channelId: string | null;
+  surfaceKind: string | null;
+  externalShared: boolean;
+  externalSharedAt: Date | null;
+};
+
 /**
  * Where a session's answers land, read by the Slack side: the threads it is
  * linked to and the channel of its parent conversation.
@@ -168,13 +184,37 @@ export async function sessionWorkspaceMcpOf(
 export type SessionPlaceParticipation = {
   place: (
     db: Database,
-    input: {
-      sessionId: string;
-      agentId: string;
-      parentConversationId: string | null;
-    },
+    input: SessionPlaceInput,
   ) => Promise<WorkspaceMcpSessionState["place"]>;
+  channels: (
+    db: Database,
+    input: SessionPlaceInput,
+  ) => Promise<SessionPlaceChannel[]>;
 };
+
+/** The channels of a session's place; none for a session with no agent. */
+export async function sessionPlaceChannelsOf(
+  db: Database,
+  participation: Pick<SessionPlaceParticipation, "channels">,
+  sessionId: string,
+): Promise<SessionPlaceChannel[]> {
+  const [session] = await db
+    .select({
+      releaseId: sessions.agentReleaseId,
+      parentConversationId: sessions.parentConversationId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (session === undefined || session.releaseId === null) return [];
+  const release = await releaseDenyOf(db, session.releaseId);
+  if (release === null) return [];
+  return participation.channels(db, {
+    sessionId,
+    agentId: release.agentId,
+    parentConversationId: session.parentConversationId,
+  });
+}
 
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,

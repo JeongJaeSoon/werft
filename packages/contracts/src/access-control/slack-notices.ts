@@ -190,13 +190,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
-  rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.",
+  rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
   // Under a turn's answer, once: the workspace's MCP servers were not
   // used where another organization or a guest takes part.
   workspaceToolsSharedChannel:
     "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
   workspaceToolsRequester:
     "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // Slack could not tell whether the place is shared, or who asked.
+  workspaceToolsUnconfirmed:
+    "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Once per request no one may answer where it was asked: in a private
   // channel no one in it may, elsewhere the agent has no one to.
   noApprover:
@@ -371,6 +374,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsRequester:
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
+    workspaceToolsUnconfirmed:
+      "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
     noApprover:
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
@@ -527,6 +532,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This channel is shared with another organization, so tools connected to the workspace were not used",
     workspaceToolsRequester:
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
+    workspaceToolsUnconfirmed:
+      "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
     noApprover:
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:

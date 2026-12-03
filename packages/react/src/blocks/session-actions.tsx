@@ -873,6 +873,9 @@ export function PendingAnswers({
                       unavailable: t("session.pending.classifierUnavailable"),
                       reason: (reason) =>
                         t("session.pending.classifierReason", { reason }),
+                      unavailableReason: t(
+                        "session.pending.classifierUnavailableReason",
+                      ),
                       once: t("session.pending.classifierOnce"),
                     },
                     input: t("session.answer.input"),

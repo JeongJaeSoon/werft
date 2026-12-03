@@ -30,6 +30,7 @@ describe("ApprovalRow", () => {
             blocked: "blocked",
             unavailable: "not judged",
             reason: (reason) => `Why: ${reason}`,
+            unavailableReason: "no verdict",
             once: "once more",
           },
         }}
@@ -41,9 +42,8 @@ describe("ApprovalRow", () => {
     const note = view.container.querySelector(
       '[data-slot="classifier-note"]',
     ) as HTMLElement;
-    expect(note.textContent).toBe(
-      "not judgedWhy: Classifier unavailableonce more",
-    );
+    // The engine's words stay in the audit; the card says it in its language.
+    expect(note.textContent).toBe("not judgedno verdictonce more");
     // The answer buttons stay the two of any request.
     expect(view.getByRole("button", { name: ALLOW })).toBeTruthy();
     expect(view.getByRole("button", { name: DENY })).toBeTruthy();
