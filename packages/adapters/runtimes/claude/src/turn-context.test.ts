@@ -65,6 +65,19 @@ describe("TurnContext", () => {
     expect(context.settle(result())?.tokens).toBe(100);
   });
 
+  test("the engine's stand-in reply after a failed call leaves the last real call's size", () => {
+    const context = new TurnContext();
+    context.observe(call({ input_tokens: 990_000, output_tokens: 10 }));
+    context.observe(
+      call({ input_tokens: 0, output_tokens: 0 }, { model: "<synthetic>" }),
+    );
+
+    expect(context.settle(result())).toMatchObject({
+      tokens: 990_010,
+      model: "claude-a",
+    });
+  });
+
   test("a turn that made no call of its own reports nothing", () => {
     const context = new TurnContext();
     context.observe(call({ input_tokens: 90_000 }, { parent: "toolu_1" }));

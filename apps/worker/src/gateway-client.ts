@@ -75,6 +75,7 @@ const REFUSABLE_CAPABILITIES = [
   "renamed_extension_plugins",
   "werft_mcp",
   "session_allow_check",
+  "repository_instructions",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.

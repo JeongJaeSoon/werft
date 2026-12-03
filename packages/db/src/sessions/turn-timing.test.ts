@@ -17,6 +17,7 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { turnTimingOf } from "./turn-timing.ts";
 
 const OWNER = testCaller("00000000-0000-4000-8000-00000000002d");
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -219,6 +220,19 @@ describe("a turn's context and timing", () => {
     });
     expect(running?.context).toBeNull();
     expect(queued?.timing).toBeNull();
+  });
+
+  test("a worker that counted more than the control plane saw from delivery to the end adds no negative remainder", () => {
+    const timing = turnTimingOf(
+      {
+        createdAt: at(0),
+        startedAt: at(0),
+        endedAt: at(1),
+        resultJson: { phases_ms: PHASES },
+      },
+      null,
+    );
+    expect(timing?.finishing_ms).toBe(PHASES.wrap_up);
   });
 
   test("what a newer build stored in a shape this one cannot read reads as none", async () => {
