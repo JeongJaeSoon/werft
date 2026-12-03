@@ -64,6 +64,7 @@ test("a turn whose workspace tools went unused for its place says why once, unde
         locale: "en",
         events: [],
       }),
+      turn(5, { workspaceToolsSkipped: "unconfirmed" }),
     ]),
   ).toEqual([
     { kind: "reply", text: said },
@@ -78,6 +79,10 @@ test("a turn whose workspace tools went unused for its place says why once, unde
     {
       kind: "failure_notice",
       text: `${SLACK_NOTICE_MESSAGES.en.failed}\n\n${SLACK_NOTICE_MESSAGES.en.workspaceToolsSharedChannel}`,
+    },
+    {
+      kind: "reply",
+      text: `${said}\n\n${SLACK_NOTICE_MESSAGES.ko.workspaceToolsUnconfirmed}`,
     },
   ]);
   expect(said).not.toBe("");

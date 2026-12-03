@@ -72,7 +72,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - run: bun install --frozen-lockfile
+      # Not scripts/bun-install.sh: an older tag's checkout has none. Same
+      # retry: a registry download that stalls or ends early fails one run.
+      - run: bun install --frozen-lockfile || bun install --frozen-lockfile
       - name: Static build
         run: bun run --cwd apps/docs build
       - name: Self-hosting public URL and fallback contract

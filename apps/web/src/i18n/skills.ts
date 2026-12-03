@@ -1077,7 +1077,7 @@ export const skillsEn = {
   "agentSkills.pick": "Choose",
   "agentSkills.noApproved": "No skill has an approved version.",
   "agentSkills.noRequiredVersion":
-    "No approved version can be required yet. It can only be forbidden.",
+    "No approved version can be required yet. This skill can only be forbidden.",
   "agentSkills.save": "Attach",
   "agentSkills.saving": "Attaching…",
   "agentSkills.saved": "Attached {name}.",

@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
-      - run: bun install --frozen-lockfile
+      - run: scripts/bun-install.sh --frozen-lockfile
       - run: bun test ./tests/update-litellm-prices.test.ts ./packages/platform/src/limits/model-prices-litellm.test.ts
       - run: bun scripts/update-litellm-prices.ts --check
 
@@ -67,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
-      - run: bun install --frozen-lockfile
+      - run: scripts/bun-install.sh --frozen-lockfile
       - name: Move the pin
         id: move
         env:

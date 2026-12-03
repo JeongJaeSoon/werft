@@ -148,6 +148,8 @@ export type SkillRepository = {
   generation: number;
   lastCommit: string | null;
   lastSync: SkillRepositorySync | null;
+  /** A check holds the repository: its hold has not ended. */
+  checking: boolean;
   /**
    * How the last listing this host can read found its directories; null
    * before one, or after a host that keeps none wrote the last sync.
