@@ -29,6 +29,7 @@ import {
   MemoryFolder,
   memoryFolderPath,
   sessionMemoryFolder,
+  unmergedInputLine,
 } from "./memory-folder.ts";
 
 const FILES = [
@@ -644,6 +645,62 @@ describe("the agent's memory folder on a worker", () => {
     expect(asked.at(-1)).toEqual([
       { path: "MEMORY.md", base_revision: 8, body: `${merged}- next\n` },
     ]);
+  });
+
+  test("a harvest merged with another session's change leaves the merged file and, for lines both changed, what the next turn is told", async () => {
+    const merged = "Freeze is Thursday.\nFreeze is Wednesday.\n";
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: [
+          {
+            path: "deploys.md",
+            revision: 1,
+            body_sha256: "0".repeat(64),
+            body: "Freeze is Friday.\n",
+          },
+        ],
+      }),
+      memoryHarvest: async (request) => ({
+        files: request.files.map((file) => ({
+          path: file.path,
+          outcome: "accepted" as const,
+          revision: 3,
+          body: file.path === "deploys.md" ? merged : null,
+          ...(file.path === "deploys.md"
+            ? { unmerged: ["Freeze is Wednesday."] }
+            : {}),
+        })),
+      }),
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    writeFileSync(join(path, "deploys.md"), "Freeze is Wednesday.\n");
+    writeFileSync(join(path, "other.md"), "other\n");
+    expect(await port.harvest(SCOPE as never)).toEqual({
+      changed: 2,
+      taken: 2,
+      unread: 0,
+      notice:
+        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's stay where they were, and yours were added at the end of the file. Read these files again and settle the lines when a turn lets you write memory:\n- deploys.md: Freeze is Wednesday.",
+    });
+    expect(readFileSync(join(path, "deploys.md"), "utf8")).toBe(merged);
+  });
+
+  test("what a turn is told of unmerged lines names each by its file, cut to a size, and nothing when there is none", () => {
+    expect(unmergedInputLine([])).toBeUndefined();
+    expect(unmergedInputLine([{ path: "a.md", lines: [] }])).toBeUndefined();
+    const told = unmergedInputLine([
+      { path: "a.md", lines: ["x".repeat(201)] },
+      {
+        path: "notes/b.md",
+        lines: Array.from({ length: 21 }, (_, at) => `line ${at}`),
+      },
+    ])?.split("\n");
+    // One line of what happened, twenty named, and how many more.
+    expect(told).toHaveLength(22);
+    expect(told?.[1]).toBe(`- a.md: ${"x".repeat(200)}...`);
+    expect(told?.[2]).toBe("- notes/b.md: line 0");
+    expect(told?.[21]).toBe("- and 2 more");
   });
 
   test("a path that would leave the folder is refused before anything is written to it", () => {

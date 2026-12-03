@@ -540,6 +540,98 @@ describe("an agent's memory folder in the database", () => {
     expect(rows[0]?.billing).not.toBeNull();
   });
 
+  describe("a topic file two sessions changed", () => {
+    const base = "# Deploys\nFreeze is Friday.\nOwner is ops.\n";
+    const thursday = "# Deploys\nFreeze is Thursday.\nOwner is ops.\n";
+    const platform = "# Deploys\nFreeze is Friday.\nOwner is platform.\n";
+    const wednesday = "# Deploys\nFreeze is Wednesday.\nOwner is ops.\n";
+    const taken = (revision: number, body: string | null = null) => ({
+      files: [
+        { path: "deploys.md", outcome: "accepted" as const, revision, body },
+      ],
+    });
+    const bodyNow = async (agentId: AgentId) =>
+      (await folder(agentId))[0]?.body;
+
+    test("different lines changed by each both stay, whichever session lands first", async () => {
+      for (const [first, second, merged] of [
+        [
+          thursday,
+          platform,
+          "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
+        ],
+        [
+          platform,
+          thursday,
+          "# Deploys\nOwner is platform.\nFreeze is Thursday.\n",
+        ],
+      ] as const) {
+        const { agentId, turn } = await agentWithSession();
+        await memory.harvest(await turn(), [put("deploys.md", base)]);
+        // Its base is the folder's revision still: stored as it was handed in.
+        expect(
+          await memory.harvest(await turn(), [put("deploys.md", first, 1)]),
+        ).toEqual(taken(2));
+        // The other session's copy was laid out from revision 1 too.
+        expect(
+          await memory.harvest(await turn(), [put("deploys.md", second, 1)]),
+        ).toEqual(taken(3, merged));
+        expect(await bodyNow(agentId)).toBe(merged);
+      }
+    });
+
+    test("one line changed differently by both keeps both versions, names the later session's, and every revision stays", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]);
+      const merged =
+        "# Deploys\nFreeze is Thursday.\nOwner is ops.\nFreeze is Wednesday.\n";
+      expect(
+        await memory.harvest(await turn(), [put("deploys.md", wednesday, 1)]),
+      ).toEqual({
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted",
+            revision: 3,
+            body: merged,
+            unmerged: ["Freeze is Wednesday."],
+          },
+        ],
+      });
+      expect(await bodyNow(agentId)).toBe(merged);
+      const { rows } = await client.query<{ revision: number; body: string }>(
+        "SELECT r.revision, r.body FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY r.revision",
+        [agentId],
+      );
+      expect(rows).toEqual([
+        { revision: 1, body: base },
+        { revision: 2, body: thursday },
+        { revision: 3, body: merged },
+      ]);
+    });
+
+    test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      await memory.harvest(await turn(), [put("deploys.md", null, 1)]);
+      expect(
+        await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]),
+      ).toEqual(taken(2));
+      expect(await bodyNow(agentId)).toBe(thursday);
+
+      const other = await agentWithSession();
+      await memory.harvest(await other.turn(), [
+        put("deploys.md", "Theirs.\n"),
+      ]);
+      expect(
+        await memory.harvest(await other.turn(), [
+          put("deploys.md", "Mine.\n"),
+        ]),
+      ).toEqual(taken(2, "Theirs.\nMine.\n"));
+    });
+  });
+
   test("a turn whose sources overflowed or hold a deleted Slack message writes nothing", async () => {
     const { agentId, turn } = await agentWithSession();
     const overflowed = await turn("read_write", {

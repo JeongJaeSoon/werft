@@ -675,6 +675,45 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     ]);
   });
 
+  test("two sessions that change one topic file both keep their lines, and the one that changed a line the other changed too is told which", async () => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write");
+    const other = await memberSession(gateway, "read_write", 2);
+    const topic = (freeze: string, owner: string) =>
+      `# Deploys\nFreeze is ${freeze}.\nOwner is ${owner}.\n`;
+    // Both sessions' folders were laid out from revision 1.
+    await handIn(gateway, other, await ended(gateway, other), [
+      note("deploys.md", topic("Friday", "ops")),
+    ]);
+    const turnId = await ended(gateway, worker);
+    await handIn(gateway, other, await ended(gateway, other), [
+      note("deploys.md", topic("Thursday", "ops"), 1),
+    ]);
+    // The other session's line stays in its place; this one's lines are added.
+    const merged =
+      "# Deploys\nFreeze is Thursday.\nFreeze is Wednesday.\nOwner is platform.\n";
+    expect(
+      await handIn(gateway, worker, turnId, [
+        note("deploys.md", topic("Wednesday", "platform"), 1),
+      ]),
+    ).toEqual({
+      files: [
+        {
+          path: "deploys.md",
+          outcome: "accepted",
+          revision: 3,
+          body: merged,
+          unmerged: ["Freeze is Wednesday."],
+        },
+      ],
+    });
+    const [kept] = await memoryOf().folder(
+      worker.workspaceId as never,
+      worker.agentId as AgentId,
+    );
+    expect(kept?.body).toBe(merged);
+  });
+
   test("only the last turn the session handed out hands anything in: an earlier turn's name carries nothing, though that turn was read-write", async () => {
     const gateway = gatewayAt();
     const worker = await memberSession(gateway, "read_write", 2);

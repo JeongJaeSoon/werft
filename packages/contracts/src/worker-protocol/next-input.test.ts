@@ -150,6 +150,13 @@ describe("the memory folder on the wire", () => {
     const files: Extract<MemoryHarvestResponse, { files: unknown }>["files"] = [
       { path: "a.md", outcome: "accepted", revision: 3, body: null },
       { path: "MEMORY.md", outcome: "accepted", revision: 4, body: "- all\n" },
+      {
+        path: "deploys.md",
+        outcome: "accepted",
+        revision: 5,
+        body: "Theirs.\nMine.\n",
+        unmerged: ["Mine."],
+      },
       { path: "b.md", outcome: "quarantined", revision: 1 },
       { path: "c.md", outcome: "deleted" },
       { path: "d.md", outcome: "unchanged" },
