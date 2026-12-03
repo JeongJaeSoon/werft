@@ -24,18 +24,30 @@ function replayFromEnv(): { seed: number; path?: string } {
     : { seed: Number(seed), path };
 }
 
+type PropertyOptions<Ts> = { runs?: number; examples?: Ts[] };
+
 /**
  * fc.assert on the fixed seed. A failure prints its seed, path and shrunk
  * counterexample; PROPERTY_SEED=<seed> PROPERTY_PATH=<path> replays it.
- * Examples run first, before any generated value.
+ * Examples run first, and `runs` values are generated after them.
  */
 export function assertProperty<Ts>(
   property: fc.IProperty<Ts>,
-  options: { runs?: number; examples?: Ts[] } = {},
-): void {
-  fc.assert(property, {
+  options?: PropertyOptions<Ts>,
+): void;
+export function assertProperty<Ts>(
+  property: fc.IAsyncProperty<Ts>,
+  options?: PropertyOptions<Ts>,
+): Promise<void>;
+export function assertProperty<Ts>(
+  property: fc.IRawProperty<Ts>,
+  options: PropertyOptions<Ts> = {},
+): Promise<void> | void {
+  const examples = options.examples ?? [];
+  // fast-check counts examples in numRuns.
+  return fc.assert(property, {
     ...replayFromEnv(),
-    numRuns: options.runs ?? 200,
-    examples: options.examples ?? [],
+    numRuns: (options.runs ?? 200) + examples.length,
+    examples,
   });
 }
