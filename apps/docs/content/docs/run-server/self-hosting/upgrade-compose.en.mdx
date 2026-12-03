@@ -94,6 +94,8 @@ After the upgrade, reload console tabs that were left open. Until reloaded, a ta
 
 With pending.json, start and upgrade to the previous release are rejected. Fix the cause and upgrade to the identical pending target. Do not reuse old approval files if the affected list changes. start_fresh discards prior context.
 
+If calls to an internal model server or MCP server on the same Compose network are refused after the upgrade, wait five minutes. Registration and discover are refused with `address_not_allowed`, and a session's call leaves `Credential route denied` with `is the installation's own` in the egress proxy log. When the containers were recreated, the target received an address that a Werft component had reported before. Werft blocks every address a process reported for five minutes after its last report (`EGRESS_PRIVATE_DENY_HOSTS` in the [configuration reference](/run-server/self-hosting/reference/configuration)). Restarting the target container does not help: Docker gives it the same address again.
+
 <a id="되돌리기" />
 ## Roll back
 

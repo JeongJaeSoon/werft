@@ -86,6 +86,8 @@ status의 적용 release·서비스 health·ready를 확인한다. 기존 세션
 
 pending.json이 남으면 start와 이전 release로의 upgrade가 거부된다. 원인을 고친 뒤 pending과 동일한 대상 release로 다시 upgrade한다. 영향 세션 목록이 바뀌면 예전 승인 파일을 재사용하지 않는다. start_fresh는 이전 context를 버린다.
 
+올린 뒤 같은 Compose 네트워크에 둔 내부 모델 서버나 MCP 서버로 가는 호출이 거절되면 5분 기다린다. 등록과 discover는 `address_not_allowed`로 거절되고, 세션의 호출은 egress proxy 로그에 `Credential route denied`와 `is the installation's own`을 남긴다. 컨테이너를 다시 만들면서 그 대상이, 다시 만들기 전의 Werft 컴포넌트가 알린 주소를 받은 것이다. Werft는 프로세스가 알린 주소를 마지막 알림부터 5분 동안 막는다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)의 `EGRESS_PRIVATE_DENY_HOSTS`). 대상 컨테이너를 다시 띄워도 Docker가 같은 주소를 다시 주므로 풀리지 않는다.
+
 ## 되돌리기
 
 이전 release를 적용하는 일도 upgrade 검사와 [실행 전 게이트](#실행-전-게이트)의 rollback 하한을 따른다. 새 schema·checkpoint를 모르는 빌드로 단순히 이미지 태그만 되돌리지 않는다. 아직 새 release가 뜨지 않은 pending 실패에서는 이전 release 적용이 거부되므로 같은 대상으로 복구한다.

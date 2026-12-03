@@ -94,6 +94,8 @@ upgrade 後は、開いたままのコンソールのタブを再読み込みし
 
 pending.json が残ると start と以前の release への upgrade は拒否されます。原因を直し、pending と同じ対象 release で再 upgrade します。影響セッション一覧が変わったら以前の承認ファイルは再利用しません。start_fresh は以前の context を破棄します。
 
+upgrade のあと、同じ Compose ネットワークに置いた内部のモデルサーバーや MCP サーバーへの呼び出しが拒否されたら、5 分待ちます。登録と discover は `address_not_allowed` で拒否され、セッションの呼び出しは egress proxy のログに `Credential route denied` と `is the installation's own` を残します。コンテナを作り直したときに、その対象が、作り直す前の Werft コンポーネントが知らせたアドレスを受け取ったためです。Werft はプロセスが知らせたアドレスを、最後の知らせから 5 分間ブロックします([設定](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`)。対象のコンテナを起動し直しても Docker が同じアドレスをもう一度割り当てるため、解消しません。
+
 <a id="되돌리기" />
 ## 元に戻す
 
