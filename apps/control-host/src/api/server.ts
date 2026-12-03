@@ -423,6 +423,17 @@ import {
   registerAgentRoutes,
 } from "./routes/agents/agents.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import {
+  connectionEndpointProblem,
+  connectionModelsOutbound,
+  publicConnectionOutbound,
+  workspaceMcpHostsFromEnv,
+  workspaceMcpListed,
+  workspaceMcpOutbound,
+  workspaceMcpPolicy,
+  workspaceMcpRedirectUri,
+  workspaceMcpServerUrlProblem,
+} from "./routes/extensions/mcp/workspace-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import {
   checkBeyondRequest,
@@ -502,17 +513,6 @@ import {
   warnCollectorOnEgressAllowlist,
 } from "./tracing-startup.ts";
 import { werftMcpParts } from "./werft-mcp.ts";
-import {
-  connectionEndpointProblem,
-  connectionModelsOutbound,
-  publicConnectionOutbound,
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
-  workspaceMcpOutbound,
-  workspaceMcpPolicy,
-  workspaceMcpRedirectUri,
-  workspaceMcpServerUrlProblem,
-} from "./workspace-mcp.ts";
 
 const authMode = process.env.AUTH_MODE;
 const databaseUrl = process.env.DATABASE_URL;
