@@ -84,10 +84,7 @@ export {
   createPostgresConversationTurnQueue,
   tellConversationTurnQueue,
 } from "./conversations/conversation-turn-queue.ts";
-export {
-  beginConversationTurn,
-  endConversationTurn,
-} from "./conversations/conversation-turns.ts";
+export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export * from "./conversations/engagements.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {

@@ -350,6 +350,7 @@ function memoryStore() {
           sourceName,
           access: "public",
           generation: 0,
+          checking: false,
           skillCount: 0,
           createdBy: USER,
           createdAt: input.at,
@@ -2133,6 +2134,15 @@ describe("a check of a repository whose skills are switched on", () => {
       ],
     },
     refusal,
+  });
+
+  test("the repository says whether a check holds it", async () => {
+    const { service, rows, id } = await following();
+    const row = rows.get(id);
+    if (!row) throw new Error("no repository");
+    expect((await service.get(caller(), id)).repository.checking).toBe(false);
+    row.checking = true;
+    expect((await service.get(caller(), id)).repository.checking).toBe(true);
   });
 
   test("a waiting version shows what the gate found, GitHub's comparison and why an approval would be refused; it is no attention", async () => {

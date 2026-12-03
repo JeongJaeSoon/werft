@@ -19,6 +19,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -1281,6 +1282,10 @@ describe("PostgresSchedulerStore", () => {
       .update(workerLaunches)
       .set({ launchFailureCount: 4, replacementReason: "stale_isolation" })
       .where(eq(workerLaunches.executionId, intent.executionId));
+    const woken: string[] = [];
+    await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
 
     expect(
       await store.recordLaunchFailure(intent, {
@@ -1289,6 +1294,10 @@ describe("PostgresSchedulerStore", () => {
         quarantine: true,
       }),
     ).toBe("quarantined");
+    // Each thread's failure line is the Slack role's to post: one wake for
+    // the turns failed together. PGlite hands it over after the statement.
+    await client.query("SELECT 1");
+    expect(woken).toEqual(["turn_ended"]);
 
     const [launch] = await db
       .select()

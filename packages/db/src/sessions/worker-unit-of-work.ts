@@ -1112,6 +1112,8 @@ async function parkOnApprovalCheckpoint(
       outcomeUnknown: false,
     })
     .where(eq(turns.id, turn.id));
+  // Its thread's status is the Slack role's to set back.
+  await wakeSlack(tx, "turn_ended");
   // The receipt a finalize of the same park would settle: a park waits for a
   // person and is no failure.
   await tx
@@ -4740,6 +4742,10 @@ export function createPostgresWorkerUnitOfWork(
               at: now,
             })),
           );
+        }
+        // Each thread's failure line is the Slack role's to post.
+        if (lostTurns.length + unresolved.length > 0) {
+          await wakeSlack(tx, "turn_ended");
         }
         // Requests the gone worker raised can never be answered by it; left
         // open they would keep the session reporting pending input forever.

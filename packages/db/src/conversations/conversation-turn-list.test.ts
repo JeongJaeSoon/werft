@@ -27,9 +27,9 @@ import { createPostgresConversationCalls } from "../limits/conversation-calls.ts
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { memberTeams } from "../schema.ts";
+import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { createPostgresConversationTurnListStore } from "./conversation-turn-list.ts";
-import { endConversationTurn } from "./conversation-turns.ts";
 
 let client: PGlite;
 let db: Database;
@@ -240,7 +240,7 @@ describe("an agent's conversation turns, for its admins", () => {
     });
     expect(settled.outcome).toBe("settled");
     expect(
-      await endConversationTurn(db, {
+      await endedConversationTurn(db, {
         turnId,
         end: {
           state: "decided",
@@ -249,7 +249,7 @@ describe("an agent's conversation turns, for its admins", () => {
           answer: null,
         },
       }),
-    ).toBe("recorded");
+    ).toBe(true);
     // The thread's open task session, beside a closed and another agent's.
     const sessionId = randomUUID();
     for (const link of [
@@ -376,7 +376,7 @@ describe("an agent's conversation turns, for its admins", () => {
       ).outcome,
     ).toBe("settled");
     expect(
-      await endConversationTurn(db, {
+      await endedConversationTurn(db, {
         turnId,
         end: {
           state: "decided",
@@ -385,7 +385,7 @@ describe("an agent's conversation turns, for its admins", () => {
           answer: "SECRET ANSWER",
         },
       }),
-    ).toBe("recorded");
+    ).toBe(true);
 
     const page = await read();
     expect(page.items).toHaveLength(1);
