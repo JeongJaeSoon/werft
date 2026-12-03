@@ -72,6 +72,11 @@ describe("unjudgedPackagePath", () => {
       ["go", "/github.com/aws/smithy-go/@v/list/"],
       ["go", "/github.com/aws/smithy-go/@latest/"],
       ["npm", "/left-pad/-/other-1.0.0.tgz"],
+      ["npm", "/left-pad/-/left-pad-1.0.0.tgz;x=1"],
+      ["rubygems", "/GEMS/mixpanel-ruby-3.6.0.gem"],
+      ["rubygems", "/Info/mixpanel-ruby/"],
+      ["go", "/github.com/aws/smithy-go/@V/list"],
+      ["go", "/github.com/aws/smithy-go/@LATEST"],
     ] as const) {
       expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
         path,
