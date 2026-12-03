@@ -366,6 +366,8 @@ function repositoryOf(row: Row, skillCount: number): SkillRepository {
     generation: row.generation,
     lastCommit: row.lastCommit,
     lastSync: syncOf(row.lastSync),
+    checking:
+      row.checkingUntil !== null && row.checkingUntil.getTime() > Date.now(),
     listing: listingOf(row.lastSync),
     skillCount,
     createdBy: row.createdBy,

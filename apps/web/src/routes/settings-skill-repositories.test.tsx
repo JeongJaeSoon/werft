@@ -91,6 +91,7 @@ function repository(
       result: "listed",
       issues: [],
     },
+    checking: false,
     discovery: "folders",
     plugins: [],
     skill_count: 5,
@@ -3323,6 +3324,44 @@ describe("밀리거나 답이 없는 확인", () => {
       expect(said(RUNNING)).toBe(true);
       await settle(() => said(recorded("목록을 읽음")));
       expect(said(recorded("목록을 읽음"))).toBe(true);
+    });
+  });
+
+  test("먼저 답한 확인의 목록 단계만 기록되고 검사가 아직 저장소를 쥐고 있으면 끝났다고 말하지 않고, 놓은 뒤에 말한다", async () => {
+    const RUNNING =
+      "확인이 길어져 먼저 답합니다. 확인은 계속하고 있고, 끝나면 마지막 확인에 결과가 보입니다.";
+    // The listing is written at the second read after the answer; the skills
+    // are checked until the fifth.
+    let reads: number | null = null;
+    const current = () => {
+      const read = reads ?? 0;
+      const shown = read >= 2 ? listed(1, "listed") : listed(0, "listed");
+      return {
+        ...shown,
+        repository: { ...shown.repository, checking: read < 5 },
+      };
+    };
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (reads !== null) reads++;
+          return json(200, current());
+        },
+        [`POST ${ONE}/check`]: () => {
+          reads = 0;
+          return json(200, { ...current(), outcome: "running" });
+        },
+      });
+      await settle(() => checkNow() !== null);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said(RUNNING));
+      await settle(() => (reads ?? 0) >= 4);
+      expect(said(recorded("목록을 읽음"))).toBe(false);
+      expect(said(RUNNING)).toBe(true);
+      await settle(() => said(recorded("목록을 읽음")));
+      expect(said(recorded("목록을 읽음"))).toBe(true);
+      expect(reads).toBeGreaterThanOrEqual(5);
     });
   });
 
