@@ -132,6 +132,7 @@ export {
   reconcileProviderExchanges,
 } from "./limits/provider-exchanges.ts";
 export * from "./memory/memory-store.ts";
+export * from "./memory/refusal-list.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
 export * from "./scheduler/scheduler-store.ts";

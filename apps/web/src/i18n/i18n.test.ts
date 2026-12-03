@@ -33,6 +33,7 @@ import {
   agentConversationsKo,
 } from "./agent-conversations.ts";
 import { agentGitHubEn, agentGitHubJa, agentGitHubKo } from "./agent-github.ts";
+import { agentMemoryEn, agentMemoryJa, agentMemoryKo } from "./agent-memory.ts";
 import { agentsEn, agentsJa, agentsKo } from "./agents.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
@@ -389,6 +390,7 @@ describe("i18n", () => {
         agentGitHubKo,
         agentAccessKo,
         agentConversationsKo,
+        agentMemoryKo,
         usageKo,
         achievementsKo,
         achievementRulesKo,
@@ -426,6 +428,7 @@ describe("i18n", () => {
         agentGitHubJa,
         agentAccessJa,
         agentConversationsJa,
+        agentMemoryJa,
         usageJa,
         achievementsJa,
         achievementRulesJa,
@@ -463,6 +466,7 @@ describe("i18n", () => {
         agentGitHubEn,
         agentAccessEn,
         agentConversationsEn,
+        agentMemoryEn,
         usageEn,
         achievementsEn,
         achievementRulesEn,

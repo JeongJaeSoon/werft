@@ -100,6 +100,7 @@ import {
   listLinkedAccountsResponseSchema,
   listLoginProvidersResponseSchema,
   listMembersResponseSchema,
+  listMemoryHarvestRefusalsResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsResponseSchema,
   listOwnerlessAgentsResponseSchema,
@@ -501,6 +502,8 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/slack-bindings": listSlackBindingsResponseSchema,
   "GET /v1/agents/{id}/slack/judgments": getSlackJudgmentsResponseSchema,
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
+  "GET /v1/agents/{id}/memory/refusals":
+    listMemoryHarvestRefusalsResponseSchema,
   "GET /v1/agents/{id}/slack/instructions-head":
     getSlackInstructionsHeadResponseSchema,
   "PUT /v1/agents/{id}/slack-bindings": putSlackBindingResponseSchema,
