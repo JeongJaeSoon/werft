@@ -21,10 +21,7 @@ import {
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
-import {
-  SLACK_PERMANENT_SEND_ERRORS,
-  SLACK_SEND_MAX_ATTEMPTS,
-} from "./slack-send-result.ts";
+import { SLACK_PERMANENT_SEND_ERRORS } from "./slack-send-result.ts";
 
 const TABLE_REPLY = [
   "저장소는 2개입니다.",
@@ -174,7 +171,7 @@ describe("slackOutboxSettleFor", () => {
       fc.property(
         transientError,
         fc.constantFrom(...SLACK_PERMANENT_SEND_ERRORS),
-        fc.integer({ min: SLACK_SEND_MAX_ATTEMPTS, max: 1_000_000 }),
+        fc.integer({ min: 5, max: 1_000_000 }),
         (error, permanent, late) => {
           const failing = response({ body: { ok: false, error } });
           const waits = [1, 2, 3, 4].map((attempts) =>
@@ -187,7 +184,7 @@ describe("slackOutboxSettleFor", () => {
               retryInMs,
             })),
           );
-          for (const attempts of [SLACK_SEND_MAX_ATTEMPTS, late])
+          for (const attempts of [5, late])
             expect(slackOutboxSettleFor(attempts, failing)).toEqual({
               status: "failed",
               errorCode: error,
@@ -202,9 +199,7 @@ describe("slackOutboxSettleFor", () => {
         },
       ),
       {
-        examples: [
-          ["internal_error", "not_in_channel", SLACK_SEND_MAX_ATTEMPTS],
-        ],
+        examples: [["internal_error", "not_in_channel", 5]],
       },
     );
   });
@@ -247,7 +242,7 @@ describe("slackOutboxSettleFor", () => {
             });
           else
             expect(settled).toEqual(
-              attempts < SLACK_SEND_MAX_ATTEMPTS
+              attempts < 5
                 ? {
                     status: "pending",
                     errorCode: `http_${httpStatus}`,
