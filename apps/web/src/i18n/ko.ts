@@ -4,6 +4,7 @@ import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentGitHubKo } from "./agent-github.ts";
+import { agentMemoryKo } from "./agent-memory.ts";
 import { agentsKo } from "./agents.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
@@ -438,6 +439,7 @@ export const ko = {
   ...agentGitHubKo,
   ...agentAccessKo,
   ...agentConversationsKo,
+  ...agentMemoryKo,
   ...usageKo,
   ...achievementsKo,
   ...achievementRulesKo,

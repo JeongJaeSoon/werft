@@ -59,6 +59,7 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
+  createPostgresMemoryRefusalListStore,
   createPostgresMemoryStore,
   createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
@@ -177,6 +178,7 @@ import {
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
+  createMemoryRefusalListService,
   createMemoryService,
   createModelMoveRunner,
   createOutcomeRefresher,
@@ -465,6 +467,7 @@ import {
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
+import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -968,6 +971,11 @@ const conversationTurnList = createConversationTurnListService({
   authorization,
   agents: agentStore,
   store: createPostgresConversationTurnListStore(db),
+});
+const memoryRefusalList = createMemoryRefusalListService({
+  authorization,
+  agents: agentStore,
+  store: createPostgresMemoryRefusalListStore(db),
 });
 const slackInstructionsHead = createInstructionsHeadService({
   authorization,
@@ -2542,6 +2550,7 @@ const app = createApiApp({
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
     registerConversationTurnRoutes(router, conversationTurnList);
+    registerMemoryRefusalRoutes(router, memoryRefusalList);
     registerSlackInstructionsHeadRoutes(router, slackInstructionsHead);
     registerSlackChannelRoutes(router, { service: slackChannels, logger });
     registerSlackAppRoutes(router, {
