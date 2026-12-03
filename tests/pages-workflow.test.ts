@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
@@ -134,6 +141,28 @@ describe("pages.yml", () => {
       "scripts/pages-site.sh docs-out _site",
     );
     expect(existsSync(join(root, "scripts/pages-site.sh"))).toBe(true);
+  });
+
+  test("the assembled site holds the specification the API reference reads", () => {
+    const work = mkdtempSync(join(tmpdir(), "pages-site-"));
+    try {
+      const docs = join(work, "docs-out");
+      const site = join(work, "site");
+      mkdirSync(docs);
+      const run = Bun.spawnSync(["bash", "scripts/pages-site.sh", docs, site], {
+        cwd: root,
+      });
+      expect(run.exitCode).toBe(0);
+      const page = readFileSync(join(site, "api/index.html"), "utf8");
+      const url = page.match(/data-url="([^"]+)"/)?.[1];
+      expect(url).toBeDefined();
+      const served = readFileSync(join(site, "api", url ?? ""));
+      expect(served.equals(readFileSync(join(root, "docs/openapi.json")))).toBe(
+        true,
+      );
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 });
 

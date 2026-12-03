@@ -139,6 +139,7 @@ integration("session share scopes over HTTP on PostgreSQL", () => {
       decisions: createPostgresDecisionLog(db),
     });
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

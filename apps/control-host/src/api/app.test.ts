@@ -57,6 +57,8 @@ test("serves the API reference with same-origin test requests and no authenticat
   expect(nonce).toBeDefined();
   expect(csp).toContain(`style-src 'nonce-${nonce}'`);
   expect(body).toContain(INTERACTIVE_CONFIGURATION_ATTRIBUTE);
+  expect(body).toContain('data-url="/v1/openapi.json"');
+  expect(body).not.toContain("./openapi.json");
   expect(body).toContain("&quot;hideTestRequestButton&quot;:false");
   expect(body).toContain(
     "&quot;preferredSecurityScheme&quot;:&quot;bearerApiKey&quot;",

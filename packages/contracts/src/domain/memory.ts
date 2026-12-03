@@ -68,12 +68,14 @@ export type MemoryHarvestRefusalReason =
 /**
  * Why a turn's harvest is refused whole, before any file of it is read: the
  * session has no such turn of the attempt that asks, the session is another
- * agent's, the agent's memory is off, or the turn may not write it.
+ * agent's, the agent's memory is off, the attempt was never handed the
+ * folder, or the turn may not write it.
  */
 export const MEMORY_HARVEST_TURN_REFUSAL_VALUES = [
   "no_turn",
   "other_agent",
   "memory_off",
+  "memory_not_mounted",
   "turn_not_read_write",
 ] as const;
 export type MemoryHarvestTurnRefusal =

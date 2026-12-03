@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -8,6 +9,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -246,6 +248,31 @@ describe("the agent's memory folder on a worker", () => {
       { path: "MEMORY.md", baseRevision: 3, body: "- edited\n" },
       { path: "fresh.md", baseRevision: null, body: "fresh\n" },
       { path: "people/kim.md", baseRevision: null, body: "kim\n" },
+      { path: "project_deploys.md", baseRevision: 4, body: null },
+    ]);
+  });
+
+  test("only the folder at its own place under HOME is looked at: a copy under another name hands nothing in, and a folder moved away is read as its files deleted, not from where it went", () => {
+    const at = home();
+    const folder = new MemoryFolder(
+      at,
+      FILES.map((file, index) => ({ ...file, revision: index + 3 })),
+    );
+    folder.layOut();
+    folder.turnStarts("read_write");
+    const elsewhere = join(at, ".memory-moved");
+    cpSync(folder.path, elsewhere, { recursive: true });
+    writeFileSync(join(elsewhere, "smuggled.md"), "new in the copy\n");
+    writeFileSync(join(elsewhere, "MEMORY.md"), "- edited in the copy\n");
+    writeFileSync(join(at, "loose.md"), "beside the folder\n");
+    expect(folder.changes()).toEqual([]);
+
+    rmSync(elsewhere, { recursive: true });
+    renameSync(folder.path, elsewhere);
+    writeFileSync(join(elsewhere, "smuggled.md"), "new where it went\n");
+    expect(folder.changes()).toEqual([
+      { path: "MEMORY.md", baseRevision: 3, body: null },
+      { path: "notes/deep/a.md", baseRevision: 5, body: null },
       { path: "project_deploys.md", baseRevision: 4, body: null },
     ]);
   });

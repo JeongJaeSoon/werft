@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { MemoryFilesRequest } from "@werft-ai/contracts";
-import type { AgentInput, RuntimeEvent } from "@werft-ai/runtime-core";
+import {
+  type AgentInput,
+  type RuntimeEvent,
+  WorkerGatewayRequestError,
+} from "@werft-ai/runtime-core";
 import type { WorkerTimeouts } from "./config.ts";
 import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
 import { noWorkspace } from "./testing/no-workspace.ts";
@@ -291,6 +295,37 @@ describe("the agent's memory folder through the worker host", () => {
       "turn ended",
     ]);
     expect(warned).toContain("worker.memory.not_harvested");
+  });
+
+  test("a turn whose finalize was not taken hands nothing in: what it left is put back", async () => {
+    const { gateway, worker, seen, harvests } = setup({
+      agentMemory: true,
+      // From the second turn on, no finalize is taken.
+      harvest: async () => {
+        gateway.finalizeFailure = new WorkerGatewayRequestError(
+          409,
+          "REVISION_CONFLICT",
+          "the stream moved",
+          false,
+        );
+      },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    await worker.runLoop().catch(() => {});
+
+    expect(gateway.finalized.map((taken) => taken.turn_id)).toEqual(["1"]);
+    expect(
+      harvests.map((scope) => (scope as { turn_id: string }).turn_id),
+    ).toEqual(["1"]);
+    expect(seen.slice(2)).toEqual([
+      "turn starts read_write",
+      "input one",
+      "harvest 1 finalized=true",
+      "turn starts read_write",
+      "input two",
+      "turn ended",
+    ]);
   });
 
   test("a turn that failed hands nothing in, though it might write: what it left is put back", async () => {

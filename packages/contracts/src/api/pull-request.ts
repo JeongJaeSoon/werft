@@ -144,13 +144,11 @@ export const updatePullRequestRequestSchema = z
 
 /**
  * Where the body the platform wrote came from: `agent` is the legacy `body`
- * as written, `platform` the default template. `repository` and `workspace`
- * name a template from the repository or workspace settings, with its path
- * (`skipped` says why one was passed over).
+ * as written, `platform` the default template, `repository` the repository's
+ * template, with its path (`skipped` says why one was passed over).
  */
 export const PULL_REQUEST_BODY_SOURCE_KINDS = [
   "repository",
-  "workspace",
   "agent",
   "platform",
 ] as const;

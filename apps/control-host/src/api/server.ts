@@ -63,7 +63,6 @@ import {
   createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
-  createPostgresPullRequestSettingsStore,
   createPostgresPullRequests,
   createPostgresPushIntents,
   createPostgresPushRequests,
@@ -1684,11 +1683,9 @@ const githubWorkFor = (authorization: AuthorizationPolicy) =>
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
 const githubCallback = githubCallbackUrl(consoleOrigin);
-const pullRequestSettings = createPostgresPullRequestSettingsStore(db);
 const githubSettings = createGitHubSettingsService({
   authorization,
   store: githubSettingsStore,
-  pullRequestSettings,
   oauth: githubOAuth,
   callbackUrl: githubCallback,
   secretsOn: true,
@@ -1728,7 +1725,6 @@ const agentWorkspaceMcp = createAgentWorkspaceMcpService({
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
-  settings: pullRequestSettings,
 });
 const pushStore = createPostgresPushRequests(db);
 const pushIntentStore = createPostgresPushIntents(db);
@@ -1750,7 +1746,6 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     gate: github,
     redact: sanitizeText,
     attribution: sessionAttribution,
-    settings: pullRequestSettings,
     consoleOrigin,
     logger,
   });
@@ -2110,8 +2105,6 @@ const workers = createWorkerGateway({
     store: sessionAttribution,
     ledger: commitAttributions,
     consoleOrigin,
-    sessionLink: async (workspaceId) =>
-      (await pullRequestSettings.get(workspaceId)).settings.session_link,
     appBotUserId: wireAppBotUsers({ logger }),
     commitPin: {
       resolver: githubResolver,

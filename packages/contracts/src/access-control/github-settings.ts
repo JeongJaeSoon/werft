@@ -99,27 +99,16 @@ export const GITHUB_CEILING_DEFAULT: GitHubCeiling = {
   merge: false,
 };
 
-/**
- * How the platform lays out a pull request body. `on` fills a template with the
- * agent's fields; `off` keeps the repository's and the workspace's templates
- * out of it, so the fields land on the platform's default layout.
- */
+// Pull request settings are retired: a pull request uses the repository's
+// template, else the platform's, and always links the session. The schemas
+// stay for the reads, which answer the defaults until they are removed.
 export const PULL_REQUEST_FORMATTING_VALUES = ["on", "off"] as const;
-/**
- * `repository_first`: the repository's own template, the workspace's when it
- * has none. `override`: the workspace's template always (the repository's is
- * not read), the platform's default when the workspace sets none.
- */
 export const PULL_REQUEST_TEMPLATE_MODE_VALUES = [
   "repository_first",
   "override",
 ] as const;
-/**
- * What names the session in a pull request's tail and in the commit trailer:
- * its console address, or only its id (nothing of the console's host leaves).
- */
 export const PULL_REQUEST_SESSION_LINK_VALUES = ["url", "id"] as const;
-/** A template's size in UTF-8 bytes, a repository's and a workspace's alike. */
+/** A repository template's size limit in UTF-8 bytes. */
 export const PULL_REQUEST_TEMPLATE_MAX_BYTES = 16 * 1024;
 
 export const pullRequestTemplateTextSchema = z
@@ -133,28 +122,18 @@ export const pullRequestTemplateTextSchema = z
 export const pullRequestSettingsSchema = z
   .object({
     formatting: z.enum(PULL_REQUEST_FORMATTING_VALUES),
-    /** Null: the platform's default template. */
     default_template: pullRequestTemplateTextSchema.nullable(),
     template_mode: z.enum(PULL_REQUEST_TEMPLATE_MODE_VALUES),
     session_link: z.enum(PULL_REQUEST_SESSION_LINK_VALUES),
   })
   .strict();
 
-/** What no saved setting reads as. */
 export const DEFAULT_PULL_REQUEST_SETTINGS: PullRequestSettings = {
   formatting: "on",
   default_template: null,
   template_mode: "repository_first",
   session_link: "url",
 };
-
-/** `details.reason_code` of a template the platform will not lay text around. */
-export const PULL_REQUEST_TEMPLATE_REFUSAL_VALUES = [
-  "template_too_large",
-  "template_not_utf8",
-  // A comment left open, or markup the platform cannot put text around.
-  "template_unsupported",
-] as const;
 
 /** `details.reason_code` of a refused GitHub token (`GITHUB_REFUSED`). */
 export const GITHUB_REFUSAL_VALUES = [
@@ -554,9 +533,9 @@ export const githubSettingsResponseSchema = z.object({
     review: z.number().int().nonnegative(),
   }),
   oauth: githubOAuthSchema,
-  /** The pull request layout; the defaults until first saved. */
+  /** Deprecated: always the defaults. */
   pull_request: pullRequestSettingsSchema,
-  /** Its own revision, 0 until first saved: saving it never moves `revision`. */
+  /** Deprecated: always 0. */
   pull_request_revision: z.number().int().nonnegative(),
   /** Every registered App, author ones first; several may share a role. */
   connections: z.array(githubSettingsConnectionSchema),
@@ -582,26 +561,6 @@ export const putGitHubSettingsRequestSchema = z
   })
   .strict();
 
-/**
- * CAS on `pull_request_revision`: a stale one answers 409 REVISION_CONFLICT.
- * A template the platform will not use is 400 with a `reason_code` from
- * PULL_REQUEST_TEMPLATE_REFUSAL_VALUES.
- */
-export const putGitHubPullRequestSettingsRequestSchema = z
-  .object({
-    pull_request: pullRequestSettingsSchema,
-    revision: z.number().int().nonnegative(),
-  })
-  .strict();
-
-export const putGitHubPullRequestSettingsResponseSchema = z.object({
-  pull_request: pullRequestSettingsSchema,
-  pull_request_revision: z.number().int().positive(),
-  /** Null when the values already held: nothing changed. */
-  receipt_id: z.uuid().nullable(),
-});
-
-/** `inherit`: the workspace's `formatting` applies. */
 export const AGENT_PULL_REQUEST_FORMATTING_VALUES = [
   "inherit",
   "on",
@@ -622,13 +581,6 @@ export const pullRequestTemplateNameSchema = z
   // A lone surrogate cannot be written to the receipt's jsonb.
   .refine((name) => !/\p{Cs}/u.test(name), "not valid Unicode");
 
-/**
- * What an agent sets over the workspace's: `formatting` (`inherit` follows
- * the workspace), its own `template` (null: the workspace's), and which file
- * of a repository's `PULL_REQUEST_TEMPLATE/` directory to use when it holds
- * several. Kept apart from the GitHub policy row: saving it never makes a
- * session follow the agent's GitHub settings instead of its release.
- */
 export const agentPullRequestSettingsSchema = z
   .object({
     formatting: z.enum(AGENT_PULL_REQUEST_FORMATTING_VALUES),
@@ -643,25 +595,10 @@ export const DEFAULT_AGENT_PULL_REQUEST_SETTINGS: AgentPullRequestSettings = {
   template_name: null,
 };
 
+/** Deprecated: always the defaults, at revision 0. */
 export const agentPullRequestResponseSchema = z.object({
   pull_request: agentPullRequestSettingsSchema,
-  /** 0 while the agent has saved none. A save sends it back as `revision`. */
   pull_request_revision: z.number().int().nonnegative(),
-});
-
-/** CAS on `pull_request_revision`; refusals as for the workspace's. */
-export const putAgentPullRequestSettingsRequestSchema = z
-  .object({
-    pull_request: agentPullRequestSettingsSchema,
-    revision: z.number().int().nonnegative(),
-  })
-  .strict();
-
-export const putAgentPullRequestSettingsResponseSchema = z.object({
-  pull_request: agentPullRequestSettingsSchema,
-  pull_request_revision: z.number().int().positive(),
-  /** Null when the values already held: nothing changed. */
-  receipt_id: z.uuid().nullable(),
 });
 
 // Printable ASCII without spaces, as GitHub hands it out; a pasted space or
@@ -734,18 +671,6 @@ export type AgentPullRequestSettings = z.infer<
 >;
 export type AgentPullRequestResponse = z.infer<
   typeof agentPullRequestResponseSchema
->;
-export type PutAgentPullRequestSettingsRequest = z.infer<
-  typeof putAgentPullRequestSettingsRequestSchema
->;
-export type PutAgentPullRequestSettingsResponse = z.infer<
-  typeof putAgentPullRequestSettingsResponseSchema
->;
-export type PutGitHubPullRequestSettingsRequest = z.infer<
-  typeof putGitHubPullRequestSettingsRequestSchema
->;
-export type PutGitHubPullRequestSettingsResponse = z.infer<
-  typeof putGitHubPullRequestSettingsResponseSchema
 >;
 export type GitHubPurpose = z.infer<typeof githubPurposeSchema>;
 export type GitHubAppRole = z.infer<typeof githubAppRoleSchema>;

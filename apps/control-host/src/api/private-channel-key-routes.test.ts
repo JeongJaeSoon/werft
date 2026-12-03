@@ -153,6 +153,7 @@ function app(reached: Record<string, unknown> = {}) {
   const store = (name: string) =>
     name in reached ? (reached[name] as never) : unreached(name);
   const session = createSessionService({
+    place: { observe: async () => {} },
     limits: store("limits"),
     authorization,
     catalog: unreached("catalog"),

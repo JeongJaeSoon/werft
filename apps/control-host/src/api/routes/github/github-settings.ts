@@ -2,14 +2,15 @@ import {
   githubSettingsResponseSchema,
   putGitHubOAuthClientSecretRequestSchema,
   putGitHubOAuthClientSecretResponseSchema,
-  putGitHubPullRequestSettingsRequestSchema,
-  putGitHubPullRequestSettingsResponseSchema,
   putGitHubSettingsRequestSchema,
   putGitHubUserLinkAppRequestSchema,
   putGitHubUserLinkAppResponseSchema,
   workspaceParamsSchema,
 } from "@werft-ai/contracts";
-import type { GitHubSettingsService } from "@werft-ai/platform";
+import {
+  type GitHubSettingsService,
+  refuseRetiredPullRequestSettings,
+} from "@werft-ai/platform";
 import type { Context } from "hono";
 import {
   type ApiEnvironment,
@@ -44,20 +45,10 @@ export function registerGitHubSettingsRoutes(
     return jsonWithSchema(context, githubSettingsResponseSchema, settings);
   });
 
-  apiRoute(router, "putGitHubPullRequestSettings", async (context) => {
-    const stored = await mapped(() =>
-      service.putPullRequest(
-        context.get("caller"),
-        lowercaseWorkspaceId(context),
-        () => parseJsonBody(context, putGitHubPullRequestSettingsRequestSchema),
-      ),
-    );
-    return jsonWithSchema(
-      context,
-      putGitHubPullRequestSettingsResponseSchema,
-      stored,
-    );
-  });
+  // Retired; 410 until the route is removed.
+  apiRoute(router, "putGitHubPullRequestSettings", (context) =>
+    mapped(async () => refuseRetiredPullRequestSettings(context.get("caller"))),
+  );
 
   apiRoute(router, "putGitHubOAuthClientSecret", async (context) => {
     const stored = await mapped(() =>

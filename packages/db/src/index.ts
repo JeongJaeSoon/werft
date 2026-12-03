@@ -59,7 +59,6 @@ export * from "./access-control/slack-settings.ts";
 export * from "./access-control/surface-bindings.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-request-drain.ts";
-export * from "./action/pull-request-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";
@@ -279,8 +278,8 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =
-  (db: Database) => (sessionId: string) =>
-    sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, sessionId);
+  (db: Database) => (of: Parameters<typeof sessionPlaceChannelsOf>[2]) =>
+    sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, of);
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>

@@ -112,10 +112,11 @@ export const lowestMemoryAccess = (
 
 /**
  * Whether a turn may hand its changed files in: only for its own session's
- * agent, and only while the agent's setting, the workspace ceiling and the
- * turn's own judgment all say read-write. The setting and the ceiling are
- * read as they stand at the harvest: lowered after the turn was handed out,
- * they close it too. A turn nothing judged may not.
+ * agent, only from an attempt that was handed the folder, and only while the
+ * agent's setting, the workspace ceiling and the turn's own judgment all say
+ * read-write. The setting and the ceiling are read as they stand at the
+ * harvest: lowered after the turn was handed out, they close it too. A turn
+ * nothing judged may not.
  */
 export function memoryHarvestRefusal(input: {
   agentId: AgentId;
@@ -123,11 +124,13 @@ export function memoryHarvestRefusal(input: {
   agentAccess: MemoryAccess;
   ceiling: MemoryAccess;
   turnAccess: MemoryAccess | null;
+  mounted: boolean;
 }): MemoryHarvestRefusal | null {
   if (input.sessionAgentId !== input.agentId) return "other_agent";
   if (lowestMemoryAccess(input.agentAccess, input.ceiling) === "off") {
     return "memory_off";
   }
+  if (!input.mounted) return "memory_not_mounted";
   return lowestMemoryAccess(
     input.agentAccess,
     input.ceiling,

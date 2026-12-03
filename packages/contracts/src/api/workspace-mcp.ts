@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { displayNameSchema } from "../access-control/workspaces.ts";
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   MCP_RESERVED_SERVER_NAMES,
   mcpServerIdSchema,
   WERFT_MCP_SERVER,
@@ -298,7 +297,7 @@ export type AgentWorkspaceMcpServer = z.infer<
   typeof agentWorkspaceMcpServerSchema
 >;
 
-/** Every server of the workspace, by name; `on` marks the agent's own. */
+/** Every server of the workspace, by name; `on` marks the ones the agent uses, all but those turned off for it. */
 export const agentWorkspaceMcpServerListSchema = z
   .object({
     items: z.array(agentWorkspaceMcpServerSchema),
@@ -309,12 +308,12 @@ export type AgentWorkspaceMcpServerList = z.infer<
   typeof agentWorkspaceMcpServerListSchema
 >;
 
-/** The whole set, replaced. */
+/** The servers the agent uses; every other server of the workspace is turned off for it. */
 export const putAgentWorkspaceMcpServersRequestSchema = z
   .object({
     server_ids: z
       .array(workspaceMcpServerIdSchema)
-      .max(AGENT_WORKSPACE_MCP_SERVERS_MAX),
+      .max(WORKSPACE_MCP_SERVERS_MAX),
   })
   .strict();
 export type PutAgentWorkspaceMcpServersRequest = z.infer<

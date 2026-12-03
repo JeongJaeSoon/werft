@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
+import type { SessionPlaceOf } from "@werft-ai/platform";
 import { createSlackChannelSharingReader } from "./slack-channel-sharing.ts";
 import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
 import {
@@ -42,8 +43,12 @@ function observer(
       unconfirmed.push(channelId);
     },
   };
+  const of: SessionPlaceOf[] = [];
   const place = createSlackSessionPlaceObserver({
-    channels: async () => channels,
+    channels: async (placeOf) => {
+      of.push(placeOf);
+      return channels;
+    },
     // The reader the api role asks with, the agent's own app and token.
     sharing: createSlackChannelSharingReader({
       apps: { findForAgent: async () => ({ id: "app-1" }) as never },
@@ -59,7 +64,7 @@ function observer(
     bindings,
     now: () => NOW,
   });
-  return { place, asked, recorded, unconfirmed };
+  return { place, asked, recorded, unconfirmed, of };
 }
 
 describe("createSlackSessionPlaceObserver", () => {
@@ -82,7 +87,10 @@ describe("createSlackSessionPlaceObserver", () => {
       ],
       async () => "internal",
     );
-    await place.observe("sess-1", { asked: ["C0ASKED"], staleOnly: false });
+    await place.observe(
+      { sessionId: "sess-1" },
+      { asked: ["C0ASKED"], staleOnly: false },
+    );
     expect(asked).toEqual(["C0FRESH", "C0NEVER", "C0OLD", "C0SHAREDOLD"]);
     expect(recorded).toEqual([
       ["C0FRESH", false],
@@ -107,8 +115,26 @@ describe("createSlackSessionPlaceObserver", () => {
       ],
       async () => "internal",
     );
-    await place.observe("sess-1", { asked: [], staleOnly: true });
+    await place.observe(
+      { sessionId: "sess-1" },
+      { asked: [], staleOnly: true },
+    );
     expect(asked).toEqual(["C0OLD"]);
+  });
+
+  test("a word of not shared holds five minutes: told 4m59s ago it is not asked about for an MCP call, told 5m01s ago it is", async () => {
+    const { place, asked } = observer(
+      [
+        channel("C0JUSTFRESH", { externalSharedAt: ago(4 * 60_000 + 59_000) }),
+        channel("C0JUSTOLD", { externalSharedAt: ago(5 * 60_000 + 1_000) }),
+      ],
+      async () => "internal",
+    );
+    await place.observe(
+      { sessionId: "sess-1" },
+      { asked: [], staleOnly: true },
+    );
+    expect(asked).toEqual(["C0JUSTOLD"]);
   });
 
   test("a channel shared since with no event is recorded shared on the ask", async () => {
@@ -116,7 +142,10 @@ describe("createSlackSessionPlaceObserver", () => {
       [channel("C0OPS")],
       async () => "external",
     );
-    await place.observe("sess-1", { asked: [], staleOnly: false });
+    await place.observe(
+      { sessionId: "sess-1" },
+      { asked: [], staleOnly: false },
+    );
     expect(recorded).toEqual([["C0OPS", true]]);
     expect(unconfirmed).toEqual([]);
   });
@@ -132,9 +161,25 @@ describe("createSlackSessionPlaceObserver", () => {
           throw error;
         },
       );
-      await place.observe("sess-1", { asked: [], staleOnly: false });
+      await place.observe(
+        { sessionId: "sess-1" },
+        { asked: [], staleOnly: false },
+      );
       expect(recorded).toEqual([]);
       expect(unconfirmed).toEqual(["C0OPS"]);
     }
+  });
+
+  test("a session not made yet under a conversation asks about the conversation's channel: shared with no event is recorded shared, no answer unconfirms it", async () => {
+    const unmade = { agentId: "agent-1", parentConversationId: "conv-1" };
+    const shared = observer([channel("C0OPS")], async () => "external");
+    await shared.place.observe(unmade, { asked: [], staleOnly: false });
+    expect(shared.of).toEqual([unmade]);
+    expect(shared.recorded).toEqual([["C0OPS", true]]);
+    const silent = observer([channel("C0OPS")], async () => {
+      throw new SlackApiError("conversations.info", "timeout", false);
+    });
+    await silent.place.observe(unmade, { asked: [], staleOnly: false });
+    expect(silent.unconfirmed).toEqual(["C0OPS"]);
   });
 });

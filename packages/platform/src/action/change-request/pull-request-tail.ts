@@ -67,8 +67,6 @@ export function pushRequestMarkerOf(body: string): string | null {
 export function pullRequestTail(input: {
   sessionId: string;
   sessionUrl: string | null;
-  /** `id` leaves the console link out; the session id is always there. */
-  sessionLink?: "url" | "id";
   commit: string;
   pushRequestId: string;
   record: SessionAttributionRecord | null;
@@ -98,9 +96,7 @@ export function pullRequestTail(input: {
           ? "none (App only)"
           : "GitHub account not linked (App only)";
   const link =
-    input.sessionUrl === null || input.sessionLink === "id"
-      ? ""
-      : ` · [session](<${input.sessionUrl}>)`;
+    input.sessionUrl === null ? "" : ` · [session](<${input.sessionUrl}>)`;
   const lines = [
     "---",
     PULL_REQUEST_TAIL_MARKER,

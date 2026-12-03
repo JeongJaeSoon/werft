@@ -49,7 +49,11 @@ import {
   memoryRevisions,
   memoryWorkspaceSettings,
 } from "../schema.ts";
-import { memorySessionOf, memoryTurnOf } from "../sessions/index.ts";
+import {
+  markMemoryMounted,
+  memorySessionOf,
+  memoryTurnOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { memoryCeilingOf } from "./ceiling.ts";
@@ -226,6 +230,7 @@ async function harvestIn(
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
     turnAccess: row.memoryAccess as MemoryAccess | null,
+    mounted: row.mounted,
   });
   if (refused !== null) return { refused };
 
@@ -610,18 +615,23 @@ export function createPostgresMemoryStore(db: Database): MemoryStore {
     },
 
     async recordMount(attemptId: AttemptId, files) {
-      if (files.length === 0) return;
-      await db
-        .insert(memoryMounts)
-        .values(
-          files.map((file) => ({
-            attemptId,
-            documentId: file.documentId,
-            revision: file.revision,
-            path: file.path,
-          })),
-        )
-        .onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        // An empty folder is a mount too: its attempt's turns write the
+        // agent's first files.
+        await markMemoryMounted(tx, attemptId);
+        if (files.length === 0) return;
+        await tx
+          .insert(memoryMounts)
+          .values(
+            files.map((file) => ({
+              attemptId,
+              documentId: file.documentId,
+              revision: file.revision,
+              path: file.path,
+            })),
+          )
+          .onConflictDoNothing();
+      });
     },
 
     async revision(workspaceId, agentId, documentId, revision) {

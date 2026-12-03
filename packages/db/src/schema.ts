@@ -1127,8 +1127,9 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
   // The repositories agent sessions may reach. Null allows none. `revision`
   // covers it.
   repositoryCeiling: jsonb("repository_ceiling").$type<unknown>(),
-  // How pull request bodies are laid out. Null reads as the defaults. Its
-  // own revision keeps a save here from conflicting with one of the ceiling.
+  // contract: no code reads or writes `pull_request` or
+  // `pull_request_revision` since the release after v0.6.6, their last user.
+  // A later release drops them.
   pullRequest: jsonb("pull_request").$type<unknown>(),
   pullRequestRevision: integer("pull_request_revision").notNull().default(0),
   oauthClientSecretSet: boolean("oauth_client_secret_set")
@@ -3691,6 +3692,10 @@ export const attempts = pgTable(
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),
+    // When this attempt was handed its agent's memory folder to lay out, an
+    // empty one too. Null for an attempt handed none: its turns hand nothing
+    // in.
+    memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -4977,8 +4982,9 @@ export const workspaceMcpServers = pgTable(
   ],
 );
 
-// The workspace servers an agent turned on; at most 8 per agent, which the
-// writer holds under the agent's lock. Both keys carry the workspace, so a
+// An agent's own word on a workspace server. No row: the agent uses the
+// server, as it uses every server of its workspace; `enabled` false: an
+// agent admin turned it off. Both keys carry the workspace, so a
 // row cannot pair an agent with another workspace's server.
 export const agentWorkspaceMcpServers = pgTable(
   "agent_workspace_mcp_servers",
@@ -4991,6 +4997,7 @@ export const agentWorkspaceMcpServers = pgTable(
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    enabled: boolean().notNull().default(true),
   },
   (table) => [
     primaryKey({ columns: [table.agentId, table.serverId] }),
@@ -5069,10 +5076,8 @@ export const workspaceMcpConnections = pgTable(
   ],
 );
 
-// How an agent's pull request bodies differ from the workspace's. Apart from
-// `agent_github_settings`: a row there makes the agent's sessions follow it
-// instead of their release, and saving a template must not do that. No row:
-// the workspace's values apply. `template` is never read back into a receipt.
+// contract: no code reads or writes this table since the release after
+// v0.6.6, its last user. A later release drops it.
 export const agentPullRequestSettings = pgTable(
   "agent_pull_request_settings",
   {

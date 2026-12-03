@@ -61,6 +61,12 @@ integration("a memory harvest on PostgreSQL", () => {
     );
     const attemptId = `att_${randomUUID()}` as AttemptId;
     await pool.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+      [attemptId, sessionId],
+    );
+    // Handed the agent's folder, empty as it is: its turn may hand files in.
+    await memory.recordMount(attemptId, []);
+    await pool.query(
       "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, 1, 'hi', 'completed', 'read_write', $2)",
       [sessionId, attemptId],
     );

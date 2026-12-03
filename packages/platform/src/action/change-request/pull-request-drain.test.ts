@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_PULL_REQUEST_SETTINGS } from "@werft-ai/contracts";
 import { createAuthorizationPolicy } from "../../access-control/policy.ts";
 import {
   repositoryBinding,
@@ -193,13 +192,6 @@ function harness(
       githubLinkOf: async () => null,
       lastRequesterOf: async () => null,
       requesterOfPushRequest: async () => null,
-    },
-    settings: {
-      get: async () => ({
-        settings: DEFAULT_PULL_REQUEST_SETTINGS,
-        revision: 1,
-      }),
-      agentOfSession: async () => null,
     },
     consoleOrigin: "https://console.example.com",
     logger: { warn: () => {} },
