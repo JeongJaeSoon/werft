@@ -36,6 +36,7 @@ import {
 import { rsaPrivateKey } from "../github/index.ts";
 import {
   type InstallationHostsCause,
+  installationHostsRetry,
   installationHostsUnknown,
 } from "../ports/installation-hosts.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
@@ -375,10 +376,12 @@ export function createSettingsConsoleService(deps: {
         judged.problem === "installation_hosts_unavailable" ||
         judged.problem === "installation_hosts_pending"
       ) {
-        throw refused(
-          judged.problem,
-          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved, try again`,
+        const retry = installationHostsRetry(judged.cause);
+        throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
+          `connections.${id}.endpoint: ${installationHostsUnknown(judged.cause, judged.problem === "installation_hosts_pending")}; nothing was saved${retry === undefined ? "" : ", try again"}`,
+          retry,
+          { reason_code: judged.problem },
         );
       }
       throw judged.problem === "unreachable"
