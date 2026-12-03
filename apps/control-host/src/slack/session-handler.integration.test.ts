@@ -7587,6 +7587,45 @@ describe.each(ENGINES)(
       }
     });
 
+    test("a member's reply behind a post that waits is not taken with the first mention either: the turn stops at the first post it may not take", async () => {
+      slack.users.set(SECOND, { isRestricted: true });
+      try {
+        const fixture = await releasedTogether("admin", false, (fixture) =>
+          deliver(
+            fixture,
+            message("100.000550", {
+              thread_ts: "100.000100",
+              text: "the build log is attached",
+            }),
+          ).then(() => undefined),
+        );
+        const turn = await leased();
+        expect(turn.input.text).toBe("check the build");
+        expect(turn.input.text).not.toContain("the build log is attached");
+        expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      } finally {
+        slack.users.delete(SECOND);
+      }
+    });
+
+    test("a turn of mentions taken together is the first mention's author's request, whoever wrote the others", async () => {
+      const fixture = await releasedTogether();
+      const requesters = (
+        await db
+          .select({ subject: schema.conversationTurns.slackSubject })
+          .from(schema.conversationTurns)
+          .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+          .orderBy(schema.conversationTurns.createdAt)
+      ).map((row) => ({
+        slackUserId: row.subject?.slackUserId,
+        userId: row.subject?.subject.principal?.id,
+      }));
+      // The task's own turn, then the one of all three posts.
+      expect(requesters).toHaveLength(2);
+      expect(requesters[1]?.slackUserId).toBe(PERSON);
+      expect(requesters[1]?.userId).toBe(requesters[0]?.userId);
+    });
+
     const toSecond = () =>
       ephemerals().filter((posted) => posted.userId === SECOND);
     const failedEvents = (fixture: Fixture) =>
