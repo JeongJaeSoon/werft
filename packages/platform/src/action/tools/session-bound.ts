@@ -68,5 +68,11 @@ export function actorFor(
     subject: { principal: unscoped, surface: { kind: "api" } },
     requestId,
   };
-  return { caller, principal: unscoped, ownerId, verified: true };
+  return {
+    caller,
+    principal: unscoped,
+    ownerId,
+    verified: true,
+    toolCallRequestId: requestId,
+  };
 }

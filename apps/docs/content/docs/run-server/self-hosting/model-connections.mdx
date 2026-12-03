@@ -28,6 +28,7 @@ admin 로그인, 사용할 모델의 key 또는 사설 모델 endpoint, 세션�
    - LiteLLM은 프록시가 돌려준 목록을 그대로 보인다.
    - 저장된 모델을 공급자가 더는 알려 주지 않으면 체크된 채 **목록에 없음**으로 표시된다. 저절로 빠지지 않으며, 체크를 풀고 저장해야 빠진다.
    - 서버는 key를 egress 자격 증명 허용 목록(`EGRESS_CREDENTIAL_ALLOWLIST`, 사설 서버는 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에 있는 호스트에만 보낸다. 허용 목록이 비었거나 호스트가 없거나, 공급자가 key를 거절하거나 닿지 않으면 창에 그 이유가 보인다. 목록을 못 읽어도 저장된 목록은 그대로 저장할 수 있다. key와 공급자의 답 본문은 응답과 로그에 남지 않는다.
+   - 이름이 설치 내부 주소로 풀리는 모델 서버(내부 네트워크의 서버)는 요청 본문에 `acknowledge_private: true`가 있어야 만들어지고, 없으면 `private_address_unacknowledged`로 거절된다. 웹 화면의 **연결 추가**는 이 값을 보내지 않으므로 그런 연결은 API(`POST /v1/installation/settings/connections`)로 만든다.
    - 목록에서 뺀 모델에 다음 판(같은 계열의 더 높은 순위)이 목록에 있으면, 그 모델로 도는 에이전트와 세션은 다음 판으로 옮겨 간다(`model_families`).
 3. 에이전트를 만들 때 **릴리스** 단계에서 이 연결을 고른다([만들기](/agents/create)). 이 연결의 release는 `auto` 권한 모드로 돈다.
 

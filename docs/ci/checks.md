@@ -183,6 +183,14 @@ bun run check:fast
 - 필수 이름은 그 workflow의 job이 낸다. API로 check run을 만들어 내지 않는다.
 - 경로 filter로만 도는 workflow는 필수로 만들지 않는다. 돌지 않는 PR이 영원히 기다린다. 필수로 지켜야 하면 `ci.yml`의 계획에 넣고 집계 job이 읽게 한다.
 
+### 취소된 릴리스 push run
+
+main push는 `ci.yml`에서 한 group(`CI-push-main`)을 같이 쓴다. 한 run이 돌고 기다리는 run은 하나뿐이라, 기다리던 run은 더 새 push가 오면 바뀌어 cancelled된다. commit이 둘 이상인 push와, 맨 위 commit 메시지에 `release`나 `changelog`가 든 push는 자기 group을 가져 이런 일이 없다. 그 낱말이 없는 릴리스 commit의 push run은 cancelled될 수 있다.
+
+- 알아보기: `release-auto.sh ci`가 `ci.yml on <sha> concluded cancelled: <run 주소>`로 실패한다.
+- 다시 열기: main head의 push run이 통과한 뒤 `images.yml`을 `main`에서 손으로 실행한다(`gh workflow run images.yml --ref main`). 그 head에 conformance와 `k8s-smoke` 근거가 없으면(push run이 계획하지 않았으면) 먼저 `gh workflow run ci.yml --ref main -f only=conformance`와 `-f only=k8s-smoke`로 통과시킨다.
+- 이 run이 내는 것은 cancelled된 commit이 아니라 그 시점의 main head다. 맨 위 `## vX.Y.Z` 제목의 태그와 GitHub Release가 둘 다 없을 때만 릴리스하고, 거치는 검사와 `release` 환경 승인은 merge로 연 릴리스와 같다.
+
 ### 재시도
 
 - 새로 넣는 재시도는 infra 단계에만 둔다: 이미지 pull, 서비스 기동, registry에 올린 직후의 읽기, 배포 API.

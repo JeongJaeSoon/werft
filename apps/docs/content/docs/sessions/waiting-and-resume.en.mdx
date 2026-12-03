@@ -101,7 +101,7 @@ Reference: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-reques
 </Tab>
 </Tabs>
 
-To allow, use `"action": "allow"`. `reason` goes only with a denial, and is optional there. On a denial, the model receives it as the tool result and continues the turn. An allow with a `reason` is refused with `400`, and the request stays open; its `error.details.reason_code` is `note_not_accepted`. When the answers of a parked turn no longer fit in one message, it is `answer_too_long`. The response's `approval` records who answered (`answered_by`) and where (`surface`: `api`, `web`, `slack`).
+To allow, use `"action": "allow"`. `reason` goes only with a denial, and is optional there. On a denial, the model receives it as the tool result and continues the turn. An allow with a `reason` is refused with `400`, and the request stays open; its `error.details.reason_code` is `note_not_accepted`. That reason appears only for an allow whose `reason` passed the length and whitespace checks; a `reason` that fails them is refused as invalid input before it, not with this reason. When the answers of a parked turn no longer fit in one message, it is `answer_too_long`. The response's `approval` records who answered (`answered_by`) and where (`surface`: `api`, `web`, `slack`).
 
 ## Answer a question
 

@@ -27,6 +27,8 @@ Linux 試験サーバーに LocalStack を使う Compose 環境を設置しま�
 
 設置方法は[単一サーバー設置](/run-server/self-hosting/single-server)と同じく二つです。リポジトリ checkout はすべての公開タグに使え、`v*` リリースはバンドルで checkout とホストの Bun なしに設置できます。どちらでも compose ファイルと `scripts/test-ops.sh` は取得したディレクトリから読み、イメージはビルドしません。
 
+バンドルで設置した場合でも、アップグレードには checkout とホストの Bun が必要です。用意の仕方は[単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)にあります。
+
 運用データから分離した Linux サーバーで、先に [XFS の準備](/run-server/self-hosting/prepare-xfs)を完了します。試験専用の project、設置 id、ポート、状態・秘密情報ディレクトリを選びます。test-ops の既定 project 名は `werft-test-ops` で、`TEST_OPS_PROJECT` で変更します。次の例の既定パスが既存環境で使われている場合は、別のパスと `TEST_OPS_*` 値を指定します。
 
 <a id="단계" />
@@ -144,7 +146,7 @@ printf '%s\n' '{"services":{"x":{"image":"alpine:3"}},"networks":{"default":{}}}
 
 `preflight` が `path(s) the containers mount cannot be read by the user their container runs as` で止まった場合、括弧内のコンテナユーザーが表示されたパスを読めません。postgres（uid 999）と migrate（uid 1000）はホストのユーザーとして実行されないため、制限的な umask（`077`、`027`）で作られたリポジトリの checkout やバンドル、または他のユーザーが読めない設定文書が原因です。checkout またはバンドルのディレクトリに `chmod -R o+rX`、設定文書に `chmod o+r` を実行するか、umask `022` で取得し直します。postgres volume が初期化済みの設置は初期 SQL を再度読まないため、これまで問題が出ていなくても、この検査がある版の `upgrade`・`start` で初めて止まることがあります。
 
-アップグレードで LocalStack コンテナが再作成されると、object を失う場合があります。`status` で未回収 checkpoint が 0 件と確認できなければアップグレードを延期します。API 起動失敗と `pending.json` が重なると `reseed` も拒否され、`reset` は全データを破棄します。`backup --stop` もこの遮断を解除しません。
+アップグレードで LocalStack コンテナが再作成されると、object を失う場合があります。`status` の `sessions with uncollected checkpoints` はセッションの状態を見ず、まだ回収していない checkpoint があるセッションを数えます。閉じたセッションの checkpoint も数えるので、セッションを閉じてもこの数は 0 にならず、0 でないというだけではアップグレードを延期しません。worker イメージが変わるときは、`upgrade` が新しいイメージで各 checkpoint を復元できるかを検査し、復元できないセッションがあるときだけ拒否して(終了コード 3)、そのセッション id を一覧ファイルに書きます。検査を最後まで実行できないときは、未回収 checkpoint があるセッションがすべて一覧に載ります。一覧が閉じたセッションだけなら、checkpoint を失ってもそのセッションは `recovery_required` にならないので([Compose の停止・再起動・削除](/run-server/self-hosting/stop-compose))、一覧を確認して `--approve-sessions` で承認します。閉じていないセッションが一覧にあるときは文脈を失うので、[単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#3-upgrade와-영향-세션)の承認手順に従います。API 起動失敗と `pending.json` が重なると `reseed` も拒否され、`reset` は全データを破棄します。`backup --stop` もこの遮断を解除しません。
 
 LocalStack はコンテナが再起動すると（ホストの再起動、Docker の再起動、コンテナの再作成）メモリの object を失います。bucket は起動のたびに作り直されますが、空です。この試験設置の API はその状態でも起動を拒否せず、DB に残った未回収 checkpoint を諦めてから起動します。予告のない再起動の後にすることはなく、`reset` は使いません。
 
