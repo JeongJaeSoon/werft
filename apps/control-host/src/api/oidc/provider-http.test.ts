@@ -1,10 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { networkInterfaces } from "node:os";
+import { classifyAddress, type upstreamExchange } from "@werft-ai/system";
 import { OidcUnavailableError } from "./errors.ts";
 import {
   createProviderRequest,
   endpointProblem,
   type NetworkPolicy,
 } from "./provider-http.ts";
+import { recordedExchange } from "./test-support/recorded-exchange.ts";
 
 const REFUSE: NetworkPolicy = { plainHttp: "refuse" };
 const LOOPBACK: NetworkPolicy = { plainHttp: "loopback" };
@@ -752,5 +755,258 @@ describe("a registered public upstream", () => {
       ).toBe("address_not_allowed");
     }
     expect(sent).toEqual([]);
+  });
+});
+
+describe("an endpoint registered as private", () => {
+  const answers = (addresses: string[]) => async () =>
+    addresses.map((address) => ({ address, family: 4 }));
+  /** The installation's own hosts as each ask in turn finds them. */
+  function owning(...asks: (readonly string[] | null)[]) {
+    let asked = 0;
+    const own = async () => {
+      const now = asks[Math.min(asked, asks.length - 1)];
+      asked += 1;
+      return now === null || now === undefined ? null : new Set(now);
+    };
+    return { own, asked: () => asked };
+  }
+  const privately = (own: () => Promise<ReadonlySet<string> | null>) =>
+    ({ plainHttp: "refuse", registeredPrivate: { own } }) as NetworkPolicy;
+
+  test("is sent to over a socket at the judged address, its name kept for Host, and the installation's hosts are read again once the connection stands", async () => {
+    const calls: Parameters<typeof upstreamExchange>[] = [];
+    const hosts = owning(["postgres"]);
+    let askedAtConnection = -1;
+    const request = createProviderRequest({
+      lookup: answers(["10.0.0.5"]),
+      fetch: (async () => {
+        throw new Error("a registered private endpoint is not fetched");
+      }) as unknown as typeof fetch,
+      exchange: async (target, call) => {
+        calls.push([target, call]);
+        const before = hosts.asked();
+        await target.beforeRequest?.();
+        askedAtConnection = hosts.asked() - before;
+        return new Response("pong", { headers: { "x-a": "1" } });
+      },
+    });
+    const response = await request(
+      "http://llm.corp:4000/v1/models?limit=2",
+      {
+        method: "POST",
+        headers: { authorization: "Bearer k", Host: "elsewhere" },
+        body: "{}",
+      },
+      privately(hosts.own),
+    );
+    expect(response.status).toBe(200);
+    expect(response.text).toBe("pong");
+    expect(response.headers.get("x-a")).toBe("1");
+    // Once to judge the name's answer, once when the connection stands.
+    expect(hosts.asked()).toBe(2);
+    expect(askedAtConnection).toBe(1);
+    const [[target, call] = []] = calls;
+    expect(calls).toHaveLength(1);
+    expect({ ...target, beforeRequest: undefined }).toEqual({
+      address: "10.0.0.5",
+      port: 4000,
+      tls: null,
+      beforeRequest: undefined,
+    });
+    expect({
+      method: call?.method,
+      target: call?.target,
+      headers: call?.headers,
+      body: call?.body instanceof Uint8Array ? call.body.toString() : null,
+    }).toEqual({
+      method: "POST",
+      target: "/v1/models?limit=2",
+      headers: [
+        ["host", "llm.corp:4000"],
+        ["accept-encoding", "identity"],
+        ["authorization", "Bearer k"],
+      ],
+      body: "{}",
+    });
+  });
+
+  test("https keeps the name for the certificate, and the default port", async () => {
+    const calls: Parameters<typeof upstreamExchange>[0][] = [];
+    const request = createProviderRequest({
+      lookup: answers(["10.0.0.5"]),
+      exchange: async (target) => {
+        calls.push(target);
+        return new Response("ok");
+      },
+    });
+    await request("https://llm.corp/v1/models", {}, privately(owning([]).own));
+    expect(
+      calls.map(({ address, port, tls }) => ({ address, port, tls })),
+    ).toEqual([
+      { address: "10.0.0.5", port: 443, tls: { serverName: "llm.corp" } },
+    ]);
+    // By address there is no name to check a certificate for.
+    expect(
+      await refusal(
+        request("https://10.0.0.5/v1/models", {}, privately(owning([]).own)),
+      ),
+    ).toBe("address_not_allowed");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("an address a component took by the time the connection stands is refused with nothing written: a dial that waited on an address no one held", async () => {
+    const sent: string[] = [];
+    // Judged while no one holds 10.0.0.5; the proxy takes it and the
+    // waiting connection goes through.
+    const hosts = owning(["egress-proxy"], ["egress-proxy", "10.0.0.5"]);
+    const request = createProviderRequest({
+      lookup: answers(["10.0.0.5"]),
+      exchange: recordedExchange(sent),
+    });
+    expect(
+      await refusal(
+        request("http://llm.corp:4000/mcp", {}, privately(hosts.own)),
+      ),
+    ).toBe("address_not_allowed");
+    expect(hosts.asked()).toBe(2);
+    expect(sent).toEqual([]);
+  });
+
+  test("that refusal is the answer: no other address of the name is tried in its place", async () => {
+    const dialled: string[] = [];
+    const hosts = owning([], ["10.0.0.5"]);
+    const request = createProviderRequest({
+      lookup: answers(["10.0.0.5", "10.0.0.6"]),
+      exchange: async (target) => {
+        dialled.push(target.address);
+        await target.beforeRequest?.();
+        return new Response("ok");
+      },
+    });
+    expect(
+      await refusal(
+        request("http://llm.corp:4000/mcp", {}, privately(hosts.own)),
+      ),
+    ).toBe("address_not_allowed");
+    expect(dialled).toEqual(["10.0.0.5"]);
+  });
+
+  test("while the installation's hosts cannot be told at the connection, nothing is written", async () => {
+    for (const unreadable of [
+      async () => null,
+      async () => {
+        throw new Error("the database is away");
+      },
+    ]) {
+      const sent: string[] = [];
+      let asked = 0;
+      const request = createProviderRequest({
+        lookup: answers(["10.0.0.5"]),
+        exchange: recordedExchange(sent),
+      });
+      expect(
+        await refusal(
+          request(
+            "http://llm.corp:4000/mcp",
+            {},
+            privately(async () => {
+              asked += 1;
+              return asked === 1 ? new Set<string>() : unreadable();
+            }),
+          ),
+        ),
+      ).toBe("unreachable");
+      expect(asked).toBe(2);
+      expect(sent).toEqual([]);
+    }
+  });
+
+  test("an address that cannot be reached still gives way to the next one judged", async () => {
+    const dialled: string[] = [];
+    const request = createProviderRequest({
+      lookup: answers(["10.0.0.5", "10.0.0.6"]),
+      exchange: async (target) => {
+        dialled.push(target.address);
+        if (target.address === "10.0.0.5") {
+          throw Object.assign(new Error("refused"), { code: "ECONNREFUSED" });
+        }
+        await target.beforeRequest?.();
+        return new Response("ok");
+      },
+    });
+    const response = await request(
+      "http://llm.corp:4000/mcp",
+      {},
+      privately(owning([]).own),
+    );
+    expect(response.text).toBe("ok");
+    expect(dialled).toEqual(["10.0.0.5", "10.0.0.6"]);
+  });
+
+  describe("against a real listener on a private address of this machine", () => {
+    // The rules for a registered private endpoint refuse loopback.
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .find(
+        (entry) =>
+          entry?.family === "IPv4" &&
+          classifyAddress(entry.address) === "private",
+      )?.address;
+    let server: ReturnType<typeof Bun.serve>;
+    let arrived = 0;
+    beforeAll(() => {
+      server = Bun.serve({
+        hostname: "0.0.0.0",
+        port: 0,
+        fetch: (incoming) => {
+          arrived += 1;
+          return Response.json({
+            host: incoming.headers.get("Host"),
+            path: new URL(incoming.url).pathname,
+            sent: incoming.headers.get("x-sent"),
+          });
+        },
+      });
+    });
+    afterAll(() => server.stop(true));
+
+    test.skipIf(lan === undefined)(
+      "the request arrives only after the installation's hosts were read again, and not at all when they then hold the address",
+      async () => {
+        const request = createProviderRequest({
+          lookup: answers([lan ?? ""]),
+        });
+        const url = `http://llm.corp:${server.port}/v1/models`;
+        const arrivedAtAsk: number[] = [];
+        let taken = false;
+        const policy = privately(async () => {
+          arrivedAtAsk.push(arrived);
+          return new Set(
+            taken && arrivedAtAsk.length % 2 === 0 ? [lan ?? ""] : [],
+          );
+        });
+        const response = await request(
+          url,
+          { headers: { "x-sent": "yes" } },
+          policy,
+        );
+        expect(JSON.parse(response.text)).toEqual({
+          host: `llm.corp:${server.port}`,
+          path: "/v1/models",
+          sent: "yes",
+        });
+        expect(arrivedAtAsk).toEqual([0, 0]);
+        expect(arrived).toBe(1);
+        // A component takes the address between the judgment and the
+        // connection: the listener hears a connection and no request.
+        taken = true;
+        expect(await refusal(request(url, {}, policy))).toBe(
+          "address_not_allowed",
+        );
+        await Bun.sleep(30);
+        expect(arrived).toBe(1);
+      },
+    );
   });
 });

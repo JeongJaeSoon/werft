@@ -32,6 +32,7 @@ import {
   EGRESS_EXCHANGE_CALL_HEADER,
   EGRESS_EXCHANGES_PATH,
   EGRESS_FEATURES_HEADER,
+  EGRESS_PRIVATE_DENY_PATH,
   EGRESS_USAGE_PATH,
   egressAuthorizerConfigFromEnv,
 } from "./egress-authorizer.ts";
@@ -1999,5 +2000,131 @@ describe("egress authorizer: the private mark's feature", () => {
           : [{ route: purpose, reads: true, deny: true }],
       );
     }
+  });
+});
+
+describe("egress authorizer: the installation's hosts told again at a connection", () => {
+  const BEARER = "q".repeat(40);
+  const PRIVATE = {
+    url: "http://llm.corp:4000",
+    headers: [],
+    allow: "private",
+    deny: ["postgres"],
+  };
+  function telling(
+    privateDeny: (() => Promise<readonly string[] | null>) | undefined,
+    upstream: Record<string, unknown> = PRIVATE,
+  ) {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    const handle = createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: (async () => ({
+          session_id: "s",
+          attempt_id: "a",
+          upstream,
+        })) as never,
+        // A conversation call's token is asked first, and is not one here.
+        authorizeConversationCallEgress: (async () => null) as never,
+        authorizeObjectAccess: refuse,
+        recordConversationCallUsage: refuse,
+        authorizePackagesEgress: refuse,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse as never,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse as never,
+      },
+      logger: createLogger({ sinks: [] }),
+      token: BEARER,
+      ...(privateDeny === undefined ? {} : { privateDeny }),
+    });
+    const post = (path: string, body: unknown, bearer: string | null) =>
+      handle(
+        new Request(`http://authorizer.invalid${path}`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(bearer === null ? {} : { authorization: `Bearer ${bearer}` }),
+          },
+          body: JSON.stringify(body),
+        }),
+      );
+    return {
+      hosts: (bearer: string | null = BEARER) =>
+        post(EGRESS_PRIVATE_DENY_PATH, {}, bearer),
+      grant: async () =>
+        (await (
+          await post(
+            EGRESS_AUTHORIZER_PATH,
+            { token: "t".repeat(20), purpose: "provider" },
+            BEARER,
+          )
+        ).json()) as { upstream: Record<string, unknown> },
+    };
+  }
+
+  test("tells them as they are at each question, with no token of a call, to the proxy's bearer alone", async () => {
+    let now = ["api", "172.30.0.5"];
+    let asked = 0;
+    const { hosts } = telling(async () => {
+      asked += 1;
+      return now;
+    });
+    const first = await hosts();
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ deny: ["api", "172.30.0.5"] });
+    // A component came back at a new address since.
+    now = ["api", "172.30.0.5", "172.30.0.13"];
+    expect(await (await hosts()).json()).toEqual({
+      deny: ["api", "172.30.0.5", "172.30.0.13"],
+    });
+    expect(asked).toBe(2);
+    for (const bearer of [null, "w".repeat(40)]) {
+      expect((await hosts(bearer)).status).toBe(401);
+    }
+    expect(asked).toBe(2);
+  });
+
+  test("while they cannot be told, or name none, there is no list to go by: undecided, and named", async () => {
+    for (const untold of [
+      async () => null,
+      async () => [],
+      async () => {
+        throw new Error("the database is away");
+      },
+    ]) {
+      const response = await telling(untold).hosts();
+      expect(response.status).toBe(503);
+      expect(await response.json()).not.toHaveProperty("deny");
+    }
+    const response = await telling(async () => null).hosts();
+    expect(await response.json()).toMatchObject({
+      retryable: true,
+      details: { reason_code: "private_deny_unavailable" },
+    });
+  });
+
+  test("a private grant says they are told again when asked, and no other grant does", async () => {
+    const tell = async () => ["api"];
+    expect((await telling(tell).grant()).upstream).toEqual({
+      ...PRIVATE,
+      recheck: true,
+    });
+    for (const upstream of [
+      { url: "https://api.example.com", headers: [] },
+      { url: "https://api.example.com", headers: [], deny: ["api"] },
+      { url: "https://mcp.example.com", headers: [], allow: "public_https" },
+    ]) {
+      expect((await telling(tell, upstream).grant()).upstream).toEqual(
+        upstream,
+      );
+    }
+  });
+
+  test("an API with no hosts to tell answers the route 404, as an older one does, and its private grants do not say to ask", async () => {
+    const older = telling(undefined);
+    expect((await older.hosts()).status).toBe(404);
+    expect((await older.grant()).upstream).toEqual(PRIVATE);
   });
 });

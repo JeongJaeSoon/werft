@@ -2247,6 +2247,9 @@ const authorizerListener =
                 createEgressAuthorizer({
                   gateway: workers,
                   logger,
+                  // Asked by a proxy whose connection to a private upstream
+                  // stands, before it writes the request.
+                  privateDeny: () => installationHosts(),
                   exchanges: createProviderExchangeLedger(db, {
                     admits: async () =>
                       admitsReservations(
