@@ -574,6 +574,13 @@ is not retracted.
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
 {{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
 {{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
+{{- /* Where workers reach the proxy: the scheduler hands it on, the API refuses a push adding it. One definition keeps the two the same. */}}
+{{- define "ap.executionEgressEnv" -}}
+- name: EXECUTION_EGRESS_PROXY_URL
+  value: {{ printf "http://%s:3128" (include "ap.proxyHost" .) | quote }}
+- name: EXECUTION_EGRESS_CREDENTIAL_PORT
+  value: "3129"
+{{- end -}}
 
 {{/*
 The TCP ports the egress proxy's own egress admits, as NetworkPolicy port

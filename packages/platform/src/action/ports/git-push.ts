@@ -54,11 +54,14 @@ export type GitPushResult =
         | "non_fast_forward"
         | "push_failed"
         | "unrelated_history"
-        | "attribution_mismatch";
+        | "attribution_mismatch"
+        | "internal_registry_address";
       /** Safe to log: no header, no remote output. */
       detail: string;
       /** `attribution_mismatch` only: the commits, oldest first. */
       mismatches?: AttributionMismatchDetail[];
+      /** `internal_registry_address` only: the files adding one, as git names them. */
+      files?: string[];
       /**
        * GitHub refused a change under `.github/workflows/` (no `workflows`).
        * Whether the token asked for it is the caller's to say.

@@ -156,6 +156,8 @@ export type PullRequestReceipt = {
   pushRequestId: string;
   /** Null for the pull request drain, which acts for no caller. */
   actor: ReceiptActor | null;
+  /** The agent's GitHub tool call it was written for; absent otherwise. */
+  requestId?: string | null;
   operation: PullRequestOperation;
   result: PullRequestReceiptResult;
 };

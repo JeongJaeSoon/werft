@@ -1048,7 +1048,7 @@ case "$*" in
   "ps -aq --filter label="*) [ -e "${dir}/worker-gone" ] || echo "worker-1" ;;
   "rm "*) touch "${dir}/worker-gone" ;;
   "network ls -q --filter label="*) echo "net-1" ;;
-  "image ls -q werft-control-host:"*|"image ls -q werft-worker:"*|"image ls -q "*"-fake-git:latest") echo "img-1" ;;
+  "image ls -q werft-control-host:"*|"image ls -q werft-worker:"*|"image ls -q "*"-fake-git:latest"|"image ls -q "*"-fake-mcp:latest") echo "img-1" ;;
   "volume ls -q --filter label="*) [ -e "${dir}/ws-gone" ] || echo "ws-1" ;;
   "volume rm ws-1") touch "${dir}/ws-gone" ;;
   "network ls --filter label=werft.installation="*)
@@ -1115,17 +1115,74 @@ esac
     expect(calls).toContain("rm -f worker-1");
     expect(calls).toContain("network rm net-1");
     // The run's images go by the names teardown_images lists (the stand-in
-    // knows three of the seven), each without -f.
+    // knows four of the eight), each without -f.
     expect(calls.filter((call) => call.startsWith("image rm"))).toEqual([
       `image rm werft-control-host:${project}`,
       `image rm werft-worker:${project}`,
       `image rm ${project}-fake-git:latest`,
+      `image rm ${project}-fake-mcp:latest`,
     ]);
     // Anonymous volumes go with their containers (compose rm -v above); no
     // volume is removed by name here.
     expect(calls.filter((call) => call.startsWith("volume rm"))).toEqual([]);
     expect(calls.filter((call) => /^rm -v/.test(call))).toEqual([]);
     expect(await Bun.file(join(runDir, "ports.yml")).exists()).toBe(true);
+  });
+
+  test("every image a verify stack's compose files build is one the teardown lists", async () => {
+    const root = join(import.meta.dir, "..");
+    type Services = Record<string, { build?: unknown; image?: string }>;
+    const layer = async (file: string) =>
+      (
+        Bun.YAML.parse(await readFile(join(root, file), "utf8")) as {
+          services?: Services;
+        }
+      ).services ?? {};
+    // up.sh takes any overlay as an argument, so every file it could be given
+    // is read rather than a list that the next overlay would be missing from.
+    const files = ["infra/compose*.yml", "scripts/verify/**/*.yml"].flatMap(
+      (pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root })],
+    );
+    const base = await Promise.all(
+      ["infra/compose.core.yml", "infra/compose.local.yml"].map(layer),
+    );
+    const tags = {
+      API: "werft-control-host",
+      WORKER: "werft-worker",
+      EGRESS_PROXY: "werft-egress-proxy",
+    };
+    const built = new Set<string>();
+    for (const overlay of await Promise.all(files.map(layer))) {
+      const layers = [...base, overlay];
+      for (const name of new Set(layers.flatMap(Object.keys))) {
+        if (!layers.some((services) => services[name]?.build)) continue;
+        const image = layers
+          .map((services) => services[name]?.image)
+          .filter((value) => value !== undefined)
+          .at(-1);
+        // With no image: line compose names the image <project>-<service>;
+        // otherwise the variable resolves to what up.sh sets for the run.
+        built.add(
+          image === undefined
+            ? `$1-${name}:latest`
+            : image
+                .replace(
+                  /^\$\{(API|WORKER|EGRESS_PROXY)_IMAGE\b.*\}$/,
+                  (_, variable: keyof typeof tags) => `${tags[variable]}:$1`,
+                )
+                .replace(/\$\{COMPOSE_PROJECT_NAME\}/, "$$1"),
+        );
+      }
+    }
+    // One from the local layer and one only an overlay builds: the read found
+    // both kinds.
+    expect(built).toContain("$1-fake-mcp:latest");
+    expect(built).toContain("werft-worker-deps:$1");
+    const lib = await readFile(
+      join(root, "scripts/verify/teardown-lib.sh"),
+      "utf8",
+    );
+    expect([...built].filter((tag) => !lib.includes(`"${tag}"`))).toEqual([]);
   });
 
   test("a network left behind fails the teardown and keeps the run", async () => {

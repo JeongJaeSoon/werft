@@ -141,6 +141,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     merge_pull_request: GATE,
     call_mcp: EXCHANGE,
     fetch_github_package: EXCHANGE,
+    fetch_package: EXCHANGE,
   };
 
 const KNOWN_OPERATIONS: ReadonlySet<string> = new Set(RECEIPT_OPERATION_VALUES);

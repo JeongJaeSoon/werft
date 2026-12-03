@@ -196,6 +196,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_github_packages_allowlist",
   // One GitHub Packages request through the egress proxy, allowed or refused.
   "fetch_github_package",
+  // A public registry download held back because its release is too new.
+  "fetch_package",
   // Achievement rules: ids and versions only, never a definition's text.
   "create_achievement_category",
   "update_achievement_category",

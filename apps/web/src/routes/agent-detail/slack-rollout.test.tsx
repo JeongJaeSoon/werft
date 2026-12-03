@@ -254,7 +254,7 @@ describe("Slack conversation switch", () => {
       const box = await section();
       await waitFor(() =>
         expect(box.textContent).toContain(
-          "워크스페이스 owner·admin만 바꿀 수 있습니다.",
+          "워크스페이스 admin만 바꿀 수 있습니다.",
         ),
       );
       expect(within(box).queryByRole("group")).toBeNull();
