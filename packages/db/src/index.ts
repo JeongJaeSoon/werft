@@ -278,8 +278,8 @@ export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
 
 /** The Slack channels a session's answers land in, to ask Slack about. */
 export const createPostgresSessionPlaceChannels =
-  (db: Database) => (sessionId: string) =>
-    sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, sessionId);
+  (db: Database) => (of: Parameters<typeof sessionPlaceChannelsOf>[2]) =>
+    sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, of);
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>

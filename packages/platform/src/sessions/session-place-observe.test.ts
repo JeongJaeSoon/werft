@@ -6,6 +6,8 @@ import { createSessionService } from "./session-service.ts";
 
 const OWNER = "019a0000-0000-7000-8000-0000000000f1";
 const SESSION = "019a0000-0000-7000-8000-00000000e0a1";
+const AGENT = "019a0000-0000-7000-8000-00000000b0a1";
+const CONVERSATION = "019a0000-0000-7000-8000-0000000000c1";
 
 const caller = (surface: "web" | "api" | "slack") =>
   ({
@@ -15,7 +17,7 @@ const caller = (surface: "web" | "api" | "slack") =>
         kind: "api_key",
         id: OWNER,
         owner_id: OWNER,
-        workspace_id: null,
+        workspace_id: OWNER,
         scopes: [],
       },
       surface: { kind: surface },
@@ -35,15 +37,14 @@ function setup(options: { deny?: boolean; failAsk?: boolean } = {}) {
     },
   };
   const place: SessionPlaceObserver = {
-    async observe(sessionId, input) {
-      steps.push({ observe: sessionId, ...input });
+    async observe(of, input) {
+      steps.push({ observe: "sessionId" in of ? of.sessionId : of, ...input });
       if (options.failAsk) throw new Error("slack down");
     },
   };
   const service = createSessionService({
     authorization,
     catalog: testCatalog({ repositories: {} }),
-    controls: {} as never,
     reader: { getSession: async () => null } as never,
     limits: {
       queuedInputLimitPerSession: 10,
@@ -51,11 +52,43 @@ function setup(options: { deny?: boolean; failAsk?: boolean } = {}) {
       sessionCostLimitUsd: 100,
       sessionTokenLimit: null,
     },
-    releases: {} as never,
+    releases: {
+      async resolveRelease(_workspaceId: string, releaseId: string) {
+        return {
+          id: releaseId,
+          agent_id: AGENT,
+          approved_at: "2026-01-01T00:00:00.000Z",
+          connection_id: "test-connection",
+          repository_id: null,
+          effective_tools: { tools: [], mcp: [] },
+          runtime_config_snapshot: {},
+          policy_pins: {},
+        };
+      },
+      notRunnableReason: async () => null,
+      agentGitHubSettings: async () => null,
+      repositoryCeiling: async () => null,
+    } as never,
+    controls: {
+      async decideRecoveryAtomic(input: { decision: { decision: string } }) {
+        steps.push({ decided: input.decision.decision });
+        return { outcome: "accepted", response: {} };
+      },
+    } as never,
     place,
     inputs: {
-      acceptInputAtomic: async () => {
-        throw new Error("not used");
+      async acceptInputAtomic(input) {
+        steps.push({ started: input.parentConversationId ?? null });
+        return {
+          outcome: "accepted",
+          response: {
+            session_id: SESSION,
+            turn_id: "1",
+            receipt_id: "019a0000-0000-7000-8000-00000000c0a1",
+            receipt_status: "accepted",
+            status: "queued",
+          },
+        };
       },
       async appendInputAtomic(input) {
         steps.push({ queued: input.sessionId });
@@ -120,6 +153,48 @@ describe("a turn queued on a session asks Slack again about its channels first",
         { queued: SESSION },
       ]);
     }
+  });
+
+  test("a fresh start of a recovering session asks before its turn is queued again; giving it up asks nothing", async () => {
+    const fresh = setup();
+    await fresh.service.decideRecovery(caller("api"), SESSION, {
+      idempotencyKey: "k-1",
+      body: { decision: "start_fresh" } as never,
+    });
+    expect(fresh.steps).toEqual([
+      { observe: SESSION, asked: [], staleOnly: false },
+      { decided: "start_fresh" },
+    ]);
+    const abandon = setup();
+    await abandon.service.decideRecovery(caller("api"), SESSION, {
+      idempotencyKey: "k-1",
+      body: { decision: "abandon" } as never,
+    });
+    expect(abandon.steps).toEqual([{ decided: "abandon" }]);
+  });
+
+  test("a session made under a conversation, as a task the agent spawns, asks about the conversation's channel before its first turn is queued", async () => {
+    const start = {
+      idempotencyKey: "k-1",
+      body: { agent_release_id: "rel-1", message: "hello" },
+    };
+    const spawned = setup();
+    await spawned.service.createSession(caller("api"), {
+      ...start,
+      parentConversationId: CONVERSATION,
+    } as never);
+    expect(spawned.steps).toEqual([
+      {
+        observe: { agentId: AGENT, parentConversationId: CONVERSATION },
+        asked: [],
+        staleOnly: false,
+      },
+      { started: CONVERSATION },
+    ]);
+    // Without a conversation there is no channel yet to ask about.
+    const plain = setup();
+    await plain.service.createSession(caller("api"), start as never);
+    expect(plain.steps).toEqual([{ started: null }]);
   });
 
   test("Slack not answering refuses no input: the turn is queued, and its MCP calls are judged on what the binding now says", async () => {

@@ -1004,7 +1004,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         await slack.link(sessionId, releaseId, channel, "C6");
         expect(await placeOf(sessionId)).toBe("stale");
         expect(
-          (await createPostgresSessionPlaceChannels(db)(sessionId)).map(
+          (await createPostgresSessionPlaceChannels(db)({ sessionId })).map(
             (row) => [row.workspaceId, row.agentId, row.channelId],
           ),
         ).toEqual([[workspaceId, agentId, "C6"]]);
@@ -1045,11 +1045,19 @@ integration("workspace MCP servers in the claim and the egress", () => {
           .set({ parentConversationId: conversationId })
           .where(eq(sessions.id, sessionId));
         expect(await placeOf(sessionId)).toBe("unconfirmed");
+        // A session about to be made under it asks about the same channel.
+        const unmade = () =>
+          createPostgresSessionPlaceChannels(db)({
+            agentId,
+            parentConversationId: conversationId,
+          }).then((rows) => rows.map((row) => row.channelId));
+        expect(await unmade()).toEqual([]);
         await slack.binding("public_channel", "C9", {
           shared: true,
           at: new Date(),
         });
         expect(await placeOf(sessionId)).toBe("external");
+        expect(await unmade()).toEqual(["C9"]);
       });
 
       test("the running turn's Slack requester is read as the turn kept it", async () => {

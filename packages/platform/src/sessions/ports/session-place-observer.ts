@@ -5,9 +5,17 @@
  * here, whatever surface it came from, and the workspace MCP egress asks
  * again for a word grown old.
  */
+/**
+ * A session, or one about to be made under an agent's conversation: it has
+ * no thread of its own yet, only the channel its conversation is in.
+ */
+export type SessionPlaceOf =
+  | { sessionId: string }
+  | { agentId: string; parentConversationId: string };
+
 export interface SessionPlaceObserver {
   observe(
-    sessionId: string,
+    of: SessionPlaceOf,
     input: {
       /** Channels this input's own surface already asked about. */
       asked: readonly string[];
