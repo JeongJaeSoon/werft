@@ -70,7 +70,7 @@ const MIGRATIONS_ONLY = [
   // 0415: the Codex purge pass alone deletes a Codex release and the
   // activation events naming one.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
-  // 0441: a set_agent_workspace_mcp receipt, whichever release wrote it,
+  // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.
   "function agent_workspace_mcp_receipt_word() trigger language plpgsql volatility=v parallel=u body md5 5928f62983394c4dd1c2eab6714ec4fb",
   "function agents_reject_mutation() trigger language plpgsql volatility=v parallel=u body md5 7add215661caea2fd338fff2ea18d091",

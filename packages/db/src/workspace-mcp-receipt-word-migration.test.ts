@@ -136,11 +136,13 @@ const pairs = async (name: Name) => ({
     .map((row) => nameOf(row.server_id))
     .sort(),
 });
-const both = async () =>
+const both = async (name: Name) =>
   (
     await client.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM agent_workspace_mcp_servers n
-       JOIN agent_workspace_mcp_servers_off o USING (agent_id, server_id)`,
+       JOIN agent_workspace_mcp_servers_off o USING (agent_id, server_id)
+       WHERE agent_id = $1`,
+      [agent[name]],
     )
   ).rows[0]?.n;
 const tables = async () => ({
@@ -259,7 +261,7 @@ test("a server turned on again from an earlier console in the gap is on here, an
   expect(await pairs("gapOn")).toEqual({ on: ["s1", "s2"], off: [] });
   expect(await start("gapOn")).toEqual(["s1", "s2"]);
   expect(await egressOn("gapOn", "s1")).toBe(true);
-  expect(await both()).toBe(0);
+  expect(await both("gapOn")).toBe(0);
 });
 
 test("an off pair an earlier console read as on and saved unchanged stays off, and leaves the table it reads", async () => {
@@ -296,14 +298,14 @@ test("after the migration, a save from an earlier console takes effect at once",
   expect(await pairs("after")).toEqual({ on: ["s1", "s2"], off: [] });
   expect(await start("after")).toEqual(["s1", "s2"]);
   expect(await egressOn("after", "s2")).toBe(true);
-  expect(await both()).toBe(0);
+  expect(await both("after")).toBe(0);
 });
 
 test("a save here of the servers already on mends a pair left in both tables", async () => {
   const store = createPostgresAgentWorkspaceMcpStore(db);
   // No receipt: nothing but a row written beside the off pair.
   await onRow(agent.kept, s1);
-  expect(await both()).toBe(1);
+  expect(await both("kept")).toBe(1);
   const saved = await store.put({
     workspaceId,
     agentId: agent.kept,
@@ -314,7 +316,7 @@ test("a save here of the servers already on mends a pair left in both tables", a
   });
   expect(saved).toMatchObject({ outcome: "saved" });
   expect(await pairs("kept")).toEqual({ on: ["s2"], off: ["s1"] });
-  expect(await both()).toBe(0);
+  expect(await both("kept")).toBe(0);
   // Saved again unchanged, it writes nothing.
   expect(
     await store.put({
