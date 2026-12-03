@@ -310,6 +310,34 @@ describe("component address reports", () => {
     expect(await read()).toEqual(["172.30.0.21"]);
   });
 
+  test("what a scheduler read of the containers that report none is a row under a component of its own, read as any other", async () => {
+    const scheduler = randomUUID();
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: scheduler,
+        component: "inspected",
+        addresses: ["172.30.0.11", "172.30.45.3"],
+      }),
+    ).toBe(true);
+    expect(await rows()).toEqual([
+      {
+        component: "inspected",
+        addresses: ["172.30.0.11", "172.30.45.3"],
+        live: true,
+      },
+    ]);
+    // Its stop is said as a process's is: the row is no longer of now.
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: scheduler,
+        component: "inspected",
+        addresses: [],
+        stopped: true,
+      }),
+    ).toBe(true);
+    expect((await rows()).map((row) => row.live)).toEqual([false]);
+  });
+
   test("a component the table does not know is refused by the database", async () => {
     await expect(
       reportComponentAddresses(db, {

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import * as schema from "@werft-ai/db";
 import {
+  type INSPECTED_COMPONENT,
   type ReportingComponent,
   reportComponentAddresses,
 } from "@werft-ai/db";
@@ -93,6 +94,10 @@ export function interfaceAddresses(): string[] {
  * is asked for, not after everything else has ended: a process killed
  * first has said nothing, and its row stands for 45 seconds. So does one
  * whose last report did not land, which `unsaid` is told.
+ *
+ * `interfaces` may be awaited where the addresses are another's, asked of
+ * what holds them: one read at a time, and one that answers after the stop
+ * is not reported.
  */
 export function startAddressReports(deps: {
   report: (report: {
@@ -103,7 +108,7 @@ export function startAddressReports(deps: {
   }) => Promise<void>;
   failed: (error: unknown) => void;
   unsaid?: (error: unknown) => void;
-  interfaces?: () => readonly string[];
+  interfaces?: () => readonly string[] | Promise<readonly string[]>;
   watchMs?: number;
   repeatMs?: number;
   retryMs?: number;
@@ -121,6 +126,7 @@ export function startAddressReports(deps: {
   let told: readonly string[] | null = null;
   let due = Number.NEGATIVE_INFINITY;
   let sending = false;
+  let reading = false;
   // The report on its way, settled either way.
   let under: Promise<void> = Promise.resolve();
   let failing = false;
@@ -136,10 +142,19 @@ export function startAddressReports(deps: {
   let retry: ReturnType<typeof setTimeout> | undefined;
 
   async function look(): Promise<void> {
-    if (sending || stopped) return;
+    if (sending || reading || stopped) return;
     let addresses: string[];
     try {
-      addresses = [...new Set(interfaces())].sort();
+      let read = interfaces();
+      if (read instanceof Promise) {
+        reading = true;
+        read = await read.finally(() => {
+          reading = false;
+        });
+        // The stop's word is the last under this id.
+        if (stopped) return;
+      }
+      addresses = [...new Set(read)].sort();
     } catch (error) {
       // Read again at the next tick; whatever they are then is sent.
       if (!failing) deps.failed(error);
@@ -235,12 +250,15 @@ export function createAddressPool(
  * the reconciler, Slack), written to the database on one connection kept
  * for it. `stop` says the process stopped and ends the connection, waiting
  * no longer on a report than the pool holds one; called again, it is the
- * same stop.
+ * same stop. With `inspect`, the reports are not of this process: they are
+ * what it reads of the containers that report nothing, under a component
+ * of their own.
  */
 export function startRoleAddressReports(
-  component: ReportingComponent,
+  component: ReportingComponent | typeof INSPECTED_COMPONENT,
   databaseUrl: string,
   logger: StructuredLogger,
+  inspect?: { read: () => Promise<readonly string[]>; watchMs: number },
 ): { stop: () => Promise<void> } {
   const pool = createAddressPool(
     databaseUrl,
@@ -255,12 +273,17 @@ export function startRoleAddressReports(
     },
     failed: (error) =>
       logger.warn(
-        "Own addresses not reported; the API registers and grants nothing private while it cannot tell them",
+        inspect === undefined
+          ? "Own addresses not reported; the API registers and grants nothing private while it cannot tell them"
+          : "The addresses of the containers that report none were not read or not reported; the API registers and grants nothing private while it cannot tell them",
         // The name alone: a failed query's message spells out what it was
         // given, the instance id among it.
         { error: error instanceof Error ? error.name : "error" },
       ),
     unsaid: (error) => logger.warn(STOP_UNSAID, { error: nameOf(error) }),
+    ...(inspect === undefined
+      ? {}
+      : { interfaces: inspect.read, watchMs: inspect.watchMs }),
   });
   let stopping: Promise<void> | null = null;
   return {
