@@ -61,12 +61,12 @@ export const PUSH_REFUSAL_ERRORS: Record<
   },
   already_resolved: {
     code: "PUSH_REQUEST_RESOLVED",
-    message: "The push request was already approved or rejected",
+    message: "The push request has already ended",
   },
   // Only in older receipts; nothing refuses with it now.
   already_decided: {
     code: "PUSH_REQUEST_RESOLVED",
-    message: "The push request was already approved or rejected",
+    message: "The push request has already ended",
   },
   checkpoint_moved: {
     code: "CHECKPOINT_MOVED",
