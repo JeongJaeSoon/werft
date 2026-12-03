@@ -343,56 +343,26 @@ describe("POST /v1/sessions resolves extensions once", () => {
     expect(response.extensions).toBeUndefined();
   });
 
-  test("the request turns an optional bundle on", async () => {
+  test("the request's extensions are ignored: the session gets what its agent and workspace require", async () => {
     const { service, caller, accepted } = setup({
-      extensions: extensionDeps([attach(docs, "optional")]),
+      extensions: extensionDeps([
+        attach(docs, "required"),
+        attach(lint, "forbidden"),
+      ]),
     });
     await service.createSession(caller, {
       idempotencyKey: "k",
-      body: { ...body, extensions: { enable: [docs.id] } },
+      body: {
+        ...body,
+        extensions: {
+          enable: [lint.id, "019a0000-0000-7000-8000-0000000e0fff"],
+          disable: [docs.id],
+        },
+      },
     });
     expect(accepted[0]?.extensions?.map((e) => [e.name, e.scope])).toEqual([
-      ["docs", "session"],
+      ["docs", "agent"],
     ]);
-  });
-
-  test("a forbidden or unoffered bundle cannot be turned on", async () => {
-    const forbidden = setup({
-      extensions: extensionDeps([attach(docs, "forbidden")]),
-    });
-    const error = await refusalOf(
-      forbidden.service.createSession(forbidden.caller, {
-        idempotencyKey: "k",
-        body: { ...body, extensions: { enable: [docs.id] } },
-      }),
-    );
-    expect(error.code).toBe("UNSUPPORTED_CAPABILITY");
-    expect(error.details).toMatchObject({
-      reason_code: "forbidden_revived",
-      bundle: "docs",
-    });
-    const unoffered = setup({ extensions: extensionDeps([]) });
-    const other = await refusalOf(
-      unoffered.service.createSession(unoffered.caller, {
-        idempotencyKey: "k",
-        body: { ...body, extensions: { enable: [lint.id] } },
-      }),
-    );
-    expect(other.details).toMatchObject({ reason_code: "not_optional" });
-  });
-
-  test("a bundle of another workspace is not found", async () => {
-    const { service, caller } = setup({ extensions: extensionDeps([]) });
-    const error = await refusalOf(
-      service.createSession(caller, {
-        idempotencyKey: "k",
-        body: {
-          ...body,
-          extensions: { enable: ["019a0000-0000-7000-8000-0000000e0fff"] },
-        },
-      }),
-    );
-    expect(error.details).toMatchObject({ reason_code: "bundle_not_found" });
   });
 
   test("an approved scripted skill runs: its review lets it", async () => {
@@ -427,31 +397,20 @@ describe("POST /v1/sessions resolves extensions once", () => {
     expect(response.status).toBe("queued");
   });
 
-  test("a request that names bundles on a server without the dependency is refused", async () => {
-    const { service, caller } = setup({});
-    const error = await refusalOf(
-      service.createSession(caller, {
-        idempotencyKey: "k",
-        body: { ...body, extensions: { enable: [lint.id] } },
-      }),
-    );
-    expect(error.code).toBe("UNSUPPORTED_CAPABILITY");
+  test("a request that names bundles on a server without the dependency runs with none", async () => {
+    const { service, caller, accepted } = setup({});
+    const response = await service.createSession(caller, {
+      idempotencyKey: "k",
+      body: { ...body, extensions: { enable: [lint.id] } },
+    });
+    expect(response.status).toBe("queued");
+    expect(accepted[0]?.extensions).toBeUndefined();
   });
 });
 
 describe("what is offered", () => {
-  test("a bundle that is not approved is never offered; a required one refuses", async () => {
+  test("a required bundle that is not approved refuses", async () => {
     const pending = bundle(4, "pending", { review: "pending" });
-    const optional = await resolveSessionExtensions(
-      extensionDeps([attach(pending, "optional")]),
-      {
-        workspaceId: WORKSPACE,
-        agentId: AGENT,
-        runtimeKind: "claude_agent_sdk",
-        tools: ["Read", "Skill"],
-      },
-    );
-    expect(optional).toEqual({ ok: true, extensions: [] });
     const required = await resolveSessionExtensions(
       extensionDeps([attach(pending, "required")]),
       {
@@ -505,12 +464,6 @@ describe("what is offered", () => {
     expect(required.ok === false && required.refusal.code).toBe(
       "no_current_version",
     );
-    expect(
-      await resolveSessionExtensions(
-        extensionDeps([{ ...none, mode: "optional" }]),
-        input,
-      ),
-    ).toEqual({ ok: true, extensions: [] });
   });
 
   test("a workspace requirement the agent cannot drop is refused at create", async () => {
@@ -530,7 +483,7 @@ describe("what is offered", () => {
   });
 });
 
-describe("activation judges every bundle a session could turn on", () => {
+describe("activation judges the bundles each new session gets", () => {
   const input = {
     workspaceId: WORKSPACE,
     agentId: AGENT,
@@ -538,8 +491,8 @@ describe("activation judges every bundle a session could turn on", () => {
     tools: ["Read", "Skill"],
   } as const;
 
-  test("an optional scripted bundle does not block activation: the release's mode is not asked", async () => {
-    const deps = extensionDeps([attach(tools, "optional")]);
+  test("a scripted bundle does not block activation: the release's mode is not asked", async () => {
+    const deps = extensionDeps([attach(tools, "required")]);
     const result = await checkAgentExtensions(deps, input);
     expect(result.ok).toBe(true);
   });
@@ -547,7 +500,7 @@ describe("activation judges every bundle a session could turn on", () => {
   test("a release whose tools lack Skill blocks activation for a bundle with skills, and one without bundles is untouched", async () => {
     const withoutSkill = { ...input, tools: ["Read"] };
     const blocked = await checkAgentExtensions(
-      extensionDeps([attach(lint, "optional")]),
+      extensionDeps([attach(lint, "required")]),
       withoutSkill,
     );
     expect(blocked.ok === false && blocked.refusal.code).toBe(
@@ -580,7 +533,7 @@ describe("a skill of a registered repository that is switched off or withdrawn",
     scope: ExtensionAttachment["scope"] = "agent",
   ): ExtensionAttachment => ({ ...attach(one, mode, scope), availability });
 
-  test("a new session starts without it, required, optional, following or pinned; the rest resolve as before", async () => {
+  test("a new session starts without it, following or pinned; the rest resolve as before", async () => {
     for (const availability of ["hidden", "withdrawn"] as const) {
       const following: ExtensionAttachment = {
         scope: "agent",
@@ -595,7 +548,7 @@ describe("a skill of a registered repository that is switched off or withdrawn",
       const { service, caller, accepted } = setup({
         extensions: extensionDeps([
           off(lint, "required", availability),
-          off(tools, "optional", availability),
+          off(tools, "required", availability),
           following,
           attach(docs, "required"),
         ]),
@@ -612,29 +565,11 @@ describe("a skill of a registered repository that is switched off or withdrawn",
     }
   });
 
-  test("a stale new-session screen that turns one on is refused, not run without it", async () => {
-    const { service, caller, accepted } = setup({
-      extensions: extensionDeps([off(docs, "optional", "hidden")]),
-    });
-    const error = await refusalOf(
-      service.createSession(caller, {
-        idempotencyKey: "k",
-        body: { ...body, extensions: { enable: [docs.id] } },
-      }),
-    );
-    expect(error.code).toBe("UNSUPPORTED_CAPABILITY");
-    expect(error.details).toMatchObject({
-      reason_code: "not_optional",
-      bundle: "docs",
-    });
-    expect(accepted[0]?.extensionsRefused).toBe(true);
-  });
-
   test("forbidding it still holds", async () => {
     const { service, caller } = setup({
       extensions: extensionDeps([
         off(docs, "forbidden", "withdrawn", "workspace"),
-        attach(docs, "optional"),
+        attach(docs, "required"),
       ]),
     });
     const error = await refusalOf(
@@ -654,7 +589,7 @@ describe("a skill of a registered repository that is switched off or withdrawn",
       const skipped = await checkAgentExtensions(
         extensionDeps([
           off(lint, "required", availability),
-          off(tools, "optional", availability),
+          off(tools, "required", availability),
         ]),
         input,
       );
