@@ -14,6 +14,7 @@ import {
   type JournalEntry,
   MIGRATIONS_FOLDER,
   readJournal,
+  snapshotFile,
 } from "./migration-journal.ts";
 import * as schema from "./schema.ts";
 
@@ -42,7 +43,7 @@ function lastEntries(folder: string, count: number): JournalEntry[] {
 }
 
 const snapshotPath = (folder: string, entry: JournalEntry) =>
-  join(folder, `meta/${entry.tag.slice(0, 4)}_snapshot.json`);
+  join(folder, "meta", snapshotFile(entry.tag));
 
 afterEach(() => {
   for (const folder of copies.splice(0)) {
@@ -57,27 +58,28 @@ describe("migration folder", () => {
     );
   });
 
-  test("a snapshot generated on a base without the previous migration is caught", async () => {
-    // What a branch that did not regenerate after rebasing looks like: its
-    // snapshot points at the grandparent and lacks the parent's tables.
+  test("a second snapshot beside the newest one is caught", async () => {
+    // What merging two branches that each generated a migration leaves.
     const folder = copyOfMigrations();
-    const [grandparent, parent, newest] = lastEntries(folder, 3) as [
-      JournalEntry,
+    const [previous, newest] = lastEntries(folder, 2) as [
       JournalEntry,
       JournalEntry,
     ];
-    const grandparentId = (
-      JSON.parse(readFileSync(snapshotPath(folder, grandparent), "utf8")) as {
-        id: string;
-      }
-    ).id;
-    editJson<{ prevId: string }>(snapshotPath(folder, newest), (snapshot) => {
-      snapshot.prevId = grandparentId;
-    });
+    cpSync(snapshotPath(folder, newest), snapshotPath(folder, previous));
 
-    const problems = await migrationFolderProblems(folder, schema);
-    expect(problems).toHaveLength(1);
-    expect(problems[0]).toContain(`is not ${parent.tag}'s id`);
+    expect(await migrationFolderProblems(folder, schema)).toEqual([
+      `meta/${snapshotFile(previous.tag)} is not the newest journal entry's snapshot; only that one is kept`,
+    ]);
+  });
+
+  test("a newest entry without its snapshot is caught", async () => {
+    const folder = copyOfMigrations();
+    const [newest] = lastEntries(folder, 1) as [JournalEntry];
+    rmSync(snapshotPath(folder, newest));
+
+    expect(await migrationFolderProblems(folder, schema)).toEqual([
+      `${newest.tag}: meta/${snapshotFile(newest.tag)} is missing`,
+    ]);
   });
 
   test("schema.ts ahead of the newest snapshot is caught", async () => {
