@@ -62,7 +62,9 @@ export function readBunLog(log: string): Result {
       block = [];
       continue;
     }
-    if (line.startsWith("::")) continue;
+    // The summary is echoed to stdout, where a line starting with "::", after
+    // any whitespace or none, may be read as a workflow command.
+    if (line.trimStart().startsWith("::")) continue;
     const failed = FAILED.exec(line);
     if (!failed) {
       block.push(line);
