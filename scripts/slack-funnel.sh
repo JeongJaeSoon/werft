@@ -82,7 +82,7 @@ case "$1" in
     tailscale funnel status
     # Without peers, the only DNSName in the answer is this machine's.
     name=$(tailscale status --json --peers=false |
-      sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | head -n 1 || true)
+      sed -n 's/.*"DNSName": *"\([^"]*\)\.".*/\1/p' | sed -n 1p || true)
     if [[ -n "$name" ]]; then
       public_dns_check "$name"
     else

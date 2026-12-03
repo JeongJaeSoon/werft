@@ -75,11 +75,11 @@ for service in api scheduler reconciler maintenance worker; do
     || die "docker ps failed; cannot tell whether '$service' of project '$PROJECT' runs"
   [ -z "$running" ] || WRITERS="$WRITERS $service"
 done
-SCHEDULER="$(service_containers scheduler -a | head -n1)" || die "docker ps failed; cannot find the scheduler of project '$PROJECT'"
+SCHEDULER="$(service_containers scheduler -a | sed -n 1p)" || die "docker ps failed; cannot find the scheduler of project '$PROJECT'"
 INSTALLATION=""
 if [ -n "$SCHEDULER" ]; then
   INSTALLATION="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SCHEDULER" \
-    | sed -n 's/^EXECUTION_INSTALLATION_ID=//p' | head -n1)" \
+    | sed -n 's/^EXECUTION_INSTALLATION_ID=//p' | sed -n 1p)" \
     || die "cannot read the installation id of the scheduler of project '$PROJECT'"
 fi
 if [ -n "$INSTALLATION" ]; then

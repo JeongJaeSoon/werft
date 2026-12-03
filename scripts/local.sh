@@ -237,7 +237,7 @@ preflight() {
 # Where the host reaches the api; empty while it publishes nothing.
 api_address() {
   local address
-  address=$(compose port api 3000 2>/dev/null | head -n 1) || true
+  address=$(compose port api 3000 2>/dev/null | sed -n 1p) || true
   case "$address" in 0.0.0.0:* | "[::]:"*) address=127.0.0.1:${address##*:} ;; esac
   echo "$address"
 }

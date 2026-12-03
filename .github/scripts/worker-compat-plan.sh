@@ -79,7 +79,7 @@ fi
 # A failed lookup must fail the gate, not read as an empty window.
 releases="$(gh release list --exclude-drafts --exclude-pre-releases --limit 50 \
   --json tagName,publishedAt --jq 'sort_by(.publishedAt) | reverse | .[].tagName')"
-newest="$(grep -vxF "${release_tag:-//none//}" <<<"$releases" | head -n "$SUPPORT_WINDOW" || true)"
+newest="$(grep -vxF "${release_tag:-//none//}" <<<"$releases" | sed -n "1,${SUPPORT_WINDOW}p" || true)"
 [ -n "$newest" ] || skip "no published release${release_tag:+ other than ${release_tag}}."
 set_json="$(from_release "$newest")"
 emit "[${set_json}]" "$newest"

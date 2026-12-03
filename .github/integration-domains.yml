@@ -186,6 +186,7 @@ domains:
       - tests/module-map.
       - tests/server-file-read.
       - tests/server-auth-wiring.
+      - tests/shell-early-close.
       - tests/no-owner-role.
       - tests/codex-purge-setting.
       - tests/message-keys.

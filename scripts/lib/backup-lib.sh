@@ -68,7 +68,7 @@ compose_restore() {
 manifest_images() {
   local project="$1" images='{}' service cid image image_id digests entry
   for service in postgres localstack egress-proxy api worker scheduler; do
-    cid="$(compose "$project" ps -aq "$service" 2>/dev/null | head -n1 || true)"
+    cid="$(compose "$project" ps -aq "$service" 2>/dev/null | sed -n 1p || true)"
     if [ -n "$cid" ]; then
       image="$(docker inspect -f '{{.Config.Image}}' "$cid")"
       image_id="$(docker inspect -f '{{.Image}}' "$cid")"
@@ -157,9 +157,9 @@ set_object_store() {
 # when the service has no container.
 inspect_env() {
   local project="$1" service="$2" name="$3" cid
-  cid="$(compose "$project" ps -aq "$service" </dev/null | head -n1)"
+  cid="$(compose "$project" ps -aq "$service" </dev/null | sed -n 1p)"
   [ -n "$cid" ] || return 1
-  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" | sed -n "s/^${name}=//p" | head -n1
+  docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$cid" | sed -n "s/^${name}=//p" | sed -n 1p
 }
 
 # `with_object_store <project> <bucket> <command> [args]`: runs the command
