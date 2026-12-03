@@ -886,6 +886,29 @@ describe("an agent's memory folder in the database", () => {
     expect(rows).toEqual([{ path: "boom.md", reason: "check_failed" }]);
   });
 
+  test("a turn whose whole refusal the database will not record is refused all the same, with no line", async () => {
+    const older = await agentWithSession("read_write", false);
+    await client.exec(`
+      CREATE FUNCTION refuse_turn_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = '(turn)' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_turn_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_turn_record();`);
+    try {
+      expect(
+        await memory.harvest(await older.turn(), [put("a.md", "- one\n")]),
+      ).toEqual({ refused: "memory_not_mounted" });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_turn_record ON memory_harvest_refusals; DROP FUNCTION refuse_turn_record();",
+      );
+    }
+    expect(await refusalLines(older.agentId)).toEqual([]);
+    expect(await folder(older.agentId)).toEqual([]);
+  });
+
   test("a file whose refusal the database will not record either is refused, and the files after it are kept", async () => {
     const { agentId, turn } = await agentWithSession();
     await client.exec(`
