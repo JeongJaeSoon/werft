@@ -307,20 +307,28 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
     handedAgo: number;
     prs: { state: "open" | "merged" | "closed"; ago: number }[];
   };
-  const hours = fc.integer({ min: 0, max: 48 }).map((h) => h * HOUR);
-  const evented: fc.Arbitrary<Evented> = fc.record({
-    eventRules: fc.constantFrom(true, true, true, false),
-    admission: fc.constantFrom(...ADMISSIONS),
-    kind: fc.constantFrom("task", "standalone", "handed"),
-    handedAgo: hours,
-    prs: fc.array(
-      fc.record({
-        state: fc.constantFrom("open", "merged", "closed"),
-        ago: hours,
-      }),
-      { maxLength: 3 },
-    ),
-  });
+  // Pull requests settle within a day either side of the hand-off.
+  const evented: fc.Arbitrary<Evented> = fc
+    .record({
+      eventRules: fc.constantFrom(true, true, true, false),
+      admission: fc.constantFrom(...ADMISSIONS),
+      kind: fc.constantFrom("task", "standalone", "handed", "handed"),
+      handedAgo: fc.integer({ min: 0, max: 48 }).map((h) => h * HOUR),
+      prs: fc.array(
+        fc.record({
+          state: fc.constantFrom("open", "merged", "closed"),
+          offset: fc.integer({ min: -24, max: 24 }),
+        }),
+        { minLength: 1, maxLength: 3 },
+      ),
+    })
+    .map(({ prs, ...task }) => ({
+      ...task,
+      prs: prs.map(({ state, offset }) => ({
+        state,
+        ago: Math.max(0, task.handedAgo + offset * HOUR),
+      })),
+    }));
 
   function reason(task: Evented) {
     if (!task.eventRules || !CLOSES_FROM.includes(task.admission)) return null;
@@ -453,7 +461,7 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
         expect(await sweep.closeOnPullRequests(100)).toBe(0);
       },
     ),
-    { runs: 2, examples: [[example]] },
+    { runs: 3, examples: [[example]] },
   );
 }, 15_000);
 
@@ -639,46 +647,58 @@ describe("a task's time rules", () => {
       ranAgo: number;
       later: { what: Later; ago: number } | null;
     };
-    // A second either side of a rule's days, or any hour of 20 days.
+    // A second either side of the task's own due days, or any hour of 20 days.
     const ago = fc.oneof(
+      fc.constantFrom(-1_000, 1_000).map((edge) => ({ edge })),
       fc
-        .tuple(
-          fc.constantFrom(3, 5, 7, 8, 9, 14),
-          fc.constantFrom(-1_000, 1_000),
-        )
-        .map(([days, edge]) => days * DAY + edge),
-      fc.integer({ min: 0, max: 20 * 24 }).map((hours) => hours * HOUR),
+        .integer({ min: 0, max: 20 * 24 })
+        .map((hours) => ({ ms: hours * HOUR })),
     );
-    const timed: fc.Arbitrary<Timed> = fc.record({
-      closing: fc.option(fc.constantFrom(...CLOSINGS), { freq: 8 }),
-      admission: fc.constantFrom(...ADMISSIONS),
-      turns: fc.constantFrom(1, 2, 39, 40),
-      minutes: fc.constantFrom(1, 30, 61, 121),
-      hold: fc.constantFrom(null, null, "queued", "running"),
-      ranAgo: ago,
-      later: fc.option(
-        fc.record({
-          what: fc.constantFrom<Later>(
-            "answer",
-            "input",
-            "person",
-            "unmarked",
-            "bot",
-            "closed_input",
-            "closed_person",
-          ),
-          ago,
-        }),
-        { freq: 2 },
-      ),
-    });
+    const timed: fc.Arbitrary<Timed> = fc
+      .record({
+        closing: fc.option(fc.constantFrom(...CLOSINGS), { freq: 8 }),
+        // Undecided and paused tasks twice as often: the most rules meet there.
+        admission: fc.constantFrom(
+          ...ADMISSIONS,
+          "recovery_required",
+          "paused",
+        ),
+        turns: fc.constantFrom(1, 2, 39, 40),
+        minutes: fc.constantFrom(1, 30, 61, 121),
+        hold: fc.constantFrom(null, null, "queued", "running"),
+        ranAgo: ago,
+        later: fc.option(
+          fc.record({
+            what: fc.constantFrom<Later>(
+              "answer",
+              "input",
+              "person",
+              "unmarked",
+              "bot",
+              "closed_input",
+              "closed_person",
+            ),
+            ago,
+          }),
+          { freq: 2 },
+        ),
+      })
+      .map((raw) => {
+        const { days } = limitsOf(raw);
+        const at = (a: { edge: number } | { ms: number }) =>
+          "edge" in a ? days * DAY + a.edge : a.ms;
+        return {
+          ...raw,
+          ranAgo: at(raw.ranAgo),
+          later: raw.later && { what: raw.later.what, ago: at(raw.later.ago) },
+        };
+      });
 
-    function rules(task: Timed) {
+    /** Its limits, and the days its time rules give it once idle. */
+    function limitsOf(
+      task: Pick<Timed, "closing" | "admission" | "turns" | "minutes" | "hold">,
+    ) {
       const closing = task.closing ?? TASK_CLOSING_DEFAULT;
-      const lastAgo =
-        task.later !== null && COUNTS.includes(task.later.what)
-          ? Math.min(task.ranAgo, task.later.ago)
-          : task.ranAgo;
       const reached =
         task.turns + (task.hold === null ? 0 : 1) >=
           TASK_LIMITS_DEFAULT.turns ||
@@ -687,6 +707,15 @@ describe("a task's time rules", () => {
       const days = quiet
         ? Math.min(closing.idleDays, closing.quietAfterLimitDays)
         : closing.idleDays;
+      return { closing, reached, quiet, days };
+    }
+
+    function rules(task: Timed) {
+      const { closing, reached, quiet, days } = limitsOf(task);
+      const lastAgo =
+        task.later !== null && COUNTS.includes(task.later.what)
+          ? Math.min(task.ranAgo, task.later.ago)
+          : task.ranAgo;
       const closes = CLOSES_FROM.includes(task.admission);
       const held =
         task.hold === "running" ||
@@ -969,7 +998,7 @@ describe("a task's time rules", () => {
           }
         },
       ),
-      { runs: 2, examples: [[example]] },
+      { runs: 3, examples: [[example]] },
     );
   }, 15_000);
 
