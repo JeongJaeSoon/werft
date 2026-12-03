@@ -611,6 +611,27 @@ describe("an agent's memory folder in the database", () => {
       ]);
     });
 
+    test("a merge that would pass a file's size is refused, and the folder keeps the other session's file", async () => {
+      const { agentId, turn } = await agentWithSession();
+      const lines = (name: string) =>
+        Array.from(
+          { length: 500 },
+          (_, at) => `${name} line ${at}, ${"x".repeat(24)}\n`,
+        ).join("");
+      await memory.harvest(await turn(), [put("deploys.md", "# Deploys\n")]);
+      const theirs = `# Deploys\n${lines("theirs")}`;
+      await memory.harvest(await turn(), [put("deploys.md", theirs, 1)]);
+      // Either session's file is within the limit; the two together are not.
+      expect(
+        await memory.harvest(await turn(), [
+          put("deploys.md", `# Deploys\n${lines("mine")}`, 1),
+        ]),
+      ).toEqual({
+        files: [{ path: "deploys.md", outcome: "refused", reason: "size" }],
+      });
+      expect(await bodyNow(agentId)).toBe(theirs);
+    });
+
     test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {
       const { agentId, turn } = await agentWithSession();
       await memory.harvest(await turn(), [put("deploys.md", base)]);
