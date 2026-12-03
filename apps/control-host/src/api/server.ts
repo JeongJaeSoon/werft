@@ -349,6 +349,7 @@ import {
 import {
   componentHostNames,
   createInstallationHosts,
+  inspectedByDeployment,
   installationHostNames,
   proxyAddressesEndpoint,
   reportingHostComponents,
@@ -1282,6 +1283,14 @@ const askInstallationHosts = createInstallationHosts({
   // process of another component left covers nothing under this name.
   ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
   self: "api",
+  inspected: inspectedByDeployment(process.env),
+  uninspected: () => {
+    hostsHealth.noted("address_unreported");
+    logger.warn(
+      "No running scheduler reports the addresses of the containers that report none; nothing private is registered or granted until one does",
+      {},
+    );
+  },
   unreported: (host) => {
     hostsHealth.noted("address_unreported");
     logger.warn(

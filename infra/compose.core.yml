@@ -53,6 +53,15 @@ x-worker-runtimes:
   previous: &worker-image-previous-runtime ${WORKER_IMAGE_PREVIOUS_RUNTIME:-}
   list: &worker-images ${WORKER_IMAGES:-}
 
+# The services that tell the API nothing of their own addresses: the ones in
+# INSTALLATION_COMPONENT_HOSTS that are not in INSTALLATION_REPORTING_HOSTS
+# (the api's values below), and the object store a local overlay adds. The
+# scheduler reads every address their containers hold from the daemon,
+# those on a network attached beside this file's among them, and reports
+# them in their place; the API waits on that report. A name no container
+# of this project runs under matches nothing. Not a value to set.
+x-inspected-services: &inspected-services postgres,migrate,worker,conversation-runtime,maintenance,localstack
+
 # The pass-loop roles (scheduler, reconciler, slack) each run two Bun
 # processes, the loop and its pass child, idle between passes. --smol keeps
 # their heaps smaller for a little more GC time; BUN_OPTIONS reaches the
@@ -333,6 +342,11 @@ services:
       # does not say, as an image from before does not, the API registers
       # and grants nothing private. Not a value to set.
       INSTALLATION_PROXY_ADDRESSES_URL: http://egress-proxy:3129
+      # The services whose addresses the scheduler reports in their place
+      # (x-inspected-services above). While no running scheduler reports
+      # them, as an image from before does not, the API registers and
+      # grants nothing private. Not a value to set.
+      INSTALLATION_INSPECTED_SERVICES: *inspected-services
       # Read by the API alone: every lease it grants carries its deadline
       # into the database, and the reconciler refuses to start with its own.
       HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
@@ -549,6 +563,12 @@ services:
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images
       EXECUTION_INSTALLATION_ID: ${EXECUTION_INSTALLATION_ID:-local}
+      # The containers of this project that report no addresses of their
+      # own, read from the daemon and reported for them (x-inspected-services
+      # above). Only this project's containers are asked for, by the label
+      # compose gives them. Neither is a value to set.
+      INSTALLATION_INSPECTED_SERVICES: *inspected-services
+      INSTALLATION_INSPECTED_PROJECT: ${COMPOSE_PROJECT_NAME}
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
       <<: *installation-limits

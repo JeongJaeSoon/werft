@@ -326,7 +326,7 @@ function AgentView({
       actions={
         // The way back ends the row, the command before it.
         <div className="flex flex-1 flex-wrap items-start gap-2">
-          <NewSessionButton agentId={detail.agent.id} start={newSession} />
+          <NewSessionButton start={newSession} />
           <Link
             to="/agents"
             className={buttonVariants({

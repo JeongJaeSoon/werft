@@ -1380,7 +1380,7 @@ export function createPostgresExtensionBundleStore(
           .limit(1)
           .for("share");
         if (!bundle) return { outcome: "bundle_not_found" };
-        const mode = input.mode ?? "optional";
+        const mode = input.mode ?? "required";
         const follow = input.follow === true;
         // A bundle from before skills has no current version to follow.
         if (follow && (bundle.version === null || mode === "forbidden")) {

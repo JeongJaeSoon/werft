@@ -5,6 +5,8 @@ import {
   scopesForRole,
   sessionUsageResponseSchema,
   type UsageToolsResponse,
+  usageAchievementsQuerySchema,
+  usageAchievementsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
   usagePeopleQuerySchema,
@@ -62,6 +64,7 @@ const record: SessionUsageRecord = {
   unreportedTurnCount: 0,
   openTurnCount: 0,
   queuedInputCount: 0,
+  openingTurn: null,
 };
 
 const WORKSPACE = crypto.randomUUID();
@@ -417,6 +420,28 @@ describe("usage service", () => {
       );
       expect(sessionUsageResponseSchema.parse(usage).cost.complete).toBe(
         complete,
+      );
+    }
+  });
+
+  test("the turn that opened the session reads as its cost and whether it is final, null when none did", async () => {
+    for (const [openingTurn, expected] of [
+      [null, null],
+      [
+        { costUsd: "0.250000", incompleteCallCount: 0 },
+        { cost_usd: "0.250000", complete: true },
+      ],
+      [
+        { costUsd: "0", incompleteCallCount: 2 },
+        { cost_usd: "0", complete: false },
+      ],
+    ] as const) {
+      const usage = await service({ ...record, openingTurn }).getSessionUsage(
+        testCaller("owner-a"),
+        record.sessionId,
+      );
+      expect(sessionUsageResponseSchema.parse(usage).opening_turn).toEqual(
+        expected,
       );
     }
   });
@@ -1150,5 +1175,116 @@ describe("usage service", () => {
         },
       ],
     });
+  });
+  test("a hidden recent achievement has no session, title or link fields, and its pull request's address when it has one", async () => {
+    const notRead = async () => {
+      throw new Error("not read");
+    };
+    const shown = {
+      id: crypto.randomUUID(),
+      createdAt: new Date("2026-10-02T00:00:00.000Z"),
+      ruleId: crypto.randomUUID(),
+      ruleTitle: "Merged PR",
+      evidenceKind: "github_review" as const,
+      judge: "always" as const,
+      reviewState: "auto" as const,
+      typeKey: "pull_request",
+      typeName: "GitHub PR",
+      agentId: AGENT,
+      agentName: "Bot",
+      sessionCostUsd: "0.500000",
+      sessionAchievementCount: 1,
+    };
+    const bound = createUsageService({
+      authorization: createAuthorizationPolicy(),
+      limits,
+      reader: {
+        installationUsage: notRead,
+        agentExists: async () => false,
+        sessionUsage: async () => null,
+        usageSummary: notRead,
+        unknownPriceUsage: notRead,
+        usageSummaryGroups: notRead,
+        usageSeries: notRead,
+        usageBreakdown: notRead,
+        usagePeople: notRead,
+        usageTools: notRead,
+        usageToolCalls: notRead,
+        usageToolDays: notRead,
+        usageOutcomes: notRead,
+        usageAchievements: async () => ({
+          readAt: new Date("2026-10-08T00:00:00.000Z"),
+          until: new Date("2026-10-08T00:00:00.000Z"),
+          sessionCount: 2,
+          sessionsWithAchievementCount: 2,
+          costUsd: "1.000000",
+          incompleteTurnCount: 0,
+          achievementCount: 2,
+          needsReviewCount: 0,
+          rejectedCount: 0,
+          judgmentCount: 0,
+          judgeCalls: 0,
+          judgeCostUsd: "0",
+          costPerAchievementUsd: "0.500000",
+          byCategory: [],
+          byType: [],
+          byRule: [],
+          byAgent: [],
+          recent: [
+            {
+              ...shown,
+              hidden: true,
+              link: "https://github.com/acme/shop/pull/7",
+            },
+            { ...shown, id: crypto.randomUUID(), hidden: true, link: null },
+          ],
+        }),
+      },
+    });
+    const { recent } = usageAchievementsResponseSchema.parse(
+      await bound.getUsageAchievements(
+        user("admin"),
+        usageAchievementsQuerySchema.parse({
+          scope: "installation",
+          since: "2026-10-01",
+        }),
+      ),
+    );
+    expect(recent.map((row) => Object.keys(row).sort())).toEqual([
+      [
+        "agent_id",
+        "agent_name",
+        "created_at",
+        "evidence_kind",
+        "hidden",
+        "id",
+        "judge",
+        "link",
+        "review_state",
+        "rule_id",
+        "rule_title",
+        "session_achievement_count",
+        "session_cost_usd",
+        "type_key",
+        "type_name",
+      ],
+      [
+        "agent_id",
+        "agent_name",
+        "created_at",
+        "evidence_kind",
+        "hidden",
+        "id",
+        "judge",
+        "review_state",
+        "rule_id",
+        "rule_title",
+        "session_achievement_count",
+        "session_cost_usd",
+        "type_key",
+        "type_name",
+      ],
+    ]);
+    expect(recent[0]?.link).toBe("https://github.com/acme/shop/pull/7");
   });
 });

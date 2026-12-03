@@ -10315,6 +10315,13 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     },
   );
 
+  /** Ends the backoff of the rows waiting to be tried again. */
+  const dueNow = () =>
+    db
+      .update(slackInboundEvents)
+      .set({ nextAttemptAt: sql`now()` })
+      .where(eq(slackInboundEvents.status, "received"));
+
   test.each<[string, Error]>([
     ["RATE_LIMITED", new SessionServiceError("RATE_LIMITED", "busy")],
     [
@@ -10323,18 +10330,48 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
     ],
     ["an unknown error", new Error("connection reset")],
   ])(
-    "a stop whose interrupt fails with %s is tried again and says nothing yet",
+    "a stop whose interrupt fails with %s is tried again, says nothing until its last try, then tells the writer once",
     async (_, error) => {
       const { fixture, post } = await workingThread();
       const view = failingStops(error);
-      await deliver(fixture, post(at(1), { text: "stop" }));
-      expect(await drain(view.handle)).toMatchObject({
-        retried: 1,
-        dropped: 0,
-      });
-      expect(view.notices).toEqual([]);
+      const word = post(at(1), { text: "stop" });
+      const eventId = `EvStop${randomUUID()}`;
+      await deliver(fixture, word, { eventId });
+      for (let attempt = 1; attempt < SLACK_INBOUND_MAX_ATTEMPTS; attempt++) {
+        expect(await drain(view.handle)).toMatchObject({
+          retried: 1,
+          failed: 0,
+        });
+        expect(view.notices).toEqual([]);
+        await dueNow();
+      }
+      expect(await drain(view.handle)).toMatchObject({ failed: 1, dropped: 0 });
+      expect(view.notices).toMatchObject([
+        {
+          slackUserId: PERSON,
+          reason: "stop_failed",
+          notice: { message: "stopGaveUp" },
+        },
+      ]);
+      expect(view.threadNotices).toEqual([]);
+      expect(await deliver(fixture, word, { eventId })).toBe("duplicate");
+      expect(await drain(view.handle)).toMatchObject({ claimed: 0 });
+      expect(view.notices).toHaveLength(1);
     },
   );
+
+  test("a second stop word the session refuses in the same thread is told too", async () => {
+    const { fixture, post } = await workingThread();
+    const view = failingStops(new SessionServiceError("FORBIDDEN", "refused"));
+    for (const seconds of [1, 2]) {
+      await deliver(fixture, post(at(seconds), { text: "stop" }));
+      expect(await drain(view.handle)).toMatchObject({ dropped: 1 });
+    }
+    expect(view.notices.map((notice) => notice.notice.message)).toEqual([
+      "stopFailed",
+      "stopFailed",
+    ]);
+  });
 
   test("a stop word the member may not use, refused as input by the storage limit, ends dropped and says nothing more", async () => {
     const { fixture, view, session, post } = await workingThread();
