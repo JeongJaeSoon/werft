@@ -172,6 +172,7 @@ domains:
       - packages/ui/
       - packages/testkit/src/fake-anthropic.
       - packages/testkit/src/fake-github.
+      - packages/testkit/src/property.
       - packages/testkit/src/git-http.
       - packages/testkit/src/request-log.
       - packages/testkit/src/scripted-messages.
@@ -226,6 +227,7 @@ domains:
       - tests/pages-workflow.
       - tests/prepare-xfs.
       - tests/preview-reap.
+      - tests/property-daily.
       - tests/preview-sync.
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
