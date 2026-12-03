@@ -103,6 +103,36 @@ integration("a memory harvest on PostgreSQL", () => {
     ]);
   });
 
+  test("a path that ends in a lone surrogate keeps its refusal line, the surrogate as U+FFFD", async () => {
+    const ref = await readWriteTurn();
+    const high = String.fromCharCode(0xd83d);
+    const low = String.fromCharCode(0xde00);
+    const replaced = String.fromCodePoint(0xfffd);
+    const result = await memory.harvest(ref, [
+      { path: `notes${high}`, body: "- one\n", baseRevision: null },
+      { path: `${low}${low}`, body: "- two\n", baseRevision: null },
+      { path: `a${high}.md`, body: "- three\n", baseRevision: null },
+    ]);
+    // Refused for its path, each with a line of its own: none lost to an
+    // insert the database would not take.
+    expect(
+      "files" in result
+        ? result.files.map((file) => file.outcome === "refused" && file.reason)
+        : result,
+    ).toEqual(["path", "path", "path"]);
+    const { rows } = await pool.query<{ path: string; reason: string }>(
+      "SELECT path, reason FROM memory_harvest_refusals WHERE agent_id = $1",
+      [ref.agentId],
+    );
+    expect(rows.map((row) => `${row.reason} ${row.path}`).sort()).toEqual(
+      [
+        `path notes${replaced}`,
+        `path ${replaced}${replaced}`,
+        `path a${replaced}.md`,
+      ].sort(),
+    );
+  });
+
   test("a file another database rule refuses is rolled back to its savepoint, and the files around it are kept", async () => {
     const ref = await readWriteTurn();
     await pool.query(`

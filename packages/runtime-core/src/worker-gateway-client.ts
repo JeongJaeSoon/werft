@@ -16,6 +16,8 @@ import type {
   HeartbeatResponse,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
+  MemoryFilesRequest,
+  MemoryFilesResponse,
   NextInputRequest,
   NextInputResponse,
   ParkDeclinedRequest,
@@ -117,6 +119,12 @@ export interface WorkerGatewayClient {
   repositoryPins?(
     request: RepositoryPinsRequest,
   ): Promise<RepositoryPinsResponse>;
+  /**
+   * The agent's memory folder for this attempt to lay out before its engine
+   * starts. Asked only on a claim that carries `agent_memory`. Optional, as
+   * `protectedCommits`: a worker without it runs the engine's memory off.
+   */
+  memoryFiles?(request: MemoryFilesRequest): Promise<MemoryFilesResponse>;
   /**
    * Whether an allow the worker holds (a session allow, or the grant a
    * parked allow left for this turn) still stands for this call, and whether

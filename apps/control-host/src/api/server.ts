@@ -1,4 +1,8 @@
-import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
+import {
+  type AgentId,
+  EGRESS_TURN_STOPPED_REASON,
+  type WorkspaceId,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
@@ -55,10 +59,10 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
+  createPostgresMemoryStore,
   createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
-  createPostgresPullRequestSettingsStore,
   createPostgresPullRequests,
   createPostgresPushIntents,
   createPostgresPushRequests,
@@ -173,6 +177,7 @@ import {
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
+  createMemoryService,
   createModelMoveRunner,
   createOutcomeRefresher,
   createPendingRequestService,
@@ -1678,11 +1683,9 @@ const githubWorkFor = (authorization: AuthorizationPolicy) =>
 const githubWork = githubWorkFor(authorization);
 const githubOAuth = createPostgresGitHubOAuthStore(db, secretKey);
 const githubCallback = githubCallbackUrl(consoleOrigin);
-const pullRequestSettings = createPostgresPullRequestSettingsStore(db);
 const githubSettings = createGitHubSettingsService({
   authorization,
   store: githubSettingsStore,
-  pullRequestSettings,
   oauth: githubOAuth,
   callbackUrl: githubCallback,
   secretsOn: true,
@@ -1722,7 +1725,6 @@ const agentWorkspaceMcp = createAgentWorkspaceMcpService({
 const agentPullRequest = createAgentPullRequestService({
   authorization,
   agents: agentStore,
-  settings: pullRequestSettings,
 });
 const pushStore = createPostgresPushRequests(db);
 const pushIntentStore = createPostgresPushIntents(db);
@@ -1744,7 +1746,6 @@ const pullRequestsFor = (authorization: AuthorizationPolicy) =>
     gate: github,
     redact: sanitizeText,
     attribution: sessionAttribution,
-    settings: pullRequestSettings,
     consoleOrigin,
     logger,
   });
@@ -2033,8 +2034,14 @@ const conversationTurnNotifier =
         logger,
       );
 void conversationTurnNotifier?.start();
+const agentMemory = createMemoryService(createPostgresMemoryStore(db));
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
+  memory: (scope) =>
+    agentMemory.conversationFolder(
+      scope.workspace_id as WorkspaceId,
+      scope.agent_id as AgentId,
+    ),
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),
@@ -2093,12 +2100,11 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
+  memory: agentMemory,
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,
     consoleOrigin,
-    sessionLink: async (workspaceId) =>
-      (await pullRequestSettings.get(workspaceId)).settings.session_link,
     appBotUserId: wireAppBotUsers({ logger }),
     commitPin: {
       resolver: githubResolver,

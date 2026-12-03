@@ -1076,6 +1076,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
   describe("images.yml publishing", () => {
     type Step = {
+      name?: string;
       uses?: string;
       run?: string;
       env?: Record<string, string>;
@@ -1248,6 +1249,131 @@ describe("compose and workflow agree with the Dockerfiles", () => {
           .trim();
         expect(Date.parse(value) / 1000).toBe(Number(committed));
       }
+    });
+
+    test("every image build labels the image as Werft over the bun base's own, and checks what it built", () => {
+      for (const name of ["build", "publish", "publish-main"]) {
+        const steps = jobs[name]?.steps ?? [];
+        const build = steps.find((step) =>
+          step.uses?.startsWith("docker/build-push-action@"),
+        );
+        expect(String(build?.with?.labels).trim().split("\n")).toEqual([
+          `org.opencontainers.image.title=werft-${expression("matrix.app")}`,
+          `org.opencontainers.image.description=Werft ${expression("matrix.app")} image`,
+          "org.opencontainers.image.source=https://github.com/JeongJaeSoon/werft",
+          `org.opencontainers.image.revision=${expression("github.sha")}`,
+          `org.opencontainers.image.created=${expression("steps.meta.outputs.created")}`,
+        ]);
+        expect(runsOf(jobs[name])).toContain(
+          'echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"',
+        );
+      }
+      expect(runsOf(jobs.build)).toContain(
+        'image-labels.sh "$APP" "$' + "{NAME}:sha-$" + '{GITHUB_SHA::12}"',
+      );
+    });
+
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const werftLabels = {
+      "org.opencontainers.image.revision": commit,
+      "org.opencontainers.image.source":
+        "https://github.com/JeongJaeSoon/werft",
+      "org.opencontainers.image.title": "werft-egress-proxy",
+      "org.opencontainers.image.created": "2026-12-04T01:02:03Z",
+      "org.opencontainers.image.version": "v1.2.3",
+    };
+
+    /** Runs publish-main's "Record staged digest" against a faked image. */
+    const recordStaged = (labels: Record<string, string>) => {
+      const directory = mkdtempSync(join(tmpdir(), "image-labels-"));
+      try {
+        for (const sub of ["bin", ".github/scripts", "apps/egress-proxy"]) {
+          mkdirSync(join(directory, sub), { recursive: true });
+        }
+        writeFileSync(
+          join(directory, ".github/scripts/image-labels.sh"),
+          read(".github/scripts/image-labels.sh"),
+          { mode: 0o755 },
+        );
+        writeFileSync(
+          join(directory, "apps/egress-proxy/Dockerfile"),
+          "ARG BUN_IMAGE=bun\n",
+        );
+        writeFileSync(
+          join(directory, "bin/docker"),
+          `#!/usr/bin/env bash
+case "$*" in
+  "image inspect --format {{json .Config}} "*) jq -c '{Labels: .}' <<<"$FAKE_LABELS" ;;
+  "image inspect --format {{json .Config.Labels}} "*) echo "$FAKE_LABELS" ;;
+  "run --rm --entrypoint cat "*) echo sources ;;
+  *) exit 64 ;;
+esac
+`,
+          { mode: 0o755 },
+        );
+        writeFileSync(
+          join(directory, "bin/git"),
+          "#!/usr/bin/env bash\necho 2026-12-04T00:00:00Z\n",
+          { mode: 0o755 },
+        );
+        const step = jobs["publish-main"]?.steps.find(
+          (s) => s.name === "Record staged digest",
+        );
+        // The shell GitHub runs a `run` block in by default.
+        const run = Bun.spawnSync(
+          ["bash", "-e", "-c", step?.run ?? "exit 64"],
+          {
+            cwd: directory,
+            env: {
+              PATH: `${join(directory, "bin")}:${process.env.PATH ?? ""}`,
+              APP: "egress-proxy",
+              ARCH: "amd64",
+              NAME: "ghcr.io/o/werft-egress-proxy",
+              DIGEST: `sha256:${"a".repeat(64)}`,
+              IMAGE_ID: `sha256:${"b".repeat(64)}`,
+              VERSION: "v1.2.3",
+              GITHUB_SHA: commit,
+              GITHUB_REF: "refs/heads/main",
+              FAKE_LABELS: JSON.stringify(labels),
+            },
+          },
+        );
+        const record = join(directory, "arch-staged/egress-proxy-amd64.json");
+        return {
+          code: run.exitCode,
+          out: `${run.stdout.toString()}${run.stderr.toString()}`,
+          record: existsSync(record)
+            ? (JSON.parse(readFileSync(record, "utf8")) as { commit: string })
+            : null,
+        };
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    };
+
+    // The record's `commit` is the one the release manifest names.
+    test("a digest is staged when its revision label is the record's commit and its source is this repository", () => {
+      const run = recordStaged(werftLabels);
+      expect({ code: run.code, commit: run.record?.commit }).toEqual({
+        code: 0,
+        commit,
+      });
+    });
+
+    test.each([
+      ["revision", "0d9b296af33f2b851fcbf4df3e9ec89751734ba4"],
+      ["source", "https://github.com/oven-sh/bun"],
+      ["title", "bun"],
+      ["created", "2026-05-13T03:50:35.268Z"],
+      ["created", ""],
+    ])("a digest whose %s label is %p is not staged", (label, value) => {
+      const name = `org.opencontainers.image.${label}`;
+      const run = recordStaged({ ...werftLabels, [name]: value });
+      expect({ code: run.code, record: run.record }).toEqual({
+        code: 1,
+        record: null,
+      });
+      expect(run.out).toContain(`label ${name} is '${value}'`);
     });
 
     // The cache pull requests read (e2e, quickstart, k8s-smoke and their own

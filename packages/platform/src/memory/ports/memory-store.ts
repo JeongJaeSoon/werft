@@ -1,6 +1,7 @@
 import type {
   AgentId,
   AttemptId,
+  MemoryAccess,
   MemoryDocumentId,
   MemoryHarvestRefusalReason,
   SessionId,
@@ -84,8 +85,23 @@ export type MemoryActionResult =
         | MemoryHarvestRefusalReason;
     };
 
+/** Whose folder a session's attempts mount, and how far the settings open it. */
+export type MemorySessionAgent = {
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  /** The agent's setting under the workspace ceiling. */
+  access: MemoryAccess;
+};
+
 export interface MemoryStore {
   folder(workspaceId: WorkspaceId, agentId: AgentId): Promise<MemoryFile[]>;
+  /** Null for a session with no agent or workspace: it has no folder. */
+  sessionAgent(sessionId: SessionId): Promise<MemorySessionAgent | null>;
+  /** How the agent's folder reaches a conversation turn of it: never to write. */
+  conversationAccess(
+    workspaceId: WorkspaceId,
+    agentId: AgentId,
+  ): Promise<MemoryAccess>;
   /** The plain variable values the turn's session handed the engine. */
   turnVariableValues(turn: MemoryTurnRef): Promise<string[]>;
   /**

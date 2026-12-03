@@ -135,7 +135,6 @@ import {
   putAgentGitHubEnabledResponseSchema,
   putAgentGitHubRepositoryAccessResponseSchema,
   putAgentGitHubSettingsResponseSchema,
-  putAgentPullRequestSettingsResponseSchema,
   putAgentUsageResponseSchema,
   putAgentWorkspaceMcpServersResponseSchema,
   putEnvVariableGrantsResponseSchema,
@@ -143,7 +142,6 @@ import {
   putGitHubAppResponseSchema,
   putGitHubAppWebhookSecretResponseSchema,
   putGitHubOAuthClientSecretResponseSchema,
-  putGitHubPullRequestSettingsResponseSchema,
   putGitHubRepositoryAppPinResponseSchema,
   putGitHubUserLinkAppResponseSchema,
   putSkillRepositoryRefResponseSchema,
@@ -318,11 +316,7 @@ export const responseSchemas = {
   "GET /v1/workspaces/{id}/slack/apps": listWorkspaceSlackAppsResponseSchema,
   "PUT /v1/workspaces/{id}/github-settings/oauth-client-secret":
     putGitHubOAuthClientSecretResponseSchema,
-  "PUT /v1/workspaces/{id}/github-settings/pull-request":
-    putGitHubPullRequestSettingsResponseSchema,
   "GET /v1/agents/{id}/github/pull-request": agentPullRequestResponseSchema,
-  "PUT /v1/agents/{id}/github/pull-request":
-    putAgentPullRequestSettingsResponseSchema,
   "GET /v1/workspaces/{id}/github-packages":
     githubPackagesSettingsResponseSchema,
   "PUT /v1/workspaces/{id}/github-packages/token":

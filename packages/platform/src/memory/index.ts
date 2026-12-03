@@ -29,6 +29,7 @@ export type {
   MemoryHarvestFileResult,
   MemoryHarvestResult,
   MemoryRevisionRead,
+  MemorySessionAgent,
   MemoryStore,
   MemoryTurnRef,
 } from "./ports/memory-store.ts";

@@ -66,17 +66,13 @@ describe("the folded pull request tail", () => {
     expect(render()).not.toContain("@octocat");
   });
 
-  test("names the session by id alone when asked, or without a console", () => {
-    for (const tail of [
-      render({ sessionLink: "id" }),
-      render({ sessionUrl: null }),
-    ]) {
-      expect(tail).toContain(
-        `${PULL_REQUEST_TAIL_MARKER}\n<!-- agent-platform:push-request p-1 -->\nOpened in a Werft session · commit \`cacbb01\`\n`,
-      );
-      expect(tail).toContain(`- Session: \`${SESSION}\``);
-      expect(tail).not.toContain("console.example.com");
-    }
+  test("names the session by id alone without a console", () => {
+    const tail = render({ sessionUrl: null });
+    expect(tail).toContain(
+      `${PULL_REQUEST_TAIL_MARKER}\n<!-- agent-platform:push-request p-1 -->\nOpened in a Werft session · commit \`cacbb01\`\n`,
+    );
+    expect(tail).toContain(`- Session: \`${SESSION}\``);
+    expect(tail).not.toContain("console.example.com");
   });
 
   test("has a Requested by line only when given one", () => {
