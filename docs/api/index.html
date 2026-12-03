@@ -10676,29 +10676,6 @@
                               "additionalProperties": false
                             }
                           ]
-                        },
-                        "owner": {
-                          "deprecated": true,
-                          "description": "Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.",
-                          "type": "object",
-                          "properties": {
-                            "allowed": {
-                              "type": "boolean",
-                              "const": false
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "owner_protected",
-                                "self_protected"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "allowed",
-                            "reason"
-                          ],
-                          "additionalProperties": false
                         }
                       },
                       "required": [

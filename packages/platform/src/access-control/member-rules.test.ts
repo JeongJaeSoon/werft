@@ -41,7 +41,6 @@ describe("memberVerdict", () => {
       change_role: {
         admin: { allowed: false, reason: "self_protected" },
         member: { allowed: false, reason: "self_protected" },
-        owner: { allowed: false, reason: "owner_protected" },
       },
       disable: { allowed: false, reason: "self_protected" },
       enable: { allowed: false, reason: "self_protected" },
@@ -54,7 +53,6 @@ describe("memberVerdict", () => {
       change_role: {
         admin: { allowed: false, reason: "unchanged" },
         member: { allowed: true },
-        owner: { allowed: false, reason: "owner_protected" },
       },
       disable: { allowed: true },
       enable: { allowed: false, reason: "unchanged" },
@@ -62,7 +60,6 @@ describe("memberVerdict", () => {
     expect(memberActions(admin, target("member")).change_role).toEqual({
       admin: { allowed: true },
       member: { allowed: false, reason: "unchanged" },
-      owner: { allowed: false, reason: "owner_protected" },
     });
   });
 
