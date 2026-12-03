@@ -28,6 +28,7 @@ import {
   agentReleases,
   agents,
   attempts,
+  memoryHarvestRefusals,
   memoryMounts,
   memoryWorkspaceSettings,
   sessionShares,
@@ -881,6 +882,22 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(
       await handIn(gateway, older, olderTurn, [note("from-older.md")]),
     ).toEqual({ refused: "memory_not_mounted" });
+    // Asked again, as a harvest of several requests is: still one line.
+    expect(
+      await handIn(gateway, older, olderTurn, [note("from-older-2.md")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(
+      await db
+        .select({
+          path: memoryHarvestRefusals.path,
+          reason: memoryHarvestRefusals.reason,
+          turn: memoryHarvestRefusals.turnId,
+        })
+        .from(memoryHarvestRefusals)
+        .where(eq(memoryHarvestRefusals.sessionId, older.sessionId)),
+    ).toEqual([
+      { path: "(turn)", reason: "memory_not_mounted", turn: Number(olderTurn) },
+    ]);
     expect(await own(older)).toEqual([]);
 
     const newer = await mountedSession(gateway);

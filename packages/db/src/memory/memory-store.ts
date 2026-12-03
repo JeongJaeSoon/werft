@@ -2,10 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   type AgentId,
   type AttemptId,
+  MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_TITLE_MAX_LENGTH,
   type MemoryAccess,
   type MemoryDocumentId,
   type MemoryHarvestRefusalReason,
+  type MemoryHarvestTurnRefusal,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
@@ -173,7 +175,7 @@ async function recordRefusal(
     turn: MemoryTurnRef;
     path: string;
     bodySha256: string;
-    reason: MemoryHarvestRefusalReason;
+    reason: MemoryHarvestRefusalReason | MemoryHarvestTurnRefusal;
   },
 ): Promise<void> {
   const values = {
@@ -209,13 +211,37 @@ async function harvestIn(
 ): Promise<MemoryHarvestResult> {
   const row = await memoryTurnOf(tx, turn.sessionId, turn.turn);
   if (row === null || row.workspaceId === null) return { refused: "no_turn" };
+  const workspaceId = row.workspaceId;
+  // A turn refused whole leaves one line under its session's agent, however
+  // many requests it is refused over: what it wrote was not taken, and no
+  // file's refusal says so.
+  const refusedWhole = async (
+    refused: MemoryHarvestTurnRefusal,
+  ): Promise<MemoryHarvestResult> => {
+    if (row.agentId !== null) {
+      const agentId = row.agentId as AgentId;
+      try {
+        await tx.transaction((savepoint) =>
+          recordRefusal(savepoint, {
+            workspaceId,
+            turn: { ...turn, agentId },
+            path: MEMORY_HARVEST_WHOLE_TURN_PATH,
+            bodySha256: sha256(`${turn.sessionId}:${turn.turn}`),
+            reason: refused,
+          }),
+        );
+      } catch {
+        // The row only records the refusal; the answer still says it.
+      }
+    }
+    return { refused };
+  };
   // Only the attempt the turn was handed to, and only for the last turn its
   // session handed out: an earlier turn's name would carry what a later,
   // narrower one wrote.
   if (row.attemptId !== turn.attemptId || row.later) {
-    return { refused: "no_turn" };
+    return refusedWhole("no_turn");
   }
-  const workspaceId = row.workspaceId;
   const [levels] = rowsOf<{
     agent_access: string | null;
     ceiling: string | null;
@@ -232,7 +258,7 @@ async function harvestIn(
     turnAccess: row.memoryAccess as MemoryAccess | null,
     mounted: row.mounted,
   });
-  if (refused !== null) return { refused };
+  if (refused !== null) return refusedWhole(refused);
 
   const turnSources = sourceSetOf(row.sources);
   const whole: MemoryHarvestRefusalReason | null = turnSources.overflow

@@ -81,6 +81,12 @@ export const MEMORY_HARVEST_TURN_REFUSAL_VALUES = [
 export type MemoryHarvestTurnRefusal =
   (typeof MEMORY_HARVEST_TURN_REFUSAL_VALUES)[number];
 
+/**
+ * The path a harvest refused whole is recorded under, beside the files
+ * refused one by one: it names no file, and no memory file can have it.
+ */
+export const MEMORY_HARVEST_WHOLE_TURN_PATH = "(turn)";
+
 export const MEMORY_TITLE_MAX_LENGTH = 200;
 export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
 /** The most an agent's memory folder holds, and so the most one turn hands in. */

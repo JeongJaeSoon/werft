@@ -203,7 +203,16 @@ describe("an agent's memory folder in the database", () => {
     ]);
   });
 
-  test("a turn not judged read-write, memory off, another agent's session or no such turn is refused whole and writes nothing", async () => {
+  /** The lines an agent's refused harvests left, a turn's whole refusal among them. */
+  const refusalLines = async (agentId: string) =>
+    (
+      await client.query<{ path: string; reason: string; turn_id: string }>(
+        "SELECT path, reason, turn_id::text AS turn_id FROM memory_harvest_refusals WHERE agent_id = $1 ORDER BY turn_id, path",
+        [agentId],
+      )
+    ).rows;
+
+  test("a turn not judged read-write, memory off, another agent's session or no such turn is refused whole: no file is written, and each refused turn leaves one line, under its session's agent", async () => {
     const one = await agentWithSession();
     const other = await agentWithSession();
     const file = [put("a.md", "a note\n")];
@@ -217,6 +226,12 @@ describe("an agent's memory folder in the database", () => {
     expect(
       await memory.harvest({ ...writable, agentId: other.agentId }, file),
     ).toEqual({ refused: "other_agent" });
+    expect(await refusalLines(one.agentId)).toEqual([
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "1" },
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "2" },
+      { path: "(turn)", reason: "other_agent", turn_id: "3" },
+    ]);
+    // A turn the session does not have is no turn to leave a line for.
     expect(await memory.harvest({ ...writable, turn: 99 }, file)).toEqual({
       refused: "no_turn",
     });
@@ -246,9 +261,67 @@ describe("an agent's memory folder in the database", () => {
       [one.agentId],
     );
     expect(rows).toEqual([]);
+    // The third turn was refused four times: its one line says the last why.
+    expect(await refusalLines(one.agentId)).toEqual([
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "1" },
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "2" },
+      { path: "(turn)", reason: "memory_off", turn_id: "3" },
+    ]);
+    expect(await refusalLines(other.agentId)).toEqual([]);
   });
 
-  test("only the attempt a turn was handed to hands it in, and only for the last turn its session handed out; anything else writes nothing", async () => {
+  test("a harvest refused whole is recorded once for its turn, under the turn's reason and the path that names no file, however many requests it is refused over", async () => {
+    const older = await agentWithSession("read_write", false);
+    const turn = await older.turn();
+    expect(
+      await memory.harvest(turn, [put("first-request.md", "- one\n")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(
+      await memory.harvest(turn, [put("second-request.md", "- two\n")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    const { rows } = await client.query<{
+      path: string;
+      reason: string;
+      session_id: string;
+      turn_id: string;
+      body_sha256: string;
+    }>(
+      "SELECT path, reason, session_id, turn_id::text AS turn_id, body_sha256 FROM memory_harvest_refusals WHERE agent_id = $1",
+      [older.agentId],
+    );
+    expect(rows.map(({ body_sha256: _, ...line }) => line)).toEqual([
+      {
+        path: "(turn)",
+        reason: "memory_not_mounted",
+        session_id: older.sessionId,
+        turn_id: "1",
+      },
+    ]);
+    expect(rows[0]?.body_sha256).toMatch(/^[0-9a-f]{64}$/);
+    // The reason is still one of the known ones, a file's or a turn's.
+    expect(
+      await client
+        .query(
+          "INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path, body_sha256, reason) VALUES ($1, $2, '(turn)', $3, 'because')",
+          [workspaceId, older.agentId, "0".repeat(64)],
+        )
+        .then(
+          () => "accepted",
+          (error: { constraint?: string }) => error.constraint,
+        ),
+    ).toBe("memory_harvest_refusals_reason_check");
+    // The session's next refused turn is a line of its own.
+    expect(
+      await memory.harvest(await older.turn(), [put("third.md", "- three\n")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(await refusalLines(older.agentId)).toEqual([
+      { path: "(turn)", reason: "memory_not_mounted", turn_id: "1" },
+      { path: "(turn)", reason: "memory_not_mounted", turn_id: "2" },
+    ]);
+    expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("only the attempt a turn was handed to hands it in, and only for the last turn its session handed out; anything else writes no file and leaves the turn's one line", async () => {
     const one = await agentWithSession();
     const file = [put("a.md", "a note\n")];
     const first = await one.turn(undefined, undefined, true);
@@ -271,6 +344,10 @@ describe("an agent's memory folder in the database", () => {
     });
     expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
       "b.md",
+    ]);
+    expect(await refusalLines(one.agentId)).toEqual([
+      { path: "(turn)", reason: "no_turn", turn_id: "1" },
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "3" },
     ]);
   });
 
