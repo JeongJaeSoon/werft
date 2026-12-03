@@ -1156,9 +1156,10 @@ esac
       const layers = [...base, overlay];
       for (const name of new Set(layers.flatMap(Object.keys))) {
         if (!layers.some((services) => services[name]?.build)) continue;
-        const image = layers.findLast((services) => services[name]?.image)?.[
-          name
-        ]?.image;
+        const image = layers
+          .map((services) => services[name]?.image)
+          .filter((value) => value !== undefined)
+          .at(-1);
         // With no image: line compose names the image <project>-<service>;
         // otherwise the variable resolves to what up.sh sets for the run.
         built.add(
