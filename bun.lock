@@ -350,6 +350,9 @@
     "packages/system": {
       "name": "@werft-ai/system",
       "version": "0.0.0",
+      "devDependencies": {
+        "@werft-ai/testkit": "workspace:*",
+      },
     },
     "packages/testkit": {
       "name": "@werft-ai/testkit",
