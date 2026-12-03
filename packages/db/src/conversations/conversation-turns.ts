@@ -14,6 +14,7 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedDeletedSource, lockedReadChanges } from "./deleted-sources.ts";
 
@@ -211,6 +212,7 @@ export function endConversationTurn(
         answer_text = ${decided?.answer ?? null},
         ended_at = now()
       WHERE id = ${input.turnId}::uuid`);
+    await wakeSlack(tx, "turn_ended");
     return "recorded";
   });
 }

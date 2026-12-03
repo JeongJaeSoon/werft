@@ -189,6 +189,7 @@ import {
   workers,
   workspaces,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
@@ -3905,6 +3906,8 @@ export function createPostgresWorkerUnitOfWork(
               at: now,
             })),
           );
+          // Its thread's answer and status are the Slack role's to post.
+          await wakeSlack(tx, "turn_ended");
         }
 
         // A turn interrupted to park leaves its requests answerable and the

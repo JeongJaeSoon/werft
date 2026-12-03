@@ -6,6 +6,7 @@ import { sessionNoticeThread, userLocale } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { slackApps, slackInstallations, slackOutbox } from "../schema.ts";
 import type { ApprovalWaitNotice } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
 
 /**
  * The line in the session's thread that its parked turn waits on approval,
@@ -44,7 +45,9 @@ export async function enqueueApprovalWaitLine(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? "enqueued" : "duplicate";
+  if (!row) return "duplicate";
+  await wakeSlack(tx, "outbox");
+  return "enqueued";
 }
 
 /**
@@ -108,5 +111,7 @@ export async function enqueueApprovalWaitDm(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? "enqueued" : "duplicate";
+  if (!row) return "duplicate";
+  await wakeSlack(tx, "outbox");
+  return "enqueued";
 }
