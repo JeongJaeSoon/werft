@@ -114,6 +114,8 @@ spec:
               value: "3200"
             - name: CHECKPOINT_GIT_MEMORY_MB
               value: {{ .Values.config.checkpoints.gitMemoryMb | quote }}
+            {{- /* The scheduler's: a push adding this address is refused. */}}
+            {{- include "ap.executionEgressEnv" . | nindent 12 }}
             {{- include "ap.removedCredentialValues" . }}
             {{- include "ap.removedCodexSandboxValues" . }}
             {{- include "ap.previewEnvReserved" . }}

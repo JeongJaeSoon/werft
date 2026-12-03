@@ -63,7 +63,7 @@ projects=$(
     docker network ls --format '{{.Label "com.docker.compose.project"}} {{.Label "werft.installation"}}'
     docker volume ls --format '{{.Label "com.docker.compose.project"}} {{.Label "werft.installation"}}'
     docker image ls --format '{{.Repository}}:{{.Tag}}' |
-      sed -n -E 's/^werft-(control-host|worker|egress-proxy):(verify-ap-.*)$/\2/p; s/^(verify-ap-.*)-(migrate|fake-git|gitea):latest$/\1/p'
+      sed -n -E 's/^werft-(control-host|worker|egress-proxy):(verify-ap-.*)$/\2/p; s/^(verify-ap-.*)-(migrate|fake-git|fake-mcp|gitea):latest$/\1/p'
   } | tr ' ' '\n' | grep -E "$pattern" | sort -u
 )
 
