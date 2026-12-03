@@ -276,7 +276,7 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 | `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS` か `INSTALLATION_REPORTING_HOSTS` の名前が解決されない | その構成要素を起動するか、なくてもよい名前の末尾に `?` を付ける |
 | `too_many_hosts` | 一覧が 256 host を超える | 一つの egress proxy に付く同時の worker を減らす。上限に収めるために `EGRESS_PRIVATE_DENY_HOSTS` の項目を外さない(前段の VIP や NAT アドレスのような項目の拒否が外れる) |
 | `egress_proxy_silent` | egress proxy が自身のアドレスを知らせない | egress proxy を上げる |
-| `address_unreported` | ある構成要素が、どのプロセスも知らせていないアドレスで応答する | そのイメージを上げるか、DB に届かないプロセスを起動し直す |
+| `address_unreported` | ある構成要素が、どのプロセスも知らせていないアドレスで応答する。または、自分ではアドレスを知らせないコンテナのアドレスを、実行中の scheduler が知らせていない(Compose) | そのイメージを上げるか、DB に届かないプロセスを起動し直す。scheduler は API と一緒に上げ、Docker に届くかを確かめる |
 
 `cause` は、一覧ができない間に見た原因のうち最も新しいものである。DB の関数と egress proxy の原因はその側がまた応答すれば外れるが、ほかの原因は一覧ができるまで残るため、すでに解消した原因を指すことがある。直した後も同じ `cause` なら、そのエラーログの前の警告を見る。`cause` が `untold`(状態では `null`)なら、その警告に応答しなかった所が書かれていることがある。構成要素のアドレス報告を読めなかったときのように、警告がないこともある。
 

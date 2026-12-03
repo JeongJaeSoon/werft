@@ -26,7 +26,7 @@ export const INSTALLATION_HOSTS_FIX: Record<
   egress_proxy_silent:
     "an egress proxy does not say its own addresses: an image from before this API is running; upgrade the egress proxy",
   address_unreported:
-    "a component answers with an address no running process reported: an image from before the reports, or a process that cannot reach the database; upgrade or restart it",
+    "a component answers with an address no running process reported, or no running scheduler reports the addresses of the containers that report none: an image from before the reports, or a process that cannot reach the database or the container runtime; upgrade or restart it",
 };
 
 type State = NonNullable<InstallationStatus["installation_hosts"]>;

@@ -276,7 +276,7 @@ If your installation does not need `WITH INHERIT TRUE`, leave it off the first l
 | `component_unresolved` | A name in `INSTALLATION_COMPONENT_HOSTS` or `INSTALLATION_REPORTING_HOSTS` does not resolve | Start that component, or end a name the deployment may leave out with `?` |
 | `too_many_hosts` | The list passes 256 hosts | Fewer workers running beside one egress proxy at once. Do not drop `EGRESS_PRIVATE_DENY_HOSTS` entries to fit (what they hold off, such as a front VIP or NAT address, would open) |
 | `egress_proxy_silent` | An egress proxy does not report its own addresses | Upgrade the egress proxy |
-| `address_unreported` | A component answers with an address no process reported | Upgrade that image, or restart a process that cannot reach the database |
+| `address_unreported` | A component answers with an address no process reported, or no running scheduler reports the addresses of the containers that report none themselves (Compose) | Upgrade that image, or restart a process that cannot reach the database. Upgrade the scheduler together with the API, and check that it reaches Docker |
 
 `cause` is the latest cause seen while the list has not formed. The database function's and the egress proxy's causes drop out once that side answers again, but the others stay until the list forms, so `cause` may name one that has already cleared. If it stays the same after a fix, read the warnings before that error line. When `cause` is `untold` (`null` in the status), those warnings may name what did not answer. There may be none, as when the components' address reports could not be read.
 
