@@ -135,6 +135,10 @@ export const sessionsKo = {
     "에이전트가 쓰는 변수를 받을 수 없어 실행할 수 없습니다.",
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
+  "session.checkpointHeld.tooLarge":
+    "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+  "session.checkpointHeld.failed":
+    "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 쓰며, 저장은 다시 시도합니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -525,6 +529,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A variable the agent uses cannot be given to it, so it cannot run.",
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
+  "session.checkpointHeld.tooLarge":
+    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Commit or delete large files to free it.",
+  "session.checkpointHeld.failed":
+    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run, and saving is tried again.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -918,6 +926,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントが使う変数を渡せないため、実行できません。",
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
+  "session.checkpointHeld.tooLarge":
+    "作業スペースがチェックポイントの保存上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルをコミットするか削除すると解放されます。",
+  "session.checkpointHeld.failed":
+    "作業スペースをチェックポイントに保存できませんでした。保存できるまで、このセッションは作業枠を使い続け、保存を再試行します。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
