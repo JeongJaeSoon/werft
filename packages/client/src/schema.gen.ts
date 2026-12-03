@@ -7779,6 +7779,12 @@ export interface components {
                     target: string | null;
                     excerpt: string | null;
                 };
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                classifier?: {
+                    /** @enum {string} */
+                    verdict: "blocked" | "unavailable";
+                    reason: string;
+                };
             } | {
                 request_id: string;
                 turn_id: string;
@@ -7866,6 +7872,12 @@ export interface components {
                         };
                         target: string | null;
                         excerpt: string | null;
+                    };
+                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                    classifier?: {
+                        /** @enum {string} */
+                        verdict: "blocked" | "unavailable";
+                        reason: string;
                     };
                 } | {
                     request_id: string;

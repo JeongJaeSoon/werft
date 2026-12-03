@@ -2449,6 +2449,10 @@ export function createWorkerGateway(deps: {
                 request.capabilities?.web_fetch_preflight === true
                   ? { skip_web_fetch_preflight: true as const }
                   : {}),
+                // An older worker refuses the field; its refusals stand.
+                ...(request.capabilities?.classifier_approval === true
+                  ? { classifier_approval: true as const }
+                  : {}),
               },
               neutralSettings,
             ),
@@ -2545,11 +2549,22 @@ export function createWorkerGateway(deps: {
                   // Only an image that keeps the allow bound to its giver
                   // gets the rules, as withoutUnparsedRemember.
                   grants: binding.grants.map(
-                    ({ remember_offer: offer, ...grant }) =>
-                      request.capabilities?.session_allow_check === true &&
+                    ({
+                      remember_offer: offer,
+                      policy_digest: digest,
+                      ...grant
+                    }) => ({
+                      ...grant,
+                      ...(request.capabilities?.session_allow_check === true &&
                       offer !== undefined
-                        ? { ...grant, remember_offer: offer }
-                        : grant,
+                        ? { remember_offer: offer }
+                        : {}),
+                      // An older worker's strict grant refuses the field.
+                      ...(request.capabilities?.grant_policy === true &&
+                      digest !== undefined
+                        ? { policy_digest: digest }
+                        : {}),
+                    }),
                   ),
                 }),
             ...(git === undefined

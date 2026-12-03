@@ -60,7 +60,7 @@ is_k8s_path() {
       packages/testkit/src/local-github* | packages/testkit/src/fake-messages-main.ts | \
       packages/testkit/src/fake-anthropic.ts | packages/testkit/src/scripted-messages.ts | \
       packages/testkit/src/request-log.ts | \
-      infra/localstack/* | Dockerfile* | */Dockerfile* | .dockerignore | bun.lock | \
+      infra/localstack/* | Dockerfile* | */Dockerfile* | .dockerignore | bun.lock | scripts/bun-install.sh | \
       .github/workflows/ci.yml | .github/scripts/ci-plan.sh | \
       .github/scripts/assert-no-docker-hub-images.sh | .github/actions/*) return 0 ;;
     *) return 1 ;;
@@ -69,14 +69,14 @@ is_k8s_path() {
 
 # What every conditional job below is also built from, or a path nobody has
 # sorted: this plan and the reuse of its runs, any workflow and the actions,
-# the lockfile and every workspace manifest (each job's `bun install
-# --frozen-lockfile` reads them all), root files other than prose, and any
+# the lockfile, every workspace manifest and scripts/bun-install.sh (each
+# job's `bun install --frozen-lockfile` reads them all), root files other than prose, and any
 # top-level directory the lists below and the plan above do not know.
 is_ci_core_path() {
   is_fragment_path "$1" && return 1
   case "$1" in
     .github/workflows/* | .github/scripts/ci-plan.sh | .github/scripts/ci-reuse.sh | \
-      .github/actions/* | bun.lock | package.json | */package.json) return 0 ;;
+      .github/actions/* | bun.lock | scripts/bun-install.sh | package.json | */package.json) return 0 ;;
     apps/* | packages/* | tests/* | docs/* | deploy/* | scripts/* | infra/* | .github/* | .claude/*) return 1 ;;
     */*) return 0 ;;
     *.md) return 1 ;;
