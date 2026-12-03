@@ -222,9 +222,17 @@ export function createPostgresAgentWorkspaceMcpStore(
         const after = servers
           .filter((row) => nameOf.has(row.id))
           .map(({ id, name }) => ({ id, name }));
+        // The rows an earlier control-host reads as on must name the same
+        // servers too: a pair left in both tables reads as on there.
+        const rows = await tx
+          .select({ serverId: agentWorkspaceMcpServers.serverId })
+          .from(agentWorkspaceMcpServers)
+          .where(eq(agentWorkspaceMcpServers.agentId, agentId));
         const same =
           before.length === after.length &&
-          before.every((row) => nameOf.has(row.id));
+          before.every((row) => nameOf.has(row.id)) &&
+          rows.length === after.length &&
+          rows.every((row) => nameOf.has(row.serverId));
         if (same) return { outcome: "saved" as const, receiptId: null };
         // Off pairs are kept apart from agentWorkspaceMcpServers, and its
         // rows name exactly the servers left on: a control-host from before
