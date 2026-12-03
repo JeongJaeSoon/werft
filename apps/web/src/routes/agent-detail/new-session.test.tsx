@@ -357,7 +357,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다.",
+      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 접근 탭에서 지정을 확인하세요.",
     );
   });
 

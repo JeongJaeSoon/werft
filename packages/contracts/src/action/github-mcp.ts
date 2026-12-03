@@ -25,6 +25,7 @@ import {
   pullRequestStageSchema,
   pushIntentRefusalSchema,
   pushIntentStatusSchema,
+  pushRefusalSchema,
   pushRequestIdSchema,
   pushRequestSchema,
   pushRequestStateSchema,
@@ -57,6 +58,15 @@ export const pushRequestSnapshotSchema = z
     intent_refusal: pushIntentRefusalSchema.nullable(),
     push_request_id: pushRequestIdSchema.nullable(),
     push_state: pushRequestStateSchema.nullable(),
+    // Why a `failed` push did not go, and what to do; null otherwise.
+    push_error: z
+      .object({
+        refusal: pushRefusalSchema,
+        message: z.string(),
+        files: z.array(z.string()).optional(),
+      })
+      .strict()
+      .nullable(),
     repository_id: z.string(),
     target_branch: z.string(),
     pull_request_scheduled: z.boolean(),
@@ -481,7 +491,7 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "push",
     writesAtOnce: false,
     description:
-      "Request a push to GitHub; `git push` from the workspace does not reach GitHub. The branch is agent/<session-id>, or agent/<session-id>-<branch> when `branch` is given. `repository_id` names the repository to push to: an attached repository, or, omitted, the session's own. `source_ref` names the local branch of the workspace (for example `guard-docs`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with `git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository); `git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`. One call pushes one repository, and `source_ref` is the local branch whose latest commit is pushed to the `repository_id` (a branch that shares no history with the target's default branch is refused as `unrelated_history`; an existing target branch gives `non_fast_forward` instead). Once two pushes are asked for, every one needs its `source_ref`: a call refused as `source_ref_required` names the target that lacks one in `details.target_branch`. The answer is `deferred` with `push_intent_id`: the platform makes the push request from the checkpoint saved when the reply ends, and `open_pull_request` accepts that `push_intent_id` at once, also while the push waits for approval. A push waits for a person's approval when the release requires one, and its pull request opens once the push succeeds. A call outside a running turn is refused as `no_running_turn`.",
+      "Request a push to GitHub; `git push` from the workspace does not reach GitHub. The branch is agent/<session-id>, or agent/<session-id>-<branch> when `branch` is given. `repository_id` names the repository to push to: an attached repository, or, omitted, the session's own. `source_ref` names the local branch of the workspace (for example `guard-docs`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with `git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository); `git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`. One call pushes one repository, and `source_ref` is the local branch whose latest commit is pushed to the `repository_id` (a branch that shares no history with the target's default branch is refused as `unrelated_history`; an existing target branch gives `non_fast_forward` instead). Once two pushes are asked for, every one needs its `source_ref`: a call refused as `source_ref_required` names the target that lacks one in `details.target_branch`. The answer is `deferred` with `push_intent_id`: the platform makes the push request from the checkpoint saved when the reply ends, and `open_pull_request` accepts that `push_intent_id` at once, before the push has gone through. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as `no_running_turn`.",
     refusals: [
       ...COMMON_REFUSALS,
       "missing_scope",
@@ -536,7 +546,7 @@ export const GITHUB_MCP_TOOLS = {
     actionClass: "push",
     writesAtOnce: false,
     description:
-      "Read where one push stands: the intent (`intent_status`, `intent_refusal`), the push request (`push_state`) and its pull request stage (`pull_request_stage`, `pull_request_error`, `pull_request`). Give `push_request_id` or `push_intent_id`, never both; both ids answer the same push once the intent became a push request. `intent_refusal` `turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused.",
+      "Read where one push stands: the intent (`intent_status`, `intent_refusal`), the push request (`push_state`, and for a `failed` one `push_error`: its `refusal` and a `message` saying what to do, with the `files` that add the installation's internal registry address for `internal_registry_address`) and its pull request stage (`pull_request_stage`, `pull_request_error`, `pull_request`). Give `push_request_id` or `push_intent_id`, never both; both ids answer the same push once the intent became a push request. `intent_refusal` `turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused.",
     refusals: [
       ...COMMON_REFUSALS,
       "missing_scope",

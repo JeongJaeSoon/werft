@@ -156,6 +156,7 @@ export function createGitHubGate(deps: {
                     actor_user_id: context.startedBy,
                     agent_id: null,
                   },
+          requestId: work.requestId ?? null,
           operation: as,
           status,
           result: { ...fields, ...result },

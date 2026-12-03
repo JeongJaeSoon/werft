@@ -115,11 +115,19 @@ export type SkillRepositoryServiceDeps = {
   now?: () => Date;
   /** How long a listing holds its repository; a replica that died lets go then. */
   leaseMs?: number;
+  /** How long a request waits for its own check before it answers `running`. */
+  answerMs?: number;
   newId?: () => string;
 };
 
 /** How many repositories one daily pass checks, one after another. */
 const DAILY_BATCH = 10;
+
+/**
+ * How long a request waits for its own check: under the API's 30 s request
+ * deadline, with room for the reads that build the answer.
+ */
+const SKILL_CHECK_ANSWER_MS = 20_000;
 
 /**
  * Whether a repository may be read as its access says, asked before any of
@@ -372,6 +380,7 @@ function pendingView(
   return {
     ...point(pending),
     baseline: pending.baseline === null ? null : point(pending.baseline),
+    current: pending.current === null ? null : point(pending.current),
     compare_url: compareUrl(
       repository.repository,
       pending.baseline?.commit ?? null,
@@ -417,6 +426,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
   const { store, reader, authorization } = deps;
   const now = deps.now ?? (() => new Date());
   const leaseMs = deps.leaseMs ?? SKILL_CHECK_LEASE_MS;
+  const answerMs = deps.answerMs ?? SKILL_CHECK_ANSWER_MS;
   const newId = deps.newId ?? (() => crypto.randomUUID());
 
   const manager = (caller: Caller) => skillManager(authorization, caller);
@@ -924,9 +934,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
    * Runs the check of one repository, or leaves the trigger for the check
    * that holds it. The holder runs once more for what arrived meanwhile.
    * `lease_lost`, never `checked`, for a check another one took over.
-   * `meanwhile: "after"` answers once its own run ends and leaves those
-   * further runs going on: a request that waited for them could outlast its
-   * deadline over checks it never asked for.
+   * `meanwhile: "after"`, for a request, answers once its own run ends and
+   * leaves those further runs going on: a request that waited for them could
+   * outlast its deadline over checks it never asked for. Its own run longer
+   * than `answerMs` answers `running` and goes on too.
    */
   async function check(
     workspaceId: string,
@@ -935,7 +946,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     only: string | null = null,
     ifMatch?: SkillRepositoryGeneration,
     meanwhile: "wait" | "after" = "wait",
-  ): Promise<"checked" | "queued" | "not_found" | "lease_lost"> {
+  ): Promise<"checked" | "queued" | "not_found" | "lease_lost" | "running"> {
     const begun = await store.begin(workspaceId, id, trigger, leaseMs, ifMatch);
     if (begun.outcome === "mismatch") throw MISMATCH(begun.current);
     if (begun.outcome !== "started") return begun.outcome;
@@ -982,7 +993,24 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       }
       return { held, failure };
     };
-    const { held, failure } = await run(trigger, only, meanwhile);
+    const own = run(trigger, only, meanwhile);
+    if (meanwhile === "after") {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"running">((resolve) => {
+        timer = setTimeout(() => resolve("running"), answerMs);
+      });
+      const first = await Promise.race([own, late]).finally(() =>
+        clearTimeout(timer),
+      );
+      if (first === "running") {
+        void own.then(
+          (ended) => ended.failure !== null && failed(ended.failure.error),
+          failed,
+        );
+        return "running";
+      }
+    }
+    const { held, failure } = await own;
     if (failure !== null) throw failure.error;
     return held ? "checked" : "lease_lost";
   }
@@ -1414,7 +1442,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       }
     },
 
-    /** "지금 확인": reads the listing again, and waits for it. */
+    /**
+     * "지금 확인": reads the listing again, and waits for that read; what
+     * arrived meanwhile is read after the answer.
+     */
     async checkNow(
       caller: Caller,
       id: string,
@@ -1429,6 +1460,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         { kind: "manual", userId },
         null,
         sent,
+        "after",
       );
       const repository = await store.find(caller.ownerId, id);
       if (outcome === "not_found" || repository === null) throw NOT_FOUND();
@@ -1534,7 +1566,14 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             check: null,
           };
         case "updated": {
-          const ran = await check(caller.ownerId, id, { kind: "ref", userId });
+          const ran = await check(
+            caller.ownerId,
+            id,
+            { kind: "ref", userId },
+            null,
+            undefined,
+            "after",
+          );
           const repository =
             (await store.find(caller.ownerId, id)) ?? result.repository;
           return {
@@ -1635,10 +1674,14 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             check: null,
           };
         case "updated": {
-          const ran = await check(caller.ownerId, id, {
-            kind: "manual",
-            userId,
-          });
+          const ran = await check(
+            caller.ownerId,
+            id,
+            { kind: "manual", userId },
+            null,
+            undefined,
+            "after",
+          );
           const repository =
             (await store.find(caller.ownerId, id)) ?? result.repository;
           return {

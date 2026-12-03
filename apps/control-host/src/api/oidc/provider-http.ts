@@ -4,6 +4,7 @@ import {
   type AddressClass,
   classifyAddress,
   isMetadataName,
+  upstreamExchange,
 } from "@werft-ai/system";
 import { OidcUnavailableError } from "./errors.ts";
 import {
@@ -339,6 +340,48 @@ async function stillPublic(
   return own !== null && registeredNetwork(host, [address], own) === "public";
 }
 
+/**
+ * A registered private endpoint's address judged again once a connection
+ * to it stands and before the request is written: an address no one held
+ * when it was judged (a connection to one waits) may be a component's by
+ * the time something answers at it. Throws what `judgedAddresses` throws.
+ */
+async function privateAtConnection(
+  host: string,
+  address: string,
+  gate: NonNullable<NetworkPolicy["registeredPrivate"]>,
+  deadline: AbortSignal,
+): Promise<void> {
+  const timedOut = new Promise<never>((_, reject) => {
+    deadline.addEventListener("abort", () => reject(deadline.reason), {
+      once: true,
+    });
+  });
+  timedOut.catch(() => {});
+  let own: ReadonlySet<string> | null;
+  try {
+    own = await Promise.race([gate.own(), timedOut]);
+  } catch (error) {
+    throw new OidcUnavailableError(
+      "unreachable",
+      `The installation's own addresses could not be told: ${error instanceof Error ? error.name : "error"}`,
+      { timedOut: deadline.aborted },
+    );
+  }
+  if (own === null) {
+    throw new OidcUnavailableError(
+      "unreachable",
+      "The installation's own addresses could not be told",
+    );
+  }
+  if (registeredNetwork(host, [address], own) !== "private") {
+    throw new OidcUnavailableError(
+      "address_not_allowed",
+      "A registered private endpoint answers at an address it may not be",
+    );
+  }
+}
+
 export const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true });
 
 export function createProviderRequest(
@@ -347,10 +390,18 @@ export function createProviderRequest(
     fetch?: typeof fetch;
     /** The signal that ends one request; a test passes its own. */
     deadline?: (timeoutMs: number) => AbortSignal;
+    /**
+     * How an endpoint registered as private is sent to: over a socket this
+     * code opened, so that the installation's own addresses are read again
+     * once the connection stands and before the request is written, which
+     * `fetch` gives no place for. A test passes its own.
+     */
+    exchange?: typeof upstreamExchange;
   } = {},
 ): PinnedRequest {
   const lookup = deps.lookup ?? defaultLookup;
   const send = deps.fetch ?? fetch;
+  const exchange = deps.exchange ?? upstreamExchange;
   const startDeadline =
     deps.deadline ?? ((timeoutMs) => AbortSignal.timeout(timeoutMs));
 
@@ -372,6 +423,15 @@ export function createProviderRequest(
     // second time between the check and the connection. TLS still verifies
     // the certificate for the original name.
     const pinned = isIP(host) === 0;
+    const gate = policy.registeredPrivate;
+    // Over the socket a certificate is checked for a name, as the egress
+    // proxy checks the same endpoint's when a worker calls it.
+    if (gate !== undefined && !pinned && original.protocol === "https:") {
+      throw new OidcUnavailableError(
+        "address_not_allowed",
+        "An https endpoint registered as private must be named, not an address",
+      );
+    }
     let response: Response | undefined;
     let failure: unknown;
     let tried = false;
@@ -406,21 +466,55 @@ export function createProviderRequest(
         }
       }
       try {
-        response = await send(target, {
-          method: init.method ?? "GET",
-          headers: {
-            ...init.headers,
-            ...(pinned ? { Host: original.host } : {}),
-          },
-          ...(init.body === undefined ? {} : { body: init.body }),
-          redirect: "manual",
-          signal: deadline,
-          ...(pinned && original.protocol === "https:"
-            ? { tls: { serverName: host } }
-            : {}),
-        });
+        response =
+          gate === undefined
+            ? await send(target, {
+                method: init.method ?? "GET",
+                headers: {
+                  ...init.headers,
+                  ...(pinned ? { Host: original.host } : {}),
+                },
+                ...(init.body === undefined ? {} : { body: init.body }),
+                redirect: "manual",
+                signal: deadline,
+                ...(pinned && original.protocol === "https:"
+                  ? { tls: { serverName: host } }
+                  : {}),
+              })
+            : await exchange(
+                {
+                  address,
+                  port: Number(
+                    original.port ||
+                      (original.protocol === "https:" ? 443 : 80),
+                  ),
+                  tls:
+                    original.protocol === "https:"
+                      ? { serverName: host }
+                      : null,
+                  beforeRequest: () =>
+                    privateAtConnection(host, address, gate, deadline),
+                },
+                {
+                  method: init.method ?? "GET",
+                  target: `${original.pathname}${original.search}`,
+                  headers: [
+                    ["host", original.host],
+                    // The body is read as it is sent: nothing here decodes it.
+                    ["accept-encoding", "identity"],
+                    ...Object.entries(init.headers ?? {}).filter(
+                      ([name]) => name.toLowerCase() !== "host",
+                    ),
+                  ],
+                  body: init.body === undefined ? null : Buffer.from(init.body),
+                  signal: deadline,
+                },
+              );
         break;
       } catch (error) {
+        // What the lists say once the connection stands is the answer:
+        // another address of the name is not tried in its place.
+        if (error instanceof OidcUnavailableError) throw error;
         response = undefined;
         failure = error;
         if (deadline.aborted) break;

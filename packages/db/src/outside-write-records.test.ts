@@ -5,6 +5,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresGitHubMcpStore } from "./github/mcp-egress.ts";
+import { createPostgresWorkspaceMcpEgressStore } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { attempts, receipts, sessions } from "./schema.ts";
@@ -195,6 +196,36 @@ describe("a GitHub write tool's record before the call", () => {
       .set({ leaseExpiresAt: sql`clock_timestamp() - interval '1 second'` })
       .where(eq(attempts.id, session.attemptId));
     expect(await record(session)).toEqual({ outcome: "lease_expired" });
+    expect(await callReceipts(session)).toEqual([]);
+  });
+});
+
+describe("a workspace MCP call's record", () => {
+  test("a call of the fenced attempt records nothing, before its connection is read", async () => {
+    const session = await running();
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, session.sessionId));
+    // No server or connection exists: the fence is judged first.
+    expect(
+      await createPostgresWorkspaceMcpEgressStore(db).recordCall({
+        id: crypto.randomUUID(),
+        ownerId: session.ownerId,
+        sessionId: session.sessionId,
+        turnId: String(session.turnId),
+        actor: null,
+        result: {
+          attempt_id: session.attemptId,
+          agent_id: "agent-1",
+          release_id: "rel-1",
+          server_id: "tracker",
+          workspace_server_id: crypto.randomUUID(),
+          connection_generation: 1,
+          tool: "create",
+        },
+      }),
+    ).toBe("fenced");
     expect(await callReceipts(session)).toEqual([]);
   });
 });

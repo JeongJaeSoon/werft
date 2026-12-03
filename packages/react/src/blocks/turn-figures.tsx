@@ -49,41 +49,59 @@ export function formatTokenCount(tokens: number): string {
 const SPAN_WORDS: Record<
   Locale,
   {
-    readonly under: string;
-    readonly seconds: (s: number) => string;
+    readonly under: (limit: string) => string;
+    readonly seconds: (s: number | string) => string;
     readonly minutes: (m: number, s: number) => string;
-    readonly hours: (h: number, m: number) => string;
+    readonly hours: (h: number, m: number, s: number) => string;
   }
 > = {
   ko: {
-    under: "1초 미만",
+    under: (limit) => `${limit}초 미만`,
     seconds: (s) => `${s}초`,
     minutes: (m, s) => (s === 0 ? `${m}분` : `${m}분 ${s}초`),
-    hours: (h, m) => (m === 0 ? `${h}시간` : `${h}시간 ${m}분`),
+    hours: (h, m, s) =>
+      [`${h}시간`, m === 0 ? null : `${m}분`, s === 0 ? null : `${s}초`]
+        .filter((part) => part !== null)
+        .join(" "),
   },
   en: {
-    under: "<1 s",
+    under: (limit) => `<${limit} s`,
     seconds: (s) => `${s} s`,
     minutes: (m, s) => (s === 0 ? `${m} min` : `${m} min ${s} s`),
-    hours: (h, m) => (m === 0 ? `${h} h` : `${h} h ${m} min`),
+    hours: (h, m, s) =>
+      [`${h} h`, m === 0 ? null : `${m} min`, s === 0 ? null : `${s} s`]
+        .filter((part) => part !== null)
+        .join(" "),
   },
   ja: {
-    under: "1秒未満",
+    under: (limit) => `${limit}秒未満`,
     seconds: (s) => `${s}秒`,
     minutes: (m, s) => (s === 0 ? `${m}分` : `${m}分${s}秒`),
-    hours: (h, m) => (m === 0 ? `${h}時間` : `${h}時間${m}分`),
+    hours: (h, m, s) =>
+      [`${h}時間`, m === 0 ? null : `${m}分`, s === 0 ? null : `${s}秒`]
+        .filter((part) => part !== null)
+        .join(""),
   },
 };
 
-/** A part of a turn to the second: "14초", "2분 14초", "1시간 5분". */
-export function formatSpan(ms: number, locale: Locale): string {
+/**
+ * Seconds in words: "14초", "2분 14초", "1시간 5분 3초", or with tenths "0.5초".
+ * Time that rounds to nothing reads "1초 미만" ("0.1초 미만" with tenths), so
+ * it is not taken for none.
+ */
+export function formatSpan(
+  seconds: number,
+  locale: Locale,
+  tookTime = false,
+  tenths = false,
+): string {
   const words = SPAN_WORDS[locale];
-  if (ms > 0 && ms < 1000) return words.under;
-  const seconds = Math.floor(ms / 1000);
+  if (seconds === 0 && tookTime) return words.under(tenths ? "0.1" : "1");
+  if (tenths) return words.seconds(seconds.toFixed(1));
   if (seconds < 60) return words.seconds(seconds);
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return words.minutes(minutes, seconds % 60);
-  return words.hours(Math.floor(minutes / 60), minutes % 60);
+  return words.hours(Math.floor(minutes / 60), minutes % 60, seconds % 60);
 }
 
 const TIMING_PARTS = [
@@ -103,17 +121,56 @@ const TIMING_PARTS = [
   tone: string;
 }>;
 
-/** The turn's known parts in order, with the longest of them. */
+const toTenths = (ms: number) => Math.round(ms / 100) / 10;
+
+/**
+ * The turn's known parts in order, with the longest of them and the total.
+ * In a turn that reads under 10 seconds the parts and the total read in
+ * tenths, each its own value: made to add up, equal parts would read apart.
+ * From there on each part reads in whole seconds that add up to the total
+ * read the same way: rounded one by one they could read a second or two off
+ * it, so the seconds the rounding leaves go to the parts that lost the most.
+ */
 export function timingParts(timing: TurnTiming) {
-  const parts = TIMING_PARTS.flatMap((part) => {
+  const known = TIMING_PARTS.flatMap((part) => {
     const ms = timing[part.field];
     return ms === null ? [] : [{ ...part, ms }];
   });
+  // Counted in whole milliseconds: seconds added up in floating point can fall
+  // just under a half the total rounds up from.
+  const exact = known.map((part) => Math.max(0, part.ms));
+  const sum = exact.reduce((total, ms) => total + ms, 0);
+  const floored = exact.reduce((total, ms) => total + Math.floor(ms / 1000), 0);
+  // The sort is stable, so of equal rests the earlier part comes first.
+  const raised = new Set(
+    exact
+      .map((ms, index) => ({ index, rest: ms % 1000 }))
+      .sort((a, b) => b.rest - a.rest)
+      .slice(0, Math.round(sum / 1000) - floored)
+      .map(({ index }) => index),
+  );
+  const totalMs = Math.max(0, timing.total_ms ?? sum);
+  // Judged by what would be shown, so no total reads "10.0".
+  const tenths = toTenths(totalMs) < 10;
+  const parts = known.map((part, index) => ({
+    ...part,
+    seconds: tenths
+      ? toTenths(Math.max(0, part.ms))
+      : Math.floor(Math.max(0, part.ms) / 1000) + (raised.has(index) ? 1 : 0),
+  }));
   const longest = parts.reduce<(typeof parts)[number] | undefined>(
     (best, part) => (best === undefined || part.ms > best.ms ? part : best),
     undefined,
   );
-  return { parts, longest };
+  return {
+    parts,
+    longest,
+    tenths,
+    total: {
+      ms: totalMs,
+      seconds: tenths ? toTenths(totalMs) : Math.round(totalMs / 1000),
+    },
+  };
 }
 
 /**
@@ -219,16 +276,16 @@ export function TurnFigures({ turn }: { readonly turn: TurnSummary }) {
 
 function TimingBar({ timing }: { readonly timing: TurnTiming }) {
   const { t, locale } = useBlockText();
-  const { parts, longest } = timingParts(timing);
-  const total =
-    timing.total_ms ?? parts.reduce((sum, part) => sum + part.ms, 0);
+  const { parts, longest, tenths, total } = timingParts(timing);
   const summary = [
-    t("session.timing.total", { total: formatSpan(total, locale) }),
-    longest === undefined || longest.ms === 0
+    t("session.timing.total", {
+      total: formatSpan(total.seconds, locale, total.ms > 0, tenths),
+    }),
+    longest === undefined || longest.ms <= 0
       ? null
       : t("session.timing.longest", {
           part: t(longest.key),
-          duration: formatSpan(longest.ms, locale),
+          duration: formatSpan(longest.seconds, locale, true, tenths),
         }),
   ]
     .filter((part) => part !== null)
@@ -241,7 +298,7 @@ function TimingBar({ timing }: { readonly timing: TurnTiming }) {
         data-slot="turn-timing-bar"
         className="flex h-2 w-full max-w-80 overflow-hidden rounded-full bg-chart-track"
       >
-        {total > 0
+        {total.ms > 0
           ? parts
               .filter((part) => part.ms > 0)
               .map((part) => (
@@ -251,7 +308,7 @@ function TimingBar({ timing }: { readonly timing: TurnTiming }) {
                   className={cn("h-full w-(--part-share)", SEGMENT[part.tone])}
                   style={
                     {
-                      "--part-share": `${(part.ms / total) * 100}%`,
+                      "--part-share": `${(part.ms / total.ms) * 100}%`,
                     } as CSSProperties
                   }
                 />
@@ -271,7 +328,8 @@ function TimingBar({ timing }: { readonly timing: TurnTiming }) {
               aria-hidden="true"
               className={cn("size-2 shrink-0 rounded-full", SEGMENT[part.tone])}
             />
-            {t(part.key)} {formatSpan(part.ms, locale)}
+            {t(part.key)}{" "}
+            {formatSpan(part.seconds, locale, part.ms > 0, tenths)}
           </li>
         ))}
       </ul>

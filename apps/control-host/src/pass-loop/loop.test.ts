@@ -915,6 +915,52 @@ describe("pass loop wakeup", () => {
     expect(await run.stop()).toBe(0);
   }, 30_000);
 
+  test("wakes spread over several ticks within the default gathering end one wait, a gathering after the first", async () => {
+    const wakeup = new PassWakeup();
+    const first = performance.now();
+    let endedAt = 0;
+    const waited = wakeup.wait(60_000, undefined).then((woken) => {
+      endedAt = performance.now();
+      return woken;
+    });
+    wakeup.wake();
+    for (let i = 0; i < 3; i += 1) {
+      await Bun.sleep(20);
+      wakeup.wake();
+    }
+    expect(await waited).toBe(true);
+    // Timers never fire early: without the gathering the first wake alone
+    // would have ended the wait within a tick, and each later one would be
+    // a pass of its own.
+    expect(endedAt - first).toBeGreaterThanOrEqual(95);
+  });
+
+  test("a pass a wake started is logged as woken; one the interval started is not", async () => {
+    const wakeup = new PassWakeup(10);
+    const controller = new AbortController();
+    const woken: unknown[] = [];
+    const loop = runPassLoop({
+      name: "Test",
+      command: SUCCEEDS,
+      config: { ...config, intervalMs: 60_000 },
+      logger: {
+        info: (message, fields) => {
+          if (message === "Test pass completed") woken.push(fields?.woken);
+        },
+        warn: () => {},
+        error: () => {},
+      },
+      signal: controller.signal,
+      wakeup,
+    });
+    await until(() => woken.length === 1);
+    wakeup.wake();
+    await until(() => woken.length === 2);
+    controller.abort();
+    expect(await loop).toBe(0);
+    expect(woken).toEqual([false, true]);
+  }, 30_000);
+
   test("a burst of wakes is one pass", async () => {
     const wakeup = new PassWakeup(50);
     const run = looping(SUCCEEDS, wakeup);

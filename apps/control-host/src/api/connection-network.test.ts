@@ -8,6 +8,7 @@ import {
   publicUpstreamJudge,
 } from "./connection-network.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
+import { recordedExchange } from "./oidc/test-support/recorded-exchange.ts";
 
 const resolving =
   (answers: Record<string, string[]>, asked: string[] = []) =>
@@ -239,6 +240,7 @@ describe("privateConnectionOutbound", () => {
         sent.push(String(target));
         return new Response("{}", { status: 200 });
       }) as unknown as typeof fetch,
+      exchange: recordedExchange(sent),
     });
     return { sent, request };
   }
@@ -291,6 +293,7 @@ describe("privateConnectionOutbound", () => {
         sent.push(String(target));
         return new Response("{}", { status: 200 });
       }) as unknown as typeof fetch,
+      exchange: recordedExchange(sent),
     });
     const outbound = privateConnectionOutbound(
       async () =>

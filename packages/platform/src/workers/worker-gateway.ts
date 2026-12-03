@@ -416,6 +416,11 @@ export type EgressGrant = {
   attempt_id: string;
   upstream: EgressUpstream;
   /**
+   * A public registry's grant: the proxy holds back releases younger than
+   * this many days. A proxy from before ignores it.
+   */
+  min_release_age_days?: number;
+  /**
    * The one request the grant covers, which the proxy holds the body to: a
    * title call's path, model and output cap. A proxy from before ignores it.
    */
@@ -879,6 +884,9 @@ export function createWorkerGateway(deps: {
   // Absent, a worker fetches every attached repository at its branch tip,
   // and `/repository-pins` keeps nothing.
   repositoryPins?: RepositoryPinStore;
+  // Absent or 0, the public registries are relayed as they answer; else
+  // the proxy holds back releases younger than this many days.
+  packagesMinReleaseAgeDays?: number;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -2779,6 +2787,9 @@ export function createWorkerGateway(deps: {
           ],
           headers: [],
         },
+        ...((deps.packagesMinReleaseAgeDays ?? 0) > 0
+          ? { min_release_age_days: deps.packagesMinReleaseAgeDays }
+          : {}),
       };
     },
 

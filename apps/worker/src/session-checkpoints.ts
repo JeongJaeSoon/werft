@@ -25,6 +25,7 @@ import {
   type ImmutableObjectSource,
   isOwnershipLost,
   MAX_WORKSPACE_BUNDLE_CHAIN,
+  OBJECT_UPLOAD_BYTES_IN_FLIGHT,
   ObjectIntegrityError,
   type ObjectRef,
   openWorkspaceFile,
@@ -78,6 +79,7 @@ import {
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import { isObjectStoreOutage } from "./object-store.ts";
+import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
   storableRepositoryUrl,
@@ -100,6 +102,12 @@ import {
 } from "./workspace-outputs.ts";
 
 const UPLOAD_CONCURRENCY = 8;
+/**
+ * Times one upload is sent again after a 503, the egress proxy's answer when
+ * the bodies it holds for every worker leave no room: 1 s, doubling, about
+ * 30 s in all. The store's own retries come first and do not wait.
+ */
+const UPLOAD_BUSY_RETRIES = 5;
 /** One read of an untracked part on its way to the store. */
 const PART_READ_BYTES = 1024 * 1024;
 /** Objects a restore downloads at once, each streamed and verified to disk. */
@@ -177,10 +185,15 @@ export type SessionCheckpointsOptions = {
   outputLimits?: OutputLimits;
   /** `TRANSCRIPT_LIMITS` unless a test sets smaller ones. */
   transcriptLimits?: TranscriptLimits;
+  /** `OBJECT_UPLOAD_BYTES_IN_FLIGHT`; smaller only in tests. */
+  uploadBytesInFlight?: number;
   /** How a mirror append's write is sent again (`TranscriptStoreOptions.resend`). */
   resendTranscriptWrite?: (write: () => Promise<void>) => Promise<void>;
   now?: () => Date;
-  /** Waits out a restore's backoff; resolves early once `signal` aborts. */
+  /**
+   * Waits out a restore's or an upload's backoff; resolves early once
+   * `signal` aborts.
+   */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 };
 
@@ -1177,9 +1190,32 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       body: Uint8Array | ImmutableObjectSource,
     ) => {
       timer.startedPut();
-      const result = await objects.putImmutable(key, body, {
-        contentAddressed: true,
-      });
+      let result: Awaited<ReturnType<typeof objects.putImmutable>>;
+      for (let retries = 0; ; retries += 1) {
+        try {
+          result = await objects.putImmutable(key, body, {
+            contentAddressed: true,
+          });
+          break;
+        } catch (caught) {
+          if (retries >= UPLOAD_BUSY_RETRIES || !answeredBusy(caught)) {
+            throw caught;
+          }
+          const retryInMs = Math.min(
+            STORE_RETRY_FIRST_MS * 2 ** retries,
+            STORE_RETRY_MAX_MS,
+          );
+          this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
+            key,
+            retries,
+            retry_in_ms: retryInMs,
+          });
+          await (this.#options.sleep ?? sleepUnlessAborted)(
+            retryInMs,
+            new AbortController().signal,
+          );
+        }
+      }
       timer.finishedPut(body, result.outcome);
       // Content-addressed keys under this publish's own directory: another
       // body there is corruption, not a race anyone could have won.
@@ -1366,18 +1402,26 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       }),
     );
     await timer.time("untracked_upload", () =>
-      inBatches([...distinct], UPLOAD_CONCURRENCY, ([key, { file, part }]) =>
-        upload(key, {
-          bytes: part.bytes,
-          sha256: part.sha256,
-          open: () =>
-            untrackedPart(
-              this.#options.workspaceRoot,
-              file,
-              part.offset,
-              part.bytes,
-            ),
-        }),
+      withinUploadBudget(
+        [...distinct],
+        {
+          count: UPLOAD_CONCURRENCY,
+          bytes:
+            this.#options.uploadBytesInFlight ?? OBJECT_UPLOAD_BYTES_IN_FLIGHT,
+        },
+        ([, { part }]) => part.bytes,
+        ([key, { file, part }]) =>
+          upload(key, {
+            bytes: part.bytes,
+            sha256: part.sha256,
+            open: () =>
+              untrackedPart(
+                this.#options.workspaceRoot,
+                file,
+                part.offset,
+                part.bytes,
+              ),
+          }),
       ),
     );
 
@@ -1852,6 +1896,14 @@ function isRestoreOutage(error: unknown): boolean {
   );
 }
 
+/** A 503: the store, or the proxy in front of it, had no room for the body. */
+function answeredBusy(error: unknown): boolean {
+  return (
+    (error as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
+      ?.httpStatusCode === 503
+  );
+}
+
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
@@ -1992,14 +2044,4 @@ async function* untrackedPart(
 
 function refOf(key: string, bytes: Uint8Array): ObjectRef {
   return { bytes: bytes.byteLength, key, sha256: sha256Hex(bytes) };
-}
-
-async function inBatches<T>(
-  items: readonly T[],
-  size: number,
-  task: (item: T) => Promise<void>,
-): Promise<void> {
-  for (let start = 0; start < items.length; start += size) {
-    await Promise.all(items.slice(start, start + size).map(task));
-  }
 }

@@ -451,6 +451,35 @@ describe("addresses read by asking what holds them", () => {
     ]);
   });
 
+  test("an address the read no longer holds is out of the next report and of the stop's word: what is told is the read of now alone", async () => {
+    const reports: Report[] = [];
+    let read = ["172.30.0.11", "10.251.49.8"];
+    const started = startAddressReports({
+      report: async (report) => {
+        reports.push(report);
+      },
+      failed: () => undefined,
+      interfaces: async () => read,
+      watchMs: 2,
+      repeatMs: 30_000,
+    });
+    cleanups.push(started.stop);
+    await until(() => reports.length === 1);
+    expect(reports[0]?.addresses).toEqual(["10.251.49.8", "172.30.0.11"]);
+    // Detached. Kept in the report, the address would stay refused for
+    // whatever of the operator's takes it next.
+    read = ["172.30.0.11"];
+    await until(() => reports.length === 2);
+    expect(reports[1]?.addresses).toEqual(["172.30.0.11"]);
+    await started.stop();
+    expect(reports).toHaveLength(3);
+    expect(reports[2]).toEqual({
+      instanceId: reports[0]?.instanceId as string,
+      addresses: ["172.30.0.11"],
+      stopped: true,
+    });
+  });
+
   test("a read that fails is told once and asked again; nothing is reported in its place", async () => {
     const reports: Report[] = [];
     const failures: unknown[] = [];
