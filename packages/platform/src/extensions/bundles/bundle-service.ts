@@ -286,7 +286,8 @@ export function createExtensionBundleService(deps: {
       }
       const tar = packBundleTar(bundle.files);
       // Object first: a row without its object is a bundle nothing can serve,
-      // while an object without a row is only garbage for the sweep to find.
+      // while an object without a row is unreferenced garbage; the checkpoint
+      // collector lists session prefixes only, so nothing collects it yet.
       const key = bundleObjectKey(workspaceId, bundle.digest);
       const put = await objects.putImmutable(key, tar, {
         contentAddressed: true,

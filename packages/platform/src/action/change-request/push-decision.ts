@@ -27,6 +27,11 @@ export type PushActor = {
    * X-Owner-Id, so code inside a worker could claim to be the owner).
    */
   verified: boolean;
+  /**
+   * The agent's GitHub tool call this acts for: its request id, which the
+   * call's start record names too. Absent on the session API.
+   */
+  toolCallRequestId?: string;
 };
 
 export interface PushSource {
@@ -52,6 +57,24 @@ export function pushReceiptActor(actor: PushActor): ReceiptActor {
       agent_id: null,
     }
   );
+}
+
+/**
+ * What a receipt names of who acted: the actor, and for an agent's GitHub
+ * tool call its request id, so the call's start record and this receipt read
+ * as one request.
+ */
+export function receiptBy(actor: PushActor): {
+  actor: ReceiptActor;
+  requestId?: string;
+} {
+  const { toolCallRequestId } = actor;
+  return {
+    actor: pushReceiptActor(actor),
+    ...(toolCallRequestId === undefined
+      ? {}
+      : { requestId: toolCallRequestId }),
+  };
 }
 
 /** Refuses a caller nothing authenticated; no receipt, as nothing is known of it. */

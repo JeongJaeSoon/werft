@@ -197,8 +197,7 @@ export const slackJa = {
     "「呼ばれたら答える」を選ぶには、先に「静かに聞く」をオンにしてください。",
   "slack.rollout.confirmTitle": "「呼ばれたら答える」をオンにしますか？",
   "slack.rollout.confirm": "オンにする",
-  "slack.rollout.adminOnly":
-    "ワークスペースの owner・admin だけが変更できます。",
+  "slack.rollout.adminOnly": "ワークスペースの admin だけが変更できます。",
   "slack.rollout.savedOn": "「呼ばれたら答える」をオンにしました。",
   "slack.rollout.savedShadow": "「静かに聞く」に切り替えました。",
   "slack.rollout.savedOff": "会話スイッチをオフにしました。",

@@ -25,6 +25,23 @@ outcome: "호환성과 백업을 확인하고 새 release를 적용한다"
 
 [패키지 계약](/run-server/self-hosting/reference/packages)에서 대상 태그를 고르고 [설치의 release 생성](/run-server/self-hosting/single-server#3-release-입력-생성)과 같은 방식으로 checkout 밖에 release-new.json을 만든다. 생성 전에 대상 source commit을 checkout하고 `bun install --frozen-lockfile`을 실행한다. release의 `source_commit`은 이 checkout의 HEAD여야 한다. 먼저 [백업](/run-server/self-hosting/backup-and-restore)을 수행한다.
 
+릴리스 번들(`werft-test-ops-<tag>.tar.gz`)로 설치한 호스트에는 checkout과 Bun이 없다. 번들의 `scripts/test-ops.sh`는 `upgrade`, `backup`, `reseed`, `restore-drill`을 거절하므로(`… is not in the release bundle`) 올리기 전에 호스트를 먼저 준비한다.
+
+1. Bun 1.3.14를 설치한다(저장소의 `packageManager`가 `bun@1.3.14`다). Docker가 있는 glibc Linux 호스트라면 저장소가 고정한 이미지에서 실행 파일을 복사해 쓸 수 있다. 다른 방법으로 설치했다면 `bun --version`이 `1.3.14`인지 확인한다.
+
+```bash
+mkdir -p ~/.local/bin
+docker create --name bun-copy oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+docker cp bun-copy:/usr/local/bin/bun ~/.local/bin/bun
+docker rm bun-copy
+~/.local/bin/bun --version
+```
+
+2. 저장소를 clone하고 지금 배포한 release의 `source_commit`을 checkout한 뒤 `bun install --frozen-lockfile`을 실행한다. [백업](/run-server/self-hosting/backup-and-restore)은 이 checkout에서 받는다.
+3. 대상 release의 `source_commit`을 checkout하고 `bun install --frozen-lockfile`을 다시 실행한다. 이 checkout에서 `scripts/test-ops.sh upgrade`를 부르되, 번들에서 쓰던 env 파일과 상태 디렉터리를 그대로 준다. checkout의 HEAD가 release의 `source_commit`과 다르거나 추적 파일을 고친 checkout이면 `upgrade`가 거절한다.
+
+**번들에서 checkout으로 처음 올릴 때는 컨테이너가 다시 만들어질 수 있다.** compose 파일을 읽는 곳이 번들 디렉터리에서 checkout의 `infra/`로 바뀌고, compose는 설정이 달라진 컨테이너를 다시 만든다. postgres와 LocalStack 컨테이너도 이때 다시 만들어질 수 있다. postgres는 named volume(`postgres-data`)이라 데이터가 남는다. LocalStack(`TEST_OPS_OBJECT_STORE=localstack`, 기본값)은 S3를 메모리에 두므로 다시 만들면 checkpoint object를 모두 잃는다. 그 설치의 API는 다음에 시작할 때 잃은 checkpoint를 포기하고, 그 checkpoint가 복원 지점이던 세션은 닫힌 것을 빼고 `recovery_required`가 된다. 맥락을 지키려면 [시험 설치의 계획 재시작](/run-server/self-hosting/try-localstack#자주-막히는-곳)처럼 먼저 `backup --stop`으로 백업하고 writer를 멈춘다. AWS S3(`TEST_OPS_OBJECT_STORE=s3`)를 쓰는 설치는 object가 컨테이너 밖에 있어 이 일이 생기지 않는다.
+
 ### 2. egress proxy → control-host → worker 순서
 
 protocol 또는 [실행 전 게이트](#실행-전-게이트)의 필드 변경이 있으면 한 번에 모든 이미지를 바꾸지 않고 egress proxy, control-host, worker 순서로 세 번 upgrade한다. 먼저 새 source commit으로 checkout하고 의존성을 설치한다. 세 release 파일은 같은 settings digest와 source_commit 조건을 지킨다. 중간 release도 새 source commit의 compose 파일로 적용하므로, 이미지를 아직 바꾸지 않은 역할에도 compose 파일의 새 설정(allowlist, env 기본값 등)이 첫 upgrade부터 적용된다.
@@ -45,6 +62,8 @@ proxy를 먼저 바꾸면 새 control-host가 grant에 싣는 표시를 따를 p
 
 업그레이드 직전에 [백업](/run-server/self-hosting/backup-and-restore)을 한 번 받는다. 되돌리기는 이전 release 파일로 `upgrade`를 다시 부르는 것이고, worker 이미지가 다시 바뀌므로 같은 규칙이 적용된다.
 
+`upgrade`가 stderr에 `upgrade impact: <이유>; fail-closed to all N uncollected session(s)`를 내면, 복원 검사를 끝까지 읽지 못해 미수거 checkpoint가 있는 세션 N개를 모두 영향 세션으로 본 것이다. N이 0이면 영향 세션이 없으므로 승인 없이 진행한다.
+
 업그레이드가 새 release가 뜨기 전에(예: scheduler의 quota 검사 실패) 멈추면 설치가 멈춘 채로 남고, 상태 디렉터리의 `pending.json`이 남는다. 이 상태에서는 `status`, `reset`, `pending.json`과 내용이 같은 release 파일을 쓰는 `upgrade`만 허용하고, 이전 release로 되돌리는 `upgrade`를 포함한 다른 명령은 거부한다. 원인을 고친 뒤 같은 대상 release 파일로 `upgrade`를 다시 부르면 풀린다.
 
 업그레이드가 아니라 `compose down`이나 호스트 재부팅으로 설치가 내려갔을 뿐이면 `upgrade`나 `deploy`가 아니라 `scripts/test-ops.sh start`로 같은 volume 그대로 다시 올린다([내리기](/run-server/self-hosting/stop-compose)). `pending.json`이 있으면 `start`는 거부한다.
@@ -61,7 +80,7 @@ status의 적용 release·서비스 health·ready를 확인한다. 기존 세션
 
 덮어쓴 CSS 이름도 변경 기록의 운영자 작업과 대조해 새 이름으로 바꾼다. 옛 지표·CSS 이름의 별칭이 있다고 가정하지 않는다.
 
-업그레이드 뒤 열려 있던 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 앞선 버전의 화면 그대로다.
+업그레이드 뒤 열려 있던 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 앞선 버전의 화면 그대로다. web과 API는 같이 올린다. 옛 web이 새 API의 응답을 받으면 skill 저장소 화면(목록과 상세)이 오류 화면이 된다.
 
 ## 자주 막히는 곳
 
@@ -103,7 +122,7 @@ worker 이미지가 바뀌면 upgrade는 바뀌기 전 이미지를 직전 이�
 
 ### runtime 버전의 공통 준비
 
-SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다. release는 만들 때 이미지가 싣던 런타임 버전을 고정하고, 세션은 그 release의 버전으로 돈다. 현재·직전 이미지 어느 쪽도 싣지 않는 버전의 release로는 새 세션이 `UNSUPPORTED_CAPABILITY`로 거절되므로, 그 에이전트를 다시 release한다. 체크포인트는 이 판정과 무관하게 만든 빌드와 같은 엔진·SDK·CLI 조합의 이미지에서만 재개된다. Kubernetes(helm) 설치의 되돌리기 절차와 주의사항은 [Kubernetes 업그레이드 § 되돌리기](/run-server/self-hosting/upgrade-kubernetes#되돌리기)에 있다.
+SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다. release는 만들 때 이미지가 싣던 런타임 버전을 고정한다. 새 세션은 그 버전이 아니라 띄운 worker 이미지의 엔진 버전으로 돌고 고정 버전의 동작을 따르지 않으므로, 새 엔진 동작을 원하면 worker 이미지를 함께 올린다. 현재·직전 이미지 어느 쪽도 그 버전을 싣지 않고 그 버전의 내장 도구 목록(이름과 별칭)도 이미지 버전의 목록과 다르면, 새 세션이 `UNSUPPORTED_CAPABILITY`로 거절되므로 그 에이전트를 다시 release한다. 체크포인트는 이 판정과 무관하게 만든 빌드와 같은 엔진·SDK·CLI 조합의 이미지에서만 재개된다. Kubernetes(helm) 설치의 되돌리기 절차와 주의사항은 [Kubernetes 업그레이드 § 되돌리기](/run-server/self-hosting/upgrade-kubernetes#되돌리기)에 있다.
 
 ## 릴리스별 작업
 
@@ -112,6 +131,8 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 `v0.6.4`로 올리는 설치는 아래의 Codex 엔진을 지운 릴리스부터 단가 미상 모델을 부르지 않는 릴리스까지의 절과 [저장소 스킬의 새 판을 관리자가 승인하는 릴리스](#저장소-스킬의-새-판을-관리자가-승인하는-릴리스)를 따른다. `v0.6.4` 아래로는 되돌리지 않는다. 저장소 스킬의 CHECK가 앞선 빌드의 쓰기를 거절하고, 지운 Codex 기록은 이미지를 되돌려도 돌아오지 않는다. 꼭 되돌려야 하면 업그레이드 전 백업으로 DB를 복원한다. 아래 절의 되돌리기 문장은 그 절의 변경 하나에만 해당한다.
 
 `v0.6.5`로 올리는 설치는 여기에 [멈춘 턴의 허용을 다시 판정하는 릴리스](#멈춘-턴의-허용을-다시-판정하는-릴리스)와 [저장소 스킬 이름에 출처를 붙이는 릴리스](#저장소-스킬-이름에-출처를-붙이는-릴리스)의 절을 더해 따르고, 그 밖의 할 일은 변경 기록의 `v0.6.5` 절에서 읽는다. `v0.6.5` 아래로는 되돌리지 않는다. 앞선 빌드는 저장소 스킬의 새 이름 때문에 실패하고, 꼭 되돌려야 하면 업그레이드 전 백업으로 DB를 복원한다.
+
+`v0.6.5`의 migration `0417_merge_owner_into_admin`이 owner를 모두 admin으로 바꾼다. 이 DB에 `v0.6.4` 이하의 control-host를 붙이면 그 control-host는 옛 owner를 admin으로 읽어, 옛 owner만 하던 일을 거절한다. 설치 설정 쓰기(`installation.settings.manage`)가 403인 것이 그 예이고, 거절되는 동작은 변경 기록의 `v0.6.5` 절 표에 있다.
 
 ### untracked 파일을 내용 주소로 나눠 올리는 릴리스
 
@@ -193,6 +214,7 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 이 릴리스(`v0.6.4`)부터 대화 스위치를 `on`으로 올릴 수 있다. `on`에서 내리면 아직 시작하지 않은 Slack 대화 턴이 `rollout_lowered`로 취소되고, 그 턴의 Slack 스레드(thread ts가 있는 것)마다 `이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.`를 보내기 대기열(outbox)에 한 번 넣는다(에이전트 카드 언어, 없으면 제품 기본 언어). 보내기는 커밋 뒤에 하고 실패할 수 있다. 말할 Slack 앱이 없거나 줄을 넣지 못한 스레드 수는 receipt의 `untold_threads`에 남는다.
 
 - **slack 역할을 api보다 먼저, 또는 함께 올린다.** `v0.6.3`까지의 slack 역할은 큐 결과 `rollout_lowered`를 읽지 못한다. 새 api가 큐에서 취소한 턴의 결과를 읽을 때마다 끝내기 pass가 `Mention turn ending failed; tried again`을 남기고 그 턴의 끝내기를 건너뛴다. 큐는 그 결과를 턴이 끝난 뒤 10분 동안 지니므로 그동안 되풀이되고, 이미 띄운 멘션의 처리 중 표시는 그동안 지워지지 않을 수 있다. Compose의 `up -d`는 control-host 역할을 함께 바꾸므로, slack 역할만 옛 이미지로 남기지 않으면 된다.
+- **slack 역할은 옛 replica를 먼저 내리거나 한꺼번에 바꾼다.** 옛 판과 새 판의 slack replica가 함께 도는 동안에는 옛 replica의 규칙이 이긴다. 새 판이 답을 기다리던 멘션을 옛 replica가 이어받으면 그 멘션은 곧바로 세 번 시도했다는 실패 문구로 끝난다.
 - 모든 slack 역할이 새 이미지로 뜨기 전에는 스위치를 `on`에서 내리지 않는다. 되돌리는 동안에도 내리지 않는다.
 - 스위치를 `on`으로 올릴 때는 `shadow`를 거친다. `off`에서 바로 올리면 `rollout_on_requires_shadow`로 거절된다. 전에 `on`을 거절하던 `rollout_on_unavailable`을 보던 스크립트는 새 코드를 다룬다.
 - 콘솔 세션 쿠키로 `GET /v1/agents/{id}/slack/notice`나 `POST /v1/agents/{id}/slack/notice/rollout`을 부르던 스크립트가 `notice`·`state`·`approvals` 칸을 읽었다면 지운다. 남는 칸은 `rollout`과 `can_approve`다. `v0.5.0` 이하에서 바로 올렸다면, 올리기 전에 열어 둔 콘솔 탭은 Slack 탭을 열기 전에 새로 고친다.
@@ -219,6 +241,15 @@ SELECT count(*) FROM conversation_turns t JOIN conversation_turn_queue q ON q.tu
 1. **egress proxy를 API보다 먼저, 또는 함께 올린다.** 목록에는 API가 egress proxy에 물어 얻는 proxy 자신의 주소가 든다. `v0.6.2`까지의 릴리스의 proxy는 그 물음(`GET /own-addresses`)에 답하지 않는다. 그래서 그 proxy가 새 API와 함께 도는 동안에는 목록이 서지 않고, 공개 모델 호출이 모두 실패한다(원인 `egress_proxy_silent`. 주소를 알리지도 않는 `v0.6.1`까지의 proxy면 `address_unreported`일 수도 있다). 사설 표시를 읽는 proxy(`v0.6.2`가 그렇다)에서는 사설 모델 호출도 실패한다. proxy만 앞선 판으로 되돌려도 같다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 이 구간이 생기지 않는다.
 2. **API가 DB 서버의 주소를 읽는 설치는 올리기 전에 DB 권한을 확인한다.** API가 DB 서버의 주소를 읽는 설치(`DATABASE_URL`의 URL 자리 host나 드라이버가 붙는 host 가운데 하나가 Compose의 `postgres`처럼 설치의 구성요소 이름일 때)만 해당하고, 아래 점검·GRANT·주인 바꾸기·API role의 실행 권한도 모두 그때만 필요하다. [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)의 읽기 전용 SQL로, migrate role이 superuser가 아니면 `pg_read_server_files`와 `pg_catalog.pg_read_file`의 실행 권한을 둘 다 가졌는지 본다. 하나라도 없으면 함수가 거절되어 목록이 서지 않는다(원인 `database_function_refused`). 같은 절의 GRANT 두 줄(올리기 전)이나 함수 주인 바꾸기(migrate가 함수를 만든 뒤)로 푼다. 넓은 권한은 migrate role에만 주고 API role에는 주지 않는다. API가 함수 주인과 다른 role로 붙으면, 점검 결과와 관계없이 migrate 뒤 그 role에 함수 실행 권한만 준다.
 
+**위 2의 GRANT 원문.** superuser로 실행하고 `werft_migrate`는 migrate role의 이름으로 바꾼다. 이 권한은 그 role이 DB 서버의 파일을 읽게 하는 넓은 권한이므로 migrate role에만 준다. PostgreSQL 16 이상에서 migrate role이 `NOINHERIT`이거나 이미 `INHERIT FALSE`로 받은 membership이 있으면 첫 줄 끝에 `WITH INHERIT TRUE`를 붙인다. 옵션 없이 다시 주면 있던 `INHERIT FALSE`가 남고, 상속하지 않는 membership으로는 함수가 읽지 못한다.
+
+```sql
+GRANT pg_read_server_files TO werft_migrate WITH INHERIT TRUE;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
+```
+
+`WITH INHERIT TRUE`가 필요 없는 설치는 첫 줄에서 그 부분을 뺀다. 함수 주인을 바꾸는 다른 길은 [DB 서버의 주소를 읽는 함수](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)를 본다.
+
 **다시 띄운 직후.** API가 뜬 뒤 목록이 서기까지 보통 1초 남짓 걸린다. egress proxy는 그동안 세션의 모델 호출을 20초까지 붙들었다가 목록이 서면 보낸다. 그래서 올리거나 다시 띄운 직후의 세션 호출은 늦어질 뿐 실패하지 않는다. 다만 proxy가 한꺼번에 붙드는 호출 수에는 한도가 있어, 넘친 호출은 붙들리지 않고 503으로 실패한다. 다만 제목 호출은 토큰을 한 번만 쓰므로 이 창에 걸리면 실패하고(세션은 첫 메시지에서 자른 제목을 쓴다), 성과 판정 호출은 붙들리지 않고 큐에서 다시 시도된다.
 
 **목록이 서지 않을 때.** 목록이 20초 동안 서지 않으면 API가 오류 로그 `The installation's own addresses have not been told for longer than a restart takes`를 한 번 남긴다. 필드는 `reason_code`(`installation_hosts_pending`), `cause`, `for_ms`, `fix`다. 운영자 상태(`GET /v1/installation-status`의 `installation_hosts`)는 `state` `pending`과 읽은 때의 `cause`, 처음 서지 않은 시각 `since`를 보여 준다. 로그의 `cause`는 20초가 지난 뒤 처음 확인한 때의 원인이므로, 그 뒤 상태의 `cause`가 바뀌거나 `null`이 될 수 있다. 목록이 다시 서면 로그 `The installation's own addresses are told again`이 남고 상태는 `known`으로 돌아온다. 그 사이 공개 모델 호출은 egress proxy가 붙드는 동안 기다리다 실패하고, 모델 목록 읽기와 워크스페이스 MCP 요청은 기다리지 않고 503으로 실패한다(다시 시도할 수 있다).
@@ -239,6 +270,7 @@ SELECT count(*) FROM conversation_turns t JOIN conversation_turn_queue q ON q.tu
 - 목록이 20초 동안 서지 않은 뒤 grant가 거절된 세션의 대화 모델 호출은 세션에 `error` 이벤트 `INSTALLATION_HOSTS_PENDING`을 남긴다. `reason_code`는 공개 연결이면 `installation_hosts_pending`, 사설 연결이면 `installation_hosts_unavailable`이다. 그때 원인을 알면 `cause`에 적고, 모르면 `cause`가 없다. 이 이벤트는 거절을 적은 것이다. proxy는 그 호출을 붙든 동안 grant를 다시 묻고, 그 사이에 목록이 서서 grant를 받으면 호출은 이어서 나간다. 받지 못하면 턴은 그 뒤 엔진의 `server_error` 이벤트로도 끝난다. provider의 실패(`provider_unreachable`, `server_error`)만으로는 이 이벤트가 남지 않는다. 이 이벤트가 있으면 먼저 설치 쪽을 본다(목록이 선 뒤 다시 나간 호출이 provider에서 실패할 수도 있다). 제목·성과 판정 호출은 이 이벤트를 남기지 않는다. 20초 안에 목록이 서면 이벤트는 남지 않는다.
 - 첫 턴 뒤의 제목 호출이 이렇게 실패하면 세션은 첫 메시지에서 자른 제목을 그대로 쓴다. 성과 판정은 다시 시도하고, 시도를 다 쓰면 `failed`로 끝난다.
 - 이름이 설치 자신의 주소로 풀리는 저장된 연결은 모델 목록 읽기가 400 `address_not_allowed`이고, 세션의 호출은 grant가 거절되어 턴이 `authentication_failed`로 끝난다. 그 연결의 endpoint 이름이 무엇으로 풀리는지 확인한다.
+- 내부 네트워크로 등록하지 않은 연결의 모델 목록 읽기는 주소 판정에 앞서 endpoint의 host:port가 credential allowlist(`EGRESS_CREDENTIAL_ALLOWLIST`, 내부 네트워크 host는 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에 있는지 먼저 본다. allowlist에 없는 host는 400 `host_not_allowed`로 끝나고, `address_not_allowed`나 `installation_hosts_pending`을 가리는 단계까지 가지 않는다. 두 변수가 모두 비어 있으면 400 `credential_allowlist_unset`이다.
 
 **되돌리기.** API를 `v0.6.2`로 되돌리면 저장된 공개 연결을 다시 판정하지 않고, 목록을 기다리지도 않는다. 데이터는 바뀌지 않는다. 이 릴리스의 egress proxy는 옛 API 아래에서도 자기 interface 주소로 풀리는 upstream을 거절하지만, 다른 구성요소의 주소는 API만 거절한다.
 

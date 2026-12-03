@@ -29,7 +29,7 @@ import {
 import { cleanBody } from "../change-request/pull-request-text.ts";
 import {
   type PushActor,
-  pushReceiptActor,
+  receiptBy,
   requireVerified,
 } from "../change-request/push-decision.ts";
 import type {
@@ -54,6 +54,8 @@ export interface GitHubWorkStore
   recordDispatch(input: {
     context: GitHubWorkContext;
     actor: ReceiptActor;
+    /** The agent's GitHub tool call it was written for; absent otherwise. */
+    requestId?: string | null;
     result: Record<string, unknown>;
     run: { id: number; workflow: string; ref: string } | null;
   }): Promise<string>;
@@ -64,6 +66,8 @@ export interface GitHubWorkStore
   recordReview(input: {
     context: GitHubWorkContext;
     actor: ReceiptActor;
+    /** The agent's GitHub tool call it was written for; absent otherwise. */
+    requestId?: string | null;
     result: Record<string, unknown>;
     review: { id: number; url: string };
     metadata: GitHubReviewOutcomeMetadata;
@@ -178,7 +182,7 @@ export function createGitHubWorkService(deps: {
       grant = await gate.grant({
         ...work,
         sessionId,
-        actor: pushReceiptActor(actor),
+        ...receiptBy(actor),
       });
     } catch (error) {
       if (error instanceof GitHubGateError) {
@@ -223,7 +227,7 @@ export function createGitHubWorkService(deps: {
     const receiptId = await store.recordReceipt({
       ownerId: grant.context.ownerId,
       sessionId: grant.context.sessionId,
-      actor: pushReceiptActor(actor),
+      ...receiptBy(actor),
       operation,
       status: "failed",
       result: {
@@ -269,7 +273,7 @@ export function createGitHubWorkService(deps: {
       }
       const receiptId = await store.recordDispatch({
         context: grant.context,
-        actor: pushReceiptActor(actor),
+        ...receiptBy(actor),
         result: {
           ...fieldsOf(grant),
           ...result,
@@ -387,7 +391,7 @@ export function createGitHubWorkService(deps: {
       const receiptId = await store.recordReceipt({
         ownerId: grant.context.ownerId,
         sessionId: grant.context.sessionId,
-        actor: pushReceiptActor(actor),
+        ...receiptBy(actor),
         operation: "rerun_workflow",
         status: "succeeded",
         result: { ...fieldsOf(grant), ...result },
@@ -436,7 +440,7 @@ export function createGitHubWorkService(deps: {
           const receiptId = await store.recordReceipt({
             ownerId: grant.context.ownerId,
             sessionId: grant.context.sessionId,
-            actor: pushReceiptActor(actor),
+            ...receiptBy(actor),
             operation: "review_pull_request",
             status: "failed",
             result: { ...result, reason_code: "stale_commit" },
@@ -475,7 +479,7 @@ export function createGitHubWorkService(deps: {
       }
       const receiptId = await store.recordReview({
         context: grant.context,
-        actor: pushReceiptActor(actor),
+        ...receiptBy(actor),
         result: { ...result, review_id: review.id },
         review: { id: review.id, url: review.html_url },
         metadata: {

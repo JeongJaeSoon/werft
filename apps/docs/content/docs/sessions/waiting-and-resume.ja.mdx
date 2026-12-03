@@ -101,7 +101,7 @@ curl -sS "$API/v1/sessions/$SID/answers" \
 </Tab>
 </Tabs>
 
-許可は `"action": "allow"` である。`reason` は拒否にだけ付けられ、省略できる。拒否の場合、モデルはその理由をツールの結果として受け取り、ターンを続ける。許可に `reason` を送ると `400` で拒否され、リクエストは開いたまま残る。このとき `error.details.reason_code` は `note_not_accepted` である。停止したターンの回答を合わせた文が 1 つのメッセージに収まらない場合は `answer_too_long` になる。レスポンスの `approval` には、誰が(`answered_by`)、どこから(`surface`: `api`・`web`・`slack`)応答したかが残る。
+許可は `"action": "allow"` である。`reason` は拒否にだけ付けられ、省略できる。拒否の場合、モデルはその理由をツールの結果として受け取り、ターンを続ける。許可に `reason` を送ると `400` で拒否され、リクエストは開いたまま残る。このとき `error.details.reason_code` は `note_not_accepted` である。この理由は、長さと空白の検査を通った `reason` を付けた許可にだけ出る。その検査に先に引っかかる `reason` は、この理由ではなく入力の検証で拒否される。停止したターンの回答を合わせた文が 1 つのメッセージに収まらない場合は `answer_too_long` になる。レスポンスの `approval` には、誰が(`answered_by`)、どこから(`surface`: `api`・`web`・`slack`)応答したかが残る。
 
 ## 質問に答える
 
