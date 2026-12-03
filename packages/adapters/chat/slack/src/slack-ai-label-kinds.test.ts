@@ -7,11 +7,14 @@ import {
   type SurfaceOutboxClaim,
   type SurfaceOutboxKind,
 } from "@werft-ai/platform";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createRowDelivery } from "./outbox-delivery.ts";
-import { slackAiLabelBlock } from "./slack-ai-label.ts";
+import { slackAiLabelBlock, slackAiLabelText } from "./slack-ai-label.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
-import { SLACK_TEXT_MAX } from "./slack-outbox-render.ts";
+import { SLACK_TEXT_MAX, slackOutboxText } from "./slack-outbox-render.ts";
+import { mapCodeAndText } from "./slack-presentation.ts";
+import { slackTextSections } from "./slack-sections.ts";
 
 // v1-b/G2: every post under the agent's name ends with the AI line while its
 // conversation rollout is `on`, and is as before while it is not.
@@ -129,38 +132,180 @@ async function deliver(
 const ADA: SurfaceAiLabel = { requestedBy: "Ada" };
 
 describe("the AI line on outbox rows", () => {
-  for (const kind of SURFACE_OUTBOX_KIND_VALUES) {
-    test(`${kind} under rollout on`, async () => {
-      const labelled = LINE[kind];
-      if (labelled === undefined) throw new Error(`decide the line of ${kind}`);
-      const [sent] = await deliver(row(kind), ADA);
-      if (!labelled) {
-        expect(JSON.stringify(sent)).not.toContain("Werft");
-        return;
-      }
-      // A conversation's answer carries its own name, none on this row.
-      const name = kind === "conversation_reply" ? undefined : "Ada";
-      expect(sent?.blocks?.at(-1)).toEqual(slackAiLabelBlock("ko", name));
-      // A model notice's words hold its session link.
-      expect(sent?.text).toStartWith("Done.");
-      expect(sent?.text).toEndWith("\n\nAI 에이전트 · Werft");
-      expect(sent?.method).toBe(kind === "notice" ? "ephemeral" : "post");
-    });
-  }
+  // A post's text as an answer may be: words, escapes, Markdown, inline code
+  // and fences, with runs long enough that a cut falls inside a word, inline
+  // code or a fence, said again up to a length. Solid runs
+  // have no space, so the cut must fall inside them.
+  const word = fc.stringMatching(/^[a-z0-9]{1,12}$/);
+  const pieceOf = (solid: boolean) =>
+    fc.oneof(
+      { weight: 6, arbitrary: word },
+      { weight: 4, arbitrary: fc.constantFrom(" ", " ", "\n", "\n\n") },
+      {
+        weight: 2,
+        arbitrary: fc.constantFrom("&", "<", ">", "*so*", "_so_", "🚀", "한글"),
+      },
+      {
+        weight: 2,
+        arbitrary: fc
+          .array(word, { minLength: 1, maxLength: 8 })
+          // A space after: inline code right after inline code is left out
+          // until the cut stops adding a backtick there (the test.failing
+          // below).
+          .map((words) => `\`${words.join(" ")}\` `),
+      },
+      {
+        weight: 2,
+        arbitrary: fc
+          .array(
+            fc.array(word, { maxLength: 6 }).map((words) => words.join(" ")),
+            { minLength: 1, maxLength: 6 },
+          )
+          .map((lines) => `\n\`\`\`\n${lines.join("\n")}\n\`\`\`\n`),
+      },
+      {
+        weight: 1,
+        arbitrary: fc
+          .integer({ min: 1, max: 3_500 })
+          .map((n) => (solid ? "x".repeat(n) : "xxxx ".repeat(n / 5 + 1))),
+      },
+      // Escaped five times as long, and pairs a cut must not split.
+      {
+        weight: 1,
+        arbitrary: fc.integer({ min: 1, max: 3_500 }).map((n) => "&".repeat(n)),
+      },
+      {
+        weight: 1,
+        arbitrary: fc
+          .integer({ min: 1, max: 2_000 })
+          .map((n) => "🚀".repeat(n)),
+      },
+      {
+        weight: 1,
+        arbitrary: fc
+          .integer({ min: 2_900, max: 3_100 })
+          .map(
+            (n) =>
+              `\n\`\`\`\n${solid ? "a".repeat(n) : "aaaa ".repeat(n / 5)}\tkeep\n\`\`\`\n`,
+          ),
+      },
+      {
+        weight: 1,
+        arbitrary: fc
+          .integer({ min: 1, max: 2_000 })
+          .map((n) => `\`${"z ".repeat(n)}\` `),
+      },
+    );
+  const answerOf = (solid: boolean, about: number) =>
+    fc
+      .tuple(
+        fc.array(pieceOf(solid), { minLength: 1, maxLength: 30 }),
+        fc.nat(40),
+      )
+      .map(([pieces, again]) => {
+        const once = pieces.join("");
+        const times = 1 + Math.min(again, Math.floor(about / once.length));
+        return `go ${once.repeat(times)}`;
+      });
+  // A post goes out under every kind and rollout, each delivery about 30 ms
+  // for 60 000 characters: shorter, Slack's 40 000 reached by the escapes of
+  // an example. Every delivery runs the guard, whose link search slows with
+  // a word's length squared (25 ms for 3000 characters): its runs have spaces.
+  const post = answerOf(false, 12_000);
+  const answer = answerOf(true, 60_000);
 
-  // The answer of a conversation turn only exists under `on`.
-  for (const kind of SURFACE_OUTBOX_KIND_VALUES.filter(
-    (value) => value !== "conversation_reply",
-  )) {
-    test(`${kind} while the rollout is off or shadow goes as before`, async () => {
-      const [sent] = await deliver(row(kind), undefined);
-      expect(JSON.stringify(sent)).not.toContain("Werft");
-      // Only a card has blocks of its own.
-      expect(sent?.blocks).toEqual(
-        kind === "input_notice" ? CARD_BLOCKS : undefined,
-      );
-    });
-  }
+  // Slack's limits: a post's text, 50 blocks, 3000 characters a section.
+  const withinLimits = (sent: Sent[]) => {
+    for (const call of sent) {
+      expect(call.text?.length ?? 0).toBeLessThanOrEqual(SLACK_TEXT_MAX);
+      expect(call.blocks?.length ?? 0).toBeLessThanOrEqual(50);
+      for (const block of (call.blocks ?? []) as {
+        text?: { text: string };
+      }[]) {
+        expect(block.text?.text.length ?? 0).toBeLessThanOrEqual(3_000);
+      }
+    }
+  };
+
+  test("under every kind and rollout, the line is there once and whole only when the rollout is on, and no post passes Slack's limits", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        post,
+        fc.constantFrom("ko", "ja", "en", undefined),
+        // A requester's name as people write it, too long for the line too.
+        fc.option(fc.stringMatching(/^[a-z ]{0,120}$/), { nil: null }),
+        fc.boolean(),
+        fc.boolean(),
+        async (text, locale, requestedBy, refuseBlocks, edit) => {
+          for (const kind of SURFACE_OUTBOX_KIND_VALUES) {
+            const labelled = LINE[kind];
+            if (labelled === undefined) {
+              throw new Error(`decide the line of ${kind}`);
+            }
+            const progress = kind === "progress" && edit;
+            // A card's blocks are the whole post: refused, the row fails.
+            const refused = refuseBlocks && kind !== "input_notice";
+            const { locale: _, ...body } = row(kind).body;
+            for (const on of [true, false]) {
+              const sent = await deliver(
+                row(kind, {
+                  body: {
+                    ...body,
+                    // A card's text is its own renderer's, cut there.
+                    text: kind === "input_notice" ? text.slice(0, 3_000) : text,
+                    ...(locale === undefined ? {} : { locale }),
+                  },
+                  ...(progress ? { progressKey: "build" } : {}),
+                }),
+                on ? { requestedBy } : undefined,
+                {
+                  refuseBlocks: refused,
+                  ...(progress
+                    ? { progress: { ts: "1700000000.000200", reposted: false } }
+                    : {}),
+                },
+              );
+              withinLimits(sent);
+              // A conversation's answer only exists under `on`, and names
+              // its own requester.
+              if (kind !== "conversation_reply" && !(on && labelled)) {
+                expect(JSON.stringify(sent)).not.toContain("Werft");
+                continue;
+              }
+              const last = sent.at(-1);
+              expect(last?.text).toEndWith(`\n\n${slackAiLabelText(locale)}`);
+              expect(last?.text?.split("Werft")).toHaveLength(2);
+              if (last?.blocks === undefined || last.blocks.length === 0) {
+                // Text alone only once Slack refused the blocks.
+                expect(refused).toBe(true);
+                continue;
+              }
+              expect(last.blocks.at(-1)).toEqual(
+                slackAiLabelBlock(
+                  locale,
+                  kind === "conversation_reply"
+                    ? undefined
+                    : (requestedBy ?? undefined),
+                ),
+              );
+              expect(JSON.stringify(last.blocks).split("Werft")).toHaveLength(
+                2,
+              );
+            }
+          }
+        },
+      ),
+      {
+        runs: 12,
+        examples: [
+          ["Done.", "ko", "Ada", false, false],
+          ["Done.", "ko", "Ada", true, true],
+          ["Done.", "ko", null, false, false],
+          ["&".repeat(16_000), "en", "Ada", false, false],
+        ],
+      },
+    );
+  });
 
   test("a row with no requester has the AI line alone, never a mention", async () => {
     const [sent] = await deliver(
@@ -177,15 +322,6 @@ describe("the AI line on outbox rows", () => {
     expect(JSON.stringify(sent?.blocks)).toContain(
       "https://console.example/sessions/session-1",
     );
-  });
-
-  test("a reply cut to Slack's limit keeps the line whole", async () => {
-    const [sent] = await deliver(
-      row("reply", { body: { text: "&".repeat(16_000), locale: "en" } }),
-      ADA,
-    );
-    expect(sent?.text?.length).toBeLessThanOrEqual(SLACK_TEXT_MAX);
-    expect(sent?.text).toEndWith("…\n\nAI agent · Werft");
   });
 
   const sections = async (text: string) => {
@@ -212,58 +348,184 @@ describe("the AI line on outbox rows", () => {
     ]);
   });
 
-  test("a line too long for one section is cut and keeps the line", async () => {
-    const words = "word ".repeat(1_500).trim();
-    const pieces = await sections(words);
-    expect(pieces.length).toBeGreaterThan(1);
-    expect(pieces.join(" ")).toBe(words);
-
-    const solid = `${"x".repeat(2_990)}&${"🚀".repeat(2_000)}`;
-    const cut = await sections(solid);
-    expect(cut.join("")).toBe(solid.replace("&", "&amp;"));
-  });
-
-  test("a code fence cut across sections is closed and opened again", async () => {
-    const pieces = await sections(
-      `\`\`\`\n${`${"y".repeat(99)}\n`.repeat(60)}\`\`\``,
+  // Where the escaping reads code in a text, and whether it is fenced.
+  const codeIn = (text: string) => {
+    const spans: { start: number; end: number; fence: boolean }[] = [];
+    let at = 0;
+    mapCodeAndText(
+      text,
+      (part) => {
+        at += part.length;
+        return part;
+      },
+      (code) => {
+        spans.push({
+          start: at,
+          end: at + code.length,
+          fence: code.startsWith("```"),
+        });
+        at += code.length;
+        return code;
+      },
     );
-    expect(pieces.length).toBeGreaterThan(1);
-    for (const piece of pieces) {
-      expect(piece.split("```")).toHaveLength(3);
-    }
-  });
+    return spans;
+  };
 
-  test("a forced cut drops no character of code", async () => {
+  /**
+   * Whether sections read back as the text they were cut from. A cut inside
+   * code closes it and the next section opens it again; inline code is cut
+   * only where it begins its section. A cut outside code stands for the line
+   * break or space it falls on, inside code for a line break alone. Nothing
+   * else is added or lost.
+   */
+  const readsBack = (text: string, pieces: string[]) => {
+    const spans = codeIn(text);
+    const within = (at: number) =>
+      spans.find((span) => span.start < at && at < span.end);
+    const from = (index: number, at: number, reopen: string): boolean => {
+      const piece = pieces[index];
+      if (piece === undefined) return at === text.length;
+      if (!piece.startsWith(reopen)) return false;
+      const said = piece.slice(reopen.length);
+      const end = at + said.length;
+      if (text.slice(at, end) === said && within(end) === undefined) {
+        const next = text[end] === "\n" || text[end] === " " ? end + 1 : end;
+        if (from(index + 1, index === pieces.length - 1 ? end : next, "")) {
+          return true;
+        }
+      }
+      for (const [close, open] of [
+        ["\n```", "```\n"],
+        ["`", "`"],
+      ] as const) {
+        if (!said.endsWith(close)) continue;
+        const cut = end - close.length;
+        const span = within(cut);
+        if (
+          span !== undefined &&
+          span.fence === (close !== "`") &&
+          (span.fence || span.start <= at) &&
+          text.slice(at, cut) === said.slice(0, -close.length) &&
+          from(index + 1, text[cut] === "\n" ? cut + 1 : cut, open)
+        ) {
+          return true;
+        }
+      }
+      return false;
+    };
+    return from(0, 0, "");
+  };
+
+  test("an answer of any length goes in sections within the limit that read back as its text, code closed and opened again at each cut and none of it lost", async () => {
     const code = `\`\`\`\n${"a".repeat(2_992)}\tKEEP\n\`\`\``;
-    const pieces = await sections(code);
-    expect(
-      pieces.map((piece) => piece.replaceAll("```", "")).join(""),
-    ).toContain("\tKEEP");
+    const spaced = `const value = "${"a ".repeat(2_000)} KEEP"`;
+    await assertProperty(
+      // The sections a labelled post's text goes in.
+      fc.property(answer, (text) => {
+        const pieces = (
+          (slackTextSections(slackOutboxText({ text })) ?? []) as {
+            text: { text: string; verbatim?: boolean };
+          }[]
+        ).map((block) => {
+          expect(block.text.verbatim).toBe(true);
+          expect(block.text.text.length).toBeLessThanOrEqual(3_000);
+          return block.text.text;
+        });
+        expect(pieces.length).toBeGreaterThan(0);
+        for (const piece of pieces) {
+          // Never inside an escape such as `&amp;`, nor a surrogate pair.
+          expect(piece).not.toMatch(/&[a-z]*$/);
+          const last = piece.charCodeAt(piece.length - 1);
+          expect(last >= 0xd800 && last < 0xdc00).toBe(false);
+          const first = piece.charCodeAt(0);
+          expect(first >= 0xdc00 && first < 0xe000).toBe(false);
+        }
+        expect(readsBack(slackOutboxText({ text }), pieces)).toBe(true);
+      }),
+      {
+        runs: 60,
+        examples: [
+          ["word ".repeat(1_500).trim()],
+          [`${"x".repeat(2_990)}&${"🚀".repeat(2_000)}`],
+          [`\`\`\`\n${`${"y".repeat(99)}\n`.repeat(60)}\`\`\``],
+          [code],
+          [`\`\`\`\n${spaced}\n\`\`\``],
+          [`\`${spaced}\``],
+          [`${"a ".repeat(1_489)}\`printf *danger* ${"x".repeat(30)}\` end`],
+          [`\`${"z ".repeat(2_000)}\``],
+        ],
+      },
+    );
   });
 
-  test("a space where code is cut stays the code's", async () => {
-    for (const [open, close] of [
-      ["```\n", "\n```"],
-      ["`", "`"],
-    ] as const) {
-      const body = `const value = "${"a ".repeat(2_000)} KEEP"`;
-      const pieces = await sections(`${open}${body}${close}`);
+  // Found by the property above, left out of its answers until fixed.
+  test.failing(
+    "adjacent inline code at a section's end gains one backtick in the next",
+    () => {
+      const text = `${"x".repeat(2_985)}\`aa\`\`${"b".repeat(17)}\`${"x".repeat(50)}`;
+      const pieces = (
+        (slackTextSections(text) ?? []) as { text: { text: string } }[]
+      ).map((block) => block.text.text);
       expect(pieces.length).toBeGreaterThan(1);
-      const kept = pieces.map((piece) =>
-        piece.slice(open.length, -close.length),
-      );
-      expect(kept.join("")).toBe(body);
-    }
-  });
+      expect(readsBack(text, pieces)).toBe(true);
+    },
+  );
 
-  test("inline code goes whole to the next section, or is closed across", async () => {
-    const span = `\`printf *danger* ${"x".repeat(30)}\``;
-    const moved = await sections(`${"a ".repeat(1_489)}${span} end`);
-    expect(moved[1]).toStartWith(span);
-
-    const long = await sections(`\`${"z ".repeat(2_000)}\``);
-    expect(long.length).toBeGreaterThan(1);
-    for (const piece of long) expect(piece.split("`")).toHaveLength(3);
+  test("a reply with a table never passes 50 blocks: one that would goes as text, with the line once", async () => {
+    // Lines too long for two in a section: each a section of its own.
+    const lines = (count: number, width: number) =>
+      Array.from({ length: count }, () =>
+        "yyyy ".repeat(width / 5).trimEnd(),
+      ).join("\n");
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom("reply", "conversation_reply"),
+        // How many of the sections go before the table.
+        fc.nat(50),
+        fc.integer({ min: 1_600, max: 2_990 }),
+        async (kind, share, width) => {
+          // The text around the table and the table itself, at the edge.
+          for (const drawn of [49, 50, 51]) {
+            const before = Math.min(share, drawn - 1);
+            for (const on of [true, false]) {
+              const sent = await deliver(
+                row(kind, {
+                  body: {
+                    text: `${lines(before, width)}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n${lines(drawn - 1 - before, width)}`,
+                    locale: "en",
+                  },
+                }),
+                on ? ADA : undefined,
+              );
+              withinLimits(sent);
+              const [post] = sent;
+              const table = post?.blocks?.some(
+                (block) => (block as { type: string }).type === "table",
+              );
+              if (!on && kind === "reply") {
+                expect(JSON.stringify(sent)).not.toContain("Werft");
+                expect(table ?? false).toBe(drawn <= 50);
+                continue;
+              }
+              expect(post?.text).toEndWith("\n\nAI agent · Werft");
+              // The line takes a block of its own.
+              expect(table ?? false).toBe(drawn < 50);
+              if (post?.blocks === undefined) continue;
+              expect(post.blocks.at(-1)).toEqual(
+                slackAiLabelBlock("en", kind === "reply" ? "Ada" : undefined),
+              );
+            }
+          }
+        },
+      ),
+      {
+        runs: 2,
+        examples: [
+          ["reply", 24, 2_990],
+          ["conversation_reply", 24, 1_600],
+        ],
+      },
+    );
   });
 
   test("a URL keeps the escapes it ends in, and stops at a bracket", async () => {
