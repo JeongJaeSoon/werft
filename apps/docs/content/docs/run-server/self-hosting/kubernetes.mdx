@@ -49,7 +49,7 @@ Secret은 키마다 파일 하나인 디렉터리(`0700`, 파일 이름이 키)�
 
 | 키 | 값 |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL 연결 URL |
+| `DATABASE_URL` | PostgreSQL 연결 URL. superuser가 아닌 전용 role로 붙는다([권장 구성](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
 | `EGRESS_AUTHORIZER_TOKEN` | 무작위 값. api와 egress proxy가 같은 값을 쓴다 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`의 64자 hex. 저장한 자격 증명을 봉인한다. 없으면 Pod가 뜨지 않는다 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store key. IRSA로 서명하려면 두 키를 빼고 values에 `secrets.objectStoreKeys: false`와 `serviceAccounts.api.annotations`를 둔다 |

@@ -143,11 +143,12 @@ jobs:
           umask 077
           mkdir -p "$(dirname "$TEST_OPS_ENV_FILE")" "$TEST_OPS_STATE_DIR"
           chmod 700 "$TEST_OPS_STATE_DIR"
-          sed -e '/^POSTGRES_PASSWORD=/d' -e '/^EGRESS_AUTHORIZER_TOKEN=/d' -e '/^PLATFORM_SECRET_KEY=/d' \
+          sed -e '/^POSTGRES_PASSWORD=/d' -e '/^POSTGRES_APP_PASSWORD=/d' -e '/^EGRESS_AUTHORIZER_TOKEN=/d' -e '/^PLATFORM_SECRET_KEY=/d' \
             -e '/^ANTHROPIC_API_KEY=/d' -e '/^PLATFORM_SETTINGS_DOCUMENT=/d' \
             infra/test-ops.env.example >"$TEST_OPS_ENV_FILE"
           {
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "POSTGRES_APP_PASSWORD=$(openssl rand -hex 16)"
             echo "EGRESS_AUTHORIZER_TOKEN=$(openssl rand -hex 24)"
             echo "PLATFORM_SECRET_KEY=$(openssl rand -hex 32)"
             echo "PLATFORM_SETTINGS_DOCUMENT=$(dirname "$TEST_OPS_ENV_FILE")/settings.json"

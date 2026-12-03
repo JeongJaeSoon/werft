@@ -16,6 +16,7 @@ import type {
   ApprovalCardProps,
 } from "./approval-card.tsx";
 import { Busy } from "./busy.tsx";
+import { ClassifierNote } from "./classifier-note.tsx";
 import { useExpired, useExpiryFocus } from "./expiry.ts";
 import { inputText } from "./input-text.ts";
 import { ToolSummary } from "./tool-summary.tsx";
@@ -217,6 +218,10 @@ export function ApprovalRow({
           </div>
         )}
       </div>
+      <ClassifierNote
+        classifier={request.classifier}
+        messages={messages.classifier}
+      />
       {inputOpen ? (
         <CodeBlock id={inputId} className="max-h-60 overflow-y-auto">
           {inputText(request.input)}

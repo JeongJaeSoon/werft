@@ -94,6 +94,8 @@ upgrade 後は、開いたままのコンソールのタブを再読み込みし
 
 pending.json が残ると start と以前の release への upgrade は拒否されます。原因を直し、pending と同じ対象 release で再 upgrade します。影響セッション一覧が変わったら以前の承認ファイルは再利用しません。start_fresh は以前の context を破棄します。
 
+upgrade のあと、同じ Compose ネットワークに置いた内部のモデルサーバーや MCP サーバーへの呼び出しが拒否されたら、5 分待ちます。登録と discover は `address_not_allowed` で拒否され、セッションの呼び出しは egress proxy のログに `Credential route denied` と `is the installation's own` を残します。コンテナを作り直したときに、その対象が、作り直す前の Werft コンポーネントが知らせたアドレスを受け取ったためです。Werft はプロセスが知らせたアドレスを、最後の知らせから 5 分間ブロックします([設定](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`)。対象のコンテナを起動し直しても Docker が同じアドレスをもう一度割り当てるため、解消しません。
+
 <a id="되돌리기" />
 ## 元に戻す
 
@@ -157,6 +159,28 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - **control-host を先に上げ、worker も同じ upgrade で最後まで上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば足ります。以前の worker はこれまでどおり untracked 256 MiB で checkpoint を拒否します。新しい worker が以前の control-host につながると、大きなファイルを断片で含む checkpoint を以前の control-host が拒否します。
 - **作業領域の quota が上限より小さいと quota に先に達します。** untracked ファイルはセッションの workspace にあるので、10 GiB を使うには `EXECUTION_WORKSPACE_QUOTA_MB`（Helm は `worker.workspace.quotaMb`、既定 4096）もそれだけ必要です。復元には書き込み中の断片一つ（256 MiB 以下）が余分に要ります（[worker の作業領域](/run-server/self-hosting/reference/storage)）。
 - 元に戻したビルドは、256 MiB を超えるファイルを断片で含む checkpoint や、同じ内容を別のパスで再利用した checkpoint を読めないため、そのセッションはその checkpoint から続けられません。
+
+<a id="앱이-superuser가-아닌-role로-db에-붙는-릴리스" />
+### アプリが superuser ではない role で DB に接続するリリース
+
+このリリースから、Compose のインストールのアプリ（api・scheduler・reconciler・slack・maintenance）は superuser（`POSTGRES_USER`）ではなく、行の権限だけを持つ role `werft_app` で DB に接続します（[アプリが接続するrole](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。role は migrate が作ります。migration はありません。Kubernetes（チャート）のインストールには変更がありません。
+
+**上げる前に、新しい必須の値 `POSTGRES_APP_PASSWORD` を決めて env ファイルに足します。** 英字、数字、`.` `_` `~` `-` だけを使い、`POSTGRES_PASSWORD` と違う値にします。値がなければ、`upgrade` は compose の `POSTGRES_APP_PASSWORD must be set for test-ops` の行を示して止まります。
+
+```bash
+printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
+```
+
+**いつもの順序で上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)にそのまま従います。前の control-host イメージを残した中間 release でも migrate が role を作り、前の control-host がその role で接続します。
+
+**上げたあと、アプリの接続を確かめます。** DB コンテナの `psql`（[DB 遅延の診断](/run-server/self-hosting/diagnose-database)）で次を実行します。アプリの接続はすべて `werft_app` でなければなりません。
+
+```sql
+SELECT usename, count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
+```
+
+**ロールバック。** 前の release に戻すと、アプリはまた superuser で接続します。role は残りますが、前の release は使いません。env ファイルの `POSTGRES_APP_PASSWORD` もそのままにします。
 
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### park したターンの許可を判定し直すリリース

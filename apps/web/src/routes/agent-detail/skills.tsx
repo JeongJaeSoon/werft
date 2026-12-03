@@ -13,6 +13,7 @@ import {
   Button,
   Code,
   Field,
+  FieldDescription,
   FieldLabel,
   NativeSelect,
   NativeSelectOption,
@@ -307,6 +308,8 @@ function AttachForm({
     return <Text variant="sub">{t("agentSkills.noApproved")}</Text>;
   const picked = choices.find((skill) => skill.name === name);
   const versions = picked ? attachable(picked, mode) : [];
+  // The list offers a skill any mode can take; this mode may have none of it.
+  const noVersion = picked !== undefined && versions.length === 0;
   const firstOf = (skill: Skill | undefined, next: Mode) =>
     skill ? (attachable(skill, next)[0]?.id ?? "") : "";
   // A re-read may drop the picked version (rejected, archived): what is shown
@@ -365,6 +368,11 @@ function AttachForm({
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          {noVersion ? (
+            <FieldDescription>
+              {t("agentSkills.noRequiredVersion")}
+            </FieldDescription>
+          ) : null}
         </Field>
         <Field>
           <FieldLabel>{t("agentSkills.mode")}</FieldLabel>

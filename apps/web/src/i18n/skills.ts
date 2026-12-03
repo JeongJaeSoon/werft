@@ -521,6 +521,8 @@ export const skillsKo = {
   "agentSkills.mode": "모드",
   "agentSkills.pick": "고르세요",
   "agentSkills.noApproved": "승인된 버전이 있는 스킬이 없습니다.",
+  "agentSkills.noRequiredVersion":
+    "필수로 쓸 수 있는 승인된 버전이 아직 없습니다. 금지로만 지정할 수 있습니다.",
   "agentSkills.save": "지정",
   "agentSkills.saving": "지정하는 중…",
   "agentSkills.saved": "{name}을(를) 지정했습니다.",
@@ -1074,6 +1076,8 @@ export const skillsEn = {
   "agentSkills.mode": "Mode",
   "agentSkills.pick": "Choose",
   "agentSkills.noApproved": "No skill has an approved version.",
+  "agentSkills.noRequiredVersion":
+    "No approved version can be required yet. It can only be forbidden.",
   "agentSkills.save": "Attach",
   "agentSkills.saving": "Attaching…",
   "agentSkills.saved": "Attached {name}.",
@@ -1630,6 +1634,8 @@ export const skillsJa = {
   "agentSkills.mode": "モード",
   "agentSkills.pick": "選択してください",
   "agentSkills.noApproved": "承認済みのバージョンがあるスキルはありません。",
+  "agentSkills.noRequiredVersion":
+    "必須として使える承認済みのバージョンはまだありません。禁止としてのみ指定できます。",
   "agentSkills.save": "指定",
   "agentSkills.saving": "指定しています…",
   "agentSkills.saved": "{name} を指定しました。",

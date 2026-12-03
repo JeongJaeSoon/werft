@@ -69,6 +69,7 @@ env 파일을 직접 쓰려면 `infra/test-ops.env.example`을 `/etc/werft/test-
 | 변수 | 값 |
 | --- | --- |
 | `POSTGRES_PASSWORD` | 무작위 값. 영문, 숫자, `.` `_` `~` `-`만 쓴다 |
+| `POSTGRES_APP_PASSWORD` | 무작위 값. 같은 문자만 쓰고 `POSTGRES_PASSWORD`와 다르게 한다. 앱이 DB에 붙는 role `werft_app`의 비밀번호다 |
 | `EGRESS_AUTHORIZER_TOKEN` | 32자 이상 무작위 값 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`의 64자 hex. 잃으면 저장한 자격 증명을 읽지 못한다 |
 

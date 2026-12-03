@@ -6,6 +6,7 @@ import {
   isBunClient,
   npmReadOf,
   oldEnoughByDate,
+  packagePathOf,
   ReleaseTimes,
   tarballsUnaddressed,
   withholdYoung,
@@ -15,6 +16,42 @@ const DAY = 86_400_000;
 const NOW = Date.parse("2026-12-03T00:00:00Z");
 const CUTOFF = NOW - 7 * DAY;
 const ago = (days: number) => new Date(NOW - days * DAY).toISOString();
+
+describe("packagePathOf", () => {
+  test("decodes once, in either case of hex", () => {
+    for (const [encoded, plain] of [
+      ["/gems/mixpanel%2Druby-3.6.0.gem", "/gems/mixpanel-ruby-3.6.0.gem"],
+      ["/gems/mixpanel%2druby-3.6.0.gem", "/gems/mixpanel-ruby-3.6.0.gem"],
+      ["/info/%6Dixpanel-ruby", "/info/mixpanel-ruby"],
+      [
+        "/github.com/aws/smithy-go/%40v/v1.28.13.zip",
+        "/github.com/aws/smithy-go/@v/v1.28.13.zip",
+      ],
+      [
+        "/github.com/aws/smithy-go/@v/v1.28.13%2Ezip",
+        "/github.com/aws/smithy-go/@v/v1.28.13.zip",
+      ],
+      ["/@types%2fnode", "/@types/node"],
+      ["/left-pad", "/left-pad"],
+    ] as const) {
+      expect(packagePathOf(encoded)).toBe(plain);
+    }
+  });
+
+  test("refuses a path encoded twice, one that does not decode, or one that decodes to more than a path", () => {
+    for (const path of [
+      "/gems/mixpanel%252Druby-3.6.0.gem",
+      "/github.com/aws/smithy-go/%2540v/v1.28.13.zip",
+      "/%E0%A4%A",
+      "/left-pad%3Fwrite=true",
+      "/left-pad%23x",
+      "/left-pad%5C..",
+      "/left%20pad",
+    ]) {
+      expect(packagePathOf(path)).toBeNull();
+    }
+  });
+});
 
 describe("npmReadOf", () => {
   test("tells a package document and a download from other endpoints", () => {

@@ -136,6 +136,7 @@ export {
   type ApprovalRowMessages,
   type ApprovalRowProps,
 } from "./session/approval-row.tsx";
+export type { ClassifierNoteMessages } from "./session/classifier-note.tsx";
 export {
   Composer,
   type ComposerMessages,

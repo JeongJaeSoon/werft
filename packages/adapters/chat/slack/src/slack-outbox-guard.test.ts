@@ -18,6 +18,9 @@ import {
 const TEAM = "T08TEAM111";
 const HERE = "C08HERE111";
 const ELSEWHERE = "C08AWAY222";
+// A private channel's and a DM's id, outside the conversation too.
+const PRIVATE = "G08PRIV333";
+const DIRECT = "D08DIRECT4";
 const SCOPE = { teamId: TEAM, channelId: HERE };
 const here = `https://acme.slack.com/archives/${HERE}/p1700000000000100`;
 const away = `https://acme.slack.com/archives/${ELSEWHERE}/p1700000000000200`;
@@ -117,12 +120,17 @@ describe("guardSlackOutboxBody", () => {
       ["@everyone", []],
       ["@Here", []],
       ["@CHANNEL", []],
+      ["<!HERE>", []],
+      ["<!Channel|channel>", []],
       [away, [ELSEWHERE]],
       [`<${away}|that thread>`, [ELSEWHERE]],
       [`[that](${away})`, [ELSEWHERE]],
       [`<#${ELSEWHERE}|ops>`, [ELSEWHERE]],
       [`<#${ELSEWHERE}>`, [ELSEWHERE]],
       [ELSEWHERE, [ELSEWHERE]],
+      [PRIVATE, [PRIVATE]],
+      [`<#${DIRECT}>`, [DIRECT]],
+      [`https://acme.slack.com/archives/${PRIVATE}/p1`, [PRIVATE]],
       [`https://app.slack.com/client/${OTHER_TEAM}/${HERE}`, [OTHER_TEAM]],
       [`slack://channel?team=${TEAM}&id=${ELSEWHERE}`, [ELSEWHERE]],
       [`[${ELSEWHERE}](https://example.com)`, [ELSEWHERE]],
@@ -237,12 +245,15 @@ describe("guardSlackOutboxBody", () => {
       reply("@here look", "look"),
       reply("hey @channel, look", "hey, look"),
       reply("a @everyone b", "a b"),
+      reply("a <!HERE> b", "a b"),
       reply("ping _@channel_ now", "ping __ now"),
       reply(`see ${away}.`, "see .", [ELSEWHERE]),
       reply(`see <${away}|that thread>`, "see ", [ELSEWHERE]),
       reply(`see [that](${away})`, "see ", [ELSEWHERE]),
       reply(`see <#${ELSEWHERE}|ops>`, "see ", [ELSEWHERE]),
       reply(`see ${ELSEWHERE}`, "see ", [ELSEWHERE]),
+      reply(`see ${PRIVATE}`, "see ", [PRIVATE]),
+      reply(`see <#${DIRECT}>`, "see ", [DIRECT]),
       reply(`see https://app.slack.com/client/T09OTHER22/${HERE}`, "see ", [
         "T09OTHER22",
       ]),
@@ -317,7 +328,7 @@ describe("guardSlackOutboxBody", () => {
           return;
         }
         expect(new Set(guarded.dropped)).toEqual(new Set(ids));
-        for (const id of [ELSEWHERE, OTHER_TEAM]) {
+        for (const id of [ELSEWHERE, PRIVATE, DIRECT, OTHER_TEAM]) {
           expect(decoded(sent)).not.toMatch(word(id));
         }
       }),

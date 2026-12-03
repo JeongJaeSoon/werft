@@ -77,6 +77,7 @@ import {
   PendingRequestRegistry,
   type SessionAllow,
 } from "./pending-requests.ts";
+import { permissionPolicyDigest } from "./permission-policy.ts";
 import { goPrivateModules } from "./repository-routes.ts";
 import {
   claimSecrets,
@@ -502,6 +503,8 @@ const TOOL_USE_FRAME_WAIT_MS = 10_000;
  */
 const PARKED_STATE_MAX_BYTES = 1024 * 1024;
 const NOTHING_WAITING = "The turn is no longer waiting on a person alone";
+const REFUSED_CALL_WAITING =
+  "A call auto mode refused waits on a person, which a park cannot keep";
 // A park blocked by something that passes (a tool still running) is asked
 // again a minute later, this many times; then the turn waits live.
 const PARK_NOT_NOW_MAX = 5;
@@ -614,6 +617,8 @@ export class WorkerHost {
   private turn: Turn | undefined;
   /** The claim's: allows the turn this attempt resumes may spend once each. */
   private grants: PermissionGrant[] = [];
+  /** The claim's permission policy, as a grant must name it to be spent. */
+  private policyDigest: string | undefined;
   // Grants taken for a call whose /allow-check has not answered yet; the
   // turn's end reports them unused if the answer never comes back to spend
   // them.
@@ -809,6 +814,9 @@ export class WorkerHost {
         this.turn?.phases.waitEnded(decided.localId);
       },
       onSessionAllow: (allow) => this.holdSessionAllow(allow),
+      ...(claim.runtime_config.classifier_approval === true
+        ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
+        : {}),
     });
     const toolAudit = new ToolAuditCollector({
       scrubber: () => this.scrubber,
@@ -1504,6 +1512,12 @@ export class WorkerHost {
         auth_revision: claim.auth_revision,
       };
       this.grants = [...(claim.grants ?? [])];
+      // Only a server that sent `classifier_approval` parses the digest a
+      // registration carries and hands it back on grants.
+      this.policyDigest =
+        claim.runtime_config.classifier_approval === true
+          ? permissionPolicyDigest(claim.runtime_config)
+          : undefined;
       this.checkpointRevision = claim.restore?.revision ?? null;
       this.logger.info("worker.claimed", {
         session_id: claim.session_id,
@@ -2972,6 +2986,9 @@ export class WorkerHost {
     ) {
       return { lasting: true, reason: NOTHING_WAITING };
     }
+    if (pending.holdsRefusedCall) {
+      return { lasting: true, reason: REFUSED_CALL_WAITING };
+    }
     const readiness = parkReadinessOf(run);
     if (!readiness.ok) {
       return readiness.reason === "checkpoint_unavailable"
@@ -3488,9 +3505,13 @@ export class WorkerHost {
     const pending = this.askable(answer);
     if (pending === undefined) return;
     const turnId = this.turn?.turnId;
-    const grant = this.takeGrant(request);
+    // A person answers it in their own right: nothing held here does.
+    const own =
+      request.kind === "permission" &&
+      (request.classifier !== undefined || request.held === true);
+    const grant = own ? undefined : this.takeGrant(request);
     const allow =
-      grant === undefined ? this.sessionAllowFor(request) : undefined;
+      grant === undefined && !own ? this.sessionAllowFor(request) : undefined;
     const held =
       grant !== undefined
         ? { allow: "grant" as const, requestId: grant.request_id }
@@ -3498,7 +3519,15 @@ export class WorkerHost {
           ? { allow: "session" as const, requestId: allow.requestId }
           : undefined;
     if (held === undefined || turnId === undefined) {
-      pending.request(request, answer, this.approvalCheckpointer(run));
+      // The engine waits for a refused call's answer in a hook, which no
+      // checkpoint holds: such a request never parks.
+      pending.request(
+        request,
+        answer,
+        request.kind === "permission" && request.classifier !== undefined
+          ? undefined
+          : this.approvalCheckpointer(run),
+      );
       return;
     }
     const checked = { withdrawn: false };
@@ -3883,7 +3912,11 @@ export class WorkerHost {
       (grant) =>
         grant.turn_id === turn.turnId &&
         grant.tool === request.tool.name &&
-        grant.input_hash === request.inputHash,
+        grant.input_hash === request.inputHash &&
+        // Answered under another policy, or under none this worker can
+        // compare: the person is asked again.
+        (this.policyDigest === undefined ||
+          grant.policy_digest === this.policyDigest),
     );
     if (index === -1) return undefined;
     return this.grants.splice(index, 1)[0];
