@@ -175,7 +175,7 @@ describe("OpenAPI document", () => {
     }
   });
 
-  test("commits an offline read-only Scalar reference from the same document", () => {
+  test("commits a read-only Scalar reference that reads the specification beside it", () => {
     expect(readFileSync(API_REFERENCE_OUTPUT_PATH, "utf8")).toBe(
       renderApiReferenceDocument(),
     );
@@ -185,6 +185,9 @@ describe("OpenAPI document", () => {
     const html = renderApiReferenceDocument();
     const scalarAsset = renderScalarAsset();
     expect(html).toContain('src="./scalar.js"');
+    expect(html).toContain('data-url="./openapi.json"');
+    // The specification lives in docs/openapi.json alone.
+    expect(html).not.toContain("getOpenApiDocument");
     expect(html).toContain("&quot;disabled&quot;:true");
     expect(html).toContain("&quot;hideClientButton&quot;:true");
     expect(html).toContain("&quot;hideTestRequestButton&quot;:true");
