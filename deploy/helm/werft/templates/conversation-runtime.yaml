@@ -111,4 +111,20 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+---
+# Answers with the runtime's Pod and carries nothing to it: the API holds
+# every address a Service of the chart answers with off a private upstream,
+# and the runtime reports none of its own. No port: it listens on loopback
+# alone and its policy lets nothing in.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "ap.fullname" . }}-conversation-runtime
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "conversation-runtime") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "ap.selectorLabels" (dict "root" . "component" "conversation-runtime") | nindent 4 }}
 {{- end }}

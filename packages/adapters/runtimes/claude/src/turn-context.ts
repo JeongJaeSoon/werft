@@ -5,6 +5,9 @@ import type {
 
 import type { NativeSdkMessage } from "./driver.ts";
 
+/** The model the engine names on its own stand-in for a reply. */
+export const ENGINE_STAND_IN_MODEL = "<synthetic>";
+
 function record(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -30,6 +33,9 @@ export class TurnContext {
     if (native.type === "assistant") {
       if (typeof native.parent_tool_use_id === "string") return;
       const message = record(native.message);
+      // The engine's own stand-in for a reply (an API error, a blocked
+      // turn) made no call: its zero usage is not the context's size.
+      if (message?.model === ENGINE_STAND_IN_MODEL) return;
       const usage = record(message?.usage);
       const input = count(usage?.input_tokens);
       if (input === undefined) return;

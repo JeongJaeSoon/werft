@@ -36,7 +36,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-describe.serial("Agent SDK 0.3.319 and Claude Code 2.1.319", () => {
+describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
   test("loads project instructions and the Claude Code system preset", async () => {
     context = await createProbeContext();
     server = startFakeAnthropicServer(() => textReply("contract passed"));
@@ -772,7 +772,7 @@ describe.serial("Agent SDK 0.3.319 and Claude Code 2.1.319", () => {
       return { asked, classifierRequests, ran };
     }
 
-    // 0.3.319 judges an auto call on the server's side: the request carries
+    // The pinned engine judges an auto call on the server's side: the request carries
     // `safeguards`, and the reply's verdict decides. The fake upstream flags
     // this push, so without the hook the engine refuses it and returns an
     // error result for that call; that refusal is how the control run shows

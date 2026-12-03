@@ -66,6 +66,7 @@ export const sessionsKo = {
     "비용을 보고하지 않고 끝난 턴이 있어 실제보다 적을 수 있습니다",
   "session.usage.budgetExceeded": "한도에 도달해 새 턴을 시작하지 않습니다.",
   "session.costOutcome": "이 세션 {cost} → 병합된 PR {count}개",
+  "session.costOutcome.one": "이 세션 {cost} → 병합된 PR 1개",
   "session.costOutcome.none": "이 세션 {cost} → 아직 병합된 PR이 없습니다",
   "session.costOutcome.parts": "작업 {work} + 이 세션을 연 대화 {talk}",
   "session.costOutcome.notFinal": "아직 확정되지 않은 비용입니다",
@@ -320,6 +321,7 @@ export const sessionsKo = {
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
+  "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
   "session.recovery.abandon": "이 턴을 버리고 이어 가기",
   "session.recovery.abandon.hint":
@@ -438,6 +440,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A turn ended without reporting its cost, so the real total may be higher",
   "session.usage.budgetExceeded": "A limit was reached, so no new turn starts.",
   "session.costOutcome": "This session {cost} → {count} merged pull requests",
+  "session.costOutcome.one": "This session {cost} → 1 merged pull request",
   "session.costOutcome.none":
     "This session {cost} → no merged pull request yet",
   "session.costOutcome.parts":
@@ -702,6 +705,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
+  "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
   "session.recovery.abandon": "Discard this turn and continue",
   "session.recovery.abandon.hint":
@@ -821,6 +825,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.usage.budgetExceeded":
     "上限に達したため、新しいターンは開始しません。",
   "session.costOutcome": "このセッション {cost} → マージされたPR {count}件",
+  "session.costOutcome.one": "このセッション {cost} → マージされたPR 1件",
   "session.costOutcome.none":
     "このセッション {cost} → マージされたPRはまだありません",
   "session.costOutcome.parts":
@@ -1074,6 +1079,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",
+  "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
   "session.recovery.abandon": "このターンを破棄して続ける",
   "session.recovery.abandon.hint":

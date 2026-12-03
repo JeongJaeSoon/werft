@@ -20,6 +20,9 @@ function moduleFor(kind: RuntimeDescriptor["kind"]): RuntimeModule {
     openTranscriptStore: () => {
       throw new Error("not used");
     },
+    transcriptsDirectory: () => {
+      throw new Error("not used");
+    },
   };
 }
 
