@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import * as contracts from "@werft-ai/contracts";
 import {
   API_ERROR_CODE_VALUES,
   agentGitHubInputSchema,
@@ -9,16 +10,27 @@ import {
   githubPolicyStartSchema,
   listAgentGitHubRepositoriesResponseSchema,
   listConversationTurnsResponseSchema,
+  mcpStartSchema,
   policyPinsSchema,
   RECEIPT_OPERATION_VALUES,
+  REQUESTER_KIND_VALUES,
   RUNTIME_KIND_VALUES,
   receiptSchema,
   repositoryRefOf,
+  sessionEventPayloadSchema,
   sessionEventSchema,
+  slackBlockActionsPayloadSchema,
+  slackEventCallbackSchema,
+  slackEventEnvelopeSchema,
+  slackInteractionPayloadSchema,
+  slackUrlVerificationSchema,
+  slackViewSubmissionPayloadSchema,
   storedAgentGitHubSchema,
   storedAgentGitHubSettingsSchema,
   storedWorkspaceSettingsSchema,
+  turnSummarySchema,
   workspaceMcpServerSchema,
+  workspaceMcpStartSchema,
   workspaceSettingsSchema,
 } from "@werft-ai/contracts";
 
@@ -259,6 +271,117 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
     name: "session event",
     read: sessionEventSchema,
     row: { id: "41", event: "status", data: { phase: "running" } },
+    extraAt: [{ path: ["data"], kept: true }],
+  },
+  {
+    // A later release may store a requester kind or credential this one does
+    // not know: a client takes it as unknown.
+    name: "turn requester",
+    read: turnSummarySchema,
+    row: {
+      turn_id: "1",
+      session_id: SESSION,
+      status: "completed",
+      message: "Ship it",
+      terminal_reason: null,
+      checkpoint_revision: null,
+      created_at: AT,
+      started_at: AT,
+      ended_at: AT,
+      requester: {
+        kind: "user",
+        id: USER,
+        auth_method: "web_session",
+        carried: false,
+      },
+    },
+    extraAt: [
+      { path: [], kept: false },
+      { path: ["requester"], kept: false },
+    ],
+    openAt: [
+      {
+        path: ["requester", "kind"],
+        known: REQUESTER_KIND_VALUES,
+        empty: false,
+      },
+      {
+        path: ["requester", "auth_method"],
+        // As the field's description lists them; no constant holds them.
+        known: [
+          "web_session",
+          "personal_key",
+          "agent_key",
+          "service_key",
+          "slack_link",
+          "slack_bot",
+          "unauthenticated",
+          "push_decision",
+        ],
+        empty: false,
+      },
+    ],
+  },
+  {
+    // sessions.mcp_start: a later field must not close an older image's MCP.
+    name: "MCP start snapshot",
+    read: mcpStartSchema,
+    row: {
+      server: "tracker",
+      allowed_tools: ["search"],
+      credential_refs: ["github"],
+      revision: 1,
+    },
+    extraAt: [{ path: [], kept: false }],
+  },
+  {
+    name: "workspace MCP start snapshot",
+    read: workspaceMcpStartSchema,
+    row: {
+      servers: [
+        {
+          id: "019a0000-0000-7000-8000-00000000c0a1",
+          name: "tracker",
+          url: "https://mcp.example.com/v1/mcp",
+          tools: ["mcp__tracker__search"],
+        },
+      ],
+    },
+    extraAt: [
+      { path: [], kept: false },
+      { path: ["servers", "*"], kept: false },
+    ],
+  },
+  {
+    name: "session system event",
+    read: sessionEventSchema,
+    row: { id: "42", event: "system", data: { type: "system" } },
+    extraAt: [{ path: ["data"], kept: true }],
+  },
+  {
+    name: "session result event",
+    read: sessionEventSchema,
+    row: { id: "43", event: "result", data: { type: "result" } },
+    extraAt: [{ path: ["data"], kept: true }],
+  },
+  {
+    name: "session error event",
+    read: sessionEventSchema,
+    row: { id: "44", event: "error", data: { message: "It stopped" } },
+    extraAt: [{ path: ["data"], kept: true }],
+  },
+  {
+    // What a worker of another release sends, before the control plane stores
+    // it (workerEventSchema and the append request hold the same payloads).
+    name: "worker system event",
+    read: sessionEventPayloadSchema,
+    row: { event: "system", data: { type: "system" } },
+    extraAt: [{ path: ["data"], kept: true }],
+  },
+  {
+    name: "worker result event",
+    read: sessionEventPayloadSchema,
+    row: { event: "result", data: { type: "result" } },
     extraAt: [{ path: ["data"], kept: true }],
   },
   {
@@ -541,4 +664,106 @@ test("every read schema takes a key, a value or an empty string this build does 
       ],
     },
   );
+});
+
+/** The parts of a zod schema's definition the walk below reads. */
+type Zod = Schema & {
+  _zod: {
+    def: {
+      type: string;
+      catchall?: Zod;
+      shape?: Record<string, Zod>;
+      element?: Zod;
+      innerType?: Zod;
+      options?: Zod[];
+      items?: Zod[];
+      in?: Zod;
+      getter?: () => Zod;
+    };
+  };
+};
+
+const isZod = (value: unknown): value is Zod =>
+  typeof value === "object" && value !== null && "_zod" in value;
+
+/** Every schema a schema is made of, itself included. */
+function reachable(schema: Zod, seen = new Set<Zod>()): Set<Zod> {
+  if (seen.has(schema)) return seen;
+  seen.add(schema);
+  const { def } = schema._zod;
+  for (const part of [
+    ...Object.values(def),
+    ...Object.values(def.shape ?? {}),
+    ...(def.options ?? []),
+    ...(def.items ?? []),
+    ...(def.type === "lazy" && def.getter ? [def.getter()] : []),
+  ]) {
+    if (isZod(part)) reachable(part, seen);
+  }
+  return seen;
+}
+
+/** The objects at a path of a row, as the schema reads that row. */
+function objectsAt(schema: Zod, value: unknown, path: Path): Zod[] {
+  const { def } = schema._zod;
+  if (def.innerType !== undefined) return objectsAt(def.innerType, value, path);
+  if (def.type === "pipe" && def.in !== undefined) {
+    return objectsAt(def.in, value, path);
+  }
+  if (def.type === "union") {
+    return (def.options ?? [])
+      .filter((option) => option.safeParse(value).success)
+      .flatMap((option) => objectsAt(option, value, path));
+  }
+  const [step, ...rest] = path;
+  if (step === undefined) return def.type === "object" ? [schema] : [];
+  if (def.type === "array" && def.element !== undefined && step === "*") {
+    return (value as unknown[]).flatMap((item) =>
+      objectsAt(def.element as Zod, item, rest),
+    );
+  }
+  const field = def.type === "object" ? def.shape?.[step] : undefined;
+  return field === undefined
+    ? []
+    : objectsAt(field, (value as Record<string, unknown>)[step], rest);
+}
+
+// Slack's own payloads: read as Slack sends them, written by no build of ours.
+const SLACK_PAYLOADS: readonly unknown[] = [
+  slackBlockActionsPayloadSchema,
+  slackViewSubmissionPayloadSchema,
+  slackInteractionPayloadSchema,
+  slackUrlVerificationSchema,
+  slackEventCallbackSchema,
+  slackEventEnvelopeSchema,
+];
+
+// An object that keeps a key it does not name (loose, or with a catchall) is a
+// read another build's write may reach. One that drops such a key looks like
+// any other object, so those are named in the list by hand.
+test("every object in the contracts that keeps a key it does not name is one the list above adds keys to", () => {
+  const covered = new Set(
+    READ_SCHEMAS.flatMap((entry) =>
+      (entry.extraAt ?? [])
+        .filter(({ kept }) => kept)
+        .flatMap(({ path }) => objectsAt(entry.read as Zod, entry.row, path)),
+    ),
+  );
+  const slack = new Set(
+    SLACK_PAYLOADS.flatMap((payload) => [...reachable(payload as Zod)]),
+  );
+  const outside = Object.entries(contracts)
+    .filter(([, value]) => isZod(value))
+    .filter(([, value]) =>
+      [...reachable(value as Zod)].some(
+        (part) =>
+          part._zod.def.type === "object" &&
+          part._zod.def.catchall !== undefined &&
+          part._zod.def.catchall._zod.def.type !== "never" &&
+          !covered.has(part) &&
+          !slack.has(part),
+      ),
+    )
+    .map(([name]) => name);
+  expect(outside).toEqual([]);
 });
