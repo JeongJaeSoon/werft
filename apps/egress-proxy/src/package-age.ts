@@ -257,10 +257,20 @@ export function oldEnoughByDate(
 }
 
 /**
- * The refusal a download of a young release gets: a JSON `error`, which npm
- * appends to the line it prints, and plain text elsewhere, which Go prints
- * as the server's response.
+ * A packages route's refusal: a JSON `error`, which npm appends to the line
+ * it prints, and plain text for RubyGems and Go, which Go prints as the
+ * server's response.
  */
+export function packageRefusal(error: string, registry = "npm"): Response {
+  return registry === "rubygems" || registry === "go"
+    ? new Response(`${error}\n`, {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      })
+    : Response.json({ error }, { status: 403 });
+}
+
+/** The refusal a download of a young release gets. */
 export function heldReply(
   name: string,
   version: string,
@@ -270,10 +280,5 @@ export function heldReply(
 ): Response {
   const from = new Date(publishedAt + days * DAY_MS).toISOString();
   const error = `${name}@${version} was published ${new Date(publishedAt).toISOString()}; this installation takes a release once it is ${days} days old (from ${from})`;
-  return registry === "npm"
-    ? Response.json({ error }, { status: 403 })
-    : new Response(`${error}\n`, {
-        status: 403,
-        headers: { "content-type": "text/plain; charset=utf-8" },
-      });
+  return packageRefusal(error, registry);
 }

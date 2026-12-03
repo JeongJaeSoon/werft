@@ -2898,7 +2898,7 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toEqual([]);
   });
 
-  test("a public registry the session's agent has off is refused with packages_off in the body npm prints, and sent nowhere", async () => {
+  test("a public registry the session's agent has off is refused with packages_off in the body npm or go prints, and sent nowhere", async () => {
     const up = upstream(() => new Response("ok"));
     const off = proxy(
       authorizer(() =>
@@ -2921,6 +2921,13 @@ describe("startCredentialProxy", () => {
     expect(refused.status).toBe(403);
     const body = (await refused.json()) as { error: string };
     expect(body.error).toStartWith("packages_off:");
+    const go = await fetch(
+      `http://127.0.0.1:${off.port}/packages/go/github.com/aws/smithy-go/@v/list`,
+      { headers: { authorization: "Bearer wek_test" } },
+    );
+    expect(go.status).toBe(403);
+    expect(go.headers.get("content-type")).toStartWith("text/plain");
+    expect(await go.text()).toStartWith("packages_off:");
     expect(up.seen).toEqual([]);
   });
 

@@ -19,6 +19,7 @@ import {
   MAX_PACKUMENT_BYTES,
   oldEnoughByDate,
   packagePathOf,
+  packageRefusal,
   packumentPathOf,
   ReleaseTimes,
   releaseTimesOf,
@@ -3727,12 +3728,9 @@ export function startCredentialProxy(
             return turnStoppedReply(route.purpose);
           }
           if (authorized.packagesOff) {
-            // npm appends a JSON body's `error` to the line it prints.
-            return Response.json(
-              {
-                error: `${PACKAGES_OFF}: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings`,
-              },
-              { status: 403 },
+            return packageRefusal(
+              `${PACKAGES_OFF}: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings`,
+              route.registry,
             );
           }
           return reply(
