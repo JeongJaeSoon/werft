@@ -96,4 +96,135 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     );
     expect(screen.queryByRole("table", { name: "받지 않은 기록" })).toBeNull();
   });
+
+  test("an api without the route says the list is not there yet, not that the agent is gone", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        apiError(404, "NOT_FOUND", "Resource not found"),
+    });
+    await screen.findByText("아직 이 기록을 볼 수 없습니다");
+    expect(
+      screen.getByText(
+        "서버를 올리는 중이라 이 목록을 아직 보여 줄 수 없습니다. 올리기가 끝나면 볼 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("에이전트를 찾을 수 없습니다")).toBeNull();
+    expect(screen.queryByRole("table", { name: "받지 않은 기록" })).toBeNull();
+  });
+
+  test("a name of 200 code points ends in an ellipsis, one of fewer does not", async () => {
+    const at = "2026-12-03T00:00:00.000Z";
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            {
+              path: "n".repeat(200),
+              reason: "path",
+              first_at: at,
+              last_at: at,
+            },
+            {
+              path: "m".repeat(199),
+              reason: "path",
+              first_at: at,
+              last_at: at,
+            },
+            {
+              path: "😀".repeat(200),
+              reason: "path",
+              first_at: at,
+              last_at: at,
+            },
+            {
+              path: "😀".repeat(100),
+              reason: "path",
+              first_at: at,
+              last_at: at,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const [cut, short, cutWide, shortWide] = (await rowsOf(4)) as [
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+      HTMLElement,
+    ];
+    expect(cut.textContent).toContain(`${"n".repeat(200)}…`);
+    expect(short.textContent).toContain("m".repeat(199));
+    expect(short.textContent).not.toContain("…");
+    expect(cutWide.textContent).toContain(`${"😀".repeat(200)}…`);
+    expect(shortWide.textContent).not.toContain("…");
+  });
+
+  test("one path refused for two reasons is two rows, each saying its own reason", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            {
+              path: "col%FFx.md",
+              reason: "size",
+              first_at: "2026-12-03T00:00:09.000Z",
+              last_at: "2026-12-03T00:00:09.000Z",
+            },
+            {
+              path: "col%FFx.md",
+              reason: "path",
+              first_at: "2026-12-03T00:00:05.000Z",
+              last_at: "2026-12-03T00:00:05.000Z",
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const [size, path] = (await rowsOf(2)) as [HTMLElement, HTMLElement];
+    expect(size.textContent).toContain("col%FFx.md");
+    expect(size.textContent).toContain("파일 크기 한도를 넘음");
+    expect(size.textContent).not.toContain("기억 파일이 될 수 없는 경로");
+    expect(path.textContent).toContain("col%FFx.md");
+    expect(path.textContent).toContain("기억 파일이 될 수 없는 경로");
+    expect(path.textContent).not.toContain("파일 크기 한도를 넘음");
+  });
+
+  test("a name shaped like HTML is drawn as text and makes no element", async () => {
+    const at = "2026-12-03T00:00:00.000Z";
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            {
+              path: "<img src=x onerror=1>.md",
+              reason: "path",
+              first_at: at,
+              last_at: at,
+            },
+            {
+              path: "<script>alert(1)</script>/<b>x</b>.md",
+              reason: "path",
+              first_at: at,
+              last_at: at,
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const [image, script] = (await rowsOf(2)) as [HTMLElement, HTMLElement];
+    expect(image.textContent).toContain("<img src=x onerror=1>.md");
+    expect(image.querySelector("img")).toBeNull();
+    expect(script.textContent).toContain(
+      "<script>alert(1)</script>/<b>x</b>.md",
+    );
+    expect(script.querySelector("script, b")).toBeNull();
+  });
 });
