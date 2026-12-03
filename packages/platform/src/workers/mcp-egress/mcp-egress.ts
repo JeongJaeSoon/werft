@@ -4,6 +4,8 @@ import type {
   McpCallRefusalReason,
   McpCallRefusalRecord,
   McpEgressStore,
+  McpRefusalCap,
+  RefusalReceiptId,
   RefusalRecord,
 } from "../ports/mcp-egress.ts";
 
@@ -71,16 +73,23 @@ export function uuidV5(name: string): string {
  * written still refuses, only without naming it.
  */
 export async function recordAndRefuse<Result>(
-  store: { recordRefusal(record: RefusalRecord<Result>): Promise<void> },
+  store: {
+    recordRefusal(
+      record: RefusalRecord<Result>,
+      cap?: McpRefusalCap,
+    ): Promise<RefusalReceiptId>;
+  },
   record: RefusalRecord<Result>,
   deps: { onReceiptError?: (error: unknown) => void },
+  cap?: McpRefusalCap,
 ): Promise<McpEgressDecision> {
-  const { id, code, message } = record;
-  let recorded = true;
+  const { code, message } = record;
+  let receiptId: string | null = record.id;
   try {
-    await store.recordRefusal(record);
+    const named = await store.recordRefusal(record, cap);
+    if (typeof named === "string") receiptId = named;
   } catch (error) {
-    recorded = false;
+    receiptId = null;
     deps.onReceiptError?.(error);
   }
   return {
@@ -88,9 +97,16 @@ export async function recordAndRefuse<Result>(
     status: 403,
     code,
     message,
-    ...(recorded ? { receiptId: id } : {}),
+    ...(receiptId === null ? {} : { receiptId }),
   };
 }
+
+/**
+ * A turn's refusals by the servers' own rules that get a receipt each: an
+ * agent calling name after name it does not have adds one summary past it,
+ * not a row per name.
+ */
+export const MCP_REFUSALS_PER_TURN = 50;
 
 export function forbidden(message: string): McpEgressDecision {
   return { kind: "refused", status: 403, code: "FORBIDDEN", message };
@@ -109,11 +125,15 @@ export type McpRefusalSubject = {
  * A refusal by the server's own rule or setting: FORBIDDEN with its message,
  * as without a receipt, and a receipt naming the server, the reason and the
  * called tool, never its arguments. The same refusal in the same turn,
- * asked again, names one receipt.
+ * asked again, names one receipt, and past `MCP_REFUSALS_PER_TURN` the turn's
+ * new ones share its summary receipt.
  */
 export function refuseMcpCall(
   store: {
-    recordRefusal(record: McpCallRefusalRecord): Promise<void>;
+    recordRefusal(
+      record: McpCallRefusalRecord,
+      cap?: McpRefusalCap,
+    ): Promise<RefusalReceiptId>;
   },
   subject: McpRefusalSubject,
   fenced: { sessionId: string; attemptId: string },
@@ -134,27 +154,50 @@ export function refuseMcpCall(
       status,
     ]),
   );
+  const base: Omit<McpCallRefusalRecord, "id" | "result" | "message"> = {
+    code: "FORBIDDEN",
+    ownerId: subject.ownerId,
+    sessionId: fenced.sessionId,
+    turnId: subject.turnId,
+    status,
+    actor: subject.actor,
+  };
+  const named = {
+    attempt_id: fenced.attemptId,
+    agent_id: subject.agentId,
+    release_id: subject.releaseId,
+    server_id: request.server,
+  };
   return recordAndRefuse(
     store,
     {
+      ...base,
       id,
-      code: "FORBIDDEN",
-      ownerId: subject.ownerId,
-      sessionId: fenced.sessionId,
-      turnId: subject.turnId,
-      status,
-      actor: subject.actor,
       result: {
-        attempt_id: fenced.attemptId,
-        agent_id: subject.agentId,
-        release_id: subject.releaseId,
-        server_id: request.server,
+        ...named,
         reason: refusal.reason,
         ...(tool === null ? {} : { tool }),
       },
       message: refusal.message,
     },
     deps,
+    {
+      limit: MCP_REFUSALS_PER_TURN,
+      summary: {
+        ...base,
+        id: uuidV5(
+          JSON.stringify([
+            fenced.attemptId,
+            "more_refusals",
+            subject.turnId,
+            status,
+          ]),
+        ),
+        // The server of the call that first went past the cap.
+        result: { ...named, reason: "more_refusals" },
+        message: `More MCP refusals in this turn than the ${MCP_REFUSALS_PER_TURN} recorded one by one`,
+      },
+    },
   );
 }
 
