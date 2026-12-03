@@ -9024,6 +9024,10 @@ export const memoryRevisions = pgTable(
     sources: jsonb().$type<StoredSourceSet>(),
     // The earlier revision of this file a person reverted to.
     revertedTo: integer("reverted_to"),
+    // The lines its harvest could not merge, as its worker was answered: a
+    // worker that lost the answer asks again and is answered the same. Null
+    // for none.
+    unmerged: jsonb().$type<string[]>(),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()

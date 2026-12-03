@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentId,
@@ -16,6 +16,7 @@ import {
   type Principal,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -713,7 +714,7 @@ describe("an agent's memory folder in the database", () => {
         [
           platform,
           thursday,
-          "# Deploys\nOwner is platform.\nFreeze is Thursday.\n",
+          "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
         ],
       ] as const) {
         const { agentId, turn } = await agentWithSession();
@@ -735,7 +736,7 @@ describe("an agent's memory folder in the database", () => {
       await memory.harvest(await turn(), [put("deploys.md", base)]);
       await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]);
       const merged =
-        "# Deploys\nFreeze is Thursday.\nOwner is ops.\nFreeze is Wednesday.\n";
+        "# Deploys\nFreeze is Thursday.\nFreeze is Wednesday.\nOwner is ops.\n";
       expect(
         await memory.harvest(await turn(), [put("deploys.md", wednesday, 1)]),
       ).toEqual({
@@ -777,9 +778,102 @@ describe("an agent's memory folder in the database", () => {
           put("deploys.md", `# Deploys\n${lines("mine")}`, 1),
         ]),
       ).toEqual({
-        files: [{ path: "deploys.md", outcome: "refused", reason: "size" }],
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "refused",
+            reason: "size",
+            merged: true,
+          },
+        ],
       });
       expect(await bodyNow(agentId)).toBe(theirs);
+      // A file too large as it was handed in says nothing of a merge.
+      const large = `# Deploys\n${lines("mine")}${lines("more")}`;
+      expect(
+        await memory.harvest(await turn(), [put("deploys.md", large, 2)]),
+      ).toEqual({
+        files: [{ path: "deploys.md", outcome: "refused", reason: "size" }],
+      });
+    });
+
+    test("a line the other session added stays when this one took out a line that reads like it, and one of two such lines goes alone", async () => {
+      const { agentId, turn } = await agentWithSession();
+      const todo = "# Todo\n- TODO\n- call ops\n";
+      await memory.harvest(await turn(), [put("deploys.md", todo)]);
+      await memory.harvest(await turn(), [
+        put("deploys.md", "# Todo\n- TODO\n- call ops\n- TODO\n", 1),
+      ]);
+      // This session took its one `- TODO` out before the other added its own.
+      expect(
+        await memory.harvest(await turn(), [
+          put("deploys.md", "# Todo\n- call ops\n", 1),
+        ]),
+      ).toEqual(taken(3, "# Todo\n- call ops\n- TODO\n"));
+      expect(await bodyNow(agentId)).toBe("# Todo\n- call ops\n- TODO\n");
+    });
+
+    test("a hand-in sent again after its answer was lost is answered as it was: the same revision and unmerged lines, and nothing is written twice", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      // The other session took the line out; this one rewrote it.
+      await memory.harvest(await turn(), [
+        put("deploys.md", "# Deploys\nOwner is ops.\n", 1),
+      ]);
+      const mine = await turn();
+      const answer = {
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted" as const,
+            revision: 3,
+            body: null,
+            unmerged: ["Freeze is Thursday."],
+          },
+        ],
+      };
+      expect(
+        await memory.harvest(mine, [put("deploys.md", thursday, 1)]),
+      ).toEqual(answer);
+      expect(
+        await memory.harvest(mine, [put("deploys.md", thursday, 1)]),
+      ).toEqual(answer);
+
+      // One whose merged file differs from what was handed in comes back whole again.
+      await memory.harvest(await turn(), [
+        put(
+          "deploys.md",
+          "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
+          3,
+        ),
+      ]);
+      const later = await turn();
+      const merged =
+        "# Deploys\nFreeze is Thursday.\nOwner is platform.\nOwner is sre.\n";
+      const again = {
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted" as const,
+            revision: 5,
+            body: merged,
+            unmerged: ["Owner is sre."],
+          },
+        ],
+      };
+      const sre = "# Deploys\nFreeze is Thursday.\nOwner is sre.\n";
+      expect(await memory.harvest(later, [put("deploys.md", sre, 3)])).toEqual(
+        again,
+      );
+      expect(await memory.harvest(later, [put("deploys.md", sre, 3)])).toEqual(
+        again,
+      );
+      expect(await bodyNow(agentId)).toBe(merged);
+      const { rows } = await client.query<{ revision: number }>(
+        "SELECT r.revision FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY r.revision",
+        [agentId],
+      );
+      expect(rows.map((row) => row.revision)).toEqual([1, 2, 3, 4, 5]);
     });
 
     test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {
@@ -971,6 +1065,77 @@ describe("an agent's memory folder in the database", () => {
     }
     expect(await refusalLines(older.agentId)).toEqual([]);
     expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("a whole refusal the database will not record leaves the transaction it was asked in whole: the answer comes, and what follows it there runs", async () => {
+    const older = await agentWithSession("read_write", false);
+    const ref = await older.turn();
+    await client.exec(`
+      CREATE FUNCTION refuse_turn_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = '(turn)' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_turn_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_turn_record();`);
+    try {
+      // The store asked inside a caller's transaction, as a harvest among
+      // other writes would be: the insert that failed took only itself back.
+      const answered = await db.transaction(async (tx) => {
+        const within = createMemoryService(
+          createPostgresMemoryStore(tx as unknown as Database),
+        );
+        const answer = await within.harvest(ref, [put("a.md", "- one\n")]);
+        const after = (await tx.execute(sql`SELECT 1 AS still`)) as {
+          rows: unknown[];
+        };
+        return { answer, still: after.rows };
+      });
+      expect(answered).toEqual({
+        answer: { refused: "memory_not_mounted" },
+        still: [{ still: 1 }],
+      });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_turn_record ON memory_harvest_refusals; DROP FUNCTION refuse_turn_record();",
+      );
+    }
+    expect(await refusalLines(older.agentId)).toEqual([]);
+  });
+
+  test("a turn whose folder its worker could not list leaves the turn's one line, under the reason its worker gave, however often it is sent; the turn after it leaves its own", async () => {
+    const { agentId, sessionId, turn } = await agentWithSession();
+    const whole = (ref: { turn: number }) => [
+      {
+        path: "(turn)",
+        bytes: 0,
+        bodySha256: createHash("sha256")
+          .update(`${sessionId}:${ref.turn}`)
+          .digest("hex"),
+        reason: "path" as const,
+      },
+    ];
+    const answer = {
+      files: [
+        {
+          path: "(turn)",
+          outcome: "refused" as const,
+          reason: "path" as const,
+        },
+      ],
+    };
+    const first = await turn();
+    expect(await memory.harvest(first, [], whole(first))).toEqual(answer);
+    expect(await memory.harvest(first, [], whole(first))).toEqual(answer);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "(turn)", reason: "path", turn_id: "1" },
+    ]);
+    const second = await turn();
+    expect(await memory.harvest(second, [], whole(second))).toEqual(answer);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "(turn)", reason: "path", turn_id: "1" },
+      { path: "(turn)", reason: "path", turn_id: "2" },
+    ]);
   });
 
   test("a file whose refusal the database will not record either is refused, and the files after it are kept", async () => {

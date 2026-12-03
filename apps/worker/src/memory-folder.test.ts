@@ -12,6 +12,7 @@ import {
   renameSync,
   rmSync,
   symlinkSync,
+  truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -708,7 +709,7 @@ describe("the agent's memory folder on a worker", () => {
       taken: 2,
       unread: 0,
       notice:
-        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's stay where they were, and yours were added at the end of the file. Read these files again and settle the lines when a turn lets you write memory:\n- deploys.md: Freeze is Wednesday.",
+        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:\n- deploys.md: Freeze is Wednesday.",
     });
     expect(readFileSync(join(path, "deploys.md"), "utf8")).toBe(merged);
   });
@@ -728,6 +729,65 @@ describe("the agent's memory folder on a worker", () => {
     expect(told?.[1]).toBe(`- a.md: ${"x".repeat(200)}...`);
     expect(told?.[2]).toBe("- notes/b.md: line 0");
     expect(told?.[21]).toBe("- and 2 more");
+  });
+
+  test("a line cut for a turn's input is cut between characters, never inside one", () => {
+    const face = String.fromCodePoint(0x1f600);
+    const told = unmergedInputLine([
+      { path: "a.md", lines: [`a${face.repeat(250)}`] },
+    ])?.split("\n");
+    expect(told?.[1]).toBe(`- a.md: a${face.repeat(199)}...`);
+    // Half a character would not come back from its bytes as it went in.
+    expect(Buffer.from(told?.[1] ?? "").toString()).toBe(told?.[1] ?? "");
+  });
+
+  test("a file refused only as merged with another session's change is named to the next turn with its reason, after the unmerged lines; one refused as it was handed in is not", async () => {
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: ["deploys.md", "notes.md", "plan.md"].map((path) => ({
+          path,
+          revision: 1,
+          body_sha256: "0".repeat(64),
+          body: "as it was\n",
+        })),
+      }),
+      memoryHarvest: async (request) => ({
+        files: request.files.map((file) =>
+          file.path === "plan.md"
+            ? {
+                path: file.path,
+                outcome: "accepted" as const,
+                revision: 2,
+                body: "Theirs.\nMine.\n",
+                unmerged: ["Mine."],
+              }
+            : {
+                path: file.path,
+                outcome: "refused" as const,
+                reason: "size" as const,
+                ...(file.path === "deploys.md"
+                  ? { merged: true as const }
+                  : {}),
+              },
+        ),
+      }),
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    for (const name of ["deploys.md", "notes.md", "plan.md"]) {
+      writeFileSync(join(path, name), "Mine.\n");
+    }
+    expect(await port.harvest(SCOPE as never)).toEqual({
+      changed: 3,
+      taken: 1,
+      unread: 0,
+      notice:
+        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:\n- plan.md: Mine.\n\nYour last changes to these memory files were not kept: merged with another session's changes, each file was refused for the reason beside it. Your folder has them as they were before your last turn. Read them again before you change them:\n- deploys.md (size)",
+    });
+    expect(readFileSync(join(path, "deploys.md"), "utf8")).toBe("as it was\n");
+    expect(readFileSync(join(path, "plan.md"), "utf8")).toBe(
+      "Theirs.\nMine.\n",
+    );
   });
 
   describe("what is no memory file costs only itself", () => {
@@ -991,6 +1051,124 @@ describe("the agent's memory folder on a worker", () => {
         );
       },
     );
+
+    test.skipIf(process.getuid?.() === 0)(
+      "a folder that cannot be listed at all is named as the turn, under the turn's own key, and none of the files it had is taken for deleted",
+      () => {
+        const folder = new MemoryFolder(
+          home(),
+          FILES.map((file, index) => ({ ...file, revision: index + 3 })),
+        );
+        folder.layOut();
+        folder.turnStarts("read_write");
+        writeFileSync(join(folder.path, "fresh.md"), "fresh\n");
+        chmodSync(folder.path, 0o000);
+
+        const changes = folder.changes();
+        expect(
+          changes.map((change) => ({
+            ...change,
+            body: change.body?.toString("utf8") ?? null,
+          })),
+        ).toEqual([
+          { path: "(turn)", baseRevision: null, body: "", refused: "path" },
+        ]);
+        expect(
+          harvestCalls(SCOPE as never, changes).map(({ files, unread }) => ({
+            files,
+            unread,
+          })),
+        ).toEqual([
+          {
+            files: [],
+            unread: [
+              {
+                path: "(turn)",
+                bytes: 0,
+                // Of "11111111-1111-4111-8111-111111111111:4", the session and the turn.
+                body_sha256:
+                  "7e0ae17fd26fa29d516713e12996b62a52a8517fe99fed32ae5592147ea6a49d",
+                reason: "path",
+              },
+            ],
+          },
+        ]);
+        folder.turnEnded();
+        expect(readFileSync(join(folder.path, "notes/deep/a.md"), "utf8")).toBe(
+          "deep\n",
+        );
+        expect(existsSync(join(folder.path, "fresh.md"))).toBe(false);
+      },
+    );
+
+    test("a file larger than the folder holds is never read: it is named by its size as refused, alone; one the folder had is not taken for deleted, and the clean file beside them is handed in", () => {
+      const folder = new MemoryFolder(home(), [
+        { path: "notes.md", body: "note\n", revision: 3 },
+      ]);
+      folder.layOut();
+      folder.turnStarts("read_write");
+      writeFileSync(join(folder.path, "fresh.md"), "fresh\n");
+      // Sparse, so they cost no disk: one a byte past what the folder
+      // holds, one of a size no process reads into a string.
+      writeFileSync(join(folder.path, "big.md"), "");
+      truncateSync(join(folder.path, "big.md"), 1_048_577);
+      truncateSync(join(folder.path, "notes.md"), 3_221_225_472);
+
+      const changes = folder.changes();
+      expect(
+        changes.map((change) => ({
+          ...change,
+          body: change.body?.toString("utf8") ?? null,
+        })),
+      ).toEqual([
+        {
+          path: "big.md",
+          baseRevision: null,
+          body: "",
+          refused: "size",
+          bytes: 1_048_577,
+        },
+        { path: "fresh.md", baseRevision: null, body: "fresh\n" },
+        {
+          path: "notes.md",
+          baseRevision: null,
+          body: "",
+          refused: "size",
+          bytes: 3_221_225_472,
+        },
+      ]);
+      expect(
+        harvestCalls(SCOPE as never, changes).map(({ files, unread }) => ({
+          files,
+          unread,
+        })),
+      ).toEqual([
+        {
+          files: [{ path: "fresh.md", base_revision: null, body: "fresh\n" }],
+          unread: [
+            {
+              path: "big.md",
+              bytes: 1_048_577,
+              body_sha256:
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              reason: "size",
+            },
+            {
+              path: "notes.md",
+              bytes: 3_221_225_472,
+              body_sha256:
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              reason: "size",
+            },
+          ],
+        },
+      ]);
+      folder.turnEnded();
+      expect(readdirSync(folder.path)).toEqual(["notes.md"]);
+      expect(readFileSync(join(folder.path, "notes.md"), "utf8")).toBe(
+        "note\n",
+      );
+    });
   });
 
   test("a path that would leave the folder is refused before anything is written to it", () => {

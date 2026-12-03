@@ -132,7 +132,7 @@ describe("merging two sessions' changes to a topic file", () => {
       "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
     );
     expect(mergeIndexLines({ current: platform, base, mine: thursday })).toBe(
-      "# Deploys\nOwner is platform.\nFreeze is Thursday.\n",
+      "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
     );
     expect(unmergedLines({ current: thursday, base, mine: platform })).toEqual(
       [],
@@ -144,7 +144,7 @@ describe("merging two sessions' changes to a topic file", () => {
 
   test("one line changed differently by both stays in both versions, and the later one's is named", () => {
     expect(mergeIndexLines({ current: thursday, base, mine: wednesday })).toBe(
-      "# Deploys\nFreeze is Thursday.\nOwner is ops.\nFreeze is Wednesday.\n",
+      "# Deploys\nFreeze is Thursday.\nFreeze is Wednesday.\nOwner is ops.\n",
     );
     expect(unmergedLines({ current: thursday, base, mine: wednesday })).toEqual(
       ["Freeze is Wednesday."],
@@ -190,7 +190,7 @@ describe("merging two sessions' changes to a topic file", () => {
     }
   });
 
-  test("lines are a set: an added line lands at the end, and one the file already has, a blank one included, is not added again", () => {
+  test("a line lands where its session put it, a blank one too, and a line both sessions added at one place stands once", () => {
     expect(
       mergeIndexLines({
         current: "# Deploys\n\nFreeze is Friday.\nTheirs.\n",
@@ -198,8 +198,20 @@ describe("merging two sessions' changes to a topic file", () => {
         mine: "# Deploys\n\nMine, under the heading.\n\nFreeze is Friday.\nTheirs.\n",
       }),
     ).toBe(
-      "# Deploys\n\nFreeze is Friday.\nTheirs.\nMine, under the heading.\n",
+      "# Deploys\n\nMine, under the heading.\n\nFreeze is Friday.\nTheirs.\n",
     );
+  });
+
+  test("a line this session wrote in two places the other session changed too is named once", () => {
+    const input = {
+      current: "A by them.\nB by them.\n",
+      base: "A.\nB.\n",
+      mine: "Same.\nSame.\n",
+    };
+    expect(mergeIndexLines(input)).toBe(
+      "A by them.\nSame.\nB by them.\nSame.\n",
+    );
+    expect(unmergedLines(input)).toEqual(["Same."]);
   });
 
   test("a line either session added or rewrote is kept, whichever lands first", () => {
@@ -250,5 +262,303 @@ describe("merging two sessions' changes to a topic file", () => {
     const named = unmergedLines({ current: lines("theirs"), base: was, mine });
     expect(named).toHaveLength(2_100);
     expect(named[0]).toBe("mine 0");
+  });
+});
+
+describe("merging a file whose lines read alike", () => {
+  test("one of two lines that read alike is taken out, and only that one goes", () => {
+    const input = {
+      base: "# Todo\n- TODO\n- call ops\n- TODO\n",
+      current: "# Todo\n- TODO\n- call ops\n- TODO\n- theirs\n",
+      mine: "# Todo\n- TODO\n- call ops\n",
+    };
+    expect(mergeIndexLines(input)).toBe(
+      "# Todo\n- TODO\n- call ops\n- theirs\n",
+    );
+    expect(unmergedLines(input)).toEqual([]);
+  });
+
+  test("a line added that reads like one the file has is kept beside it", () => {
+    const input = {
+      base: "# Todo\n- TODO\n- call ops\n",
+      current: "# Todo\n- TODO\n- call ops\n- theirs\n",
+      mine: "# Todo\n- TODO\n- call ops\n- TODO\n",
+    };
+    expect(mergeIndexLines(input)).toBe(
+      "# Todo\n- TODO\n- call ops\n- theirs\n- TODO\n",
+    );
+    expect(unmergedLines(input)).toEqual([]);
+  });
+
+  test("a line the other session added stays when this one took out a line that reads like it, whichever lands first", () => {
+    const base = "# Todo\n- TODO\n- call ops\n";
+    const added = "# Todo\n- TODO\n- call ops\n- TODO\n";
+    const taken = "# Todo\n- call ops\n";
+    for (const input of [
+      { base, current: added, mine: taken },
+      { base, current: taken, mine: added },
+    ]) {
+      expect(mergeIndexLines(input)).toBe("# Todo\n- call ops\n- TODO\n");
+      expect(unmergedLines(input)).toEqual([]);
+    }
+  });
+
+  test("one of two lines that read alike, rewritten differently by both, stays in both versions beside the other, and the later one's is named", () => {
+    const input = {
+      base: "# Todo\n- TODO\n- TODO\n",
+      current: "# Todo\n- done by them\n- TODO\n",
+      mine: "# Todo\n- done by me\n- TODO\n",
+    };
+    expect(mergeIndexLines(input)).toBe(
+      "# Todo\n- done by them\n- done by me\n- TODO\n",
+    );
+    expect(unmergedLines(input)).toEqual(["- done by me"]);
+  });
+});
+
+// A three-way merge written apart from the product's, to hold it against.
+// Lines that read alike can be lined up with the base in more than one way,
+// so it tries every way and counts lines instead of comparing places.
+type ModelEdit = { from: number; to: number; put: string[] };
+
+/** Every way to line `side` up with `base` on a longest run of shared lines. */
+function alignments(base: string[], side: string[]): [number, number][][] {
+  const known = new Map<number, number>();
+  const longest = (i: number, j: number): number => {
+    if (i >= base.length || j >= side.length) return 0;
+    const key = i * (side.length + 1) + j;
+    const seen = known.get(key);
+    if (seen !== undefined) return seen;
+    const found = Math.max(
+      longest(i + 1, j),
+      longest(i, j + 1),
+      base[i] === side[j] ? 1 + longest(i + 1, j + 1) : 0,
+    );
+    known.set(key, found);
+    return found;
+  };
+  const ways: [number, number][][] = [];
+  const walk = (i: number, j: number, pairs: [number, number][]) => {
+    const left = longest(i, j);
+    if (left === 0) {
+      ways.push(pairs);
+      return;
+    }
+    for (let p = i; p < base.length; p++) {
+      for (let q = j; q < side.length; q++) {
+        if (base[p] === side[q] && 1 + longest(p + 1, q + 1) === left) {
+          walk(p + 1, q + 1, [...pairs, [p, q]]);
+        }
+      }
+    }
+  };
+  walk(0, 0, []);
+  return ways;
+}
+
+function modelEdits(
+  base: string[],
+  side: string[],
+  pairs: [number, number][],
+): ModelEdit[] {
+  const found: ModelEdit[] = [];
+  let i = 0;
+  let j = 0;
+  for (const [p, q] of [...pairs, [base.length, side.length]] as const) {
+    if (p > i || q > j) found.push({ from: i, to: p, put: side.slice(j, q) });
+    i = p + 1;
+    j = q + 1;
+  }
+  return found;
+}
+
+// A base line k is slot 2k + 1 and the gap before it slot 2k: an edit holds
+// the slots of the lines it takes out and the gaps between them, or the one
+// gap it puts lines in. Two edits meet when they hold a slot together.
+const slots = (edit: ModelEdit): number[] =>
+  edit.from === edit.to
+    ? [2 * edit.from]
+    : Array.from(
+        { length: 2 * (edit.to - edit.from) - 1 },
+        (_, at) => 2 * edit.from + 1 + at,
+      );
+
+const count = (lines: readonly string[], text: string) =>
+  lines.filter((line) => line === text).length;
+
+/**
+ * Whether `result` loses no edit under one way of lining both sides up:
+ * every base line either side took out is gone, every line either side put
+ * in is there, and only lines both put in where their edits meet may stand
+ * once for the two.
+ */
+function keepsEveryEdit(
+  base: string[],
+  theirs: ModelEdit[],
+  mine: ModelEdit[],
+  result: string[],
+): boolean {
+  const out = new Set<number>();
+  for (const edit of [...theirs, ...mine]) {
+    for (let at = edit.from; at < edit.to; at++) out.add(at);
+  }
+  const left = base.filter((_, at) => !out.has(at));
+  // Groups of edits that meet, across the two sides.
+  const group = new Map<ModelEdit, number>();
+  [...theirs, ...mine].forEach((edit, at) => {
+    group.set(edit, at);
+  });
+  for (let again = true; again; ) {
+    again = false;
+    for (const a of theirs) {
+      for (const b of mine) {
+        const held = new Set(slots(a));
+        if (slots(b).some((slot) => held.has(slot))) {
+          const [ga, gb] = [group.get(a) as number, group.get(b) as number];
+          if (ga !== gb) {
+            for (const [edit, g] of group) {
+              if (g === Math.max(ga, gb)) group.set(edit, Math.min(ga, gb));
+            }
+            again = true;
+          }
+        }
+      }
+    }
+  }
+  const texts = new Set([
+    ...base,
+    ...result,
+    ...theirs.flatMap((edit) => edit.put),
+    ...mine.flatMap((edit) => edit.put),
+  ]);
+  for (const text of texts) {
+    const most =
+      count(left, text) +
+      count(
+        theirs.flatMap((edit) => edit.put),
+        text,
+      ) +
+      count(
+        mine.flatMap((edit) => edit.put),
+        text,
+      );
+    let alike = 0;
+    for (const g of new Set(group.values())) {
+      const of = (side: ModelEdit[]) =>
+        count(
+          side
+            .filter((edit) => group.get(edit) === g)
+            .flatMap((edit) => edit.put),
+          text,
+        );
+      alike += Math.min(of(theirs), of(mine));
+    }
+    const has = count(result, text);
+    if (has > most || has < most - alike) return false;
+  }
+  return true;
+}
+
+/** Two sessions' edits of one short file whose lines are few and read alike. */
+function alikeEdits(seed: number) {
+  const next = random(seed);
+  const texts = ["- TODO", "- call ops", "- ship"];
+  const pick = () => texts[Math.floor(next() * texts.length)] as string;
+  const base = Array.from({ length: 3 + Math.floor(next() * 5) }, pick);
+  const side = () => {
+    const lines = [...base];
+    for (let edits = 1 + Math.floor(next() * 3); edits > 0; edits--) {
+      const at = Math.floor(next() * (lines.length + 1));
+      const roll = next();
+      if (roll < 0.35) lines.splice(at, 0, pick());
+      else if (roll < 0.7) lines.splice(at, 1);
+      else if (at < lines.length) lines[at] = pick();
+    }
+    return lines;
+  };
+  return { base, a: side(), b: side() };
+}
+
+describe("held against a three-way merge written apart from it", () => {
+  test("of 6,000 files whose lines read alike, no merge loses a line either session added or keeps one either took out", () => {
+    const lost: number[] = [];
+    let alike = 0;
+    for (let seed = 1; seed <= 6_000; seed++) {
+      const { base, a, b } = alikeEdits(seed);
+      const input = { base: file(base), current: file(a), mine: file(b) };
+      const result = mergeIndexLines(input).split("\n").slice(0, -1);
+      const kept = alignments(base, a).some((theirs) =>
+        alignments(base, b).some((mine) =>
+          keepsEveryEdit(
+            base,
+            modelEdits(base, a, theirs),
+            modelEdits(base, b, mine),
+            result,
+          ),
+        ),
+      );
+      if (!kept) lost.push(seed);
+      if (
+        new Set(base).size < base.length &&
+        file(a) !== file(base) &&
+        file(b) !== file(base)
+      ) {
+        alike += 1;
+      }
+    }
+    expect(lost).toEqual([]);
+    // Not an empty claim: this many have a repeated line both sessions edited around.
+    expect(alike).toBe(4_539);
+  });
+
+  test("a file only one session changed is that session's, and no line is named", () => {
+    for (let seed = 1; seed <= 4_000; seed++) {
+      const { base, a } = alikeEdits(seed);
+      const [was, now] = [file(base), file(a)];
+      expect(mergeIndexLines({ base: was, current: was, mine: now })).toBe(now);
+      expect(mergeIndexLines({ base: was, current: now, mine: was })).toBe(now);
+      expect(unmergedLines({ base: was, current: was, mine: now })).toEqual([]);
+      expect(unmergedLines({ base: was, current: now, mine: was })).toEqual([]);
+    }
+  });
+
+  test("the model itself tells a lost edit: a copy not taken out, a copy not added, another session's line taken out", () => {
+    const check = (
+      base: string[],
+      a: string[],
+      b: string[],
+      result: string[],
+    ) =>
+      alignments(base, a).some((theirs) =>
+        alignments(base, b).some((mine) =>
+          keepsEveryEdit(
+            base,
+            modelEdits(base, a, theirs),
+            modelEdits(base, b, mine),
+            result,
+          ),
+        ),
+      );
+    const [todo, ops, theirs] = ["- TODO", "- call ops", "- theirs"];
+    expect(
+      check(
+        [todo, ops, todo],
+        [todo, ops, todo, theirs],
+        [todo, ops],
+        [todo, ops, todo, theirs],
+      ),
+    ).toBe(false);
+    expect(
+      check(
+        [todo, ops],
+        [todo, ops, theirs],
+        [todo, ops, todo],
+        [todo, ops, theirs],
+      ),
+    ).toBe(false);
+    expect(check([todo, ops], [todo, ops, todo], [ops], [ops])).toBe(false);
+    expect(check([todo, ops], [todo, ops, todo], [ops], [ops, todo])).toBe(
+      true,
+    );
   });
 });
