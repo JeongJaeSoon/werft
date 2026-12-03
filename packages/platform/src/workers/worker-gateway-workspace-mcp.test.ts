@@ -363,7 +363,7 @@ describe("the MCP egress route of a workspace server", () => {
       },
       async recordRefusal() {},
       async recordCall() {
-        return true;
+        return "recorded" as const;
       },
     };
     const catalogStore: McpEgressStore = {

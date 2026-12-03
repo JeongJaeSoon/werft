@@ -25,12 +25,12 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# push 요청의 receipt는 세션을 연 key가 아닌 두 번째 key로 읽는다.
+# The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
-# 권한 요청과 질문에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+# A key cannot answer a permission request or a question. The person who opened the session (the demo owner) answers with the cookie of a web login.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
   sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
@@ -109,7 +109,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 任意の `title` フィールドで、セッションに名前を付けられます。渡した場合は、連続する空白と改行を 1 つの空白にまとめ、両端を切り落とし、その結果をそのまま保存します。そのうえで、空のタイトルや 80 文字(書記素クラスター: 絵文字や結合文字列は 1 と数える)を超えるタイトルは 400 です。省略すると、最初の `message` から同じ規則で、モデルを呼ばずにタイトルを作ります。まとめたテキストが 80 文字以下ならそのまま使い、超える場合は最初の 79 文字を残し、末尾の空白を除いて `…` を付けます。同じメッセージからは常に同じタイトルになります。空白だけのメッセージは `title: null` です。このフィールドができる前のセッションは埋め戻されず `null` と読まれ、画面にはセッション id が出ます。
 
-`title` は `GET /v1/sessions` の items と `GET /v1/sessions/{id}` の詳細に現れます。名前を変えるには `PATCH /v1/sessions/{id}`(`updateSession`)に `{"title": "..."}` を送ります。Idempotency-Key は要らず、値は同じ規則で正規化して保存され、レスポンスは詳細ボディの 200 です。セッションの `revision` は上がらず、receipt も残りません。タイトルが実際に変わったときは、SSE に `status` イベントが 1 つ出て、新しいタイトルは `data.data.title` にあります(`phase` はその時点のセッション状態)。同じタイトルならイベントは出ません。名前を変えられるのは次の人です。作成者(key が作ったセッションなら key)、そのエージェントの管理者、admin です。レスポンスが詳細ボディなので、key には `sessions:write` と `sessions:read` の両方が必要です。共有で閲覧だけできる人は 403(`reason_code: role`)、セッションが見えない人は 404 です。
+`title` は `GET /v1/sessions` の items と `GET /v1/sessions/{id}` の詳細に現れます。名前を変えるには `PATCH /v1/sessions/{id}`(`updateSession`)に `{"title": "..."}` を送ります。Idempotency-Key は要らず、値は同じ規則で正規化して保存され、レスポンスは詳細ボディの 200 です。セッションの `revision` は上がらず、receipt も残りません。タイトルが実際に変わったときは、SSE に `status` イベントが 1 つ出て、新しいタイトルは `data.data.title` にあります(`phase` はその時点のセッション状態)。同じタイトルならイベントは出ません。名前を変えられるのは次の人です。作成者、そのエージェントの管理者、admin です。作成者の user id が記録されているセッションはその user id で、記録されていないセッションは作成した key で判断します。key で呼ぶときに比べる user id は、その key を発行した人のものです。レスポンスが詳細ボディなので、key には `sessions:write` と `sessions:read` の両方が必要です。共有で閲覧だけできる人は 403(`reason_code: role`)、セッションが見えない人は 404 です。
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
