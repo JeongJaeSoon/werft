@@ -612,7 +612,6 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                             "kind": {
                               "enum": [
                                 "repository",
-                                "workspace",
                                 "agent",
                                 "platform",
                               ],
@@ -1398,7 +1397,6 @@ exports[`tools/list every tool has a description of its fields and an outputSche
                         "kind": {
                           "enum": [
                             "repository",
-                            "workspace",
                             "agent",
                             "platform",
                           ],

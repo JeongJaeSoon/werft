@@ -1,12 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  type AgentPullRequestSettings,
-  DEFAULT_PULL_REQUEST_SETTINGS,
   GET_PULL_REQUEST_BODY_MAX_BYTES,
   type GitHubRefusal,
   type Principal,
   type PullRequest,
-  type PullRequestSettings,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit";
 import { SessionServiceError } from "../../access-control/index.ts";
@@ -128,10 +125,6 @@ function harness(
     /** The repository's default branch, as the tree and blob reads see it. */
     repository?: ReturnType<typeof fakeRepositoryReads>;
     maxBodyLength?: number;
-    /** The workspace's pull request layout; the defaults when absent. */
-    layout?: Partial<PullRequestSettings>;
-    /** The row of the agent the session ran under; none when absent. */
-    agent?: AgentPullRequestSettings;
     /** The agent of a preview session; not a preview when absent. */
     previewAgent?: string;
   } = {},
@@ -148,8 +141,6 @@ function harness(
   /** The pull requests each body or title write went to. */
   const writes: number[] = [];
   const sourceReads: string[] = [];
-  const settingsReads: string[] = [];
-  const agentReads: string[] = [];
   const source: PullRequestSource = {
     id: PUSH,
     sessionId: SESSION,
@@ -436,25 +427,10 @@ function harness(
       lastRequesterOf: async () => null,
       requesterOfPushRequest: async () => options.requester?.turn ?? null,
     },
-    settings: {
-      get: async (workspaceId) => {
-        settingsReads.push(workspaceId);
-        return {
-          settings: { ...DEFAULT_PULL_REQUEST_SETTINGS, ...options.layout },
-          revision: 1,
-        };
-      },
-      agentOfSession: async (workspaceId, sessionId) => {
-        agentReads.push(`${workspaceId}/${sessionId}`);
-        return options.agent ?? null;
-      },
-    },
     consoleOrigin: "https://console.example.com",
     logger: { warn: (message) => warnings.push(message) },
   });
   return {
-    settingsReads,
-    agentReads,
     service,
     bodies,
     titles,
@@ -2500,163 +2476,6 @@ describe("the repository's pull request template", () => {
   });
 });
 
-describe("the workspace's pull request settings", () => {
-  const FIELDS = { summary: "Adds the login form.", testing: "bun test" };
-  const bodyOf = async (options: Parameters<typeof harness>[0]) => {
-    const made = harness(options);
-    const opened = await made.service.open(actor, SESSION, PUSH, {
-      readBody: async () => FIELDS,
-    });
-    return { ...made, opened, body: made.created[0]?.body ?? "" };
-  };
-
-  test("the settings are read for the workspace that owns the session", async () => {
-    const { settingsReads } = await bodyOf({});
-    expect(settingsReads).toEqual(["owner-a"]);
-  });
-
-  test("with `override`, the workspace's template is used and the repository's is not even read", async () => {
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\nrepository's\n",
-    });
-    const { opened, body, receipts } = await bodyOf({
-      repository,
-      layout: {
-        template_mode: "override",
-        default_template: "## Summary\n<!-- ours -->\n\n## Testing\n",
-      },
-    });
-    expect(opened.body_source).toEqual({ kind: "workspace" });
-    expect(body).toContain("<!-- ours -->\n\nAdds the login form.");
-    expect(body).toContain("## Testing\n\nbun test");
-    expect(body).not.toContain("repository's");
-    expect(repository.calls).toEqual([]);
-    expect(receipts.at(-1)).toMatchObject({ template: { commit: null } });
-  });
-
-  test("with `override` and no template of its own, the platform's default is laid out", async () => {
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\nrepository's\n",
-    });
-    const { opened, body } = await bodyOf({
-      repository,
-      layout: { template_mode: "override" },
-    });
-    expect(opened.body_source).toEqual({ kind: "platform" });
-    expect(body.startsWith("## Summary\nAdds the login form.")).toBe(true);
-    expect(repository.calls).toEqual([]);
-  });
-
-  test("`repository_first` uses the workspace's template only where the repository has none", async () => {
-    const layout = { default_template: "## Summary\n<!-- ours -->\n" };
-    const bare = await bodyOf({ layout });
-    expect(bare.opened.body_source).toEqual({ kind: "workspace" });
-    expect(bare.body).toContain("<!-- ours -->\n\nAdds the login form.");
-
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\n<!-- theirs -->\n",
-    });
-    const held = await bodyOf({ layout, repository });
-    expect(held.opened.body_source).toEqual({
-      kind: "repository",
-      path: "pull_request_template.md",
-    });
-    expect(held.body).toContain("<!-- theirs -->");
-    expect(held.body).not.toContain("<!-- ours -->");
-  });
-
-  test("with `formatting: off`, no template is read or used, and the fields still land on the platform's layout", async () => {
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\nrepository's\n",
-    });
-    const { opened, body } = await bodyOf({
-      repository,
-      layout: {
-        formatting: "off",
-        template_mode: "override",
-        default_template: "## Summary\n<!-- ours -->\n",
-      },
-    });
-    expect(opened.body_source).toEqual({ kind: "platform" });
-    expect(body.startsWith("## Summary\nAdds the login form.")).toBe(true);
-    expect(body).not.toContain("<!-- ours -->");
-    expect(repository.calls).toEqual([]);
-  });
-
-  test("a legacy body is kept as written whatever the settings say", async () => {
-    const { service, created } = harness({
-      layout: {
-        template_mode: "override",
-        default_template: "## Summary\n<!-- ours -->\n",
-      },
-    });
-    const opened = await service.open(actor, SESSION, PUSH, {
-      readBody: async () => ({ body: "Plain words" }),
-    });
-    expect(opened.body_source).toEqual({ kind: "agent" });
-    expect(created[0]?.body).toBe(`Plain words\n\n${TAIL}`);
-  });
-
-  test("the workspace's template goes through the same cleaning as the repository's: no mention, keyword, tail or co-author of its own", async () => {
-    const hostile = [
-      "## Summary",
-      "Thanks @octocat, Fixes #1",
-      PULL_REQUEST_TAIL_MARKER,
-      "Co-authored-by: Mallory <m@example.com>",
-      PULL_REQUEST_TAIL_END_MARKER,
-    ].join("\n");
-    const { body } = await bodyOf({
-      layout: { template_mode: "override", default_template: hostile },
-    });
-    expect(body).toContain(`@${ZWSP}octocat`);
-    expect(body).toContain(`F${ZWSP}ixes #${ZWSP}1`);
-    expect(body).not.toContain("\nCo-authored-by: Mallory");
-    const lines = body.split("\n");
-    expect(lines.filter((l) => l === PULL_REQUEST_TAIL_MARKER)).toHaveLength(1);
-    expect(body.endsWith(TAIL)).toBe(true);
-  });
-
-  test("a stored template the platform would not use falls back to the default layout and the receipt says why", async () => {
-    // The save refuses these; a row from another image, or edited by hand, must not stop the pull request.
-    for (const [text, skipped] of [
-      ["x".repeat(16 * 1024 + 1), "too_large"],
-      ["## Summary\n<!-- never closed", "unbalanced_comment"],
-    ] as const) {
-      const { opened, body, receipts } = await bodyOf({
-        layout: { template_mode: "override", default_template: text },
-      });
-      expect(opened.body_source).toEqual({ kind: "platform", skipped });
-      expect(body.startsWith("## Summary\nAdds the login form.")).toBe(true);
-      expect(receipts.at(-1)).toMatchObject({
-        template: { commit: null, skipped },
-      });
-    }
-  });
-
-  test("`session_link: id` leaves the console's address out of the tail on open and on update", async () => {
-    const { service, created, bodies } = harness({
-      layout: { session_link: "id" },
-    });
-    await service.open(actor, SESSION, PUSH, { readBody: async () => FIELDS });
-    const opened = created[0]?.body ?? "";
-    expect(opened).not.toContain("console.example.com");
-    expect(opened).toContain(`- Session: \`${SESSION}\``);
-    expect(opened).toContain("Opened in a Werft session · commit `aaaaaaa`");
-
-    await service.update(actor, SESSION, PUSH, {
-      readBody: async () => ({ summary: "Again" }),
-    });
-    expect([...bodies.values()].join("\n")).not.toContain(
-      "console.example.com",
-    );
-  });
-
-  test("the default still links the session", async () => {
-    const { body } = await bodyOf({});
-    expect(body).toContain("console.example.com/sessions/");
-  });
-});
-
 describe("a session that still sends the legacy body", () => {
   test("opens with the body as written, cleaned, and the tail below it", async () => {
     const { service, created } = harness();
@@ -2686,95 +2505,6 @@ describe("a session that still sends the legacy body", () => {
     });
     expect(opened.body_source).toEqual({ kind: "platform" });
     expect(created[0]?.body).toBe(TAIL);
-  });
-});
-
-describe("the agent's pull request settings", () => {
-  const FIELDS = { summary: "Adds the login form.", testing: "bun test" };
-  const agent = (over: Partial<AgentPullRequestSettings>) => ({
-    formatting: "inherit" as const,
-    template: null,
-    template_name: null,
-    ...over,
-  });
-  const bodyOf = async (options: Parameters<typeof harness>[0]) => {
-    const made = harness(options);
-    const opened = await made.service.open(actor, SESSION, PUSH, {
-      readBody: async () => FIELDS,
-    });
-    return { ...made, opened, body: made.created[0]?.body ?? "" };
-  };
-
-  test("the agent is looked up through the session, in the session's workspace", async () => {
-    const { agentReads } = await bodyOf({});
-    expect(agentReads).toEqual([`owner-a/${SESSION}`]);
-  });
-
-  test("its template beats the workspace's under `override`, and the body says whose it is", async () => {
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\nrepository's\n",
-    });
-    const { opened, body, receipts } = await bodyOf({
-      repository,
-      layout: {
-        template_mode: "override",
-        default_template: "## Summary\n<!-- workspace -->\n",
-      },
-      agent: agent({ template: "## Summary\n<!-- agent -->\n" }),
-    });
-    expect(opened.body_source).toEqual({ kind: "agent" });
-    expect(body).toContain("<!-- agent -->\n\nAdds the login form.");
-    expect(body).not.toContain("workspace");
-    expect(repository.calls).toEqual([]);
-    expect(receipts.at(-1)).toMatchObject({ template: { commit: null } });
-  });
-
-  test("under `repository_first` it stands in only where the repository has none", async () => {
-    const own = agent({ template: "## Summary\n<!-- agent -->\n" });
-    const bare = await bodyOf({ agent: own });
-    expect(bare.opened.body_source).toEqual({ kind: "agent" });
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\n<!-- theirs -->\n",
-    });
-    const held = await bodyOf({ agent: own, repository });
-    expect(held.opened.body_source).toMatchObject({ kind: "repository" });
-    expect(held.body).toContain("<!-- theirs -->");
-  });
-
-  test("`formatting: off` on the agent beats a workspace that has formatting on; `on` beats an `off` one", async () => {
-    const repository = fakeRepositoryReads({
-      "pull_request_template.md": "## Summary\nrepository's\n",
-    });
-    const off = await bodyOf({
-      repository,
-      agent: agent({ formatting: "off", template: "## Summary\n<!-- a -->\n" }),
-    });
-    expect(off.opened.body_source).toEqual({ kind: "platform" });
-    expect(repository.calls).toEqual([]);
-    const on = await bodyOf({
-      layout: { formatting: "off" },
-      agent: agent({ formatting: "on", template: "## Summary\n<!-- a -->\n" }),
-    });
-    expect(on.opened.body_source).toEqual({ kind: "agent" });
-  });
-
-  test("`template_name` picks one file of a directory that holds several", async () => {
-    const files = {
-      "docs/PULL_REQUEST_TEMPLATE/bug.md": "## Summary\n<!-- bug -->\n",
-      "docs/PULL_REQUEST_TEMPLATE/feature.md": "## Summary\n<!-- feature -->\n",
-    };
-    const none = await bodyOf({ repository: fakeRepositoryReads(files) });
-    expect(none.opened.body_source).toMatchObject({ skipped: "multiple" });
-    const named = await bodyOf({
-      repository: fakeRepositoryReads(files),
-      agent: agent({ template_name: "Feature.MD" }),
-    });
-    expect(named.opened.body_source).toEqual({
-      kind: "repository",
-      path: "docs/PULL_REQUEST_TEMPLATE/feature.md",
-    });
-    expect(named.body).toContain("<!-- feature -->");
-    expect(named.body).not.toContain("<!-- bug -->");
   });
 });
 

@@ -53,7 +53,6 @@ import {
   type PullRequestStageError,
   pullRequestBackoffMs,
 } from "../ports/pull-request-drain.ts";
-import type { PullRequestSettingsStore } from "../ports/pull-request-settings.ts";
 import {
   PULL_REQUEST_REFUSAL_ERRORS,
   type PullRequestOperation,
@@ -66,10 +65,6 @@ import type { SessionAttributionStore } from "../ports/session-attribution.ts";
 import { renderPullRequestBody } from "./pull-request-body.ts";
 import { bodySha256, readablePullRequestBody } from "./pull-request-read.ts";
 import {
-  type ResolvedPullRequestSettings,
-  resolvePullRequestSettings,
-} from "./pull-request-settings.ts";
-import {
   pullRequestTail,
   pushRequestMarkerOf,
   surfaceOfChannel,
@@ -77,10 +72,7 @@ import {
   withPullRequestTail,
 } from "./pull-request-tail.ts";
 import {
-  type PreparedTemplate,
-  prepareTemplateText,
   readRepositoryTemplate,
-  type TemplateRead,
   templateRecord,
 } from "./pull-request-template.ts";
 import {
@@ -179,7 +171,6 @@ export function createPullRequestService(deps: {
   redact: (line: string) => string;
   /** Who the session's work is attributed to, for the body's tail. */
   attribution: SessionAttributionStore;
-  settings: Pick<PullRequestSettingsStore, "get" | "agentOfSession">;
   consoleOrigin: string | null;
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
@@ -187,26 +178,14 @@ export function createPullRequestService(deps: {
 }) {
   const { authorization, store, catalog, gate, redact, logger } = deps;
 
-  async function settingsFor(ownerId: string, sessionId: string) {
-    const [{ settings }, agent] = await Promise.all([
-      deps.settings.get(ownerId),
-      deps.settings.agentOfSession(ownerId, sessionId),
-    ]);
-    return resolvePullRequestSettings(settings, agent);
-  }
-
-  async function tailFor(
-    source: {
-      sessionId: string;
-      id: string;
-      gitCommit: string;
-    },
-    sessionLink: "url" | "id",
-  ): Promise<string> {
+  async function tailFor(source: {
+    sessionId: string;
+    id: string;
+    gitCommit: string;
+  }): Promise<string> {
     return pullRequestTail({
       sessionId: source.sessionId,
       sessionUrl: sessionUrlOf(deps.consoleOrigin, source.sessionId),
-      sessionLink,
       commit: source.gitCommit,
       pushRequestId: source.id,
       record: await deps.attribution.attribution(source.sessionId),
@@ -257,7 +236,6 @@ export function createPullRequestService(deps: {
       repositoryId: string;
       maxLength: number;
       tail: string;
-      settings: ResolvedPullRequestSettings;
     },
   ): Promise<{
     body: string;
@@ -267,33 +245,9 @@ export function createPullRequestService(deps: {
     cut?: boolean;
   }> {
     if (hasStructuredFields(content)) {
-      const { settings } = where;
-      const read: TemplateRead | null = settings.readRepository
-        ? await readRepositoryTemplate(forge, {
-            templateName: settings.templateName,
-          })
-        : null;
-      if (read?.kind === "skipped" && read.error !== undefined) {
+      const read = await readRepositoryTemplate(forge);
+      if (read.kind === "skipped" && read.error !== undefined) {
         logger.warn("Pull request template not read", { error: read.error });
-      }
-      let supplied: {
-        layer: "agent" | "workspace";
-        template: PreparedTemplate;
-      } | null = null;
-      let suppliedSkip: PullRequestTemplateRecord["skipped"];
-      if (read?.kind !== "found" && settings.text !== null) {
-        const prepared = prepareTemplateText(settings.text.template);
-        if (prepared.ok) {
-          supplied = {
-            layer: settings.text.layer,
-            template: prepared.template,
-          };
-        } else {
-          suppliedSkip =
-            prepared.reason === "unsupported"
-              ? "unbalanced_comment"
-              : prepared.reason;
-        }
       }
       const rendered = renderPullRequestBody({
         fields: content,
@@ -305,31 +259,16 @@ export function createPullRequestService(deps: {
           id: where.repositoryId,
           repositories: catalog.repositories,
         },
-        template:
-          read?.kind === "found" ? read.template : (supplied?.template ?? null),
+        template: read.kind === "found" ? read.template : null,
       });
-      const commit = read === null ? null : (read.commit ?? null);
       const record: PullRequestTemplateRecord =
-        read?.kind === "found"
-          ? rendered.templateUsed
-            ? templateRecord(read)
-            : { commit: read.commit, path: read.path, skipped: "too_large" }
-          : supplied !== null && !rendered.templateUsed
-            ? { commit, skipped: "too_large" }
-            : suppliedSkip !== undefined
-              ? { commit, skipped: suppliedSkip }
-              : read === null
-                ? { commit }
-                : templateRecord(read);
-      const kind = !rendered.templateUsed
-        ? "platform"
-        : read?.kind === "found"
-          ? "repository"
-          : (supplied?.layer ?? "workspace");
+        read.kind === "found" && !rendered.templateUsed
+          ? { commit: read.commit, path: read.path, skipped: "too_large" }
+          : templateRecord(read);
       return {
         body: rendered.body,
         source: {
-          kind,
+          kind: rendered.templateUsed ? "repository" : "platform",
           ...(record.path === undefined ? {} : { path: record.path }),
           ...(record.skipped === undefined ? {} : { skipped: record.skipped }),
           ...(rendered.relatedDropped === 0
@@ -694,8 +633,7 @@ export function createPullRequestService(deps: {
         );
       }
       const { forge, base } = await forgeFor(actor, source, refuse);
-      const settings = await settingsFor(actor.ownerId, source.sessionId);
-      const tail = await tailFor(source, settings.sessionLink);
+      const tail = await tailFor(source);
       let opened: {
         number: number;
         url: string;
@@ -711,7 +649,6 @@ export function createPullRequestService(deps: {
         repositoryId: source.repositoryId,
         maxLength: forge.maxBodyLength,
         tail,
-        settings,
       });
       try {
         const found = await forge.findPullRequestForBranch(head);
@@ -950,15 +887,11 @@ export function createPullRequestService(deps: {
           found.headRepository === repository,
       );
       const open = candidates.filter((found) => found.state === "open");
-      const settings = await settingsFor(job.ownerId, job.sessionId);
-      const tail = await tailFor(
-        {
-          sessionId: job.sessionId,
-          id: job.id,
-          gitCommit: job.gitCommit,
-        },
-        settings.sessionLink,
-      );
+      const tail = await tailFor({
+        sessionId: job.sessionId,
+        id: job.id,
+        gitCommit: job.gitCommit,
+      });
       if (open.length > 1) {
         return stop("uncertain", "duplicate_pull_request", {
           numbers: open.map((found) => found.number),
@@ -1024,7 +957,6 @@ export function createPullRequestService(deps: {
         repositoryId: job.repositoryId,
         maxLength: forge.maxBodyLength,
         tail,
-        settings,
       });
       // Too little lease left to create and still record it. This attempt
       // created nothing, but the row does not say whether an earlier one
@@ -1189,13 +1121,11 @@ export function createPullRequestService(deps: {
       }
       // A title alone leaves the body; anything else writes it again whole.
       const rewrites = body.body !== undefined || hasStructuredFields(body);
-      const settings = await settingsFor(actor.ownerId, source.sessionId);
       const written = rewrites
         ? await bodyFor(forge, body, {
             repositoryId: source.repositoryId,
             maxLength: forge.maxBodyLength,
-            tail: await tailFor(source, settings.sessionLink),
-            settings,
+            tail: await tailFor(source),
           })
         : null;
       const expected = input.expectedBodySha256;
