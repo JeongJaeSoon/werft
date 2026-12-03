@@ -18,6 +18,7 @@ import {
   isBunClient,
   MAX_PACKUMENT_BYTES,
   oldEnoughByDate,
+  packagePathOf,
   packumentPathOf,
   ReleaseTimes,
   releaseTimesOf,
@@ -25,6 +26,7 @@ import {
   withholdYoung,
 } from "./package-age.ts";
 import {
+  AGED_REGISTRIES,
   type AgedRead,
   agedReadOf,
   type GoRead,
@@ -35,6 +37,7 @@ import {
   infoDigest,
   infoTimesOf,
   MAX_GO_INFO_BYTES,
+  unjudgedPackagePath,
   withholdYoungInfo,
   withholdYoungList,
 } from "./package-age-registries.ts";
@@ -326,8 +329,13 @@ export function routeOf(
     if (full.startsWith("/_token/") && !PACKAGES_TOKEN_SEGMENT.test(full)) {
       return null;
     }
-    const [, pathToken, path = full] = PACKAGES_TOKEN_SEGMENT.exec(full) ?? [];
-    if (pathToken !== undefined && path.startsWith("/_token/")) return null;
+    const [, pathToken, raw = full] = PACKAGES_TOKEN_SEGMENT.exec(full) ?? [];
+    if (pathToken !== undefined && raw.startsWith("/_token/")) return null;
+    // A registry whose releases wait is judged on the path as it reads it,
+    // and is sent that same path, so no spelling is judged as one file and
+    // served as another.
+    const path = AGED_REGISTRIES.has(registry) ? packagePathOf(raw) : raw;
+    if (path === null) return null;
     // `//` would make the upstream target a protocol-relative URL.
     return PACKAGES_METHODS.has(method) && !path.includes("//") && !climbs(path)
       ? {
@@ -2911,6 +2919,22 @@ export function startCredentialProxy(
       (days !== undefined || bunClient)
         ? agedReadOf(route.registry, route.path)
         : null;
+    if (
+      aged === null &&
+      days !== undefined &&
+      route.registry !== undefined &&
+      unjudgedPackagePath(route.registry, route.path)
+    ) {
+      logger.warn("Credential route package path not judged", {
+        ...fields,
+        path: route.path,
+      });
+      return reply(
+        403,
+        "the packages route cannot tell this path's release age",
+        "packages",
+      );
+    }
     // Where the request went, for a release time asked of the same registry.
     let dialled = first;
     const trimmed = upstream.pathname.replace(/\/$/, "");

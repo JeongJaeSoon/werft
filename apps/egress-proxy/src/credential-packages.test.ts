@@ -20,10 +20,18 @@ describe("routeOf: packages", () => {
       search: "",
     });
     expect(routeOf("HEAD", "/packages/go/x/@v/list", "")?.registry).toBe("go");
-    // A scoped npm package is one segment with an encoded slash.
+    // A scoped npm package is one segment with an encoded slash; a registry
+    // whose releases wait is asked the path as it is judged, decoded.
     expect(routeOf("GET", "/packages/npm/@types%2fnode", "")?.path).toBe(
-      "/@types%2fnode",
+      "/@types/node",
     );
+    expect(routeOf("GET", "/packages/github-npm/@o%2fpkg", "")?.path).toBe(
+      "/@o%2fpkg",
+    );
+    expect(routeOf("GET", "/packages/npm/a%2F%2Fb", "")).toBeNull();
+    expect(
+      routeOf("GET", "/packages/rubygems/gems/a%252D1.gem", ""),
+    ).toBeNull();
     expect(routeOf("GET", "/packages/npm/", "?write=true")?.search).toBe(
       "?write=true",
     );

@@ -29,18 +29,31 @@ export type NpmRead =
 // or `-`, which is how `/-/...` registry endpoints are told apart.
 const NAME = String.raw`(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*`;
 const PACKUMENT_PATH = new RegExp(`^/(${NAME})/?$`, "i");
-const MANIFEST_PATH = new RegExp(`^/(${NAME})/([^/-][^/]*)$`, "i");
+const MANIFEST_PATH = new RegExp(`^/(${NAME})/([^/-][^/]*)/?$`, "i");
 const TARBALL_PATH = new RegExp(`^/(${NAME})/-/([^/]+)\\.tgz$`, "i");
 
-/** The read an npm registry path is, or null for any other endpoint. */
-export function npmReadOf(path: string): NpmRead | null {
+/**
+ * A packages route path as the registry reads it: decoded once, so the
+ * release-age check and the upstream are given the same string. Null for
+ * one that does not decode, still holds a `%` (encoded twice), or decodes
+ * to anything but plain path characters (a query, a fragment, a backslash,
+ * a blank), which the upstream could read differently from the check.
+ */
+export function packagePathOf(path: string): string | null {
   let decoded: string;
   try {
-    // npm writes a scoped name as `@scope%2fname`.
     decoded = decodeURIComponent(path);
   } catch {
     return null;
   }
+  return /^[A-Za-z0-9._~!$&'()*+,;=:@/-]*$/.test(decoded) ? decoded : null;
+}
+
+/** The read an npm registry path is, or null for any other endpoint. */
+export function npmReadOf(path: string): NpmRead | null {
+  // npm writes a scoped name as `@scope%2fname`.
+  const decoded = packagePathOf(path);
+  if (decoded === null) return null;
   const packument = PACKUMENT_PATH.exec(decoded);
   if (packument !== null)
     return { kind: "packument", name: packument[1] ?? "" };

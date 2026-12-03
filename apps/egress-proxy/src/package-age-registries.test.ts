@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   agedReadOf,
   GO_LIST_LOOKUPS,
@@ -8,11 +9,88 @@ import {
   goVersionsToCheck,
   infoDigest,
   infoTimesOf,
+  unjudgedPackagePath,
   withholdYoungInfo,
   withholdYoungList,
 } from "./package-age-registries.ts";
 
 const CUTOFF = Date.parse("2026-11-26T00:00:00Z");
+
+describe("an encoded path", () => {
+  const PLAIN = [
+    ["npm", "/left-pad"],
+    ["npm", "/@types/node"],
+    ["npm", "/left-pad/1.3.0"],
+    ["npm", "/left-pad/-/left-pad-1.3.0.tgz"],
+    ["rubygems", "/info/mixpanel-ruby"],
+    ["rubygems", "/gems/mixpanel-ruby-3.6.0.gem"],
+    ["rubygems", "/downloads/nokogiri-1.16.0-x86_64-linux.gem"],
+    ["go", "/github.com/aws/smithy-go/@v/list"],
+    ["go", "/github.com/aws/smithy-go/@latest"],
+    ["go", "/github.com/aws/smithy-go/@v/v1.28.13.info"],
+    ["go", "/github.com/aws/smithy-go/@v/v1.28.13.zip"],
+  ] as const;
+
+  test("reads as the plain path, whichever of its characters are encoded", () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom(...PLAIN),
+        fc.array(fc.boolean(), { minLength: 64, maxLength: 64 }),
+        fc.boolean(),
+        ([registry, path], picks, lower) => {
+          const encoded = [...path]
+            .map((char, at) => {
+              if (!picks[at % 64]) return char;
+              const hex = char.charCodeAt(0).toString(16).padStart(2, "0");
+              return `%${lower ? hex : hex.toUpperCase()}`;
+            })
+            .join("");
+          const plain = agedReadOf(registry, path);
+          expect(plain).not.toBeNull();
+          expect(agedReadOf(registry, encoded)).toEqual(plain);
+        },
+      ),
+    );
+  });
+
+  test("encoded twice reads as nothing", () => {
+    expect(
+      agedReadOf("rubygems", "/gems/mixpanel%252Druby-3.6.0.gem"),
+    ).toBeNull();
+    expect(
+      agedReadOf("go", "/github.com/aws/smithy-go/%2540v/v1.28.13.zip"),
+    ).toBeNull();
+    expect(agedReadOf("npm", "/left-pad/-/left%252Dpad-1.3.0.tgz")).toBeNull();
+  });
+});
+
+describe("unjudgedPackagePath", () => {
+  test("is a package file or listing shape, never another endpoint", () => {
+    for (const [registry, path] of [
+      ["rubygems", "/info/mixpanel-ruby/"],
+      ["rubygems", "/gems/mixpanel-ruby.gem"],
+      ["go", "/github.com/aws/smithy-go/@v/list/"],
+      ["go", "/github.com/aws/smithy-go/@latest/"],
+      ["npm", "/left-pad/-/other-1.0.0.tgz"],
+    ] as const) {
+      expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
+        path,
+        unjudged: true,
+      });
+    }
+    for (const [registry, path] of [
+      ["rubygems", "/versions"],
+      ["rubygems", "/api/v1/versions/rack.json"],
+      ["go", "/sumdb/sum.golang.org/supported"],
+      ["npm", "/-/v1/search"],
+    ] as const) {
+      expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
+        path,
+        unjudged: false,
+      });
+    }
+  });
+});
 
 describe("agedReadOf", () => {
   test("npm reads keep their package document and tarball", () => {
