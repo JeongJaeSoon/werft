@@ -11176,7 +11176,7 @@ describe.each(ENGINES)(
         | "closed" = "active",
     ) {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
-      const { handle } = handler();
+      const { handle, notices } = handler();
       await deliver(fixture, mention(THREAD));
       expect(await drain(handle)).toMatchObject({ processed: 1 });
       const [session] = await sessionsOf(fixture);
@@ -11186,7 +11186,7 @@ describe.each(ENGINES)(
         .set({ status, admissionState: admission })
         .where(eq(sessions.id, session.id));
       await rollout(fixture, "on");
-      return { fixture, handle, sessionId: session.id };
+      return { fixture, handle, notices, sessionId: session.id };
     }
     const reply = (text = "and the next step") =>
       message(REPLY, { thread_ts: THREAD, text });
@@ -11906,6 +11906,91 @@ describe.each(ENGINES)(
           expect(
             (kinds.at(-1)?.auth as { method?: string } | null)?.method,
           ).toBe("slack_link");
+        } finally {
+          slack.users.delete(UNREAD);
+        }
+      });
+
+      test("a request whose author Slack never tells about, taken with a reply behind it, ends failed at its last try and its author is told once in the thread", async () => {
+        const UNREAD = "U0UNREAD";
+        slack.users.set(UNREAD, {});
+        try {
+          const { fixture, handle, notices, sessionId } =
+            await workThread("queued");
+          await deliver(
+            fixture,
+            message("100.000200", {
+              thread_ts: THREAD,
+              user: UNREAD,
+              text: "can you check the sheet",
+            }),
+          );
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          await deliver(
+            fixture,
+            message("100.000201", {
+              thread_ts: THREAD,
+              text: "now run the tests",
+            }),
+          );
+          await due();
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          slack.users.set(UNREAD, { unread: "user_not_found" });
+          await runReplyJudgments({
+            store: createPostgresM1JudgmentStore(db),
+            judge: judge("speak"),
+            logger,
+            deadline: Number.POSITIVE_INFINITY,
+          });
+          const failed = () =>
+            db
+              .select({ id: slackInboundEvents.id })
+              .from(slackInboundEvents)
+              .where(eq(slackInboundEvents.status, "failed"));
+          for (
+            let look = 0;
+            look < 3 * SLACK_INBOUND_MAX_ATTEMPTS &&
+            (await failed()).length === 0;
+            look += 1
+          ) {
+            await due();
+            await drain(handle);
+          }
+          expect(await failed()).toHaveLength(1);
+          const toUnread = () =>
+            notices.filter(
+              (notice) =>
+                notice.slackUserId === UNREAD &&
+                notice.notice.message === "authorUnconfirmed",
+            );
+          expect(toUnread()).toMatchObject([
+            { threadTs: THREAD, threadIfRefused: true },
+          ]);
+          // Their next request in the thread fails the same way, untold.
+          await deliver(
+            fixture,
+            message("100.000202", {
+              thread_ts: THREAD,
+              user: UNREAD,
+              text: "and the sheet again",
+            }),
+          );
+          for (let look = 0; look < 3 * SLACK_INBOUND_MAX_ATTEMPTS; look += 1) {
+            await runReplyJudgments({
+              store: createPostgresM1JudgmentStore(db),
+              judge: judge("speak"),
+              logger,
+              deadline: Number.POSITIVE_INFINITY,
+            });
+            await due();
+            await drain(handle);
+          }
+          expect(toUnread()).toHaveLength(1);
+          // No turn carries theirs; the member's request behind goes on alone.
+          const said = (await messagesOf(sessionId)).join("\n");
+          expect(said).not.toContain("can you check the sheet");
+          expect(said).not.toContain("and the sheet again");
+          expect(said).toContain("now run the tests");
         } finally {
           slack.users.delete(UNREAD);
         }

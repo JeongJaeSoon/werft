@@ -598,6 +598,25 @@ export function createSlackSessionHandler(
     const dm = event.channel_type === "im";
     const threadTs = event.thread_ts ?? event.ts;
     const surfaceRef = formatSurfaceRef(event.channel, threadTs);
+    // Not told who wrote, to the last try: the post ends with no turn made,
+    // and its writer is told so once in the thread.
+    const tellAuthorUnconfirmed = async (slackUserId: string) => {
+      if (!slackInboundLastTry(claim.attempts)) return;
+      await deps.notices.record({
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        installationId: agent.installationId,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+        slackUserId,
+        reason: "author_unconfirmed",
+        notice: { message: "authorUnconfirmed" },
+        onceKey: `${agent.installationId}:${surfaceRef}:${slackUserId}:author_unconfirmed`,
+        threadIfRefused: true,
+      });
+    };
     const thread = {
       workspaceId: agent.workspaceId,
       teamId: claim.teamId,
@@ -914,9 +933,10 @@ export function createSlackSessionHandler(
         // counts it as the widest kind; a request needs its author decided.
         const user = await deps.slack
           .userInfo(botToken, post.slackUserId)
-          .catch((error: unknown) => {
-            if (post.route !== "quiet") throw error;
-            return null;
+          .catch(async (error: unknown) => {
+            if (post.route === "quiet") return null;
+            await tellAuthorUnconfirmed(post.slackUserId);
+            throw error;
           });
         const kind =
           user === null ? undefined : slackUserKindOf(user, claim.teamId);
@@ -2413,24 +2433,7 @@ export function createSlackSessionHandler(
     const user = await deps.slack
       .userInfo(botToken, event.user)
       .catch(async (error: unknown) => {
-        // Not told who wrote, to the last try: the post ends with no turn
-        // made, and its writer is told so once in the thread.
-        if (slackInboundLastTry(claim.attempts) && !fromBot) {
-          await deps.notices.record({
-            workspaceId: agent.workspaceId,
-            agentId: agent.agentId,
-            installationId: agent.installationId,
-            slackAppId: claim.slackAppId,
-            teamId: claim.teamId,
-            channelId: event.channel,
-            threadTs,
-            slackUserId: event.user,
-            reason: "author_unconfirmed",
-            notice: { message: "authorUnconfirmed" },
-            onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:author_unconfirmed`,
-            threadIfRefused: true,
-          });
-        }
+        if (!fromBot) await tellAuthorUnconfirmed(event.user);
         throw error;
       });
     // Slack still lists a deleted or deactivated bot: its mention is not
