@@ -111,6 +111,18 @@ describe("createSlackSessionPlaceObserver", () => {
     expect(asked).toEqual(["C0OLD"]);
   });
 
+  test("a word of not shared holds five minutes: told 4m59s ago it is not asked about for an MCP call, told 5m01s ago it is", async () => {
+    const { place, asked } = observer(
+      [
+        channel("C0JUSTFRESH", { externalSharedAt: ago(4 * 60_000 + 59_000) }),
+        channel("C0JUSTOLD", { externalSharedAt: ago(5 * 60_000 + 1_000) }),
+      ],
+      async () => "internal",
+    );
+    await place.observe("sess-1", { asked: [], staleOnly: true });
+    expect(asked).toEqual(["C0JUSTOLD"]);
+  });
+
   test("a channel shared since with no event is recorded shared on the ask", async () => {
     const { place, recorded, unconfirmed } = observer(
       [channel("C0OPS")],
