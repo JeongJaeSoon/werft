@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { ReceiptActor } from "@werft-ai/contracts";
-import type {
-  PullRequestStore,
-  PushRequestStore,
-  PushWriteResult,
+import {
+  PUSH_REFUSAL_ERRORS,
+  type PullRequestStore,
+  type PushOutcome,
+  type PushRequestStore,
+  type PushWriteResult,
 } from "@werft-ai/platform";
 import {
   createTempDatabase,
@@ -565,6 +567,42 @@ integration("scheduling a pull request on PostgreSQL", () => {
       await pushes.snapshot("someone-else", sessionId, {
         pushRequestId: made.id,
       }),
+    ).toBeNull();
+  });
+
+  test("get_push_request says why a failed push did not go, with the files for an internal address, and nothing for one that went", async () => {
+    const ended = async (outcome: PushOutcome) => {
+      const sessionId = await newSession();
+      const made = await request(sessionId, "actions");
+      await pushes.finish(await claim(made.id), outcome);
+      return (
+        await pushes.snapshot(OWNER, sessionId, { pushRequestId: made.id })
+      )?.push_error;
+    };
+    const remote = {
+      remoteUrl: "https://github.com/acme/app.git",
+      remoteRef: "refs/heads/agent/s",
+    };
+    expect(
+      await ended({
+        state: "failed",
+        refusal: "internal_registry_address",
+        ...remote,
+        files: ["bun.lock", "apps/web/bun.lock"],
+      }),
+    ).toEqual({
+      refusal: "internal_registry_address",
+      message: PUSH_REFUSAL_ERRORS.internal_registry_address.message,
+      files: ["bun.lock", "apps/web/bun.lock"],
+    });
+    expect(
+      await ended({ state: "failed", refusal: "non_fast_forward", ...remote }),
+    ).toEqual({
+      refusal: "non_fast_forward",
+      message: PUSH_REFUSAL_ERRORS.non_fast_forward.message,
+    });
+    expect(
+      await ended({ state: "pushed", ...remote, previousCommit: null }),
     ).toBeNull();
   });
 

@@ -137,6 +137,8 @@ export const skillsKo = {
     "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.",
   "skills.repos.check.lease_lost":
     "다른 확인이 이 저장소를 넘겨받았습니다. 그 확인이 결과를 기록하면 마지막 확인에 보입니다.",
+  "skills.repos.check.running":
+    "확인이 길어져 먼저 답합니다. 확인은 계속하고 있고, 끝나면 마지막 확인에 결과가 보입니다.",
   "skills.repos.syncAlert.github_unavailable":
     "마지막 확인에서 GitHub를 읽지 못했습니다. 스킬은 그대로입니다. 지금 확인을 누르거나 다음 확인 때 다시 읽습니다.",
   "skills.repos.syncAlert.source_missing":
@@ -197,7 +199,7 @@ export const skillsKo = {
   "skills.repos.reason.noVersion":
     "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
   "skills.repos.reason.currentUnchecked":
-    "현재 버전은 아직 자동 검사를 받지 않았습니다. 마지막 검사 결과는 다른 버전의 것이라 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.",
+    "마지막 자동 검사는 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.",
   "skills.repos.issue.name_changed":
     "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
   "skills.repos.issue.tree_truncated":
@@ -289,6 +291,8 @@ export const skillsKo = {
     "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
     "{name} 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
+  "skills.repos.switch.onRunning":
+    "{name} 스킬을 켰습니다. 검사가 길어져 먼저 답합니다. 검사는 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
   "skills.repos.switch.onUnchecked":
     "{name} 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 저장소 확인을 다시 시도합니다.",
   "skills.repos.switch.onConflict":
@@ -532,7 +536,7 @@ export const skillsKo = {
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
   "newSession.skillRefused":
-    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 스킬 탭에서 지정을 확인하세요.",
+    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 접근 탭에서 지정을 확인하세요.",
   "newSession.skillsUnsupported":
     "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
   "newSession.skillToolMissing":
@@ -679,6 +683,8 @@ export const skillsEn = {
     "A check is already running; the listing is read once more when it ends.",
   "skills.repos.check.lease_lost":
     "Another check took this repository over. What it records shows under Last check.",
+  "skills.repos.check.running":
+    "The check is taking long, so this answers first. The check goes on, and its result shows under Last check when it ends.",
   "skills.repos.syncAlert.github_unavailable":
     "The last check could not read GitHub. The skills stay as they are. Check now, or the next check, reads again.",
   "skills.repos.syncAlert.source_missing":
@@ -739,7 +745,7 @@ export const skillsEn = {
   "skills.repos.reason.noVersion":
     "There is no current version. If one passed before, a manager rejected or archived it. A new one comes once the source changes and a check passes.",
   "skills.repos.reason.currentUnchecked":
-    "The current version has not been checked yet. The last check was of another version, so its result is not shown. The next check reads the current version.",
+    "The last check was of another version, not the current one, so its result is not shown. The next check reads the current version.",
   "skills.repos.issue.name_changed":
     "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switched on again, it goes by the name it shows now.",
   "skills.repos.issue.tree_truncated":
@@ -836,6 +842,8 @@ export const skillsEn = {
     "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
     "{name} is switched on. Its status changes when the check ends.",
+  "skills.repos.switch.onRunning":
+    "{name} is switched on. Its check is taking long, so this answers first. The check goes on, and its result shows in its row when it ends.",
   "skills.repos.switch.onUnchecked":
     "{name} was switched on. The check that ran with it did not get to this skill. Check now tries the repository's check again.",
   "skills.repos.switch.onConflict":
@@ -1081,7 +1089,7 @@ export const skillsEn = {
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
   "newSession.skillRefused":
-    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Skills tab.",
+    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Access tab.",
   "newSession.skillsUnsupported":
     "This agent's runtime does not support skills. Check the agent's and the workspace's skill attachments.",
   "newSession.skillToolMissing":
@@ -1227,6 +1235,8 @@ export const skillsJa = {
     "すでに実行中の確認があるため、それが終わったらもう一度読みます。",
   "skills.repos.check.lease_lost":
     "別の確認がこのリポジトリを引き継ぎました。その確認が結果を記録すると「最後の確認」に表示されます。",
+  "skills.repos.check.running":
+    "確認に時間がかかっているため、先に応答します。確認は続いており、終わると「最後の確認」に結果が表示されます。",
   "skills.repos.syncAlert.github_unavailable":
     "最後の確認で GitHub を読めませんでした。スキルはそのままです。「今すぐ確認」を押すか、次の確認でもう一度読みます。",
   "skills.repos.syncAlert.source_missing":
@@ -1287,7 +1297,7 @@ export const skillsJa = {
   "skills.repos.reason.noVersion":
     "現在のバージョンがありません。以前に通ったバージョンがあったなら、管理者が却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
   "skills.repos.reason.currentUnchecked":
-    "現在のバージョンはまだ自動検査を受けていません。最後の検査結果は別のバージョンのものなので表示しません。次の確認で現在のバージョンを検査します。",
+    "最後の自動検査は現在のバージョンではなく別のバージョンのものなので、結果を表示しません。次の確認で現在のバージョンを検査します。",
   "skills.repos.issue.name_changed":
     "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。もう一度オンにすると、現在表示されている名前でオンになります。",
   "skills.repos.issue.tree_truncated":
@@ -1385,6 +1395,8 @@ export const skillsJa = {
     "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":
     "{name} スキルをオンにしました。検査が終わると状態が変わります。",
+  "skills.repos.switch.onRunning":
+    "{name} スキルをオンにしました。検査に時間がかかっているため、先に応答します。検査は続いており、終わると表のこの行に結果が表示されます。",
   "skills.repos.switch.onUnchecked":
     "{name} スキルをオンにしました。オンにしたときの確認は、このスキルまで検査できませんでした。「今すぐ確認」を押すと、リポジトリの確認をもう一度試します。",
   "skills.repos.switch.onConflict":
@@ -1633,7 +1645,7 @@ export const skillsJa = {
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
   "newSession.skillRefused":
-    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントのスキルタブで指定を確認してください。",
+    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントのアクセスタブで指定を確認してください。",
   "newSession.skillsUnsupported":
     "このエージェントの実行環境はスキルに対応していません。エージェントとワークスペースのスキル指定を確認してください。",
   "newSession.skillToolMissing":

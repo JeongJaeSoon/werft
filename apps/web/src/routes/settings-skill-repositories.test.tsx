@@ -957,7 +957,7 @@ describe("스킬 저장소 상세", () => {
     );
   });
 
-  test("현재 버전이 아닌 버전의 통과 검사는 결과 대신 아직 검사하지 않았다고 보인다", async () => {
+  test("현재 버전이 아닌 버전의 통과 검사는 결과 대신 다른 버전의 검사라 보이지 않는다고 말한다", async () => {
     const warned = check({
       version_id: NEXT_VERSION_ID,
       warnings: [
@@ -982,7 +982,7 @@ describe("스킬 저장소 상세", () => {
         ),
     });
     const unchecked =
-      "현재 버전은 아직 자동 검사를 받지 않았습니다. 마지막 검사 결과는 다른 버전의 것이라 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.";
+      "마지막 자동 검사는 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.";
     const pdf = await rowOf("pdf");
     expect(pdf.textContent).toContain(unchecked);
     expect(pdf.textContent).not.toContain("경고 1개");
@@ -1772,6 +1772,42 @@ describe("스킬 스위치", () => {
     expect(writes(api.calls)).toEqual([
       ["PUT", `${ONE}/skills/${skillId(4)}/switch`, { enabled: false }],
     ]);
+  });
+
+  test("켠 뒤 검사가 길어져 먼저 답하면 계속한다고 말하고, 끝날 때까지 다시 읽는다", async () => {
+    let skills = [skill(1, "pdf")];
+    let readsAfterOn: number | null = null;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (readsAfterOn !== null && ++readsAfterOn >= 2)
+            skills = [on(1, "pdf")];
+          return json(200, detail(skills));
+        },
+        [`PUT ${ONE}/skills/${skillId(1)}/switch`]: () => {
+          skills = [skill(1, "pdf", { status: "checking", enabled: true })];
+          readsAfterOn = 0;
+          return json(200, {
+            ...detail(skills),
+            receipt_id: RECEIPT_ID,
+            check: "running",
+          });
+        },
+      });
+      const control = () => screen.queryByRole("switch", { name: "pdf" });
+      await settle(() => control() !== null);
+      fireEvent.click(control() as HTMLElement);
+      const running = () =>
+        screen.queryByText(
+          "pdf 스킬을 켰습니다. 검사가 길어져 먼저 답합니다. 검사는 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
+        ) !== null;
+      await settle(running);
+      expect(running()).toBe(true);
+      const row = () => control()?.closest("[role=row]")?.textContent ?? "";
+      await settle(() => row().includes("유효"));
+      expect(row()).toContain("유효");
+    });
   });
 
   test("켠 뒤 검사가 밀리면 끝날 때까지 다시 읽는다", async () => {
@@ -3257,6 +3293,36 @@ describe("밀리거나 답이 없는 확인", () => {
       // Well past the window: a read the end schedules later still falls in.
       await clockTo(settle, Date.now() + 15 * POLL_MS, kept);
       expect<number | null>(reads).toBe(stopped);
+    });
+  });
+
+  test("오래 걸려 먼저 답한 확인은 계속한다고 말하고, 다시 읽다가 새로 기록된 확인을 만나면 그것을 말한다", async () => {
+    const RUNNING =
+      "확인이 길어져 먼저 답합니다. 확인은 계속하고 있고, 끝나면 마지막 확인에 결과가 보입니다.";
+    let reads: number | null = null;
+    await polling(async (settle) => {
+      renderAt(PAGE, {
+        ...asOwner,
+        [`GET ${ONE}`]: () => {
+          if (reads !== null) reads++;
+          return json(
+            200,
+            reads !== null && reads >= 2
+              ? listed(1, "listed")
+              : listed(0, "listed"),
+          );
+        },
+        [`POST ${ONE}/check`]: () => {
+          reads = 0;
+          return json(200, { ...listed(0, "listed"), outcome: "running" });
+        },
+      });
+      await settle(() => checkNow() !== null);
+      fireEvent.click(checkNow() as HTMLElement);
+      await settle(() => said(RUNNING));
+      expect(said(RUNNING)).toBe(true);
+      await settle(() => said(recorded("목록을 읽음")));
+      expect(said(recorded("목록을 읽음"))).toBe(true);
     });
   });
 

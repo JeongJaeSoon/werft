@@ -161,6 +161,11 @@ export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/neutral-fields.ts";
 export * from "./sessions/operator-close.ts";
+export {
+  type PackageHoldOutcome,
+  type PackageHoldReport,
+  recordPackageHold,
+} from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
 export * from "./sessions/scheduler-wake.ts";
@@ -169,6 +174,7 @@ export {
   timedParkDecision,
   timedParkTerms,
 } from "./sessions/timed-park.ts";
+export * from "./slack-wake.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's

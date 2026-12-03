@@ -39,7 +39,7 @@ const approver = werft.withOptions({
 });
 ```
 
-An agent key creates sessions with its own agent's `agent_release_id`. The agent key needs `sessions:read`, `sessions:write` and `sessions:control`, the key that opens the pull request needs `sessions:read` and `sessions:approve`, and the approver must be in the session's sharing scope. The settings and real output are in the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md).
+An agent key creates sessions with its own agent's `agent_release_id`. The agent key needs `sessions:read`, `sessions:write` and `sessions:control`. A pull request can be opened not only by a key with `sessions:approve` but also by a key that may send input to the session (`sessions:write`), so the key that created a session can open its pull request too. If you keep a separate key for opening pull requests, give it `sessions:read` and `sessions:approve`; that approver must be in the session's sharing scope. The settings and real output are in the [push sample README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md).
 
 ## Errors
 

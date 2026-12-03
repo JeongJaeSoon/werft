@@ -551,7 +551,9 @@ const outboxRow = (alias: OutboxAlias) =>
 // group waits no more, so it goes regardless. A direct message also needs its
 // person still the agent's admin (or, told as the requester, still a member)
 // with the Slack account it goes to still linked. Whether they are in a
-// private channel was read when it was written, from the cached list.
+// private channel was read when it was written, from the cached list; one
+// that list could not say carries the channels (`member_of`), and the
+// sender asks Slack before it goes.
 const approvalWaits = (db: Database, row: SQL) => sql`(
   ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
   AND (split_part(${row}.dedupe_key, ':', 3) = 'expired' OR ${parkedGroupWaits(

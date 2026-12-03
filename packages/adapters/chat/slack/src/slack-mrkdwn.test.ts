@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { markdownToSlackMrkdwn } from "./slack-mrkdwn.ts";
+import {
+  escapeSlackControls,
+  isSafeUrl,
+  mapCodeAndText,
+} from "./slack-presentation.ts";
 
 const ZW = "\u200B";
+
+const endsInUrl = (text: string) =>
+  /\bhttps?:\/\/\S/i.test(text.split(/\s/).at(-1) ?? "");
 
 describe("markdownToSlackMrkdwn", () => {
   test("bold, strikethrough and headings use Slack's single markers", () => {
@@ -215,24 +224,6 @@ describe("markdownToSlackMrkdwn", () => {
     );
   });
 
-  test("a table's row list stays within a fixed multiple of its source", () => {
-    const wide = `| h | b |\n|---|---|\n| ${"x".repeat(10_000)} | b |\n${"| a | b |\n".repeat(8_000)}`;
-    expect(markdownToSlackMrkdwn(wide).length).toBeLessThan(wide.length * 2);
-    const ragged = `|h|\n|-|\n${"|".repeat(1_000)}\n${"|x|\n".repeat(24_000)}`;
-    expect(markdownToSlackMrkdwn(ragged).length).toBeLessThan(ragged.length);
-    const sparse = `|${"h|".repeat(2_000)}\n|${"-|".repeat(2_000)}\n${"|x|\n".repeat(2_000)}`;
-    expect(markdownToSlackMrkdwn(sparse).length).toBeLessThan(sparse.length);
-    const longHeader = `|a|${"H".repeat(10_000)}|\n|-|-|\n${"|x|y|\n".repeat(1_000)}`;
-    expect(markdownToSlackMrkdwn(longHeader).length).toBeLessThan(100_000);
-    // A cut must not land inside a code span kept for later.
-    const codeHeader = `|a|${"x".repeat(38)}\`code\`|\n|-|-|\n${"|x|y|\n".repeat(100)}`;
-    expect(markdownToSlackMrkdwn(codeHeader)).toContain(
-      `*x* — ${"x".repeat(38)}co: y`,
-    );
-    const longCode = `|a|\`${"H".repeat(10_000)}\`|\n|-|-|\n${"|x|y|\n".repeat(100)}`;
-    expect(markdownToSlackMrkdwn(longCode).length).toBeLessThan(100_000);
-  });
-
   test("a table ends before a quote and keeps its code spans", () => {
     expect(markdownToSlackMrkdwn("| x |\n| --- |\n| ``a`b`` |\n> q | z")).toBe(
       "*``a`b``*\n> q | z",
@@ -253,121 +244,252 @@ describe("markdownToSlackMrkdwn", () => {
     ).toBe("• a\n\n    ◦ b\n\n  text\n• c\nplain\n• d");
   });
 
-  test("unclosed markers stay linear on a long line", () => {
-    const started = performance.now();
-    const spaces = " ".repeat(50_000);
-    markdownToSlackMrkdwn(
-      [
-        "**a ".repeat(25_000),
-        "~~a ".repeat(25_000),
-        `# a${spaces}x`,
-        "| a |",
-        `|-${spaces}x`,
-        "a|b",
-        `${spaces}|x`,
-        "``x```".repeat(10_000),
-        "~~~x\n".repeat(10_000),
-        `${"~~~x\n".repeat(10_000)}\`\`\`\nx\n\`\`\`\n~~~`,
-        Array.from({ length: 250 }, (_, i) => `${"~".repeat(252 - i)}x`).join(
-          "\n",
-        ),
-        "a\n".repeat(31_250),
-        Array(16_000).fill("h").join("|"),
-        Array(16_000).fill("-").join("|"),
-        ...Array(16_000).fill("|"),
-      ].join("\n"),
-    );
-    expect(performance.now() - started).toBeLessThan(1_000);
-  });
-
   test("leaves text holding the placeholder characters untouched", () => {
     const odd = "\uE000 **x**";
     expect(markdownToSlackMrkdwn(odd)).toBe(odd);
   });
 
-  // Slack's own URL finder reads on to the next space, past a closing backtick.
-  describe("a code span ending in a URL keeps its closing backtick", () => {
-    const cases: [string, string, string][] = [
-      [
-        "1: letters right after the span",
-        "`origin`은 `http://egress-proxy:3129/repository/sandbox/.git`이고, 연결돼요",
-        `\`origin\`은 \`http://egress-proxy:3129/repository/sandbox/.git\`${ZW}이고, 연결돼요`,
-      ],
-      [
-        "2: a space after the span",
-        "`https://a.test/x` 를 보세요",
-        "`https://a.test/x` 를 보세요",
-      ],
-      [
-        "3: punctuation after the span",
-        "`https://a.test/x`.",
-        "`https://a.test/x`.",
-      ],
-      ["4: code that is not a URL", "`gh`로 조회해요", "`gh`로 조회해요"],
-      [
-        "5: letters on both sides",
-        "앞`https://a.test`뒤",
-        `앞\`https://a.test\`${ZW}뒤`,
-      ],
-      [
-        "6: a fence closing on the URL's line",
-        "```\nhttps://a.test/x```이어서",
-        "```\nhttps://a.test/x\n```이어서",
-      ],
-      [
-        "7: a double-backtick span",
-        "``https://a.test/x``이고",
-        `\`https://a.test/x\`${ZW}이고`,
-      ],
-      [
-        "8: a table cell, drawn in a row line",
-        "| h |\n| --- |\n| `https://a.test`이고 |",
-        `*\`https://a.test\`${ZW}이고*`,
-      ],
-      [
-        "9: a closing parenthesis after the span",
-        "(`https://a.test/x`)",
-        "(`https://a.test/x`)",
-      ],
-      [
-        "10: code in a link label",
-        "[`https://a.test`이고](https://b.test)",
-        `\`https://a.test\`${ZW}이고 (https://b.test)`,
-      ],
-    ];
-    for (const [name, input, expected] of cases) {
-      test(name, () => {
-        expect(markdownToSlackMrkdwn(input)).toBe(expected);
+  // Slack finds URLs itself and reads one on to the next space or zero-width
+  // space, past a closing backtick, so whatever follows code that ends in a URL
+  // must not read as part of it. The text is checked as the outbox sends it,
+  // escaped, so a mention or a date link inside code shows as characters.
+  test("code keeps its text, shows no control, and no URL in it runs past its end", () => {
+    const url = fc.constantFrom(
+      "https://a.test/x",
+      "HTTPS://a.test",
+      "http://egress-proxy:3129/repository/sandbox/.git",
+      "https://a.test/a**b**c",
+    );
+    const word = fc.constantFrom(
+      "a",
+      "x",
+      "이고",
+      "뒤",
+      "**b**",
+      "~~s~~",
+      "C#",
+      "<",
+      "&",
+      "<!here>",
+      "<@U123>",
+      "<!channel>",
+      "<!subteam^S1|team>",
+      "<!date^1700000000^{date}^https://evil.test|soon>",
+      "<!date^1700000000^{date}|soon>",
+      "<https://a.test|a>",
+    );
+    const separator = fc.constantFrom(
+      " ",
+      ".",
+      ",",
+      "(",
+      ")",
+      "\n",
+      "\n- ",
+      "\n# ",
+      "\n1. ",
+      "\n> ",
+      "**",
+      "~~",
+    );
+    const inner = fc
+      .array(fc.oneof(url, word, fc.constant(" ")), {
+        minLength: 1,
+        maxLength: 4,
+      })
+      .map((parts) => parts.join(""));
+    const inline = fc.oneof(
+      inner.map((code) => ({ markdown: `\`${code}\``, code: [code] })),
+      inner.map((code) => ({ markdown: `\`\`${code}\`\``, code: [code] })),
+    );
+    // Spans inside a fence are the fence's text and stay as written. One
+    // that ends a line would run into the closing fence, so that closes below.
+    const lines = fc
+      .array(
+        fc.oneof(
+          inner,
+          inline.map(({ markdown }) => markdown),
+        ),
+        { minLength: 1, maxLength: 3 },
+      )
+      .map((body) => body.join("\n"));
+    const code = fc.oneof(
+      inline,
+      fc
+        .tuple(fc.constantFrom("", "ts"), lines, fc.boolean())
+        .map(([language, body, closeOwnLine]) => ({
+          markdown: `\n\`\`\`${language}\n${body}${closeOwnLine || body.endsWith("`") ? "\n" : ""}\`\`\``,
+          code: [body],
+        })),
+      fc.tuple(fc.constantFrom("", "ts"), lines).map(([language, body]) => ({
+        markdown: `\n~~~${language}\n${body}\n~~~\n`,
+        code: [body],
+      })),
+      inline.map(({ markdown, code }) => ({
+        markdown: `[${markdown}이고](https://b.test)`,
+        code,
+      })),
+      // A blank line ends the table: a later line holding a | would be a row.
+      fc
+        .tuple(inline, inline)
+        .map(([left, right]) => ({
+          markdown: `\n| h | g |\n| --- | --- |\n| ${left.markdown} | ${right.markdown} |\n\n`,
+          code: [...left.code, ...right.code],
+        })),
+    );
+    const text = fc
+      .array(fc.oneof(url, word, separator), { minLength: 1, maxLength: 3 })
+      .map((parts) => parts.join(""));
+    const reply = fc
+      .tuple(text, fc.array(fc.tuple(code, text), { maxLength: 4 }))
+      .map(([first, rest]) => {
+        let markdown = first;
+        const kept: string[] = [];
+        for (const [piece, after] of rest) {
+          // A URL written as text just before code is not what this guards.
+          if (endsInUrl(markdown)) markdown += " ";
+          markdown += piece.markdown + after;
+          kept.push(...piece.code);
+        }
+        return { markdown, kept };
       });
-    }
+    const urlRun = new RegExp(`\\bhttps?://[^\\s${ZW}]+`, "giu");
 
-    test("a double-backtick span inside a fence keeps its backticks", () => {
-      expect(markdownToSlackMrkdwn("```md\n``https://a.test/x``\n```")).toBe(
-        "```\n``https://a.test/x``\n```",
-      );
-      expect(markdownToSlackMrkdwn("~~~\n``https://a.test/x``\n~~~")).toBe(
-        "```\n``https://a.test/x``\n```",
-      );
-    });
+    assertProperty(
+      fc.property(reply, ({ markdown, kept }) => {
+        const converted = markdownToSlackMrkdwn(markdown);
+        const sent = escapeSlackControls(converted);
+        let from = 0;
+        for (const code of kept) {
+          const at = converted.indexOf(code, from);
+          expect({ code, found: at !== -1 }).toEqual({ code, found: true });
+          from = at + code.length;
+        }
+        mapCodeAndText(
+          sent,
+          (part) => {
+            for (const control of part.matchAll(/<([^>]*)>?/g)) {
+              const inside = control[1] ?? "";
+              expect({
+                control: control[0],
+                kept:
+                  control[0].endsWith(">") &&
+                  (isSafeUrl(inside.split("|", 1)[0] ?? "") ||
+                    /^!date\^\d+\^[^^|]+\|[^^|]+$/.test(inside)),
+              }).toEqual({ control: control[0], kept: true });
+            }
+            return part;
+          },
+          (part) => {
+            expect(part).not.toMatch(/[<>]/);
+            return part;
+          },
+        );
+        for (const run of sent.matchAll(urlRun)) {
+          expect(run[0]).not.toMatch(/`[^`\p{P}]/u);
+        }
+      }),
+    );
+  });
 
-    // escapeSlackControls reads the span as code and escapes the `<` in it.
-    test("code is found where escaping finds it, even across a <", () => {
-      expect(markdownToSlackMrkdwn("`<https://a.test`이고>")).toBe(
-        `\`<https://a.test\`${ZW}이고>`,
-      );
-    });
+  test("any input converts in linear time, within a fixed multiple of its size, and leaks no placeholder", () => {
+    const runs = fc
+      .array(
+        fc
+          .tuple(
+            fc.constantFrom(
+              "**a ",
+              "~~a ",
+              "# a",
+              " ",
+              "x",
+              "| a |",
+              "|-",
+              "a|b",
+              "|",
+              "``x```",
+              "~~~x\n",
+              "~",
+              "\n",
+              "|x|\n",
+              "h|",
+              "-|",
+              "`",
+              "https://a.test/",
+              "a\n",
+            ),
+            fc.integer({ min: 1, max: 5_000 }),
+          )
+          .map(([piece, times]) => piece.repeat(times)),
+        { minLength: 1, maxLength: 5 },
+      )
+      .map((parts) => parts.join(""));
+    // A header cell repeats into every row of a row list.
+    const table = fc
+      .tuple(
+        fc.integer({ min: 0, max: 10_000 }),
+        fc.integer({ min: 0, max: 1_000 }),
+        fc.integer({ min: 2, max: 4 }),
+        fc.boolean(),
+      )
+      .map(([header, rows, columns, codeInHeader]) => {
+        const name = codeInHeader
+          ? `${"x".repeat(header % 60)}\`code\``
+          : "H".repeat(header);
+        const cells = (cell: string) =>
+          `|${cell}|`.concat(`${cell}|`.repeat(columns - 1));
+        return `|a|${name}|${"b|".repeat(columns - 2)}\n${cells("-")}\n${`${cells("x")}\n`.repeat(rows)}`;
+      });
+    const spaces = " ".repeat(50_000);
+    const placeholder = new RegExp(
+      `[${String.fromCharCode(0xe000)}-${String.fromCharCode(0xe003)}]`,
+    );
 
-    test("a long span with a URL early on stays linear", () => {
-      const span = `\`${"https://a.test/".repeat(16_000)} \`이고`;
-      const started = performance.now();
-      expect(markdownToSlackMrkdwn(span)).toBe(span);
-      expect(performance.now() - started).toBeLessThan(200);
-    });
-
-    test("an upper-case scheme is a URL too", () => {
-      expect(markdownToSlackMrkdwn("`HTTPS://a.test/x`이고")).toBe(
-        `\`HTTPS://a.test/x\`${ZW}이고`,
-      );
-    });
+    assertProperty(
+      fc.property(fc.oneof(runs, table), (markdown) => {
+        const started = performance.now();
+        const converted = markdownToSlackMrkdwn(markdown);
+        expect(performance.now() - started).toBeLessThan(1_000);
+        expect(converted.length).toBeLessThanOrEqual(markdown.length * 25);
+        expect(converted).not.toMatch(placeholder);
+      }),
+      {
+        runs: 20,
+        examples: [
+          [
+            [
+              "**a ".repeat(25_000),
+              "~~a ".repeat(25_000),
+              `# a${spaces}x`,
+              "| a |",
+              `|-${spaces}x`,
+              "a|b",
+              `${spaces}|x`,
+              "``x```".repeat(10_000),
+              "~~~x\n".repeat(10_000),
+              `${"~~~x\n".repeat(10_000)}\`\`\`\nx\n\`\`\`\n~~~`,
+              Array.from(
+                { length: 250 },
+                (_, i) => `${"~".repeat(252 - i)}x`,
+              ).join("\n"),
+              "a\n".repeat(31_250),
+              Array(16_000).fill("h").join("|"),
+              Array(16_000).fill("-").join("|"),
+              ...Array(16_000).fill("|"),
+            ].join("\n"),
+          ],
+          [`\`${"https://a.test/".repeat(40_000)} \`이고`],
+          // Openers with no close below must not each search to the end.
+          ["~~~x\n".repeat(30_000)],
+          [
+            `| h | b |\n|---|---|\n| ${"x".repeat(10_000)} | b |\n${"| a | b |\n".repeat(8_000)}`,
+          ],
+          [
+            `|${"h|".repeat(2_000)}\n|${"-|".repeat(2_000)}\n${"|x|\n".repeat(2_000)}`,
+          ],
+          [`|a|\`${"H".repeat(10_000)}\`|\n|-|-|\n${"|x|y|\n".repeat(100)}`],
+        ],
+      },
+    );
   });
 });

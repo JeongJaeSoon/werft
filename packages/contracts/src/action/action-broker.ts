@@ -83,6 +83,7 @@ export const ACTION_REFUSAL_CODES = {
   // commit stays refused until the worker remakes it.
   attribution_mismatch: byPlatform,
   uncommitted_changes: byPlatform,
+  internal_registry_address: byPlatform,
   approval_required: byPlatform,
   push_approval_removed: byPlatform,
   pull_request_merged: byPlatform,

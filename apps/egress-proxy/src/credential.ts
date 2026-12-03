@@ -10,6 +10,36 @@ import {
   OWN_ADDRESSES_PATH,
 } from "./own-addresses.ts";
 import {
+  askWholeDocument,
+  cutoffOf,
+  etagOf,
+  type HeldRelease,
+  heldReply,
+  isBunClient,
+  MAX_PACKUMENT_BYTES,
+  oldEnoughByDate,
+  packumentPathOf,
+  ReleaseTimes,
+  releaseTimesOf,
+  tarballsUnaddressed,
+  withholdYoung,
+} from "./package-age.ts";
+import {
+  type AgedRead,
+  agedReadOf,
+  type GoRead,
+  goEncode,
+  goInfoOf,
+  goListVersions,
+  goVersionsToCheck,
+  infoDigest,
+  infoTimesOf,
+  MAX_GO_INFO_BYTES,
+  withholdYoungInfo,
+  withholdYoungList,
+} from "./package-age-registries.ts";
+import type { PackageHold } from "./package-hold-report.ts";
+import {
   classifyAddress,
   decideEgress,
   type EgressDecision,
@@ -239,6 +269,8 @@ const LFS_MEDIA_TYPE = "application/vnd.git-lfs+json";
 const MAX_LFS_BATCH_OBJECTS = 100;
 // A hundred objects with presigned hrefs fit many times over.
 const MAX_LFS_BATCH_ANSWER_BYTES = 1024 * 1024;
+
+type Parse = (body: Uint8Array) => Map<string, number> | null;
 
 // Reads only: a publish, an unpublish or a yank has no route.
 const PACKAGES_METHODS = new Set(["GET", "HEAD"]);
@@ -667,10 +699,22 @@ export type EgressGrant = {
    */
   deny?: readonly string[];
   /**
+   * On a `private` grant, the authorizer's word that it tells its own
+   * hosts again when asked: they are then asked for once the connection to
+   * the upstream stands, before the request is written. Absent from an
+   * authorizer before that, which is asked nothing more.
+   */
+  recheck?: true;
+  /**
    * The one request the grant covers (a session title call or a
    * conversation call), when it says.
    */
   requestLimits?: RequestLimits;
+  /**
+   * A public registry's grant: hold back releases younger than this many
+   * days (package-age.ts). Absent, the registry is relayed as it answers.
+   */
+  minReleaseAgeDays?: number;
 };
 
 type RequestLimits = {
@@ -792,11 +836,19 @@ export function parseGrant(
     conversation_call_id,
     upstream,
     request_limits,
+    min_release_age_days,
   } = body as Record<string, unknown>;
   const requestLimits =
     request_limits === undefined ? undefined : requestLimitsOf(request_limits);
   // A limit it cannot read is a grant it cannot keep to.
   if (requestLimits === null) return null;
+  if (
+    min_release_age_days !== undefined &&
+    (!Number.isSafeInteger(min_release_age_days) ||
+      (min_release_age_days as number) < 1)
+  ) {
+    return null;
+  }
   const session =
     typeof session_id === "string" &&
     typeof attempt_id === "string" &&
@@ -816,7 +868,7 @@ export function parseGrant(
     requestLimits?.maxRequestBytes !== undefined;
   if (!session && !judgment && !conversationCall) return null;
   if (typeof upstream !== "object" || upstream === null) return null;
-  const { url, headers, target, allow, deny } = upstream as Record<
+  const { url, headers, target, allow, deny, recheck } = upstream as Record<
     string,
     unknown
   >;
@@ -876,7 +928,13 @@ export function parseGrant(
     builtin,
     ...(allow === "public_https" || allow === "private" ? { allow } : {}),
     ...(denied === undefined ? {} : { deny: denied }),
+    ...(allow === "private" && recheck === true
+      ? { recheck: true as const }
+      : {}),
     ...(requestLimits === undefined ? {} : { requestLimits }),
+    ...(min_release_age_days === undefined
+      ? {}
+      : { minReleaseAgeDays: min_release_age_days as number }),
   };
 }
 
@@ -1332,6 +1390,8 @@ export type CredentialProxyOptions = {
    * repository route fetches an LFS object from; nowhere when absent.
    */
   packagesRedirect?: EgressPolicy;
+  /** Where a download refused for its release's age is reported; nowhere when absent. */
+  reportPackageHold?: (hold: PackageHold) => void;
   port?: number;
   regrantGraceMs?: number;
   regrantIntervalMs?: number;
@@ -1501,6 +1561,7 @@ export function startCredentialProxy(
   });
   const usageUrl = new URL("/usage", options.authorizer.url);
   const exchangesUrl = new URL("/exchanges", options.authorizer.url);
+  const privateDenyUrl = new URL("/private-deny", options.authorizer.url);
   const usageBackoffMs =
     options.usageReportBackoffMs ?? DEFAULT_USAGE_REPORT_BACKOFF_MS;
   const maxBodyBytes =
@@ -1509,6 +1570,7 @@ export function startCredentialProxy(
     allow: [],
     allowPrivate: [],
   };
+  const releaseTimes = new ReleaseTimes();
   let open = 0;
   let bodyBytes = 0;
   const perClient = new Map<string, number>();
@@ -1714,6 +1776,39 @@ export function startCredentialProxy(
       return { kind: "refused", status: 503 };
     }
     return { kind: "granted", grant };
+  }
+
+  /**
+   * The installation's own hosts as the authorizer tells them now, or null
+   * when it does not: asked once a connection to a registered private
+   * upstream stands. No token goes with it, so a call whose one grant used
+   * its token up (a session title) is asked about as any other.
+   */
+  async function deniedNow(): Promise<string[] | null> {
+    try {
+      const response = await fetch(privateDenyUrl, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.authorizer.token}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+        redirect: "error",
+        signal: AbortSignal.timeout(
+          options.authorizer.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS,
+        ),
+      });
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        return null;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      const deny = denyOf((body as { deny?: unknown } | null)?.deny);
+      // A list that names nothing is not one: the API always holds itself.
+      return deny === null || deny.length === 0 ? null : deny;
+    } catch {
+      return null;
+    }
   }
 
   // What one Messages call used goes to the API, which prices it and adds it
@@ -2159,12 +2254,15 @@ export function startCredentialProxy(
     at: Dialable,
     exchange: Parameters<typeof upstreamExchange>[1],
     connectTimeoutMs?: number,
+    // Asked once the connection stands, before the request is written.
+    beforeRequest?: () => Promise<void>,
   ): Promise<Response> {
     return upstreamExchange(
       {
         address: at.address,
         port: at.port,
         ...(connectTimeoutMs === undefined ? {} : { connectTimeoutMs }),
+        ...(beforeRequest === undefined ? {} : { beforeRequest }),
         tls:
           upstream.protocol === "https:"
             ? {
@@ -2386,6 +2484,338 @@ export function startCredentialProxy(
     };
   }
 
+  /**
+   * A listing with the releases younger than `cutoff` taken out, read whole
+   * to be filtered; one too large or unreadable is refused, never relayed
+   * unchecked. Its validator (and for RubyGems, the digest Bundler checks)
+   * is the filtered body's own.
+   */
+  async function listingForWorker(
+    response: Response,
+    headers: Headers,
+    request: Request,
+    read: AgedRead,
+    wait: { cutoff: number; days: number } | null,
+    // Bun reads tarball addresses from the document.
+    bunClient: boolean,
+    fields: Readonly<Record<string, unknown>>,
+    lookup: (version: string) => Promise<Map<string, number> | null>,
+  ): Promise<Response> {
+    const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
+    const filtered =
+      body === null
+        ? null
+        : wait === null
+          ? { body, held: [], times: null }
+          : await withheldListing(read, body, wait.cutoff, lookup);
+    if (body === null || filtered === null) {
+      logger.warn("Credential route package document unusable", {
+        ...fields,
+        package: read.name,
+        too_large: body === null,
+      });
+      return reply(
+        502,
+        "the registry's package document could not be checked for release ages",
+        "packages",
+      );
+    }
+    if (filtered.times !== null) {
+      releaseTimes.remember(read.registry, read.name, filtered.times);
+    }
+    if (filtered.held.length > 0) {
+      logger.info("Credential route releases withheld", {
+        ...fields,
+        package: read.name,
+        min_release_age_days: wait?.days,
+        withheld: filtered.held.length,
+        versions: filtered.held.slice(0, 20).map((held) => held.version),
+      });
+    }
+    let out = filtered.held.length === 0 ? body : filtered.body;
+    if (bunClient) {
+      out = addressedForBun(out);
+      headers.append("vary", "user-agent");
+    }
+    const etag = etagOf(out);
+    headers.delete("last-modified");
+    headers.set("etag", etag);
+    if (read.registry === "npm")
+      headers.set("content-type", "application/json");
+    if (read.registry === "rubygems") {
+      const digest = infoDigest(out);
+      headers.set("repr-digest", digest);
+      headers.set("digest", digest);
+      headers.delete("accept-ranges");
+      headers.delete("content-range");
+    }
+    if (request.headers.get("if-none-match") === etag) {
+      return new Response(null, { status: 304, headers });
+    }
+    return new Response(out, { status: 200, headers });
+  }
+
+  /** npm's document with its public tarball addresses taken out, for Bun. */
+  function addressedForBun(
+    body: Uint8Array<ArrayBuffer>,
+  ): Uint8Array<ArrayBuffer> {
+    let doc: unknown = null;
+    try {
+      doc = JSON.parse(new TextDecoder().decode(body));
+    } catch {}
+    return tarballsUnaddressed(doc)
+      ? new TextEncoder().encode(JSON.stringify(doc))
+      : body;
+  }
+
+  /** A listing body filtered as its registry spells it; null if unreadable. */
+  async function withheldListing(
+    read: AgedRead,
+    body: Uint8Array,
+    cutoff: number,
+    lookup: (version: string) => Promise<Map<string, number> | null>,
+  ): Promise<{
+    body: Uint8Array<ArrayBuffer>;
+    held: HeldRelease[];
+    times: ReadonlyMap<string, number>;
+  } | null> {
+    const text = new TextDecoder().decode(body);
+    if (read.registry === "npm") {
+      let doc: unknown = null;
+      try {
+        doc = JSON.parse(text);
+      } catch {}
+      const times = releaseTimesOf(doc);
+      const filtered = withholdYoung(doc, cutoff);
+      if (times === null || filtered === null) return null;
+      return {
+        body: new TextEncoder().encode(JSON.stringify(filtered.doc)),
+        held: filtered.held,
+        times,
+      };
+    }
+    if (read.registry === "rubygems") {
+      const filtered = withholdYoungInfo(text, cutoff);
+      return filtered === null
+        ? null
+        : { ...filtered, body: new TextEncoder().encode(filtered.body) };
+    }
+    const versions = goListVersions(text);
+    const times = new Map<string, number>();
+    const unknown: string[] = [];
+    for (const version of goVersionsToCheck(versions)) {
+      const at = releaseTimes.get("go", read.name, version);
+      if (at === undefined) unknown.push(version);
+      else times.set(version, at);
+    }
+    const found = await Promise.all(unknown.map((version) => lookup(version)));
+    for (const one of found) for (const [v, at] of one ?? []) times.set(v, at);
+    const filtered = withholdYoungList(versions, times, cutoff);
+    return {
+      body: new TextEncoder().encode(filtered.body),
+      held: filtered.held,
+      times,
+    };
+  }
+
+  /**
+   * The release times a registry document gives, asked of the registry the
+   * request went to, at the address judged for it; null when it could not
+   * be had.
+   */
+  async function releaseTimesAt(
+    upstream: URL,
+    at: Dialable,
+    target: string,
+    accept: string,
+    parse: (body: Uint8Array) => Map<string, number> | null,
+    grant: EgressGrant,
+    signal: AbortSignal,
+  ): Promise<Map<string, number> | null> {
+    if (
+      at.refusal?.() != null ||
+      at.own?.() != null ||
+      at.installation?.() != null
+    ) {
+      return null;
+    }
+    try {
+      const answer = await send(upstream, at, {
+        method: "GET",
+        target,
+        headers: [
+          ["host", upstream.host],
+          ["accept", accept],
+          ["accept-encoding", "identity"],
+          ...grant.headers,
+        ],
+        body: null,
+        signal,
+      });
+      const encoding = answer.headers.get("content-encoding") ?? "identity";
+      if (!answer.ok || encoding.toLowerCase() !== "identity") {
+        await answer.body?.cancel();
+        return null;
+      }
+      const body = await readAtMost(answer, MAX_PACKUMENT_BYTES);
+      return body === null ? null : parse(body);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Logs and reports a release refused for its age, and the refusal. */
+  function refuseHeld(
+    read: { registry: string; name: string },
+    version: string,
+    at: number,
+    days: number,
+    fields: Readonly<Record<string, unknown>>,
+    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+  ): Response {
+    const publishedAt = new Date(at).toISOString();
+    logger.info("Credential route release held", {
+      ...fields,
+      package: read.name,
+      version,
+      published_at: publishedAt,
+      min_release_age_days: days,
+    });
+    onHeld?.({
+      registry: read.registry,
+      package: read.name,
+      version,
+      publishedAt,
+      minReleaseAgeDays: days,
+    });
+    return heldReply(read.name, version, at, days, read.registry);
+  }
+
+  /**
+   * The refusal a download gets when its release is younger than `cutoff`,
+   * or when its age cannot be told; null when it is old enough.
+   */
+  async function refusedYoung(
+    read: { registry: string; name: string; version: string },
+    response: Response,
+    cutoff: number,
+    days: number,
+    fields: Readonly<Record<string, unknown>>,
+    lookup: () => Promise<Map<string, number> | null>,
+    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+  ): Promise<Response | null> {
+    if (oldEnoughByDate(response.headers.get("last-modified"), cutoff)) {
+      return null;
+    }
+    let at = releaseTimes.get(read.registry, read.name, read.version);
+    if (at === undefined) {
+      const times = await lookup();
+      if (times !== null) {
+        releaseTimes.remember(read.registry, read.name, times);
+        at = times.get(read.version);
+      }
+    }
+    if (at === undefined) {
+      logger.warn("Credential route release age unknown", {
+        ...fields,
+        package: read.name,
+        version: read.version,
+      });
+      return reply(
+        502,
+        `the release age of ${read.name}@${read.version} could not be confirmed`,
+        "packages",
+      );
+    }
+    if (at <= cutoff) return null;
+    return refuseHeld(read, read.version, at, days, fields, onHeld);
+  }
+
+  /**
+   * An npm version document, which names its version but not when it was
+   * published: refused while that release is young, as its tarball is,
+   * relayed as it came otherwise.
+   */
+  async function manifestForWorker(
+    response: Response,
+    headers: Headers,
+    read: { registry: "npm"; name: string },
+    cutoff: number,
+    days: number,
+    fields: Readonly<Record<string, unknown>>,
+    timesOf: (version: string) => Promise<Map<string, number> | null>,
+    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+  ): Promise<Response> {
+    const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
+    let version: unknown = null;
+    try {
+      if (body !== null) {
+        version = (
+          JSON.parse(new TextDecoder().decode(body)) as Record<
+            string,
+            unknown
+          > | null
+        )?.version;
+      }
+    } catch {}
+    if (body === null || typeof version !== "string" || version === "") {
+      logger.warn("Credential route package document unusable", {
+        ...fields,
+        package: read.name,
+        too_large: body === null,
+      });
+      return reply(
+        502,
+        "the registry's package document could not be checked for release ages",
+        "packages",
+      );
+    }
+    const refused = await refusedYoung(
+      { registry: read.registry, name: read.name, version },
+      response,
+      cutoff,
+      days,
+      fields,
+      () => timesOf(version),
+      onHeld,
+    );
+    return refused ?? new Response(body, { status: response.status, headers });
+  }
+
+  /**
+   * A Go `.info` or `@latest` answer, which names its own release time:
+   * refused while that release is young, relayed as it came otherwise.
+   */
+  async function datedForWorker(
+    response: Response,
+    headers: Headers,
+    read: GoRead,
+    cutoff: number,
+    days: number,
+    fields: Readonly<Record<string, unknown>>,
+    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+  ): Promise<Response> {
+    const body = await readAtMost(response, MAX_GO_INFO_BYTES);
+    const info = body === null ? null : goInfoOf(body);
+    if (body === null || info === null) {
+      logger.warn("Credential route package document unusable", {
+        ...fields,
+        package: read.name,
+        too_large: body === null,
+      });
+      return reply(
+        502,
+        "the registry's package document could not be checked for release ages",
+        "packages",
+      );
+    }
+    releaseTimes.remember("go", read.name, new Map([[info.version, info.at]]));
+    if (info.at > cutoff) {
+      return refuseHeld(read, info.version, info.at, days, fields, onHeld);
+    }
+    return new Response(body, { status: response.status, headers });
+  }
+
   async function exchange(
     request: Request,
     route: CredentialRoute,
@@ -2407,7 +2837,15 @@ export function startCredentialProxy(
     // upstream: the body is waited for after the upstream is judged, and an
     // address any of them held off meanwhile is not dialled. `unsure`: the
     // newest of them got no answer, so its deny list may be behind.
-    since?: { denied: () => readonly string[]; unsure: () => boolean },
+    // `again` asks the authorizer for its hosts as they are now and takes
+    // what it holds off; false when it could not tell them.
+    since?: {
+      denied: () => readonly string[];
+      unsure: () => boolean;
+      again?: () => Promise<boolean>;
+    },
+    // Told of a download refused for its release's age.
+    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
   ): Promise<Response> {
     const who = {
       purpose: route.purpose,
@@ -2462,6 +2900,19 @@ export function startCredentialProxy(
     if (first instanceof Response) return first;
     const upstream = grant.upstream;
     const fields = { ...who, host: first.host, port: first.port };
+    const days = grant.minReleaseAgeDays;
+    const bunClient =
+      route.purpose === "packages" &&
+      route.registry === "npm" &&
+      isBunClient(request.headers);
+    const aged =
+      route.purpose === "packages" &&
+      route.registry !== undefined &&
+      (days !== undefined || bunClient)
+        ? agedReadOf(route.registry, route.path)
+        : null;
+    // Where the request went, for a release time asked of the same registry.
+    let dialled = first;
     const trimmed = upstream.pathname.replace(/\/$/, "");
     // As Git LFS finds the endpoint from a remote URL; GitHub answers a batch
     // at the URL without `.git` with a 422.
@@ -2490,6 +2941,9 @@ export function startCredentialProxy(
       const refused = await ledger?.open(sent, signal);
       if (refused) return refused;
       const headers = upstreamRequestHeaders(request.headers, grant);
+      if (aged !== null && aged.kind !== "download" && days !== undefined) {
+        askWholeDocument(aged.registry, headers);
+      }
       if (route.lfs !== undefined) {
         headers.set("accept", LFS_MEDIA_TYPE);
         headers.set("content-type", LFS_MEDIA_TYPE);
@@ -2538,6 +2992,23 @@ export function startCredentialProxy(
           });
           return undecidedReply(route.purpose);
         }
+        // A registered private upstream is asked about once more when the
+        // connection stands, of an authorizer that says it answers: an
+        // address a component took since the last grant is on no list this
+        // exchange holds, a connection waiting on an address no one held
+        // goes through the moment one takes it, and nothing has been
+        // written yet. No answer, nothing is written.
+        const refusal = at.refusal;
+        const again = since?.again;
+        const atConnection =
+          refusal === undefined || again === undefined || grant.recheck !== true
+            ? undefined
+            : async () => {
+                const renewed = await again();
+                const verdict = refusal();
+                if (verdict !== null) throw new RefusedAtConnection(verdict);
+                if (!renewed) throw new UnrenewedAtConnection();
+              };
         try {
           response = await send(
             upstream,
@@ -2549,7 +3020,9 @@ export function startCredentialProxy(
                   Math.min(BUILTIN_CONNECT_TIMEOUT_MS, deadline - Date.now()),
                 )
               : undefined,
+            atConnection,
           );
+          dialled = at;
           break;
         } catch (error) {
           // Only a connection that never took a byte is dialled again, and
@@ -2579,6 +3052,16 @@ export function startCredentialProxy(
       if (wroteNothing(error)) ledger?.release();
       if (error instanceof BodyTooLargeError) {
         return reply(413, "request body too large", route.purpose);
+      }
+      if (error instanceof RefusedAtConnection) {
+        return refusedPrivate(error.verdict, fields, route.purpose);
+      }
+      if (error instanceof UnrenewedAtConnection) {
+        logger.warn(
+          "Credential route held: the installation's addresses could not be told at the connection",
+          { ...fields },
+        );
+        return undecidedReply(route.purpose);
       }
       // The stall ended the exchange: its signal carries it to whatever
       // the upstream call was waiting on, a write that is not draining too.
@@ -2697,6 +3180,107 @@ export function startCredentialProxy(
         "upstream answered with an encoded body",
         route.purpose,
       );
+    }
+    if (
+      aged !== null &&
+      days === undefined &&
+      aged.kind === "listing" &&
+      request.method === "GET"
+    ) {
+      // With the wait off only Bun's document is read.
+      return listingForWorker(
+        response,
+        headers,
+        request,
+        aged,
+        null,
+        bunClient,
+        fields,
+        async () => null,
+      );
+    }
+    if (aged !== null && days !== undefined) {
+      const cutoff = cutoffOf(days, Date.now());
+      // Where a version's release time is read: the same registry, at the
+      // address the request went to.
+      const goBase = aged.registry === "go" ? aged.base : "";
+      const timesOf = (version: string) => {
+        const at = (path: string, accept: string, parse: Parse) =>
+          releaseTimesAt(
+            upstream,
+            dialled,
+            `${base}${path}`,
+            accept,
+            parse,
+            grant,
+            signal,
+          );
+        if (aged.registry === "npm") {
+          return at(packumentPathOf(aged.name), "application/json", (body) =>
+            releaseTimesOf(JSON.parse(new TextDecoder().decode(body))),
+          );
+        }
+        if (aged.registry === "rubygems") {
+          return at(`/info/${aged.name}`, "*/*", (body) =>
+            infoTimesOf(new TextDecoder().decode(body)),
+          );
+        }
+        return at(`${goBase}${goEncode(version)}.info`, "*/*", (body) => {
+          const info = goInfoOf(body);
+          return info === null ? null : new Map([[info.version, info.at]]);
+        });
+      };
+      if (aged.kind === "listing" && request.method === "GET") {
+        return listingForWorker(
+          response,
+          headers,
+          request,
+          aged,
+          { cutoff, days },
+          bunClient,
+          fields,
+          timesOf,
+        );
+      }
+      if (aged.kind === "dated" && request.method === "GET") {
+        return datedForWorker(
+          response,
+          headers,
+          aged,
+          cutoff,
+          days,
+          fields,
+          onHeld,
+        );
+      }
+      if (aged.kind === "manifest" && request.method === "GET") {
+        return manifestForWorker(
+          response,
+          headers,
+          aged,
+          cutoff,
+          days,
+          fields,
+          timesOf,
+          onHeld,
+        );
+      }
+      if (aged.kind === "download" && aged.version !== null) {
+        const version = aged.version;
+        const refused = await refusedYoung(
+          { registry: aged.registry, name: aged.name, version },
+          response,
+          cutoff,
+          days,
+          fields,
+          () => timesOf(version),
+          onHeld,
+        );
+        if (refused !== null) {
+          await response.body?.cancel();
+          return refused;
+        }
+      }
     }
     const guarded =
       response.body?.pipeThrough(
@@ -3215,7 +3799,24 @@ export function startCredentialProxy(
           streamed,
           exchangeId,
           ledger,
-          { denied: () => [...deniedSince], unsure: () => unsure },
+          {
+            denied: () => [...deniedSince],
+            unsure: () => unsure,
+            again: async () => {
+              const now = await deniedNow();
+              if (ended || now === null) return false;
+              for (const host of now) deniedSince.add(host);
+              return true;
+            },
+          },
+          options.reportPackageHold === undefined
+            ? undefined
+            : (hold) =>
+                options.reportPackageHold?.({
+                  ...hold,
+                  token,
+                  attemptId: authorized.grant.attemptId,
+                }),
         );
         const relayed = new Response(tracked(response.body, release), {
           status: response.status,
@@ -3256,6 +3857,19 @@ export function startCredentialProxy(
 }
 
 class BodyTooLargeError extends Error {}
+
+/**
+ * A registered private upstream that the lists as they are once the
+ * connection stands hold off: nothing was written to it.
+ */
+class RefusedAtConnection extends Error {
+  constructor(readonly verdict: PrivateVerdict) {
+    super(verdict.reason);
+  }
+}
+
+/** The authorizer could not tell its hosts when asked at the connection. */
+class UnrenewedAtConnection extends Error {}
 
 /** A request body that sent nothing for as long as a request may be held. */
 class BodyStalledError extends Error {}

@@ -79,8 +79,10 @@ export const auditEventSchema = z
     outcome: z.string().meta({
       description: "A decision's outcome, or a receipt's status.",
     }),
-    // Receipts carry no reason; read GET /v1/receipts/{id} for their error.
-    reason_code: z.string().nullable(),
+    reason_code: z.string().nullable().meta({
+      description:
+        "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
+    }),
     // Free text like `action`: rows outlive the vocabulary that wrote them.
     surface: z.string().nullable().meta({
       description:

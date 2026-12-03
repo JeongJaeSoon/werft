@@ -453,7 +453,8 @@ export interface SkillRepositoryStore {
   /**
    * Active repositories that follow a branch or a tag and were last checked
    * before `before`. Each is claimed for `claimMs`: due again then unless a
-   * check recorded.
+   * check recorded. First, and whenever last checked, those keeping a trigger
+   * past their hold, whose holder is gone; a check of one holds it again.
    */
   due(
     before: Date,
