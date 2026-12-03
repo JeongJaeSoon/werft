@@ -88,7 +88,7 @@ roles() {
     docker compose "${files[@]}" "$@" --profile apps config --format json) |
     jq -r '.services | to_entries[]
       | (.value.build.dockerfile // "") as $file
-      | if .key == "fake-git" then "fake \(.key)"
+      | if .key == "fake-git" or (.key == "fake-mcp" and $file != "") then "fake-build \(.key)"
         elif .value.image == "compat-control-host" or ($file | endswith("apps/control-host/Dockerfile")) then "control-host \(.key)"
         elif .value.image == "compat-worker" or ($file | endswith("apps/worker/Dockerfile")) then "worker \(.key)"
         elif .value.image == "compat-egress-proxy" or ($file | endswith("apps/egress-proxy/Dockerfile")) then "egress-proxy \(.key)"
@@ -112,14 +112,14 @@ overlay() {
         egress-proxy) image="$egress_proxy" ;;
       esac
       echo "  ${service}:"
-      if [ "$role" = fake ]; then
-        if [ "$service" = fake-git ]; then
+      case "$role" in
+        fake-build)
           printf '    build:\n      context: %s\n' "$root"
-        else
+          continue ;;
+        fake)
           printf '    volumes: !override\n      - %s:/app:ro\n' "$root"
-        fi
-        continue
-      fi
+          continue ;;
+      esac
       if [ -n "$image" ]; then
         printf '    image: %s\n    build: !reset null\n' "$image"
       fi
