@@ -722,6 +722,16 @@ describe("Heartbeat", () => {
 
           expect(lost).toEqual([]);
           expect(answers.at(-1)?.status).toBe(200);
+          // The gateway is down exactly over the outage, and an outage of two
+          // intervals or more meets at least one beat.
+          const down = (at: number) =>
+            at >= 10_000 + phase && at < 10_000 + phase + lastsMs;
+          expect(answers.map(({ status }) => status)).toEqual(
+            answers.map(({ sentAt }) => (down(sentAt) ? 503 : 200)),
+          );
+          if (lastsMs >= 2 * WORKER_HEARTBEAT_INTERVAL_MS) {
+            expect(answers.some(({ status }) => status === 503)).toBe(true);
+          }
         },
       ),
       {
@@ -730,6 +740,102 @@ describe("Heartbeat", () => {
           (_, step): [number, number, number[]] => [step * 50, 16_200, []],
         ),
       },
+    );
+  });
+
+  // Runs of beats answered 200 or 503, each after a wait or as the lease
+  // runs out; past the plan, every beat is answered 200 at once.
+  test("on the default lease clock, the lease is given up the instant no accepted beat has renewed it, and nothing landing then or later revives it", async () => {
+    type Run = {
+      ok: boolean;
+      beats: number;
+      lands: { afterMs: number } | { fromEndMs: number };
+    };
+    const runs = fc.array(
+      fc.record({
+        ok: fc.boolean(),
+        beats: fc.integer({ min: 1, max: 15 }),
+        lands: fc.oneof(
+          fc.record({ afterMs: fc.integer({ min: 0, max: 3_000 }) }),
+          fc.record({ fromEndMs: fc.constantFrom(-1, 0, 1) }),
+        ),
+      }),
+      { minLength: 1, maxLength: 6 },
+    );
+    const fail = (beats: number, lands: Run["lands"]): Run => ({
+      ok: false,
+      beats,
+      lands,
+    });
+    const examples: [Run[]][] = [
+      [[fail(15, { afterMs: 1_000 })]],
+      [[fail(15, { fromEndMs: 0 })]],
+      [
+        [
+          fail(9, { afterMs: 1_000 }),
+          { ok: true, beats: 1, lands: { fromEndMs: 0 } },
+        ],
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(runs, async (plan) => {
+        timer = new FakeClock();
+        const beats = plan.flatMap((run) => Array<Run>(run.beats).fill(run));
+        const landed: { sentAt: number; at: number; ok: boolean }[] = [];
+        const lost: number[] = [];
+        let sent = 0;
+        const instance: Heartbeat = new Heartbeat({
+          gateway: {
+            heartbeat: async () => {
+              const { ok, lands } = beats[sent++] ?? {
+                ok: true,
+                lands: { afterMs: 20 },
+              };
+              const sentAt = timer.now();
+              await timer.sleep(
+                "afterMs" in lands
+                  ? lands.afterMs
+                  : instance.leaseLeftMs + lands.fromEndMs,
+              );
+              landed.push({ sentAt, at: timer.now(), ok });
+              if (!ok) {
+                throw new WorkerGatewayRequestError(
+                  503,
+                  "BACKEND_UNAVAILABLE",
+                  "Storage is unavailable, retry later",
+                  true,
+                );
+              }
+              return answer(30_000);
+            },
+          },
+          scope: () => scope,
+          attemptState: () => "running",
+          intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+          lease: { remainingMs: 30_000, sentAt: timer.now() },
+          monotonicNow: timer.now,
+          scheduleTimer: timer.schedule,
+          safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
+          onLost: () => lost.push(timer.now()),
+        });
+        instance.start();
+        await timer.advance(60_000);
+
+        // Only a 200 that lands before the lease's end moves it; the lease is
+        // given up at that end, and no answer landing then or later counts.
+        let deadline = 30_000;
+        let givenUpAt: number | undefined;
+        for (const { sentAt, at, ok } of landed) {
+          if (at >= deadline - WORKER_LEASE_SAFETY_MARGIN_MS) break;
+          if (ok) deadline = Math.max(deadline, sentAt + 30_000);
+        }
+        if (deadline - WORKER_LEASE_SAFETY_MARGIN_MS <= 60_000) {
+          givenUpAt = deadline - WORKER_LEASE_SAFETY_MARGIN_MS;
+        }
+        expect(lost).toEqual(givenUpAt === undefined ? [] : [givenUpAt]);
+        await stop(instance);
+      }),
+      { examples },
     );
   });
 
