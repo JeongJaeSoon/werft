@@ -60,12 +60,14 @@ teardown_volumes() {
     sed '/^$/d' | sort -u
 }
 
-# The three tags up.sh sets and the three compose names for services built
-# without an image: line. Only those that exist are printed.
+# The tags up.sh sets and the compose names of the services built without an
+# image: line (migrate, fake-git, fake-mcp, gitea). Only those that exist are
+# printed.
 teardown_images() {
   local tag found
   for tag in "werft-control-host:$1" "werft-worker:$1" "werft-egress-proxy:$1" \
-    "werft-worker-deps:$1" "$1-migrate:latest" "$1-fake-git:latest" "$1-gitea:latest"; do
+    "werft-worker-deps:$1" "$1-migrate:latest" "$1-fake-git:latest" "$1-fake-mcp:latest" \
+    "$1-gitea:latest"; do
     found=$(docker image ls -q "$tag") || return 1
     [ -z "$found" ] || echo "$tag"
   done
