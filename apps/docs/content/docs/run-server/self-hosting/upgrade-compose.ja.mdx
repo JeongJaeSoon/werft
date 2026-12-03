@@ -159,6 +159,15 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - **Slack ロール（`slack` サービス）を API ロールより先に、または同時に上げます。** Compose では両方とも control-host イメージなので、[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)の 2 段階目で同時に変わります。以前の Slack ロールが残っている間、そのロールが受けた Slack の投稿は受けたときに共有を確認し直しません。そのため `channel_shared` イベントなしに共有されたチャンネルで、ワークスペースの MCP サーバーが呼ばれることがあります。新しい API の egress が 5 分を過ぎた答えを確認し直すので、その隙間は最後の答えから最大 5 分です。
 - `conversations.info` は Slack の Tier 3 で、アプリ・ワークスペースごとに毎分約 50 回までです。許可された Slack の投稿一つに 1 回、Slack チャンネルにつながったセッションの Web・API 入力一つにそのチャンネル数だけ呼びます。ターンなしに MCP を呼ぶセッションは 5 分に一度さらに呼びます。ワークスペース全体で毎分約 50 件を超えると Slack が 429 で答え、その間そのチャンネルの MCP 呼び出しは拒否されます。
 
+<a id="앱-role이-감사-행을-지우지-못하는-릴리스" />
+### アプリの role が監査の行を削除できないリリース
+
+このリリースから、Compose インストールのアプリの role `werft_app` は、監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）の行を削除できません（[アプリが接続するrole](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。保存期間を過ぎた行は、このリリースの migration が作る二つの関数が削除します。Kubernetes（チャート）のインストールでは権限は変わりません。
+
+- **いつもの順序で上げます。** 前の control-host イメージを残す中間の release では、`receipts` の `DELETE` だけが取り消され、`authz_decisions` と `tool_call_audits` の `DELETE` は残ります。前の reconciler がその行を直接削除するからです。control-host を上げると、migrate が関数を作り、二つの表の `DELETE` も取り消します。
+- **`werft_app` に保存した設定は移します。** migrate はこのリリースから、動くたびに role に保存された設定（`ALTER ROLE werft_app SET …`）と接続数の上限を既定値に戻します。必要な値は DB の設定（`ALTER DATABASE … SET`）かサーバーの設定に置きます。
+- **戻し方。** 前の release に戻すと、その release の migrate が `DELETE` の権限をもう一度与えます。関数は残りますが、呼ばれません。
+
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### untracked ファイルを内容のアドレスで分けてアップロードするリリース
 
