@@ -1395,6 +1395,77 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ]);
   });
 
+  test("a manifest put answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let busy = 1;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith("/manifest.json") && busy > 0) {
+        busy -= 1;
+        throw answered(503);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).not.toBeNull();
+    expect(slept).toEqual([1_000]);
+    expect(
+      h.warnings
+        .filter(({ event }) => event === "worker.checkpoint.upload_busy")
+        .map(({ fields }) => String(fields?.key).endsWith("/manifest.json")),
+    ).toEqual([true]);
+  });
+
+  test("a given-up attempt stops waiting out a busy store, and sends nothing more", async () => {
+    const abandonment = new AbortController();
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms, signal) => {
+        slept.push(ms);
+        // The lease is lost while the first backoff runs.
+        abandonment.abort();
+        expect(signal.aborted).toBe(true);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let bundlePuts = 0;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle")) {
+        bundlePuts += 1;
+        throw answered(503);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      abandoned: abandonment.signal,
+    });
+
+    expect(ref).toBeNull();
+    expect(slept).toEqual([1_000]);
+    expect(bundlePuts).toBe(1);
+  });
+
   // The publisher reads untracked files back by descriptor, which needs procfs.
   test.skipIf(!existsSync("/proc/self/fd"))(
     "untracked parts go up with no more bytes at once than the upload budget",

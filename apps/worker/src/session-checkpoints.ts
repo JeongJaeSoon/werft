@@ -1164,6 +1164,45 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     return present.every(Boolean) ? chain : undefined;
   }
 
+  /**
+   * One put, sent again after a backoff while the store (or the proxy in
+   * front of it) answers 503 for want of room. A given-up attempt stops
+   * waiting at once: nothing it writes after that can count.
+   */
+  async #putUnlessBusy(
+    context: CheckpointCaptureContext,
+    key: string,
+    body: Uint8Array | ImmutableObjectSource,
+    options?: Parameters<CheckpointObjectStore["putImmutable"]>[2],
+  ): Promise<Awaited<ReturnType<CheckpointObjectStore["putImmutable"]>>> {
+    const { objects } = this.#options;
+    const given = context.abandoned ?? new AbortController().signal;
+    for (let retries = 0; ; retries += 1) {
+      try {
+        return await objects.putImmutable(key, body, options);
+      } catch (caught) {
+        if (
+          retries >= UPLOAD_BUSY_RETRIES ||
+          !answeredBusy(caught) ||
+          given.aborted
+        ) {
+          throw caught;
+        }
+        const retryInMs = Math.min(
+          STORE_RETRY_FIRST_MS * 2 ** retries,
+          STORE_RETRY_MAX_MS,
+        );
+        this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
+          key,
+          retries,
+          retry_in_ms: retryInMs,
+        });
+        await (this.#options.sleep ?? sleepUnlessAborted)(retryInMs, given);
+        if (given.aborted) throw caught;
+      }
+    }
+  }
+
   async #publish(
     bound: Bound,
     preparation: ReadyCheckpoint,
@@ -1171,7 +1210,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     request: { manifestRef: string; revision: number },
     timer: StageTimer,
   ): Promise<CheckpointRef> {
-    const { objects } = this.#options;
     const { manifestRef } = request;
     if (
       !manifestRef.startsWith(this.#options.objectPrefix) ||
@@ -1190,32 +1228,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       body: Uint8Array | ImmutableObjectSource,
     ) => {
       timer.startedPut();
-      let result: Awaited<ReturnType<typeof objects.putImmutable>>;
-      for (let retries = 0; ; retries += 1) {
-        try {
-          result = await objects.putImmutable(key, body, {
-            contentAddressed: true,
-          });
-          break;
-        } catch (caught) {
-          if (retries >= UPLOAD_BUSY_RETRIES || !answeredBusy(caught)) {
-            throw caught;
-          }
-          const retryInMs = Math.min(
-            STORE_RETRY_FIRST_MS * 2 ** retries,
-            STORE_RETRY_MAX_MS,
-          );
-          this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
-            key,
-            retries,
-            retry_in_ms: retryInMs,
-          });
-          await (this.#options.sleep ?? sleepUnlessAborted)(
-            retryInMs,
-            new AbortController().signal,
-          );
-        }
-      }
+      const result = await this.#putUnlessBusy(context, key, body, {
+        contentAddressed: true,
+      });
       timer.finishedPut(body, result.outcome);
       // Content-addressed keys under this publish's own directory: another
       // body there is corruption, not a race anyone could have won.
@@ -1596,7 +1611,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     const stored = await timer.time("manifest", async () => {
       timer.startedPut();
-      const result = await objects.putImmutable(manifestRef, encoded.bytes);
+      const result = await this.#putUnlessBusy(
+        context,
+        manifestRef,
+        encoded.bytes,
+      );
       timer.finishedPut(encoded.bytes, result.outcome);
       return result;
     });

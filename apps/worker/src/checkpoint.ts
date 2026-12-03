@@ -74,6 +74,13 @@ export type CheckpointCaptureContext = {
   captureKind?: CheckpointCaptureKind;
   /** Told why, whenever the capture answers null for a reason it can name. */
   refused?(refusal: CaptureRefusal): void;
+  /**
+   * Aborts once the attempt is given up (its lease lost, a terminate, a
+   * drain past its budget): an upload waiting out a busy store fails then
+   * rather than at the end of its backoff. A pause does not abort it, since
+   * the pause waits for this very checkpoint.
+   */
+  abandoned?: AbortSignal;
 };
 
 /**

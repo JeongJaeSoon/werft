@@ -580,6 +580,7 @@ export class WorkerHost {
   private readonly abandoned: Promise<void>;
   private announceAbandon: () => void = () => {};
   private abandonedNow = false;
+  private readonly abandonment = new AbortController();
   /** When the drain under way gives the turn up, on the monotonic clock its timer runs on. */
   private abandonsAt: number | undefined;
   /** Aborted by any stop: a clone in progress is not worth finishing. */
@@ -649,6 +650,7 @@ export class WorkerHost {
     this.abandoned = new Promise<void>((resolve) => {
       this.announceAbandon = () => {
         this.abandonedNow = true;
+        this.abandonment.abort();
         resolve();
       };
     });
@@ -3791,6 +3793,7 @@ export class WorkerHost {
             recheck: () => run.prepareCheckpoint("approval_wait"),
             workerState: { pendingApprovals: waiting },
             point: "approval_wait",
+            abandoned: this.abandonment.signal,
           }),
           late,
         ]);
@@ -3979,6 +3982,7 @@ export class WorkerHost {
         refused: (refusal) => {
           told.refusal = refusal;
         },
+        abandoned: this.abandonment.signal,
       });
       // The lease keeps tools and input out, not the engine's own answer to
       // a task that ended meanwhile (the order of a task leaving the run's
