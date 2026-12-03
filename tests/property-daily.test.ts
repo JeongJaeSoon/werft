@@ -71,24 +71,24 @@ describe("readBunLog", () => {
   });
 });
 
-describe("readBunLog on GitHub Actions", () => {
+describe("readBunLog on GitHub Actions (bun prints log groups and annotations)", () => {
   const log = [
-    "##[group]packages/adapters/b.test.ts:",
+    "::group::packages/adapters/b.test.ts:",
     "(pass) closing the chains > the last pass finds nothing [1.00ms]",
     "",
-    "##[endgroup]",
+    "::endgroup::",
     "",
-    "##[group]packages/adapters/c.test.ts:",
+    "::group::packages/adapters/c.test.ts:",
     "error: Property failed after 25366 tests",
     '{ seed: 1, path: "25365:8:8:8", endOnFailure: true }',
     "Counterexample: [1]",
     "Shrunk 3 time(s)",
     "",
-    "##[error]Counterexample: [1]",
+    "::error::Counterexample: [1]",
     "Shrunk 3 time(s)",
     "(fail) closing the chains > lets through [1239.94ms]",
     "",
-    "##[endgroup]",
+    "::endgroup::",
     "",
     "1 tests failed:",
     "(fail) closing the chains > lets through [1239.94ms]",
