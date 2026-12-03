@@ -500,6 +500,8 @@ describe("PendingRequestRegistry", () => {
       for (const poll of harness.gateway.pollRequests) {
         expect(poll.capabilities).toEqual({
           approval_remember: true,
+          classifier_approval: true,
+          grant_policy: true,
           platform_tool_trust: true,
           permission_rules: true,
           user_env: true,

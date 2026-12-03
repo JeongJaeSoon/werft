@@ -112,7 +112,7 @@ jobs:
             while IFS= read -r -d '' path; do
               case "$path" in
                 Dockerfile* | */Dockerfile* | .dockerignore | \
-                  package.json | */package.json | bun.lock | bunfig.toml | tsconfig.base.json | \
+                  package.json | */package.json | bun.lock | scripts/bun-install.sh | bunfig.toml | tsconfig.base.json | \
                   THIRD_PARTY_NOTICES.md | scripts/third-party-notices.ts | scripts/image-prune.sh | \
                   scripts/fetch-pinned.ts | packages/adapters/runtimes/registry/* | \
                   apps/worker/git-hooks/* | apps/worker/src/image-runtime.ts | \

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   canonicalJson,
   type PendingQuestion,
+  type PermissionClassifier,
   type QuestionAnswer,
 } from "@werft-ai/contracts";
 
@@ -36,6 +37,16 @@ export type ApprovalRequested = {
       rememberOffer?: readonly RememberRule[];
       /** The run hands an allow's `message` to the model; absent, a host refuses one. */
       acceptsNote?: true;
+      /**
+       * Auto mode already refused the call. An allow lets the same call
+       * through once if the model makes it again; nothing else answers it.
+       */
+      classifier?: PermissionClassifier;
+      /**
+       * The engine wants a person's own answer to this ask: no grant or
+       * session allow a host holds may answer it.
+       */
+      held?: true;
     }
   | {
       kind: "question";

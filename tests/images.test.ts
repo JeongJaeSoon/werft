@@ -190,7 +190,7 @@ describe("app Dockerfiles", () => {
 
   test.each(installingApps)("%s installs from the frozen lockfile", (app) => {
     expect(basePins[app].source).toMatch(
-      /bun install --frozen-lockfile --production/,
+      /sh \/tmp\/bun-install\.sh --frozen-lockfile --production/,
     );
   });
 
@@ -3448,6 +3448,7 @@ describe("compose layers", () => {
   };
   // The secrets whose core defaults serve the local stack only.
   const TEST_OPS_SECRETS = {
+    POSTGRES_APP_PASSWORD: "q".repeat(32),
     POSTGRES_PASSWORD: "test-ops-postgres-placeholder",
     EGRESS_AUTHORIZER_TOKEN: "test-ops-authorizer-placeholder",
   };
@@ -4043,12 +4044,21 @@ describe("compose layers", () => {
             name,
             image: expected[name],
           });
+        // The superuser's password is migrate's alone; every app connects
+        // as werft_app, with its own.
         const databaseUrl = service.environment?.DATABASE_URL;
         if (databaseUrl)
-          expect(databaseUrl).toContain(
-            `:${TEST_OPS_SECRETS.POSTGRES_PASSWORD}@`,
-          );
+          expect({ name, databaseUrl }).toEqual({
+            name,
+            databaseUrl:
+              name === "migrate"
+                ? `postgresql://postgres:${TEST_OPS_SECRETS.POSTGRES_PASSWORD}@postgres:5432/sessions`
+                : `postgresql://werft_app:${TEST_OPS_SECRETS.POSTGRES_APP_PASSWORD}@postgres:5432/sessions`,
+          });
       }
+      expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
+        TEST_OPS_SECRETS.POSTGRES_APP_PASSWORD,
+      );
       expect(services.scheduler?.environment?.WORKER_IMAGE).toBe(
         APP_IMAGES.WORKER_IMAGE,
       );
@@ -4081,6 +4091,52 @@ describe("compose layers", () => {
       );
       expect(services.api?.volumes ?? []).toEqual([]);
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test(
+    "no app of the local stack is handed the superuser either: each connects as werft_app, which migrate prepares right after it migrates",
+    () => {
+      const { exitCode, stderr, model } = render(LOCAL_LAYERS);
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+      const services = model?.services ?? {};
+      const app = "postgresql://werft_app:dev-app@postgres:5432/sessions";
+      expect(
+        Object.fromEntries(
+          Object.entries(services).flatMap(([name, service]) =>
+            service.environment?.DATABASE_URL
+              ? [[name, service.environment.DATABASE_URL]]
+              : [],
+          ),
+        ),
+      ).toEqual({
+        migrate: "postgresql://postgres:dev@postgres:5432/sessions",
+        api: app,
+        scheduler: app,
+        reconciler: app,
+        maintenance: app,
+        slack: app,
+      });
+      expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
+        "dev-app",
+      );
+      // The role step is a file of the checkout, mounted over the image's
+      // own: the control-host image of the release before has none.
+      expect((services.migrate?.command ?? []).join("\n")).toMatch(
+        /db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
+      );
+      expect(
+        services.migrate?.volumes?.map((volume) => ({
+          source: volume.source,
+          target: volume.target,
+          read_only: volume.read_only,
+        })),
+      ).toContainEqual({
+        source: join(root, "packages/db/src/app-role.ts"),
+        target: "/app/packages/db/src/app-role.ts",
+        read_only: true,
+      });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

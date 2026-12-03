@@ -35,6 +35,7 @@ import { CUT_OFF_INPUT_LINE } from "./sessions/cut-off-input.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession } from "./testing/sessions.ts";
@@ -73,12 +74,24 @@ const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
 let gateway: WorkerGateway;
+let woken: string[];
 
 beforeEach(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   gateway = testWorkerGateway(db, CATALOG);
+  woken = [];
+  await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+    woken.push(payload);
+  });
 });
+
+/** What the Slack role's channel carried since the last ask. */
+async function slackWokenSince() {
+  // PGlite hands notices over after the statement that committed them.
+  await client.query("SELECT 1");
+  return woken.splice(0);
+}
 
 afterEach(async () => {
   await client.close();
@@ -244,6 +257,7 @@ describe("a running turn whose execution is seen gone: the worker's word x its l
         worker.attemptId,
         row.lease === "expired" ? -1_000 : 60_000,
       );
+      await slackWokenSince();
 
       expect(
         await seenGone(
@@ -251,6 +265,8 @@ describe("a running turn whose execution is seen gone: the worker's word x its l
           row.word ? WORKER_LEASE_LOST_END_REASON : undefined,
         ),
       ).toEqual(row.result);
+      // Its thread's failure line is the Slack role's to post.
+      expect(await slackWokenSince()).toEqual(["turn_ended"]);
 
       const after = await stateOf(worker.sessionId);
       expect(after.turns).toEqual([row.turn]);
@@ -668,10 +684,13 @@ describe("a turn waiting on a person when its worker gives the lease up", () => 
   test("a checkpoint that still holds parks the turn, as before: nothing ran after it, and the answer goes on", async () => {
     const worker = await waitingOnPerson();
     await leaseEndsIn(worker.attemptId, -1_000);
+    await slackWokenSince();
 
     expect(
       await seenGone(worker.executionId, WORKER_LEASE_LOST_END_REASON),
     ).toEqual(RELEASED);
+    // Its thread's status is the Slack role's to set back.
+    expect(await slackWokenSince()).toEqual(["turn_ended"]);
 
     const after = await stateOf(worker.sessionId);
     expect(after.turns).toEqual([PARKED_TURN]);

@@ -37,6 +37,14 @@ describe("memoryPathSchema", () => {
       expect(memoryPathSchema.safeParse(path).success).toBe(false);
     }
   });
+
+  test("refuses a control character, NUL included", () => {
+    for (const code of [0x00, 0x0a, 0x1f, 0x7f, 0x85]) {
+      expect(
+        memoryPathSchema.safeParse(`a${String.fromCharCode(code)}.md`).success,
+      ).toBe(false);
+    }
+  });
 });
 
 describe("memoryAccessSchema", () => {

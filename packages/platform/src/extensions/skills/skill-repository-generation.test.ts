@@ -48,6 +48,7 @@ const REPOSITORY: SkillRepository = {
   generation: 3,
   lastCommit: null,
   lastSync: null,
+  checking: false,
   listing: null,
   skillCount: 0,
   createdBy: USER,

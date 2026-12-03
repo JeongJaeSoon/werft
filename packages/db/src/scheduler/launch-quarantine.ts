@@ -17,6 +17,7 @@ import {
   failResume,
   returnResumeToPaused,
 } from "../sessions/resume-control.ts";
+import { wakeSlack } from "../slack-wake.ts";
 
 /** Why a launch was given up on, as the session's reader will see it. */
 export type LaunchGiveUpCause = {
@@ -247,6 +248,8 @@ async function failQueuedInput(
     .where(and(eq(turns.sessionId, sessionId), eq(turns.status, "queued")))
     .returning({ id: turns.id, sequence: turns.sequence });
   if (failed.length > 0) {
+    // Each thread's failure line is the Slack role's to post.
+    await wakeSlack(tx, "turn_ended");
     await tx.delete(queueMessages).where(
       inArray(
         queueMessages.turnId,

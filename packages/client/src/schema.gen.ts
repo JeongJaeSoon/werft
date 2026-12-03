@@ -7779,6 +7779,12 @@ export interface components {
                     target: string | null;
                     excerpt: string | null;
                 };
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                classifier?: {
+                    /** @enum {string} */
+                    verdict: "blocked" | "unavailable";
+                    reason: string;
+                };
             } | {
                 request_id: string;
                 turn_id: string;
@@ -7866,6 +7872,12 @@ export interface components {
                         };
                         target: string | null;
                         excerpt: string | null;
+                    };
+                    /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                    classifier?: {
+                        /** @enum {string} */
+                        verdict: "blocked" | "unavailable";
+                        reason: string;
                     };
                 } | {
                     request_id: string;
@@ -8132,16 +8144,6 @@ export interface components {
                             allowed: false;
                             /** @enum {string} */
                             reason: "self_protected" | "last_admin" | "member_disabled" | "account_disabled" | "unchanged";
-                        };
-                        /**
-                         * @deprecated
-                         * @description Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.
-                         */
-                        owner?: {
-                            /** @constant */
-                            allowed: false;
-                            /** @enum {string} */
-                            reason: "owner_protected" | "self_protected";
                         };
                     };
                     disable: {
@@ -13103,6 +13105,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13350,6 +13354,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13422,6 +13428,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13662,6 +13670,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13736,6 +13746,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -13984,6 +13996,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -14235,6 +14249,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -14482,6 +14498,8 @@ export interface components {
                         message: string;
                     }[];
                 } | null;
+                /** @description A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes. */
+                checking: boolean;
                 /** @description How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check. */
                 discovery: ("marketplace" | "folders") | null;
                 /** @description The plugins the marketplace file names, in its order; empty unless `discovery` is `marketplace`. */
@@ -29928,7 +29946,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:submit`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).
+             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).
              *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
@@ -30119,7 +30137,7 @@ export interface operations {
                 };
             };
             /**
-             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:submit`, the deployment does not authenticate callers, or the repository has no GitHub credential.
+             * @description - `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.
              *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
             403: {
@@ -38919,6 +38937,7 @@ export interface operations {
                      *             "result": "listed",
                      *             "issues": []
                      *           },
+                     *           "checking": false,
                      *           "discovery": "marketplace",
                      *           "plugins": [
                      *             {
@@ -39046,6 +39065,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39247,6 +39267,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39405,6 +39426,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39558,6 +39580,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39772,6 +39795,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -40018,6 +40042,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -40266,6 +40291,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {

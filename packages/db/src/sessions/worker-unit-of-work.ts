@@ -16,6 +16,7 @@ import {
   RESPONSE_LANGUAGE_VALUES,
   rememberRuleSchema,
   type SessionExtension,
+  sha256HexSchema,
   specSourceSchema,
   type TerminalTurnStatus,
   TURN_BUDGET_EXCEEDED_REASON,
@@ -1168,6 +1169,8 @@ async function parkOnApprovalCheckpoint(
       outcomeUnknown: false,
     })
     .where(eq(turns.id, turn.id));
+  // Its thread's status is the Slack role's to set back.
+  await wakeSlack(tx, "turn_ended");
   // The receipt a finalize of the same park would settle: a park waits for a
   // person and is no failure.
   await tx
@@ -2234,15 +2237,27 @@ async function unspentGrants(
         ),
       );
   }
-  return rows.map((row) => {
-    const offer = rememberedOffer(row.payload, row.answer);
-    return {
-      request_id: row.requestId,
-      turn_id: String(row.sequence),
-      tool: (row.payload as { tool?: string }).tool ?? row.tool ?? "",
-      input_hash: row.inputHash,
-      ...(offer === undefined ? {} : { remember_offer: offer }),
+  // An allow for a call auto mode refused is the refusing run's to spend,
+  // never a resumed turn's.
+  return rows.flatMap((row) => {
+    const payload = row.payload as {
+      tool?: string;
+      classifier?: unknown;
+      policy_digest?: unknown;
     };
+    if (payload.classifier !== undefined) return [];
+    const offer = rememberedOffer(row.payload, row.answer);
+    const digest = sha256HexSchema.safeParse(payload.policy_digest).data;
+    return [
+      {
+        request_id: row.requestId,
+        turn_id: String(row.sequence),
+        tool: payload.tool ?? row.tool ?? "",
+        input_hash: row.inputHash,
+        ...(offer === undefined ? {} : { remember_offer: offer }),
+        ...(digest === undefined ? {} : { policy_digest: digest }),
+      },
+    ];
   });
 }
 
@@ -4803,6 +4818,10 @@ export function createPostgresWorkerUnitOfWork(
               at: now,
             })),
           );
+        }
+        // Each thread's failure line is the Slack role's to post.
+        if (lostTurns.length + unresolved.length > 0) {
+          await wakeSlack(tx, "turn_ended");
         }
         // Requests the gone worker raised can never be answered by it; left
         // open they would keep the session reporting pending input forever.

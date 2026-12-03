@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type HeldRelease, npmReadOf } from "./package-age.ts";
+import { type HeldRelease, npmReadOf, packagePathOf } from "./package-age.ts";
 
 /**
  * What a packages route path reads, for the registries whose releases wait:
@@ -28,7 +28,16 @@ export type GoRead = {
   base: string;
 };
 
-export function agedReadOf(registry: string, path: string): AgedRead | null {
+/** The public registries whose new releases wait. */
+export const AGED_REGISTRIES: ReadonlySet<string> = new Set([
+  "npm",
+  "rubygems",
+  "go",
+]);
+
+export function agedReadOf(registry: string, raw: string): AgedRead | null {
+  const path = packagePathOf(raw);
+  if (path === null) return null;
   if (registry === "npm") {
     const read = npmReadOf(path);
     if (read === null) return null;
@@ -48,6 +57,19 @@ export function agedReadOf(registry: string, path: string): AgedRead | null {
   if (registry === "rubygems") return rubygemsReadOf(path);
   if (registry === "go") return goReadOf(path);
   return null;
+}
+
+/**
+ * A path shaped as a package file or listing that `agedReadOf` cannot read:
+ * with the wait on it is refused rather than relayed unchecked, since the
+ * registry may still answer it with a young release.
+ */
+export function unjudgedPackagePath(registry: string, path: string): boolean {
+  if (registry === "npm") return /\.tgz$/i.test(path);
+  if (registry === "rubygems")
+    return /^\/(?:info|gems|downloads)\//i.test(path);
+  if (registry === "go") return /\/@(?:v\/|latest)/i.test(path);
+  return false;
 }
 
 const GEM = String.raw`[A-Za-z0-9][A-Za-z0-9._-]*`;

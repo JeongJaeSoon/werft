@@ -184,6 +184,12 @@ export const sessionsKo = {
   "session.answer.allowFor": "승인: {tool} · {session}",
   "session.answer.denyFor": "거부: {tool} · {session}",
   "session.pending.approval": "승인 대기",
+  "session.pending.classifierBlocked": "자동 모드가 막은 도구 사용입니다",
+  "session.pending.classifierUnavailable":
+    "자동 모드가 판단하지 못한 도구 사용입니다",
+  "session.pending.classifierReason": "자동 모드가 든 이유: {reason}",
+  "session.pending.classifierOnce":
+    "승인하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있습니다.",
   "session.chat.tools": "도구 호출 {count}개",
   "session.chat.tools.one": "도구 호출 1개",
   "session.chat.agent": "에이전트",
@@ -591,6 +597,12 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.answer.allowFor": "Allow: {tool} · {session}",
   "session.answer.denyFor": "Deny: {tool} · {session}",
   "session.pending.approval": "Awaiting approval",
+  "session.pending.classifierBlocked": "Auto mode blocked this tool call",
+  "session.pending.classifierUnavailable":
+    "Auto mode could not judge this tool call",
+  "session.pending.classifierReason": "Auto mode's reason: {reason}",
+  "session.pending.classifierOnce":
+    "If allowed, the agent may run the same call once more in this turn.",
   "session.chat.tools": "{count} tool calls",
   "session.chat.tools.one": "1 tool call",
   "session.chat.agent": "Agent",
@@ -995,6 +1007,13 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.answer.allowFor": "許可: {tool} · {session}",
   "session.answer.denyFor": "拒否: {tool} · {session}",
   "session.pending.approval": "承認待ち",
+  "session.pending.classifierBlocked":
+    "自動モードがブロックしたツールの使用です",
+  "session.pending.classifierUnavailable":
+    "自動モードが判断できなかったツールの使用です",
+  "session.pending.classifierReason": "自動モードの理由: {reason}",
+  "session.pending.classifierOnce":
+    "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます。",
   "session.chat.tools": "ツール呼び出し {count} 件",
   "session.chat.tools.one": "ツール呼び出し 1 件",
   "session.chat.agent": "エージェント",

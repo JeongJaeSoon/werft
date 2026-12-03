@@ -32,13 +32,13 @@ import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
 } from "../surface/m1-judgments.ts";
+import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { endConversationTurn } from "./conversation-turns.ts";
 import { createPostgresJudgmentBatchStore } from "./judgment-batches.ts";
 import { holdBufferedInput } from "./judgment-buffer.ts";
 import { createPostgresMentionTurnStatuses } from "./mention-turn-statuses.ts";
@@ -631,7 +631,7 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
 
 describe("what became of a judgment that spoke", () => {
   async function ended(
-    end: Parameters<typeof endConversationTurn>[1]["end"] | null,
+    end: Parameters<typeof endedConversationTurn>[1]["end"] | null,
     refusal: string | null = null,
   ) {
     const at = await place();
@@ -645,7 +645,7 @@ describe("what became of a judgment that spoke", () => {
       );
     }
     if (end !== null) {
-      expect(await endConversationTurn(db, { turnId, end })).toBe("recorded");
+      expect(await endedConversationTurn(db, { turnId, end })).toBe(true);
     }
     const answers = createPostgresJudgmentAnswers(db);
     const first = await answers.ended(turnId);

@@ -136,16 +136,28 @@ describe("structured logging", () => {
       )
       .map((text) => [line(text, false)]);
     // The login goes; the host, path and query say which call failed.
-    const url = fc
-      .tuple(fc.nat(), fc.constantFrom("", "?by=a@b"))
-      .map(([n, query]): Line[] => [
-        {
-          raw: `clone https://agent:${canaryOf(n)}@host.test/r.git${query}`,
-          shown: `clone https://${REDACTED}@host.test/r.git${query}`,
-          hidden: false,
-          named: false,
-        },
-      ]);
+    const url = fc.oneof(
+      fc
+        .tuple(fc.nat(), fc.constantFrom("", "?by=a@b"))
+        .map(([n, query]): Line[] => [
+          {
+            raw: `clone https://agent:${canaryOf(n)}@host.test/r.git${query}`,
+            shown: `clone https://${REDACTED}@host.test/r.git${query}`,
+            hidden: false,
+            named: false,
+          },
+        ]),
+      // A name in the query says a value follows, as it does anywhere else.
+      fc
+        .tuple(fc.nat(), fc.constantFrom("?token=", "?by=a&api_key="))
+        .map(([n, query]) => [
+          line(
+            `fetch https://host.test/r.git${query}${canaryOf(n)}`,
+            true,
+            true,
+          ),
+        ]),
+    );
     const shaped = fc
       .tuple(fc.constantFrom("sk-", "ghp_", "Bearer ", "AKIA"), fc.nat())
       .map(([prefix, n]) => [
@@ -224,6 +236,11 @@ describe("structured logging", () => {
       {
         examples: [
           example(
+            `start\nfetch https://host.test/r.git?token=${named1552}\nafter`,
+            `start\n${REDACTED}`,
+            [named1552],
+          ),
+          example(
             `config\npassword:\n  ${named1552}\nafter`,
             `config\n${REDACTED}`,
             [named1552],
@@ -297,6 +314,13 @@ describe("structured logging", () => {
           hides: false,
         }),
       ),
+      fc.tuple(fc.constantFrom("?token=", "?by=a&api_key="), fc.nat()).map(
+        ([query, n]): Piece => ({
+          raw: `https://host.test/r.git${query}${canaryOf(n)}`,
+          shown: "",
+          hides: true,
+        }),
+      ),
       fc.tuple(fc.constantFrom("sk-", "ghp_", "Bearer "), fc.nat()).map(
         ([prefix, n]): Piece => ({
           raw: `${prefix}${canaryOf(n)}`,
@@ -348,7 +372,18 @@ describe("structured logging", () => {
           expect(written).not.toContain(planted);
         }
       }),
-      { examples },
+      {
+        examples: [
+          ...examples,
+          [
+            {
+              message: `fetch https://host.test/r.git?token=${canary} failed`,
+              expected: REDACTED,
+              bodies: false,
+            },
+          ],
+        ],
+      },
     );
   });
 

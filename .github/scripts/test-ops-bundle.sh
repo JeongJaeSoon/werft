@@ -14,7 +14,7 @@
 # plan reads it to tell whether a main push changed the bundle.
 set -euo pipefail
 
-# What a bundle holds beyond the migrations compose.core.yml mounts.
+# What a bundle holds beyond the files compose.core.yml mounts.
 FILES=(
   scripts/test-ops.sh
   scripts/prepare-xfs.sh
@@ -30,9 +30,10 @@ FILES=(
   infra/test-ops.release.example.json
 )
 
-# The migrations core mounts, read from core so the two cannot drift.
+# The files core mounts (the postgres init migrations and migrate's role
+# step), read from core so the two cannot drift.
 # A command substitution, not a process one: a failed sed stops the script.
-mounts=$(sed -n 's|^ *- \.\./\(packages/db/migrations/[^:]*\):.*|\1|p' infra/compose.core.yml)
+mounts=$(sed -n 's|^ *- \.\./\(packages/db/[^:]*\):.*|\1|p' infra/compose.core.yml)
 migrations=()
 while IFS= read -r path; do [ -z "$path" ] || migrations+=("$path"); done <<<"$mounts"
 test "${#migrations[@]}" -gt 0 || { echo "::error::compose.core.yml mounts no migration" >&2; exit 1; }

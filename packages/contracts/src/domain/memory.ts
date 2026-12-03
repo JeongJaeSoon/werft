@@ -85,6 +85,14 @@ export const memoryPathSchema = z
   .regex(/\.md$/)
   .refine((path) => !/(?:^|\/)\.\.?(?:\/|$)/.test(path), {
     message: "no . or .. segment",
-  });
+  })
+  .refine(
+    (path) =>
+      [...path].every((char) => {
+        const code = char.codePointAt(0) ?? 0;
+        return code > 0x1f && (code < 0x7f || code > 0x9f);
+      }),
+    { message: "no control characters" },
+  );
 
 export type MemoryAccess = z.infer<typeof memoryAccessSchema>;

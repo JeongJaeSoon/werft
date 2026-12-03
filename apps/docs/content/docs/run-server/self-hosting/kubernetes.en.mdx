@@ -54,7 +54,7 @@ Create the Secret from a directory containing one file per key (`0700`, filename
 
 | Key | Value |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL connection URL |
+| `DATABASE_URL` | PostgreSQL connection URL. Connect as a dedicated role that is not a superuser ([recommended setup](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
 | `EGRESS_AUTHORIZER_TOKEN` | Random value shared by api and the egress proxy |
 | `PLATFORM_SECRET_KEY` | 64-character hex from `openssl rand -hex 32`, used to seal stored credentials. Without it, Pods cannot start |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store keys. To sign through IRSA, omit both and set `secrets.objectStoreKeys: false` and `serviceAccounts.api.annotations` in values |

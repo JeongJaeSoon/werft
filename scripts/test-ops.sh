@@ -1209,6 +1209,7 @@ init_config() {
   values=(
     "EXECUTION_INSTALLATION_ID=${INIT_INSTALLATION_ID}"
     "POSTGRES_PASSWORD=$(random_hex 16)"
+    "POSTGRES_APP_PASSWORD=$(random_hex 16)"
     "EGRESS_AUTHORIZER_TOKEN=$(random_hex 24)"
     "PLATFORM_SECRET_KEY=$(random_hex 32)"
     "PLATFORM_SETTINGS_DOCUMENT=${INIT_SETTINGS_DOCUMENT}"
@@ -1260,7 +1261,7 @@ init_config() {
         print order[i] "=" value[order[i]]
       }
     }' "$example" >"$INIT_TMP" || die "init-config: could not write the settings (the example is unreadable or awk failed)"
-  for name in POSTGRES_PASSWORD EGRESS_AUTHORIZER_TOKEN PLATFORM_SECRET_KEY CONSOLE_ORIGIN; do
+  for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD EGRESS_AUTHORIZER_TOKEN PLATFORM_SECRET_KEY CONSOLE_ORIGIN; do
     [ "$(grep -c "^${name}=." "$INIT_TMP")" = 1 ] || die "init-config: the written settings do not set $name once; nothing was installed"
   done
   chmod 600 "$INIT_TMP"
@@ -1270,7 +1271,7 @@ init_config() {
     [ ! -d "$ENV_FILE" ] || rm -f "${ENV_FILE}/${INIT_TMP##*/}"
     die "init-config: $ENV_FILE appeared meanwhile or cannot be made; it was not replaced"
   fi
-  log "init-config: wrote $ENV_FILE (0600, object store $store) with random POSTGRES_PASSWORD, EGRESS_AUTHORIZER_TOKEN and PLATFORM_SECRET_KEY and CONSOLE_ORIGIN $INIT_ORIGIN; no value is shown"
+  log "init-config: wrote $ENV_FILE (0600, object store $store) with random POSTGRES_PASSWORD, POSTGRES_APP_PASSWORD, EGRESS_AUTHORIZER_TOKEN and PLATFORM_SECRET_KEY and CONSOLE_ORIGIN $INIT_ORIGIN; no value is shown"
   log "init-config: PLATFORM_SECRET_KEY decrypts the stored credentials; back the file up apart from this host"
 }
 

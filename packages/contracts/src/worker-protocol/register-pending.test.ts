@@ -54,3 +54,55 @@ describe("registerPendingRequestSchema checkpoint_failure", () => {
     ).toBe(false);
   });
 });
+
+describe("registerPendingRequestSchema: a call auto mode refused", () => {
+  const request = (extra: Record<string, unknown>) => ({
+    request: {
+      kind: "permission",
+      tool: "Bash",
+      input: { command: "ls" },
+      ...extra,
+    },
+  });
+
+  test("carries the verdict, its reason and the run's policy", () => {
+    for (const verdict of ["blocked", "unavailable"] as const) {
+      const parsed = registerPendingRequestSchema.parse(
+        body(
+          request({
+            classifier: { verdict, reason: "r" },
+            policy_digest: "d".repeat(64),
+          }),
+        ),
+      );
+      expect(parsed.request).toMatchObject({
+        classifier: { verdict, reason: "r" },
+        policy_digest: "d".repeat(64),
+      });
+    }
+  });
+
+  test("refuses another verdict, an empty or overlong reason, an extra key and a policy that is not a sha256", () => {
+    for (const extra of [
+      { classifier: { verdict: "allowed", reason: "r" } },
+      { classifier: { verdict: "blocked", reason: "" } },
+      { classifier: { verdict: "blocked", reason: "r".repeat(1001) } },
+      { classifier: { verdict: "blocked", reason: "r", rule: "x" } },
+      { policy_digest: "D".repeat(64) },
+      { policy_digest: "d".repeat(63) },
+    ]) {
+      expect(
+        registerPendingRequestSchema.safeParse(body(request(extra))).success,
+      ).toBe(false);
+    }
+    expect(
+      registerPendingRequestSchema.safeParse(
+        body(
+          request({
+            classifier: { verdict: "blocked", reason: "r".repeat(1000) },
+          }),
+        ),
+      ).success,
+    ).toBe(true);
+  });
+});

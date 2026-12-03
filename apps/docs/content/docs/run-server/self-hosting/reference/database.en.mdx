@@ -12,6 +12,33 @@ outcome: "Check connection budgets and timeouts for each role"
 
 Use PostgreSQL 16. To investigate connection saturation, slow statements, or locks, follow [Diagnose database latency](/run-server/self-hosting/diagnose-database).
 
+<a id="앱이-db에-붙는-role" />
+## The role the apps connect as
+
+The apps (api, scheduler, reconciler, slack, maintenance) need only to read and write rows. Only migrate changes the schema. When an app connects as a superuser, SQL that reaches the database through that app can read the database server's files or create a role.
+
+**Compose.** The apps connect as the role `werft_app`; only migrate and the operator connect as the superuser (`POSTGRES_USER`). After it applies the migrations, migrate creates this role or brings it in line, every time. The role can log in and nothing more (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`), and these are all the rights it gets.
+
+| On | Rights |
+|---|---|
+| Tables in `public` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| Sequences in `public` | `USAGE`, `SELECT`, `UPDATE` |
+| Functions in `public` | `EXECUTE` |
+| `drizzle.__drizzle_migrations` | `SELECT` |
+
+Tables and sequences a later migration creates get the same rights. In a database where anyone could create objects in the `public` schema (one created before PostgreSQL 15), that right is revoked from `PUBLIC`. As this role, reading server files (`pg_read_file`, `COPY` to or from a file or program), creating a role, creating, altering or dropping a table, and `TRUNCATE` are refused.
+
+The password is `POSTGRES_APP_PASSWORD`. Migrate refuses a value equal to `POSTGRES_PASSWORD`: an app that knows that value can connect as the superuser. Each time it runs, migrate sets the role's password to this value, and the SQL carries a SCRAM-SHA-256 verifier, not the password.
+
+When `werft_app` is a member of another role (`pg_read_server_files`, for example), migrate stops and names that role. Revoke the membership, then bring the stack up again. A backup carries no grants (`pg_dump --no-privileges`); the migrate that a restore ends with creates the role and its grants again.
+
+**Kubernetes (chart).** The chart gives the migrate Job and the apps the same Secret key, `DATABASE_URL`, so one role both migrates and serves the apps' connections. The recommended setup:
+
+1. Make the role in `DATABASE_URL` a dedicated one that is not a superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) and owns only this installation's database. Only the DBA uses the superuser account; keep it out of the Secret.
+2. Do not grant that role `pg_read_server_files`. With a database outside the installation (a managed one, for example), [the function that reads the database server's addresses](#db-서버의-주소를-읽는-함수) is not called, so there is no reason to. Where it is called, use that section's second way (the DBA changes the function's owner to a superuser). The first way lets the role the apps connect as read server files.
+
+In this setup the role the apps connect as owns the tables, so it can alter or drop them. Reading server files and creating roles are refused.
+
 <a id="역할별-연결-수" />
 ## Connections by role
 
@@ -33,7 +60,7 @@ Notifications on the event LISTEN connection (`werft:api-listen`) wake session e
 
 A notification on the scheduler's LISTEN connection (`werft:scheduler-listen`) starts the next pass at once. Notifications come when a session joins the line for a worker (input arrives for a session with no worker, or a resume or recovery puts a session back in line) and when a worker ends. For a worker that ended, the scheduler runs one more pass 0.5 seconds later, so that a container that ends a little late still gives its slot back without waiting for the next interval. Notifications within 100 ms of each other make one pass. Notifications that arrive while a pass runs make one more pass after it ends. After a failed pass, the interval holds even when notifications arrive. With no notifications, passes still run every `SCHEDULER_INTERVAL_SEC` (default 5 seconds). Each time the connection is made, the scheduler opens one more short connection to send a notification and checks that it comes back on this connection. If none arrives, as through a pooler in transaction mode, it logs the warning `Pass wake notices do not arrive on the listening connection; passes run at the interval only` once and runs passes at the interval only. When the connection drops, it reconnects after 1 second and runs a pass once it is back.
 
-A notification on the slack role's LISTEN connection (`werft:slack-listen`) starts the next pass at once. Notifications come when the api records a Slack event, when a session turn or a conversation turn ends, and when another role puts a post in the outbox (a notice, a line saying a turn waits on approval, a web input to copy into its Slack thread, and the like). Gathering notifications, notifications during a pass, the interval after a failed pass, the connection check with its warning, and reconnecting work as for the scheduler. With no notifications, passes still run every `SLACK_ROLE_INTERVAL_SEC` (default 2 seconds). Work that comes due only with time (updating a progress message, releasing a post held back for a moment, and the like) is left to these interval passes. The pass completion logs of the scheduler and the slack role carry `woken`, which says whether a notification started that pass.
+A notification on the slack role's LISTEN connection (`werft:slack-listen`) starts the next pass at once. Notifications come when the api records a Slack event, when a turn ends, and when another role puts a post in the outbox (a notice, a line saying a turn waits on approval, a web input to copy into its Slack thread, the line telling a thread that lowering the rollout cancelled its conversation turn, and the like). A session turn notifies when its worker ends it, when it parks to wait on approval, when its lease is lost or its execution is gone, when its launch is given up, and when it is cancelled or an operator decides it. A conversation turn notifies when its decision is recorded, when it ends in the conversation turn queue (its runtime reports the end, its lease runs out, or nobody takes it), and when it ends without a decision. A running turn an emergency stop cuts sends none; the interval pass takes it. Gathering notifications, notifications during a pass, the interval after a failed pass, the connection check with its warning, and reconnecting work as for the scheduler. With no notifications, passes still run every `SLACK_ROLE_INTERVAL_SEC` (default 2 seconds). Work that comes due only with time (updating a progress message, releasing a post held back for a moment, and the like) is left to these interval passes. The pass completion logs of the scheduler and the slack role carry `woken`, which says whether a notification started that pass.
 
 ## Session settings on every connection
 

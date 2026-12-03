@@ -139,6 +139,18 @@ async function revisionBody(
   return row?.body ?? null;
 }
 
+/**
+ * The path a refusal row keeps: without control characters (PostgreSQL text
+ * cannot hold a NUL), cut to the path limit in code points.
+ */
+function refusalPath(path: string): string {
+  const kept = [...path].filter((char) => {
+    const code = char.codePointAt(0) ?? 0;
+    return code > 0x1f && (code < 0x7f || code > 0x9f);
+  });
+  return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
+}
+
 async function recordRefusal(
   tx: Database,
   input: {
@@ -160,7 +172,7 @@ async function recordRefusal(
       ...values,
       workspaceId: input.workspaceId,
       agentId: input.turn.agentId,
-      path: input.path.slice(0, MEMORY_TITLE_MAX_LENGTH) || "(empty)",
+      path: refusalPath(input.path),
       bodySha256: sha256(input.body),
     })
     .onConflictDoUpdate({
@@ -214,39 +226,39 @@ async function harvestIn(
   await lockFolder(tx, turn.agentId);
   const rows = await folderRows(tx, workspaceId, turn.agentId);
   const byPath = new Map(rows.map((one) => [one.path, one]));
-  const results: MemoryHarvestFileResult[] = [];
+  type FileOutcome = { result: MemoryHarvestFileResult; row?: FolderRow };
   const refuse = async (
+    db: Database,
     path: string,
     body: string,
     reason: MemoryHarvestRefusalReason,
-  ) => {
-    await recordRefusal(tx, { workspaceId, turn, path, body, reason });
-    results.push({ path, outcome: "refused", reason });
+  ): Promise<FileOutcome> => {
+    await recordRefusal(db, { workspaceId, turn, path, body, reason });
+    return { result: { path, outcome: "refused", reason } };
   };
 
-  const sorted = [...files].sort((a, b) =>
-    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
-  );
-  for (const file of sorted) {
+  const harvestFile = async (
+    db: Database,
+    file: CheckedMemoryFile,
+  ): Promise<FileOutcome> => {
     const doc = byPath.get(file.path);
     const state: MemoryFileState = doc?.state ?? "absent";
     if (file.body === null) {
       const move = memoryFileMove(state, "harvest_delete");
       if (doc === undefined || !("current" in move)) {
-        results.push({ path: file.path, outcome: "unchanged" });
-        continue;
+        return { result: { path: file.path, outcome: "unchanged" } };
       }
-      await tx
+      await db
         .update(memoryDocuments)
         .set({ state: move.to })
         .where(eq(memoryDocuments.id, doc.id));
-      byPath.set(file.path, { ...doc, state: move.to });
-      results.push({ path: file.path, outcome: "deleted" });
-      continue;
+      return {
+        result: { path: file.path, outcome: "deleted" },
+        row: { ...doc, state: move.to },
+      };
     }
     if (whole !== null) {
-      await refuse(file.path, file.body, whole);
-      continue;
+      return refuse(db, file.path, file.body, whole);
     }
     let body = file.body;
     let verdict =
@@ -260,43 +272,38 @@ async function harvestIn(
     ) {
       // Another session changed the index since this one's copy was mounted.
       const current =
-        (await revisionBody(tx, doc.id, doc.currentRevision)) ?? "";
+        (await revisionBody(db, doc.id, doc.currentRevision)) ?? "";
       const base =
         file.baseRevision === null
           ? ""
-          : ((await revisionBody(tx, doc.id, file.baseRevision)) ?? "");
+          : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
       body = mergeIndexLines({ current, base, mine: body });
       verdict = checkMemoryFile({ path: file.path, body, variableValues });
     }
     if (verdict.kind === "refused") {
-      await refuse(file.path, body, verdict.reason);
-      continue;
+      return refuse(db, file.path, body, verdict.reason);
     }
     const bodySha256 = sha256(body);
     if (state === "active" && doc?.bodySha256 === bodySha256) {
-      results.push({ path: file.path, outcome: "unchanged" });
-      continue;
+      return { result: { path: file.path, outcome: "unchanged" } };
     }
     const move = memoryFileMove(
       state,
       verdict.kind === "clean" ? "harvest_clean" : "harvest_quarantined",
     );
     if (!("current" in move)) {
-      results.push({ path: file.path, outcome: "unchanged" });
-      continue;
+      return { result: { path: file.path, outcome: "unchanged" } };
     }
     if (move.current === "written") {
       const size = folderSize([...byPath.values()]);
       const wasActive = state === "active";
       if (!wasActive && size.files + 1 > MEMORY_FOLDER_MAX_FILES) {
-        await refuse(file.path, body, "file_count");
-        continue;
+        return refuse(db, file.path, body, "file_count");
       }
       const bytes =
         size.bytes - (wasActive ? (doc?.bytes ?? 0) : 0) + bodyBytes(body);
       if (bytes > MEMORY_FOLDER_MAX_BYTES) {
-        await refuse(file.path, body, "folder_size");
-        continue;
+        return refuse(db, file.path, body, "folder_size");
       }
     }
     // The turn's sources and the file's before it: what is in it came from both.
@@ -304,8 +311,7 @@ async function harvestIn(
     const direct = mergeSources([turnSources.direct, before.direct]);
     const inherited = mergeSources([turnSources.inherited, before.inherited]);
     if (before.overflow || direct.overflow || inherited.overflow) {
-      await refuse(file.path, body, "sources_overflow");
-      continue;
+      return refuse(db, file.path, body, "sources_overflow");
     }
     const sources = storedSourceSet({
       direct: direct.keys,
@@ -317,7 +323,7 @@ async function harvestIn(
     if (documentId === undefined) {
       documentId = randomUUID();
       // Held until its first revision is in: an active row needs one.
-      await tx.insert(memoryDocuments).values({
+      await db.insert(memoryDocuments).values({
         id: documentId,
         workspaceId,
         scope: "agent",
@@ -328,7 +334,7 @@ async function harvestIn(
     }
     const revision = (doc?.lastRevision ?? 0) + 1;
     const clean = verdict.kind === "clean";
-    await tx.insert(memoryRevisions).values({
+    await db.insert(memoryRevisions).values({
       documentId,
       revision,
       title: file.path,
@@ -341,7 +347,7 @@ async function harvestIn(
       adoptedAt: clean ? new Date() : null,
     });
     const written = move.current === "written";
-    await tx
+    await db
       .update(memoryDocuments)
       .set({
         state: move.to,
@@ -351,11 +357,11 @@ async function harvestIn(
     if (written && file.path === MEMORY_INDEX_PATH && row.sources !== null) {
       const previous =
         doc?.currentRevision != null
-          ? ((await revisionBody(tx, documentId, doc.currentRevision)) ?? "")
+          ? ((await revisionBody(db, documentId, doc.currentRevision)) ?? "")
           : "";
       const lines = newIndexLines(previous, body);
       if (lines.length > 0) {
-        await tx
+        await db
           .insert(memoryIndexLines)
           .values(
             lines.map((line) => ({
@@ -367,7 +373,7 @@ async function harvestIn(
           .onConflictDoNothing();
       }
     }
-    byPath.set(file.path, {
+    const kept: FolderRow = {
       id: documentId,
       path: file.path,
       state: move.to,
@@ -376,9 +382,10 @@ async function harvestIn(
       bytes: written ? bodyBytes(body) : (doc?.bytes ?? null),
       sources: written ? sources : (doc?.sources ?? null),
       lastRevision: revision,
-    });
-    results.push(
-      clean
+    };
+    return {
+      row: kept,
+      result: clean
         ? {
             path: file.path,
             outcome: "accepted",
@@ -386,7 +393,41 @@ async function harvestIn(
             body: body === file.body ? null : body,
           }
         : { path: file.path, outcome: "quarantined", revision },
-    );
+    };
+  };
+
+  const results: MemoryHarvestFileResult[] = [];
+  const sorted = [...files].sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
+  );
+  for (const file of sorted) {
+    let outcome: FileOutcome;
+    try {
+      // A file the database will not take is refused alone: its savepoint
+      // goes, and the turn's other files are kept.
+      outcome = await tx.transaction((savepoint) =>
+        harvestFile(savepoint, file),
+      );
+    } catch {
+      outcome = {
+        result: { path: file.path, outcome: "refused", reason: "check_failed" },
+      };
+      try {
+        await tx.transaction((savepoint) =>
+          recordRefusal(savepoint, {
+            workspaceId,
+            turn,
+            path: file.path,
+            body: file.body ?? "",
+            reason: "check_failed",
+          }),
+        );
+      } catch {
+        // The row only records the refusal; the result above still says it.
+      }
+    }
+    if (outcome.row !== undefined) byPath.set(file.path, outcome.row);
+    results.push(outcome.result);
   }
   return { files: results };
 }

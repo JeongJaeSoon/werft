@@ -8,14 +8,13 @@ import {
   type WorkerScope,
 } from "@werft-ai/contracts";
 import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 
 import {
   Heartbeat,
   type HeartbeatOptions,
   type HeartbeatTimer,
-  leaseTimeLeft,
   nextHeartbeatDelay,
-  renewedLeaseDeadline,
 } from "./heartbeat.ts";
 
 class FakeClock {
@@ -142,39 +141,181 @@ async function until(done: () => boolean, withinMs = 2_000): Promise<void> {
 }
 
 describe("Heartbeat", () => {
-  test.each([
-    [6_999, 1],
-    [7_000, 0],
-    [10_000, 0],
-    [11_000, 0],
-  ])("lease budget at %ims is %ims before the safety margin", (now, left) => {
-    expect(leaseTimeLeft(10_000, 3_000, now)).toBe(left);
+  test("the lease left is the monotonic sum alone, however the wall clock jumps and whatever deadline an answer names, down to nothing a margin before its end", async () => {
+    type Step = {
+      wallJumpMs: number;
+      advanceMs: number;
+      remainingMs: number;
+      expiresInMs: number;
+    };
+    const steps = fc.array(
+      fc.record({
+        wallJumpMs: fc.integer({ min: -7_200_000, max: 7_200_000 }),
+        advanceMs: fc.integer({ min: 0, max: 3_000 }),
+        remainingMs: fc.integer({ min: 6_000, max: 60_000 }),
+        expiresInMs: fc.integer({ min: -7_200_000, max: 7_200_000 }),
+      }),
+      { maxLength: 6 },
+    );
+    const examples: [number, Step[]][] = [
+      [3_000, []],
+      [
+        1_000,
+        [
+          {
+            wallJumpMs: 3_600_000,
+            advanceMs: 1_000,
+            remainingMs: 30_000,
+            expiresInMs: -3_600_000,
+          },
+          {
+            wallJumpMs: -7_200_000,
+            advanceMs: 3_000,
+            remainingMs: 6_000,
+            expiresInMs: 7_200_000,
+          },
+        ],
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 2_000 }),
+        steps,
+        async (marginMs, steps) => {
+          let clock = 0;
+          let next = { remainingMs: 0, expiresInMs: 0 };
+          const { heartbeat: beat, lost } = heartbeat(
+            async () => ({
+              ...answer(next.remainingMs),
+              lease_expires_at: new Date(
+                Date.now() + next.expiresInMs,
+              ).toISOString(),
+            }),
+            {
+              remainingMs: 10_000,
+              safetyMarginMs: marginMs,
+              monotonicNow: () => clock,
+            },
+          );
+          let deadline = 10_000;
+          const left = () => Math.max(0, deadline - marginMs - clock);
+          try {
+            for (const step of steps) {
+              setSystemTime(new Date(Date.now() + step.wallJumpMs));
+              clock += step.advanceMs;
+              expect(beat.leaseLeftMs).toBe(left());
+              next = step;
+              await beat.beatOnce();
+              deadline = Math.max(deadline, clock + step.remainingMs);
+              expect(beat.leaseLeftMs).toBe(left());
+            }
+            for (const past of [-1, 0, 1, 3_600_000]) {
+              clock = deadline - marginMs + past;
+              expect(beat.leaseLeftMs).toBe(Math.max(0, -past));
+            }
+            expect(lost).toEqual([]);
+          } finally {
+            setSystemTime();
+          }
+        },
+      ),
+      { examples },
+    );
   });
 
-  test.each([
-    [30_000, 1_000, 5_000, 30_000],
-    [10_000, 4_000, 30_000, 34_000],
-    [30_000, 0, 30_000, 30_000],
-  ])(
-    "renewal keeps deadline %i with send %i and remainder %i at %i",
-    (deadline, sentAt, remainingMs, expected) => {
-      expect(renewedLeaseDeadline(deadline, { sentAt, remainingMs })).toBe(
-        expected,
+  test("a grant never shortens the lease: beats in flight together, answered in any order, leave the latest end any of them won", async () => {
+    type Beat = { advanceMs: number; remainingMs: number };
+    const beats = fc
+      .array(
+        fc.record({
+          advanceMs: fc.integer({ min: 0, max: 2_000 }),
+          remainingMs: fc.integer({ min: 0, max: 60_000 }),
+        }),
+        { minLength: 1, maxLength: 6 },
+      )
+      .chain((sent) =>
+        fc.tuple(
+          fc.constant(sent),
+          fc.shuffledSubarray(
+            sent.map((_, index) => index),
+            { minLength: sent.length },
+          ),
+        ),
       );
-    },
-  );
+    const examples: [[Beat[], number[]]][] = [
+      [[[{ advanceMs: 1_000, remainingMs: 5_000 }], [0]]],
+      [[[{ advanceMs: 4_000, remainingMs: 30_000 }], [0]]],
+      [
+        [
+          [
+            { advanceMs: 0, remainingMs: 50_000 },
+            { advanceMs: 1_000, remainingMs: 5_000 },
+          ],
+          [0, 1],
+        ],
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(beats, async ([sent, order]) => {
+        let clock = 0;
+        const answers: { resolve: (response: HeartbeatResponse) => void }[] =
+          [];
+        const { heartbeat: beat, lost } = heartbeat(
+          () => {
+            const answered = Promise.withResolvers<HeartbeatResponse>();
+            answers.push(answered);
+            return answered.promise;
+          },
+          {
+            remainingMs: 30_000,
+            safetyMarginMs: 1_000,
+            monotonicNow: () => clock,
+          },
+        );
+        const sentAt: number[] = [];
+        const beaten: Promise<void>[] = [];
+        for (const { advanceMs } of sent) {
+          clock += advanceMs;
+          sentAt.push(clock);
+          beaten.push(beat.beatOnce());
+        }
+        let deadline = 30_000;
+        for (const index of order) {
+          const remainingMs = sent[index]?.remainingMs ?? 0;
+          answers[index]?.resolve(answer(remainingMs));
+          await beaten[index];
+          deadline = Math.max(deadline, (sentAt[index] ?? 0) + remainingMs);
+          expect(beat.leaseLeftMs).toBe(deadline - 1_000 - clock);
+        }
+        expect(lost).toEqual([]);
+      }),
+      { examples },
+    );
+  });
 
-  test.each([
-    [10_000, 50, 25],
-    [300, 10_000, 300],
-    [300, 1, 0],
-    [300, 0, 0],
-  ])(
-    "next beat with interval %i and budget %i is due in %i",
-    (interval, left, delay) => {
-      expect(nextHeartbeatDelay(interval, left)).toBe(delay);
-    },
-  );
+  test("the next beat is due within the interval and by half of the lease left, and no sooner than both allow", () => {
+    assertProperty(
+      fc.property(
+        fc.integer({ min: 1, max: 120_000 }),
+        fc.integer({ min: 0, max: 240_000 }),
+        (intervalMs, leftMs) => {
+          const delay = nextHeartbeatDelay(intervalMs, leftMs);
+          expect(Number.isInteger(delay) && delay >= 0).toBe(true);
+          expect(delay).toBeLessThanOrEqual(intervalMs);
+          expect(delay * 2).toBeLessThanOrEqual(leftMs);
+          expect(delay === intervalMs || (delay + 1) * 2 > leftMs).toBe(true);
+        },
+      ),
+      {
+        examples: [
+          [10_000, 50],
+          [300, 10_000],
+          [300, 1],
+          [300, 0],
+        ],
+      },
+    );
+  });
 
   test("injected clock renews across wall jumps beyond the original TTL, then loses exactly at the safety margin", async () => {
     let unreachable = false;
@@ -483,8 +624,12 @@ describe("Heartbeat", () => {
     startsAt: number;
     lastsMs: number;
     intervalMs: number;
+    /** How much earlier than asked each timer fires, in turn. */
+    early?: number[];
   }) {
     const answers: { sentAt: number; status: number }[] = [];
+    const early = input.early ?? [];
+    let wakes = 0;
     const lost: { at: number; reason: string }[] = [];
     const instance = new Heartbeat({
       gateway: {
@@ -511,7 +656,8 @@ describe("Heartbeat", () => {
       intervalMs: input.intervalMs,
       lease: { remainingMs: 30_000, sentAt: timer.now() },
       monotonicNow: timer.now,
-      scheduleTimer: timer.schedule,
+      scheduleTimer: (run, ms) =>
+        timer.schedule(run, ms - (early[wakes++ % early.length] ?? 0)),
       safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
       onLost: (reason) => lost.push({ at: timer.now(), reason }),
     });
@@ -550,27 +696,148 @@ describe("Heartbeat", () => {
 
   // The stack's 15s `docker compose stop postgres` keeps it from answering
   // for up to 16.2s; any instant between two beats can be where it starts.
-  test.each(Array.from({ length: 41 }, (_, step) => step * 50))(
-    "on the default lease clock, a 16.2s database outage starting %ims into a beat interval keeps the lease",
-    async (phase) => {
-      const {
-        answers,
-        heartbeat: beat,
-        lost,
-      } = outage({
-        startsAt: 10_000 + phase,
-        lastsMs: 16_200,
-        intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
-      });
-      beat.start();
-      await timer.advance(60_000);
-      await beat.stop();
+  test("on the default lease clock, a database outage of up to 16.2s keeps the lease wherever in a beat interval it starts, timers firing early or not", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: WORKER_HEARTBEAT_INTERVAL_MS }),
+        fc.integer({ min: 0, max: 16_200 }),
+        fc.array(fc.integer({ min: 0, max: 500 }), { maxLength: 4 }),
+        async (phase, lastsMs, early) => {
+          timer = new FakeClock();
+          const {
+            answers,
+            heartbeat: beat,
+            lost,
+          } = outage({
+            startsAt: 10_000 + phase,
+            lastsMs,
+            intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+            early,
+          });
+          beat.start();
+          await timer.advance(60_000);
+          // A beat may still be on its way at the end: its answer lands while
+          // the stop waits.
+          await stop(beat);
 
-      expect(lost).toEqual([]);
-      expect(answers.some((a) => a.status === 503)).toBe(true);
-      expect(answers.at(-1)?.status).toBe(200);
-    },
-  );
+          expect(lost).toEqual([]);
+          expect(answers.at(-1)?.status).toBe(200);
+          // The gateway is down exactly over the outage, and an outage of two
+          // intervals or more meets at least one beat.
+          const down = (at: number) =>
+            at >= 10_000 + phase && at < 10_000 + phase + lastsMs;
+          expect(answers.map(({ status }) => status)).toEqual(
+            answers.map(({ sentAt }) => (down(sentAt) ? 503 : 200)),
+          );
+          if (lastsMs >= 2 * WORKER_HEARTBEAT_INTERVAL_MS) {
+            expect(answers.some(({ status }) => status === 503)).toBe(true);
+          }
+        },
+      ),
+      {
+        examples: Array.from(
+          { length: 41 },
+          (_, step): [number, number, number[]] => [step * 50, 16_200, []],
+        ),
+      },
+    );
+  });
+
+  // Runs of beats answered 200 or 503, each after a wait or as the lease
+  // runs out; past the plan, every beat is answered 200 at once.
+  test("on the default lease clock, the lease is given up the instant no accepted beat has renewed it, and nothing landing then or later revives it", async () => {
+    type Run = {
+      ok: boolean;
+      beats: number;
+      lands: { afterMs: number } | { fromEndMs: number };
+    };
+    const runs = fc.array(
+      fc.record({
+        ok: fc.boolean(),
+        beats: fc.integer({ min: 1, max: 15 }),
+        lands: fc.oneof(
+          fc.record({ afterMs: fc.integer({ min: 0, max: 3_000 }) }),
+          fc.record({ fromEndMs: fc.constantFrom(-1, 0, 1) }),
+        ),
+      }),
+      { minLength: 1, maxLength: 6 },
+    );
+    const fail = (beats: number, lands: Run["lands"]): Run => ({
+      ok: false,
+      beats,
+      lands,
+    });
+    const examples: [Run[]][] = [
+      [[fail(15, { afterMs: 1_000 })]],
+      [[fail(15, { fromEndMs: 0 })]],
+      [
+        [
+          fail(9, { afterMs: 1_000 }),
+          { ok: true, beats: 1, lands: { fromEndMs: 0 } },
+        ],
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(runs, async (plan) => {
+        timer = new FakeClock();
+        const beats = plan.flatMap((run) => Array<Run>(run.beats).fill(run));
+        const landed: { sentAt: number; at: number; ok: boolean }[] = [];
+        const lost: number[] = [];
+        let sent = 0;
+        const instance: Heartbeat = new Heartbeat({
+          gateway: {
+            heartbeat: async () => {
+              const { ok, lands } = beats[sent++] ?? {
+                ok: true,
+                lands: { afterMs: 20 },
+              };
+              const sentAt = timer.now();
+              await timer.sleep(
+                "afterMs" in lands
+                  ? lands.afterMs
+                  : instance.leaseLeftMs + lands.fromEndMs,
+              );
+              landed.push({ sentAt, at: timer.now(), ok });
+              if (!ok) {
+                throw new WorkerGatewayRequestError(
+                  503,
+                  "BACKEND_UNAVAILABLE",
+                  "Storage is unavailable, retry later",
+                  true,
+                );
+              }
+              return answer(30_000);
+            },
+          },
+          scope: () => scope,
+          attemptState: () => "running",
+          intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+          lease: { remainingMs: 30_000, sentAt: timer.now() },
+          monotonicNow: timer.now,
+          scheduleTimer: timer.schedule,
+          safetyMarginMs: WORKER_LEASE_SAFETY_MARGIN_MS,
+          onLost: () => lost.push(timer.now()),
+        });
+        instance.start();
+        await timer.advance(60_000);
+
+        // Only a 200 that lands before the lease's end moves it; the lease is
+        // given up at that end, and no answer landing then or later counts.
+        let deadline = 30_000;
+        let givenUpAt: number | undefined;
+        for (const { sentAt, at, ok } of landed) {
+          if (at >= deadline - WORKER_LEASE_SAFETY_MARGIN_MS) break;
+          if (ok) deadline = Math.max(deadline, sentAt + 30_000);
+        }
+        if (deadline - WORKER_LEASE_SAFETY_MARGIN_MS <= 60_000) {
+          givenUpAt = deadline - WORKER_LEASE_SAFETY_MARGIN_MS;
+        }
+        expect(lost).toEqual(givenUpAt === undefined ? [] : [givenUpAt]);
+        await stop(instance);
+      }),
+      { examples },
+    );
+  });
 
   test("on a 5s interval the same outage loses the lease when it starts late in the interval", async () => {
     const lostAt: number[] = [];

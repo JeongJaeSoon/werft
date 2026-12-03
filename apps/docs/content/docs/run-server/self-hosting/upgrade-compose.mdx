@@ -86,6 +86,8 @@ status의 적용 release·서비스 health·ready를 확인한다. 기존 세션
 
 pending.json이 남으면 start와 이전 release로의 upgrade가 거부된다. 원인을 고친 뒤 pending과 동일한 대상 release로 다시 upgrade한다. 영향 세션 목록이 바뀌면 예전 승인 파일을 재사용하지 않는다. start_fresh는 이전 context를 버린다.
 
+올린 뒤 같은 Compose 네트워크에 둔 내부 모델 서버나 MCP 서버로 가는 호출이 거절되면 5분 기다린다. 등록과 discover는 `address_not_allowed`로 거절되고, 세션의 호출은 egress proxy 로그에 `Credential route denied`와 `is the installation's own`을 남긴다. 컨테이너를 다시 만들면서 그 대상이, 다시 만들기 전의 Werft 컴포넌트가 알린 주소를 받은 것이다. Werft는 프로세스가 알린 주소를 마지막 알림부터 5분 동안 막는다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)의 `EGRESS_PRIVATE_DENY_HOSTS`). 대상 컨테이너를 다시 띄워도 Docker가 같은 주소를 다시 주므로 풀리지 않는다.
+
 ## 되돌리기
 
 이전 release를 적용하는 일도 upgrade 검사와 [실행 전 게이트](#실행-전-게이트)의 rollback 하한을 따른다. 새 schema·checkpoint를 모르는 빌드로 단순히 이미지 태그만 되돌리지 않는다. 아직 새 release가 뜨지 않은 pending 실패에서는 이전 release 적용이 거부되므로 같은 대상으로 복구한다.
@@ -142,6 +144,27 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 - **control-host를 먼저 올리고, worker도 같은 upgrade에서 끝까지 올린다.** [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 된다. 이전 worker는 지금처럼 untracked 256 MiB에서 checkpoint를 거절한다. 새 worker가 이전 control-host에 붙으면 큰 파일을 조각으로 담은 checkpoint를 이전 control-host가 거절한다.
 - **작업 공간 quota가 상한보다 작으면 quota에 먼저 닿는다.** untracked 파일은 세션의 workspace에 있으므로, 10 GiB를 쓰려면 `EXECUTION_WORKSPACE_QUOTA_MB`(Helm은 `worker.workspace.quotaMb`, 기본 4096)도 그만큼 있어야 한다. 복원에는 쓰는 중인 조각 하나(256 MiB 이하)가 더 든다([worker 작업 공간](/run-server/self-hosting/reference/storage)).
 - 되돌린 빌드는 256 MiB를 넘는 파일을 조각으로 담은 checkpoint와 다른 경로의 같은 내용을 다시 쓴 checkpoint를 읽지 못해, 그 세션은 그 checkpoint에서 이어 가지 못한다.
+
+### 앱이 superuser가 아닌 role로 DB에 붙는 릴리스
+
+이 릴리스부터 Compose 설치의 앱(api·scheduler·reconciler·slack·maintenance)은 superuser(`POSTGRES_USER`)가 아니라 행 권한만 가진 role `werft_app`으로 DB에 붙는다([앱이 DB에 붙는 role](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). role은 migrate가 만든다. migration은 없다. Kubernetes(chart) 설치에는 바뀌는 것이 없다.
+
+**올리기 전에 새 필수 값 `POSTGRES_APP_PASSWORD`를 정해 env 파일에 더한다.** 영문, 숫자, `.` `_` `~` `-`만 쓰고 `POSTGRES_PASSWORD`와 다른 값으로 한다. 값이 없으면 `upgrade`는 compose의 `POSTGRES_APP_PASSWORD must be set for test-ops` 줄을 보이고 멈춘다.
+
+```bash
+printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
+```
+
+**평소 순서대로 올린다.** [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 그대로 따른다. 앞선 control-host 이미지를 둔 중간 release에서도 migrate가 role을 만들고, 앞선 control-host가 그 role로 붙는다.
+
+**올린 뒤 앱의 연결을 확인한다.** DB 컨테이너의 `psql`([DB 지연 진단](/run-server/self-hosting/diagnose-database))에서 아래를 실행한다. 앱의 연결은 모두 `werft_app`이어야 한다.
+
+```sql
+SELECT usename, count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
+```
+
+**되돌리기.** 앞선 release로 되돌리면 앱은 다시 superuser로 붙는다. role은 남지만 앞선 release는 쓰지 않는다. env 파일의 `POSTGRES_APP_PASSWORD`도 그대로 둔다.
 
 ### 멈춘 턴의 허용을 다시 판정하는 릴리스
 
