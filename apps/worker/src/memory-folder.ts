@@ -16,6 +16,7 @@ import {
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_HARVEST_PATH_MAX_LENGTH,
   MEMORY_HARVEST_UNREAD_MAX_FILES,
+  MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_PATH_MAX_DEPTH,
   type MemoryAccess,
   type MemoryFilesRequest,
@@ -44,10 +45,14 @@ export type MemoryChange = {
   baseRevision: number | null;
   body: Buffer | null;
   /**
-   * Set for what stands in the folder and is no memory file a request could
-   * name: it is never handed in, only named for the server's record.
+   * Set for what stands in the folder and is never handed in, only named
+   * for the server's record: what is no memory file a request could name
+   * (`path`), the folder itself among them when it cannot be listed, and a
+   * file larger than the folder holds (`size`), which is not read: `bytes`
+   * is then its size, and the body none.
    */
-  refused?: "path";
+  refused?: "path" | "size";
+  bytes?: number;
 };
 
 type HarvestScope = Omit<MemoryHarvestRequest, "files" | "unread">;
@@ -128,9 +133,16 @@ export function harvestCalls(
       (empty + sized(file) + 1 > REQUEST_BODY_MAX_BYTES ? "size" : null);
     const unread = reason !== null && {
       path: change.path,
-      bytes: change.body?.length ?? 0,
+      bytes: change.bytes ?? change.body?.length ?? 0,
+      // A folder that could not be listed is the turn's one line, as the
+      // server's own refusal of a whole turn is: keyed by session and turn.
       body_sha256: createHash("sha256")
-        .update(change.body ?? "")
+        .update(
+          change.refused === "path" &&
+            change.path === MEMORY_HARVEST_WHOLE_TURN_PATH
+            ? `${scope.session_id}:${scope.turn_id}`
+            : (change.body ?? ""),
+        )
         .digest("hex"),
       reason,
     };
@@ -296,16 +308,26 @@ export class MemoryFolder {
    * UTF-8, a directory deeper than a memory file's path goes, and what
    * cannot be read are each named as refused, and the walk goes on: it
    * never steps into such a directory, so no path it names grows past what
-   * the system takes.
+   * the system takes. A file larger than the folder holds is named by its
+   * size and never read, whatever its size is. A folder that cannot be
+   * listed at all is named as the turn, and none of its files as deleted.
    */
   changes(): MemoryChange[] {
     const found = new Map<string, Buffer>();
-    const refused = new Map<string, Buffer>();
+    const refused = new Map<
+      string,
+      { body: Buffer; refused: "path" | "size"; bytes?: number }
+    >();
     // What could not be read: a file the folder had there is not known gone.
     const unread: string[] = [];
-    const refuse = (path: string, body = NOTHING) => {
+    const refuse = (path: string, body = NOTHING, large?: number) => {
       if (refused.size < MEMORY_HARVEST_UNREAD_MAX_FILES) {
-        refused.set(path.slice(0, MEMORY_HARVEST_PATH_MAX_LENGTH), body);
+        refused.set(
+          path.slice(0, MEMORY_HARVEST_PATH_MAX_LENGTH),
+          large === undefined
+            ? { body, refused: "path" }
+            : { body, refused: "size", bytes: large },
+        );
       }
     };
     // `depth` is how many segments the path of a file right in `directory` has.
@@ -315,7 +337,7 @@ export class MemoryFolder {
         names = readdirSync(directory, { encoding: "buffer" });
       } catch {
         unread.push(prefix);
-        if (prefix !== "") refuse(prefix);
+        refuse(prefix === "" ? MEMORY_HARVEST_WHOLE_TURN_PATH : prefix);
         return;
       }
       for (const listed of names) {
@@ -330,9 +352,14 @@ export class MemoryFolder {
               refuse(`${shown}/`);
             } else walk(path, `${shown}/`, depth + 1);
           } else if (info.isFile() && bytes.subarray(-MD.length).equals(MD)) {
-            const body = readFileSync(path);
-            if (name === null) refuse(shown, body);
-            else found.set(shown, body);
+            if (info.size > MEMORY_FOLDER_MAX_BYTES) {
+              unread.push(shown);
+              refuse(shown, NOTHING, info.size);
+            } else {
+              const body = readFileSync(path);
+              if (name === null) refuse(shown, body);
+              else found.set(shown, body);
+            }
           }
         } catch {
           unread.push(shown, `${shown}/`);
@@ -358,8 +385,8 @@ export class MemoryFolder {
         changes.push({ path, baseRevision: had.revision, body: null });
       }
     }
-    for (const [path, body] of refused) {
-      changes.push({ path, baseRevision: null, body, refused: "path" });
+    for (const [path, named] of refused) {
+      changes.push({ path, baseRevision: null, ...named });
     }
     return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
@@ -431,7 +458,8 @@ export class MemoryFolder {
 /**
  * What a harvest came to. The counts are for the worker's log, which never
  * names a path or a body; `notice` is what the next turn's input starts
- * with, when another session changed lines this one changed too.
+ * with, when another session changed lines this one changed too, or a file
+ * was refused as merged with another session's changes.
  */
 export type MemoryHarvested = {
   changed: number;
@@ -442,6 +470,13 @@ export type MemoryHarvested = {
 
 const NOTICE_MAX_LINES = 20;
 const NOTICE_LINE_MAX_LENGTH = 200;
+// By code point: a cut inside a surrogate pair would leave half a character.
+const cut = (line: string): string => {
+  const points = [...line];
+  return points.length > NOTICE_LINE_MAX_LENGTH
+    ? `${points.slice(0, NOTICE_LINE_MAX_LENGTH).join("")}...`
+    : line;
+};
 
 /**
  * The line a turn's input starts with after a harvest merged this session's
@@ -452,16 +487,33 @@ export function unmergedInputLine(
   files: readonly { path: string; lines: readonly string[] }[],
 ): string | undefined {
   const named = files.flatMap((file) =>
-    file.lines.map(
-      (line) =>
-        `${file.path}: ${line.length > NOTICE_LINE_MAX_LENGTH ? `${line.slice(0, NOTICE_LINE_MAX_LENGTH)}...` : line}`,
-    ),
+    file.lines.map((line) => `${file.path}: ${cut(line)}`),
   );
   if (named.length === 0) return undefined;
   const more = named.length - NOTICE_MAX_LINES;
   return [
-    "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's stay where they were, and yours were added at the end of the file. Read these files again and settle the lines when a turn lets you write memory:",
+    "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:",
     ...named.slice(0, NOTICE_MAX_LINES).map((line) => `- ${line}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
+
+/**
+ * The line a turn's input starts with after a harvest whose file was
+ * refused only as merged with another session's changes: the session's own
+ * change to it is gone from its folder, and nothing else tells the engine
+ * so.
+ */
+export function unkeptInputLine(
+  files: readonly { path: string; reason: string }[],
+): string | undefined {
+  if (files.length === 0) return undefined;
+  const more = files.length - NOTICE_MAX_LINES;
+  return [
+    "Your last changes to these memory files were not kept: merged with another session's changes, each file was refused for the reason beside it. Your folder has them as they were before your last turn. Read them again before you change them:",
+    ...files
+      .slice(0, NOTICE_MAX_LINES)
+      .map((file) => `- ${cut(file.path)} (${file.reason})`),
     ...(more > 0 ? [`- and ${more} more`] : []),
   ].join("\n");
 }
@@ -538,13 +590,23 @@ export function sessionMemoryFolder(
       }
       open = undefined;
       held.taken(mine.changes, mine.answered);
-      const notice = unmergedInputLine(
-        mine.answered.flatMap((file) =>
-          file.outcome === "accepted" && file.unmerged !== undefined
-            ? [{ path: file.path, lines: file.unmerged }]
-            : [],
+      const told = [
+        unmergedInputLine(
+          mine.answered.flatMap((file) =>
+            file.outcome === "accepted" && file.unmerged !== undefined
+              ? [{ path: file.path, lines: file.unmerged }]
+              : [],
+          ),
         ),
-      );
+        unkeptInputLine(
+          mine.answered.flatMap((file) =>
+            file.outcome === "refused" && file.merged === true
+              ? [{ path: file.path, reason: file.reason }]
+              : [],
+          ),
+        ),
+      ].filter((line) => line !== undefined);
+      const notice = told.length === 0 ? undefined : told.join("\n\n");
       return {
         ...(notice === undefined ? {} : { notice }),
         changed: mine.changes.length,

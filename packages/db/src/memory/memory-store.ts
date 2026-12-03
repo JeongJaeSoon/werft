@@ -286,6 +286,7 @@ async function harvestIn(
     path: string,
     body: string,
     reason: MemoryHarvestRefusalReason,
+    merged = false,
   ): Promise<FileOutcome> => {
     await recordRefusal(db, {
       workspaceId,
@@ -294,7 +295,14 @@ async function harvestIn(
       bodySha256: sha256(body),
       reason,
     });
-    return { result: { path, outcome: "refused", reason } };
+    return {
+      result: {
+        path,
+        outcome: "refused",
+        reason,
+        ...(merged ? { merged: true as const } : {}),
+      },
+    };
   };
 
   const harvestFile = async (
@@ -325,6 +333,7 @@ async function harvestIn(
       file.verdict ??
       checkMemoryFile({ path: file.path, body, variableValues });
     let unmerged: string[] = [];
+    let merged = false;
     if (
       verdict.kind !== "refused" &&
       doc?.currentRevision != null &&
@@ -334,8 +343,41 @@ async function harvestIn(
     ) {
       // Another session changed the file since this one's copy was mounted:
       // neither one's lines are dropped for the other's.
-      const current =
-        (await revisionBody(db, doc.id, doc.currentRevision)) ?? "";
+      const [now] = await db
+        .select({
+          body: memoryRevisions.body,
+          sessionId: memoryRevisions.authorSessionId,
+          turn: memoryRevisions.authorTurnId,
+          unmerged: memoryRevisions.unmerged,
+        })
+        .from(memoryRevisions)
+        .where(
+          and(
+            eq(memoryRevisions.documentId, doc.id),
+            eq(memoryRevisions.revision, doc.currentRevision),
+          ),
+        );
+      const current = now?.body ?? "";
+      if (
+        state === "active" &&
+        now?.sessionId === turn.sessionId &&
+        now.turn === turn.turn
+      ) {
+        // The turn's own hand-in of this file, sent again because its answer
+        // was lost: nothing is written twice, and the answer is the same,
+        // the lines it could not merge included.
+        return {
+          result: {
+            path: file.path,
+            outcome: "accepted",
+            revision: doc.currentRevision,
+            body: current === body ? null : current,
+            ...(now.unmerged !== null && now.unmerged.length > 0
+              ? { unmerged: now.unmerged }
+              : {}),
+          },
+        };
+      }
       const base =
         file.baseRevision === null
           ? ""
@@ -343,9 +385,10 @@ async function harvestIn(
       unmerged = unmergedLines({ current, base, mine: body });
       body = mergeIndexLines({ current, base, mine: body });
       verdict = checkMemoryFile({ path: file.path, body, variableValues });
+      merged = true;
     }
     if (verdict.kind === "refused") {
-      return refuse(db, file.path, body, verdict.reason);
+      return refuse(db, file.path, body, verdict.reason, merged);
     }
     const bodySha256 = sha256(body);
     if (state === "active" && doc?.bodySha256 === bodySha256) {
@@ -408,6 +451,7 @@ async function harvestIn(
       authorSessionId: turn.sessionId,
       authorTurnId: turn.turn,
       sources,
+      unmerged: unmerged.length > 0 ? unmerged : null,
       adoptedAt: clean ? new Date() : null,
     });
     const written = move.current === "written";

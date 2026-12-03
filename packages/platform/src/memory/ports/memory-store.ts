@@ -72,7 +72,16 @@ export type MemoryHarvestFileResult =
   | { path: string; outcome: "quarantined"; revision: number }
   | { path: string; outcome: "deleted" }
   | { path: string; outcome: "unchanged" }
-  | { path: string; outcome: "refused"; reason: MemoryHarvestRefusalReason };
+  | {
+      path: string;
+      outcome: "refused";
+      reason: MemoryHarvestRefusalReason;
+      /**
+       * Refused only as merged with another session's change: what the
+       * session handed in passed the checks alone.
+       */
+      merged?: true;
+    };
 
 export type MemoryHarvestResult =
   | { refused: MemoryHarvestRefusal }
