@@ -24,7 +24,19 @@ const TAG =
     entry.tag.endsWith("_agent_workspace_mcp_receipt_word"),
   )?.tag ?? "agent_workspace_mcp_receipt_word";
 
-const NAMES = ["gapOff", "gapSwap", "gapOn", "kept", "early", "after"] as const;
+const NAMES = [
+  "gapOff",
+  "gapSwap",
+  "gapOn",
+  "kept",
+  "early",
+  "after",
+  "flipOn",
+  "flipOff",
+  "failedGap",
+  "swing",
+  "afterFailed",
+] as const;
 type Name = (typeof NAMES)[number];
 
 let client: PGlite;
@@ -66,29 +78,19 @@ const offRow = (agentId: string, serverId: string) =>
     [agentId, workspaceId, serverId],
   );
 
-// A save by a control-host from before default-on, as v0.6.6 makes it: its
-// rows are the servers it reads as on, a save makes them the servers named,
-// and its receipt names both lists.
-async function olderSave(agentId: string, serverIds: string[], at?: string) {
-  const found = await client.query<{ server_id: string }>(
-    "SELECT server_id FROM agent_workspace_mcp_servers WHERE agent_id = $1 ORDER BY server_id",
-    [agentId],
-  );
-  const listed = (ids: string[]) =>
-    JSON.stringify(ids.map((id) => ({ id, name: nameOf(id) })));
-  await client.query(
-    "DELETE FROM agent_workspace_mcp_servers WHERE agent_id = $1 AND NOT (server_id = ANY($2::uuid[]))",
-    [agentId, serverIds],
-  );
-  for (const serverId of serverIds) {
-    await client.query(
-      "INSERT INTO agent_workspace_mcp_servers (agent_id, workspace_id, server_id, added_by_user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
-      [agentId, workspaceId, serverId, admin],
-    );
-  }
+const listed = (ids: string[]) =>
+  JSON.stringify(ids.map((id) => ({ id, name: nameOf(id) })));
+
+async function writeReceipt(
+  agentId: string,
+  before: string[],
+  after: string[],
+  at?: string,
+  status = "succeeded",
+) {
   await client.query(
     `INSERT INTO receipts (id, owner_id, operation, target_ref, status, result, created_at)
-     VALUES ($1, $2, 'set_agent_workspace_mcp', $3, 'succeeded',
+     VALUES ($1, $2, 'set_agent_workspace_mcp', $3, $8,
        jsonb_build_object('agent_id', $4::text, 'before', $5::jsonb, 'after', $6::jsonb),
        coalesce($7::timestamptz, now()))`,
     [
@@ -99,12 +101,52 @@ async function olderSave(agentId: string, serverIds: string[], at?: string) {
         workspace_id: workspaceId,
       }),
       agentId,
-      listed(found.rows.map((row) => row.server_id)),
-      listed(serverIds),
+      listed(before),
+      listed(after),
       at ?? null,
+      status,
     ],
   );
 }
+
+// A save by a control-host from before default-on, as v0.6.6 makes it: its
+// rows are the servers it reads as on, a save makes them the servers named,
+// and its receipt names both lists.
+async function olderSave(agentId: string, serverIds: string[], at?: string) {
+  const found = await client.query<{ server_id: string }>(
+    "SELECT server_id FROM agent_workspace_mcp_servers WHERE agent_id = $1 ORDER BY server_id",
+    [agentId],
+  );
+  await client.query(
+    "DELETE FROM agent_workspace_mcp_servers WHERE agent_id = $1 AND NOT (server_id = ANY($2::uuid[]))",
+    [agentId, serverIds],
+  );
+  for (const serverId of serverIds) {
+    await client.query(
+      "INSERT INTO agent_workspace_mcp_servers (agent_id, workspace_id, server_id, added_by_user_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+      [agentId, workspaceId, serverId, admin],
+    );
+  }
+  await writeReceipt(
+    agentId,
+    found.rows.map((row) => row.server_id),
+    serverIds,
+    at,
+  );
+}
+
+// A save by this release, the way the Access tab makes it.
+const saveHere = (name: Name, serverIds: string[]) =>
+  createPostgresAgentWorkspaceMcpStore(db).put({
+    workspaceId,
+    agentId: agent[name],
+    serverIds,
+    userId: admin,
+    principal: { ownerId: workspaceId } as Principal,
+    managerRoles: ["admin"],
+  });
+const secondsFromNow = (seconds: number) =>
+  new Date(Date.now() + seconds * 1000).toISOString();
 
 const start = async (name: Name) =>
   (await captureWorkspaceMcpStart(db, release[name]))?.servers.map(
@@ -237,6 +279,22 @@ beforeAll(async () => {
     [agent.early],
   );
 
+  // Turned off by this release, then on, off and on again from an earlier
+  // console. Each receipt is ten seconds after the one before.
+  await saveHere("flipOn", [s2]);
+  await olderSave(agent.flipOn, [s1, s2], secondsFromNow(10));
+  await olderSave(agent.flipOn, [s2], secondsFromNow(20));
+  await olderSave(agent.flipOn, [s1, s2], secondsFromNow(30));
+  // Off since the default-on migration, then on and off again from an
+  // earlier console: the oldest word is on, the newest off.
+  await offRow(agent.flipOff, s1);
+  await olderSave(agent.flipOff, [s1], "2026-12-02T00:00:00Z");
+  await olderSave(agent.flipOff, [], "2026-12-03T00:00:00Z");
+  // A save that failed: its receipt names a change that never happened.
+  await offRow(agent.failedGap, s1);
+  await onRow(agent.failedGap, s2);
+  await writeReceipt(agent.failedGap, [s2], [s1], undefined, "failed");
+
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
 });
 
@@ -275,6 +333,22 @@ test("a word older than the off pair leaves the pair off", async () => {
   expect(await start("early")).toEqual(["s2"]);
 });
 
+test("a pair turned off, on, off and on again ends as the newest receipt says, not the oldest", async () => {
+  expect(await pairs("flipOn")).toEqual({ on: ["s1", "s2"], off: [] });
+  expect(await start("flipOn")).toEqual(["s1", "s2"]);
+  expect(await both("flipOn")).toBe(0);
+});
+
+test("a pair off, turned on and off again by an earlier console stays off, and the oldest word does not turn it on", async () => {
+  expect(await pairs("flipOff")).toEqual({ on: [], off: ["s1"] });
+  expect(await start("flipOff")).toEqual(["s2"]);
+});
+
+test("a failed save's receipt written before the migration moves no pair", async () => {
+  expect(await pairs("failedGap")).toEqual({ on: ["s2"], off: ["s1"] });
+  expect(await start("failedGap")).toEqual(["s2"]);
+});
+
 test("running the migration again changes nothing", async () => {
   const sql = readFileSync(join(MIGRATIONS_FOLDER, `${TAG}.sql`), "utf8");
   const was = await tables();
@@ -282,7 +356,7 @@ test("running the migration again changes nothing", async () => {
     await client.exec(statement);
   }
   expect(await tables()).toEqual(was);
-  expect(was.off).toHaveLength(5);
+  expect(was.off).toHaveLength(7);
 });
 
 test("after the migration, a save from an earlier console takes effect at once", async () => {
@@ -328,6 +402,27 @@ test("a save here of the servers already on mends a pair left in both tables", a
       managerRoles: ["admin"],
     }),
   ).toEqual({ outcome: "saved", receiptId: null });
+});
+
+test("saves from this release and from an earlier console in turn leave the pair as the newest receipt says", async () => {
+  await saveHere("swing", [s2]);
+  expect(await pairs("swing")).toEqual({ on: ["s2"], off: ["s1"] });
+  await olderSave(agent.swing, [s1, s2]);
+  expect(await pairs("swing")).toEqual({ on: ["s1", "s2"], off: [] });
+  await saveHere("swing", [s2]);
+  expect(await pairs("swing")).toEqual({ on: ["s2"], off: ["s1"] });
+  await olderSave(agent.swing, [s1, s2]);
+  expect(await pairs("swing")).toEqual({ on: ["s1", "s2"], off: [] });
+  expect(await start("swing")).toEqual(["s1", "s2"]);
+  await olderSave(agent.swing, [s2]);
+  expect(await pairs("swing")).toEqual({ on: ["s2"], off: ["s1"] });
+  expect(await start("swing")).toEqual(["s2"]);
+});
+
+test("a failed save's receipt written after the migration moves no pair", async () => {
+  await writeReceipt(agent.afterFailed, [s1, s2], [s2], undefined, "failed");
+  expect(await pairs("afterFailed")).toEqual({ on: [], off: [] });
+  expect(await start("afterFailed")).toEqual(["s1", "s2"]);
 });
 
 test("deleting a server takes its off pairs and its rows", async () => {
