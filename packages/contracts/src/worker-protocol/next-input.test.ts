@@ -5,6 +5,8 @@ import {
 } from "../domain/memory.ts";
 import {
   MEMORY_HARVEST_PATH_MAX_LENGTH,
+  type MemoryHarvestRequest,
+  type MemoryHarvestResponse,
   memoryFilesRequestSchema,
   memoryFilesResponseSchema,
   memoryHarvestRequestSchema,
@@ -108,9 +110,9 @@ describe("the memory folder on the wire", () => {
       path: "big.md",
       bytes: 70_000,
       body_sha256: "0".repeat(64),
-      reason: "size",
+      reason: "size" as const,
     };
-    const harvest = {
+    const harvest: MemoryHarvestRequest = {
       ...scope,
       turn_id: "3",
       files: [
@@ -145,7 +147,7 @@ describe("the memory folder on the wire", () => {
         refused,
       });
     }
-    const files = [
+    const files: Extract<MemoryHarvestResponse, { files: unknown }>["files"] = [
       { path: "a.md", outcome: "accepted", revision: 3, body: null },
       { path: "MEMORY.md", outcome: "accepted", revision: 4, body: "- all\n" },
       { path: "b.md", outcome: "quarantined", revision: 1 },

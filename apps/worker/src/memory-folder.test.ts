@@ -537,7 +537,7 @@ describe("the agent's memory folder on a worker", () => {
         const names = request.files.map((file) => file.path);
         asked.push(names);
         if (fail === "throw") throw new Error("unreachable");
-        if (fail === "refuse") return { refused: "no_turn" };
+        if (fail === "refuse") return { refused: "turn_not_read_write" };
         return {
           files: names.map((path) => ({
             path,
@@ -576,7 +576,9 @@ describe("the agent's memory folder on a worker", () => {
 
     // Refused part way, the turn's memory ends: what was taken stays, the rest goes.
     write("d.md", "e.md");
-    await expect(failingAfterFirst("refuse")).rejects.toThrow("no_turn");
+    await expect(failingAfterFirst("refuse")).rejects.toThrow(
+      "turn_not_read_write",
+    );
     port.turnEnded();
     expect(readdirSync(path).sort()).toEqual(["a.md", "b.md", "c.md", "d.md"]);
     expect(mode(path)).toBe(0o555);
@@ -586,6 +588,62 @@ describe("the agent's memory folder on a worker", () => {
     port.turnStarts("read_write");
     expect((await port.harvest(SCOPE as never)).changed).toBe(0);
     expect(asked).toEqual([]);
+  });
+
+  test("the index file goes in once though the harvest takes several requests and is asked again, and the folder keeps it as the server merged it", async () => {
+    const asked: MemoryHarvestRequest["files"][] = [];
+    let down = false;
+    const merged = "- theirs\n- others\n- mine\n";
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: [
+          {
+            path: "MEMORY.md",
+            revision: 7,
+            body_sha256: "0".repeat(64),
+            body: "- theirs\n",
+          },
+        ],
+      }),
+      memoryHarvest: async (request) => {
+        asked.push(request.files);
+        if (down) throw new Error("unreachable");
+        return {
+          files: request.files.map((file) => ({
+            path: file.path,
+            outcome: "accepted" as const,
+            revision: 8,
+            // Another session added a line since this folder was laid out.
+            body: file.path === "MEMORY.md" ? merged : null,
+          })),
+        };
+      },
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    writeFileSync(join(path, "MEMORY.md"), "- theirs\n- mine\n");
+    for (const name of ["a.md", "b.md"]) {
+      writeFileSync(join(path, name), "y".repeat(40 * 1024));
+    }
+    const cut = port.harvest(SCOPE as never);
+    // The first request, with the index, is out; the second finds no server.
+    down = true;
+    await expect(cut).rejects.toThrow("unreachable");
+    down = false;
+    await port.harvest(SCOPE as never);
+    expect(asked.map((files) => files.map((file) => file.path))).toEqual([
+      ["MEMORY.md", "a.md"],
+      ["b.md"],
+      ["b.md"],
+    ]);
+    expect(readFileSync(join(path, "MEMORY.md"), "utf8")).toBe(merged);
+    // The next turn's edit starts from the merged revision.
+    port.turnStarts("read_write");
+    writeFileSync(join(path, "MEMORY.md"), `${merged}- next\n`);
+    await port.harvest(SCOPE as never);
+    expect(asked.at(-1)).toEqual([
+      { path: "MEMORY.md", base_revision: 8, body: `${merged}- next\n` },
+    ]);
   });
 
   test("a path that would leave the folder is refused before anything is written to it", () => {

@@ -524,11 +524,11 @@ function slackAsk(kind?: "member" | "guest" | "external") {
 }
 
 describe(`what a turn hands in at its end (${ENGINE})`, () => {
-  const note = (path = "note.md", body = "- kept\n") => ({
-    path,
-    base_revision: null,
-    body,
-  });
+  const note = (
+    path = "note.md",
+    body = "- kept\n",
+    base_revision: number | null = null,
+  ) => ({ path, base_revision, body });
 
   /** Hands the session's next turn out and finalizes it; its id. */
   async function ended(
@@ -606,6 +606,73 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
       refused: "memory_off",
     });
     expect(await kept(worker)).toEqual([]);
+  });
+
+  test("a turn handed in over several requests is judged at each: with the agent's setting lowered between two, the first one's file stays and the second is refused whole", async () => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write");
+    const turnId = await ended(gateway, worker);
+    expect(
+      await handIn(gateway, worker, turnId, [note("first.md")]),
+    ).toMatchObject({ files: [{ path: "first.md", outcome: "accepted" }] });
+    await db
+      .update(agents)
+      .set({ memoryAccess: "read_only" })
+      .where(eq(agents.id, worker.agentId));
+    expect(await handIn(gateway, worker, turnId, [note("second.md")])).toEqual({
+      refused: "turn_not_read_write",
+    });
+    expect(await kept(worker)).toEqual(["first.md"]);
+  });
+
+  test("the index file a turn hands in is merged once, however many requests the turn takes and whichever of them is sent again", async () => {
+    const gateway = gatewayAt();
+    const worker = await memberSession(gateway, "read_write");
+    const other = await memberSession(gateway, "read_write", 2);
+    expect(other.agentId).toBe(worker.agentId);
+    const index = async () => {
+      const [file] = (
+        await memoryOf().folder(
+          worker.workspaceId as never,
+          worker.agentId as AgentId,
+        )
+      ).filter((kept) => kept.path === "MEMORY.md");
+      return { revision: file?.revision, body: file?.body };
+    };
+    const line = (name: string) => `- [${name}](${name}.md)\n`;
+
+    // Both sessions' folders were laid out from revision 1 of the index.
+    await handIn(gateway, other, await ended(gateway, other), [
+      note("MEMORY.md", line("a")),
+    ]);
+    const turnId = await ended(gateway, worker);
+    await handIn(gateway, other, await ended(gateway, other), [
+      note("MEMORY.md", line("a") + line("theirs"), 1),
+    ]);
+
+    const first = [
+      note("MEMORY.md", line("a") + line("mine"), 1),
+      note("mine.md"),
+    ];
+    const merged = line("a") + line("theirs") + line("mine");
+    expect(await handIn(gateway, worker, turnId, first)).toMatchObject({
+      files: [
+        { path: "MEMORY.md", outcome: "accepted", revision: 3, body: merged },
+        { path: "mine.md", outcome: "accepted" },
+      ],
+    });
+    // The turn's later request names no index, and leaves it as it stands.
+    await handIn(gateway, worker, turnId, [note("later.md")]);
+    expect(await index()).toEqual({ revision: 3, body: merged });
+    // A request whose answer was lost is sent again as it was: nothing new.
+    await handIn(gateway, worker, turnId, [note("later.md")]);
+    await handIn(gateway, worker, turnId, first);
+    expect(await index()).toEqual({ revision: 3, body: merged });
+    expect((await kept(worker)).sort()).toEqual([
+      "MEMORY.md",
+      "later.md",
+      "mine.md",
+    ]);
   });
 
   test("only the last turn the session handed out hands anything in: an earlier turn's name carries nothing, though that turn was read-write", async () => {
