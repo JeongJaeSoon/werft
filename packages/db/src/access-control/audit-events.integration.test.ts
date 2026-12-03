@@ -206,6 +206,39 @@ integration("audit log reader on PostgreSQL", () => {
     ]);
   });
 
+  test("a turn's summary of MCP refusals past its cap says so; every other receipt reads no reason", async () => {
+    const ownerId = await workspace();
+    const refusal = (at: string, operation: string, reason: string) =>
+      receipt(ownerId, at, {
+        operation,
+        targetRef: { session_id: randomUUID(), turn_id: "1", request_id: null },
+        status: "failed",
+        result: { server_id: "wiki", reason },
+      });
+    const summary = await refusal(
+      instant(1, "000003"),
+      "call_mcp",
+      "more_refusals",
+    );
+    const ordinary = await refusal(
+      instant(1, "000002"),
+      "call_mcp",
+      "tool_not_allowed",
+    );
+    const other = await refusal(
+      instant(1, "000001"),
+      "update_member",
+      "more_refusals",
+    );
+
+    const page = await reader().page(ownerId, {}, undefined, 10);
+    expect(page.items.map((row) => [row.id, row.reason_code])).toEqual([
+      [summary, "more_refusals"],
+      [ordinary, null],
+      [other, null],
+    ]);
+  });
+
   test("lists only the retention window, for both tables", async () => {
     const ownerId = await workspace({ audit_retention_days: 30 });
     const inside = await decision(ownerId, instant(29, "000000"));
