@@ -1105,20 +1105,22 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ### 전이 표
 
+이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 3 × 바랄 값 3 × 누가 3: admin(웹), 운영자 CLI, admin이 아닌 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says…" 하나가 DB 하나에서 칸마다 새 에이전트로 모두 돈다. 칸마다 응답, 스위치 값, receipt, 버퍼, 턴 넷(큐에 든 것, 아직 안 든 것, leased, 운영자의 것), 보고 방식 여섯 링크를 표에서 계산한 값과 견주고, 실패하면 메시지가 `off → on by admin`처럼 칸 이름으로 시작한다. 고지 승인 줄(없음, 철회, 살아 있음)과 Slack 설치 철회는 칸마다 바뀌어 들고, 어느 칸의 결과도 바꾸지 않는다.
+
 | 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
-| `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "off → shadow needs no approval…", "off → shadow needs no live Slack install either" |
-| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "shadow → off empties the buffer and holds nothing new", "shadow → off and a change to on cancel nothing", "shadow ↔ off moves no report mode" |
-| `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "shadow → on is taken, from the web and the operator CLI, and keeps the buffer", "off·shadow → on gives the open threads that follow the rollout per_step" |
-| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
-| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "the value it holds changes nothing and writes no receipt" |
+| `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "each value held, value asked and caller goes as the table says…"의 칸 `off → shadow by admin`, `off → shadow by operator_cli` |
+| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → off by …` |
+| `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → on by …` |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `on → shadow by …`, `on → off by …` |
+| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 같은 값 칸(`off → off by …` 등) |
 
 ### 막을 전이
 
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
-| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing", "on reaches nothing but through shadow: every way to on starts there" |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "each value held, value asked and caller goes as the table says…"의 칸 `off → on by admin`, `off → on by operator_cli`, `on → on by …` |
+| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "each value held, value asked and caller goes as the table says…"의 칸 `… by member` 9개, `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
 
 `rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
 
@@ -1138,9 +1140,9 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ### 지킬 성질
 
-- `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "on reaches nothing but through shadow: every way to on starts there".
+- `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "each value held, value asked and caller goes as the table says…"의 끝 단언(DB의 모든 `set_conversation_rollout` receipt 가운데 `after`가 `on`인 것의 `before`는 `shadow`뿐이다).
 - 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 발급은 에이전트 줄을 다른 무엇(binding, 토픽, 글 표시)보다 먼저 잡는다. 비공개 채널의 승인도 에이전트 줄(`FOR NO KEY UPDATE`)을 binding보다 먼저 잡으므로, binding을 쥔 발급이 에이전트를 기다리는 고리가 없다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 그래서 채널 긴급 정지(에이전트 `KEY SHARE`)와 내림이 같이 들어올 수 있고, 둘은 큐 잠금 → permit → 턴 → 판단 버퍼의 같은 순서로 잡는다. `off`로 내릴 때 판단 버퍼를 턴을 끝낸 뒤에 지우는 까닭이다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
-- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each change writes one receipt in its transaction; leaving on names rollout_lowered", "the value it holds changes nothing and writes no receipt".
+- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each value held, value asked and caller goes as the table says…"(바뀐 칸마다 receipt 하나와 그 내용, 나머지 칸은 0개, 끝에서 receipt 수 = 바뀐 칸 수).
 - 대화 gate(`conversationGate`)는 스위치만 본다. `off`면 닫히고(`rollout_off`) `shadow`·`on`이면 열린다. 시험: "it follows the switch alone".
 - 이 변경은 저장된 스위치 값을 바꾸지 않는다. `off`인 에이전트는 승인 줄이 있든 없든 배포 뒤에도 `off`로 남아 글을 쥐지 않고 채널 안내도 쓰지 않는다. 시험: "an agent at off, approved or not, stays off and does not listen".
 - 승인이 서 있던 동안에는 세 길(올릴 때 판단, 철회, reconciler)이 승인 없는 에이전트의 스위치를 `off`로 두었다. 다만 gate는 바로 닫혀도 저장값은 reconciler가 내릴 때까지 올라가 있었다. 승인 없는 Slack 팀이 더해졌거나 살아 있는 설치가 없어졌는데 reconciler가 아직 내리지 못한 에이전트(다음 pass 전, dry-run, 실패)는 배포 뒤 gate가 열린다. 옛 gate가 닫은 것은 판단과 채널 안내뿐이고 버퍼에 담는 일은 저장값을 봤으므로, 기한이 남은 버퍼의 글도 판단된다. 설치와 듣는 채널이 있으면 새 글도 담긴다. 배포 바로 전에 `packages/db/src/surface/raised-without-notice-approval.sql`로 그런 에이전트를 찾는다. 쿼리와 배포 사이에 승인 충족이나 대상을 바꾸는 설치·연결·스위치 변경이 있으면 다시 돌린다. 옛 reconciler가 남아 있는 동안(배포 중, 되돌림) dry-run이 아닌 그 pass는 승인 없이 올라간 에이전트를 다시 보고 스위치를 `off`로 내리고 담긴 글을 지운다. 그래서 스위치는 옛 reconciler가 모두 내려간 뒤에 올린다. 설치가 없어 목록에 오른 에이전트는 gate가 열려도 설치가 되살아나기 전에는 글을 받지 않는다. 시험: "the pre-deploy check for raised agents the approval held closed".
