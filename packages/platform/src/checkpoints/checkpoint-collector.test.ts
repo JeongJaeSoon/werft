@@ -618,6 +618,57 @@ describe("superseded revisions", () => {
   });
 });
 
+describe("finalize's reads", () => {
+  test("hash a checkpoint's large objects one at a time, not all at once", async () => {
+    const big = new Uint8Array(40 * 1024 * 1024);
+    const directory = nextDirectory(0);
+    const files: (ObjectRef & { path: string })[] = [];
+    for (const name of ["a", "b", "c"]) {
+      big[0] = name.charCodeAt(0);
+      files.push({
+        ...(await upload(`${directory}untracked/${name}`, big)),
+        path: `${name}.bin`,
+      });
+    }
+    const stream = objects.stream.bind(objects);
+    let open = 0;
+    let most = 0;
+    objects.stream = async (key, version) => {
+      const body = await stream(key, version);
+      if (body === undefined || !files.some((file) => file.key === key)) {
+        return body;
+      }
+      open += 1;
+      most = Math.max(most, open);
+      return (async function* () {
+        try {
+          yield* body;
+        } finally {
+          open -= 1;
+        }
+      })();
+    };
+    const published = await publish(0, "attempt-a", [], (manifest) => ({
+      ...manifest,
+      workspace: {
+        ...manifest.workspace,
+        untracked: [...manifest.workspace.untracked, ...files],
+      },
+    }));
+
+    const result = await finalizeCheckpoint(service(), session.commit, {
+      checkpoint: published.checkpoint,
+      fence: fenceOf("attempt-a"),
+      now: new Date("2026-09-24T00:00:00.000Z"),
+      sessionId,
+      turnId: null,
+    });
+
+    expect(result).toEqual({ outcome: "committed", revision: 0 });
+    expect(most).toBe(1);
+  });
+});
+
 describe("a bundle chain", () => {
   test("a base bundle stays while a kept checkpoint builds on it, though its own revision goes", async () => {
     const chain = await createGitBundleChain();

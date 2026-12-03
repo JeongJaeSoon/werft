@@ -51,6 +51,35 @@ export async function inBatches<T, R>(
   return results;
 }
 
+/**
+ * Runs reads so that the bytes they read at once stay within `limit`; one
+ * read larger than it runs alone. A long-lived process frees the chunks of
+ * reads running side by side later than they arrive, so reading a large
+ * checkpoint all at once costs a multiple of its size for a while.
+ */
+export function readGate(limit: number) {
+  let held = 0;
+  let waiting: Array<() => void> = [];
+  return async function read<T>(
+    bytes: number,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const need = Math.min(Math.max(bytes, 0), limit);
+    while (held > 0 && held + need > limit) {
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    }
+    held += need;
+    try {
+      return await run();
+    } finally {
+      held -= need;
+      const woken = waiting;
+      waiting = [];
+      for (const wake of woken) wake();
+    }
+  };
+}
+
 // Codec registries are plain objects; inherited keys are not codecs.
 export function own<T>(record: Readonly<Record<string, T>>, key: string) {
   return Object.hasOwn(record, key) ? record[key] : undefined;

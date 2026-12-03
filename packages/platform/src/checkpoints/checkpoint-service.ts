@@ -48,6 +48,7 @@ import {
   keepSet,
   own,
   parentOf,
+  readGate,
   sha256,
 } from "./checkpoint-support.ts";
 import type {
@@ -353,6 +354,8 @@ export type ProtectedCommitsTrust = {
 };
 
 export const DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS = 2;
+/** How many bytes of one manifest's objects are read to be hashed at once. */
+export const DIGEST_BYTES_IN_FLIGHT = 64 * 1024 * 1024;
 export const DEFAULT_MAX_RESTORE_FALLBACKS = 3;
 // How many checkpoints one protectedCommits call judges at once; their
 // bundle verifications queue on the same gate as every other.
@@ -766,6 +769,7 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     shared?: SharedReads,
     remembered?: RememberedVerdict,
   ): Promise<Problem | undefined> {
+    const reading = readGate(DIGEST_BYTES_IN_FLIGHT);
     const transcriptRefs = [
       ...manifest.transcripts.root.parts,
       ...Object.values(manifest.transcripts.subagents).flatMap(
@@ -918,8 +922,12 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
       }
       if (ref.version !== undefined) pinned?.note(ref.key, ref.version, head);
       if (known) return undefined;
-      const body = await (shared?.digest(ref.key, ref.version, ref.bytes) ??
-        digestObject(objects, ref.key, ref.version, ref.bytes));
+      const body = await reading(
+        ref.bytes,
+        () =>
+          shared?.digest(ref.key, ref.version, ref.bytes) ??
+          digestObject(objects, ref.key, ref.version, ref.bytes),
+      );
       if (body === undefined) {
         return broken(
           `manifest references a missing object: ${ref.key}${versionSuffix(ref.version)}`,
