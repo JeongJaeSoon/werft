@@ -9419,6 +9419,7 @@ export interface components {
                 };
                 /** @description A decision's outcome, or a receipt's status. */
                 outcome: string;
+                /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
                 reason_code: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
@@ -9473,6 +9474,7 @@ export interface components {
             };
             /** @description A decision's outcome, or a receipt's status. */
             outcome: string;
+            /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
             reason_code: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;

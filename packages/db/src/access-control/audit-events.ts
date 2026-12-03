@@ -234,6 +234,12 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 operation: receipts.operation,
                 targetRef: receipts.targetRef,
                 status: receipts.status,
+                // Only this fixed word leaves `result`: without it the
+                // turn's one summary reads as a single refusal.
+                reasonCode: sql<string | null>`CASE
+                  WHEN ${receipts.operation} = 'call_mcp'
+                    AND ${receipts.result} ->> 'reason' = 'more_refusals'
+                  THEN 'more_refusals' END`,
               })
               .from(receipts)
               .where(
@@ -282,7 +288,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             action: row.operation,
             target: receiptTarget(row.targetRef as TargetRef),
             outcome: row.status,
-            reason_code: null,
+            reason_code: row.reasonCode,
             surface: null,
           };
         }),

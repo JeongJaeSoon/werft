@@ -17659,6 +17659,7 @@
                   "description": "A decision's outcome, or a receipt's status."
                 },
                 "reason_code": {
+                  "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                   "type": [
                     "string",
                     "null"
@@ -17892,6 +17893,7 @@
                 "description": "A decision's outcome, or a receipt's status."
               },
               "reason_code": {
+                "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                 "type": [
                   "string",
                   "null"
