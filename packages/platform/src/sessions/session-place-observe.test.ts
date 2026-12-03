@@ -191,6 +191,14 @@ describe("a turn queued on a session asks Slack again about its channels first",
       },
       { started: CONVERSATION },
     ]);
+    // A Slack mention's own decision asked about its channel already.
+    const mentioned = setup();
+    await mentioned.service.createSession(caller("slack"), {
+      ...start,
+      parentConversationId: CONVERSATION,
+      placeObserved: ["C0SHARED"],
+    } as never);
+    expect(mentioned.steps[0]).toMatchObject({ asked: ["C0SHARED"] });
     // Without a conversation there is no channel yet to ask about.
     const plain = setup();
     await plain.service.createSession(caller("api"), start as never);

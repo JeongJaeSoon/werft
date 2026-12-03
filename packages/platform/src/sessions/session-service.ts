@@ -964,6 +964,8 @@ export function createSessionService(deps: {
         origin?: SessionInputOrigin;
         traceContext?: string;
         task?: AcceptSessionTask;
+        /** As `appendMessage`'s: channels already asked about as it came. */
+        placeObserved?: readonly string[];
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -1186,10 +1188,13 @@ export function createSessionService(deps: {
       // A session made under a conversation answers in its channel, which
       // may have been shared since with no event to say so.
       if (input.parentConversationId !== undefined) {
-        await observePlace({
-          agentId: release.agent_id,
-          parentConversationId: input.parentConversationId,
-        });
+        await observePlace(
+          {
+            agentId: release.agent_id,
+            parentConversationId: input.parentConversationId,
+          },
+          input.placeObserved,
+        );
       }
       const result = await inputs.acceptInputAtomic({
         principal: actor,

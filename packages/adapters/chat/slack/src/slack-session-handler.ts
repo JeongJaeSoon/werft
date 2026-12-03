@@ -3323,7 +3323,12 @@ export function createSlackSessionHandler(
         message,
       },
       ...(shareScope === undefined ? {} : { shareScope }),
-      ...(parent === null ? {} : { parentConversationId: parent.id }),
+      ...(parent === null
+        ? {}
+        : {
+            parentConversationId: parent.id,
+            placeObserved: [slackMessage.channel_id],
+          }),
       origin: messageOrigin(slackMessage, { topic: slackInput }),
     });
     onCreated();
