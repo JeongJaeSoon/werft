@@ -2409,6 +2409,13 @@
       "when": 1796288300654,
       "tag": "0436_agent_packages_enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 437,
+      "version": "7",
+      "when": 1796325361041,
+      "tag": "0437_attempt_memory_mounted_at",
+      "breakpoints": true
     }
   ]
 }

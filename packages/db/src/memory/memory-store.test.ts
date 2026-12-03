@@ -65,8 +65,12 @@ describe("an agent's memory folder in the database", () => {
     await client.close();
   });
 
-  /** A new agent with memory on and one session of its release. */
-  async function agentWithSession(access = "read_write") {
+  /**
+   * A new agent with memory on and one session of its release, whose one
+   * attempt was handed the agent's folder, empty as it is, unless `handed`
+   * is false: an older worker's attempt.
+   */
+  async function agentWithSession(access = "read_write", handed = true) {
     const releaseId = await makeFixtureRelease(db, { workspaceId });
     const { rows } = await client.query<{ agent_id: string }>(
       "SELECT agent_id FROM agent_releases WHERE id = $1",
@@ -101,6 +105,11 @@ describe("an agent's memory folder in the database", () => {
     );
     let sequence = 0;
     const attemptId = `att_${randomUUID()}` as AttemptId;
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+      [attemptId, sessionId],
+    );
+    if (handed) await memory.recordMount(attemptId, []);
     /**
      * The session's next turn, judged `judged` and handed to the session's
      * one attempt; its reference. `handedOut` marks it started, as a turn a
@@ -808,6 +817,54 @@ describe("an agent's memory folder in the database", () => {
       outcome: "refused",
       reason: "folder_size",
     });
+  });
+
+  test("an attempt handed an empty folder is marked as handed it, with no file row, and its turn's first file is kept; an attempt handed none is refused whole though its turn was judged read-write", async () => {
+    const mountOf = async (attemptId: AttemptId) => {
+      const { rows } = await client.query<{ handed: boolean; files: number }>(
+        "SELECT a.memory_mounted_at IS NOT NULL AS handed, (SELECT count(*)::int FROM memory_mounts m WHERE m.attempt_id = a.id) AS files FROM attempts a WHERE a.id = $1",
+        [attemptId],
+      );
+      return rows;
+    };
+    const first = await agentWithSession();
+    expect(await mountOf(first.attemptId)).toEqual([
+      { handed: true, files: 0 },
+    ]);
+    expect(
+      await memory.harvest(await first.turn(), [put("first.md", "- first\n")]),
+    ).toEqual({
+      files: [
+        { path: "first.md", outcome: "accepted", revision: 1, body: null },
+      ],
+    });
+
+    const older = await agentWithSession("read_write", false);
+    expect(await mountOf(older.attemptId)).toEqual([
+      { handed: false, files: 0 },
+    ]);
+    expect(
+      await memory.harvest(await older.turn("read_write"), [
+        put("older.md", "- older\n"),
+      ]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("an attempt handed its folder again keeps the time it was first handed it", async () => {
+    const { attemptId } = await agentWithSession();
+    const at = async () =>
+      (
+        await client.query<{ at: string }>(
+          "SELECT memory_mounted_at::text AS at FROM attempts WHERE id = $1",
+          [attemptId],
+        )
+      ).rows[0]?.at;
+    const first = await at();
+    expect(first).toMatch(/^\d{4}-/);
+    await new Promise((done) => setTimeout(done, 5));
+    await memory.recordMount(attemptId, []);
+    expect(await at()).toBe(first as string);
   });
 
   test("a mount records which revision of each file an attempt got", async () => {

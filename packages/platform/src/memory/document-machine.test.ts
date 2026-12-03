@@ -92,36 +92,62 @@ describe("whether a turn may hand its files in", () => {
   const other = "22222222-2222-4222-8222-222222222222" as AgentId;
   const turnLevels: (MemoryAccess | null)[] = [null, ...MEMORY_ACCESS_VALUES];
 
-  test("every agent setting, ceiling, turn judgment and session agent", () => {
+  test("every agent setting, ceiling, turn judgment, session agent and attempt, handed the folder or not", () => {
     for (const agentAccess of MEMORY_ACCESS_VALUES) {
       for (const ceiling of MEMORY_ACCESS_VALUES) {
         for (const turnAccess of turnLevels) {
           for (const sessionAgentId of [agent, other, null]) {
-            const got = memoryHarvestRefusal({
-              agentId: agent,
-              sessionAgentId,
-              agentAccess,
-              ceiling,
-              turnAccess,
-            });
-            const want =
-              sessionAgentId !== agent
-                ? "other_agent"
-                : agentAccess === "off" || ceiling === "off"
-                  ? "memory_off"
-                  : agentAccess === "read_write" &&
-                      ceiling === "read_write" &&
-                      turnAccess === "read_write"
-                    ? null
-                    : "turn_not_read_write";
-            expect(
-              got,
-              `${agentAccess} ${ceiling} ${turnAccess} ${sessionAgentId}`,
-            ).toBe(want);
+            for (const mounted of [true, false]) {
+              const got = memoryHarvestRefusal({
+                agentId: agent,
+                sessionAgentId,
+                agentAccess,
+                ceiling,
+                turnAccess,
+                mounted,
+              });
+              const want =
+                sessionAgentId !== agent
+                  ? "other_agent"
+                  : agentAccess === "off" || ceiling === "off"
+                    ? "memory_off"
+                    : !mounted
+                      ? "memory_not_mounted"
+                      : agentAccess === "read_write" &&
+                          ceiling === "read_write" &&
+                          turnAccess === "read_write"
+                        ? null
+                        : "turn_not_read_write";
+              expect(
+                got,
+                `${agentAccess} ${ceiling} ${turnAccess} ${sessionAgentId} ${mounted}`,
+              ).toBe(want);
+            }
           }
         }
       }
     }
+  });
+
+  test("an attempt that was handed no folder hands nothing in, though the setting, the ceiling and the turn all say read-write", () => {
+    const handsIn = (
+      mounted: boolean,
+      turnAccess: MemoryAccess | null = "read_write",
+      agentAccess: MemoryAccess = "read_write",
+    ) =>
+      memoryHarvestRefusal({
+        agentId: agent,
+        sessionAgentId: agent,
+        agentAccess,
+        ceiling: "read_write",
+        turnAccess,
+        mounted,
+      });
+    expect(handsIn(true)).toBeNull();
+    expect(handsIn(false)).toBe("memory_not_mounted");
+    expect(handsIn(false, "read_only")).toBe("memory_not_mounted");
+    expect(handsIn(false, null)).toBe("memory_not_mounted");
+    expect(handsIn(false, "read_write", "off")).toBe("memory_off");
   });
 
   test("a read-write turn is closed by a setting or a ceiling that is read-only when it hands in, whatever it was judged", () => {
@@ -132,6 +158,7 @@ describe("whether a turn may hand its files in", () => {
         agentAccess,
         ceiling,
         turnAccess: "read_write",
+        mounted: true,
       });
     expect(handsIn("read_write", "read_write")).toBeNull();
     expect(handsIn("read_only", "read_write")).toBe("turn_not_read_write");

@@ -3692,6 +3692,10 @@ export const attempts = pgTable(
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),
+    // When this attempt was handed its agent's memory folder to lay out, an
+    // empty one too. Null for an attempt handed none: its turns hand nothing
+    // in.
+    memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

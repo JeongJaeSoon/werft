@@ -1,6 +1,6 @@
 {
-  "id": "a7caf025-35cf-4d72-8c1e-01833fa82f9b",
-  "prevId": "cddf692f-0f21-4062-b2d9-544f895be70a",
+  "id": "c08a1613-8cec-48d0-8a35-526020217e74",
+  "prevId": "a7caf025-35cf-4d72-8c1e-01833fa82f9b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3180,6 +3180,12 @@
         "model": {
           "name": "model",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "memory_mounted_at": {
+          "name": "memory_mounted_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
