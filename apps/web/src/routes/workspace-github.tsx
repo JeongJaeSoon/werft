@@ -78,7 +78,6 @@ import {
   NewKeyDialog,
 } from "./workspace-github-app-dialogs.tsx";
 import { githubNavigation } from "./workspace-github-new-app.tsx";
-import { PullRequestSettingsCard } from "./workspace-github-pull-request.tsx";
 import {
   defaultInstallation,
   outsideInstallations,
@@ -164,11 +163,6 @@ function WorkspaceGitHubScreen() {
               connected ? (
                 <>
                   <FeaturesCard settings={settings} onOutcome={setOutcome} />
-                  <PullRequestSettingsCard
-                    key={settings.data.pull_request_revision}
-                    settings={settings.data}
-                    onOutcome={setOutcome}
-                  />
                   <GitHubUserLinkRow
                     settings={settings}
                     onOutcome={setOutcome}
