@@ -41,6 +41,8 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_candidates",
   "memory_derivations",
   "memory_documents",
+  "memory_index_lines",
+  "memory_mounts",
   "memory_promotions",
   "memory_revisions",
   "memory_tombstones",
