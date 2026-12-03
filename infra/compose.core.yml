@@ -274,6 +274,9 @@ services:
     # hands the choice of what dies to the OOM killer, and lowering the limit
     # without the cap does the same. A cap below 512 MiB is refused at startup.
     mem_limit: ${API_MEMORY_MB:-7168}m
+    # Like the other long-running services: an api the OOM killer or a crash
+    # ended comes back on its own rather than waiting for someone to start it.
+    restart: unless-stopped
     ports:
       # Loopback only; a local development listener has no business on
       # other hosts' interfaces even in api-key mode.

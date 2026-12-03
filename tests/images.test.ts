@@ -999,8 +999,10 @@ describe("compose and workflow agree with the Dockerfiles", () => {
 
   // After a host restart only services with a restart policy come back.
   // postgres, the API and LocalStack had none, so a rebooted single server
-  // stayed down until `test-ops.sh start`.
-  test("the test-ops stack restarts postgres, the API and LocalStack with the host, the local stack does not", () => {
+  // stayed down until `test-ops.sh start`. The API restarts in every stack,
+  // like the scheduler beside it: one the OOM killer ended stayed down, and
+  // every worker lost its session with it.
+  test("the test-ops stack restarts postgres, the API and LocalStack with the host; the local stack restarts only the API", () => {
     const testOps = layeredServices<ComposeService>([
       ...TEST_OPS_LAYERS,
       TEST_OPS_STORE_LAYERS.localstack,
@@ -1011,8 +1013,8 @@ describe("compose and workflow agree with the Dockerfiles", () => {
         restart: "unless-stopped",
       });
     const local = layeredServices<ComposeService>(LOCAL_LAYERS);
-    for (const name of ["postgres", "api"])
-      expect(local[name]?.restart).toBeUndefined();
+    expect(local.postgres?.restart).toBeUndefined();
+    expect(local.api?.restart).toBe("unless-stopped");
   });
 
   test("every compose service rotates its json-file log at 50 MB × 5", () => {
