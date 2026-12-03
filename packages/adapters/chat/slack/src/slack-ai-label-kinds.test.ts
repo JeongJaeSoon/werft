@@ -479,14 +479,20 @@ describe("the AI line on outbox rows", () => {
     );
   });
 
-  // Found by the property above: the cut added a backtick here.
-  test("inline code right after inline code at a section's end goes on whole, with no backtick added", () => {
-    const text = `${"x".repeat(2_985)}\`aa\`\`${"b".repeat(17)}\`${"x".repeat(50)}`;
-    const pieces = (
-      (slackTextSections(text) ?? []) as { text: { text: string } }[]
-    ).map((block) => block.text.text);
-    expect(pieces.length).toBeGreaterThan(1);
-    expect(readsBack(text, pieces)).toBe(true);
+  // The first was found by the property above. Both cuts once added a
+  // backtick to the next section.
+  test("a section's end between inline code and the backtick after it adds no backtick", () => {
+    for (const text of [
+      `${"x".repeat(2_985)}\`aa\`\`${"b".repeat(17)}\`${"x".repeat(50)}`,
+      // A backtick of text right after the code, the cut between them.
+      `${"x".repeat(2_992)}\`aa\`\`${"b".repeat(50)}`,
+    ]) {
+      const pieces = (
+        (slackTextSections(text) ?? []) as { text: { text: string } }[]
+      ).map((block) => block.text.text);
+      expect(pieces.length).toBeGreaterThan(1);
+      expect(readsBack(text, pieces)).toBe(true);
+    }
   });
 
   test("a reply with a table never passes 50 blocks: one that would goes as text, with the line once", async () => {
