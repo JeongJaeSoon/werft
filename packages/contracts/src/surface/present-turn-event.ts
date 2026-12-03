@@ -10,6 +10,7 @@ import {
   eventToolResult,
   eventTurnEnd,
   stoppedBackgroundCommands,
+  unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
 
@@ -51,6 +52,7 @@ export type TurnEventMessageKey =
   | "session.event.modelMigrated"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
+  | "session.event.workspacePathsNotRestored"
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
@@ -376,6 +378,18 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         label,
         summary: [
           message(`session.event.approvalCheckpointFailed.${data.reason}`),
+        ],
+      };
+    }
+    const unrestored = unrestoredPathsOf(data);
+    if (unrestored !== null && unrestored.paths.length > 0) {
+      return {
+        label,
+        summary: [
+          message("session.event.workspacePathsNotRestored", {
+            paths: clip(unrestored.paths.join(", ")),
+            count: String(unrestored.count),
+          }),
         ],
       };
     }

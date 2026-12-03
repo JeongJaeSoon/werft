@@ -5,6 +5,11 @@ import {
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
 import { DEFAULT_MAX_BODY_BYTES_IN_FLIGHT } from "../apps/egress-proxy/src/credential.ts";
+import {
+  sessionsEn,
+  sessionsJa,
+  sessionsKo,
+} from "../packages/react/src/messages/sessions.ts";
 
 // The worker's upload budget and the egress proxy's body budget live in two
 // packages; a worker that sends more at once than the proxy holds gets 503
@@ -24,4 +29,12 @@ describe("a worker's uploads fit the egress proxy's body budget", () => {
       OBJECT_UPLOAD_BYTES_IN_FLIGHT,
     );
   });
+});
+
+// The web console cannot read runtime-core, so its notice writes the number.
+test("the commit limit the web's held notice names is the bundle limit the control plane verifies", () => {
+  const named = `${DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES / 1024 ** 2} MiB`;
+  for (const messages of [sessionsKo, sessionsEn, sessionsJa]) {
+    expect(messages["session.checkpointHeld.tooLarge"]).toContain(named);
+  }
 });

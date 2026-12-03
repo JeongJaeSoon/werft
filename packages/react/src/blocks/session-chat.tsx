@@ -9,6 +9,7 @@ import {
   TURN_EMERGENCY_STOPPED_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
+  unrestoredPathsOf,
 } from "@werft-ai/contracts";
 import {
   Alert,
@@ -196,6 +197,18 @@ export function chatItems(
           id: frame.id,
           at: frame.occurredAt,
           text,
+        });
+      } else if (unrestoredPathsOf(payload.data) !== null) {
+        // What a restore left out is gone from disk; the person may be
+        // counting on it, so it is said in the conversation.
+        items.push({
+          kind: "notice",
+          id: frame.id,
+          at: frame.occurredAt,
+          text: turnSummaryText(
+            presentTurnEvent(payload).summary,
+            formatMessage,
+          ),
         });
       } else if (inputWaitNoticeStage(payload.data) !== null) {
         items.push({

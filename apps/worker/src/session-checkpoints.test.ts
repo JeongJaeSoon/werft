@@ -29,6 +29,7 @@ import {
   DEFAULT_MAX_MANIFEST_BYTES,
   DEFAULT_MAX_MANIFEST_OBJECTS,
   type ImageRuntime,
+  ignoredPathsKey,
   MAX_TRANSCRIPT_PART_BYTES,
   ObjectIntegrityError,
   type ObjectRef,
@@ -1033,7 +1034,10 @@ describe("a publish that fails for a reason other than the mirror", () => {
   const directory = manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1);
   const bundle = new TextEncoder().encode("bundle bytes");
   const captured =
-    (untracked: readonly UntrackedBody[] = []) =>
+    (
+      untracked: readonly UntrackedBody[] = [],
+      ignored: { count: number; paths: string[] } = { count: 0, paths: [] },
+    ) =>
     async (input: {
       bundlePath: string;
       root: string;
@@ -1051,6 +1055,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
           },
           gitCommit: "c".repeat(40),
           headCommit: "c".repeat(40),
+          ignored,
           sources: [],
           untracked: await placed(input.root, untracked),
         },
@@ -1395,6 +1400,77 @@ describe("a publish that fails for a reason other than the mirror", () => {
     ]);
   });
 
+  test("a manifest put answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let busy = 1;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith("/manifest.json") && busy > 0) {
+        busy -= 1;
+        throw answered(503);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).not.toBeNull();
+    expect(slept).toEqual([1_000]);
+    expect(
+      h.warnings
+        .filter(({ event }) => event === "worker.checkpoint.upload_busy")
+        .map(({ fields }) => String(fields?.key).endsWith("/manifest.json")),
+    ).toEqual([true]);
+  });
+
+  test("a given-up attempt stops waiting out a busy store, and sends nothing more", async () => {
+    const abandonment = new AbortController();
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms, signal) => {
+        slept.push(ms);
+        // The lease is lost while the first backoff runs.
+        abandonment.abort();
+        expect(signal.aborted).toBe(true);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let bundlePuts = 0;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle")) {
+        bundlePuts += 1;
+        throw answered(503);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      abandoned: abandonment.signal,
+    });
+
+    expect(ref).toBeNull();
+    expect(slept).toEqual([1_000]);
+    expect(bundlePuts).toBe(1);
+  });
+
   // The publisher reads untracked files back by descriptor, which needs procfs.
   test.skipIf(!existsSync("/proc/self/fd"))(
     "untracked parts go up with no more bytes at once than the upload budget",
@@ -1599,6 +1675,53 @@ describe("a publish that fails for a reason other than the mirror", () => {
     // The transcript mirror flushes on its own; no checkpoint object goes up.
     expect(keys.filter((key) => !key.includes("/transcripts/"))).toEqual([]);
   });
+
+  test.each([
+    [true, "workspace_too_large"],
+    [false, "publish_failed"],
+  ] as const)(
+    "a capture refused for size (%s) is reported as %s",
+    async (overLimit, reason) => {
+      const detail =
+        "the workspace bundle is over the 10 bytes the control plane verifies";
+      const h = harness({
+        captureWorkspace: async () => ({
+          status: "refused",
+          reason: detail,
+          ...(overLimit ? { overLimit: true as const } : {}),
+        }),
+        gateway: handing(),
+      });
+      const claim = await claimOf(h.gateway);
+      const plan = await h.port.restorePlan(
+        claim,
+        new AbortController().signal,
+      );
+      if (plan.mode !== "new" || plan.sessionStore === undefined) {
+        throw new Error("expected a fresh plan with a mirror");
+      }
+      await (plan.sessionStore as TranscriptMirror).append(root, [
+        { type: "user", uuid: "u1", message: "hi" },
+      ]);
+
+      const refusals: CaptureRefusal[] = [];
+      expect(
+        await h.port.capture(ready, {
+          scope: scopeOf(claim),
+          recheck: async () => ready,
+          refused: (refusal) => refusals.push(refusal),
+        }),
+      ).toBeNull();
+
+      expect(
+        h.gateway.checkpointRequests
+          .map((request) => request.preparation)
+          .filter((preparation) => preparation.status === "rejected")
+          .map((preparation) => preparation.reason),
+      ).toEqual([reason]);
+      expect(refusals).toEqual([{ reason, infrastructure: false }]);
+    },
+  );
 });
 
 describe("local branches in a checkpoint", () => {
@@ -2110,6 +2233,7 @@ async function published(
     instructions?: boolean;
     untracked?: boolean;
     partBytes?: number;
+    ignored?: boolean;
   } = {},
 ): Promise<Published> {
   const objects = createMemoryCheckpointObjectStore({
@@ -2148,6 +2272,14 @@ async function published(
   }
   if (options.instructions === true) {
     await writeFile(join(workspace, "CLAUDE.md"), "rules the engine wrote\n");
+  }
+  if (options.ignored === true) {
+    const exclude = join(workspace, ".git", "info", "exclude");
+    const kept = await readFile(exclude, "utf8").catch(() => "");
+    await writeFile(exclude, `${kept}node_modules/\n*.log\n`);
+    await mkdir(join(workspace, "node_modules"));
+    await writeFile(join(workspace, "node_modules", "dep.js"), "x\n");
+    await writeFile(join(workspace, "build output.log"), "x\n");
   }
   const ref = await h.port.capture(ready, {
     scope: scopeOf(claim),
@@ -2250,6 +2382,68 @@ function outage(
 }
 
 describe("SessionCheckpoints restoring a checkpoint", () => {
+  test("names the paths .gitignore kept out of the checkpoint, read from beside its manifest", async () => {
+    const from = await published({ ignored: true });
+    const stored = await from.objects.get(
+      ignoredPathsKey(from.ref.manifest_ref),
+    );
+    expect(JSON.parse(new TextDecoder().decode(stored))).toEqual({
+      count: 2,
+      paths: ["node_modules/"],
+    });
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.unrestored).toEqual({ count: 2, paths: ["node_modules/"] });
+    expect(existsSync(join(workspace, "node_modules"))).toBe(false);
+  });
+
+  test("a checkpoint with nothing kept out stores no list, and its restore names none", async () => {
+    const from = await published();
+    expect(
+      await from.objects.get(ignoredPathsKey(from.ref.manifest_ref)),
+    ).toBeUndefined();
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.unrestored).toBeUndefined();
+    expect(h.warnings).toEqual([]);
+  });
+
+  test("a list that cannot be read costs the notice, not the restore", async () => {
+    const from = await published({ ignored: true });
+    await from.objects.overwrite(
+      ignoredPathsKey(from.ref.manifest_ref),
+      new TextEncoder().encode('{"count":1,"paths":["$(rm -rf ~)"]'),
+    );
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.unrestored).toBeUndefined();
+    expect(plan.restoredRevision).toBe(from.ref.revision);
+    expect(h.warnings.map((logged) => logged.event)).toEqual([
+      "worker.checkpoint.ignored_paths_unread",
+    ]);
+  });
+
   test("puts back the checkout and the transcript, reading each object at the version the checkpoint pinned", async () => {
     const from = await published({ versioned: true, instructions: true });
     expect(from.ref.manifest_version).toBeDefined();

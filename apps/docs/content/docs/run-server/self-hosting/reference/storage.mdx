@@ -286,6 +286,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts
 
 - **남는 것.** 마지막으로 commit된 checkpoint까지다. 어느 turn까지 들었는지는 세션 상세의 `checkpoint_revision`과 `durability.last_checkpointed_turn_id`로 본다. 이 값이 `durability.last_completed_turn_id`와 같으면 마지막으로 완료된 turn까지 들었다.
 - **사라지는 것.** 마지막 checkpoint 뒤의 작업, `.gitignore`·`.git/info/exclude`에 걸린 추적되지 않은 파일(빌드 결과, 의존성, ignore된 `.env`), 작업 디렉터리 밖의 상태(tmpfs HOME의 `git config --global` 등)다. 이미 추적되는 파일은 ignore 규칙에 걸려도 checkpoint에 든다. 남겨야 하는 성과물은 ignore되지 않은 경로(예: `out/`)에 쓴다.
+- **알리는 것.** 복원한 checkpoint에서 그렇게 빠진 경로는 세션의 Slack 스레드와 웹 콘솔의 대화에 한 줄로 알리고, 복원한 뒤 에이전트가 받는 첫 입력 앞에도 같은 내용을 영어로 붙인다. 폴더는 하나로 센다(예: `node_modules/`). 이름은 checkpoint를 저장할 때 manifest 옆의 `ignored.json`에 20개까지 남기고, 나머지와 영문·숫자·`._@+-/` 밖의 글자가 든 이름은 개수로만 센다. 플랫폼이 쓰는 `AGENTS.md`·`CLAUDE.md`는 세지 않는다.
 
 ## 닫힌 세션의 workspace에서 파일 꺼내기
 
