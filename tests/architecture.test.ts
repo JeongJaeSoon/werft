@@ -832,6 +832,22 @@ const contractsSrc = (repo: string) =>
 // Directories every platform domain may use: the shared ports and test helpers.
 const sharedPlatformDirs = new Set(["ports", "testing"]);
 
+// What the shared ports/ holds. A2 lets any domain import it, so a port one
+// domain owns belongs in that domain's ports/. Two stay here although one
+// domain owns them: the conversation turn queue is also read by limits, and
+// the surface outbox store also names an action port; owned there, each
+// would be a Kiel to Wache (L1) or surface to action (R4) import.
+const SHARED_PLATFORM_PORTS = [
+  "catalog-repository-store.ts",
+  "context-fragment-source.ts",
+  "conversation-turn-queue.ts",
+  "identity-store.ts",
+  "installation-hosts.ts",
+  "outbound-http.ts",
+  "surface-outbox-store.ts",
+  "worker-unit-of-work.ts",
+];
+
 async function scriptsIn(directory: string): Promise<string[]> {
   return existsSync(directory) ? (await scriptFiles(directory)).sort() : [];
 }
@@ -1642,7 +1658,7 @@ const fragmentReaderFiles = [
 ];
 const fragmentReaderNamers = [
   /^packages\/platform\/src\/conversations\/context-assembler\.ts$/,
-  /^packages\/platform\/src\/ports\/(?:context-fragment-source|channel-summary-store)\.ts$/,
+  /^packages\/platform\/src\/(?:ports\/context-fragment-source|conversations\/ports\/channel-summary-store)\.ts$/,
   /^packages\/db\/src\/conversations\/(?:context-fragments|channel-summaries)\.ts$/,
   /^apps\/[^/]+\/src\/(?:.*\/)?main\.ts$/,
   /\/src\/testing\//,
@@ -2754,8 +2770,12 @@ describe("architecture", () => {
     const offenders: string[] = [];
     for (const directory of await workspacePackages()) {
       if (directory.endsWith(`${join("packages", "testkit")}`)) continue;
+      // src/test-support/ is test code: scripts/image-prune.sh deletes it
+      // from every published image.
       for (const file of await filesImporting(
-        await sourceFiles(join(directory, "src")),
+        (await sourceFiles(join(directory, "src"))).filter(
+          (file) => !isTestFile(file),
+        ),
         testkit,
       ))
         offenders.push(relative(root, file));
@@ -4008,7 +4028,7 @@ describe("architecture", () => {
           ),
           "packages/platform/src/conversations/context-assembler.ts":
             'import type { ContextFragmentSource } from "../ports/context-fragment-source.ts";\nexport type S = ContextFragmentSource;\n',
-          "packages/platform/src/ports/channel-summary-store.ts":
+          "packages/platform/src/conversations/ports/channel-summary-store.ts":
             "export interface ChannelSummaryStore { read(): void }\n",
           "packages/db/src/conversations/context-fragments.ts":
             'import { createPostgresChannelSummaryStore } from "./channel-summaries.ts";\nexport function createPostgresContextFragmentSource() { return createPostgresChannelSummaryStore; }\n',
@@ -4021,9 +4041,9 @@ describe("architecture", () => {
           "packages/db/src/testing/fixture.ts":
             'import { createPostgresChannelSummaryStore } from "../conversations/channel-summaries.ts";\nexport const f = createPostgresChannelSummaryStore;\n',
           "packages/platform/src/sessions/reply.test.ts":
-            'import type { ChannelSummaryStore } from "../ports/channel-summary-store.ts";\nexport type T = ChannelSummaryStore;\n',
+            'import type { ChannelSummaryStore } from "../conversations/ports/channel-summary-store.ts";\nexport type T = ChannelSummaryStore;\n',
           "packages/platform/src/sessions/reply.ts":
-            'import type { ChannelSummaryStore } from "../ports/channel-summary-store.ts";\nexport type T = ChannelSummaryStore;\n',
+            'import type { ChannelSummaryStore } from "../conversations/ports/channel-summary-store.ts";\nexport type T = ChannelSummaryStore;\n',
           "packages/db/src/conversations/sibling.ts":
             'import { createPostgresContextFragmentSource } from "./context-fragments.ts";\nexport const again = createPostgresContextFragmentSource;\n',
           "packages/adapters/chat/slack/src/peek.ts":
@@ -4061,6 +4081,15 @@ describe("architecture", () => {
         baselineCounts("crossDomainImports"),
       ),
     ).toEqual([]);
+  });
+
+  test("A2: the shared platform ports/ holds only the ports it lists", async () => {
+    const shared = join(platformSrc(root), "ports");
+    expect(
+      (await productSourcesIn(shared)).map((file) =>
+        slashed(relative(shared, file)),
+      ),
+    ).toEqual(SHARED_PLATFORM_PORTS);
   });
 
   test("A2 catches another domain's internals, from a platform or db domain or the shared ports/, but not its ports/, its index.ts or the shared dirs", async () => {

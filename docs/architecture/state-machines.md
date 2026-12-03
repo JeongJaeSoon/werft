@@ -1,6 +1,6 @@
 # 상태 기계
 
-네 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
+다섯 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
 
 절에는 세 가지를 적는다.
 
@@ -490,11 +490,12 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 ### 용어
 
 - **pending 사유**: turn이 checkpoint 없이 끝난 까닭. 세션에 적힌다.
-  - advisory: `background_writer`, `tool_in_flight`, `checkpoint_lease_held`, `publish_failed`. 세션은 계속 일한다.
+  - advisory: `background_writer`, `tool_in_flight`, `checkpoint_lease_held`, `publish_failed`, `workspace_too_large`. 세션은 계속 일한다.
   - blocking(`mirror_error`), exhausted(`transcript_too_large`, `transcript_part_too_large`): 새 turn을 받지 않는다.
 - **`publish_failed`의 두 갈래**: worker는 둘을 구분한다. 세션에 적히는 사유는 같다.
   - 인프라 실패: checkpoint 요청, 업로드, commit이 오류나 503으로 끝났다. worker 로그의 `category`가 `error`다. 잠시 뒤 같은 캡처가 통과할 수 있다.
   - 결정적 거절: 캡처가 스스로 거절했다(작업 공간이 한도를 넘음 등). 로그의 `category`가 `refused`다. 다음 turn이 작업 공간을 고쳐야 통과한다.
+- **`workspace_too_large`**: 결정적 거절 가운데 작업 공간이 체크포인트 저장본 상한(`checkpoint_workspace_limit_bytes`)을 넘은 경우다. `publish_failed` 대신 이 사유로 적힌다. 처음 적힐 때 세션의 Slack 스레드에 한 번 알리고, pointer가 같은 revision에 머무는 동안은 다시 알리지 않는다. 그 밖에는 결정적 거절과 같다. T9로 새 turn을 받고, idle timeout에서 덮지 못하면 T17로 worker가 남는다.
 - **turn 밖 commit**: 이미 끝난 turn에 checkpoint를 붙이는 commit. turn은 끝난 상태 그대로 두고 pointer만 올린다. worker가 `POST /internal/worker/checkpoint-commit`으로 보낸다.
 - **capture_kind**: manifest의 `captureKind`. turn 끝 캡처는 적지 않는다. turn 밖 캡처는 `between_turns`(turn 사이)나 `before_idle_exit`(idle 종료 직전)를 적는다. 판정 키에는 들어가지 않는다.
 - **run이 조용하다**: engine이 추적하는 도구와 배경 작업이 없고, engine이 스스로 내던 답이 끝났고, engine 아래에 남은 프로세스가 없다. 배경 작업이 끝나면 engine은 그 알림을 받아 입력 없이 한 번 더 답한다. 알림을 받은 때부터 그 답의 result까지는 조용하지 않다. 그 사이에 찍은 transcript에는 알림만 있고 답이 없어서, 거기서 복원한 engine이 같은 알림에 다시 답한다. transcript에 넣지 않는 알림(ambient 작업)은 답을 열지 않는다. 작업이 목록에서 빠지는 것과 알림의 순서는 정해져 있지 않으므로, 캡처하는 동안 그 답이 시작됐으면, 답이 그 안에 끝났더라도 그 캡처는 버리고 답이 끝난 뒤 다시 찍는다. idle 종료 직전의 캡처가 그렇게 버려지면 한 번 더 찍는다. run에 조용한지 묻는 호출에도 캡처와 같은 단계 예산이 걸려 있다.
@@ -507,29 +508,31 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 | T2 | turn completed, pending advisory | pointer rev N+1(turn = 그 attempt가 마지막으로 끝낸 turn), pending 없음. turn은 completed 그대로 | 같은 attempt, 같은 lease epoch, lease가 살아 있음, 그 attempt에 열린 turn이 없음, 뒤에 시작한 turn이 없음, run이 조용함 | worker의 재시도 → gateway의 turn 밖 commit |
 | T3 | 열린 turn 없음, 그 attempt의 이벤트 도착 | 이벤트가 그 attempt가 마지막으로 끝낸 turn에 붙고 `after_turn`으로 표시됨 | 같은 attempt, 같은 epoch, 그 attempt가 끝낸 turn이 있음. 어느 turn인지는 이벤트가 도착한 때로 정한다 | gateway (append-events) |
 | T4 | 열린 turn 없음, 그 attempt의 provider 호출 | 호출이 그 attempt가 마지막으로 끝낸 turn의 예산 root로 잡힘 | 같은 attempt, 그 attempt가 끝낸 turn이 있음 | egress 판정 (예산 선택) |
-| T5 | attempt running(idle), 빚진 checkpoint 있음, 배경 작업 없음 | 캡처(`before_idle_exit`) → turn 밖 commit → attempt exited. 캡처나 commit이 안 되면 그대로 exited | idle timeout | worker |
+| T5 | attempt running(idle), 빚진 checkpoint 있음, 배경 작업 없음 | 캡처(`before_idle_exit`) → turn 밖 commit → attempt exited. 캡처나 commit이 안 되면 T17 | idle timeout | worker |
 | T6 | attempt running(idle), 빚진 checkpoint 있음, 배경 작업 있음 | 유예 → 유예 안에 끝나면 캡처 → exited. 유예가 지나면 배경 작업 멈춤 → 알림 이벤트 → run이 조용해지기를 기다림 → 캡처 → exited | idle timeout | worker |
 | T7 | turn completed, pending = `publish_failed`(인프라 실패), 새 입력 도착 | 새 turn은 queued로 남음 | 재시도가 성공하거나 보류 상한이 찰 때까지 | worker (next-input을 묻지 않음) |
 | T8 | T7의 보류가 상한에 닿음 | 새 turn 시작. pending = `publish_failed`는 남음 | 첫 실패부터 `retryHoldMs`가 지남 | worker |
-| T9 | turn completed, pending = `publish_failed`(결정적 거절) 또는 `background_writer`, 새 입력 도착 | 새 turn 시작. 그 turn의 finalize가 checkpoint를 commit하면 pending 없음 | 사유가 advisory다 | worker |
+| T9 | turn completed, pending = `publish_failed`(결정적 거절), `workspace_too_large` 또는 `background_writer`, 새 입력 도착 | 새 turn 시작. 그 turn의 finalize가 checkpoint를 commit하면 pending 없음 | 사유가 advisory다 | worker |
 | T10 | attempt exited, 덮이지 않은 turn 있음 | 세션 recovery_required | 1번 절의 조건 | scheduler |
 | T11 | turn running | turn failed(`emergency_stopped`). 대기 중인 입력은 cancelled. 실행이 있으면 lease epoch가 올라감 | 관리자가 그 세션이 일하는 Slack 채널에서 에이전트를 긴급 정지함 | 긴급 정지 트랜잭션 |
 | T12 | 앞의 turn(cancelled 제외)이 failed(`emergency_stopped`), 새 입력으로 만든 turn의 첫 전달([이어서 하기] 제외) | 새 turn 시작. 끊긴 입력은 앞에 붙이지 않고 `prepend_skip_reason` = `emergency_stopped` | 정지를 풀고, 세션이 일시 정지됐으면 재개한 뒤 | worker의 next-input |
 | T13 | attempt draining(요청된 drain: SIGTERM·SIGINT), 열린 turn 없음, 빚진 checkpoint 있음 | 배경 작업이 있으면 유예 없이 바로 멈춤 → 알림 이벤트 → run이 조용해지기를 기다림 → 캡처(`before_idle_exit`) → turn 밖 commit → release(`stop_kind: drain`) → exited. 캡처나 commit이 안 되거나 drain 예산이 다하면 그대로 exited | worker가 종료 신호를 받음(배포, 노드 정리, 컨테이너 재시작). T6의 유예 중이든 아니든 같다 | worker |
 | T14 | turn이 끝났고 그 turn의 Slack 본 글(답 `reply:` 또는 실패 안내 `failure:`)이 보내기를 마침(`pending`·`sending`이 아님), T3으로 그 turn에 `after_turn` `result`가 붙음 | 그 스레드에 후속 글 행 하나(kind `reply`, 키 `after_turn:<link>:<turn>:<result 순번>`). 웹 대화는 같은 `after_turn` assistant 이벤트를 답 말풍선으로 그린다 | 링크가 revoke·mute 아님(열려 있거나, 닫힌 지 하루 안이고 답이 닫히기 전에 저장됨. 하루는 후속 글 행을 넣는 기한이고, 넣은 행은 그 뒤에도 보낸다), `report_mode`가 `none`이 아님, 설치가 revoke되지 않음, turn이 링크보다 뒤, 답 텍스트가 있음 | Slack outbox drain (`enqueueSlackAfterTurnReplies`) |
 | T15 | turn running | turn failed(`worker_ownership_lost`), `outcome_unknown` 아님. 입력 receipt는 `WORKER_OWNERSHIP_LOST`로 failed. checkpoint와 pointer는 그대로. admission이 `active`이고 그 앞에 덮이지 않은 turn이 없으면 세션 admission은 그대로이고 status는 기다리는 입력이 있으면 `queued`, 없으면 `idle`. 그 앞에 덮이지 않은 turn이 있으면 T10이 함께 일어난다 | worker가 lease를 스스로 내려놓고 끝났다는 기록(exit 75)이 있고, 그 실행의 attempt가 가진 lease가 DB 시계로 모두 끝났다. 승인 대기 checkpoint가 온전한 turn은 park가 먼저다 | scheduler (실행 종료 확인) |
+| T17 | attempt running(idle), T5·T6의 캡처나 commit 뒤에도 빚진 checkpoint가 남음 | attempt running(idle) 그대로. 경고 로그 `worker.idle.stop_blocked`(지표 `idle_stop_blocked_total`, `reason: uncovered_turn`) 한 줄. idle 시계를 처음부터 다시 세고, 다음 idle timeout에 T5·T6을 다시 한다. 그 사이의 입력은 같은 attempt가 받아 돈다 | idle timeout | worker |
 | T16 | turn running | turn failed(`tool_call_limit`), `outcome_unknown` 아님. 입력 receipt는 `INTERNAL_ERROR`(message `tool_call_limit`)로 failed. 세션 admission과 checkpoint 규칙은 다른 failed turn과 같고, 세션은 다음 입력을 받는다. Slack 스레드에는 실패 안내 대신 `SLACK_NOTICE_MESSAGES.*.toolCallLimit` 한 줄 | 그 turn의 `tool.called`가 서로 다른 id로 `WORKER_MAX_TURN_TOOL_CALLS`(기본 500, 1–100000)를 넘음. 하위 agent의 호출도 센다. worker가 interrupt를 보내고 engine이 interrupt 유예 안에 끝낸다. 유예 안에 끝내지 않으면 workspace quota와 같이 `outcome_unknown`(`tool_call_limit_interrupt_unanswered`) | worker (`countToolCall` → `cutAtLimit`) |
 
 빚진 checkpoint는 worker가 기억하는 값이다. 마지막으로 끝낸 turn이 checkpoint 없이 끝났거나, 마지막 캡처 뒤에 engine이 스스로 답을 냈으면 빚이 있다.
 
 - T5, T6, T13은 빚이 있을 때만 일어난다. 빚이 없으면 idle 종료와 drain은 캡처 없이 끝난다.
-- T5와 T6의 캡처가 거절되거나 실패하면 worker는 새 checkpoint 없이 끝난다. 덮이지 않은 turn이 있으면 T10으로 간다. T6에서 멈춘 뒤 run이 `settleWaitMs` 안에 조용해지지 않은 경우도 같다(engine이 알림에 답하다가 새 작업을 시작한 경우 등).
+- T5와 T6의 캡처가 거절되거나 실패해 빚이 남으면 worker는 끝나지 않는다(T17). T6에서 멈춘 뒤 run이 `settleWaitMs` 안에 조용해지지 않은 경우도 같다(engine이 알림에 답하다가 새 작업을 시작한 경우 등). 남은 worker는 자리(slot)를 계속 쥔다. scheduler의 자리 만들기(`requestIdleStop`)도 덮이지 않은 turn의 worker는 떼지 않는다.
+- worker가 빚을 버린 경우(캡처가 사유 없이 거절됨, `mirror_error`·transcript 한도 사유)는 빚이 없는 것과 같아 T5·T6 없이 끝나고, 덮이지 않은 turn이 있으면 T10으로 간다. T17은 worker가 기억하는 빚으로 판정하므로 서버의 판정(start_fresh가 지운 turn, 되살리기가 버린 turn을 빼는 `contextGap`)과 다를 수 있다. 다른 쪽은 언제나 "worker가 남는" 쪽이다.
 - T6에서 멈추는 것은 그 run의 자손 프로세스다. worker 컨테이너에는 그 run의 프로세스만 있고, checkpoint를 `background_writer`로 거절하게 하는 프로세스 목록과 같은 목록을 쓴다. 신호를 보내기 직전에 목록을 다시 읽는다. SIGTERM을 보내고, 남으면 SIGKILL을 보낸다. lease를 잃었거나 다른 이유로 멈추는 중이면 신호를 보내지 않는다. T13(종료 신호)에서는 보낸다.
 - 멈춘 프로세스의 명령 이름(커널의 `comm`, 15자 이하)만 `system` 이벤트(`background_tasks_stopped`)에 적는다. 인자와 환경 값은 적지 않는다. 이름은 영문자, 숫자, `.`, `_`, `+`, `-`만 남기고, 읽는 쪽(웹, engine 입력)도 그 모양인 이름만 최대 16개 쓴다.
 - 그 이벤트는 세션 상세에 한 줄로 보이고, 다음 turn의 engine 입력 맨 앞에도 한 줄로 붙는다. 알림은 앞선 turn 가운데 끊기지도 `cancelled`도 아닌 마지막 turn의 것을 본다. 그래서 알림을 받은 turn이 끊기거나 버려지면 그 뒤의 turn에도 다시 붙는다(`keeps the line past a cut-off turn, …`, `keeps the line past a delivered turn an operator abandoned`).
 - T7의 재시도가 성공하면 T2가 일어나고 queued였던 turn이 바로 시작한다.
 - T7의 보류는 turn 하나의 빚에 한 번이고, 첫 실패부터 센다. 보류를 벗어난 뒤 다시 인프라 실패가 나도 시간을 새로 세지 않는다. 상한에 닿거나 넘는 재시도는 하지 않고, 상한에서 보류를 끝낸다. 그때 진행 중이던 캡처와 commit은 끝까지 가므로 다음 입력은 그만큼 더 기다릴 수 있다. 캡처가 끝나지 않으면 turn 끝 캡처와 같은 단계 예산(worker 시작 timeout)에서 worker가 실패로 끝난다.
-- T8 뒤의 빚은 pause 직전과 idle 종료 직전에 한 번씩 다시 시도한다. 그래도 덮지 못하면 T10으로 간다.
+- T8 뒤의 빚은 pause 직전에 한 번, idle timeout마다 한 번 다시 시도한다. idle timeout에서 덮지 못하면 T17로 worker가 남는다. 그 캡처가 인프라 실패면 그 turn의 보류(T7)를 아직 쓰지 않았을 때만 보류가 다시 걸린다.
 - T13의 모든 대기는 drain 예산(`WORKER_DRAIN_TIMEOUT_SEC`, 기본 100초)이 끝나면 멈춘다. drain 예산은 설정에서 launcher의 종료 유예(`WORKER_STOP_GRACE_SEC`)보다 12초 짧게 잘리고, 그 12초가 engine 종료와 release의 몫이다. 프로세스 목록 읽기, 조용한지 묻기, 캡처, commit과 그 거절 보고는 모두 drain 예산과 경주한다. idle 종료가 배경 작업을 보는 목록 읽기도 같다. 예산이 다하면 보낸 commit의 답을 기다리지 않고 shutdown으로 간다(그 commit이 DB fence를 release보다 먼저 얻으면 들어가고, 아니면 막힌다). 예산 안에 답하지 않은 목록 읽기는 "프로세스 없음"이 아니라 "모름"이다. 그래서 run이 조용하다고 보지 않고 캡처를 시작하지 않는다. 조용해지기를 기다리는 시간은 기다림을 시작할 때마다 `settleWaitMs`와 그때 남은 drain 예산의 절반 가운데 작은 값으로 정하고, 그 안의 질문 하나하나도 그 시간에서 끊는다. 멈추기의 목록 읽기(신호 전과 신호를 기다리는 동안)는 하나하나 신호 하나를 기다리는 시간(`stopSignalWaitMs`)에서 끊는다. SIGKILL 전의 목록 읽기가 끊기면 무엇이 남았는지 모르므로 SIGKILL을 보내지 않는다. 남은 프로세스는 worker 컨테이너가 정리될 때 끝난다(worker는 자손이 모두 끝났는지 확인하지 않고 release한다). T13은 캡처를 한 번 시도한다(T7의 보류를 하지 않는다. 캡처 중에 engine 답이 끼어들면 그 답 뒤에 한 번 더 찍는다). 실패하면 T10으로 간다.
 - 멈춤 알림(`background_tasks_stopped`)은 attempt 하나에 한 번이고, 멈추기를 끝까지 한 쪽이 낸다. idle 종료가 배경 작업을 멈추는 중에 종료 신호(또는 lease 잃음·실패)가 오면, idle 종료는 기다림을 바로 그만두고 다음 신호도 알림도 보내지 않는다. 종료 신호였으면 T13이 남은 프로세스를 다시 읽어 멈추고 알림을 낸다. drain 예산이 다해 T13의 멈추기가 끊긴 경우에도 알림은 내지 않는다.
 - 요청되지 않은 drain(`mirror_error`, 복구 결정이 필요한 turn), lease 잃음, 실패에서는 T13이 일어나지 않는다.
@@ -588,6 +591,7 @@ turn은 `queued → running → completed | failed | interrupted | outcome_unkno
 | R28 | 기록은 있지만 lease가 아직 살아 있고 kill이 요청되지 않은 실행의 turn을 닫는 것 | 닫지 않는다. 기록만 남기고 slot과 세션 연결을 그대로 둔다(`lease_pending`). kill이 요청된 실행은 기다리지 않는다. 그때 park되지 않고 열려 있던 turn은 `outcome_unknown`으로 닫힌다 | 같은 파일의 `word kept, lease live: nothing is settled, the word is recorded and the look is asked again`, `a later look that no longer sees the exit code still waits while the lease is live`, `is not held up by a live lease: the exit settles at once, the turn unknown as before` |
 | R29 | 상한 안쪽의 turn(호출이 상한과 같거나 적음)이 `tool_call_limit`로 끝나는 것. engine이 같은 id를 두 번 낸 호출을 둘로 세는 것 | 그 turn은 engine이 말한 대로 끝난다 | `apps/worker/src/worker-host.test.ts`의 `a turn that makes exactly the limit's calls ends as the engine says`, `a call the engine names twice counts once` |
 | R30 | 한 turn의 상한이 세션이나 다음 turn을 끝내는 것, 다음 turn이 앞 turn의 호출 수를 이어 세는 것 | engine이 유예 안에 끝내면 그 turn만 failed. 세션은 닫히지 않고(admission `active`) 다음 입력을 받고, 다음 turn은 0부터 센다 | 같은 파일의 `the call past the limit ends only that turn tool_call_limit, and the next turn runs from zero`(claude scripted 엔진), `a Codex run is cut at the same call, and its next turn runs`(Codex 어댑터의 이벤트 꼴) |
+| R32 | 빚진 checkpoint가 남은 attempt가 idle timeout으로 끝나 T10으로 가는 것 | 끝나지 않고 T17로 남는다. 다음 입력은 같은 attempt가 받고, 캡처가 commit되면 그 다음 idle timeout에 끝난다 | `apps/worker/src/worker-host-outside-turn.test.ts`의 `an idle timeout that finds the last turn still uncovered keeps the worker, counts it, and the next input runs on the same attempt`, `an uncovered turn's capture is tried again at each idle timeout, and the worker goes once one lands`, `keeps the worker past the idle timeout, takes the next input on it, and goes once the file is gone`(Linux, 실제 작업 공간 캡처) |
 | R31 | 상한으로 끊긴 turn에서 뒤늦은 승인 요청이 등록·허용되는 것, 뒤에 온 사용자 interrupt가 두 번째 interrupt를 보내 끝(`tool_call_limit`)을 바꾸는 것 | 승인 요청은 바로 취소된다. worker는 사용자 interrupt를 실행하지 않고, turn은 `tool_call_limit`로 끝나며, 그 interrupt의 receipt는 turn이 확정될 때 `no_op`으로 `succeeded`가 된다 | 같은 파일의 `an approval asked after the cut is refused, not registered`, `a user's interrupt after the cut leaves the turn to the limit` |
 
 R7~R28을 빼면, 파일을 적지 않은 시험은 `packages/db/src/sessions/worker-unit-of-work.outside-turn.test.ts`에 있다.
@@ -609,6 +613,7 @@ turn을 이름으로 가진 채 저장된 이벤트를 turn 없이 다시 보내
 | P5 | 인프라 실패 pending 동안 다음 turn은 시작하지 않는다. 결정적 거절은 다음 turn을 막지 않고, 보류는 상한에서 끝난다 | `apps/worker/src/worker-host-outside-turn.test.ts`의 `a publish the infrastructure failed is retried in the lease, …`, `a capture the workspace itself refuses does not hold the next turn, …`, `past the hold's limit input is asked for again …`, 업로드만 실패시킨 `an upload the store fails is retried in the lease on the backoff, …`와 commit만 실패시킨 `a commit the gateway fails is retried in the lease on the backoff, …`, 흐름 시험 `an upload the store failed is retried in the lease while the next message stays queued, …`, `a commit the gateway failed is retried in the lease while the next message stays queued, …`, D2 gate의 B-02 |
 | P6 | 배경 작업 유예 중에 종료 신호를 받아도, 캡처가 성공해 마지막 turn이 덮이면 세션은 recovery_required가 되지 않는다. 캡처가 실패해 마지막 turn이 덮이지 않은 채 남으면 지금처럼 recovery_required다 | 흐름 시험 `SIGTERM during the background grace stops the work, checkpoints the turn …`, `SIGTERM during the background grace whose capture fails still leaves the session to a recovery decision`, `apps/worker/src/worker-host-outside-turn.test.ts`의 `a drain during the background grace stops the work at once …`, `a drain whose capture fails leaves the turn uncovered and still drains` |
 | P7 | turn이 끝난 뒤 engine이 스스로 낸 답은 그 turn의 스레드에 답 하나당 후속 글 한 번, 본 글 뒤에 간다. 웹 대화에도 같은 답이 앞머리 없이 보인다 | `outbox.integration.test.ts`의 `goes once into the turn's thread, after its reply, under the line that says so`, `packages/adapters/chat/slack/src/slack-after-turn.test.ts`, `packages/react/src/blocks/session-chat.test.tsx`의 `shows it as the agent's next message in the turn, …` |
+| P9 | idle timeout은 worker가 기억하는 빚을 남긴 채 attempt를 끝내지 않는다. 남은 worker는 idle timeout마다 한 번만 다시 캡처하고(그 사이 폴링마다 하지 않는다), 덮이면 끝난다 | `apps/worker/src/worker-host-outside-turn.test.ts`의 `a commit the gateway refuses is recorded like a refused finalize and tried again at each idle timeout, not in a loop, until one lands and the worker goes`, R32의 시험 |
 | P8 | lease를 스스로 내려놓고 끝난 worker의 turn(T15)은 승격되지 않는다(checkpoint 행도 pointer도 생기지 않는다). admission이 `active`이고 그 앞에 덮이지 않은 turn이 없으면 세션은 recovery_required가 되지 않고, 다음 입력을 새 worker에서 돈다 | `packages/db/src/worker-ownership-lost.test.ts`의 `word kept, lease expired: turn failed, session active`, `the look after the lease runs out fails the turn and keeps the session, from the record alone`, `input queued behind the lost turn is signalled, and the next worker gets it, never the lost turn`, D2 gate의 D-02·D-04 |
 | P9 | 세션 turn의 도구 호출 수 상한은 worker가 센다(엔진의 `maxTurns`에 맡기지 않는다). 상한은 turn 하나에만 걸리고, 그 cut은 세션을 recovery_required로 보내지 않는다(engine이 interrupt에 답했을 때) | R30의 두 시험 |
 
@@ -671,7 +676,8 @@ D2 gate의 S1–S3(`tests/d2-gate/stop.e2e.test.ts`)은 수락 뒤 새 모델 �
 - 모델이 본문에 요청자를 이미 멘션했다면 맨 앞 멘션과 함께 두 번 보인다.
 - 같은 turn의 답 둘이 함께 기다리다 따로 claim되거나 앞의 것이 다시 보내기를 기다리면, 뒤의 답이 먼저 올라갈 수 있다.
 - 살아 있는 run에서 engine이 입력 없이 답하는 중에 다음 입력이 전달되고, 그 답의 result가 입력을 이름으로 갖지 않으면 worker는 새 turn을 `outcome_unknown`으로 닫는다(전부터 있던 동작). 배경 작업이 끝난 직후에 메시지가 들어오면 일어날 수 있다. 이 절의 전이는 복원한 engine이 같은 알림에 다시 답하는 경우만 막는다.
-- ambient가 아닌 알림 뒤에 engine이 result를 내지 않으면, 그 run은 다음 turn의 result가 올 때까지 조용하지 않다고 읽힌다. 그동안 turn 밖 캡처는 거절되고, 덮이지 않은 turn이 있으면 idle 종료는 T10으로 간다.
+- ambient가 아닌 알림 뒤에 engine이 result를 내지 않으면, 그 run은 다음 turn의 result가 올 때까지 조용하지 않다고 읽힌다. 그동안 turn 밖 캡처는 거절되고, 빚이 남으므로 idle timeout은 worker를 끝내지 않는다(T17).
+- 저장할 수 없는 상태(작업 공간이 캡처 한도를 넘는 등)가 이어지면 T17의 worker는 자리를 무기한 쥔다. Compose에는 자리가 찼을 때 쉬는 worker를 내보내는 길이 없고, scheduler의 자리 만들기도 덮이지 않은 turn의 worker는 떼지 않는다.
 - 배경 작업 멈춤 알림은 checkpoint commit과 따로 보낸다. commit이 먼저 닿고 알림이 닿기 전에 worker가 fence되면(긴급 정지, 종료 등) 다음 turn의 입력과 세션 상세에 그 줄이 없다.
 - T6에서 멈춘 뒤 engine이 답하면서 새 작업을 시작하면, 알림 이벤트에는 처음 목록의 명령 이름만 들어 있다.
 - T16의 상한은 `tool.called`로 센다. 상한을 넘는 호출은 interrupt가 engine에 닿기 전에 시작됐을 수 있다(대화 turn의 상한과 같다). Claude의 server tool(`server_tool_use`, 웹 검색 등)은 engine이 `tool_use`로 내지 않아 세지 않는다. 같은 오류가 이어질 때 멈추는 규칙은 두지 않는다(정상 재시도를 끊는다).
@@ -1099,20 +1105,22 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ### 전이 표
 
+이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 3 × 바랄 값 3 × 누가 3: admin(웹), 운영자 CLI, admin이 아닌 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says…" 하나가 DB 하나에서 칸마다 새 에이전트로 모두 돈다. 칸마다 응답, 스위치 값, receipt, 버퍼, 턴 넷(큐에 든 것, 아직 안 든 것, leased, 운영자의 것), 보고 방식 여섯 링크를 표에서 계산한 값과 견주고, 실패하면 메시지가 `off → on by admin`처럼 칸 이름으로 시작한다. 고지 승인 줄(없음, 철회, 살아 있음)과 Slack 설치 철회는 칸마다 바뀌어 들고, 어느 칸의 결과도 바꾸지 않는다.
+
 | 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
-| `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "off → shadow needs no approval…", "off → shadow needs no live Slack install either" |
-| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "shadow → off empties the buffer and holds nothing new", "shadow → off and a change to on cancel nothing", "shadow ↔ off moves no report mode" |
-| `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "shadow → on is taken, from the web and the operator CLI, and keeps the buffer", "off·shadow → on gives the open threads that follow the rollout per_step" |
-| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "on → shadow and on → off are taken, by owners, admins and the operator CLI", "on → shadow cancels the Slack turns not started yet; …", "on → shadow gives the open threads that follow the rollout progress"(`off`도 같은 이름) |
-| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "the value it holds changes nothing and writes no receipt" |
+| `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "each value held, value asked and caller goes as the table says…"의 칸 `off → shadow by admin`, `off → shadow by operator_cli` |
+| `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → off by …` |
+| `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → on by …` |
+| `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `on → shadow by …`, `on → off by …` |
+| 어느 값이든 | 같은 값 | 바뀌지 않는다. receipt를 쓰지 않고 아무것도 취소하지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 같은 값 칸(`off → off by …` 등) |
 
 ### 막을 전이
 
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
-| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "off → on is refused, from the web and the operator CLI, and changes nothing", "on reaches nothing but through shadow: every way to on starts there" |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "owners and admins change it…", `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "each value held, value asked and caller goes as the table says…"의 칸 `off → on by admin`, `off → on by operator_cli`, `on → on by …` |
+| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "each value held, value asked and caller goes as the table says…"의 칸 `… by member` 9개, `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
 
 `rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
 
@@ -1120,7 +1128,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 같은 transaction에서 `endUnstartedAgentTurns`(채널 긴급 정지와 같은 `sessions/emergency-stop.ts`)가 큐 잠금(`conversation_turn_queue` advisory lock) → permit `FOR UPDATE` → 턴 순으로 잡고, 이 에이전트의 Slack 대화 턴(출처 `m2`, `slack_installation_id` 있음) 가운데 아직 시작하지 않은 것을 끝낸다. 큐에 `queued`로 있거나 아직 큐에 들지 않은 턴이 대상이다. 턴은 `no_decision`으로 끝나고 permit이 만료되며, 큐 행은 `ended`(결과 `{"outcome":"failed","reason":"rollout_lowered"}`)가 되고 맡겨 둔 입력을 지운다. 큐에 들기 전에 끝난 턴은 그 뒤 `enqueue`가 `ended`로 답해 큐에 들지 않는다. `rollout_lowered`로 끝난 턴은 다시 시도하지 않는다(`triedAgain`). 멘션·DM의 첫 시도 발급은 다시 시도와 같이 에이전트 줄을 공유 잠금으로 다시 읽고, `on`이 아니면 턴을 쓰지 않고 그 이벤트를 곧 다시 보게 한다(`CarriedInboundChanged`). 다시 본 이벤트는 그때의 rollout과 수신·권한 조건이 주는 길로 간다(`shadow`·`off`면 받아들여진 멘션·DM은 세션으로). 그래서 내림이 커밋된 뒤에 시작하는 턴은 없다. `leased`(시작한) 턴, 운영자·웹 입력 턴, 세션의 작업은 끝까지 돈다. "새 답"은 내린 뒤에 시작한 턴의 답이고, 그런 턴은 `on`이 아니라 나지 않는다.
 
-취소한 턴의 스레드에는 같은 transaction에서 한 줄(`rolloutLowered`: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.")을 `slack_outbox`에 넣는다(`tellCancelledThreads`). 턴을 (설치, 채널, thread ts)로 묶어 스레드마다 하나만 넣고, 그 스레드의 첫 턴이 줄을 지닌다(`conversation_reply`, 키 `rollout_lowered_notice:<턴 id>`). 다음에 다시 내리면 그때 취소한 턴의 줄이 새로 들어간다. 언어는 에이전트 카드 언어, 없으면 제품 기본값이고 요청자 locale은 읽지 않는다. thread ts가 없거나 말할 Slack 앱이 없는 스레드는 건너뛴다. 스레드마다 앱·언어 읽기와 넣기를 savepoint 하나 안에서 하므로, 실패한 스레드는 그 스레드만 되돌리고 취소·receipt·다른 스레드의 줄은 커밋된다. 스레드 목록 읽기는 취소와 같은 transaction의 일부라 실패하면 내림 전체가 실패한다. 말할 앱이 없거나 실패한 스레드 수는 receipt의 `untold_threads`에 남는다. 보내기는 slack drain이 커밋 뒤에 하고, 보내기 결과는 취소와 receipt를 바꾸지 않는다. 이 줄은 턴 상태 기계의 전이를 바꾸지 않는다(`triedAgain`은 그대로 `rollout_lowered`에 아무것도 하지 않는다). 다시 올려도 취소한 턴은 되살아나지 않고 줄도 더 나지 않는다.
+취소한 턴의 스레드에는 같은 transaction에서 한 줄(`rolloutLowered`: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.")을 `slack_outbox`에 넣는다(`tellCancelledThreads`). 턴을 (설치, 채널, thread ts)로 묶어 스레드마다 하나만 넣고, 그 스레드의 첫 턴이 줄을 지닌다(`conversation_reply`, 키 `rollout_lowered_notice:<턴 id>`). 다음에 다시 내리면 그때 취소한 턴의 줄이 새로 들어간다. 언어는 에이전트 카드 언어, 없으면 제품 기본값이고 요청자 locale은 읽지 않는다. thread ts가 없거나 말할 Slack 앱이 없는 스레드는 건너뛴다. 스레드마다 앱·언어 읽기와 넣기를 savepoint 하나 안에서 하므로, 실패한 스레드는 그 스레드만 되돌리고 취소·receipt·다른 스레드의 줄은 커밋된다. 스레드 목록 읽기는 취소와 같은 transaction의 일부라 실패하면 내림 전체가 실패한다. 말할 앱이 없거나 실패한 스레드 수는 receipt의 `untold_threads`에 남는다. 보내기는 slack drain이 커밋 뒤에 하고, 보내기 결과는 취소와 receipt를 바꾸지 않는다. 이 줄은 턴 상태 기계의 전이를 바꾸지 않는다(`triedAgain`은 그대로 `rollout_lowered`에 아무것도 하지 않는다). 다시 올려도 취소한 턴은 되살아나지 않고 줄도 더 나지 않는다.
 
 시험: "a turn cancelled before it was queued is never queued, and its outcome reads as rollout_lowered", "a turn ended before the change is left as it ended", "on → shadow: a cancelled turn's thread is told once that the agent is off"(`off`도 같은 이름), "two turns cancelled in one thread tell it once; another thread is told its own line", "a leased turn's thread is told nothing, and the turn goes on", "raising it again revives no cancelled turn and tells nothing more; a later lowering tells its own turns", "a line that cannot be queued leaves the cancellation, the receipt and the other thread's line", "the line is in the card's language, else the product's; the requester's locale is not read", `packages/db/src/conversations/conversation-turn-list.test.ts`의 "a mention's first try under a rollout lowered since its mention was read writes no turn, and the mention is looked at again", `apps/control-host/src/slack/session-handler.integration.test.ts`의 "rollout shadow → on → shadow: the mention turn not taken yet is cancelled, the next mention opens its session, and work opened before goes on".
 
@@ -1132,9 +1140,9 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ### 지킬 성질
 
-- `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "on reaches nothing but through shadow: every way to on starts there".
+- `on`은 언제나 `shadow`를 거친다. `on`으로 가는 모든 변경의 `before`는 `shadow`다. 시험: "each value held, value asked and caller goes as the table says…"의 끝 단언(DB의 모든 `set_conversation_rollout` receipt 가운데 `after`가 `on`인 것의 `before`는 `shadow`뿐이다).
 - 스위치는 에이전트 줄을 `FOR NO KEY UPDATE`로 잡는다. 스위치를 공유 잠금으로 읽는 발급(첫 시도, 다시 시도, 청하지 않은 턴)은 변경을 기다리고 변경은 그것을 기다린다. 발급은 에이전트 줄을 다른 무엇(binding, 토픽, 글 표시)보다 먼저 잡는다. 비공개 채널의 승인도 에이전트 줄(`FOR NO KEY UPDATE`)을 binding보다 먼저 잡으므로, binding을 쥔 발급이 에이전트를 기다리는 고리가 없다. 에이전트를 가리키는 새 행(링크의 보고 outbox, 턴의 상태 행)의 FK 검사(`KEY SHARE`)는 막지 않는다. 변경이 그런 링크·턴을 기다리는 동안 그쪽이 에이전트를 기다려 교착하는 일이 없다. 그래서 채널 긴급 정지(에이전트 `KEY SHARE`)와 내림이 같이 들어올 수 있고, 둘은 큐 잠금 → permit → 턴 → 판단 버퍼의 같은 순서로 잡는다. `off`로 내릴 때 판단 버퍼를 턴을 끝낸 뒤에 지우는 까닭이다. 시험: `packages/db/src/surface/conversation-rollout-locks.integration.test.ts`.
-- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each change writes one receipt in its transaction; leaving on names rollout_lowered", "the value it holds changes nothing and writes no receipt".
+- 값이 바뀐 변경마다 receipt가 하나 있고, 바뀌지 않은 요청은 receipt를 쓰지 않는다. 시험: "each value held, value asked and caller goes as the table says…"(바뀐 칸마다 receipt 하나와 그 내용, 나머지 칸은 0개, 끝에서 receipt 수 = 바뀐 칸 수).
 - 대화 gate(`conversationGate`)는 스위치만 본다. `off`면 닫히고(`rollout_off`) `shadow`·`on`이면 열린다. 시험: "it follows the switch alone".
 - 이 변경은 저장된 스위치 값을 바꾸지 않는다. `off`인 에이전트는 승인 줄이 있든 없든 배포 뒤에도 `off`로 남아 글을 쥐지 않고 채널 안내도 쓰지 않는다. 시험: "an agent at off, approved or not, stays off and does not listen".
 - 승인이 서 있던 동안에는 세 길(올릴 때 판단, 철회, reconciler)이 승인 없는 에이전트의 스위치를 `off`로 두었다. 다만 gate는 바로 닫혀도 저장값은 reconciler가 내릴 때까지 올라가 있었다. 승인 없는 Slack 팀이 더해졌거나 살아 있는 설치가 없어졌는데 reconciler가 아직 내리지 못한 에이전트(다음 pass 전, dry-run, 실패)는 배포 뒤 gate가 열린다. 옛 gate가 닫은 것은 판단과 채널 안내뿐이고 버퍼에 담는 일은 저장값을 봤으므로, 기한이 남은 버퍼의 글도 판단된다. 설치와 듣는 채널이 있으면 새 글도 담긴다. 배포 바로 전에 `packages/db/src/surface/raised-without-notice-approval.sql`로 그런 에이전트를 찾는다. 쿼리와 배포 사이에 승인 충족이나 대상을 바꾸는 설치·연결·스위치 변경이 있으면 다시 돌린다. 옛 reconciler가 남아 있는 동안(배포 중, 되돌림) dry-run이 아닌 그 pass는 승인 없이 올라간 에이전트를 다시 보고 스위치를 `off`로 내리고 담긴 글을 지운다. 그래서 스위치는 옛 reconciler가 모두 내려간 뒤에 올린다. 설치가 없어 목록에 오른 에이전트는 gate가 열려도 설치가 되살아나기 전에는 글을 받지 않는다. 시험: "the pre-deploy check for raised agents the approval held closed".
@@ -1145,3 +1153,49 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 - 다시 시도를 발급한 직후, 큐에 넣기 전에 내림이 그 턴을 취소하면, 발급 뒤에 쓰는 "다시 해 볼게요" 안내는 이미 outbox에 들어가 있을 수 있다. 턴은 돌지 않는다.
 - 스위치 변경과 겹쳐 새로 열린 링크는 보고 방식을 적는 `UPDATE`가 보지 못할 수 있다. 그 링크는 새 기본값을 따른다.
+
+## 5. 기억 파일
+
+에이전트 기억 폴더의 파일 하나(`memory_documents` 한 줄)다. 기계는 `packages/platform/src/memory/document-machine.ts`의 `memoryFileMove`이고, 사건을 일으키는 곳은 `packages/db/src/memory/memory-store.ts`다.
+
+상태:
+
+- `absent`: 줄이 없다. 만든 적이 없거나 영구 삭제했다.
+- `active`: 폴더에 있고 세션에 들어간다.
+- `quarantined`: 지시·숨은 글자 패턴이 있어 사람이 풀 때까지 폴더 밖에 둔다.
+- `deleted`: 엔진이 지웠다. revision은 남는다.
+
+사건:
+
+- `harvest_clean`, `harvest_quarantined`, `harvest_delete`: read-write로 판정된 turn이 끝나며 바뀐 파일을 넘긴다(거두기). 검사에 깨끗하면 `harvest_clean`, 지시·숨은 글자 패턴이 있으면 `harvest_quarantined`, 엔진이 지운 파일이면 `harvest_delete`다. 경로·크기·비밀·변수 값·파일 수·폴더 크기로 거절한 파일은 사건이 아니다. 문서를 바꾸지 않고 `memory_harvest_refusals`에 (에이전트, 경로, 본문 hash)로 한 줄 남는다.
+- `release`(격리 풀기), `revert`(되돌리기), `purge`(영구 삭제): 사람이 일으키고 같은 transaction에서 receipt를 쓴다. receipt에는 본문 없이 문서 id, revision, hash만 싣는다.
+- `source_deleted`: 파일의 출처 Slack 글이 지워졌다. 이 사건을 일으키는 코드는 아직 없다. 지금은 지워진 출처를 가진 turn의 거두기가 통째로 거절된다.
+
+칸: 다음 상태와 그 뒤 현재 revision. written은 이번에 쓴 revision, kept는 있던 현재 revision 그대로(새 revision은 보류로 남는다), released는 사람이 푼 보류 revision이다. 거절은 아무것도 바꾸지 않는다.
+
+### 전이 표
+
+| 지금 상태 | `harvest_clean` | `harvest_quarantined` | `harvest_delete` | `release` | `revert` | `purge` | `source_deleted` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `absent` | `active`, written | `quarantined`, kept | 거절 | 거절 | 거절 | 거절 | 거절 |
+| `active` | `active`, written | `active`, kept | `deleted`, kept | `active`, released | `active`, written | `absent` | `absent` |
+| `quarantined` | `active`, written | `quarantined`, kept | 거절 | `active`, released | 거절 | `absent` | `absent` |
+| `deleted` | `active`, written | `deleted`, kept | 거절 | `active`, released | `active`, written | `absent` | `absent` |
+
+시험: `packages/platform/src/memory/document-machine.test.ts`의 "every state and event, as the table says"가 이 표를 읽어 28칸 모두를 기계와 맞춘다. store 쪽은 `packages/db/src/memory/memory-store.test.ts`의 "a read-write turn's clean file becomes the folder's current revision, with the turn's sources", "an instruction pattern holds a file out of the folder until a person lets it in", "a held revision does not replace the current one", "a file the engine deleted leaves the folder, and a person's revert brings an earlier revision back as a new one", "a purge takes the file and every revision, and its receipt keeps only a hash".
+
+### 막을 전이
+
+| 전이 | 거절 | 시험 |
+| --- | --- | --- |
+| 코드 사건(거두기, 출처 삭제)이 보류 revision을 현재로 | 표에 그런 칸이 없다. 보류 revision은 사람의 `release`로만 현재가 된다 | "no code event makes a held revision current, and only a purge or a deleted source removes the file", "a held revision does not replace the current one" |
+| 영구 삭제한 파일을 사람이 되살림(`absent` → `release`·`revert`) | 거절. 영구 삭제는 revision까지 지운다 | "a purged file is not brought back by a person" |
+| 다른 에이전트의 세션, 기억이 꺼진 에이전트(워크스페이스 상한 포함), read-write로 판정되지 않은 turn, 없는 turn의 거두기 | turn 전체를 거절하고 아무것도 쓰지 않는다(`other_agent`, `memory_off`, `turn_not_read_write`, `no_turn`) | "every agent setting, ceiling, turn judgment and session agent", "a turn not judged read-write, memory off, another agent's session or no such turn is refused whole and writes nothing" |
+| 출처가 넘친(256 초과) turn, 지워진 Slack 글을 출처로 가진 turn의 거두기 | turn 전체를 거절한다 | "a turn whose sources overflowed or hold a deleted Slack message writes nothing" |
+
+### 지킬 성질
+
+- 한 에이전트 폴더의 쓰기(거두기, 되돌리기, 격리 풀기, 영구 삭제)는 폴더 advisory lock 하나로 줄을 선다. 출처 글 잠금은 폴더 잠금보다 먼저 잡는다.
+- 색인 파일(`MEMORY.md`)은 두 세션이 같은 판에서 고쳐도 두 세션이 더한 줄이 모두 남는다. 시험: `packages/platform/src/memory/index-merge.test.ts`의 "a line either session added is kept, whichever lands first", `memory-store.test.ts`의 "two sessions' changes to the index file keep both sessions' lines, and each new line names its turn's sources".
+- 폴더는 파일 200개, 1 MiB를 넘지 않는다. 시험: "the folder takes 200 files and 1 MiB, no more".
+- 거절한 파일의 본문은 어디에도 남지 않는다. 같은 본문은 한 줄로 모인다. 시험: "a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body".

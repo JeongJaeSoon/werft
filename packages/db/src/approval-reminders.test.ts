@@ -10,7 +10,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { turnRowPlace } from "./access-control/session-shares.ts";
 import { agentSummaries } from "./agents/agent-summaries.ts";
-import { expireParkedGroups, remindParkedGroups } from "./index.ts";
+import {
+  createPostgresPendingRequests,
+  expireParkedGroups,
+  remindParkedGroups,
+} from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -18,6 +22,7 @@ import {
   agentIdentities,
   agentReleases,
   agentVersions,
+  attempts,
   conversations,
   installationConfig,
   linkedAccounts,
@@ -26,6 +31,7 @@ import {
   sessionLinks,
   sessions,
   slackApps,
+  slackChannelMemberCache,
   slackInstallations,
   slackOutbox,
   surfaceBindings,
@@ -664,6 +670,71 @@ describe("who sees the admin home's parked count", () => {
   );
 });
 
+describe("a private channel session's parked turn, its admin's DM", () => {
+  // Four hours on: the agent's admin's stage.
+  const adminRow = async (w: Awaited<ReturnType<typeof world>>) => {
+    await w.parkedAgo(4 * HOUR + MINUTE);
+    await remindParkedGroups(db, ON);
+    return (await w.rows()).find(
+      (row) => row.dedupeKey === w.keyOf("first", w.admin),
+    );
+  };
+  const cache = async (
+    w: Awaited<ReturnType<typeof world>>,
+    memberIds: string[],
+  ) => {
+    const [install] = await db
+      .select({ id: slackInstallations.id })
+      .from(slackInstallations)
+      .innerJoin(slackApps, eq(slackApps.appId, slackInstallations.appId))
+      .where(eq(slackApps.agentId, w.agentId));
+    if (!install) throw new Error("no install");
+    await db.insert(slackChannelMemberCache).values({
+      installationId: install.id,
+      channelId: "C0CHAN",
+      memberIds,
+      fetchedAt: new Date(),
+    });
+  };
+
+  test("a cold cached list still writes the DM, carrying the channel for the sender to ask Slack before it goes", async () => {
+    const w = await world({
+      channel: "slack",
+      conversation: "private",
+      thread: false,
+    });
+    const row = await adminRow(w);
+    expect(row?.kind).toBe("approval_dm");
+    expect(row?.channelId).toBe("U0ADM");
+    expect(row?.body.member_of).toEqual({
+      user_id: w.admin,
+      channels: [{ agent_id: w.agentId, channel_id: "C0CHAN" }],
+    });
+  });
+
+  test("a warm list that holds the admin writes the DM with nothing left to ask", async () => {
+    const w = await world({
+      channel: "slack",
+      conversation: "private",
+      thread: false,
+    });
+    await cache(w, ["U0ADM", "U0REQ"]);
+    const row = await adminRow(w);
+    expect(row?.kind).toBe("approval_dm");
+    expect(row?.body.member_of).toBeUndefined();
+  });
+
+  test("a warm list without the admin writes no DM for them", async () => {
+    const w = await world({
+      channel: "slack",
+      conversation: "private",
+      thread: false,
+    });
+    await cache(w, ["U0REQ"]);
+    expect(await adminRow(w)).toBeUndefined();
+  });
+});
+
 describe("slack_outbox_channel_check", () => {
   test("an approval wait's DM may name a Slack user as its channel; no other kind may", async () => {
     const w = await world({ channel: "web", thread: false });
@@ -708,6 +779,60 @@ async function saveTimedParks(value: unknown) {
 }
 
 const PASS = { limit: 100, dryRun: false };
+
+describe("what a parked request's listing says its lapse does (on_expiry)", () => {
+  const onExpiry = async (sessionId: string, ownerId: string) =>
+    (
+      (await createPostgresPendingRequests(db).listOpen(ownerId, sessionId)) ??
+      []
+    ).map((request) => request.on_expiry);
+  // The list joins the attempt that asked; the world seeds none.
+  const asked = async (sessionId: string) => {
+    await client.exec("SET session_replication_role = replica");
+    await db.insert(attempts).values({
+      id: "attempt-1",
+      sessionId,
+      executionId: `exec-${sessionId}`,
+      leaseEpoch: 0,
+      executionGeneration: 0,
+      authRevision: 0,
+      state: "exited",
+      leaseExpiresAt: new Date(0),
+    });
+    await client.exec("SET session_replication_role = DEFAULT");
+  };
+
+  test("a system park holds while timed parks are off and carries on while on; a person's pause holds; a drain park carries on", async () => {
+    const w = await world({ channel: "web", thread: false });
+    await w.parkedAgo(MINUTE);
+    await asked(w.sessionId);
+    const owner = w.workspaceId;
+    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
+    await saveTimedParks(false);
+    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
+    await saveTimedParks(true);
+    expect(await onExpiry(w.sessionId, owner)).toEqual([
+      "carry_on",
+      "carry_on",
+    ]);
+    // A person took the pause over.
+    await db
+      .update(sessions)
+      .set({ pauseReason: null })
+      .where(eq(sessions.id, w.sessionId));
+    expect(await onExpiry(w.sessionId, owner)).toEqual(["hold", "hold"]);
+    // The worker drained: the session stayed active, whatever the switch.
+    await saveTimedParks(false);
+    await db
+      .update(sessions)
+      .set({ admissionState: "active" })
+      .where(eq(sessions.id, w.sessionId));
+    expect(await onExpiry(w.sessionId, owner)).toEqual([
+      "carry_on",
+      "carry_on",
+    ]);
+  });
+});
 
 describe("whether the reconciler reminds at all", () => {
   test('only a saved true turns the reminders on: a saved string "true" is off', async () => {

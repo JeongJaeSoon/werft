@@ -1,9 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { type EgressUpstream, mcpToolPermitted } from "../../catalog/index.ts";
-import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
+import type { EgressUpstream } from "../../catalog/index.ts";
+import {
+  decideMcpCall,
+  MCP_TOOL_METHODS,
+  WorkspaceMcpRemoteError,
+} from "../../extensions/index.ts";
+import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
+  WorkspaceMcpRefusalRecord,
 } from "../ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
@@ -18,8 +24,8 @@ import {
   forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
-  mcpMethodRouted,
   recordAndRefuse,
+  refuseMcpCall,
   uuidV5,
 } from "./mcp-egress.ts";
 
@@ -79,6 +85,11 @@ export function createWorkspaceMcpEgress(deps: {
    * left to the proxy's public rules.
    */
   publicUpstream?: PublicUpstreamGate;
+  /**
+   * Asks Slack again about a session's channels whose word that they are
+   * not shared has grown old. Absent, such a place is unconfirmed.
+   */
+  observePlace?: SessionPlaceObserver;
   onReceiptError?: (error: unknown) => void;
 }) {
   const { store } = deps;
@@ -87,11 +98,21 @@ export function createWorkspaceMcpEgress(deps: {
     fenced: { sessionId: string; attemptId: string },
     request: McpEgressRequest,
   ): Promise<McpEgressDecision | null> {
-    const state = await store.sessionState({
+    const of = {
       sessionId: fenced.sessionId,
       attemptId: fenced.attemptId,
       server: request.server,
-    });
+    };
+    let read = await store.sessionState(of);
+    if (read?.place === "stale" && deps.observePlace !== undefined) {
+      // Whatever surface the turn came from, or none between turns: a channel
+      // may have been shared since with no event to say so.
+      await deps.observePlace
+        .observe(fenced.sessionId, { asked: [], staleOnly: true })
+        .catch(() => undefined);
+      read = await store.sessionState(of);
+    }
+    const state = read;
     if (state === null) return null;
 
     const refuse = async (
@@ -110,10 +131,11 @@ export function createWorkspaceMcpEgress(deps: {
           status,
         ]),
       );
-      return recordAndRefuse(
+      return recordAndRefuse<WorkspaceMcpRefusalRecord["result"]>(
         store,
         {
           id: receiptId,
+          code: "CREDENTIAL_UNBOUND",
           ownerId: state.ownerId,
           sessionId: fenced.sessionId,
           turnId: state.turnId,
@@ -145,6 +167,7 @@ export function createWorkspaceMcpEgress(deps: {
     }
     if (
       state.place === "unconfirmed" ||
+      state.place === "stale" ||
       state.requesterSlackKind === "unknown"
     ) {
       return refuse("mcp_place_unconfirmed");
@@ -159,16 +182,26 @@ export function createWorkspaceMcpEgress(deps: {
       return refuse("credential_unavailable");
     }
     const { method, tool } = request.rpc;
-    if (method !== null && !mcpMethodRouted(method)) {
-      return forbidden(`JSON-RPC method ${method} is not routed`);
-    }
-    if (method === "tools/call") {
-      if (
-        tool === null ||
-        !mcpToolPermitted(state.tools, request.server, tool)
-      ) {
-        return forbidden("The workspace does not allow this MCP tool");
-      }
+    const verdict = decideMcpCall({
+      server: request.server,
+      rpc: request.rpc,
+      rule: { methods: MCP_TOOL_METHODS, tools: state.tools },
+    });
+    if (verdict !== "allowed") {
+      return refuseMcpCall(
+        store,
+        state,
+        fenced,
+        request,
+        {
+          reason: verdict,
+          message:
+            verdict === "method_not_routed"
+              ? `JSON-RPC method ${method} is not routed`
+              : "The workspace does not allow this MCP tool",
+        },
+        deps,
+      );
     }
     const at = new URL(state.url);
     const listed = deps.operatorListed?.(state.url) ?? null;
@@ -297,9 +330,18 @@ export function createWorkspaceMcpEgress(deps: {
           tool,
         },
       });
+      // Fenced out since the token was judged: nothing was recorded, and
+      // nothing goes upstream, as for a token whose attempt lost its session.
+      if (recorded === "fenced") {
+        return forbidden(
+          "The attempt this token belongs to no longer owns its session",
+        );
+      }
       // Reconnected since the state was read: the credential may be the
       // new connection's, which the receipt would not name.
-      if (!recorded) return refuse("credential_unavailable");
+      if (recorded === "reconnected") {
+        return refuse("credential_unavailable");
+      }
     }
     return {
       kind: "granted",

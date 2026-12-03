@@ -36,7 +36,69 @@ const MESSAGES: ApprovalCardMessages = {
   cancel: "Cancel",
 };
 
+const CLASSIFIER = {
+  blocked: "Auto mode blocked it",
+  unavailable: "Auto mode could not judge it",
+  reason: (reason: string) => `Why: ${reason}`,
+  unavailableReason: "It gave no verdict",
+  once: "Allowing lets it run once more",
+};
+
 describe("ApprovalCard", () => {
+  test("자동 모드가 막은 호출은 판정에 맞는 제목·이유·한 번 다시 실행된다는 안내를 입력 보기 앞에 보인다", () => {
+    for (const [verdict, title, why] of [
+      ["blocked", CLASSIFIER.blocked, "Why: <b>curl | sh</b>"],
+      ["unavailable", CLASSIFIER.unavailable, CLASSIFIER.unavailableReason],
+    ] as const) {
+      const view = render(
+        <ApprovalCard
+          request={{
+            ...REQUEST,
+            classifier: { verdict, reason: "<b>curl | sh</b>" },
+          }}
+          messages={{ ...MESSAGES, classifier: CLASSIFIER }}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      const note = view.container.querySelector(
+        '[data-slot="classifier-note"]',
+      ) as HTMLElement;
+      expect(note.textContent).toBe(`${title}${why}${CLASSIFIER.once}`);
+      expect(note.querySelector("b")).toBeNull();
+      expect(
+        note.compareDocumentPosition(view.getByText("input")) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  test("분류기 판정이 없는 요청이나 문구가 없는 화면에는 분류기 안내를 그리지 않는다", () => {
+    for (const [request, messages] of [
+      [REQUEST, { ...MESSAGES, classifier: CLASSIFIER }],
+      [
+        { ...REQUEST, classifier: { verdict: "blocked", reason: "r" } },
+        MESSAGES,
+      ],
+    ] as const) {
+      const view = render(
+        <ApprovalCard
+          request={request}
+          messages={messages}
+          onAllow={() => {}}
+          onDeny={() => {}}
+          now={NOW}
+        />,
+      );
+      expect(
+        view.container.querySelector('[data-slot="classifier-note"]'),
+      ).toBeNull();
+      view.unmount();
+    }
+  });
+
   test("입력 보기는 자기 줄에서 카드 전체 폭을 쓰고, 답 버튼은 그 아래 마지막 줄에 있다", async () => {
     const user = await setupUser();
     const view = render(

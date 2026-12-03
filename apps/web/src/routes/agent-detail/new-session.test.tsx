@@ -26,8 +26,6 @@ import {
 import { appHarness } from "../../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
-// After the harness: the module pulls in the UI, which needs the DOM.
-const { optionalSkills } = await import("./new-session.tsx");
 
 const DETAIL = `/agents/${AGENT_ID}`;
 const PATH = `/v1/agents/${AGENT_ID}`;
@@ -178,155 +176,15 @@ describe("이 에이전트로 새 세션", () => {
     expect(sent[0]?.headers.get("Idempotency-Key")).toBeTruthy();
   });
 
-  test("선택 스킬만 켤 수 있고, 켠 스킬의 버전을 세션에 싣는다", async () => {
+  test("대화상자에는 스킬을 고르는 칸이 없고 extensions 없이 보낸다", async () => {
     const server = await released();
-    const skillVersion = (name: string, n: number) => ({
-      id: `9a8b7c6d-0000-4000-8000-00000000000${n}`,
-      name,
-      version: 1,
-      digest: String(n).repeat(64),
-      source: "upload" as const,
-      git: null,
-      size_bytes: 512,
-      has_scripts: false,
-      review: "approved" as const,
-      registered_by: null,
-      registered_at: "2026-11-21T03:00:00.000Z",
-      reviewed_by: null,
-      reviewed_at: null,
-      archived_at: null,
-      current: true,
-    });
     const { api } = renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
-      [`GET ${PATH}/skills`]: () =>
-        json(200, {
-          items: [
-            {
-              name: "notes",
-              scope: "workspace",
-              mode: "optional",
-              follows: false,
-              availability: "ok",
-              version: skillVersion("notes", 1),
-            },
-            {
-              name: "lint",
-              scope: "workspace",
-              mode: "required",
-              follows: false,
-              availability: "ok",
-              version: skillVersion("lint", 2),
-            },
-            // The agent narrows a workspace optional to forbidden.
-            {
-              name: "deploy",
-              scope: "workspace",
-              mode: "optional",
-              follows: false,
-              availability: "ok",
-              version: skillVersion("deploy", 3),
-            },
-            {
-              name: "deploy",
-              scope: "agent",
-              mode: "forbidden",
-              follows: false,
-              availability: "ok",
-              version: skillVersion("deploy", 3),
-            },
-          ],
-        }),
+      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
       "POST /v1/sessions": created,
     });
     const { user, dialog } = await openDialog();
-    const toggle = await within(dialog).findByRole("switch", {
-      name: "notes 켜기",
-    });
-    expect(within(dialog).queryByRole("switch", { name: "lint 켜기" })).toBe(
-      null,
-    );
-    expect(within(dialog).queryByRole("switch", { name: "deploy 켜기" })).toBe(
-      null,
-    );
-    await user.click(toggle);
-    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
-    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    await waitFor(() =>
-      expect(
-        api.calls.filter(
-          (call) => call.method === "POST" && call.path === "/v1/sessions",
-        ),
-      ).toHaveLength(1),
-    );
-    const sent = api.calls.find(
-      (call) => call.method === "POST" && call.path === "/v1/sessions",
-    );
-    expect(sent?.body).toEqual({
-      agent_release_id: server.detail().active_release?.id,
-      message: "요약해 줘",
-      extensions: { enable: ["9a8b7c6d-0000-4000-8000-000000000001"] },
-    });
-  });
-
-  test("스킬을 받지 않는 엔진의 릴리스는 선택 스킬을 내지 않고 그 이유를 보이며 스킬 없이 보낸다", async () => {
-    const server = await released();
-    const release = server.detail().active_release;
-    if (!release) throw new Error("no active release");
-    const { api } = renderAt(DETAIL, {
-      ...meAs(me()),
-      ...server.routes,
-      // The release pins the engine; the connection list need not be read.
-      [`GET ${PATH}`]: () =>
-        json(
-          200,
-          withRelease(server.detail(), {
-            runtime_config_snapshot: {
-              ...release.runtime_config_snapshot,
-              runtime: { kind: "pi_coding_agent", version: "0.70.0" },
-            },
-          }),
-        ),
-      "GET /v1/connections": () => apiError(500, "INTERNAL", "boom"),
-      [`GET ${PATH}/skills`]: () =>
-        json(200, {
-          items: [
-            {
-              name: "notes",
-              scope: "agent",
-              mode: "optional",
-              follows: false,
-              availability: "ok",
-              version: {
-                id: "9a8b7c6d-0000-4000-8000-000000000001",
-                name: "notes",
-                version: 1,
-                digest: "1".repeat(64),
-                source: "upload",
-                git: null,
-                size_bytes: 512,
-                has_scripts: false,
-                review: "approved",
-                registered_by: null,
-                registered_at: "2026-11-21T03:00:00.000Z",
-                reviewed_by: null,
-                reviewed_at: null,
-                archived_at: null,
-                current: true,
-              },
-            },
-          ],
-        }),
-      "POST /v1/sessions": created,
-    });
-    const { user, dialog } = await openDialog();
-    await within(dialog).findByText(
-      "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
-    );
-    expect(within(dialog).queryByRole("switch", { name: "notes 켜기" })).toBe(
-      null,
-    );
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await waitFor(() =>
@@ -339,9 +197,10 @@ describe("이 에이전트로 새 세션", () => {
         message: "요약해 줘",
       }),
     );
+    expect(within(dialog).queryByRole("switch")).toBe(null);
   });
 
-  test("스킬을 받지 않는 엔진에서 필수 스킬로 거절되면 스위치 대신 그 지정을 빼라고 안내한다", async () => {
+  test("스킬을 받지 않는 엔진에서 필수 스킬로 거절되면 그 지정을 빼라고 안내한다", async () => {
     const server = await released();
     const release = server.detail().active_release;
     if (!release) throw new Error("no active release");
@@ -400,131 +259,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await within(dialog).findByText(
-      "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 스킬을 끄고 보내세요.",
-    );
-  });
-
-  test("켠 뒤 스킬 목록을 다시 읽지 못해도 켠 스킬을 싣는다", async () => {
-    const server = await released();
-    let failing = false;
-    const { api, services } = renderAt(DETAIL, {
-      ...meAs(me()),
-      ...server.routes,
-      [`GET ${PATH}/skills`]: () =>
-        failing
-          ? apiError(500, "INTERNAL", "boom")
-          : json(200, {
-              items: [
-                {
-                  name: "notes",
-                  scope: "workspace",
-                  mode: "optional",
-                  follows: false,
-                  availability: "ok",
-                  version: {
-                    id: "9a8b7c6d-0000-4000-8000-000000000001",
-                    name: "notes",
-                    version: 1,
-                    digest: "1".repeat(64),
-                    source: "upload",
-                    git: null,
-                    size_bytes: 512,
-                    has_scripts: false,
-                    review: "approved",
-                    registered_by: null,
-                    registered_at: "2026-11-21T03:00:00.000Z",
-                    reviewed_by: null,
-                    reviewed_at: null,
-                    archived_at: null,
-                    current: true,
-                  },
-                },
-              ],
-            }),
-      "POST /v1/sessions": created,
-    });
-    services.queryClient.setDefaultOptions({ queries: { retry: false } });
-    const { user, dialog } = await openDialog();
-    const toggle = await within(dialog).findByRole("switch", {
-      name: "notes 켜기",
-    });
-    // The name is the switch's label: clicking it turns the skill on.
-    await user.click(within(dialog).getByText("notes"));
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    failing = true;
-    await services.queryClient.refetchQueries({ type: "active" });
-    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
-    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    await waitFor(() =>
-      expect(
-        api.calls.find(
-          (call) => call.method === "POST" && call.path === "/v1/sessions",
-        )?.body,
-      ).toEqual({
-        agent_release_id: server.detail().active_release?.id,
-        message: "요약해 줘",
-        extensions: { enable: ["9a8b7c6d-0000-4000-8000-000000000001"] },
-      }),
-    );
-    expect(
-      api.calls.filter((call) => call.path === `${PATH}/skills`).length,
-    ).toBeGreaterThan(1);
-  });
-
-  test("켠 뒤 다시 읽어 승인 버전이 바뀌면 켠 채로 새 버전을 싣는다", async () => {
-    const server = await released();
-    let n = 1;
-    const notes = () => ({
-      name: "notes",
-      scope: "workspace",
-      mode: "optional",
-      follows: false,
-      availability: "ok",
-      version: {
-        id: `9a8b7c6d-0000-4000-8000-00000000000${n}`,
-        name: "notes",
-        version: n,
-        digest: String(n).repeat(64),
-        source: "upload",
-        git: null,
-        size_bytes: 512,
-        has_scripts: false,
-        review: "approved",
-        registered_by: null,
-        registered_at: "2026-11-21T03:00:00.000Z",
-        reviewed_by: null,
-        reviewed_at: null,
-        archived_at: null,
-        current: true,
-      },
-    });
-    const { api, services } = renderAt(DETAIL, {
-      ...meAs(me()),
-      ...server.routes,
-      [`GET ${PATH}/skills`]: () => json(200, { items: [notes()] }),
-      "POST /v1/sessions": created,
-    });
-    const { user, dialog } = await openDialog();
-    const toggle = await within(dialog).findByRole("switch", {
-      name: "notes 켜기",
-    });
-    await user.click(toggle);
-    n = 2;
-    await services.queryClient.refetchQueries({ type: "active" });
-    await waitFor(() => expect(dialog.textContent).toContain("notes · v2"));
-    expect(toggle.getAttribute("aria-checked")).toBe("true");
-    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
-    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
-    await waitFor(() =>
-      expect(
-        api.calls.find(
-          (call) => call.method === "POST" && call.path === "/v1/sessions",
-        )?.body,
-      ).toEqual({
-        agent_release_id: server.detail().active_release?.id,
-        message: "요약해 줘",
-        extensions: { enable: ["9a8b7c6d-0000-4000-8000-000000000002"] },
-      }),
+      "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
     );
   });
 
@@ -607,15 +342,14 @@ describe("이 에이전트로 새 세션", () => {
     );
   });
 
-  test("스킬 선택을 거절하면 그 스킬과 이유를 보이고 목록을 다시 읽는다", async () => {
+  test("스킬 지정 때문에 거절하면 그 스킬과 확인할 곳을 보인다", async () => {
     const server = await released();
-    const { api } = renderAt(DETAIL, {
+    renderAt(DETAIL, {
       ...meAs(me()),
       ...server.routes,
-      [`GET ${PATH}/skills`]: () => json(200, { items: [] }),
       "POST /v1/sessions": () =>
-        apiError(409, "UNSUPPORTED_CAPABILITY", "not optional", false, {
-          reason_code: "not_optional",
+        apiError(409, "UNSUPPORTED_CAPABILITY", "not approved", false, {
+          reason_code: "bundle_not_approved",
           bundle: "notes",
         }),
     });
@@ -623,12 +357,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "notes 스킬의 지정이 바뀌어",
-    );
-    await waitFor(() =>
-      expect(
-        api.calls.filter((call) => call.path === `${PATH}/skills`).length,
-      ).toBeGreaterThan(1),
+      "notes 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 접근 탭에서 지정을 확인하세요.",
     );
   });
 
@@ -975,87 +704,6 @@ describe("이 에이전트로 새 세션", () => {
       expect(agentsEn[key] === agentsKo[key]).toBe(false);
       expect(agentsJa[key] === agentsKo[key]).toBe(false);
     }
-  });
-});
-
-describe("optionalSkills", () => {
-  const entry = (
-    scope: "workspace" | "agent",
-    mode: "required" | "optional" | "forbidden",
-  ) => ({
-    name: "deploy",
-    scope,
-    mode,
-    follows: false,
-    version: {
-      id: `9a8b7c6d-0000-4000-8000-00000000000${scope === "agent" ? 1 : 2}`,
-      name: "deploy",
-      version: 1,
-      digest: "1".repeat(64),
-      source: "upload" as const,
-      git: null,
-      size_bytes: 512,
-      has_scripts: false,
-      review: "approved" as const,
-      registered_by: null,
-      registered_at: "2026-11-21T03:00:00.000Z",
-      reviewed_by: null,
-      reviewed_at: null,
-      archived_at: null,
-      current: true,
-    },
-    availability: "ok" as "ok" | "hidden" | "withdrawn",
-  });
-
-  test("워크스페이스의 required·forbidden은 목록 순서와 상관없이 에이전트의 optional보다 앞선다", () => {
-    for (const mode of ["required", "forbidden"] as const) {
-      const workspace = entry("workspace", mode);
-      const agent = entry("agent", "optional");
-      expect(optionalSkills([agent, workspace])).toEqual([]);
-      expect(optionalSkills([workspace, agent])).toEqual([]);
-    }
-  });
-
-  test("워크스페이스가 optional이면 목록 순서와 상관없이 에이전트의 지정이 정한다", () => {
-    const workspace = entry("workspace", "optional");
-    const agent = entry("agent", "optional");
-    expect(optionalSkills([agent, workspace])).toEqual([agent]);
-    expect(optionalSkills([workspace, agent])).toEqual([agent]);
-    const forbidden = entry("agent", "forbidden");
-    expect(optionalSkills([forbidden, workspace])).toEqual([]);
-  });
-
-  test("쓸 수 없는 에이전트 optional은 빠지고 워크스페이스의 승인 버전이 남는다", () => {
-    const workspace = entry("workspace", "optional");
-    const base = entry("agent", "optional");
-    const rejected = {
-      ...base,
-      version: { ...base.version, review: "rejected" as const },
-    };
-    const missing = { ...entry("agent", "optional"), version: null };
-    for (const agent of [rejected, missing]) {
-      expect(optionalSkills([agent, workspace])).toEqual([workspace]);
-      expect(optionalSkills([workspace, agent])).toEqual([workspace]);
-    }
-  });
-
-  test("관리자가 끄거나 회수한 저장소 skill은 고를 수 없고, 그 skill의 금지는 남는다", () => {
-    for (const availability of ["hidden", "withdrawn"] as const) {
-      const agent = { ...entry("agent", "optional"), availability };
-      expect(optionalSkills([agent])).toEqual([]);
-      // A required row it can no longer hold leaves the agent's choice.
-      const workspace = { ...entry("workspace", "required"), availability };
-      const offered = entry("agent", "optional");
-      expect(optionalSkills([workspace, offered])).toEqual([offered]);
-      const forbidden = { ...entry("workspace", "forbidden"), availability };
-      expect(optionalSkills([forbidden, offered])).toEqual([]);
-    }
-  });
-
-  test("가용성을 모르는 옛 서버의 답은 지금처럼 고른다", () => {
-    const { availability: _, ...old } = entry("agent", "optional");
-    const fromBefore = old as ReturnType<typeof entry>;
-    expect(optionalSkills([fromBefore])).toEqual([fromBefore]);
   });
 });
 

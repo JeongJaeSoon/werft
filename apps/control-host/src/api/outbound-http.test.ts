@@ -9,7 +9,7 @@ import { oneHostOutbound } from "./outbound-http.ts";
 import {
   workspaceMcpHostsFromEnv,
   workspaceMcpOutbound,
-} from "./workspace-mcp.ts";
+} from "./routes/extensions/mcp/workspace-mcp.ts";
 
 const PROXY = "http://egress-proxy:3129";
 

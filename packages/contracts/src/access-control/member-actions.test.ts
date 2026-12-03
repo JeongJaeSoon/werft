@@ -16,13 +16,11 @@ const actions = (owner?: unknown) => ({
 });
 
 describe("the removed owner role in member actions", () => {
-  test("may be absent or refused, never allowed", () => {
+  test("has no verdict, not even a refused one", () => {
     const parses = (owner?: unknown) =>
       memberActionsSchema.safeParse(actions(owner)).success;
     expect(parses()).toBe(true);
-    expect(parses({ allowed: false, reason: "owner_protected" })).toBe(true);
-    // A v0.6.4 replica's answer on the caller's own row.
-    expect(parses({ allowed: false, reason: "self_protected" })).toBe(true);
+    expect(parses({ allowed: false, reason: "owner_protected" })).toBe(false);
     expect(parses(open)).toBe(false);
   });
 

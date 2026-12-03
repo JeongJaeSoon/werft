@@ -32,11 +32,7 @@ export const skillReviewSchema = z.enum([
   "rejected",
   "superseded",
 ]);
-export const skillAttachmentModeSchema = z.enum([
-  "required",
-  "optional",
-  "forbidden",
-]);
+export const skillAttachmentModeSchema = z.enum(["required", "forbidden"]);
 
 /**
  * Whether a new session may take the skill an attachment names. Only a skill
@@ -315,6 +311,10 @@ export const skillSchema = z
     versions: z.array(skillVersionSchema).meta({
       description: "Every version of the name, oldest first.",
     }),
+    attachable_version_ids: z.array(skillVersionIdSchema).meta({
+      description:
+        "The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived.",
+    }),
     workspace_attachment: skillWorkspaceAttachmentSchema.nullable(),
   })
   .strict();
@@ -330,6 +330,7 @@ export const SKILL_CHECK_OUTCOME_VALUES = [
   "checked",
   "queued",
   "lease_lost",
+  "running",
 ] as const;
 export type SkillCheckOutcome = (typeof SKILL_CHECK_OUTCOME_VALUES)[number];
 
@@ -400,7 +401,7 @@ export const putSkillAttachmentRequestSchema = z.union([
         description:
           "Follow the skill's current version: each new session takes the one current when it starts.",
       }),
-      mode: z.enum(["required", "optional"]),
+      mode: z.enum(["required"]),
     })
     .strict(),
 ]);

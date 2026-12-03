@@ -48,6 +48,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { contextCoverage, contextGap, ranAfter } from "./context-gap.ts";
 import { enqueueWithin } from "./enqueue.ts";
 import type { SessionHoldParticipation } from "./input-participation.ts";
@@ -66,6 +67,7 @@ import {
   RESUME,
   resumePauseFamily,
 } from "./resume-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import {
@@ -247,6 +249,8 @@ export async function cancelQueuedInput(
     )
     .returning({ id: turns.id, sequence: turns.sequence });
   if (cancelled.length === 0) return cancelled;
+  // Their threads' status is the Slack role's to set back.
+  await wakeSlack(tx, "turn_ended");
   await tx.delete(queueMessages).where(
     inArray(
       queueMessages.turnId,
@@ -412,6 +416,8 @@ export function decideRecoveryAtomic(
       } else {
         await confirmCompleted(tx, sessionId, turn, decision, now);
       }
+      // The thread's answer, or its status set back, is the Slack role's.
+      await wakeSlack(tx, "turn_ended");
       await tx
         .update(sessions)
         .set({
@@ -927,6 +933,7 @@ async function signalQueuedInput(
       target: unassignedSessions.sessionId,
       set: { signaledAt: now, partition: session.partition },
     });
+  await wakeScheduler(tx, "queued");
 }
 
 // The input is given up: it will not run again and its queue head goes,

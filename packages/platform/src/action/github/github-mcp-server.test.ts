@@ -279,6 +279,7 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
             intent_refusal: null,
             push_request_id: "55555555-5555-4555-8555-555555555555",
             push_state: "pushed" as const,
+            push_error: null,
             repository_id: "app",
             target_branch: "agent/s",
             pull_request_scheduled: true,
@@ -435,6 +436,10 @@ function harness(state: Partial<GitHubMcpSessionState> = {}) {
         };
       },
       runningTurn: async () => control.runningTurn,
+      recordToolCall: async () => ({
+        outcome: "recorded",
+        receiptId: "receipt-call",
+      }),
     },
     services,
   });
@@ -1408,6 +1413,10 @@ describe("tools/call", () => {
           actor: creator,
         }),
         runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1468,6 +1477,10 @@ describe("tools/call", () => {
           actor: creator,
         }),
         runningTurn: async () => 7,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services: () => ({
         ...({} as GitHubMcpServices),
@@ -1513,6 +1526,10 @@ describe("tools/call", () => {
           throw new Error("database unavailable");
         },
         runningTurn: async () => null,
+        recordToolCall: async () => ({
+          outcome: "recorded",
+          receiptId: "receipt-call",
+        }),
       },
       services: () => ({}) as GitHubMcpServices,
     });

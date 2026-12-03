@@ -15,6 +15,7 @@ import {
   chooseBudgetAccount,
   conversationCallReserve,
   createConversationCalls,
+  createWorkerGateway,
   hashConversationCallToken,
   type ProviderUsage,
   reservationTokens,
@@ -1285,5 +1286,115 @@ describe("a conversation call that ended with no report", () => {
       timedOut: [],
     });
     expect((await callOf(call.callId))?.state).toBe("in_flight");
+  });
+});
+
+describe("a grant whose upstream is refused before its token is used", () => {
+  // The gateway on the real store; its judgment of the connection's
+  // upstream answers as told.
+  function gatewayJudging(
+    answer: () =>
+      | "public"
+      | "installation_hosts_pending"
+      | "address_not_allowed",
+  ) {
+    return createWorkerGateway({
+      work: {} as never,
+      checkpoints: {} as never,
+      catalog: {
+        connections: {
+          [CONNECTION]: {
+            ...catalog.connections[CONNECTION],
+            network: "public",
+          },
+        },
+        repositories: {},
+      } as never,
+      conversationCalls: { store: store() },
+      publicUpstream: { judge: async () => answer() },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        leaseTtlMs: 30_000,
+      },
+    });
+  }
+
+  test("a one-call token stays unbound: given up it is released, not left as of unknown end, and asked again it is granted", async () => {
+    const { agentId } = await agentOf();
+    const userId = crypto.randomUUID();
+    let answer: ReturnType<Parameters<typeof gatewayJudging>[0]> =
+      "address_not_allowed";
+    const gateway = gatewayJudging(() => answer);
+    const ask = (token: string, exchangeId: string) =>
+      gateway.authorizeConversationCallEgress({
+        token,
+        exchange_id: exchangeId,
+      });
+
+    // Refused for good: the caller gives the call up, and it was never sent.
+    const refused = await issued(agentId, person(userId));
+    await expect(ask(refused.token, crypto.randomUUID())).rejects.toMatchObject(
+      { status: 403, reasonCode: "address_not_allowed" },
+    );
+    expect(await callOf(refused.callId)).toMatchObject({
+      state: "reserved",
+      exchangeId: null,
+    });
+    expect(await store().giveUpAtomic({ callId: refused.callId })).toEqual({
+      outcome: "released",
+    });
+    expect((await callOf(refused.callId))?.state).toBe("released");
+    expect(await accountOf(userId)).toMatchObject({
+      reservedTokens: 0,
+      reservedCostUsd: 0,
+    });
+
+    // Held for the installation's hosts: the proxy's next question for the
+    // same exchange is granted.
+    answer = "installation_hosts_pending";
+    const held = await issued(agentId, person(userId));
+    const exchange = crypto.randomUUID();
+    await expect(ask(held.token, exchange)).rejects.toMatchObject({
+      status: 503,
+      reasonCode: "installation_hosts_pending",
+    });
+    expect(await callOf(held.callId)).toMatchObject({
+      state: "reserved",
+      exchangeId: null,
+    });
+    answer = "public";
+    expect(await ask(held.token, exchange)).toMatchObject({
+      conversation_call_id: held.callId,
+    });
+    expect(await callOf(held.callId)).toMatchObject({
+      state: "in_flight",
+      exchangeId: exchange,
+    });
+  });
+
+  test("reading a token's connection binds nothing, and reads none for a token no grant would take", async () => {
+    const { agentId } = await agentOf();
+    const call = await issued(agentId, person(crypto.randomUUID()));
+    const tokenHash = hashConversationCallToken(call.token);
+    expect(await store().peekAuthorize({ tokenHash })).toEqual({
+      connectionId: CONNECTION,
+    });
+    expect(await callOf(call.callId)).toMatchObject({
+      state: "reserved",
+      exchangeId: null,
+    });
+    // Bound, it is still a call a grant takes: its own exchange's regrant.
+    const exchange = crypto.randomUUID();
+    await grant(call.token, exchange);
+    expect(await store().peekAuthorize({ tokenHash })).toEqual({
+      connectionId: CONNECTION,
+    });
+    await settle(call.callId, exchange);
+    expect(await store().peekAuthorize({ tokenHash })).toBeNull();
+    expect(
+      await store().peekAuthorize({
+        tokenHash: hashConversationCallToken("unknown"),
+      }),
+    ).toBeNull();
   });
 });

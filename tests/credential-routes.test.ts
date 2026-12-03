@@ -56,7 +56,7 @@ import {
 import {
   workspaceMcpHostsFromEnv,
   workspaceMcpListed,
-} from "../apps/control-host/src/api/workspace-mcp.ts";
+} from "../apps/control-host/src/api/routes/extensions/mcp/workspace-mcp.ts";
 import {
   releaseOnConnection,
   TEST_OWNER,

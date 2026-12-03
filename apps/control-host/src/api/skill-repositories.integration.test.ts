@@ -655,6 +655,15 @@ integration("skill repositories against fake GitHub", () => {
     }
     const before = github.apiRequests.length;
     expect((await first).outcome).toBe("checked");
+    // The kept trigger runs after the first answer, under the same hold.
+    for (let tries = 0; tries < 250; tries += 1) {
+      const [row] = await db
+        .select({ token: skillRepositories.checkingToken })
+        .from(skillRepositories)
+        .where(eq(skillRepositories.id, repository.id));
+      if (row?.token === null) break;
+      await Bun.sleep(20);
+    }
     // The kept trigger's run read the tree again after the first one ended.
     expect(
       github.apiRequests
@@ -990,7 +999,7 @@ integration("skill repositories against fake GitHub", () => {
       bundleId: versionId,
       scope: "agent",
       agentId: agent.id,
-      mode: "optional",
+      mode: "required",
       kind: "attach",
       principal: caller,
       managerRoles: EXTENSION_MANAGER_ROLES,

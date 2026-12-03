@@ -1372,7 +1372,7 @@ describe("a release's GitHub settings", () => {
 describe("activation and the agent's extension bundles", () => {
   const scripted: ExtensionAttachment = {
     scope: "agent",
-    mode: "optional",
+    mode: "required",
     name: "tools",
     follows: false,
     bundle: {

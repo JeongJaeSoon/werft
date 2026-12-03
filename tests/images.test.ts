@@ -190,7 +190,7 @@ describe("app Dockerfiles", () => {
 
   test.each(installingApps)("%s installs from the frozen lockfile", (app) => {
     expect(basePins[app].source).toMatch(
-      /bun install --frozen-lockfile --production/,
+      /sh \/tmp\/bun-install\.sh --frozen-lockfile --production/,
     );
   });
 
@@ -263,6 +263,60 @@ describe("app Dockerfiles", () => {
   // image-smoke.sh runs the tools themselves.
   test("the worker carries xfsprogs for the inode helper", () => {
     expect(basePins.worker.source).toMatch(/apt-get install .*\bxfsprogs\b/);
+  });
+
+  // A session has no pip and no route to PyPI: what skill scripts import
+  // must already be in the image. image-smoke.sh imports them.
+  test("the worker carries the Python packages skill scripts import", async () => {
+    const shipped = shippedStage(basePins.worker.source);
+    expect(shipped).toMatch(/^ {4}python3 poppler-utils gpg \\$/m);
+    const pins = await Bun.file("apps/worker/python-requirements.txt").text();
+    for (const name of [
+      "defusedxml",
+      "lxml",
+      "openpyxl",
+      "pdf2image",
+      "pdfplumber",
+      "pillow",
+      "pypdf",
+      "pypdfium2",
+      "python-docx",
+      "python-pptx",
+      "reportlab",
+    ])
+      expect(pins).toContain(`\n${name}==`);
+  });
+
+  // Every Python package is a wheel pinned by sha256, installed in a stage of
+  // its own: pip never reaches the runtime stage, and Debian's builds of the
+  // packages stay out of it.
+  test("the worker takes every Python package as a wheel pinned by hash, with no pip in the runtime", async () => {
+    const source = basePins.worker.source;
+    const stage =
+      /^FROM \$\{BUN_IMAGE\} AS python-packages\n([\s\S]*?)\nFROM /m.exec(
+        source,
+      )?.[1];
+    expect(stage).toContain("--require-hashes");
+    expect(stage).toContain("--no-deps");
+    expect(stage).toContain("--only-binary=:all:");
+    expect(stage).toContain("PYTHONPATH=/opt/python python3 -m pip check");
+    expect(stage).toContain("rm _*.pfb _*.afm co*_*.pfb co*_*.afm");
+    const shipped = shippedStage(source);
+    expect(shipped).not.toMatch(/^[^#\n]*(\bpython3-|\bpip install\b)/m);
+    expect(shipped).toContain("COPY --from=python-packages /opt/python ");
+    const pins = (await Bun.file("apps/worker/python-requirements.txt").text())
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    const names = pins.filter((line) => !line.startsWith(" "));
+    const notices = (
+      await Bun.file("THIRD_PARTY_NOTICES.md").text()
+    ).toLowerCase();
+    for (const line of names) {
+      expect(line).toMatch(/^[a-z0-9.-]+==[^ ]+ \\$/);
+      expect(notices).toContain(`${line.slice(0, -2).replace("==", " ")}(`);
+    }
+    for (const line of pins.filter((one) => one.startsWith(" ")))
+      expect(line).toMatch(/^ {4}--hash=sha256:[0-9a-f]{64}( \\)?$/);
   });
 
   // A session's LFS objects come through the repository route. Built from
@@ -3192,6 +3246,39 @@ describe("the conversation runtime in compose", () => {
   });
 });
 
+describe("the worker proxy address in compose", () => {
+  // The api refuses a push that adds the address workers reach the proxy's
+  // credential routes at, so it must read the scheduler's, not a copy.
+  test("the api's is the scheduler's, set or not", () => {
+    const services = servicesOf(CORE) as Record<
+      string,
+      { environment?: Record<string, unknown> }
+    >;
+    for (const name of [
+      "EXECUTION_EGRESS_PROXY_URL",
+      "EXECUTION_EGRESS_CREDENTIAL_PORT",
+    ]) {
+      const scheduler = services.scheduler?.environment?.[name];
+      expect([name, scheduler]).toEqual([name, expect.any(String)]);
+      expect([name, services.api?.environment?.[name]]).toEqual([
+        name,
+        scheduler,
+      ]);
+    }
+  });
+
+  // The docs and changelog tell a compose operator to set it in the shell.
+  test("the api takes the public registries' release wait from the shell, 7 days unless set", () => {
+    const services = servicesOf(CORE) as Record<
+      string,
+      { environment?: Record<string, unknown> }
+    >;
+    expect(services.api?.environment?.PACKAGES_MIN_RELEASE_AGE_DAYS).toBe(
+      "${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}",
+    );
+  });
+});
+
 describe("compose publishes nothing beyond loopback and runs pinned images", () => {
   const services = localStack();
   const restore = composeServices("infra/compose.restore.yml");
@@ -3359,6 +3446,7 @@ describe("compose layers", () => {
   };
   // The secrets whose core defaults serve the local stack only.
   const TEST_OPS_SECRETS = {
+    POSTGRES_APP_PASSWORD: "q".repeat(32),
     POSTGRES_PASSWORD: "test-ops-postgres-placeholder",
     EGRESS_AUTHORIZER_TOKEN: "test-ops-authorizer-placeholder",
   };
@@ -3741,9 +3829,18 @@ describe("compose layers", () => {
       );
       const services = model?.services ?? {};
       expect(Object.keys(services).sort()).toEqual(Object.keys(merged).sort());
-      /** A value as compose resolves it with nothing set. */
+      /**
+       * A value as compose resolves it with nothing set: its default, and
+       * the name of the project compose runs it under, which the scheduler
+       * reads its own project's containers by.
+       */
       const resolved = (value: string) =>
-        value.replace(/\$\{[A-Z0-9_]+:?-([^}]*)\}/g, "$1");
+        value
+          .replace(/\$\{[A-Z0-9_]+:?-([^}]*)\}/g, "$1")
+          .replaceAll("${COMPOSE_PROJECT_NAME}", model?.name ?? "");
+      expect(services.scheduler?.environment).toMatchObject({
+        INSTALLATION_INSPECTED_PROJECT: model?.name,
+      });
       for (const [name, service] of Object.entries(services)) {
         const layered = merged[name];
         // Only the keys compose files set: a developer's ../.env adds more
@@ -3945,12 +4042,21 @@ describe("compose layers", () => {
             name,
             image: expected[name],
           });
+        // The superuser's password is migrate's alone; every app connects
+        // as werft_app, with its own.
         const databaseUrl = service.environment?.DATABASE_URL;
         if (databaseUrl)
-          expect(databaseUrl).toContain(
-            `:${TEST_OPS_SECRETS.POSTGRES_PASSWORD}@`,
-          );
+          expect({ name, databaseUrl }).toEqual({
+            name,
+            databaseUrl:
+              name === "migrate"
+                ? `postgresql://postgres:${TEST_OPS_SECRETS.POSTGRES_PASSWORD}@postgres:5432/sessions`
+                : `postgresql://werft_app:${TEST_OPS_SECRETS.POSTGRES_APP_PASSWORD}@postgres:5432/sessions`,
+          });
       }
+      expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
+        TEST_OPS_SECRETS.POSTGRES_APP_PASSWORD,
+      );
       expect(services.scheduler?.environment?.WORKER_IMAGE).toBe(
         APP_IMAGES.WORKER_IMAGE,
       );
@@ -3983,6 +4089,52 @@ describe("compose layers", () => {
       );
       expect(services.api?.volumes ?? []).toEqual([]);
       expect(services.api?.environment?.AWS_ENDPOINT_URL).toBeUndefined();
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
+  test(
+    "no app of the local stack is handed the superuser either: each connects as werft_app, which migrate prepares right after it migrates",
+    () => {
+      const { exitCode, stderr, model } = render(LOCAL_LAYERS);
+      expect({ exitCode, stderr }).toEqual({ exitCode: 0, stderr: "" });
+      const services = model?.services ?? {};
+      const app = "postgresql://werft_app:dev-app@postgres:5432/sessions";
+      expect(
+        Object.fromEntries(
+          Object.entries(services).flatMap(([name, service]) =>
+            service.environment?.DATABASE_URL
+              ? [[name, service.environment.DATABASE_URL]]
+              : [],
+          ),
+        ),
+      ).toEqual({
+        migrate: "postgresql://postgres:dev@postgres:5432/sessions",
+        api: app,
+        scheduler: app,
+        reconciler: app,
+        maintenance: app,
+        slack: app,
+      });
+      expect(services.migrate?.environment?.POSTGRES_APP_PASSWORD).toBe(
+        "dev-app",
+      );
+      // The role step is a file of the checkout, mounted over the image's
+      // own: the control-host image of the release before has none.
+      expect((services.migrate?.command ?? []).join("\n")).toMatch(
+        /db:migrate\n\s*bun run packages\/db\/src\/app-role\.ts\n/,
+      );
+      expect(
+        services.migrate?.volumes?.map((volume) => ({
+          source: volume.source,
+          target: volume.target,
+          read_only: volume.read_only,
+        })),
+      ).toContainEqual({
+        source: join(root, "packages/db/src/app-role.ts"),
+        target: "/app/packages/db/src/app-role.ts",
+        read_only: true,
+      });
     },
     COMPOSE_RENDER_TIMEOUT_MS,
   );

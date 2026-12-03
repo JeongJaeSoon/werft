@@ -467,6 +467,34 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a turn that parked or whose parked requests lapsed says so; a lost wait and an engine's own event of that name do not", () => {
+    const waited = (stage: string) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "input_wait",
+          stage,
+          request_ids: ["toolu_1"],
+        },
+      });
+    expect(waited("parked")).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.inputWaitParked" }],
+    });
+    expect(waited("expired")).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.inputWaitExpired" }],
+    });
+    expect(waited("lost")).toMatchObject({ summary: [{ text: "input_wait" }] });
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "input_wait", stage: "parked" },
+      }),
+    ).toMatchObject({ summary: [{ text: "input_wait" }] });
+  });
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({
@@ -517,6 +545,26 @@ describe("presentTurnEvent", () => {
         data: { ...moved, reason: "rebuilt" },
       }),
     ).toMatchObject({ summary: [{ text: "worker_image_replaced" }] });
+  });
+
+  test("a restore that went back to an earlier checkpoint says what was lost", () => {
+    const fallback = {
+      type: "system",
+      subtype: "checkpoint_restore_fallback",
+      attempt_id: "att-1",
+      pointer_revision: 3,
+      restored_revision: 2,
+      skipped: [{ revision: 3, reason: "manifest object is missing" }],
+    };
+    expect(presentTurnEvent({ event: "system", data: fallback })).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.checkpointRestoreFallback" }],
+    });
+    // Without the revision it restored, it is not the server's record.
+    const { restored_revision: _, ...bare } = fallback;
+    expect(presentTurnEvent({ event: "system", data: bare })).toMatchObject({
+      summary: [{ text: "checkpoint_restore_fallback" }],
+    });
   });
 
   test("an approval wait left without its checkpoint says why", () => {

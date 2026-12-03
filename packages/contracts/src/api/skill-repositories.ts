@@ -306,6 +306,10 @@ export const skillRepositoryPendingVersionSchema = z
       description:
         "The approved version its automatic check measured it from; null for a first version.",
     }),
+    current: skillRepositoryNoticePointSchema.nullable().meta({
+      description:
+        "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none.",
+    }),
     compare_url: z.string().nullable().meta({
       description:
         "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
@@ -405,6 +409,10 @@ export const skillRepositorySchema = z
       description: "The commit of the listing shown.",
     }),
     last_sync: skillRepositorySyncSchema.nullable(),
+    checking: z.boolean().meta({
+      description:
+        "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes.",
+    }),
     discovery: z.enum(SKILL_REPOSITORY_DISCOVERY_VALUES).nullable().meta({
       description:
         "How the last listing found the skills: `marketplace`, the repository's `.claude-plugin/marketplace.json` and only the directories its plugins name; `folders`, every directory holding a `SKILL.md`. A check that reads no listing keeps the last one's. Null when not known: before a listing, or when a host from before this field wrote the last check.",
@@ -538,7 +546,7 @@ export const checkSkillRepositoryResponseSchema = skillRepositoryDetailSchema
   .extend({
     outcome: z.enum(SKILL_CHECK_OUTCOME_VALUES).meta({
       description:
-        "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything.",
+        "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything. `running`: the check took longer than an answer waits for (20 seconds); it goes on, and what it records shows under the repository's last check. Checks that arrived meanwhile run after the answer.",
     }),
   })
   .strict();
@@ -553,7 +561,7 @@ export const putSkillRepositoryRefResponseSchema = skillRepositoryDetailSchema
     }),
     check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
       description:
-        "The check this call ran at the new ref; null when the ref did not change.",
+        "The check this call ran at the new ref; null when the ref did not change. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer.",
     }),
   })
   .strict();
@@ -570,7 +578,7 @@ export const setSkillRepositoryAccessResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check this call ran with the installation; null when nothing changed.",
+          "The check this call ran with the installation; null when nothing changed. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer.",
       }),
     })
     .strict();
@@ -586,21 +594,21 @@ export const putSkillRepositorySkillSwitchResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
+          "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. `running` when it took longer than an answer waits for (20 seconds); it goes on, and `last_check` shows its result once it ends. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
       }),
       detached_agents: z
         .array(
           z
             .object({
               agent_id: agentIdSchema,
-              mode: z.enum(["required", "optional"]),
+              mode: z.enum(["required"]),
             })
             .strict(),
         )
         .optional()
         .meta({
           description:
-            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
+            "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent that had the skill required. A forbidding attachment stays. Give it to them again to have them use it.",
         }),
     })
     .strict();

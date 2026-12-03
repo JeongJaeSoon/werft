@@ -23,6 +23,7 @@ import {
   slackOutbox,
   users,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { reportsTurns } from "../surface/link-posting.ts";
 
 /**
@@ -126,7 +127,9 @@ export async function enqueueNoApproverNotice(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? "enqueued" : "duplicate";
+  if (!row) return "duplicate";
+  await wakeSlack(tx, "outbox");
+  return "enqueued";
 }
 
 /**
@@ -209,7 +212,9 @@ async function enqueueNotice(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? "enqueued" : "duplicate";
+  if (!row) return "duplicate";
+  await wakeSlack(tx, "outbox");
+  return "enqueued";
 }
 
 // The lines an input refused for a caller limit gets in Slack, by dimension.
@@ -293,5 +298,7 @@ export async function enqueueCallerLimitedNotice(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? "enqueued" : "duplicate";
+  if (!row) return "duplicate";
+  await wakeSlack(tx, "outbox");
+  return "enqueued";
 }

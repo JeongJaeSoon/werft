@@ -143,7 +143,7 @@ curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 
 SDK はキーを `Authorization` ヘッダーでのみ送り、ブラウザーと loopback 以外の `http://` アドレスではクライアントを作らない。オプションは[クライアントのオプション](/getting-started/client#クライアントのオプション)にある。
 
-Web コンソールで発行した個人キー・エージェントキーは、権限リクエストと質問に答えられない(403 `FORBIDDEN`)。開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。権限リクエストと質問には Web コンソールか Slack でログインした人が答える。セッションを作るキーと PR を開くキーを分ける方法は[承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う)にある。エージェントキーには `sessions:read`、`sessions:write`、`sessions:control`、PR を開くキーには `sessions:read`、`sessions:approve` が必要で、セッションの共有範囲に承認者が含まれている必要がある。
+Web コンソールで発行した個人キー・エージェントキーは、権限リクエストと質問に答えられない(403 `FORBIDDEN`)。開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。権限リクエストと質問には Web コンソールか Slack でログインした人が答える。PR を開ける人は、権限リクエストに答えられる人とは別に決める([権限](/agents/permissions))。セッションを作るキーと PR を開くキーを分ける方法は[承認用のキーを分けて使う](/getting-started/client#承認用のキーを分けて使う)にある。エージェントキーには `sessions:read`、`sessions:write`、`sessions:control` が必要である。PR は `sessions:approve` を持つキーだけでなく、そのセッションに入力を送れるキー(`sessions:write`)でも開けるので、セッションを作ったキーもそのセッションの PR を開ける。PR を開くキーを分ける場合は `sessions:read`、`sessions:approve` を与え、セッションの共有範囲に承認者が入っている必要がある。
 
 ## 次のステップ
 

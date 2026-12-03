@@ -113,7 +113,7 @@ const attach = (
       over.workspace === true ? null : randomUUID(),
       name,
       bundleId,
-      over.mode ?? "optional",
+      over.mode ?? "required",
       bundleId === null,
       registrant,
     ],

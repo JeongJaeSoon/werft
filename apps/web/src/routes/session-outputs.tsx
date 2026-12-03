@@ -3,13 +3,12 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { isApiError, unwrap } from "@werft-ai/client";
 import type {
   ListSessionGitHubRefusalsResponse,
-  ListSessionOutcomesResponse,
   ListSessionOutputsResponse,
   SessionDetail,
   SessionGitHubAttribution,
   SessionOutcome,
 } from "@werft-ai/contracts";
-import { queryKeysOf } from "@werft-ai/core";
+import { queryKeysOf, sessionOutcomesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import type { SessionOutputsSummary } from "@werft-ai/react/blocks";
 import { sessionRepositoriesOf } from "@werft-ai/react/components";
@@ -95,21 +94,13 @@ const hasRepository = (session: SessionDetail) =>
 
 // GitHub changes a pull request after the session has stopped, and the
 // server's refresher reads it once a minute, so no session event says when.
-const OUTCOMES_REFETCH_MS = 60_000;
+const REFUSALS_REFETCH_MS = 60_000;
 
 function useSessionOutcomes(session: SessionDetail) {
   const { client } = useWerft();
   return useQuery({
-    queryKey: [...queryKeysOf(client).session(session.id), "outcomes"],
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/sessions/{id}/outcomes", {
-          params: { path: { id: session.id } },
-        }),
-      ) as Promise<ListSessionOutcomesResponse>,
-    retry: false,
+    ...sessionOutcomesQuery(client, session.id),
     enabled: hasRepository(session),
-    refetchInterval: OUTCOMES_REFETCH_MS,
   });
 }
 
@@ -367,7 +358,7 @@ function useSessionGitHubRefusals(session: SessionDetail) {
       ) as Promise<ListSessionGitHubRefusalsResponse>,
     retry: false,
     enabled: hasRepository(session),
-    refetchInterval: OUTCOMES_REFETCH_MS,
+    refetchInterval: REFUSALS_REFETCH_MS,
   });
 }
 
@@ -527,10 +518,14 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
   const items = outputs.data?.items ?? [];
   // A session gone from view is the detail screen's to report.
   const failed = error && !isApiError(error, "NOT_FOUND");
+  // The latest checkpoint's manifest is gone or damaged: asking again reads
+  // the same one. A store that cannot be reached answers 503 instead.
+  const lasting = failed && isApiError(error, "CHECKPOINT_UNAVAILABLE");
   const retry = () => void outputs.refetch();
+  const noRecord = <Text variant="meta">{t("session.outputs.noRecord")}</Text>;
 
   if (failed && items.length === 0) {
-    return <LoadFailure error={error} onRetry={retry} />;
+    return lasting ? noRecord : <LoadFailure error={error} onRetry={retry} />;
   }
   if (items.length === 0) return null;
   const summary = t("session.outputs.count", { count: items.length });
@@ -541,7 +536,9 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
       aria-label={summary}
       className={cn("min-w-0", SECTION_BODY)}
     >
-      {failed ? (
+      {lasting ? (
+        noRecord
+      ) : failed ? (
         <LoadFailure
           error={error}
           kept

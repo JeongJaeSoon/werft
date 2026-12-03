@@ -16,6 +16,7 @@ import type {
   SessionRuntime,
   TerminalTurnStatus,
   TranscriptReport,
+  TurnContextReport,
   WorkerScope,
   WorkspaceDescriptor,
 } from "@werft-ai/contracts";
@@ -76,6 +77,7 @@ import {
   PendingRequestRegistry,
   type SessionAllow,
 } from "./pending-requests.ts";
+import { permissionPolicyDigest } from "./permission-policy.ts";
 import { goPrivateModules } from "./repository-routes.ts";
 import {
   claimSecrets,
@@ -94,6 +96,7 @@ import {
   type TurnSpans,
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
+import { TurnPhases } from "./turn-phases.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
@@ -275,6 +278,8 @@ type Stop = {
 };
 
 type Settlement = {
+  /** What the model's context held at the end; absent when the engine said nothing. */
+  context?: TurnContextReport | null;
   /** What the engine says the turn cost; absent when it said nothing. */
   costUsd?: number;
   reason: string | null;
@@ -344,6 +349,7 @@ type Turn = {
   turnId: string;
   uuid: string;
   spans: TurnSpans;
+  phases: TurnPhases;
 };
 
 type TurnLimit =
@@ -446,8 +452,8 @@ export type OutsideTurnCheckpoint = typeof OUTSIDE_TURN_CHECKPOINT;
  * The checkpoint the last finalized turn went without. `hold`: the publish
  * infrastructure failed, and input stays queued while it is retried.
  * `quiet`: taken once the run has gone quiet. `deferred`: the capture itself
- * refused, or the hold ran out; tried once more before a pause or an idle
- * exit.
+ * refused, or the hold ran out; tried once more before a pause, and at every
+ * idle timeout, whose exit waits for it.
  */
 type OwedCheckpoint = {
   turnId: string;
@@ -469,6 +475,10 @@ function owedModeOf(
       return undefined;
     case "publish_failed":
       return refusal.infrastructure ? "hold" : "deferred";
+    // Kept on, so the session is not left to a recovery decision; a capture
+    // fits again once files are committed or removed.
+    case "workspace_too_large":
+      return "deferred";
     default:
       return "quiet";
   }
@@ -493,6 +503,8 @@ const TOOL_USE_FRAME_WAIT_MS = 10_000;
  */
 const PARKED_STATE_MAX_BYTES = 1024 * 1024;
 const NOTHING_WAITING = "The turn is no longer waiting on a person alone";
+const REFUSED_CALL_WAITING =
+  "A call auto mode refused waits on a person, which a park cannot keep";
 // A park blocked by something that passes (a tool still running) is asked
 // again a minute later, this many times; then the turn waits live.
 const PARK_NOT_NOW_MAX = 5;
@@ -605,6 +617,8 @@ export class WorkerHost {
   private turn: Turn | undefined;
   /** The claim's: allows the turn this attempt resumes may spend once each. */
   private grants: PermissionGrant[] = [];
+  /** The claim's permission policy, as a grant must name it to be spent. */
+  private policyDigest: string | undefined;
   // Grants taken for a call whose /allow-check has not answered yet; the
   // turn's end reports them unused if the answer never comes back to spend
   // them.
@@ -795,8 +809,14 @@ export class WorkerHost {
       onOwnershipLost: (error) => this.lose(describe(error), error),
       onControl: (control, poll) => this.onControl(control, poll),
       onAttachments: (orders) => this.onAttachments(claim, orders),
-      onDecided: (decided) => this.turn?.spans.decided(decided),
+      onDecided: (decided) => {
+        this.turn?.spans.decided(decided);
+        this.turn?.phases.waitEnded(decided.localId);
+      },
       onSessionAllow: (allow) => this.holdSessionAllow(allow),
+      ...(claim.runtime_config.classifier_approval === true
+        ? { policyDigest: permissionPolicyDigest(claim.runtime_config) }
+        : {}),
     });
     const toolAudit = new ToolAuditCollector({
       scrubber: () => this.scrubber,
@@ -1492,6 +1512,12 @@ export class WorkerHost {
         auth_revision: claim.auth_revision,
       };
       this.grants = [...(claim.grants ?? [])];
+      // Only a server that sent `classifier_approval` parses the digest a
+      // registration carries and hands it back on grants.
+      this.policyDigest =
+        claim.runtime_config.classifier_approval === true
+          ? permissionPolicyDigest(claim.runtime_config)
+          : undefined;
       this.checkpointRevision = claim.restore?.revision ?? null;
       this.logger.info("worker.claimed", {
         session_id: claim.session_id,
@@ -1787,7 +1813,13 @@ export class WorkerHost {
             idleFor - this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
-          if (!ready) continue;
+          if (ready === "uncovered") {
+            // Tried again one idle timeout on, not on every poll: a capture
+            // the workspace refuses costs a full read of it each time.
+            lastInputAt = performance.now();
+            continue;
+          }
+          if (ready === "wait") continue;
           this.stop({
             kind: "idle",
             reason: `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
@@ -2328,6 +2360,8 @@ export class WorkerHost {
         ? this.turn
         : undefined;
     const parking = interruptTurn?.parking;
+    const phases = this.turn?.turnId === turnId ? this.turn.phases : undefined;
+    phases?.ending();
     this.endApprovalCheckpoints();
     // Parked only when the cut is what ended it; a turn that got to its
     // own end first keeps that end, and what it held is settled after all.
@@ -2461,6 +2495,8 @@ export class WorkerHost {
       };
       let terminal: Settlement =
         interrupted && checkpoint === null ? unconfirm() : settlement;
+      // Taken once: a retry has to send the very body the first try did.
+      const phasesMs = phases?.report();
       const finalize = (outcome: Settlement, ref: CheckpointRef | null) => {
         if (interruptTurn !== undefined) {
           this.logInterruptStage(interruptTurn, "finalize_started", {
@@ -2481,6 +2517,8 @@ export class WorkerHost {
                   reason: outcome.reason,
                   result: outcome.result ?? null,
                   usage: outcome.usage ?? null,
+                  context: outcome.context ?? null,
+                  ...(phasesMs === undefined ? {} : { phases_ms: phasesMs }),
                   cost_usd:
                     outcome.costUsd === undefined
                       ? null
@@ -2628,6 +2666,7 @@ export class WorkerHost {
       turnId,
       uuid,
       spans: NO_TURN_SPANS,
+      phases: new TurnPhases(),
     };
     this.turn = turn;
     return turn;
@@ -2947,6 +2986,9 @@ export class WorkerHost {
     ) {
       return { lasting: true, reason: NOTHING_WAITING };
     }
+    if (pending.holdsRefusedCall) {
+      return { lasting: true, reason: REFUSED_CALL_WAITING };
+    }
     const readiness = parkReadinessOf(run);
     if (!readiness.ok) {
       return readiness.reason === "checkpoint_unavailable"
@@ -3191,7 +3233,10 @@ export class WorkerHost {
                   ? event.turn.inputs.length === 0 ||
                     event.turn.inputs.includes(turn.uuid)
                   : true;
-          if (turn?.closed === false && ours) turn.spans.onEvent(event);
+          if (turn?.closed === false && ours) {
+            turn.spans.onEvent(event);
+            turn.phases.onEvent(event);
+          }
           if (event.type === "public") {
             if (
               framed == null &&
@@ -3366,6 +3411,7 @@ export class WorkerHost {
               : "The engine reported a result it attributed to no input",
             result: ended.engineResult,
             usage: ended.usage ?? null,
+            context: ended.context ?? null,
           }),
       ...cost,
     });
@@ -3459,9 +3505,13 @@ export class WorkerHost {
     const pending = this.askable(answer);
     if (pending === undefined) return;
     const turnId = this.turn?.turnId;
-    const grant = this.takeGrant(request);
+    // A person answers it in their own right: nothing held here does.
+    const own =
+      request.kind === "permission" &&
+      (request.classifier !== undefined || request.held === true);
+    const grant = own ? undefined : this.takeGrant(request);
     const allow =
-      grant === undefined ? this.sessionAllowFor(request) : undefined;
+      grant === undefined && !own ? this.sessionAllowFor(request) : undefined;
     const held =
       grant !== undefined
         ? { allow: "grant" as const, requestId: grant.request_id }
@@ -3469,7 +3519,15 @@ export class WorkerHost {
           ? { allow: "session" as const, requestId: allow.requestId }
           : undefined;
     if (held === undefined || turnId === undefined) {
-      pending.request(request, answer, this.approvalCheckpointer(run));
+      // The engine waits for a refused call's answer in a hook, which no
+      // checkpoint holds: such a request never parks.
+      pending.request(
+        request,
+        answer,
+        request.kind === "permission" && request.classifier !== undefined
+          ? undefined
+          : this.approvalCheckpointer(run),
+      );
       return;
     }
     const checked = { withdrawn: false };
@@ -3518,6 +3576,7 @@ export class WorkerHost {
         }
         now.bind(request.localId, held.requestId);
         this.turn?.spans.granted(request.localId);
+        this.turn?.phases.waitEnded(request.localId);
         if (grant === undefined) {
           void answer({ kind: "selected", optionKind: "allow_once" });
           return;
@@ -3853,7 +3912,11 @@ export class WorkerHost {
       (grant) =>
         grant.turn_id === turn.turnId &&
         grant.tool === request.tool.name &&
-        grant.input_hash === request.inputHash,
+        grant.input_hash === request.inputHash &&
+        // Answered under another policy, or under none this worker can
+        // compare: the person is asked again.
+        (this.policyDigest === undefined ||
+          grant.policy_digest === this.policyDigest),
     );
     if (index === -1) return undefined;
     return this.grants.splice(index, 1)[0];
@@ -4339,21 +4402,24 @@ export class WorkerHost {
   /**
    * Whether an idle worker may exit now. Background work is given the grace
    * and then stopped (or waited out, by `afterIdleGrace`), so the capture
-   * that follows is of a workspace nothing is writing to; an exit without it
-   * leaves the last turn uncovered and the session to a recovery decision.
+   * that follows is of a workspace nothing is writing to. An exit with the
+   * last turn still uncovered would leave the session to a recovery
+   * decision, so the worker stays on (`uncovered`) and the session's next
+   * input carries on here; the debt is tried again at the next idle
+   * timeout, and once a capture lands, or a turn's own does, it may go.
    */
   private async readyToIdleOut(
     run: AgentRun,
     overMs: number,
-  ): Promise<boolean> {
+  ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
-    if (this.owed === undefined) return true;
+    if (this.uncoveredTurn() === undefined) return "exit";
     const config = this.outsideTurn;
     const below = await this.descendantsNow();
-    if (below === undefined) return true;
+    if (below === undefined) return "exit";
     const verdict = await this.quietVerdict(run);
-    if (verdict === undefined) return true;
+    if (verdict === undefined) return "exit";
     const background =
       below.length > 0 ||
       (verdict.status === "rejected" && verdict.reason === "background_writer");
@@ -4370,10 +4436,10 @@ export class WorkerHost {
             processes: below.length,
           });
         }
-        return false;
+        return "wait";
       }
       await this.stopBackground(run, below);
-      if (this.stopping !== undefined) return true;
+      if (this.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
     await this.captureOwed(run, "before_idle_exit");
@@ -4385,7 +4451,25 @@ export class WorkerHost {
         await this.captureOwed(run, "before_idle_exit");
       }
     }
-    return true;
+    const owed = this.uncoveredTurn();
+    if (owed === undefined || this.stopping !== undefined) return "exit";
+    this.logger.warn("worker.idle.stop_blocked", {
+      reason: "uncovered_turn",
+      turn_id: owed.turnId,
+      failures: owed.failures,
+      metric: "idle_stop_blocked_total",
+      value: 1,
+    });
+    return "uncovered";
+  }
+
+  /**
+   * The finalized turn no committed checkpoint covers yet, if any. A release
+   * while there is one leaves the session to a recovery decision rather than
+   * to its next input, so a worker that could otherwise go stays on.
+   */
+  private uncoveredTurn(): OwedCheckpoint | undefined {
+    return this.owed;
   }
 
   /**
@@ -4929,6 +5013,7 @@ function terminalOf(
     reason: status === "completed" ? null : failureReason(ended),
     result: ended.engineResult,
     usage: ended.usage ?? null,
+    context: ended.context ?? null,
   };
 }
 

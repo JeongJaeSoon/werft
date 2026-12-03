@@ -10,6 +10,7 @@ import type {
   ChannelMemberStore,
   ConversationThreadReader,
   SecretStore,
+  SessionPlaceObserver,
   SurfaceAppStore,
   SurfaceBindingStore,
   SurfaceInstallStore,
@@ -34,6 +35,7 @@ import {
   createSlackInteractionService,
   createSlackLinkAppService,
   createSlackSecretService,
+  createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
   createSlackThreadReader,
   createSlackTokenRevoked,
@@ -115,6 +117,33 @@ export function wireSlackChannelMembers(deps: {
         agentId,
       ),
     logger: deps.logger,
+  });
+}
+
+/**
+ * Asks Slack, with the agent's own app, whether another organization shares
+ * the channels a session's answers land in: for every turn the session takes
+ * and for its MCP calls once that word has grown old.
+ */
+export function wireSlackSessionPlace(deps: {
+  apiUrl: string;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+  bindings: Pick<
+    SurfaceBindingStore,
+    "recordExternalShared" | "unconfirmExternalShared"
+  >;
+  channels: Param<typeof createSlackSessionPlaceObserver>["channels"];
+}): SessionPlaceObserver {
+  return createSlackSessionPlaceObserver({
+    channels: deps.channels,
+    sharing: createSlackChannelSharingReader({
+      apps: deps.appStore,
+      secrets: deps.secrets(),
+      slack: createSlackBotApi({ apiUrl: deps.apiUrl }),
+      bindings: deps.bindings,
+    }),
+    bindings: deps.bindings,
   });
 }
 

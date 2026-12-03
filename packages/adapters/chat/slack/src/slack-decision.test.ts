@@ -15,10 +15,12 @@ import {
   type IdentityReader,
   type LinkedSubject,
   type SurfaceBindingRecord,
+  turnMemoryAccess,
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
   type SlackInput,
+  slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
 
@@ -669,7 +671,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     };
   };
 
-  test("an allowed input in a channel Slack never told about asks once, for the agent", async () => {
+  test("an allowed input in a channel Slack never told about asks, for the agent", async () => {
     link("U0B", 1);
     const { asked, observeSharing } = observer();
     await judge(
@@ -681,16 +683,22 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     expect(asked).toEqual([AGENT]);
   });
 
-  test("a channel already told, a store that does not read it, a refused input or a DM asks nothing", async () => {
+  test("a channel already told it is not shared is asked again on every allowed input", async () => {
     link("U0B", 1);
     const { asked, observeSharing } = observer();
-    await judge(
-      input(slackUser("U0B"), {
-        binding: { sharingObservedAt: new Date(0) },
-        observeSharing,
-      }),
-    );
+    const told = input(slackUser("U0B"), {
+      binding: { sharingObservedAt: new Date(0) },
+      observeSharing,
+    });
+    await judge(told);
+    await judge(told);
     await judge(input(slackUser("U0B"), { observeSharing }));
+    expect(asked).toEqual([AGENT, AGENT, AGENT]);
+  });
+
+  test("a refused input or a DM asks nothing", async () => {
+    link("U0B", 1);
+    const { asked, observeSharing } = observer();
     await judge(
       input(slackUser("U0D"), {
         binding: { sharingObservedAt: null },
@@ -728,6 +736,61 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     expect(slackCallerOf(guest, "req-1").actor?.slackUserKind).toBe("guest");
     const member = await judge(input(slackUser("U0B")));
     expect(slackCallerOf(member, "req-2").actor?.slackUserKind).toBe("member");
+  });
+
+  test("posts taken together into a member's turn: a guest or a person of another organization among their authors makes the turn theirs", async () => {
+    link("U0B", 1);
+    const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
+    const kindOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
+      slackBatchCallerOf(member, authors).actor?.slackUserKind;
+    expect(kindOf([])).toBe("member");
+    expect(kindOf(["member", "member"])).toBe("member");
+    expect(kindOf(["member", "guest"])).toBe("guest");
+    expect(kindOf(["guest", "external", "member"])).toBe("external");
+    // Nothing else of the caller changes.
+    expect(slackBatchCallerOf(member, ["guest"])).toEqual({
+      ...member,
+      actor: { ...member.actor, slackUserKind: "guest" },
+    } as typeof member);
+  });
+
+  test("an author whose kind Slack did not tell counts as a person of another organization: the turn is never a member's for them", async () => {
+    link("U0B", 1);
+    const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
+    const kindOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
+      slackBatchCallerOf(member, authors).actor?.slackUserKind;
+    expect(kindOf(["member", undefined, "member"])).toBe("external");
+    expect(kindOf(["guest", undefined])).toBe("external");
+    expect(kindOf([undefined])).toBe("external");
+    expect(kindOf(["member", "member"])).toBe("member");
+    expect(slackBatchCallerOf(member, [undefined])).toEqual({
+      ...member,
+      actor: { ...member.actor, slackUserKind: "external" },
+    } as typeof member);
+  });
+
+  test("a member's turn that bundles a guest's post or one whose author was not read gets the agent's memory read-only", async () => {
+    link("U0B", 1);
+    const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
+    // Every other part of the place as open as it gets.
+    const memoryOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
+      turnMemoryAccess({
+        agentAccess: "read_write",
+        ceiling: "read_write",
+        scope: "workspace",
+        requesterKind: "user",
+        slackUserKind:
+          slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
+        slackPlace: "internal",
+        preview: false,
+        conversation: false,
+        earlierBelowReadWrite: false,
+      });
+    expect(memoryOf([])).toBe("read_write");
+    expect(memoryOf(["member", "member"])).toBe("read_write");
+    expect(memoryOf(["member", "guest"])).toBe("read_only");
+    expect(memoryOf(["member", undefined])).toBe("read_only");
+    expect(memoryOf([undefined])).toBe("read_only");
   });
 });
 

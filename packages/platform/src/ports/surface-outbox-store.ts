@@ -5,6 +5,7 @@ import type {
   ConversationKind,
   ConversationTurnId,
   PendingQuestion,
+  PermissionClassifier,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -160,6 +161,15 @@ export type SurfaceOutboxBody = {
    * one of the agent's admins, which is checked again before it goes.
    */
   approver_as?: "requester" | "agent_admin";
+  /**
+   * On an `approval_dm` whose person's membership of the request's private
+   * channels the cached list could not say: the sender asks Slack before it
+   * goes and sends only to a member of every one.
+   */
+  member_of?: {
+    user_id: string;
+    channels: { agent_id: string; channel_id: string }[];
+  };
 };
 
 export type SurfaceOutboxEntry = {
@@ -323,6 +333,14 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   sessionLimit?: SessionRefusedLimit | null;
   /**
+   * Why the turn did not use the workspace's MCP servers, said under its
+   * answer: `shared_channel`, its place is shared with another organization;
+   * `requester`, a Slack guest or a person of another organization asked
+   * for it; `unconfirmed`, Slack could not tell either. Null or absent when
+   * none of its exchanges was refused so.
+   */
+  workspaceToolsSkipped?: "shared_channel" | "requester" | "unconfirmed" | null;
+  /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.
    */
@@ -481,6 +499,8 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
          * worker that registered it announced it can take the answer.
          */
         rememberOffer?: { toolName: string; ruleContent?: string }[];
+        /** Auto mode refused the call: its allow is good for one more call. */
+        classifier?: PermissionClassifier;
         expiresAt: string;
       }
     | {
@@ -795,11 +815,16 @@ export interface SurfaceOutboxStore {
     entry: SurfaceOutboxEntry,
     whileHome?: { bindingId: string; releaseId: string },
   ): Promise<"enqueued" | "duplicate" | "not_home" | "link_closed">;
-  /** The language of the user that Slack account is linked to, if any. */
+  /**
+   * The language of the user that Slack account is linked to, if any; with
+   * `agentId`, for a reader with none, the one the agent's active release
+   * fixes, if it fixes one.
+   */
   readerLocale(reader: {
     workspaceId: string;
     teamId: string;
     slackUserId: string;
+    agentId?: string;
   }): Promise<UserLocale | null>;
   /**
    * The AI line of a notice redrawn after its post, outside the outbox: that

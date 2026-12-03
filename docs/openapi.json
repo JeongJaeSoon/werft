@@ -32,7 +32,7 @@
     },
     {
       "name": "Push requests",
-      "description": "Ask for a session's result to be pushed to its `agent/<session-id>` branch, and approve or reject that push."
+      "description": "Ask for a session's result to be pushed to its `agent/<session-id>` branch, and read where that push stands."
     },
     {
       "name": "GitHub work",
@@ -212,7 +212,7 @@
             }
           },
           "extensions": {
-            "description": "Turns extension bundles on or off for this session, by the bundle ids the workspace registered. Only a bundle its agent or workspace left `optional` can be named; a `required` one is always on and a `forbidden` one cannot be turned on, else `UNSUPPORTED_CAPABILITY` with `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `not_optional`, `bundle_not_found`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create, and is left out (`optional`) or refused with `no_current_version` (`required`) while the skill has none. An `optional` bundle not named in `enable` stays off. The resolved list is fixed at create and returned as `extensions`.",
+            "description": "Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`.",
             "type": "object",
             "properties": {
               "enable": {
@@ -2671,6 +2671,11 @@
           },
           "timed_park_enabled": {
             "type": "boolean"
+          },
+          "checkpoint_workspace_limit_bytes": {
+            "type": "integer",
+            "minimum": 268435456,
+            "maximum": 1099511627776
           }
         },
         "additionalProperties": false
@@ -4933,7 +4938,7 @@
                     "agent",
                     "session"
                   ],
-                  "description": "The scope that put the bundle on the session: `workspace` or `agent` required it, or the session's own request turned an `optional` one on."
+                  "description": "The scope that put the bundle on the session: `workspace` or `agent` required it. `session` is only on a session created while a session's own request could turn an `optional` bundle on."
                 }
               },
               "required": [
@@ -5472,7 +5477,7 @@
                         "agent",
                         "session"
                       ],
-                      "description": "The scope that put the bundle on the session: `workspace` or `agent` required it, or the session's own request turned an `optional` one on."
+                      "description": "The scope that put the bundle on the session: `workspace` or `agent` required it. `session` is only on a session created while a session's own request could turn an `optional` bundle on."
                     }
                   },
                   "required": [
@@ -6068,7 +6073,7 @@
                         "agent",
                         "session"
                       ],
-                      "description": "The scope that put the bundle on the session: `workspace` or `agent` required it, or the session's own request turned an `optional` one on."
+                      "description": "The scope that put the bundle on the session: `workspace` or `agent` required it. `session` is only on a session created while a session's own request could turn an `optional` bundle on."
                     }
                   },
                   "required": [
@@ -7251,6 +7256,210 @@
                 "type": "null"
               }
             ]
+          },
+          "context": {
+            "default": null,
+            "description": "How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted."
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model's context window as the engine reported it at the end of the turn; null when it did not say."
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model that made that last call; null when unknown."
+                  },
+                  "compacted_from_tokens": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not."
+                  },
+                  "compaction": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "threshold_tokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The context size at which the engine summarizes on its own; null when it did not name one."
+                          },
+                          "max_tokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "The window the engine fills: the model's, or a smaller auto-compact window when one applies."
+                          }
+                        },
+                        "required": [
+                          "threshold_tokens",
+                          "max_tokens"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say."
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "window",
+                  "model",
+                  "compacted_from_tokens",
+                  "compaction"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "default": null,
+            "description": "Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "queued_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it."
+                  },
+                  "startup_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it."
+                  },
+                  "model_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work."
+                  },
+                  "tool_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with a tool call open, a subagent's included, and no person's answer awaited."
+                  },
+                  "approval_wait_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker awaiting a person's answer to a permission request or question."
+                  },
+                  "finishing_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize."
+                  },
+                  "total_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known."
+                  }
+                },
+                "required": [
+                  "queued_ms",
+                  "startup_ms",
+                  "model_ms",
+                  "tool_ms",
+                  "approval_wait_ms",
+                  "finishing_ms",
+                  "total_ms"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -7268,7 +7477,9 @@
           "checkpoint_revision",
           "created_at",
           "started_at",
-          "ended_at"
+          "ended_at",
+          "context",
+          "timing"
         ],
         "additionalProperties": false
       },
@@ -7481,6 +7692,210 @@
               }
             ]
           },
+          "context": {
+            "default": null,
+            "description": "How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted."
+                  },
+                  "window": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model's context window as the engine reported it at the end of the turn; null when it did not say."
+                  },
+                  "model": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The model that made that last call; null when unknown."
+                  },
+                  "compacted_from_tokens": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not."
+                  },
+                  "compaction": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "threshold_tokens": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The context size at which the engine summarizes on its own; null when it did not name one."
+                          },
+                          "max_tokens": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "description": "The window the engine fills: the model's, or a smaller auto-compact window when one applies."
+                          }
+                        },
+                        "required": [
+                          "threshold_tokens",
+                          "max_tokens"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say."
+                  }
+                },
+                "required": [
+                  "tokens",
+                  "window",
+                  "model",
+                  "compacted_from_tokens",
+                  "compaction"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "default": null,
+            "description": "Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "queued_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it."
+                  },
+                  "startup_ms": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it."
+                  },
+                  "model_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work."
+                  },
+                  "tool_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker with a tool call open, a subagent's included, and no person's answer awaited."
+                  },
+                  "approval_wait_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Time in the worker awaiting a person's answer to a permission request or question."
+                  },
+                  "finishing_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize."
+                  },
+                  "total_ms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known."
+                  }
+                },
+                "required": [
+                  "queued_ms",
+                  "startup_ms",
+                  "model_ms",
+                  "tool_ms",
+                  "approval_wait_ms",
+                  "finishing_ms",
+                  "total_ms"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "result": {
             "anyOf": [
               {},
@@ -7580,6 +7995,8 @@
           "created_at",
           "started_at",
           "ended_at",
+          "context",
+          "timing",
           "result",
           "usage",
           "attempts"
@@ -8622,6 +9039,14 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
                     "answerable": {
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
@@ -8698,6 +9123,29 @@
                         "excerpt"
                       ],
                       "additionalProperties": false
+                    },
+                    "classifier": {
+                      "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -8762,6 +9210,14 @@
                       "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
                       "type": "string",
                       "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
                     },
                     "answerable": {
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
@@ -8929,6 +9385,14 @@
                           "type": "string",
                           "minLength": 1
                         },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
+                        },
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
@@ -9005,6 +9469,29 @@
                             "excerpt"
                           ],
                           "additionalProperties": false
+                        },
+                        "classifier": {
+                          "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                          "type": "object",
+                          "properties": {
+                            "verdict": {
+                              "type": "string",
+                              "enum": [
+                                "blocked",
+                                "unavailable"
+                              ]
+                            },
+                            "reason": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 1000
+                            }
+                          },
+                          "required": [
+                            "verdict",
+                            "reason"
+                          ],
+                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -9069,6 +9556,14 @@
                           "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
                           "type": "string",
                           "minLength": 1
+                        },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
                         },
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
@@ -10217,29 +10712,6 @@
                               "additionalProperties": false
                             }
                           ]
-                        },
-                        "owner": {
-                          "deprecated": true,
-                          "description": "Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.",
-                          "type": "object",
-                          "properties": {
-                            "allowed": {
-                              "type": "boolean",
-                              "const": false
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "owner_protected",
-                                "self_protected"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "allowed",
-                            "reason"
-                          ],
-                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -14849,6 +15321,7 @@
               "delete_github_packages_token",
               "set_github_packages_allowlist",
               "fetch_github_package",
+              "fetch_package",
               "create_achievement_category",
               "update_achievement_category",
               "archive_achievement_category",
@@ -14911,7 +15384,10 @@
               "revoke_slack_notice",
               "resolve_unknown_budget",
               "set_conversation_rollout",
-              "emergency_stop_surface_binding"
+              "emergency_stop_surface_binding",
+              "revert_memory_file",
+              "purge_memory_file",
+              "release_memory_file"
             ]
           },
           "target_ref": {
@@ -17199,6 +17675,7 @@
                   "description": "A decision's outcome, or a receipt's status."
                 },
                 "reason_code": {
+                  "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                   "type": [
                     "string",
                     "null"
@@ -17432,6 +17909,7 @@
                 "description": "A decision's outcome, or a receipt's status."
               },
               "reason_code": {
+                "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                 "type": [
                   "string",
                   "null"
@@ -19034,6 +19512,34 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_workspace_limit_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -19079,6 +19585,7 @@
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "timed_park_enabled",
+          "checkpoint_workspace_limit_bytes",
           "session_archive"
         ],
         "additionalProperties": false
@@ -19548,6 +20055,34 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_workspace_limit_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -19598,6 +20133,7 @@
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "timed_park_enabled",
+          "checkpoint_workspace_limit_bytes",
           "session_archive"
         ],
         "additionalProperties": false
@@ -24896,6 +25432,13 @@
               }
             ]
           },
+          "conversation_cost_usd": {
+            "type": "string",
+            "pattern": "^\\d+(\\.\\d+)?$"
+          },
+          "conversation_cost_complete": {
+            "type": "boolean"
+          },
           "scope": {
             "type": "string",
             "enum": [
@@ -24991,6 +25534,13 @@
                     }
                   ]
                 },
+                "conversation_cost_usd": {
+                  "type": "string",
+                  "pattern": "^\\d+(\\.\\d+)?$"
+                },
+                "conversation_cost_complete": {
+                  "type": "boolean"
+                },
                 "id": {
                   "type": [
                     "string",
@@ -25016,6 +25566,8 @@
                 "closed_pr_count",
                 "cost_of_merged_sessions_usd",
                 "cost_per_merged_pr_usd",
+                "conversation_cost_usd",
+                "conversation_cost_complete",
                 "id",
                 "name"
               ],
@@ -25035,6 +25587,8 @@
           "closed_pr_count",
           "cost_of_merged_sessions_usd",
           "cost_per_merged_pr_usd",
+          "conversation_cost_usd",
+          "conversation_cost_complete",
           "scope",
           "period",
           "refreshed_at"
@@ -25338,96 +25892,249 @@
             "maxItems": 20,
             "type": "array",
             "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
-                },
-                "session_id": {
-                  "anyOf": [
-                    {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                     },
-                    {
-                      "type": "null"
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "rule_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "rule_title": {
+                      "type": "string"
+                    },
+                    "evidence_kind": {
+                      "type": "string",
+                      "enum": [
+                        "github_pull_request",
+                        "github_review",
+                        "out_file",
+                        "conversation"
+                      ]
+                    },
+                    "judge": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "luna"
+                      ]
+                    },
+                    "review_state": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "needs_review",
+                        "confirmed",
+                        "rejected"
+                      ]
+                    },
+                    "type_key": {
+                      "type": "string"
+                    },
+                    "type_name": {
+                      "type": "string"
+                    },
+                    "agent_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "agent_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "session_cost_usd": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?$"
+                    },
+                    "session_achievement_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "hidden": {
+                      "type": "boolean",
+                      "const": false
+                    },
+                    "session_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "session_title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "title": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "link": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     }
-                  ]
+                  },
+                  "required": [
+                    "id",
+                    "created_at",
+                    "rule_id",
+                    "rule_title",
+                    "evidence_kind",
+                    "judge",
+                    "review_state",
+                    "type_key",
+                    "type_name",
+                    "agent_id",
+                    "agent_name",
+                    "session_cost_usd",
+                    "session_achievement_count",
+                    "hidden",
+                    "session_id",
+                    "session_title",
+                    "title",
+                    "link"
+                  ],
+                  "additionalProperties": false
                 },
-                "session_title": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "rule_id": {
-                  "type": "string",
-                  "format": "uuid",
-                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-                },
-                "rule_title": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "link": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "evidence_kind": {
-                  "type": "string",
-                  "enum": [
-                    "github_pull_request",
-                    "github_review",
-                    "out_file",
-                    "conversation"
-                  ]
-                },
-                "judge": {
-                  "type": "string",
-                  "enum": [
-                    "always",
-                    "luna"
-                  ]
-                },
-                "review_state": {
-                  "type": "string",
-                  "enum": [
-                    "auto",
-                    "needs_review",
-                    "confirmed",
-                    "rejected"
-                  ]
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "rule_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "rule_title": {
+                      "type": "string"
+                    },
+                    "evidence_kind": {
+                      "type": "string",
+                      "enum": [
+                        "github_pull_request",
+                        "github_review",
+                        "out_file",
+                        "conversation"
+                      ]
+                    },
+                    "judge": {
+                      "type": "string",
+                      "enum": [
+                        "always",
+                        "luna"
+                      ]
+                    },
+                    "review_state": {
+                      "type": "string",
+                      "enum": [
+                        "auto",
+                        "needs_review",
+                        "confirmed",
+                        "rejected"
+                      ]
+                    },
+                    "type_key": {
+                      "type": "string"
+                    },
+                    "type_name": {
+                      "type": "string"
+                    },
+                    "agent_id": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "agent_name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "session_cost_usd": {
+                      "type": "string",
+                      "pattern": "^\\d+(\\.\\d+)?$"
+                    },
+                    "session_achievement_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "hidden": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "link": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "created_at",
+                    "rule_id",
+                    "rule_title",
+                    "evidence_kind",
+                    "judge",
+                    "review_state",
+                    "type_key",
+                    "type_name",
+                    "agent_id",
+                    "agent_name",
+                    "session_cost_usd",
+                    "session_achievement_count",
+                    "hidden"
+                  ],
+                  "additionalProperties": false
                 }
-              },
-              "required": [
-                "id",
-                "created_at",
-                "session_id",
-                "session_title",
-                "rule_id",
-                "rule_title",
-                "title",
-                "link",
-                "evidence_kind",
-                "judge",
-                "review_state"
-              ],
-              "additionalProperties": false
+              ]
             }
           }
         },
@@ -26338,6 +27045,30 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "opening_turn": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "cost_usd": {
+                    "type": "string",
+                    "pattern": "^\\d+(\\.\\d+)?$"
+                  },
+                  "complete": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "cost_usd",
+                  "complete"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -26351,7 +27082,8 @@
           "unknown_price",
           "budget_exceeded",
           "queued_input_count",
-          "queued_input_limit"
+          "queued_input_limit",
+          "opening_turn"
         ],
         "additionalProperties": false
       },
@@ -35645,6 +36377,15 @@
                   },
                   "description": "Every version of the name, oldest first."
                 },
+                "attachable_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "description": "The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived."
+                },
                 "workspace_attachment": {
                   "anyOf": [
                     {
@@ -35670,7 +36411,6 @@
                           "type": "string",
                           "enum": [
                             "required",
-                            "optional",
                             "forbidden"
                           ]
                         }
@@ -35694,6 +36434,7 @@
                 "git",
                 "pending_count",
                 "versions",
+                "attachable_version_ids",
                 "workspace_attachment"
               ],
               "additionalProperties": false
@@ -36190,6 +36931,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -36296,6 +37041,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -36641,6 +37387,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -36750,6 +37532,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -37231,6 +38014,10 @@
                     }
                   ]
                 },
+                "checking": {
+                  "type": "boolean",
+                  "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+                },
                 "discovery": {
                   "anyOf": [
                     {
@@ -37337,6 +38124,7 @@
                 "state",
                 "last_commit",
                 "last_sync",
+                "checking",
                 "discovery",
                 "plugins",
                 "skill_count",
@@ -37535,6 +38323,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -37641,6 +38433,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -37986,6 +38779,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -38095,6 +38924,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -38559,6 +39389,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -38665,6 +39499,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -38876,6 +39711,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -38982,6 +39821,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -39327,6 +40167,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -39436,6 +40312,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -39718,9 +40595,10 @@
             "enum": [
               "checked",
               "queued",
-              "lease_lost"
+              "lease_lost",
+              "running"
             ],
-            "description": "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything."
+            "description": "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything. `running`: the check took longer than an answer waits for (20 seconds); it goes on, and what it records shows under the repository's last check. Checks that arrived meanwhile run after the answer."
           }
         },
         "required": [
@@ -39925,6 +40803,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -40031,6 +40913,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -40376,6 +41259,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -40485,6 +41404,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -40782,14 +41702,15 @@
                 "enum": [
                   "checked",
                   "queued",
-                  "lease_lost"
+                  "lease_lost",
+                  "running"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The check this call ran at the new ref; null when the ref did not change."
+            "description": "The check this call ran at the new ref; null when the ref did not change. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer."
           }
         },
         "required": [
@@ -40994,6 +41915,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -41100,6 +42025,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -41445,6 +42371,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -41554,6 +42516,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -41851,14 +42814,15 @@
                 "enum": [
                   "checked",
                   "queued",
-                  "lease_lost"
+                  "lease_lost",
+                  "running"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The check this call ran with the installation; null when nothing changed."
+            "description": "The check this call ran with the installation; null when nothing changed. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer."
           }
         },
         "required": [
@@ -42061,6 +43025,10 @@
                   }
                 ]
               },
+              "checking": {
+                "type": "boolean",
+                "description": "A check holds the repository now: one still running, or one that arrived meanwhile and runs after it. `last_sync` is written while the hold lasts, before the skills are checked, so a check has ended only once this is false. A host that stopped mid-check holds it until its hold (5 minutes) passes."
+              },
               "discovery": {
                 "anyOf": [
                   {
@@ -42167,6 +43135,7 @@
               "state",
               "last_commit",
               "last_sync",
+              "checking",
               "discovery",
               "plugins",
               "skill_count",
@@ -42512,6 +43481,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -42621,6 +43626,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -42918,17 +43924,18 @@
                 "enum": [
                   "checked",
                   "queued",
-                  "lease_lost"
+                  "lease_lost",
+                  "running"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again."
+            "description": "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. `running` when it took longer than an answer waits for (20 seconds); it goes on, and `last_check` shows its result once it ends. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again."
           },
           "detached_agents": {
-            "description": "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it.",
+            "description": "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent that had the skill required. A forbidding attachment stays. Give it to them again to have them use it.",
             "type": "array",
             "items": {
               "type": "object",
@@ -42941,8 +43948,7 @@
                 "mode": {
                   "type": "string",
                   "enum": [
-                    "required",
-                    "optional"
+                    "required"
                   ]
                 }
               },
@@ -44294,7 +45300,6 @@
                 "type": "string",
                 "enum": [
                   "required",
-                  "optional",
                   "forbidden"
                 ]
               }
@@ -44316,8 +45321,7 @@
               "mode": {
                 "type": "string",
                 "enum": [
-                  "required",
-                  "optional"
+                  "required"
                 ]
               }
             },
@@ -44380,7 +45384,6 @@
                     "type": "string",
                     "enum": [
                       "required",
-                      "optional",
                       "forbidden"
                     ]
                   }
@@ -44444,7 +45447,6 @@
                   "type": "string",
                   "enum": [
                     "required",
-                    "optional",
                     "forbidden"
                   ]
                 },
@@ -66687,6 +67689,12 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "checkpoint_workspace_limit_bytes": {
+                    "value": 10737418240,
+                    "default": 10737418240,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "judgment_buffer_limit_per_channel": {
                     "value": 100,
                     "default": 100,
@@ -66955,6 +67963,12 @@
                   "workspace_paused_ttl_sec": {
                     "value": 86400,
                     "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "checkpoint_workspace_limit_bytes": {
+                    "value": 10737418240,
+                    "default": 10737418240,
                     "saved": false,
                     "blocked": false
                   },
@@ -72565,7 +73579,7 @@
           "Sessions"
         ],
         "summary": "Estimated cost of a session and whether every turn reported it",
-        "description": "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -72625,7 +73639,11 @@
                   },
                   "budget_exceeded": false,
                   "queued_input_count": 1,
-                  "queued_input_limit": 20
+                  "queued_input_limit": 20,
+                  "opening_turn": {
+                    "cost_usd": "0.0124",
+                    "complete": true
+                  }
                 },
                 "schema": {
                   "$ref": "#/components/schemas/SessionUsageResponse"
@@ -76914,7 +77932,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:submit`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -77020,7 +78038,7 @@
             }
           },
           "409": {
-            "description": "- `PUSH_NOT_PUSHED`: The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.\n- `PUSH_REQUEST_RESOLVED`: The push request was already approved or rejected.\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `PUSH_NOT_PUSHED`: The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.\n- `PUSH_REQUEST_RESOLVED`: The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).\n- `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -77314,7 +78332,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:submit`, the deployment does not authenticate callers, or the repository has no GitHub credential.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -95668,6 +96686,9 @@
                           "current": true
                         }
                       ],
+                      "attachable_version_ids": [
+                        "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
+                      ],
                       "workspace_attachment": {
                         "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
                         "follows": true,
@@ -96181,6 +97202,7 @@
                         "result": "listed",
                         "issues": []
                       },
+                      "checking": false,
                       "discovery": "marketplace",
                       "plugins": [
                         {
@@ -96394,6 +97416,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -96758,6 +97781,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -97026,6 +98050,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -97319,6 +98344,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -97717,6 +98743,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -98187,6 +99214,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -98568,7 +99596,7 @@
           "Workspace settings"
         ],
         "summary": "Switch a repository's skill on or off",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -98668,6 +99696,7 @@
                       "result": "listed",
                       "issues": []
                     },
+                    "checking": false,
                     "discovery": "marketplace",
                     "plugins": [
                       {
@@ -100440,7 +101469,7 @@
           "Workspace settings"
         ],
         "summary": "Name the skill version every agent of the workspace gets",
-        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required` or `optional`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. Writes an `attach_extension` receipt.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -101233,7 +102262,7 @@
           "Agents"
         ],
         "summary": "Name the skill version the agent gets",
-        "description": "The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 `reason_code` `web_session_required`. The version rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 `reason_code` `web_session_required`. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -101280,7 +102309,7 @@
             "application/json": {
               "example": {
                 "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
-                "mode": "optional"
+                "mode": "required"
               },
               "schema": {
                 "$ref": "#/components/schemas/PutSkillAttachmentRequest"
@@ -101305,7 +102334,7 @@
                   "attachment": {
                     "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
                     "follows": false,
-                    "mode": "optional"
+                    "mode": "required"
                   },
                   "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                 },
@@ -129791,7 +130820,7 @@
           "Limits & receipts"
         ],
         "summary": "What the sessions created in a period cost and the pull requests they made",
-        "description": "The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `session_count` and `cost_usd` are the summary's.\n\n`pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `cost_per_merged_pr_usd` is every session's cost over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.\n\n`group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `session_count` and `cost_usd` are the summary's.\n\n`pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.\n\n`group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -129911,7 +130940,9 @@
                   "merged_pr_count": 2,
                   "closed_pr_count": 1,
                   "cost_of_merged_sessions_usd": "1.380000",
-                  "cost_per_merged_pr_usd": "2.060000"
+                  "cost_per_merged_pr_usd": "2.110000",
+                  "conversation_cost_usd": "0.100000",
+                  "conversation_cost_complete": true
                 },
                 "schema": {
                   "$ref": "#/components/schemas/UsageOutcomesResponse"
@@ -130110,7 +131141,7 @@
           "Limits & receipts"
         ],
         "summary": "What the sessions created in a period cost and the achievements they earned",
-        "description": "The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the achievements the workspace's achievement rules counted for them (`GET /v1/sessions/{id}/achievements`). With `scope=installation` or `me`, `agent_id` narrows the sessions to that agent's. `session_count` and `cost_usd` are the summary's; each session's cost adds once however many achievements it has.\n\n`achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.\n\n`type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is left out of `recent`, since a conversation's achievement carries its session's title and link; the counts still include it. The period cuts on when each session was created. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the achievements the workspace's achievement rules counted for them (`GET /v1/sessions/{id}/achievements`). With `scope=installation` or `me`, `agent_id` narrows the sessions to that agent's. `session_count` and `cost_usd` are the summary's; each session's cost adds once however many achievements it has.\n\n`achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.\n\n`type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {
@@ -130294,7 +131325,31 @@
                       "link": "https://github.com/acme/shop/pull/412",
                       "evidence_kind": "github_pull_request",
                       "judge": "luna",
-                      "review_state": "auto"
+                      "review_state": "auto",
+                      "type_key": "pull_request",
+                      "type_name": "GitHub PR",
+                      "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+                      "agent_name": "backend-fixer",
+                      "session_cost_usd": "0.840000",
+                      "session_achievement_count": 1,
+                      "hidden": false
+                    },
+                    {
+                      "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+                      "created_at": "2026-10-29T16:40:00.000Z",
+                      "rule_id": "2f3e4d5c-6b7a-4980-8b1c-2d3e4f5a6b7c",
+                      "rule_title": "Merged pull request",
+                      "link": "https://github.com/acme/shop/pull/409",
+                      "evidence_kind": "github_review",
+                      "judge": "luna",
+                      "review_state": "auto",
+                      "type_key": "pull_request",
+                      "type_name": "GitHub PR",
+                      "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+                      "agent_name": "backend-fixer",
+                      "session_cost_usd": "0.510000",
+                      "session_achievement_count": 1,
+                      "hidden": true
                     }
                   ]
                 },
@@ -130792,7 +131847,7 @@
           "Limits & receipts"
         ],
         "summary": "The usage summary of a period by model or by agent",
-        "description": "Groups the sessions `GET /v1/usage/summary` adds up by the model their metered calls named (`by=model`) or by their agent (`by=agent`), largest cost first, with the input, output, cache read and cache write tokens of those calls. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`token_count` is the four token columns' sum; the 1-hour cache writes are inside `cache_creation_input_tokens`. `totals` is the summary of the same period: its `session_count`, `token_count` and `cost_usd` equal it.\n\n`unknown_price` on each row and on `totals` counts the calls of unknown price (no price could be applied to the call) and their tokens, which `token_count` holds and `cost_usd` does not. A row with such calls and a known amount of 0 has `cost_usd` null: no amount is known, and 0 would read as free. Summing the rows, a null adds 0. `totals.cost_usd` is never null.\n\n- `by=agent`: each session counts once under its agent (`key` is the agent id, `label` its name), so the rows add up to `totals` in every column. Sessions without an agent are the row whose `key` and `label` are null.\n- `by=model`: a session counts under every model it called, so the rows' `session_count` may add up to more than the totals'. A session's cost its metered calls do not explain, such as an engine's turn totals from before proxy metering, is the row whose `key` and `label` are null, with no tokens.\n\nWith `by=agent` each row and `totals` carry `conversation`: the agent's conversation calls (a Slack mention or DM it answers, not a session) created in the period, apart from the sessions' figures, which they leave unchanged. `scope=installation` counts every call, `scope=me` the calls asked for by the caller as a person (a personal key's maker); a key no person created has none. An agent with calls and no session is a row with `session_count` 0, and the rows go largest session plus conversation cost first. A call counts as it settled: `cost_usd` is the settled calls' cost, split in `by_class` into `judgment_usd` (M1's judgment of whether to step in), `turn_usd` (an M2 conversation turn's calls), `summary_usd` (a channel summary's) and `other_usd` (a call from before the class was recorded), which add up to it. A call reserved, in flight (its end unknown included), timed out or resolved without a report adds 0 and makes `cost_complete` false, as an open or unreported turn does to a session; a report that came after its call was resolved is added as its adjustment: the call adds what that report cost (on a budget account, what the resolve charged and the adjustment add up to) and is complete. A released call never ran and adds nothing. `call_count` counts every call but the released ones. `by=model` has no `conversation`.\n\n`by_requester` splits the same `cost_usd` by who started each call's chain (its budget root): `person_usd` a person (root `user`) or a key a person made (`key`), `agent_usd` nobody (`none`, the agent on its own or for its team) or an allowed Slack bot (`slack_bot`). The two add up to `cost_usd`, so a row's or the totals' spend is three parts that add up: `person_usd`, `agent_usd` and the sessions' `cost_usd`. Each part's calls are listed by `GET /v1/agents/{id}/conversation-turns` with `initiator=person` or `initiator=agent`, except M1's judgments (`judgment_usd`), which are no turn: those are in `GET /v1/agents/{id}/slack/judgments`. The person part is split per person by `GET /v1/usage/people`.\n\nIt changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Groups the sessions `GET /v1/usage/summary` adds up by the model their metered calls named (`by=model`) or by their agent (`by=agent`), largest cost first, with the input, output, cache read and cache write tokens of those calls. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.\n\n`token_count` is the four token columns' sum; the 1-hour cache writes are inside `cache_creation_input_tokens`. `totals` is the summary of the same period: its `session_count`, `token_count` and `cost_usd` equal it.\n\n`unknown_price` on each row and on `totals` is `{ call_count, token_count }`: the calls of unknown price (no price could be applied to the call) and their tokens, which `token_count` holds and `cost_usd` does not. A row with no such call carries `{ call_count: 0, token_count: 0 }`. A row with such calls and a known amount of 0 has `cost_usd` null: no amount is known, and 0 would read as free. Summing the rows, a null adds 0. `totals.cost_usd` is never null.\n\n- `by=agent`: each session counts once under its agent (`key` is the agent id, `label` its name), so the rows add up to `totals` in every column. Sessions without an agent are the row whose `key` and `label` are null.\n- `by=model`: a session counts under every model it called, so the rows' `session_count` may add up to more than the totals'. A session's cost its metered calls do not explain, such as an engine's turn totals from before proxy metering, is the row whose `key` and `label` are null, with no tokens.\n\nWith `by=agent` each row and `totals` carry `conversation`: the agent's conversation calls (a Slack mention or DM it answers, not a session) created in the period, apart from the sessions' figures, which they leave unchanged. `scope=installation` counts every call, `scope=me` the calls asked for by the caller as a person (a personal key's maker); a key no person created has none. An agent with calls and no session is a row with `session_count` 0, and the rows go largest session plus conversation cost first. A call counts as it settled: `cost_usd` is the settled calls' cost, split in `by_class` into `judgment_usd` (M1's judgment of whether to step in), `turn_usd` (an M2 conversation turn's calls), `summary_usd` (a channel summary's) and `other_usd` (a call from before the class was recorded), which add up to it. A call reserved, in flight (its end unknown included), timed out or resolved without a report adds 0 and makes `cost_complete` false, as an open or unreported turn does to a session; a report that came after its call was resolved is added as its adjustment: the call adds what that report cost (on a budget account, what the resolve charged and the adjustment add up to) and is complete. A released call never ran and adds nothing. `call_count` counts every call but the released ones. `by=model` has no `conversation`.\n\n`by_requester` splits the same `cost_usd` by who started each call's chain (its budget root): `person_usd` a person (root `user`) or a key a person made (`key`), `agent_usd` nobody (`none`, the agent on its own or for its team) or an allowed Slack bot (`slack_bot`). The two add up to `cost_usd`, so a row's or the totals' spend is three parts that add up: `person_usd`, `agent_usd` and the sessions' `cost_usd`. Each part's calls are listed by `GET /v1/agents/{id}/conversation-turns` with `initiator=person` or `initiator=agent`, except M1's judgments (`judgment_usd`), which are no turn: those are in `GET /v1/agents/{id}/slack/judgments`. The person part is split per person by `GET /v1/usage/people`.\n\nIt changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {

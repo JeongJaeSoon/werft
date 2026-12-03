@@ -195,7 +195,7 @@ describe("the skill service", () => {
         service.deleteWorkspaceAttachment(api, "research"),
         service.putAgentAttachment(api, AGENT, "research", {
           version_id: id,
-          mode: "optional",
+          mode: "required",
         }),
         service.deleteAgentAttachment(api, AGENT, "research"),
       ]) {
@@ -376,7 +376,7 @@ describe("the skill service", () => {
       await refusal(
         service.putWorkspaceAttachment(web, "other", {
           version_id: version.id,
-          mode: "optional",
+          mode: "required",
         }),
       ),
     ).toBe("BAD_REQUEST:version_name_mismatch");
@@ -403,7 +403,7 @@ describe("the skill service", () => {
       (
         await service.putWorkspaceAttachment(web, "research", {
           follow: true,
-          mode: "optional",
+          mode: "required",
         })
       ).attachment?.version_id,
     ).toBe(version.id);
@@ -411,13 +411,13 @@ describe("the skill service", () => {
       await refusal(
         service.putWorkspaceAttachment(web, "missing", {
           follow: true,
-          mode: "optional",
+          mode: "required",
         }),
       ),
     ).toBe("NOT_FOUND:");
     attachments.push({
       scope: "workspace",
-      mode: "optional",
+      mode: "required",
       name: "research",
       follows: true,
       bundle: null,
@@ -470,13 +470,13 @@ describe("the skill service", () => {
     const { version } = await service.register(web, upload("research"));
     await service.putAgentAttachment(web, AGENT, "research", {
       version_id: version.id,
-      mode: "optional",
+      mode: "required",
     });
     expect(calls[0]).toMatchObject({
       scope: "agent",
       agentId: AGENT,
       kind: "attach",
-      mode: "optional",
+      mode: "required",
       managerRoles: ["admin"],
     });
     expect(
@@ -484,7 +484,7 @@ describe("the skill service", () => {
     ).toMatchObject({ attachment: null, receipt_id: null });
     attachments.push({
       scope: "agent",
-      mode: "optional",
+      mode: "required",
       name: "research",
       follows: false,
       bundle: rows[0] as ExtensionBundle,
@@ -580,7 +580,7 @@ describe("skills of a registered repository that are off or withdrawn", () => {
       const error = (await service
         .putAgentAttachment(web, AGENT, "research", {
           version_id: version.id,
-          mode: "optional",
+          mode: "required",
         })
         .catch((caught: unknown) => caught)) as {
         code?: string;
@@ -596,7 +596,7 @@ describe("skills of a registered repository that are off or withdrawn", () => {
       await refusal(
         service.putWorkspaceAttachment(web, "research", {
           follow: true,
-          mode: "optional",
+          mode: "required",
         }),
       ),
     ).toBe("BAD_REQUEST:repository_skill_workspace");
@@ -640,5 +640,72 @@ describe("a skill of a registered repository on the skill screens", () => {
     expect(await refusal(service.revert(web, "research"))).toBe(
       "BAD_REQUEST:repository_skill",
     );
+  });
+  test("names as attachable only the versions the store attaches: approved, not archived, and a repository's only as it hands them out", async () => {
+    const { service, rows, unavailable } = setup();
+    const web = caller("web");
+    for (const body of ["one", "two", "three", "four", "five"])
+      await service.register(web, upload("research", body));
+    await service.register(web, upload("mine"));
+    const [manager, gateOnly, currentGateOnly, archived, waiting] = rows;
+    const mine = rows.at(-1);
+    if (
+      !manager ||
+      !gateOnly ||
+      !currentGateOnly ||
+      !archived ||
+      !waiting ||
+      !mine
+    )
+      throw new Error("not registered");
+    const gate = {
+      digest: "d".repeat(64),
+      baselineId: null,
+      generation: 1,
+      grantId: "grant",
+      treeSha: "t".repeat(40),
+      commit: "c".repeat(40),
+      at: new Date(0),
+      warnings: [],
+      notices: [],
+    };
+    // A manager approved it over a check's pass.
+    Object.assign(manager, { review: "approved", reviewedBy: USER, gate });
+    // A check approved it before managers did, and it is current no more.
+    Object.assign(gateOnly, {
+      review: "approved",
+      gateAutoApproved: true,
+      gate,
+    });
+    // The same, still the current version.
+    Object.assign(currentGateOnly, {
+      review: "approved",
+      gateAutoApproved: true,
+      gate,
+      current: true,
+    });
+    Object.assign(archived, {
+      review: "approved",
+      reviewedBy: USER,
+      gate,
+      archivedAt: new Date(0),
+    });
+    mine.review = "approved";
+    const attachableOf = async (name: string) =>
+      (await service.list(web)).items.find((item) => item.name === name)
+        ?.attachable_version_ids;
+    // An upload's approved version not archived is attached, whoever approved it.
+    expect(await attachableOf("research")).toEqual([
+      manager.id,
+      gateOnly.id,
+      currentGateOnly.id,
+    ]);
+    expect(await attachableOf("mine")).toEqual([mine.id]);
+    unavailable.set("research", "ok");
+    expect(await attachableOf("research")).toEqual([
+      manager.id,
+      currentGateOnly.id,
+    ]);
+    expect(waiting.review).toBe("pending");
   });
 });

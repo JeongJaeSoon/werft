@@ -68,6 +68,7 @@ import {
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
   createPostgresSessionOutcomes,
+  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionTitleStore,
@@ -90,6 +91,7 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
+  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -111,9 +113,11 @@ import {
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordInstallationHostsHeld,
+  recordPackageHold,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
+  sessionResponseLanguage,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -247,6 +251,7 @@ import {
   wireSlackConfig,
   wireSlackInteractions,
   wireSlackServices,
+  wireSlackSessionPlace,
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
@@ -348,9 +353,10 @@ import {
 import {
   componentHostNames,
   createInstallationHosts,
+  inspectedByDeployment,
   installationHostNames,
   proxyAddressesEndpoint,
-  reportingHostNames,
+  reportingHostComponents,
 } from "./installation-hosts.ts";
 import {
   createInstallationHostsHealth,
@@ -370,6 +376,14 @@ import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
+import {
+  createPackageHoldHandler,
+  routePackageHolds,
+} from "./package-holds.ts";
+import {
+  internalRouteOriginFromEnv,
+  packagesMinReleaseAgeDaysFromEnv,
+} from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -410,7 +424,19 @@ import {
   refuseDeletedAgents,
   registerAgentRoutes,
 } from "./routes/agents/agents.ts";
+import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import {
+  connectionEndpointProblem,
+  connectionModelsOutbound,
+  publicConnectionOutbound,
+  workspaceMcpHostsFromEnv,
+  workspaceMcpListed,
+  workspaceMcpOutbound,
+  workspaceMcpPolicy,
+  workspaceMcpRedirectUri,
+  workspaceMcpServerUrlProblem,
+} from "./routes/extensions/mcp/workspace-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import {
   checkBeyondRequest,
@@ -489,18 +515,6 @@ import {
   startTelemetryIngest,
   warnCollectorOnEgressAllowlist,
 } from "./tracing-startup.ts";
-import { werftMcpParts } from "./werft-mcp.ts";
-import {
-  connectionEndpointProblem,
-  connectionModelsOutbound,
-  publicConnectionOutbound,
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
-  workspaceMcpOutbound,
-  workspaceMcpPolicy,
-  workspaceMcpRedirectUri,
-  workspaceMcpServerUrlProblem,
-} from "./workspace-mcp.ts";
 
 const authMode = process.env.AUTH_MODE;
 const databaseUrl = process.env.DATABASE_URL;
@@ -556,9 +570,16 @@ const secretKey = loadSecretKey(process.env);
 // error, not a warning, unless the operator said there is none.
 const checkpointStorage = checkpointStorageConfigFromEnv(process.env);
 const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
+const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
 const installationProfile = installationProfileFromEnv(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
 const startupWait = createStartupWait({ logger });
+if (internalRouteOrigin === null) {
+  logger.warn(
+    "EXECUTION_EGRESS_PROXY_URL is not set for the API; a push is refused for adding any packages route path, on whatever host",
+    {},
+  );
+}
 if (noDiskQuota) {
   logger.warn(noDiskQuotaWarning(installationProfile), {
     profile: installationProfile,
@@ -787,6 +808,7 @@ const checkpoints = createApiCheckpoints(
   db,
   checkpointStorage,
   checkpointGitMemoryBytes,
+  () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
 const credentialBindings = createPostgresCredentialBindingStore(db);
 const slackGuests = createPostgresSlackGuestSetting(db);
@@ -828,6 +850,15 @@ const {
   agents: agentStore,
   outbox: createPostgresSlackOutboxStore(db),
   logger,
+});
+// Asked for every turn a session takes, from the web, a key or Slack, and
+// by its MCP calls once Slack's word on a channel has grown old.
+const sessionPlace = wireSlackSessionPlace({
+  apiUrl: slackApiUrlFrom(process.env),
+  appStore: slackAppStore,
+  secrets: slackSecretStore,
+  bindings: surfaceBindingStore,
+  channels: createPostgresSessionPlaceChannels(db),
 });
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
@@ -871,6 +902,7 @@ const sessions = createSessionService({
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
+  place: sessionPlace,
 });
 const sessionOutputs = createSessionOutputService({
   sessions,
@@ -1088,7 +1120,12 @@ if (componentHosts === null) {
 // The components whose processes report their own addresses. A name the
 // component list does not hold stops the start; with none named the API
 // starts, warns and opens nothing private.
-const reportingHosts = reportingHostNames(process.env, componentHosts);
+const reportingComponents = reportingHostComponents(
+  process.env,
+  componentHosts,
+);
+const reportingHosts =
+  reportingComponents === null ? null : [...reportingComponents.keys()];
 if (componentHosts !== null && reportingHosts === null) {
   logger.warn(
     "INSTALLATION_REPORTING_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
@@ -1257,6 +1294,18 @@ const askInstallationHosts = createInstallationHosts({
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  // A name answers only with its own component's processes: a row a killed
+  // process of another component left covers nothing under this name.
+  ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
+  self: "api",
+  inspected: inspectedByDeployment(process.env),
+  uninspected: () => {
+    hostsHealth.noted("address_unreported");
+    logger.warn(
+      "No running scheduler reports the addresses of the containers that report none; nothing private is registered or granted until one does",
+      {},
+    );
+  },
   unreported: (host) => {
     hostsHealth.noted("address_unreported");
     logger.warn(
@@ -1641,6 +1690,7 @@ const githubSettings = createGitHubSettingsService({
   installations: githubInstallations,
 });
 const githubPackagesConfig = githubPackagesConfigFromEnv(process.env);
+const packagesMinReleaseAgeDays = packagesMinReleaseAgeDaysFromEnv(process.env);
 const githubPackagesStore = createPostgresGitHubPackagesStore(db, secretKey);
 const githubPackages = createGitHubPackagesService({
   authorization,
@@ -1732,7 +1782,10 @@ const pushExecutor = createPushExecutor({
   catalog,
   gate: github,
   bundles: checkpoints.pushSource,
-  pusher: wireGitPusher({ maxGitMemoryBytes: checkpointGitMemoryBytes }),
+  pusher: wireGitPusher({
+    maxGitMemoryBytes: checkpointGitMemoryBytes,
+    internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
+  }),
   attributions: commitAttributions,
   logger,
 }).start();
@@ -1846,7 +1899,11 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { db, authorization },
+  {
+    statusStore: createPostgresWerftStatusStore(db),
+    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
+    authorization,
+  },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,
@@ -2054,6 +2111,7 @@ const workers = createWorkerGateway({
     credentialFor: workspaceMcp.credentialFor,
     operatorListed: (url) => workspaceMcpListed(workspaceMcpHosts, url),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
+    observePlace: sessionPlace,
   },
   privateUpstream: {
     deny: installationHosts,
@@ -2116,6 +2174,7 @@ const workers = createWorkerGateway({
           tools: werftMcpToolNames(werftMcpServerParts),
         },
       }),
+  packagesMinReleaseAgeDays,
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,
@@ -2151,6 +2210,8 @@ const workers = createWorkerGateway({
   options: {
     sessionBudget: installationConfig.sessionBudget,
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
+    checkpointWorkspaceLimitBytes: () =>
+      installationConfig.get("checkpoint_workspace_limit_bytes"),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
@@ -2179,61 +2240,71 @@ const authorizerListener =
         port: egressAuthorizer.port,
         fetch: ambiguousPaths.front(
           "egress-authorizer",
-          routeEgressDenials(
-            createEgressDenialHandler({
-              record: (report) => recordEgressDenial(db, report),
+          routePackageHolds(
+            createPackageHoldHandler({
+              record: (report) => recordPackageHold(db, report),
               logger,
               token: egressAuthorizer.token,
             }),
-            routeComponentAddresses(
-              createComponentAddressHandler({
-                // Always a proxy's row: the bearer is the proxy's alone.
-                record: (report) =>
-                  reportComponentAddresses(addressDb, {
-                    component: "egress-proxy",
-                    ...report,
-                  }),
+            routeEgressDenials(
+              createEgressDenialHandler({
+                record: (report) => recordEgressDenial(db, report),
                 logger,
                 token: egressAuthorizer.token,
               }),
-              createEgressAuthorizer({
-                gateway: workers,
-                logger,
-                exchanges: createProviderExchangeLedger(db, {
-                  admits: async () =>
-                    admitsReservations(
-                      await installationConfig.sessionBudget(),
-                    ),
+              routeComponentAddresses(
+                createComponentAddressHandler({
+                  // Always a proxy's row: the bearer is the proxy's alone.
+                  record: (report) =>
+                    reportComponentAddresses(addressDb, {
+                      component: "egress-proxy",
+                      ...report,
+                    }),
+                  logger,
+                  token: egressAuthorizer.token,
                 }),
-                budgetOf: (call) => budgetChoiceOfCall(db, call),
-                recordAccountRefusal: (refusal) =>
-                  recordBudgetAccountRefusal(db, refusal),
-                recordSessionRefusal: (refusal) =>
-                  recordSessionLimitRefusal(db, refusal),
-                ...(githubMcpGrantKey === null
-                  ? {}
-                  : {
-                      githubMcp: {
-                        handle: githubMcp,
-                        grantKey: githubMcpGrantKey,
-                      },
-                    }),
-                ...(werftMcpGrantKey === null
-                  ? {}
-                  : {
-                      werftMcp: {
-                        handle: werftMcp,
-                        grantKey: werftMcpGrantKey,
-                      },
-                    }),
-                ...(checkpointStorage === "disabled"
-                  ? {}
-                  : {
-                      objectStore:
-                        checkpointObjectRouteSigner(checkpointStorage),
-                    }),
-                token: egressAuthorizer.token,
-              }),
+                createEgressAuthorizer({
+                  gateway: workers,
+                  logger,
+                  // Asked by a proxy whose connection to a private upstream
+                  // stands, before it writes the request.
+                  privateDeny: () => installationHosts(),
+                  exchanges: createProviderExchangeLedger(db, {
+                    admits: async () =>
+                      admitsReservations(
+                        await installationConfig.sessionBudget(),
+                      ),
+                  }),
+                  budgetOf: (call) => budgetChoiceOfCall(db, call),
+                  recordAccountRefusal: (refusal) =>
+                    recordBudgetAccountRefusal(db, refusal),
+                  recordSessionRefusal: (refusal) =>
+                    recordSessionLimitRefusal(db, refusal),
+                  ...(githubMcpGrantKey === null
+                    ? {}
+                    : {
+                        githubMcp: {
+                          handle: githubMcp,
+                          grantKey: githubMcpGrantKey,
+                        },
+                      }),
+                  ...(werftMcpGrantKey === null
+                    ? {}
+                    : {
+                        werftMcp: {
+                          handle: werftMcp,
+                          grantKey: werftMcpGrantKey,
+                        },
+                      }),
+                  ...(checkpointStorage === "disabled"
+                    ? {}
+                    : {
+                        objectStore:
+                          checkpointObjectRouteSigner(checkpointStorage),
+                      }),
+                  token: egressAuthorizer.token,
+                }),
+              ),
             ),
           ),
         ),

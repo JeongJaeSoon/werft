@@ -67,6 +67,11 @@ export class SlackInboundDropped extends Error {
   }
 }
 
+/** A claim whose failure ends its row `failed`: nothing takes it up again. */
+export function slackInboundLastTry(attempts: number): boolean {
+  return attempts >= SLACK_INBOUND_MAX_ATTEMPTS;
+}
+
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_CAP_MS = 5 * 60_000;
 

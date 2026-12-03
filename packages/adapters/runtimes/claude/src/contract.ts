@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { SessionEvent } from "@werft-ai/contracts";
+import { join } from "node:path";
+import type { SessionEvent, TurnCompactionReport } from "@werft-ai/contracts";
 import {
   CLAUDE_AGENT_SDK_VERSION,
   CLAUDE_CODE_VERSION,
@@ -56,6 +57,7 @@ import { localToolNames, localToolRelay } from "./local-tools.ts";
 import {
   approvalView,
   noteUndeliveredEvent,
+  QUESTION_TOOL,
   rememberView,
   sdkAnswers,
 } from "./mapper.ts";
@@ -71,6 +73,7 @@ import { sameRules, sessionRuleUpdate } from "./session-rules.ts";
 import { ClaudeSessionStore } from "./session-store.ts";
 import { emitToolDecision } from "./tool-decisions.ts";
 import { TurnAccounting } from "./turn-accounting.ts";
+import { TurnContext } from "./turn-context.ts";
 import { namedInputs, turnEndedOf } from "./turn-ended.ts";
 
 const TOOL_CALL_WAIT_MS = 10_000;
@@ -262,6 +265,10 @@ export function claudeStartConfig(
     ...(config.skipWebFetchPreflight === undefined
       ? {}
       : { skipWebFetchPreflight: config.skipWebFetchPreflight }),
+    // Not in the fingerprint either: it changes who is asked, not what runs.
+    ...(config.classifierApproval === undefined
+      ? {}
+      : { classifierApproval: config.classifierApproval }),
     // Not in claudeProfileConfig: the fingerprint must not move when a
     // claim names another commit author.
     ...(config.gitEnvironment === undefined
@@ -402,6 +409,8 @@ export const claudeRuntimeModule: RuntimeModule = {
       restorableSchemes: CLAUDE_RESTORABLE_SCHEMES,
     } satisfies ImageRuntime),
   openTranscriptStore: (options) => new ClaudeSessionStore(options),
+  // `CLAUDE_CONFIG_DIR`/projects, where the CLI writes a session's transcript.
+  transcriptsDirectory: (stateDir) => join(stateDir, "projects"),
 };
 
 /**
@@ -430,6 +439,7 @@ type AwaitingCall = {
 class ClaudeContractRun implements AgentRun {
   private readonly channel = new ApprovalChannel();
   private readonly accounting = new TurnAccounting();
+  private readonly turnContext = new TurnContext();
   private readonly driver: DriverRun;
   private readonly awaitingCall: AwaitingCall[] = [];
   private readonly outbox: RuntimeEvent[] = [];
@@ -516,7 +526,11 @@ class ClaudeContractRun implements AgentRun {
           );
           return;
         }
-        yield* this.eventsOf(frame.value);
+        const compaction =
+          frame.value.envelope.message.type === "result"
+            ? await this.driver.compaction?.()
+            : undefined;
+        yield* this.eventsOf(frame.value, compaction);
       }
     } finally {
       this.refuseAwaitingCall();
@@ -597,6 +611,15 @@ class ClaudeContractRun implements AgentRun {
       };
     }
     const view = approvalView(request.tool, request.input);
+    // A question the engine cannot show as one is malformed input, not a
+    // permission for a person to weigh.
+    if (request.tool === QUESTION_TOOL && view.kind !== "question") {
+      return {
+        behavior: "deny",
+        message:
+          "The AskUserQuestion arguments are not a question that can be shown",
+      };
+    }
     // What the person is offered is the redacted copy; what the engine is
     // given back is built from the rules it proposed, and only if the answer
     // names exactly the copy that was shown.
@@ -604,7 +627,9 @@ class ClaudeContractRun implements AgentRun {
     // rules can redact to the same text, so the copy shown would not tell a
     // later answer or a resumed turn which one the person agreed to.
     const proposed =
-      view.kind === "permission" ? (request.suggestedRules ?? []) : [];
+      view.kind === "permission" && request.classifier === undefined
+        ? (request.suggestedRules ?? [])
+        : [];
     const redacted = rememberView(proposed);
     const offered = sameRules(proposed, redacted) ? proposed : [];
     const shown = offered.length === 0 ? [] : redacted;
@@ -618,7 +643,17 @@ class ClaudeContractRun implements AgentRun {
       ...(view.kind === "permission" && shown.length > 0
         ? { rememberOffer: shown }
         : {}),
-      ...(view.kind === "permission" ? { acceptsNote: true as const } : {}),
+      // The call the note would follow is a later one, if any: a refused
+      // call's card takes none.
+      ...(view.kind === "permission" && request.classifier === undefined
+        ? { acceptsNote: true as const }
+        : {}),
+      ...(view.kind === "permission" && request.classifier !== undefined
+        ? { classifier: request.classifier }
+        : {}),
+      ...(view.kind === "permission" && request.held === true
+        ? { held: true as const }
+        : {}),
     };
     const answered = this.channel.request(approval, request.signal);
     this.offer(approval);
@@ -635,6 +670,12 @@ class ClaudeContractRun implements AgentRun {
     const decision = decisionOf(answer, request.input, { offered, shown });
     if (decision.behavior === "allow" && decision.note !== undefined) {
       this.notes.set(request.toolUseId, request.tool);
+    }
+    if (decision.behavior === "allow" && request.classifier !== undefined) {
+      return {
+        ...decision,
+        approval: { localId: approval.localId, inputHash: approval.inputHash },
+      };
     }
     return decision;
   }
@@ -669,6 +710,15 @@ class ClaudeContractRun implements AgentRun {
     answer: ApprovalAnswer,
   ): void {
     if (approval.kind !== "permission" || answer.kind === "answered") return;
+    // The refused call never runs: the call an allow lets through is
+    // reported when it does.
+    if (
+      approval.classifier !== undefined &&
+      answer.kind === "selected" &&
+      answer.optionKind === "allow_once"
+    ) {
+      return;
+    }
     const [decision, basis] =
       answer.kind === "selected"
         ? answer.optionKind === "allow_once"
@@ -705,9 +755,13 @@ class ClaudeContractRun implements AgentRun {
     this.awaitingCall.push({ request, timer });
   }
 
-  private eventsOf(frame: AgentFrame): RuntimeEvent[] {
+  private eventsOf(
+    frame: AgentFrame,
+    compaction?: TurnCompactionReport | null,
+  ): RuntimeEvent[] {
     const message = frame.envelope.message;
     this.accounting.observe(message);
+    this.turnContext.observe(message);
     const named = namedInputs(message);
     const inputs = named.length > 0 ? named : frame.inputs;
     const calls = toolCallsOf(message);
@@ -735,16 +789,24 @@ class ClaudeContractRun implements AgentRun {
       ...unplaced.map(
         (call): RuntimeEvent => ({ type: "tool.called", ...call }),
       ),
-      ...this.outcomeOf(message),
+      ...this.outcomeOf(message, compaction),
     ];
   }
 
-  private outcomeOf(message: NativeSdkMessage): RuntimeEvent[] {
+  private outcomeOf(
+    message: NativeSdkMessage,
+    compaction?: TurnCompactionReport | null,
+  ): RuntimeEvent[] {
     if (message.type === "result") {
       return [
         {
           type: "turn.ended",
-          turn: turnEndedOf(message, this.accounting, this.latestInput),
+          turn: turnEndedOf(
+            message,
+            this.accounting,
+            this.latestInput,
+            this.turnContext.settle(message, compaction),
+          ),
         },
       ];
     }

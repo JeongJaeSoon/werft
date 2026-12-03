@@ -41,12 +41,28 @@ const pendingRequestBase = {
     description:
       "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
   }),
+  // Absent from a server older than it: read it as `hold`, what an
+  // installation does unless an operator turned timed parks on.
+  on_expiry: z.enum(["carry_on", "hold"]).optional().meta({
+    description:
+      "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+  }),
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:
       "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
 };
+export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
+
+// Why auto mode refused a call, as the engine gave it.
+export const permissionClassifierSchema = z
+  .object({
+    verdict: z.enum(["blocked", "unavailable"]),
+    reason: z.string().min(1).max(CLASSIFIER_REASON_MAX_LENGTH),
+  })
+  .strict();
+
 // presentPendingRequest's result: message keys, not text; each surface words them.
 export const toolRequestPresentationSchema = z.object({
   verb: z.object({
@@ -66,6 +82,10 @@ export const pendingRequestSchema = z.discriminatedUnion("kind", [
     summary: toolRequestPresentationSchema.optional().meta({
       description:
         "What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`.",
+    }),
+    classifier: permissionClassifierSchema.optional().meta({
+      description:
+        "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
     }),
   }),
   z.object({

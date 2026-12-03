@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackChannelSharing, SlackUser } from "@werft-ai/contracts";
-import { createSlackAudience } from "./slack-audience.ts";
-import { SlackApiError } from "./slack-config-api.ts";
+import {
+  createSlackAudience,
+  observeChannelSharing,
+} from "./slack-audience.ts";
+import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
 
 const TEAM = "T0ACME";
 const question = {
@@ -173,6 +176,32 @@ describe("createSlackAudience", () => {
     );
   });
 
+  test("an answer the input already heard with the channel's kind is recorded as asked then, and Slack is not asked again", async () => {
+    const { audience, calls, recorded, tick } = audienceWith(
+      async () => "internal",
+    );
+    tick(5);
+    const askedAt = new Date(2);
+    expect(
+      await audience.channelSharing({
+        ...question,
+        heard: { sharing: "external", askedAt },
+      }),
+    ).toBe("external");
+    expect(calls).toEqual([]);
+    expect(recorded).toEqual([["C0OPS", true, 2]]);
+    // A share heard so is kept as one asked for.
+    expect(await audience.channelSharing(question)).toBe("external");
+    expect(calls).toEqual([]);
+    expect(
+      await audience.channelSharing({
+        ...question,
+        heard: { sharing: "internal", askedAt: new Date(4) },
+      }),
+    ).toBe("internal");
+    expect(recorded.at(-1)).toEqual(["C0OPS", false, 4]);
+  });
+
   test("an answer the binding refuses as older is not kept", async () => {
     const { audience, calls, accept } = audienceWith(async () => "external");
     accept(false);
@@ -186,5 +215,64 @@ describe("createSlackAudience", () => {
     await audience.channelSharing(question);
     await audience.channelSharing(question);
     expect(calls).toHaveLength(3);
+  });
+});
+
+describe("observeChannelSharing, for the place a session's MCP calls are judged on", () => {
+  const observing = (sharing: () => Promise<SlackChannelSharing>) => {
+    const { audience, calls, recorded } = audienceWith(sharing);
+    const unconfirmed: string[] = [];
+    const observe = (botToken: string | null = question.botToken) =>
+      observeChannelSharing(
+        {
+          audience,
+          bindings: {
+            unconfirmExternalShared: async (_agent, channelId) => {
+              unconfirmed.push(channelId);
+            },
+          },
+        },
+        { ...question, botToken },
+      );
+    return { observe, calls, recorded, unconfirmed };
+  };
+
+  test("a channel not shared is asked every time, so a share with no event is found by the next ask", async () => {
+    let sharing: SlackChannelSharing = "internal";
+    const { observe, calls, recorded, unconfirmed } = observing(
+      async () => sharing,
+    );
+    expect(await observe()).toBe("internal");
+    sharing = "external";
+    expect(await observe()).toBe("external");
+    expect(calls).toEqual([
+      "conversations.info C0OPS",
+      "conversations.info C0OPS",
+    ]);
+    expect(recorded.map(([, shared]) => shared)).toEqual([false, true]);
+    expect(unconfirmed).toEqual([]);
+  });
+
+  test("Slack not answering, or no bot token to ask with, unconfirms the channel", async () => {
+    const { observe, recorded, unconfirmed } = observing(async () => {
+      throw new SlackApiError("conversations.info", "timeout", false);
+    });
+    expect(await observe()).toBeNull();
+    expect(await observe(null)).toBeNull();
+    expect(recorded).toEqual([]);
+    expect(unconfirmed).toEqual(["C0OPS", "C0OPS"]);
+  });
+
+  test("Slack's 429 is no answer: a channel told not shared before is unconfirmed, never taken as still not shared", async () => {
+    let limited = false;
+    const { observe, recorded, unconfirmed } = observing(async () => {
+      if (limited) throw new SlackRateLimitedError("conversations.info", 30);
+      return "internal";
+    });
+    expect(await observe()).toBe("internal");
+    limited = true;
+    expect(await observe()).toBeNull();
+    expect(recorded.map(([, shared]) => shared)).toEqual([false]);
+    expect(unconfirmed).toEqual(["C0OPS"]);
   });
 });

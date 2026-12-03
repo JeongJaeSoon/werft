@@ -62,6 +62,8 @@ export const outputsKo = {
   "session.outputs.count": "out/ 파일 {count}개",
   "session.outputs.stale":
     "아래는 앞서 받은 목록입니다. 지금과 다를 수 있습니다.",
+  "session.outputs.noRecord":
+    "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
   "session.outcomes.checkError.not_found":
     "마지막 확인에서 GitHub가 이 PR을 찾지 못했습니다. 상태는 그 전에 확인한 값입니다.",
   "session.outcomes.checkError.forge_failed":
@@ -221,6 +223,8 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.outputs.count": "out/ のファイル {count} 件",
   "session.outputs.stale":
     "以下は前回読み込んだ一覧です。今とは異なる場合があります。",
+  "session.outputs.noRecord":
+    "このセッションは最後のチェックポイントの記録が残っていないため、out/ のファイルを表示できません。",
   "session.outcomes.checkError.not_found":
     "前回の確認で GitHub がこの PR を見つけられませんでした。状態はその前に確認した値です。",
   "session.outcomes.checkError.forge_failed":
@@ -383,6 +387,8 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.outputs.count": "{count} out/ files",
   "session.outputs.stale":
     "The list below is from an earlier read and may be out of date.",
+  "session.outputs.noRecord":
+    "This session's latest checkpoint record is gone, so its out/ files cannot be shown.",
   "session.outcomes.checkError.not_found":
     "At the last check GitHub could not find this pull request. The state shown is from the check before.",
   "session.outcomes.checkError.forge_failed":

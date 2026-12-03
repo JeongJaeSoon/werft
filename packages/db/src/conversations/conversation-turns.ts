@@ -2,7 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import type {
   ConversationId,
   ConversationTopicId,
-  ConversationTurnDecision,
   ConversationTurnId,
   EngagementKind,
 } from "@werft-ai/contracts";
@@ -166,52 +165,6 @@ export function beginConversationTurn(
         ON CONFLICT DO NOTHING`);
     }
     return { outcome: "begun", turnId };
-  });
-}
-
-/** How a running conversation turn ended. */
-export type ConversationTurnEnd =
-  | {
-      state: "decided";
-      decision: ConversationTurnDecision;
-      reason: string | null;
-      /** The agent's answer, kept as its body. */
-      answer: string | null;
-    }
-  | { state: "no_decision" }
-  | { state: "voided_by_delete" };
-
-export type ConversationTurnEnding =
-  | "recorded"
-  // An admin's delete removed the turn: its result is not written.
-  | "gone"
-  | "already_ended";
-
-/** Writes how a running conversation turn ended, once. */
-export function endConversationTurn(
-  db: Database,
-  input: { turnId: ConversationTurnId; end: ConversationTurnEnd },
-): Promise<ConversationTurnEnding> {
-  return db.transaction(async (tx) => {
-    const [turn] = rowsOf<{ state: string }>(
-      await tx.execute(sql`
-        SELECT state FROM conversation_turns
-        WHERE id = ${input.turnId}::uuid AND origin = 'm2'
-        FOR UPDATE`),
-    );
-    if (turn === undefined) return "gone";
-    if (turn.state !== "running") return "already_ended";
-    const end = input.end;
-    const decided = end.state === "decided" ? end : null;
-    await tx.execute(sql`
-      UPDATE conversation_turns SET
-        state = ${end.state},
-        decision = ${decided?.decision ?? null},
-        decision_reason = ${decided?.reason ?? null},
-        answer_text = ${decided?.answer ?? null},
-        ended_at = now()
-      WHERE id = ${input.turnId}::uuid`);
-    return "recorded";
   });
 }
 

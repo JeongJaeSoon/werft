@@ -115,11 +115,19 @@ export type SkillRepositoryServiceDeps = {
   now?: () => Date;
   /** How long a listing holds its repository; a replica that died lets go then. */
   leaseMs?: number;
+  /** How long a request waits for its own check before it answers `running`. */
+  answerMs?: number;
   newId?: () => string;
 };
 
 /** How many repositories one daily pass checks, one after another. */
 const DAILY_BATCH = 10;
+
+/**
+ * How long a request waits for its own check: under the API's 30 s request
+ * deadline, with room for the reads that build the answer.
+ */
+const SKILL_CHECK_ANSWER_MS = 20_000;
 
 /**
  * Whether a repository may be read as its access says, asked before any of
@@ -298,6 +306,7 @@ export function skillRepositoryView(
             result: sync.result,
             issues: sync.issues,
           },
+    checking: repository.checking,
     discovery: repository.listing?.discovery ?? null,
     plugins: (repository.listing?.plugins ?? []).map(
       ({ name, external, paths }) => ({ name, external, paths }),
@@ -372,6 +381,7 @@ function pendingView(
   return {
     ...point(pending),
     baseline: pending.baseline === null ? null : point(pending.baseline),
+    current: pending.current === null ? null : point(pending.current),
     compare_url: compareUrl(
       repository.repository,
       pending.baseline?.commit ?? null,
@@ -417,6 +427,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
   const { store, reader, authorization } = deps;
   const now = deps.now ?? (() => new Date());
   const leaseMs = deps.leaseMs ?? SKILL_CHECK_LEASE_MS;
+  const answerMs = deps.answerMs ?? SKILL_CHECK_ANSWER_MS;
   const newId = deps.newId ?? (() => crypto.randomUUID());
 
   const manager = (caller: Caller) => skillManager(authorization, caller);
@@ -924,6 +935,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
    * Runs the check of one repository, or leaves the trigger for the check
    * that holds it. The holder runs once more for what arrived meanwhile.
    * `lease_lost`, never `checked`, for a check another one took over.
+   * `meanwhile: "after"`, for a request, answers once its own run ends and
+   * leaves those further runs going on: a request that waited for them could
+   * outlast its deadline over checks it never asked for. Its own run longer
+   * than `answerMs` answers `running` and goes on too.
    */
   async function check(
     workspaceId: string,
@@ -931,32 +946,72 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
     trigger: SkillRepositoryTrigger,
     only: string | null = null,
     ifMatch?: SkillRepositoryGeneration,
-  ): Promise<"checked" | "queued" | "not_found" | "lease_lost"> {
+    meanwhile: "wait" | "after" = "wait",
+  ): Promise<"checked" | "queued" | "not_found" | "lease_lost" | "running"> {
     const begun = await store.begin(workspaceId, id, trigger, leaseMs, ifMatch);
     if (begun.outcome === "mismatch") throw MISMATCH(begun.current);
     if (begun.outcome !== "started") return begun.outcome;
     const token = begun.token;
-    let next: SkillRepositoryTrigger | null = trigger;
-    let scope = only;
-    let held = true;
-    let failure: { error: unknown } | null = null;
-    try {
-      while (next !== null) {
-        // A run that fails still lets a trigger kept meanwhile run.
-        try {
-          if (!(await once(workspaceId, id, next, token, scope))) held = false;
-        } catch (error) {
-          failure ??= { error };
+    const failed = (error: unknown) =>
+      deps.failed?.(error, {
+        workspace_id: workspaceId,
+        skill_repository_id: id,
+      });
+    const run = async (
+      first: SkillRepositoryTrigger,
+      firstScope: string | null,
+      rest: "wait" | "after",
+    ) => {
+      let next: SkillRepositoryTrigger | null = first;
+      let scope = firstScope;
+      let held = true;
+      let failure: { error: unknown } | null = null;
+      try {
+        while (next !== null) {
+          // A run that fails still lets a trigger kept meanwhile run.
+          try {
+            if (!(await once(workspaceId, id, next, token, scope)))
+              held = false;
+          } catch (error) {
+            failure ??= { error };
+          }
+          // What was kept meanwhile checks every skill, whichever it was for.
+          scope = null;
+          next = await store.finish(workspaceId, id, leaseMs, token);
+          if (next !== null && rest === "after") {
+            // The lease stays held: the runs left go on under it.
+            void run(next, null, "wait").then(
+              (later) => later.failure !== null && failed(later.failure.error),
+              failed,
+            );
+            break;
+          }
         }
-        // What was kept meanwhile checks every skill, whichever it was for.
-        scope = null;
-        next = await store.finish(workspaceId, id, leaseMs, token);
+      } catch (error) {
+        // The store failed: let go; the lease would once it passes.
+        await store.finish(workspaceId, id, 0, token).catch(() => undefined);
+        throw error;
       }
-    } catch (error) {
-      // The store failed: let go; the lease would once it passes.
-      await store.finish(workspaceId, id, 0, token).catch(() => undefined);
-      throw error;
+      return { held, failure };
+    };
+    const own = run(trigger, only, meanwhile);
+    if (meanwhile === "after") {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"running">((resolve) => {
+        timer = setTimeout(() => resolve("running"), answerMs);
+      });
+      const first = await Promise.race([own, late]).finally(() =>
+        clearTimeout(timer),
+      );
+      if (first === "running") {
+        void own.then(
+          (ended) => ended.failure !== null && failed(ended.failure.error),
+          failed,
+        );
+        return "running";
+      }
     }
+    const { held, failure } = await own;
     if (failure !== null) throw failure.error;
     return held ? "checked" : "lease_lost";
   }
@@ -1079,6 +1134,8 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
                 id,
                 { kind: "enable", userId },
                 skillId,
+                undefined,
+                "after",
               );
             } catch (error) {
               // A move that took the skill from agents stands: the answer
@@ -1386,7 +1443,10 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
       }
     },
 
-    /** "지금 확인": reads the listing again, and waits for it. */
+    /**
+     * "지금 확인": reads the listing again, and waits for that read; what
+     * arrived meanwhile is read after the answer.
+     */
     async checkNow(
       caller: Caller,
       id: string,
@@ -1401,6 +1461,7 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
         { kind: "manual", userId },
         null,
         sent,
+        "after",
       );
       const repository = await store.find(caller.ownerId, id);
       if (outcome === "not_found" || repository === null) throw NOT_FOUND();
@@ -1506,7 +1567,14 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             check: null,
           };
         case "updated": {
-          const ran = await check(caller.ownerId, id, { kind: "ref", userId });
+          const ran = await check(
+            caller.ownerId,
+            id,
+            { kind: "ref", userId },
+            null,
+            undefined,
+            "after",
+          );
           const repository =
             (await store.find(caller.ownerId, id)) ?? result.repository;
           return {
@@ -1607,10 +1675,14 @@ export function createSkillRepositoryService(deps: SkillRepositoryServiceDeps) {
             check: null,
           };
         case "updated": {
-          const ran = await check(caller.ownerId, id, {
-            kind: "manual",
-            userId,
-          });
+          const ran = await check(
+            caller.ownerId,
+            id,
+            { kind: "manual", userId },
+            null,
+            undefined,
+            "after",
+          );
           const repository =
             (await store.find(caller.ownerId, id)) ?? result.repository;
           return {

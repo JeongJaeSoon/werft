@@ -143,11 +143,17 @@ describe("component address reports", () => {
       component: "egress-proxy",
       addresses: ["10.244.46.3"],
     });
-    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: true }]);
+    expect(await rows()).toEqual([
+      { component: "egress-proxy", addresses: ["10.244.46.3"], live: true },
+    ]);
     await age(proxy, 40);
-    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: true }]);
+    expect(await rows()).toEqual([
+      { component: "egress-proxy", addresses: ["10.244.46.3"], live: true },
+    ]);
     await age(proxy, 46);
-    expect(await rows()).toEqual([{ addresses: ["10.244.46.3"], live: false }]);
+    expect(await rows()).toEqual([
+      { component: "egress-proxy", addresses: ["10.244.46.3"], live: false },
+    ]);
     await age(proxy, 5 * 60 + 1);
     expect(await rows()).toEqual([]);
   });
@@ -161,9 +167,13 @@ describe("component address reports", () => {
       addresses: ["172.30.0.13"],
     });
     await age(reconciler, 44);
-    expect(await rows()).toEqual([{ addresses: ["172.30.0.13"], live: true }]);
+    expect(await rows()).toEqual([
+      { component: "reconciler", addresses: ["172.30.0.13"], live: true },
+    ]);
     await age(reconciler, 46);
-    expect(await rows()).toEqual([{ addresses: ["172.30.0.13"], live: false }]);
+    expect(await rows()).toEqual([
+      { component: "reconciler", addresses: ["172.30.0.13"], live: false },
+    ]);
   });
 
   test("a process that said it stopped is not a running one from that report on, and its addresses are read for five minutes still", async () => {
@@ -187,8 +197,12 @@ describe("component address reports", () => {
       (await rows()).sort((a, b) => a.addresses.length - b.addresses.length);
     // Its own row alone, and at once: no second has passed.
     expect(await sorted()).toEqual([
-      { addresses: ["172.30.0.14"], live: true },
-      { addresses: ["172.30.0.13", "10.244.46.13"], live: false },
+      { component: "slack", addresses: ["172.30.0.14"], live: true },
+      {
+        component: "reconciler",
+        addresses: ["172.30.0.13", "10.244.46.13"],
+        live: false,
+      },
     ]);
     await age(reconciler, 4 * 60 + 50);
     expect(await read()).toEqual([
@@ -228,13 +242,19 @@ describe("component address reports", () => {
     await report(false, "api");
     // What the proxy's bearer can send: the API's id, said as stopped.
     expect(await report(true, "egress-proxy")).toBe(false);
-    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: true }]);
+    expect(await rows()).toEqual([
+      { component: "api", addresses: ["172.30.0.10"], live: true },
+    ]);
     await report(true, "api");
-    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: false }]);
+    expect(await rows()).toEqual([
+      { component: "api", addresses: ["172.30.0.10"], live: false },
+    ]);
     // One sent before the stop and written after it, as a slow database
     // may order them: the id is one process's, and that process stopped.
     expect(await report(false, "api")).toBe(true);
-    expect(await rows()).toEqual([{ addresses: ["172.30.0.10"], live: false }]);
+    expect(await rows()).toEqual([
+      { component: "api", addresses: ["172.30.0.10"], live: false },
+    ]);
   });
 
   test("the word marks the row and changes nothing else: what was last reported stays, and its time is not moved", async () => {
@@ -253,7 +273,11 @@ describe("component address reports", () => {
       stopped: true,
     });
     expect(await rows()).toEqual([
-      { addresses: ["172.30.0.6", "10.244.46.3"], live: false },
+      {
+        component: "egress-proxy",
+        addresses: ["172.30.0.6", "10.244.46.3"],
+        live: false,
+      },
     ]);
     const row = await client.query<{ aged: boolean }>(
       "SELECT reported_at < clock_timestamp() - interval '29 seconds' AS aged FROM installation_component_addresses WHERE instance_id = $1",
@@ -284,6 +308,34 @@ describe("component address reports", () => {
     );
     expect(left.rows).toEqual([{ instance_id: live }]);
     expect(await read()).toEqual(["172.30.0.21"]);
+  });
+
+  test("what a scheduler read of the containers that report none is a row under a component of its own, read as any other", async () => {
+    const scheduler = randomUUID();
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: scheduler,
+        component: "inspected",
+        addresses: ["172.30.0.11", "172.30.45.3"],
+      }),
+    ).toBe(true);
+    expect(await rows()).toEqual([
+      {
+        component: "inspected",
+        addresses: ["172.30.0.11", "172.30.45.3"],
+        live: true,
+      },
+    ]);
+    // Its stop is said as a process's is: the row is no longer of now.
+    expect(
+      await reportComponentAddresses(db, {
+        instanceId: scheduler,
+        component: "inspected",
+        addresses: [],
+        stopped: true,
+      }),
+    ).toBe(true);
+    expect((await rows()).map((row) => row.live)).toEqual([false]);
   });
 
   test("a component the table does not know is refused by the database", async () => {

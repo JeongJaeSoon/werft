@@ -38,6 +38,7 @@ import {
   eq,
   gt,
   gte,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -65,6 +66,7 @@ import {
   conversationTurns,
   memberTeams,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "../surface/conversation-replies.ts";
 import {
@@ -657,6 +659,23 @@ export function createPostgresConversationCalls(
   return {
     issueAtomic: (input) => issueIn(db, input),
 
+    // A call a grant could still take, unbound or bound: which exchange it
+    // is bound to is the grant's to judge.
+    async peekAuthorize(input) {
+      const [row] = await db
+        .select({ connectionId: conversationCalls.connectionId })
+        .from(conversationCalls)
+        .where(
+          and(
+            eq(conversationCalls.tokenHash, input.tokenHash),
+            inArray(conversationCalls.state, ["reserved", "in_flight"]),
+            gt(conversationCalls.expiresAt, DB_NOW),
+          ),
+        )
+        .limit(1);
+      return row ?? null;
+    },
+
     authorizeAtomic(input) {
       return db.transaction(async (tx) => {
         const limits = {
@@ -1110,6 +1129,17 @@ export function createPostgresConversationCalls(
         });
     },
 
+    // The permit's connection whatever its turn's state: the grant below
+    // judges the turn, its limits and its account.
+    async peekTurnCall(input) {
+      const [row] = await db
+        .select({ connectionId: conversationTurnPermits.connectionId })
+        .from(conversationTurnPermits)
+        .where(eq(conversationTurnPermits.tokenHash, input.tokenHash))
+        .limit(1);
+      return row ?? null;
+    },
+
     authorizeTurnCallAtomic(input) {
       const granted = db.transaction(
         async (tx): Promise<ConversationTurnCallAuthorization> => {
@@ -1393,6 +1423,8 @@ export function createPostgresConversationCalls(
             limitReachedBy: limit?.by ?? null,
           })
           .where(eq(conversationTurns.id, turnId));
+        // Its thread's failure line is the Slack role's to post.
+        await wakeSlack(tx, "turn_ended");
         return {
           ended: "recorded" as const,
           state: "no_decision" as const,

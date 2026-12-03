@@ -26,6 +26,11 @@ export type SlackChannelQuestion = {
   botToken: string | null;
   /** Skips what is kept and asks Slack. */
   fresh?: boolean;
+  /**
+   * Slack's word this input already had from its own `conversations.info`,
+   * as of `askedAt`: recorded as an answer, Slack not asked again.
+   */
+  heard?: { sharing: SlackChannelSharing; askedAt: Date };
   /** Throws Slack's 429 instead of answering null, for a caller that stops on it. */
   rateLimitThrows?: boolean;
 };
@@ -79,6 +84,33 @@ export function createSlackAudienceCache(): SlackAudienceCache {
   return { channels: new Map(), authors: new Map() };
 }
 
+/**
+ * Asks Slack whether another organization shares the channel, for the place
+ * a session's MCP calls are judged on: an answer is recorded on the binding;
+ * none unconfirms an "internal" told before the ask, since the channel may
+ * have been shared since with no event to say so.
+ */
+export async function observeChannelSharing(
+  deps: {
+    audience: Pick<SlackAudience, "channelSharing">;
+    bindings: Pick<SurfaceBindingStore, "unconfirmExternalShared">;
+  },
+  question: SlackChannelQuestion,
+): Promise<SlackChannelSharing | null> {
+  const askedAt = new Date();
+  const sharing = await deps.audience
+    .channelSharing(question)
+    .catch(() => null);
+  if (sharing === null) {
+    await deps.bindings.unconfirmExternalShared(
+      question.agentId,
+      question.channelId,
+      askedAt,
+    );
+  }
+  return sharing;
+}
+
 export function createSlackAudience(deps: {
   slack: Pick<SlackBotApi, "userInfo"> & SlackChannelSharingApi;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;
@@ -120,9 +152,17 @@ export function createSlackAudience(deps: {
     question: SlackChannelQuestion,
   ): Promise<SlackChannelSharing | null> {
     const key = `${question.agentId}:${question.channelId}`;
-    if (question.fresh) channels.delete(key);
+    if (question.fresh || question.heard !== undefined) channels.delete(key);
     const hit = kept(channels, key);
     if (hit !== undefined) return hit;
+    if (question.heard !== undefined) {
+      return record(
+        key,
+        question,
+        question.heard.sharing,
+        question.heard.askedAt,
+      );
+    }
     if (question.botToken === null) return null;
     const askedAt = new Date(now());
     let sharing: SlackChannelSharing;
@@ -138,6 +178,15 @@ export function createSlackAudience(deps: {
       unanswered("conversations.info", question, error);
       return null;
     }
+    return record(key, question, sharing, askedAt);
+  }
+
+  async function record(
+    key: string,
+    question: SlackChannelQuestion,
+    sharing: SlackChannelSharing,
+    askedAt: Date,
+  ): Promise<SlackChannelSharing> {
     const recorded = await deps.bindings.recordExternalShared(
       question.agentId,
       question.channelId,

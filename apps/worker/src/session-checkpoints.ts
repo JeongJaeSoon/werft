@@ -1,20 +1,13 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import {
-  lstat,
-  mkdir,
-  mkdtemp,
-  readFile,
-  rm,
-  symlink,
-  unlink,
-} from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, mkdir, mkdtemp, rm, symlink, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   type BootstrapClaimResponse,
+  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   type CheckpointRef,
   MAX_RESTORE_ALTERNATES,
   type RestorePlanWire,
@@ -32,8 +25,10 @@ import {
   type ImmutableObjectSource,
   isOwnershipLost,
   MAX_WORKSPACE_BUNDLE_CHAIN,
+  OBJECT_UPLOAD_BYTES_IN_FLIGHT,
   ObjectIntegrityError,
   type ObjectRef,
+  openWorkspaceFile,
   type ReadyCheckpoint,
   type RejectedCheckpoint,
   type RuntimeFingerprint,
@@ -55,6 +50,8 @@ import {
   transcriptParts,
   transcriptSizeProblem,
   transcriptWarnBytes,
+  type UntrackedFile,
+  untrackedFiles,
   type WorkerGatewayClient,
   WorkerGatewayRequestError,
   type WorkspaceArtifact,
@@ -82,6 +79,7 @@ import {
 import type { WorkerLogger } from "./console-logger.ts";
 import { messageOf as describe } from "./message-of.ts";
 import { isObjectStoreOutage } from "./object-store.ts";
+import { withinUploadBudget } from "./upload-budget.ts";
 import {
   committedInstructionsOf,
   storableRepositoryUrl,
@@ -92,6 +90,7 @@ import {
   captureWorkspace,
   DEFAULT_WORKSPACE_CAPTURE_LIMITS,
   type InstructionsPin,
+  type UntrackedCapture,
   type WorkspaceCaptureLimits,
   type WorkspaceCaptureResult,
 } from "./workspace-capture.ts";
@@ -103,6 +102,14 @@ import {
 } from "./workspace-outputs.ts";
 
 const UPLOAD_CONCURRENCY = 8;
+/**
+ * Times one upload is sent again after a 503, the egress proxy's answer when
+ * the bodies it holds for every worker leave no room: 1 s, doubling, about
+ * 30 s in all. The store's own retries come first and do not wait.
+ */
+const UPLOAD_BUSY_RETRIES = 5;
+/** One read of an untracked part on its way to the store. */
+const PART_READ_BYTES = 1024 * 1024;
 /** Objects a restore downloads at once, each streamed and verified to disk. */
 const DOWNLOAD_CONCURRENCY = 8;
 /**
@@ -141,14 +148,20 @@ export type SessionCheckpointsOptions = {
   /** The provisioned root the engine runs in, and the manifest's `cwd`. */
   workspaceRoot: string;
   /**
-   * The engine's `CLAUDE_CONFIG_DIR`. Its transcripts are moved onto the
+   * The engine's state directory. Its transcripts are moved onto the
    * workspace volume and a restore writes the resumed one there; absent, the
    * engine keeps them where it would and a resume hands it the transcript
    * through the store.
    */
-  claudeConfigDir?: string;
-  /** The engine whose checkpoints these are: its manifest codec and transcript store. */
-  runtime: Pick<RuntimeModule, "checkpointCodec" | "openTranscriptStore">;
+  engineStateDir?: string;
+  /**
+   * The engine whose checkpoints these are: its manifest codec, transcript
+   * store and where under its state directory it keeps transcripts.
+   */
+  runtime: Pick<
+    RuntimeModule,
+    "checkpointCodec" | "openTranscriptStore" | "transcriptsDirectory"
+  >;
   /** The engine's instruction files, in order of preference, a restore reads at the pinned commit. */
   instructionFiles: readonly string[];
   /**
@@ -172,10 +185,15 @@ export type SessionCheckpointsOptions = {
   outputLimits?: OutputLimits;
   /** `TRANSCRIPT_LIMITS` unless a test sets smaller ones. */
   transcriptLimits?: TranscriptLimits;
+  /** `OBJECT_UPLOAD_BYTES_IN_FLIGHT`; smaller only in tests. */
+  uploadBytesInFlight?: number;
   /** How a mirror append's write is sent again (`TranscriptStoreOptions.resend`). */
   resendTranscriptWrite?: (write: () => Promise<void>) => Promise<void>;
   now?: () => Date;
-  /** Waits out a restore's backoff; resolves early once `signal` aborts. */
+  /**
+   * Waits out a restore's or an upload's backoff; resolves early once
+   * `signal` aborts.
+   */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 };
 
@@ -252,6 +270,17 @@ class MirrorLost extends PublishFailure {
  * outlives the publish: it is reported under its own reason, which keeps the
  * session from taking new turns, rather than as `publish_failed`.
  */
+/**
+ * The workspace is over what one checkpoint may pin. Reported under its own
+ * reason, which the session's thread hears once, rather than as
+ * `publish_failed`; the worker keeps the session until a capture fits.
+ */
+class WorkspaceLimitReached extends PublishFailure {
+  constructor(reason: string) {
+    super("workspace", reason);
+  }
+}
+
 class TranscriptLimitReached extends PublishFailure {
   readonly reason: TranscriptSizeProblem["reason"];
   constructor(problem: TranscriptSizeProblem) {
@@ -515,13 +544,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       return (version === undefined ? rest : { ...rest, version }) as T;
     };
 
-    const { claudeConfigDir } = this.#options;
-    const store = this.#options.runtime.openTranscriptStore({
+    const { engineStateDir, runtime: engine } = this.#options;
+    const store = engine.openTranscriptStore({
       generation: claim.execution_generation,
       // The path only: the restore makes the directory itself, last.
-      ...(claudeConfigDir === undefined
+      ...(engineStateDir === undefined
         ? {}
-        : { engineDirectory: join(claudeConfigDir, "projects") }),
+        : { engineDirectory: engine.transcriptsDirectory(engineStateDir) }),
       inherit: {
         sessionId: manifest.resume,
         transcripts: transcriptsWith(manifest.transcripts, pinned),
@@ -594,19 +623,35 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         staged,
       });
       spool = tree.kept ?? spool;
-      for (const file of manifest.workspace.untracked) {
-        const bytes = await readFile(
-          join(spool, spooled.get(file.key) as string),
-        );
+      // Each part streamed from its spool file, which goes once the last
+      // file that names it is written: a restore holds at most one more copy
+      // of the untracked bytes than the workspace does.
+      const files = restoredFiles(manifest.workspace.untracked);
+      const uses = new Map<string, number>();
+      for (const file of files) {
+        for (const part of file.parts) {
+          uses.set(part.key, (uses.get(part.key) ?? 0) + 1);
+        }
+      }
+      for (const file of files) {
         signal.throwIfAborted();
         const refusal = await writeWorkspaceFile({
-          bytes,
-          executable: file.executable === true,
+          bytes: spooledParts(spool, spooled, file.parts),
+          executable: file.executable,
           path: file.path,
           workspaceRoot,
         });
         if (refusal !== undefined) {
           throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", refusal.reason);
+        }
+        for (const part of file.parts) {
+          const left = (uses.get(part.key) ?? 1) - 1;
+          uses.set(part.key, left);
+          if (left === 0) {
+            await rm(join(spool, spooled.get(part.key) as string), {
+              force: true,
+            });
+          }
         }
       }
       signal.throwIfAborted();
@@ -666,8 +711,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
-   * Where the engine keeps its transcripts, `<config dir>/projects`, moved
-   * onto the workspace volume: HOME is a tmpfs paid for out of the worker's
+   * Where the engine keeps its transcripts (its runtime module says where
+   * under its state directory), moved onto the workspace volume: HOME is a
+   * tmpfs paid for out of the worker's
    * memory, and a transcript is bounded by `MAX_TRANSCRIPT_BYTES`, not by
    * that. A link into a `workerScratch` directory, made again on every call,
    * since a restore that started over cleared the directory it pointed at.
@@ -677,17 +723,17 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * whose copy of record is the mirror.
    */
   async #transcriptsDirectory(): Promise<string | undefined> {
-    const { claudeConfigDir, workspaceRoot } = this.#options;
-    if (claudeConfigDir === undefined) return undefined;
-    const projects = join(claudeConfigDir, "projects");
-    const found = await lstat(projects).catch(() => null);
-    if (found !== null && !found.isSymbolicLink()) return projects;
+    const { engineStateDir, runtime, workspaceRoot } = this.#options;
+    if (engineStateDir === undefined) return undefined;
+    const transcripts = runtime.transcriptsDirectory(engineStateDir);
+    const found = await lstat(transcripts).catch(() => null);
+    if (found !== null && !found.isSymbolicLink()) return transcripts;
     const scratch = await workerScratch(workspaceRoot, "transcripts");
-    if (scratch === undefined) return found === null ? projects : undefined;
-    if (found !== null) await unlink(projects);
-    await mkdir(claudeConfigDir, { recursive: true, mode: 0o700 });
-    await symlink(scratch, projects);
-    return projects;
+    if (scratch === undefined) return found === null ? transcripts : undefined;
+    if (found !== null) await unlink(transcripts);
+    await mkdir(dirname(transcripts), { recursive: true, mode: 0o700 });
+    await symlink(scratch, transcripts);
+    return transcripts;
   }
 
   /**
@@ -725,9 +771,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     }
     const cwd = restoreCwdRefusal(manifest.cwd, this.#options.workspaceRoot);
     if (cwd !== undefined) throw refuse(cwd.reason);
-    const paths = workspacePathsProblem(
-      manifest.workspace.untracked.map(({ path }) => path),
-    );
+    const files = untrackedFiles(manifest.workspace.untracked);
+    if ("problem" in files) throw refuse(`untracked files: ${files.problem}`);
+    const paths = workspacePathsProblem(files.files.map(({ path }) => path));
     if (paths !== undefined) throw refuse(`untracked files: ${paths}`);
     // Before a single part is fetched: an engine resuming a transcript this
     // size is what would take the worker down.
@@ -783,6 +829,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     let manifestRef: string | null = null;
     let lost: string | undefined;
     let limit: TranscriptLimitReached | undefined;
+    let over: WorkspaceLimitReached | undefined;
     let failed: string | undefined;
     const timer = new StageTimer();
     let outcome = "failed";
@@ -861,23 +908,37 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         });
         if (error instanceof MirrorLost) lost = error.message;
         else if (error instanceof TranscriptLimitReached) limit = error;
+        else if (error instanceof WorkspaceLimitReached) over = error;
         else failed = `${failedAt}: ${describe(error)}`;
         context.refused?.(
           error instanceof MirrorLost
             ? { reason: "mirror_error", infrastructure: false }
             : error instanceof TranscriptLimitReached
               ? { reason: error.reason, infrastructure: false }
-              : {
-                  reason: "publish_failed",
-                  // A PublishFailure is the capture's own refusal; anything
-                  // else is a request that did not get through.
-                  infrastructure: !(error instanceof PublishFailure),
-                },
+              : error instanceof WorkspaceLimitReached
+                ? { reason: "workspace_too_large", infrastructure: false }
+                : {
+                    reason: "publish_failed",
+                    // A PublishFailure is the capture's own refusal; anything
+                    // else is a request that did not get through.
+                    infrastructure: !(error instanceof PublishFailure),
+                  },
         );
       }
       if (limit !== undefined) {
         await this.#report(
           { status: "rejected", reason: limit.reason, detail: limit.message },
+          context.scope,
+          log,
+        );
+      }
+      if (over !== undefined) {
+        await this.#report(
+          {
+            status: "rejected",
+            reason: "workspace_too_large",
+            detail: over.message,
+          },
           context.scope,
           log,
         );
@@ -1129,9 +1190,32 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       body: Uint8Array | ImmutableObjectSource,
     ) => {
       timer.startedPut();
-      const result = await objects.putImmutable(key, body, {
-        contentAddressed: true,
-      });
+      let result: Awaited<ReturnType<typeof objects.putImmutable>>;
+      for (let retries = 0; ; retries += 1) {
+        try {
+          result = await objects.putImmutable(key, body, {
+            contentAddressed: true,
+          });
+          break;
+        } catch (caught) {
+          if (retries >= UPLOAD_BUSY_RETRIES || !answeredBusy(caught)) {
+            throw caught;
+          }
+          const retryInMs = Math.min(
+            STORE_RETRY_FIRST_MS * 2 ** retries,
+            STORE_RETRY_MAX_MS,
+          );
+          this.#captureLogger(context).warn("worker.checkpoint.upload_busy", {
+            key,
+            retries,
+            retry_in_ms: retryInMs,
+          });
+          await (this.#options.sleep ?? sleepUnlessAborted)(
+            retryInMs,
+            new AbortController().signal,
+          );
+        }
+      }
       timer.finishedPut(body, result.outcome);
       // Content-addressed keys under this publish's own directory: another
       // body there is corruption, not a race anyone could have won.
@@ -1178,9 +1262,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const previous = await timer.time("chain", () =>
       this.#checkpointBefore(bound, request.revision),
     );
-    const maxBundleBytes = (
-      this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS
-    ).maxBundleBytes;
+    const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
+    const maxBundleBytes = limits.maxBundleBytes;
+    const workspaceLimit =
+      bound.claim.checkpoint_workspace_limit_bytes ??
+      CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT;
+    const previousChainBytes =
+      previous?.links.reduce((total, link) => total + link.bytes, 0) ?? 0;
     let captured: WorkspaceCaptureResult;
     let bundle: ObjectRef;
     try {
@@ -1191,9 +1279,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
           root: this.#options.workspaceRoot,
           bundlePath: join(spool, "workspace.bundle"),
           signal: new AbortController().signal,
-          ...(this.#options.limits === undefined
-            ? {}
-            : { limits: this.#options.limits }),
+          limits: {
+            ...limits,
+            maxUntrackedBytes: Math.min(
+              limits.maxUntrackedBytes,
+              workspaceLimit,
+            ),
+          },
           ...(bound.instructions === undefined
             ? {}
             : { instructions: bound.instructions }),
@@ -1205,21 +1297,28 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             ? {}
             : {
                 base: {
-                  maxBytes:
-                    maxBundleBytes -
-                    previous.links.reduce(
-                      (total, link) => total + link.bytes,
-                      0,
-                    ),
+                  maxBytes: maxBundleBytes - previousChainBytes,
                   tips: previous.tips,
                 },
               }),
         }),
       );
       if (captured.status === "refused") {
-        throw new PublishFailure("workspace", captured.reason);
+        throw captured.overLimit === true
+          ? new WorkspaceLimitReached(captured.reason)
+          : new PublishFailure("workspace", captured.reason);
       }
       const { bytes, path, sha256: digest } = captured.capture.bundle;
+      // Before anything is uploaded: what finalize holds the checkpoint to.
+      const pinned =
+        (captured.capture.bundle.incremental ? previousChainBytes : 0) +
+        bytes +
+        distinctUntrackedBytes(captured.capture.untracked);
+      if (pinned > workspaceLimit) {
+        throw new WorkspaceLimitReached(
+          `the checkpoint would pin ${pinned} bytes of the workspace, over the ${workspaceLimit} one checkpoint may`,
+        );
+      }
       bundle = {
         bytes,
         key: `${directory}workspace-${digest}.bundle`,
@@ -1258,35 +1357,71 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const bases = capture.bundle.incremental ? (previous?.links ?? []) : [];
     timer.reused(bases.length);
 
-    const previousUntracked = new Map(
-      previous?.untracked.map((file) => [file.path, file]),
+    // Stored content by digest, as out/ files are: a part the checkpoint
+    // this one builds on already holds, under any path, is named again
+    // rather than uploaded. Only a versioned ref, which finalize vouches for.
+    const earlierParts = new Map(
+      previous?.untracked
+        .filter((ref) => ref.version !== undefined)
+        .map((ref) => [ref.sha256, ref]),
     );
-    const distinct = new Map<string, Uint8Array>();
+    const distinct = new Map<
+      string,
+      { file: UntrackedCapture; part: UntrackedCapture["parts"][number] }
+    >();
     let unchanged = 0;
-    const untracked: WorkspaceArtifact[] = capture.untracked.map((file) => {
-      const digest = sha256Hex(file.bytes);
-      const earlier = previousUntracked.get(file.path);
-      const same =
-        earlier !== undefined &&
-        earlier.bytes === file.bytes.byteLength &&
-        earlier.sha256 === digest &&
-        earlier.executable === (file.executable ? true : undefined);
-      if (same) unchanged += 1;
-      if (same && earlier.version !== undefined) {
-        timer.reused(1);
-        return earlier;
-      }
-      const ref: WorkspaceArtifact = {
-        ...refOf(`${directory}untracked/${digest}`, file.bytes),
-        ...(file.executable ? { executable: true } : {}),
-        path: file.path,
-      };
-      distinct.set(ref.key, file.bytes);
-      return ref;
-    });
+    const untracked: WorkspaceArtifact[] = capture.untracked.flatMap((file) =>
+      file.parts.map((part): WorkspaceArtifact => {
+        const earlier = earlierParts.get(part.sha256);
+        let ref: ObjectRef;
+        if (earlier !== undefined && earlier.bytes === part.bytes) {
+          unchanged += 1;
+          timer.reused(1);
+          ref = {
+            bytes: earlier.bytes,
+            key: earlier.key,
+            sha256: earlier.sha256,
+            ...(earlier.version === undefined
+              ? {}
+              : { version: earlier.version }),
+          };
+        } else {
+          ref = {
+            bytes: part.bytes,
+            key: `${directory}untracked/${part.sha256}`,
+            sha256: part.sha256,
+          };
+          if (!distinct.has(ref.key)) distinct.set(ref.key, { file, part });
+        }
+        return {
+          ...ref,
+          ...(file.executable ? { executable: true } : {}),
+          path: file.path,
+          ...(part.offset === 0 ? {} : { offset: part.offset }),
+        };
+      }),
+    );
     await timer.time("untracked_upload", () =>
-      inBatches([...distinct], UPLOAD_CONCURRENCY, ([key, bytes]) =>
-        upload(key, bytes),
+      withinUploadBudget(
+        [...distinct],
+        {
+          count: UPLOAD_CONCURRENCY,
+          bytes:
+            this.#options.uploadBytesInFlight ?? OBJECT_UPLOAD_BYTES_IN_FLIGHT,
+        },
+        ([, { part }]) => part.bytes,
+        ([key, { file, part }]) =>
+          upload(key, {
+            bytes: part.bytes,
+            sha256: part.sha256,
+            open: () =>
+              untrackedPart(
+                this.#options.workspaceRoot,
+                file,
+                part.offset,
+                part.bytes,
+              ),
+          }),
       ),
     );
 
@@ -1487,7 +1622,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       git_commit: capture.gitCommit,
       untracked: untracked.length,
       untracked_bytes: capture.untracked.reduce(
-        (total, file) => total + file.bytes.byteLength,
+        (total, file) => total + file.bytes,
         0,
       ),
       untracked_changed: untracked.length - unchanged,
@@ -1761,6 +1896,14 @@ function isRestoreOutage(error: unknown): boolean {
   );
 }
 
+/** A 503: the store, or the proxy in front of it, had no room for the body. */
+function answeredBusy(error: unknown): boolean {
+  return (
+    (error as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
+      ?.httpStatusCode === 503
+  );
+}
+
 function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
@@ -1813,6 +1956,27 @@ async function downloadAll(
   }
 }
 
+/** `untracked` as files; `#refuseManifest` has already refused any other. */
+function restoredFiles(
+  untracked: readonly WorkspaceArtifact[],
+): readonly UntrackedFile[] {
+  const files = untrackedFiles(untracked);
+  if ("problem" in files) {
+    throw new RestoreRefused("CHECKPOINT_UNAVAILABLE", files.problem);
+  }
+  return files.files;
+}
+
+async function* spooledParts(
+  spool: string,
+  spooled: ReadonlyMap<string, string>,
+  parts: readonly ObjectRef[],
+): AsyncGenerator<Uint8Array> {
+  for (const part of parts) {
+    yield* createReadStream(join(spool, spooled.get(part.key) as string));
+  }
+}
+
 /** One download per stored object, however many paths share its bytes. */
 function distinctRefs(untracked: readonly WorkspaceArtifact[]): ObjectRef[] {
   const byKey = new Map<string, ObjectRef>();
@@ -1820,16 +1984,64 @@ function distinctRefs(untracked: readonly WorkspaceArtifact[]): ObjectRef[] {
   return [...byKey.values()];
 }
 
-function refOf(key: string, bytes: Uint8Array): ObjectRef {
-  return { bytes: bytes.byteLength, key, sha256: sha256Hex(bytes) };
+/** What the captured untracked files store, one part's digest counted once. */
+function distinctUntrackedBytes(files: readonly UntrackedCapture[]): number {
+  const parts = new Map<string, number>();
+  for (const file of files) {
+    for (const part of file.parts) parts.set(part.sha256, part.bytes);
+  }
+  let total = 0;
+  for (const bytes of parts.values()) total += bytes;
+  return total;
 }
 
-async function inBatches<T>(
-  items: readonly T[],
-  size: number,
-  task: (item: T) => Promise<void>,
-): Promise<void> {
-  for (let start = 0; start < items.length; start += size) {
-    await Promise.all(items.slice(start, start + size).map(task));
+/**
+ * `bytes` of the untracked file at `offset`, read again through the
+ * capture's confined open on every call, so a store can retry the upload.
+ * The store checks the digest the capture took; a file whose size moved
+ * since is refused here first.
+ */
+async function* untrackedPart(
+  workspaceRoot: string,
+  file: UntrackedCapture,
+  offset: number,
+  bytes: number,
+): AsyncGenerator<Uint8Array> {
+  const opened = await openWorkspaceFile({ path: file.path, workspaceRoot });
+  if (opened.status === "refused") {
+    throw new PublishFailure("workspace", opened.reason);
   }
+  try {
+    if (opened.size !== file.bytes) {
+      throw new PublishFailure(
+        "workspace",
+        `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
+      );
+    }
+    let position = offset;
+    const end = offset + bytes;
+    while (position < end) {
+      const chunk = new Uint8Array(Math.min(PART_READ_BYTES, end - position));
+      const { bytesRead } = await opened.file.read(
+        chunk,
+        0,
+        chunk.byteLength,
+        position,
+      );
+      if (bytesRead === 0) {
+        throw new PublishFailure(
+          "workspace",
+          `untracked file ${JSON.stringify(file.path)} changed before it was uploaded`,
+        );
+      }
+      position += bytesRead;
+      yield chunk.subarray(0, bytesRead);
+    }
+  } finally {
+    await opened.file.close().catch(() => undefined);
+  }
+}
+
+function refOf(key: string, bytes: Uint8Array): ObjectRef {
+  return { bytes: bytes.byteLength, key, sha256: sha256Hex(bytes) };
 }

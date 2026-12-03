@@ -13,7 +13,14 @@ export {
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
+export { attemptStartedAt, holdAttemptFence } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
+export { memoryTurnOf } from "./memory-turns.ts";
+export {
+  type OutsideWrite,
+  type TurnOutsideWrites,
+  turnOutsideWrites,
+} from "./outside-writes.ts";
 export { parkedGroupWaits } from "./parked-group-waits.ts";
 export { hasRestorePoint } from "./pause-policy.ts";
 export { createPostgresPendingRequests } from "./pending-requests.ts";
@@ -155,6 +162,7 @@ export {
   type WaitingTurnAlias,
   waitingTurnColumns,
   workerLaunchesJoined,
+  workspaceToolsSkippedOfTurn,
 } from "./turn-projections.ts";
 export {
   inputTurnOfSession,

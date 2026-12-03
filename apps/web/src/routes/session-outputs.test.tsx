@@ -203,10 +203,27 @@ describe("session outputs", () => {
     ).toBe(false);
   });
 
-  test("a list that cannot be read says so and offers to ask again", async () => {
+  test("a list whose latest checkpoint record is gone says so, with no button to ask again", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       routes(() => apiError(409, "CHECKPOINT_UNAVAILABLE", "manifest damaged")),
+    );
+    const panel = await openOutputs();
+    expect(
+      await within(panel).findByText(
+        "이 세션은 마지막 체크포인트의 기록이 남아 있지 않아 out/ 파일을 보일 수 없습니다.",
+      ),
+    ).toBeTruthy();
+    expect(
+      within(panel).queryByRole("button", { name: "다시 시도" }),
+    ).toBeNull();
+    expect(within(panel).queryByRole("alert")).toBeNull();
+  });
+
+  test("a list that cannot be read says so and offers to ask again", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() => apiError(503, "BACKEND_UNAVAILABLE", "store down", true)),
     );
     const panel = await openOutputs();
     expect(
@@ -223,7 +240,7 @@ describe("session outputs", () => {
       `/sessions/${SESSION_ID}`,
       routes(() =>
         ++reads === 1
-          ? apiError(409, "CHECKPOINT_UNAVAILABLE", "manifest damaged")
+          ? apiError(503, "BACKEND_UNAVAILABLE", "store down", true)
           : new Promise<Response>((resolve) => {
               answer = resolve;
             }),
@@ -405,6 +422,7 @@ describe("the session's GitHub pull requests", () => {
     budget_exceeded: false,
     queued_input_count: 0,
     queued_input_limit: 10,
+    opening_turn: null,
   };
   function pulled(
     items: SessionOutcome[],

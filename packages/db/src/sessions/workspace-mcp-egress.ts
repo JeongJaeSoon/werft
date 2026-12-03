@@ -6,8 +6,11 @@ import {
 } from "@werft-ai/contracts";
 import {
   deniedMcpTools,
+  type McpCallRefusalRecord,
+  type McpRefusalCap,
   type SessionWorkspaceMcp,
   visibleMcpTools,
+  type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
   type WorkspaceMcpRefusalRecord,
@@ -25,15 +28,17 @@ import {
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { holdAttemptFence } from "./fence.ts";
 
 const SUBJECT = "workspace";
 
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,
  * or for a push decision the requester of the turn it follows. Null when the
- * requester is no Slack person; `unknown` when the turn did not keep it.
+ * requester is no Slack person; `unknown` when the turn did not keep it,
+ * and for a push decision that names no turn's requester to follow.
  */
-function requesterSlackKindOf(
+export function requesterSlackKindOf(
   value: unknown,
 ): SlackUserKind | "unknown" | null {
   const parsed = requesterAuthSchema.safeParse(value);
@@ -42,7 +47,7 @@ function requesterSlackKindOf(
   if (parsed.data.method === "push_decision") {
     const root = parsed.data.root?.requester_auth;
     return root === undefined || root === null
-      ? null
+      ? "unknown"
       : requesterSlackKindOf(root);
   }
   return parsed.data.method === "slack_link"
@@ -156,6 +161,22 @@ export async function sessionWorkspaceMcpOf(
   });
 }
 
+type SessionPlaceInput = {
+  sessionId: string;
+  agentId: string;
+  parentConversationId: string | null;
+};
+
+/** A channel of a session's place, to ask Slack about. */
+export type SessionPlaceChannel = {
+  workspaceId: string;
+  agentId: string;
+  channelId: string | null;
+  surfaceKind: string | null;
+  externalShared: boolean;
+  externalSharedAt: Date | null;
+};
+
 /**
  * Where a session's answers land, read by the Slack side: the threads it is
  * linked to and the channel of its parent conversation.
@@ -163,13 +184,37 @@ export async function sessionWorkspaceMcpOf(
 export type SessionPlaceParticipation = {
   place: (
     db: Database,
-    input: {
-      sessionId: string;
-      agentId: string;
-      parentConversationId: string | null;
-    },
+    input: SessionPlaceInput,
   ) => Promise<WorkspaceMcpSessionState["place"]>;
+  channels: (
+    db: Database,
+    input: SessionPlaceInput,
+  ) => Promise<SessionPlaceChannel[]>;
 };
+
+/** The channels of a session's place; none for a session with no agent. */
+export async function sessionPlaceChannelsOf(
+  db: Database,
+  participation: Pick<SessionPlaceParticipation, "channels">,
+  sessionId: string,
+): Promise<SessionPlaceChannel[]> {
+  const [session] = await db
+    .select({
+      releaseId: sessions.agentReleaseId,
+      parentConversationId: sessions.parentConversationId,
+    })
+    .from(sessions)
+    .where(eq(sessions.id, sessionId))
+    .limit(1);
+  if (session === undefined || session.releaseId === null) return [];
+  const release = await releaseDenyOf(db, session.releaseId);
+  if (release === null) return [];
+  return participation.channels(db, {
+    sessionId,
+    agentId: release.agentId,
+    parentConversationId: session.parentConversationId,
+  });
+}
 
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,
@@ -279,11 +324,22 @@ export function createPostgresWorkspaceMcpEgressStore(
       };
     },
 
-    recordRefusal: (record: WorkspaceMcpRefusalRecord) =>
-      recordMcpRefusal(db, record),
+    recordRefusal: (
+      record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+      cap?: McpRefusalCap,
+    ) => recordMcpRefusal(db, record, cap),
 
-    async recordCall(record: WorkspaceMcpCallRecord): Promise<boolean> {
+    async recordCall(
+      record: WorkspaceMcpCallRecord,
+    ): Promise<WorkspaceMcpCallOutcome> {
       return await db.transaction(async (tx) => {
+        // The session and attempt rows first, in a fence's order: an epoch
+        // bump waits for the receipt, and a call after it records nothing.
+        const rejected = await holdAttemptFence(tx, {
+          sessionId: record.sessionId,
+          attemptId: record.result.attempt_id,
+        });
+        if (rejected) return "fenced";
         // Held until the receipt is in: a reconnect waits, so the
         // generation named is the one whose credential was read.
         const [connection] = await tx
@@ -304,7 +360,7 @@ export function createPostgresWorkspaceMcpEgressStore(
             ),
           )
           .for("share");
-        if (connection === undefined) return false;
+        if (connection === undefined) return "reconnected";
         await tx.insert(receipts).values({
           id: record.id,
           ownerId: record.ownerId,
@@ -318,7 +374,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           result: record.result,
           actor: record.actor,
         });
-        return true;
+        return "recorded";
       });
     },
   };

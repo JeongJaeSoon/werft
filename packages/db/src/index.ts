@@ -17,7 +17,10 @@ import {
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
-import { createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith } from "./sessions/workspace-mcp-egress.ts";
+import {
+  createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
+  sessionPlaceChannelsOf,
+} from "./sessions/workspace-mcp-egress.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -81,10 +84,7 @@ export {
   createPostgresConversationTurnQueue,
   tellConversationTurnQueue,
 } from "./conversations/conversation-turn-queue.ts";
-export {
-  beginConversationTurn,
-  endConversationTurn,
-} from "./conversations/conversation-turns.ts";
+export { beginConversationTurn } from "./conversations/conversation-turns.ts";
 export * from "./conversations/engagements.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
@@ -132,6 +132,7 @@ export {
   PROVIDER_EXCHANGE_LEASE_MS,
   reconcileProviderExchanges,
 } from "./limits/provider-exchanges.ts";
+export * from "./memory/memory-store.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
 export * from "./scheduler/scheduler-store.ts";
@@ -161,13 +162,20 @@ export * from "./sessions/interrupt-control.ts";
 export * from "./sessions/lease-reconcile.ts";
 export * from "./sessions/neutral-fields.ts";
 export * from "./sessions/operator-close.ts";
+export {
+  type PackageHoldOutcome,
+  type PackageHoldReport,
+  recordPackageHold,
+} from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";
+export * from "./sessions/scheduler-wake.ts";
 export {
   parkDueRequests,
   timedParkDecision,
   timedParkTerms,
 } from "./sessions/timed-park.ts";
+export * from "./slack-wake.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's
@@ -257,6 +265,9 @@ export const createPostgresSessionControl = (
     options,
   );
 
+/** What the worker's side reads of a session's sources and Slack place. */
+const workerSources = { ...sessionSources, ...slackSessionPlaceParticipation };
+
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, slackSessionStopParticipation);
@@ -264,6 +275,11 @@ export const createPostgresSessionStops = (db: Database) =>
 /** The workspace MCP egress, judging a session's place by its Slack threads. */
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
   createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
+
+/** The Slack channels a session's answers land in, to ask Slack about. */
+export const createPostgresSessionPlaceChannels =
+  (db: Database) => (sessionId: string) =>
+    sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, sessionId);
 
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>
@@ -295,13 +311,13 @@ export const createPostgresTurnInterrupts = (
 export const createPostgresWorkerUnitOfWork = (
   db: Database,
   options?: Parameters<typeof createWorkerUnitOfWorkWith>[2],
-) => createWorkerUnitOfWorkWith(db, sessionSources, options);
+) => createWorkerUnitOfWorkWith(db, workerSources, options);
 
 /** The scheduler, whose worker side reads sources as createPostgresWorkerUnitOfWork does. */
 export const createPostgresSchedulerStore = (
   db: Database,
   options: Parameters<typeof createSchedulerStoreWith>[2],
-) => createSchedulerStoreWith(db, sessionSources, options);
+) => createSchedulerStoreWith(db, workerSources, options);
 
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";
@@ -325,6 +341,7 @@ export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
 export {
+  type SessionPlaceChannel,
   type SessionPlaceParticipation,
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";

@@ -94,10 +94,14 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
       releases: ["approved_by.agent_release_id"],
     },
     // A skill moved to another directory of its repository: the agents it
-    // was taken from.
+    // was taken from (`optional` only on receipts from before that mode went).
     set_skill_repository_switch: {
       agents: ["detached.required", "detached.optional"],
     },
+    // A file of the agent's memory folder; the target is the agent.
+    revert_memory_file: { target: "agent" },
+    purge_memory_file: { target: "agent" },
+    release_memory_file: { target: "agent" },
     // An extension on one agent (the bundle's own receipts carry no agent).
     attach_extension: { target: "agent" },
     detach_extension: { target: "agent" },
@@ -137,6 +141,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     merge_pull_request: GATE,
     call_mcp: EXCHANGE,
     fetch_github_package: EXCHANGE,
+    fetch_package: EXCHANGE,
   };
 
 const KNOWN_OPERATIONS: ReadonlySet<string> = new Set(RECEIPT_OPERATION_VALUES);

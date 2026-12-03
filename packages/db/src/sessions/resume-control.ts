@@ -33,6 +33,7 @@ import { type ContinuationSources, closeParkedGroup } from "./parked-group.ts";
 import { openPauseReceipt } from "./pause-control.ts";
 import { pausedResumeRefusal } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import { recordStatus } from "./session-events.ts";
 import { pinRefusesLive } from "./session-spec-pin.ts";
 import { dropTimedParks } from "./timed-park.ts";
@@ -380,6 +381,7 @@ export async function moveToResuming(
       target: unassignedSessions.sessionId,
       set: { signaledAt: now, partition: session.partition },
     });
+  await wakeScheduler(tx, "queued");
   await recordStatus(tx, {
     sessionId: session.id,
     phase: session.status,

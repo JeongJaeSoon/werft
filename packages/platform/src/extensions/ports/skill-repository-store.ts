@@ -64,6 +64,8 @@ export type SkillRepositoryVersionPoint = {
  */
 export type SkillRepositoryPendingVersion = SkillRepositoryVersionPoint & {
   baseline: SkillRepositoryVersionPoint | null;
+  /** The usable current version, which approving this one replaces. */
+  current: SkillRepositoryVersionPoint | null;
   gate: RepositoryGateRecord | null;
   /** Why an approval would be refused now; null: it would be taken. */
   refusal:
@@ -146,6 +148,8 @@ export type SkillRepository = {
   generation: number;
   lastCommit: string | null;
   lastSync: SkillRepositorySync | null;
+  /** A check holds the repository: its hold has not ended. */
+  checking: boolean;
   /**
    * How the last listing this host can read found its directories; null
    * before one, or after a host that keeps none wrote the last sync.
@@ -269,9 +273,9 @@ export type SetSkillRepositorySwitchResult =
       receiptId: string;
       /**
        * Turning it on moved the skill here from a directory gone from the
-       * repository: the agents it was taken from, required or optional.
+       * repository: the agents it was taken from.
        */
-      detached: { agentId: string; mode: "required" | "optional" }[];
+      detached: { agentId: string; mode: "required" }[];
     }
   | { outcome: "unchanged" }
   /** No such repository or directory; `removed`: the repository is removed. */
@@ -451,7 +455,8 @@ export interface SkillRepositoryStore {
   /**
    * Active repositories that follow a branch or a tag and were last checked
    * before `before`. Each is claimed for `claimMs`: due again then unless a
-   * check recorded.
+   * check recorded. First, and whenever last checked, those keeping a trigger
+   * past their hold, whose holder is gone; a check of one holds it again.
    */
   due(
     before: Date,

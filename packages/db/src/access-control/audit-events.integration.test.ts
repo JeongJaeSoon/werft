@@ -206,6 +206,39 @@ integration("audit log reader on PostgreSQL", () => {
     ]);
   });
 
+  test("a turn's summary of MCP refusals past its cap says so; every other receipt reads no reason", async () => {
+    const ownerId = await workspace();
+    const refusal = (at: string, operation: string, reason: string) =>
+      receipt(ownerId, at, {
+        operation,
+        targetRef: { session_id: randomUUID(), turn_id: "1", request_id: null },
+        status: "failed",
+        result: { server_id: "wiki", reason },
+      });
+    const summary = await refusal(
+      instant(1, "000003"),
+      "call_mcp",
+      "more_refusals",
+    );
+    const ordinary = await refusal(
+      instant(1, "000002"),
+      "call_mcp",
+      "tool_not_allowed",
+    );
+    const other = await refusal(
+      instant(1, "000001"),
+      "update_member",
+      "more_refusals",
+    );
+
+    const page = await reader().page(ownerId, {}, undefined, 10);
+    expect(page.items.map((row) => [row.id, row.reason_code])).toEqual([
+      [summary, "more_refusals"],
+      [ordinary, null],
+      [other, null],
+    ]);
+  });
+
   test("lists only the retention window, for both tables", async () => {
     const ownerId = await workspace({ audit_retention_days: 30 });
     const inside = await decision(ownerId, instant(29, "000000"));
@@ -334,6 +367,65 @@ integration("audit log reader on PostgreSQL", () => {
     });
     // Each count is what reading every page gives.
     expect((await readAll(ownerId, 2)).length).toBe(3);
+  });
+
+  test("an agent's GitHub write lists as one line; its start record stays when nothing of the same call stands beside it", async () => {
+    const ownerId = await workspace();
+    const otherOwner = await workspace();
+    const at = instant(1, "000000");
+    const sessionId = randomUUID();
+    const target = { session_id: sessionId, turn_id: null, request_id: null };
+    const start = (requestId: string, serverId = "github") =>
+      receipt(ownerId, at, {
+        operation: "call_mcp",
+        status: "accepted",
+        targetRef: {
+          session_id: sessionId,
+          turn_id: "2",
+          request_id: requestId,
+        },
+        result: {
+          attempt_id: "att-1",
+          server_id: serverId,
+          tool: "comment_pull_request",
+        },
+        requestId,
+      });
+    // Went through: the service's receipt names the same call.
+    const written = await start("req-written");
+    const comment = await receipt(ownerId, at, {
+      operation: "comment_pull_request",
+      targetRef: target,
+      requestId: "req-written",
+    });
+    // Cut off before the service wrote anything.
+    const cutOff = await start("req-cut");
+    // A workspace server's call is no GitHub write, whatever stands beside it.
+    const tracker = await start("req-tracker", "tracker");
+    const trackerRefusal = await receipt(ownerId, at, {
+      operation: "call_mcp",
+      status: "failed",
+      targetRef: target,
+      requestId: "req-tracker",
+    });
+    // The same request id under another owner is not this call's.
+    const elsewhere = await start("req-elsewhere");
+    await receipt(otherOwner, at, {
+      operation: "comment_pull_request",
+      targetRef: target,
+      requestId: "req-elsewhere",
+    });
+
+    const listed = (await readAll(ownerId, 2)).map((row) => row.id);
+    expect(listed).not.toContain(written);
+    expect(new Set(listed)).toEqual(
+      new Set([comment, cutOff, tracker, trackerRefusal, elsewhere]),
+    );
+    expect(listed).toHaveLength(5);
+    expect(await reader().count(ownerId, {}, 1000)).toEqual({
+      decision: 0,
+      receipt: 5,
+    });
   });
 
   test("stops counting at the limit it is given", async () => {

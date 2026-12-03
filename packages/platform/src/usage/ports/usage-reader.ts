@@ -37,6 +37,11 @@ export type SessionUsageRecord = {
   unreportedTurnCount: number;
   openTurnCount: number;
   queuedInputCount: number;
+  /**
+   * The calls of the conversation turn that opened the session, apart from
+   * its own cost; null when no turn opened it.
+   */
+  openingTurn: { costUsd: string; incompleteCallCount: number } | null;
 };
 
 /**
@@ -129,8 +134,14 @@ export type UsageOutcomeFiguresRecord = {
   mergedPrCount: number;
   closedPrCount: number;
   costOfMergedSessionsUsd: string;
-  /** Every session's cost over the merged count, to six places; null with none. */
+  /**
+   * Every session's cost and its opening turns' over the merged count, to
+   * six places; null with none.
+   */
   costPerMergedPrUsd: string | null;
+  /** The calls of the conversation turns that opened these sessions. */
+  conversationCostUsd: string;
+  conversationIncompleteCallCount: number;
 };
 
 /** Totals and per-agent groups from one statement, so they add up. */
@@ -201,28 +212,43 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
     achievementCount: number;
     costPerAchievementUsd: string | null;
   }[];
-  recent: {
-    id: string;
-    createdAt: Date;
-    /**
-     * null, with the session's title and the achievement's title and link,
-     * for a session the viewer may not read: those can name the session.
-     */
-    sessionId: string | null;
-    sessionTitle: string | null;
-    ruleId: string;
-    ruleTitle: string;
-    title: string | null;
-    link: string | null;
-    evidenceKind:
-      | "github_pull_request"
-      | "github_review"
-      | "out_file"
-      | "conversation";
-    judge: "always" | "luna";
-    reviewState: "auto" | "needs_review" | "confirmed" | "rejected";
-  }[];
+  recent: UsageRecentAchievementRecord[];
 };
+
+/**
+ * A recent achievement. A session the viewer may not read gives a `hidden`
+ * row without what can name the session, its link kept only as a pull
+ * request's address (null otherwise).
+ */
+export type UsageRecentAchievementRecord = {
+  id: string;
+  createdAt: Date;
+  ruleId: string;
+  ruleTitle: string;
+  evidenceKind:
+    | "github_pull_request"
+    | "github_review"
+    | "out_file"
+    | "conversation";
+  judge: "always" | "luna";
+  reviewState: "auto" | "needs_review" | "confirmed" | "rejected";
+  typeKey: string;
+  typeName: string;
+  agentId: string | null;
+  agentName: string | null;
+  sessionCostUsd: string;
+  /** The session's achievements in force (`auto` and `confirmed`). */
+  sessionAchievementCount: number;
+} & (
+  | {
+      hidden: false;
+      sessionId: string;
+      sessionTitle: string | null;
+      title: string;
+      link: string;
+    }
+  | { hidden: true; link: string | null }
+);
 
 /**
  * Conversation calls created in the period: settled cost alone, by call

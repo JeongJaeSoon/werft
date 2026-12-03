@@ -9,6 +9,7 @@ import {
   type PendingRememberRule,
   type PendingRequest,
   pendingQuestionSchema,
+  permissionClassifierSchema,
   presentPendingRequest,
   questionAnswerMismatch,
   sessionMessageSchema,
@@ -59,7 +60,12 @@ import {
   turns,
 } from "../schema.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
-import { closeParkedGroup, continuationMessage } from "./parked-group.ts";
+import { timedParksOn } from "./installation-config.ts";
+import {
+  closeParkedGroup,
+  continuationMessage,
+  parkExpiryOutcome,
+} from "./parked-group.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
 import {
   actionable,
@@ -89,6 +95,8 @@ type StoredPayload =
       input: NonNullable<unknown> | null;
       /** The rules the run offered to keep for the session; never listed by the API. */
       remember_offer?: PendingRememberRule[];
+      /** Auto mode refused the call; listed as it is. */
+      classifier?: unknown;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -440,9 +448,19 @@ function publicPendingRequest(row: {
     park_at: row.parkAt?.toISOString() ?? null,
     group: String(row.turnSequence),
   };
-  return payload.kind === "permission"
-    ? { ...base, kind: "permission", tool: payload.tool, input: payload.input }
-    : { ...base, kind: "question", questions: payload.questions };
+  if (payload.kind !== "permission") {
+    return { ...base, kind: "question", questions: payload.questions };
+  }
+  const classifier = permissionClassifierSchema.safeParse(
+    payload.classifier,
+  ).data;
+  return {
+    ...base,
+    kind: "permission",
+    tool: payload.tool,
+    input: payload.input,
+    ...(classifier === undefined ? {} : { classifier }),
+  };
 }
 
 const NOTE_NOT_ACCEPTED =
@@ -456,6 +474,14 @@ function answerMismatch(
     return `A ${answer.kind} answer cannot settle a ${payload.kind} request`;
   }
   if (answer.kind === "permission") {
+    // Its allow is for one more call; nothing makes it last the session.
+    if (
+      answer.remember !== undefined &&
+      payload.kind === "permission" &&
+      payload.classifier !== undefined
+    ) {
+      return "A call auto mode refused is allowed once, never for the session";
+    }
     // Nothing offered, nothing to keep: the worker would drop it, and the
     // person would believe a rule exists that does not.
     if (
@@ -512,6 +538,8 @@ function openRows(
       expiresAt: pendingRequests.expiresAt,
       parkAt: pendingRequests.parkAt,
       parkedAt: pendingRequests.parkedAt,
+      admission: sessions.admissionState,
+      pauseReason: sessions.pauseReason,
     })
     .from(pendingRequests)
     .innerJoin(sessions, eq(sessions.id, pendingRequests.sessionId))
@@ -534,8 +562,23 @@ function openRows(
 async function listedRequest(
   db: Database,
   row: Awaited<ReturnType<typeof openRows>>[number],
+  timedParks: boolean,
 ): Promise<PendingRequest> {
-  const item = publicPendingRequest(row);
+  const listed = publicPendingRequest(row);
+  // Asked as if the whole group lapsed unanswered: the case a parked card's
+  // words are about.
+  const item: PendingRequest =
+    row.parkedAt === null
+      ? listed
+      : {
+          ...listed,
+          on_expiry: parkExpiryOutcome({
+            admission: row.admission,
+            pauseReason: row.pauseReason,
+            group: "expired",
+            timedParks,
+          }),
+        };
   if (item.kind !== "permission") return item;
   const context = await toolSummaryContext(
     db,
@@ -627,6 +670,7 @@ export function createPostgresPendingRequests(
         tool?: unknown;
         input?: unknown;
         questions?: unknown;
+        classifier?: unknown;
       };
       const answer = row.answer as {
         decision?: unknown;
@@ -674,12 +718,16 @@ export function createPostgresPendingRequests(
       };
       if (payload.kind === "permission" && typeof payload.tool === "string") {
         const input = payload.input ?? null;
+        const classifier = permissionClassifierSchema.safeParse(
+          payload.classifier,
+        ).data;
         return {
           ...base,
           kind: "permission",
           tool: payload.tool,
           input,
           context: await toolSummaryContext(db, sessionId, payload.tool, input),
+          ...(classifier === undefined ? {} : { classifier }),
         };
       }
       const questions = pendingQuestionSchema
@@ -724,7 +772,8 @@ export function createPostgresPendingRequests(
         sources,
         actionablePendingWhere(sessionId),
       );
-      return Promise.all(rows.map((row) => listedRequest(db, row)));
+      const timedParks = await timedParksOn(db);
+      return Promise.all(rows.map((row) => listedRequest(db, row, timedParks)));
     },
 
     async listOpenAcross(ownerId, limit) {
@@ -734,12 +783,13 @@ export function createPostgresPendingRequests(
         and(eq(sessions.ownerId, ownerId), actionable(DB_NOW)),
         limit,
       );
+      const timedParks = await timedParksOn(db);
       return Promise.all(
         rows.map(async (row) => ({
           sessionId: row.sessionId,
           sessionTitle: row.sessionTitle,
           agentName: row.agentName,
-          request: await listedRequest(db, row),
+          request: await listedRequest(db, row, timedParks),
         })),
       );
     },

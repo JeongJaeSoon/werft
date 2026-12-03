@@ -20,7 +20,6 @@ export const skillsKo = {
   "skills.noPending": "없음",
   "skills.notAttached": "지정 안 함",
   "skills.mode.required": "필수",
-  "skills.mode.optional": "선택",
   "skills.mode.forbidden": "금지",
   "skills.pendingMarker": "승인 대기 {count}개",
   "skills.updateMarker": "스킬 업데이트 알림 {count}개",
@@ -138,6 +137,8 @@ export const skillsKo = {
     "이미 도는 확인이 있어, 그 확인이 끝나면 한 번 더 읽습니다.",
   "skills.repos.check.lease_lost":
     "다른 확인이 이 저장소를 넘겨받았습니다. 그 확인이 결과를 기록하면 마지막 확인에 보입니다.",
+  "skills.repos.check.running":
+    "확인이 길어져 먼저 답합니다. 확인은 계속하고 있고, 끝나면 마지막 확인에 결과가 보입니다.",
   "skills.repos.syncAlert.github_unavailable":
     "마지막 확인에서 GitHub를 읽지 못했습니다. 스킬은 그대로입니다. 지금 확인을 누르거나 다음 확인 때 다시 읽습니다.",
   "skills.repos.syncAlert.source_missing":
@@ -197,6 +198,8 @@ export const skillsKo = {
     "화면이 다시 읽기를 멈췄습니다. 확인이나 검사가 아직 끝나지 않았을 수 있습니다. 지금 보이는 것은 마지막으로 읽은 상태이고, 화면을 다시 열면 새로 읽습니다.",
   "skills.repos.reason.noVersion":
     "현재 버전이 없습니다. 통과한 버전이 있었다면 관리자가 거절하거나 보관한 것입니다. 원본이 바뀌어 다음 확인이 통과하면 새 버전이 생깁니다.",
+  "skills.repos.reason.currentUnchecked":
+    "마지막 자동 검사는 현재 버전이 아닌 다른 버전의 것이라 결과를 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.",
   "skills.repos.issue.name_changed":
     "SKILL.md의 이름이 켤 때의 이름과 달라 스위치를 껐습니다. 다시 켜면 지금 보이는 이름으로 켜집니다.",
   "skills.repos.issue.tree_truncated":
@@ -288,6 +291,8 @@ export const skillsKo = {
     "{name} 스킬을 켰지만 쓸 수 있는 버전이 없습니다. 이유는 표에 보입니다. 스위치는 켜진 채입니다.",
   "skills.repos.switch.onChecking":
     "{name} 스킬을 켰습니다. 검사가 끝나면 상태가 바뀝니다.",
+  "skills.repos.switch.onRunning":
+    "{name} 스킬을 켰습니다. 검사가 길어져 먼저 답합니다. 검사는 계속하고 있고, 끝나면 표의 이 행에 결과가 보입니다.",
   "skills.repos.switch.onUnchecked":
     "{name} 스킬을 켰습니다. 켜면서 한 확인은 이 스킬까지 검사하지 못했습니다. 지금 확인을 누르면 저장소 확인을 다시 시도합니다.",
   "skills.repos.switch.onConflict":
@@ -336,6 +341,10 @@ export const skillsKo = {
   "skills.repos.approval.first":
     "첫 버전입니다. 승인하면 이 스킬의 현재 버전이 됩니다.",
   "skills.repos.approval.since": "승인된 v{version}에서 바뀐 내용입니다.",
+  "skills.repos.approval.whole":
+    "이 버전보다 앞선 승인 버전이 없어 자동 검사는 내용 전체를 봤습니다.",
+  "skills.repos.approval.replaces":
+    "승인하면 지금 에이전트가 받는 v{version} 대신 이 버전이 현재 버전이 됩니다.",
   "skills.repos.approval.noFindings":
     "자동 검사가 알릴 변화를 찾지 못했습니다.",
   "skills.repos.approval.compare": "GitHub에서 바뀐 내용 보기",
@@ -455,7 +464,7 @@ export const skillsKo = {
   "skills.reviewPage.rejected": "{version}을(를) 거절했습니다.",
   "skills.reviewPage.rejectTitle": "{version}을(를) 거절할까요?",
   "skills.reviewPage.rejectDescription":
-    "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면, 필수 지정은 세션 시작을 막고 선택 지정은 빠집니다.",
+    "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":
     "직접 등록한 버전은 다른 어드민이 승인하거나 거절합니다.",
   "skills.refused.version_archived": "보관된 버전입니다.",
@@ -512,6 +521,8 @@ export const skillsKo = {
   "agentSkills.mode": "모드",
   "agentSkills.pick": "고르세요",
   "agentSkills.noApproved": "승인된 버전이 있는 스킬이 없습니다.",
+  "agentSkills.noRequiredVersion":
+    "필수로 쓸 수 있는 승인된 버전이 아직 없습니다. 금지로만 지정할 수 있습니다.",
   "agentSkills.save": "지정",
   "agentSkills.saving": "지정하는 중…",
   "agentSkills.saved": "{name}을(를) 지정했습니다.",
@@ -524,21 +535,14 @@ export const skillsKo = {
   "agentSkills.unsupported": "지원 안 됨",
   "agentSkills.engineUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않습니다. 스킬을 지정할 수 없습니다.",
-  "newSession.skillsEngineUnsupported":
-    "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
-  "newSession.skills": "선택 스킬",
-  "newSession.skillsHint": "켠 스킬만 이 세션에 들어갑니다.",
-  "newSession.skillsLimit":
-    "한 세션에 {max}개까지 켤 수 있습니다. 다른 스킬을 켜려면 하나를 끄세요.",
-  "newSession.skillToggle": "{name} 켜기",
   "newSession.skillRefused":
-    "{name} 스킬의 지정이 바뀌어 이 선택으로는 시작할 수 없습니다. 목록을 다시 읽었으니 확인하고 다시 보내세요.",
+    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 접근 탭에서 지정을 확인하세요.",
   "newSession.skillsUnsupported":
-    "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 스킬을 끄고 보내세요.",
+    "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
   "newSession.skillToolMissing":
-    "{name} 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다. 이 스킬을 끄거나 에이전트 카드의 도구에 Skill을 더해 새 릴리스를 만드세요.",
+    "{name} 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다. 에이전트 카드의 도구에 Skill을 더해 새 릴리스를 만들거나 에이전트의 스킬 지정에서 이 스킬을 빼세요.",
 } as const;
 
 export const skillsEn = {
@@ -563,7 +567,6 @@ export const skillsEn = {
   "skills.noPending": "None",
   "skills.notAttached": "Not attached",
   "skills.mode.required": "Required",
-  "skills.mode.optional": "Optional",
   "skills.mode.forbidden": "Forbidden",
   "skills.pendingMarker": "{count} awaiting review",
   "skills.updateMarker": "{count} skill update notices",
@@ -682,6 +685,8 @@ export const skillsEn = {
     "A check is already running; the listing is read once more when it ends.",
   "skills.repos.check.lease_lost":
     "Another check took this repository over. What it records shows under Last check.",
+  "skills.repos.check.running":
+    "The check is taking long, so this answers first. The check goes on, and its result shows under Last check when it ends.",
   "skills.repos.syncAlert.github_unavailable":
     "The last check could not read GitHub. The skills stay as they are. Check now, or the next check, reads again.",
   "skills.repos.syncAlert.source_missing":
@@ -741,6 +746,8 @@ export const skillsEn = {
     "The page stopped reading again. A check may not have ended yet. What shows is the state last read; opening the page again reads it anew.",
   "skills.repos.reason.noVersion":
     "There is no current version. If one passed before, a manager rejected or archived it. A new one comes once the source changes and a check passes.",
+  "skills.repos.reason.currentUnchecked":
+    "The last check was of another version, not the current one, so its result is not shown. The next check reads the current version.",
   "skills.repos.issue.name_changed":
     "SKILL.md no longer names the skill it was switched on as, so the switch was turned off. Switched on again, it goes by the name it shows now.",
   "skills.repos.issue.tree_truncated":
@@ -837,6 +844,8 @@ export const skillsEn = {
     "{name} is switched on but has no version to use. The table shows why. The switch stays on.",
   "skills.repos.switch.onChecking":
     "{name} is switched on. Its status changes when the check ends.",
+  "skills.repos.switch.onRunning":
+    "{name} is switched on. Its check is taking long, so this answers first. The check goes on, and its result shows in its row when it ends.",
   "skills.repos.switch.onUnchecked":
     "{name} was switched on. The check that ran with it did not get to this skill. Check now tries the repository's check again.",
   "skills.repos.switch.onConflict":
@@ -884,6 +893,10 @@ export const skillsEn = {
   "skills.repos.approval.first":
     "The first version. Approved, it becomes this skill's current version.",
   "skills.repos.approval.since": "Changes since the approved v{version}.",
+  "skills.repos.approval.whole":
+    "No approved version comes before this one, so the automatic check read all of its content.",
+  "skills.repos.approval.replaces":
+    "Approved, it becomes the current version in place of v{version}, the one agents get now.",
   "skills.repos.approval.noFindings":
     "The automatic check found no change to point out.",
   "skills.repos.approval.compare": "See the changes on GitHub",
@@ -1003,7 +1016,7 @@ export const skillsEn = {
   "skills.reviewPage.rejected": "Rejected {version}.",
   "skills.reviewPage.rejectTitle": "Reject {version}?",
   "skills.reviewPage.rejectDescription":
-    "A rejected version cannot be attached. If it is attached already, a required attachment stops sessions from starting and an optional one is left out.",
+    "A rejected version cannot be attached. If it is attached already, it stops sessions from starting.",
   "skills.refused.self_review":
     "Another admin approves or rejects a version you registered.",
   "skills.refused.version_archived": "This version is archived.",
@@ -1063,6 +1076,8 @@ export const skillsEn = {
   "agentSkills.mode": "Mode",
   "agentSkills.pick": "Choose",
   "agentSkills.noApproved": "No skill has an approved version.",
+  "agentSkills.noRequiredVersion":
+    "No approved version can be required yet. This skill can only be forbidden.",
   "agentSkills.save": "Attach",
   "agentSkills.saving": "Attaching…",
   "agentSkills.saved": "Attached {name}.",
@@ -1075,21 +1090,14 @@ export const skillsEn = {
   "agentSkills.unsupported": "Not supported",
   "agentSkills.engineUnsupported":
     "This agent's engine takes no skills, so none can be attached.",
-  "newSession.skillsEngineUnsupported":
-    "This agent's engine takes no skills, so optional skills cannot be turned on.",
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
-  "newSession.skills": "Optional skills",
-  "newSession.skillsHint": "Only the skills you turn on go into this session.",
-  "newSession.skillsLimit":
-    "A session can turn on up to {max}. Turn one off to turn on another.",
-  "newSession.skillToggle": "Turn on {name}",
   "newSession.skillRefused":
-    "The {name} skill's attachment changed, so the session cannot start with this choice. The list was read again; check it and send again.",
+    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Access tab.",
   "newSession.skillsUnsupported":
-    "This agent's runtime does not support skills. Turn the skills off and send again.",
+    "This agent's runtime does not support skills. Check the agent's and the workspace's skill attachments.",
   "newSession.skillToolMissing":
-    "The {name} skill needs the Skill tool in the release's tools. Turn the skill off, or add Skill to the agent card's tools and make a new release.",
+    "The {name} skill needs the Skill tool in the release's tools. Add Skill to the agent card's tools and make a new release, or remove the skill from the agent's skill attachments.",
 } as const satisfies Record<keyof typeof skillsKo, string>;
 
 export const skillsJa = {
@@ -1114,7 +1122,6 @@ export const skillsJa = {
   "skills.noPending": "なし",
   "skills.notAttached": "指定なし",
   "skills.mode.required": "必須",
-  "skills.mode.optional": "任意",
   "skills.mode.forbidden": "禁止",
   "skills.pendingMarker": "承認待ち {count} 件",
   "skills.updateMarker": "スキル更新のお知らせ {count} 件",
@@ -1232,6 +1239,8 @@ export const skillsJa = {
     "すでに実行中の確認があるため、それが終わったらもう一度読みます。",
   "skills.repos.check.lease_lost":
     "別の確認がこのリポジトリを引き継ぎました。その確認が結果を記録すると「最後の確認」に表示されます。",
+  "skills.repos.check.running":
+    "確認に時間がかかっているため、先に応答します。確認は続いており、終わると「最後の確認」に結果が表示されます。",
   "skills.repos.syncAlert.github_unavailable":
     "最後の確認で GitHub を読めませんでした。スキルはそのままです。「今すぐ確認」を押すか、次の確認でもう一度読みます。",
   "skills.repos.syncAlert.source_missing":
@@ -1291,6 +1300,8 @@ export const skillsJa = {
     "画面は読み直しを止めました。確認や検査がまだ終わっていない可能性があります。表示されているのは最後に読んだ状態で、画面を開き直すと新しく読みます。",
   "skills.repos.reason.noVersion":
     "現在のバージョンがありません。以前に通ったバージョンがあったなら、管理者が却下またはアーカイブしたものです。元の内容が変わり、次の確認が通ると新しいバージョンができます。",
+  "skills.repos.reason.currentUnchecked":
+    "最後の自動検査は現在のバージョンではなく別のバージョンのものなので、結果を表示しません。次の確認で現在のバージョンを検査します。",
   "skills.repos.issue.name_changed":
     "SKILL.md の名前がオンにしたときの名前と違うため、スイッチをオフにしました。もう一度オンにすると、現在表示されている名前でオンになります。",
   "skills.repos.issue.tree_truncated":
@@ -1388,6 +1399,8 @@ export const skillsJa = {
     "{name} スキルをオンにしましたが、使えるバージョンがありません。理由は表に表示されます。スイッチはオンのままです。",
   "skills.repos.switch.onChecking":
     "{name} スキルをオンにしました。検査が終わると状態が変わります。",
+  "skills.repos.switch.onRunning":
+    "{name} スキルをオンにしました。検査に時間がかかっているため、先に応答します。検査は続いており、終わると表のこの行に結果が表示されます。",
   "skills.repos.switch.onUnchecked":
     "{name} スキルをオンにしました。オンにしたときの確認は、このスキルまで検査できませんでした。「今すぐ確認」を押すと、リポジトリの確認をもう一度試します。",
   "skills.repos.switch.onConflict":
@@ -1436,6 +1449,10 @@ export const skillsJa = {
   "skills.repos.approval.first":
     "最初のバージョンです。承認すると、このスキルの現在のバージョンになります。",
   "skills.repos.approval.since": "承認済みの v{version} からの変更です。",
+  "skills.repos.approval.whole":
+    "このバージョンより前に承認済みのバージョンがないため、自動検査は内容全体を確認しました。",
+  "skills.repos.approval.replaces":
+    "承認すると、いまエージェントが受け取っている v{version} に代わって、このバージョンが現在のバージョンになります。",
   "skills.repos.approval.noFindings":
     "自動検査が知らせる変化は見つかりませんでした。",
   "skills.repos.approval.compare": "GitHub で変更を見る",
@@ -1555,7 +1572,7 @@ export const skillsJa = {
   "skills.reviewPage.rejected": "{version} を却下しました。",
   "skills.reviewPage.rejectTitle": "{version} を却下しますか?",
   "skills.reviewPage.rejectDescription":
-    "却下したバージョンはエージェントに指定できません。すでに指定されている場合、必須の指定はセッションの開始を止め、任意の指定は外れます。",
+    "却下したバージョンはエージェントに指定できません。すでに指定されている場合は、セッションの開始を止めます。",
   "skills.refused.self_review":
     "自分で登録したバージョンは別のアドミンが承認または却下します。",
   "skills.refused.version_archived": "アーカイブ済みのバージョンです。",
@@ -1617,6 +1634,8 @@ export const skillsJa = {
   "agentSkills.mode": "モード",
   "agentSkills.pick": "選択してください",
   "agentSkills.noApproved": "承認済みのバージョンがあるスキルはありません。",
+  "agentSkills.noRequiredVersion":
+    "必須として使える承認済みのバージョンはまだありません。禁止としてのみ指定できます。",
   "agentSkills.save": "指定",
   "agentSkills.saving": "指定しています…",
   "agentSkills.saved": "{name} を指定しました。",
@@ -1629,19 +1648,12 @@ export const skillsJa = {
   "agentSkills.unsupported": "非対応",
   "agentSkills.engineUnsupported":
     "このエージェントのエンジンはスキルを受け取りません。スキルは指定できません。",
-  "newSession.skillsEngineUnsupported":
-    "このエージェントのエンジンはスキルを受け取らないため、任意のスキルはオンにできません。",
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
-  "newSession.skills": "任意のスキル",
-  "newSession.skillsHint": "オンにしたスキルだけがこのセッションに入ります。",
-  "newSession.skillsLimit":
-    "1 つのセッションでオンにできるのは {max} 個までです。別のスキルをオンにするには 1 つをオフにしてください。",
-  "newSession.skillToggle": "{name} をオン",
   "newSession.skillRefused":
-    "{name} スキルの指定が変わったため、この選択では開始できません。一覧を読み直したので、確認してから送り直してください。",
+    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントのアクセスタブで指定を確認してください。",
   "newSession.skillsUnsupported":
-    "このエージェントの実行環境はスキルに対応していません。スキルをオフにして送ってください。",
+    "このエージェントの実行環境はスキルに対応していません。エージェントとワークスペースのスキル指定を確認してください。",
   "newSession.skillToolMissing":
-    "{name} スキルを使うには、リリースのツールに Skill が必要です。このスキルをオフにするか、エージェントカードのツールに Skill を加えて新しいリリースを作ってください。",
+    "{name} スキルを使うには、リリースのツールに Skill が必要です。エージェントカードのツールに Skill を加えて新しいリリースを作るか、エージェントのスキル指定からこのスキルを外してください。",
 } as const satisfies Record<keyof typeof skillsKo, string>;

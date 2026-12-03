@@ -16,6 +16,7 @@ import {
   RESPONSE_LANGUAGE_VALUES,
   rememberRuleSchema,
   type SessionExtension,
+  sha256HexSchema,
   specSourceSchema,
   type TerminalTurnStatus,
   TURN_BUDGET_EXCEEDED_REASON,
@@ -122,6 +123,8 @@ import {
   recordEnvRefusal,
 } from "../access-control/env-variables.ts";
 import {
+  enqueueCheckpointFallbackNotices,
+  enqueueCheckpointStorageLimitNotices,
   enqueueSessionModelMoveNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -187,6 +190,7 @@ import {
   workers,
   workspaces,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
 import { finishClose, recordDrainedTaskClose } from "./close-control.ts";
@@ -215,6 +219,7 @@ import {
   leaseHeld,
   type SessionRow,
 } from "./fence.ts";
+import { memoryAccessAtHandOut } from "./memory-turns.ts";
 import {
   abandonUndeliveredParked,
   type ContinuationSources,
@@ -243,6 +248,7 @@ import {
   RESUME_LAUNCH_LIMIT,
   resumeLaunchesSpent,
 } from "./resume-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
   recordEvent,
@@ -257,7 +263,10 @@ import {
   settleTurnInterrupts,
   turnInterruptPending,
 } from "./turn-interrupts.ts";
-import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
+import {
+  type SessionPlaceParticipation,
+  sessionWorkspaceMcpOf,
+} from "./workspace-mcp-egress.ts";
 
 type ImageRuntime = NonNullable<WorkerBinding["launchRuntime"]>;
 
@@ -1107,6 +1116,8 @@ async function parkOnApprovalCheckpoint(
       outcomeUnknown: false,
     })
     .where(eq(turns.id, turn.id));
+  // Its thread's status is the Slack role's to set back.
+  await wakeSlack(tx, "turn_ended");
   // The receipt a finalize of the same park would settle: a park waits for a
   // person and is no failure.
   await tx
@@ -2173,15 +2184,27 @@ async function unspentGrants(
         ),
       );
   }
-  return rows.map((row) => {
-    const offer = rememberedOffer(row.payload, row.answer);
-    return {
-      request_id: row.requestId,
-      turn_id: String(row.sequence),
-      tool: (row.payload as { tool?: string }).tool ?? row.tool ?? "",
-      input_hash: row.inputHash,
-      ...(offer === undefined ? {} : { remember_offer: offer }),
+  // An allow for a call auto mode refused is the refusing run's to spend,
+  // never a resumed turn's.
+  return rows.flatMap((row) => {
+    const payload = row.payload as {
+      tool?: string;
+      classifier?: unknown;
+      policy_digest?: unknown;
     };
+    if (payload.classifier !== undefined) return [];
+    const offer = rememberedOffer(row.payload, row.answer);
+    const digest = sha256HexSchema.safeParse(payload.policy_digest).data;
+    return [
+      {
+        request_id: row.requestId,
+        turn_id: String(row.sequence),
+        tool: payload.tool ?? row.tool ?? "",
+        input_hash: row.inputHash,
+        ...(offer === undefined ? {} : { remember_offer: offer }),
+        ...(digest === undefined ? {} : { policy_digest: digest }),
+      },
+    ];
   });
 }
 
@@ -2442,7 +2465,9 @@ function authorizeEgressLocked(
 }
 
 /** The surface's part a worker's side of a session reads sources through. */
-export type WorkerSources = InputSources & ContinuationSources;
+export type WorkerSources = InputSources &
+  ContinuationSources &
+  Pick<SessionPlaceParticipation, "place">;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2459,6 +2484,10 @@ export function createPostgresWorkerUnitOfWork(
     "inputReadable",
     "continuedSources",
   ]);
+  // Without it a turn's memory access could not be judged on its place.
+  if (typeof sources.place !== "function") {
+    throw new Error("the session runtime needs its surface's part in sources");
+  }
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -3312,6 +3341,14 @@ export function createPostgresWorkerUnitOfWork(
           { turn, workspaceId: fenced.session.workspaceId, redelivery },
           sources,
         );
+        // Judged once, when first handed out: a redelivery keeps it.
+        const memoryAccess = redelivery
+          ? null
+          : await memoryAccessAtHandOut(
+              tx,
+              { session: fenced.session, turn },
+              sources,
+            );
         if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
           return { outcome: "lease_expired" };
         }
@@ -3333,6 +3370,7 @@ export function createPostgresWorkerUnitOfWork(
               attemptId: fence.attemptId,
               startedAt: now,
               deliveryStartedAt,
+              ...(memoryAccess === null ? {} : { memoryAccess }),
             })
             .where(and(eq(turns.id, turn.id), eq(turns.status, "queued")));
           const [continued] = await tx
@@ -3874,6 +3912,12 @@ export function createPostgresWorkerUnitOfWork(
               ...(input.terminal.cost_usd == null
                 ? {}
                 : { cost_usd: input.terminal.cost_usd }),
+              ...(input.terminal.context == null
+                ? {}
+                : { context: input.terminal.context }),
+              ...(input.terminal.phases_ms === undefined
+                ? {}
+                : { phases_ms: input.terminal.phases_ms }),
             },
           })
           .where(
@@ -3896,6 +3940,8 @@ export function createPostgresWorkerUnitOfWork(
               at: now,
             })),
           );
+          // Its thread's answer and status are the Slack role's to post.
+          await wakeSlack(tx, "turn_ended");
         }
 
         // A turn interrupted to park leaves its requests answerable and the
@@ -4176,6 +4222,17 @@ export function createPostgresWorkerUnitOfWork(
               now: input.now,
             });
           }
+          if (
+            pendingReason !== input.pendingReason &&
+            input.pendingReason === "workspace_too_large" &&
+            input.workspaceLimitBytes !== undefined
+          ) {
+            await enqueueCheckpointStorageLimitNotices(tx, {
+              sessionId: fence.sessionId,
+              pointerRevision: fenced.session.checkpointRevision ?? -1,
+              limitBytes: input.workspaceLimitBytes,
+            });
+          }
           expectFenced(
             await tx
               .update(sessions)
@@ -4287,6 +4344,11 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: null,
           now: input.now,
         });
+        await enqueueCheckpointFallbackNotices(tx, {
+          sessionId: fence.sessionId,
+          pointerRevision: input.pointerRevision,
+          restoredRevision: base,
+        });
         return { outcome: "ok" };
       });
     },
@@ -4364,6 +4426,9 @@ export function createPostgresWorkerUnitOfWork(
           "session",
         );
         await tx.delete(workers).where(eq(workers.podId, attempt.executionId));
+        // The scheduler reclaims the execution and its slot once it sees the
+        // worker gone, which follows this release closely.
+        await wakeScheduler(tx, "released");
         if (pause !== undefined) {
           // The pause's stop intent, after the epoch discard above: the
           // scheduler removes the execution, and confirmExecutionGone settles
@@ -4696,6 +4761,10 @@ export function createPostgresWorkerUnitOfWork(
               at: now,
             })),
           );
+        }
+        // Each thread's failure line is the Slack role's to post.
+        if (lostTurns.length + unresolved.length > 0) {
+          await wakeSlack(tx, "turn_ended");
         }
         // Requests the gone worker raised can never be answered by it; left
         // open they would keep the session reporting pending input forever.

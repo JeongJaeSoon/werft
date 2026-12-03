@@ -304,7 +304,7 @@ export function lookupEveryTimeStream(): LookupEveryTimeSocket {
 }
 
 // pg's own default. The connection budget across roles is in
-// apps/docs/content/docs/run-server/self-hosting/operate/database.mdx; a role that never runs statements side by side
+// apps/docs/content/docs/run-server/self-hosting/reference/database.mdx; a role that never runs statements side by side
 // takes less.
 export const DEFAULT_POOL_MAX = 10;
 
@@ -357,7 +357,7 @@ export function enforcedConfig(
   // pg_stat_activity and the server log tell the roles apart by it.
   name: string,
 ): PoolConfig {
-  const parsed = parseIntoClientConfig(connectionString);
+  const parsed = readAsDriver(connectionString);
   return {
     ...parsed,
     Client: EvictOnReadTimeoutClient,
@@ -368,6 +368,23 @@ export function enforcedConfig(
     idle_in_transaction_session_timeout: IDLE_IN_TRANSACTION_MS,
     application_name: parsed.application_name ?? `werft:${name}`,
   };
+}
+
+/**
+ * `connectionString` as the driver reads it, with nothing left for it to
+ * read again. A `connectionString` parameter is one pg parses once more
+ * over the whole config it is handed, whatever was laid over the URL: the
+ * limits, the role's name, a reader's read-only option. It is parsed here
+ * instead, once and over the rest as pg does, and the parameter is dropped
+ * (one inside it too, which pg never reads).
+ */
+function readAsDriver(connectionString: string): PoolConfig {
+  const outer = parseIntoClientConfig(connectionString);
+  const read: Record<string, unknown> = outer.connectionString
+    ? Object.assign({}, outer, parse(outer.connectionString))
+    : { ...outer };
+  delete read.connectionString;
+  return read;
 }
 
 /**

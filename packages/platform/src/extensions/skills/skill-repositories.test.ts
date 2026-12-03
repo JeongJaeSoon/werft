@@ -350,6 +350,7 @@ function memoryStore() {
           sourceName,
           access: "public",
           generation: 0,
+          checking: false,
           skillCount: 0,
           createdBy: USER,
           createdAt: input.at,
@@ -627,6 +628,7 @@ function setup(
       number,
       Array<{ id: number; suspendedAt: Date | null }>
     >;
+    answerMs?: number;
   } = {},
 ) {
   const { reader, state } = fakeReader();
@@ -697,6 +699,7 @@ function setup(
     failed: (error, fields) => failures.push({ error, fields }),
     skipped: (fields) => skipped.push(fields),
     now: () => new Date("2026-11-28T00:00:00.000Z"),
+    ...(options.answerMs === undefined ? {} : { answerMs: options.answerMs }),
   });
   return {
     service,
@@ -1118,7 +1121,129 @@ describe("지금 확인", () => {
     state.gate = null;
     release();
     expect((await first).outcome).toBe("checked");
-    expect(state.calls.filter((call) => call === "tree a")).toHaveLength(2);
+    while (state.calls.filter((call) => call === "tree a").length < 2)
+      await Bun.sleep(1);
+  });
+
+  test("answers once its own read ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, failures } = setup();
+    const { repository } = await service.register(caller(), { url: URL });
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    state.calls.length = 0;
+    const first = service.checkNow(caller(), repository.id);
+    while (!state.calls.includes("tree a")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), repository.id)).outcome).toBe(
+      "queued",
+    );
+    // The read kept meanwhile meets a GitHub that does not answer yet.
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    expect((await first).outcome).toBe("checked");
+    while (state.calls.filter((call) => call === "tree a").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (
+      (await service.get(caller(), repository.id)).repository.last_sync?.trigger
+        .kind !== "manual"
+    )
+      await Bun.sleep(1);
+    expect(failures).toEqual([]);
+  });
+
+  test("a read longer than an answer waits for answers running and goes on to record", async () => {
+    const { service, state, failures } = setup({ answerMs: 20 });
+    const { repository } = await service.register(caller(), { url: URL });
+    let release = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    state.refs.main = COMMIT_B;
+    state.trees[COMMIT_B] = treeOf({
+      "skills/docx/SKILL.md": skillFile("docx"),
+    });
+    const answer = await service.checkNow(caller(), repository.id);
+    expect(answer.outcome).toBe("running");
+    expect(answer.repository.last_sync?.trigger.kind).toBe("register");
+    state.gate = null;
+    release();
+    while (
+      (await service.get(caller(), repository.id)).repository.last_sync?.trigger
+        .kind !== "manual"
+    )
+      await Bun.sleep(1);
+    const read = await service.get(caller(), repository.id);
+    expect(read.repository.last_sync?.commit).toBe(COMMIT_B);
+    expect(read.skills.map((skill) => skill.path)).toContain("skills/docx");
+    expect(failures).toEqual([]);
+  });
+
+  test("a read going on after the answer that fails is logged with its repository: one kept meanwhile, and one that answered running", async () => {
+    const down = () => {
+      throw new Error("the store is down");
+    };
+    const kept = setup();
+    const one = await kept.service.register(caller(), { url: URL });
+    kept.state.calls.length = 0;
+    let releaseOwn = () => {};
+    kept.state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    const first = kept.service.checkNow(caller(), one.repository.id);
+    while (!kept.state.calls.includes("tree a")) await Bun.sleep(1);
+    await kept.service.checkNow(caller(), one.repository.id);
+    let releaseRest = () => {};
+    kept.state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    expect((await first).outcome).toBe("checked");
+    const record = kept.store.record;
+    kept.store.record = async () => down();
+    kept.state.gate = null;
+    releaseRest();
+    for (let i = 0; i < 300 && kept.failures.length === 0; i++)
+      await Bun.sleep(1);
+    kept.store.record = record;
+    expect(kept.failures).toMatchObject([
+      {
+        error: { message: "the store is down" },
+        fields: {
+          workspace_id: WORKSPACE,
+          skill_repository_id: one.repository.id,
+        },
+      },
+    ]);
+
+    const late = setup({ answerMs: 20 });
+    const two = await late.service.register(caller(), { url: URL });
+    let release = () => {};
+    late.state.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    expect(
+      (await late.service.checkNow(caller(), two.repository.id)).outcome,
+    ).toBe("running");
+    late.store.record = async () => down();
+    late.state.gate = null;
+    release();
+    for (let i = 0; i < 300 && late.failures.length === 0; i++)
+      await Bun.sleep(1);
+    expect(late.failures).toMatchObject([
+      {
+        error: { message: "the store is down" },
+        fields: {
+          workspace_id: WORKSPACE,
+          skill_repository_id: two.repository.id,
+        },
+      },
+    ]);
   });
 
   test("a removal while the listing reads GitHub leaves nothing written", async () => {
@@ -1225,6 +1350,41 @@ describe("pointing a repository at another ref", () => {
     expect(rows.get(repository.id)).toMatchObject({ generation: 1 });
   });
 
+  test("answers once the new ref's listing ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, failures } = setup();
+    const { repository } = await service.register(caller(), { url: URL });
+    state.refs.v2 = COMMIT_B;
+    state.trees[COMMIT_B] = treeOf({
+      "skills/docx/SKILL.md": skillFile("docx"),
+    });
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    state.calls.length = 0;
+    const changing = service.setRef(caller(), repository.id, "v2");
+    while (!state.calls.includes("tree b")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), repository.id)).outcome).toBe(
+      "queued",
+    );
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    expect((await changing).check).toBe("checked");
+    while (state.calls.filter((call) => call === "tree b").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (
+      (await service.get(caller(), repository.id)).repository.last_sync?.trigger
+        .kind !== "manual"
+    )
+      await Bun.sleep(1);
+    expect(failures).toEqual([]);
+  });
+
   test("a change while a listing runs is queued; the old ref's listing writes nothing and the holder lists the new ref", async () => {
     const { service, state, rows } = setup();
     const { repository } = await service.register(caller(), { url: URL });
@@ -1246,6 +1406,9 @@ describe("pointing a repository at another ref", () => {
     state.gate = null;
     release();
     await running;
+    // The listing at the new ref runs after the answer.
+    while (rows.get(repository.id)?.lastSync?.trigger.kind !== "ref")
+      await Bun.sleep(1);
     expect(rows.get(repository.id)).toMatchObject({
       ref: "v2",
       lastCommit: COMMIT_B,
@@ -1413,7 +1576,7 @@ describe("switching a skill on and off", () => {
     });
   });
 
-  test("on that took the skill from agents answers each, required or optional; with none taken the answer has no detached_agents", async () => {
+  test("on that took the skill from agents answers each; with none taken the answer has no detached_agents", async () => {
     const { store, on, off } = await listed();
     expect(await on()).not.toHaveProperty("detached_agents");
     await off();
@@ -1425,14 +1588,14 @@ describe("switching a skill on and off", () => {
             ...result,
             detached: [
               { agentId: "agent:a", mode: "required" },
-              { agentId: "agent:b", mode: "optional" },
+              { agentId: "agent:b", mode: "required" },
             ],
           }
         : result;
     };
     expect((await on()).detached_agents).toEqual([
       { agent_id: "agent:a", mode: "required" },
-      { agent_id: "agent:b", mode: "optional" },
+      { agent_id: "agent:b", mode: "required" },
     ]);
   });
 
@@ -1505,6 +1668,41 @@ describe("switching a skill on and off", () => {
       ["skills/pdf", "on"],
       ["skills/xlsx", "off"],
     ]);
+  });
+
+  test("on answers once its own check ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, failures, id, on } = await listed();
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    const answering = on();
+    while (!state.calls.includes("tree a")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), id)).outcome).toBe("queued");
+    // The run kept meanwhile meets a GitHub that does not answer yet.
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    const answer = await answering;
+    expect(answer.check).toBe("checked");
+    expect(
+      answer.skills.find((skill) => skill.path === "skills/pdf"),
+    ).toMatchObject({
+      enabled: true,
+      last_check: { trigger: { kind: "enable" }, result: "passed" },
+    });
+    while (state.calls.filter((call) => call === "tree a").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (
+      (await service.get(caller(), id)).repository.last_sync?.trigger.kind !==
+      "manual"
+    )
+      await Bun.sleep(1);
+    expect(failures).toEqual([]);
   });
 
   test("is refused for an unknown directory, one the listing refuses, a name held elsewhere, a removed repository and a member", async () => {
@@ -1917,6 +2115,7 @@ describe("a check of a repository whose skills are switched on", () => {
     version: 5,
     commit: COMMIT_B,
     baseline: { versionId: V3, version: 3, commit: COMMIT_A },
+    current: { versionId: V3, version: 3, commit: COMMIT_A },
     gate: {
       digest: "d".repeat(64),
       baselineId: V3,
@@ -1937,6 +2136,15 @@ describe("a check of a repository whose skills are switched on", () => {
     refusal,
   });
 
+  test("the repository says whether a check holds it", async () => {
+    const { service, rows, id } = await following();
+    const row = rows.get(id);
+    if (!row) throw new Error("no repository");
+    expect((await service.get(caller(), id)).repository.checking).toBe(false);
+    row.checking = true;
+    expect((await service.get(caller(), id)).repository.checking).toBe(true);
+  });
+
   test("a waiting version shows what the gate found, GitHub's comparison and why an approval would be refused; it is no attention", async () => {
     const { service, rows, id } = await following();
     const [skill] = rows.get(id)?.skills ?? [];
@@ -1949,6 +2157,7 @@ describe("a check of a repository whose skills are switched on", () => {
       version: 5,
       commit: COMMIT_B,
       baseline: { version_id: V3, version: 3, commit: COMMIT_A },
+      current: { version_id: V3, version: 3, commit: COMMIT_A },
       compare_url: `https://github.com/anthropics/skills/compare/${COMMIT_A}...${COMMIT_B}`,
       checked_at: "2026-11-28T00:00:00.000Z",
       warnings: [],
@@ -1971,7 +2180,7 @@ describe("a check of a repository whose skills are switched on", () => {
     const [skill] = rows.get(id)?.skills ?? [];
     if (!skill) throw new Error("no skill");
     skill.currentVersionId = null;
-    skill.pendingVersion = { ...waiting(), baseline: null };
+    skill.pendingVersion = { ...waiting(), baseline: null, current: null };
     const first = await service.get(caller(), id);
     expect(first.skills[0]?.status).toBe("awaiting_approval");
     expect(first.skills[0]?.pending_version?.compare_url).toBeNull();
@@ -2313,6 +2522,29 @@ describe("a public repository an installation of the App comes to cover", () => 
     const again = await service.setAccess(caller(), id);
     expect([again.receipt_id, again.check]).toEqual([null, null]);
     expect(receipts.at(-1)?.operation).toBe("update_skill_repository_access");
+  });
+
+  test("answers once its own check with the installation ends; a check that arrived meanwhile runs after the answer", async () => {
+    const { service, state, rows, failures, id } = await covered();
+    let releaseOwn = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseOwn = resolve;
+    });
+    const moving = service.setAccess(caller(), id);
+    while (!state.calls.includes("tree a")) await Bun.sleep(1);
+    expect((await service.checkNow(caller(), id)).outcome).toBe("queued");
+    let releaseRest = () => {};
+    state.gate = new Promise<void>((resolve) => {
+      releaseRest = resolve;
+    });
+    releaseOwn();
+    expect((await moving).check).toBe("checked");
+    while (state.calls.filter((call) => call === "tree a").length < 2)
+      await Bun.sleep(1);
+    state.gate = null;
+    releaseRest();
+    while (rows.get(id)?.holder !== null) await Bun.sleep(1);
+    expect(failures).toEqual([]);
   });
 
   test("is refused for a member, with no installation to read with, and under another owner", async () => {

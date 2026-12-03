@@ -1,0 +1,39 @@
+export {
+  lowestMemoryAccess,
+  MEMORY_FILE_EVENTS,
+  MEMORY_FILE_STATES,
+  type MemoryFileEvent,
+  type MemoryFileMove,
+  type MemoryFileState,
+  type MemoryHarvestRefusal,
+  memoryFileMove,
+  memoryHarvestRefusal,
+} from "./document-machine.ts";
+export {
+  bodyBytes,
+  checkMemoryFile,
+  type MemoryFileVerdict,
+} from "./harvest-checks.ts";
+export { mergeIndexLines, newIndexLines } from "./index-merge.ts";
+export {
+  MEMORY_FOLDER_MAX_BYTES,
+  MEMORY_FOLDER_MAX_FILES,
+  MEMORY_INDEX_PATH,
+} from "./limits.ts";
+export { type MemoryTurnPlace, turnMemoryAccess } from "./memory-access.ts";
+export type {
+  CheckedMemoryFile,
+  MemoryActionResult,
+  MemoryFile,
+  MemoryFileAction,
+  MemoryHarvestFileResult,
+  MemoryHarvestResult,
+  MemoryRevisionRead,
+  MemoryStore,
+  MemoryTurnRef,
+} from "./ports/memory-store.ts";
+export {
+  createMemoryService,
+  type MemoryHandedFile,
+  type MemoryService,
+} from "./service.ts";

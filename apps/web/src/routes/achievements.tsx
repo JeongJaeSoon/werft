@@ -447,7 +447,7 @@ function RecentRow({ row }: { readonly row: Recent }) {
         </time>
       </TableCell>
       <TableCell>
-        {row.session_id === null ? (
+        {row.hidden || row.session_id === null ? (
           OPERATIONS_MESSAGES[locale].toolCalls.hidden
         ) : (
           <Link asChild variant="table">
@@ -463,7 +463,20 @@ function RecentRow({ row }: { readonly row: Recent }) {
       </TableCell>
       <TableCell>{row.rule_title}</TableCell>
       <TableCell>
-        {row.title === null || row.link === null ? (
+        {row.hidden ? (
+          row.link === undefined ? (
+            OPERATIONS_MESSAGES[locale].toolCalls.hidden
+          ) : (
+            <Link
+              href={row.link}
+              target="_blank"
+              rel="noreferrer"
+              variant="table"
+            >
+              {pullRequestName(row.link)}
+            </Link>
+          )
+        ) : row.title === null || row.link === null ? (
           OPERATIONS_MESSAGES[locale].toolCalls.hidden
         ) : github ? (
           <Link
@@ -488,6 +501,12 @@ function RecentRow({ row }: { readonly row: Recent }) {
       </TableCell>
     </TableRow>
   );
+}
+
+// The server sends a hidden row's link only as https://github.com/<owner>/<repo>/pull/<n>.
+function pullRequestName(link: string): string {
+  const [, owner, repo, , number] = new URL(link).pathname.split("/");
+  return `${owner}/${repo}#${number}`;
 }
 
 function Filter({

@@ -1,5 +1,5 @@
 {
-  "id": "ec8e68dd-988a-4173-bfc5-a102e17e08d8",
+  "id": "97c4207e-d26d-4e82-82ae-882eb0000871",
   "prevId": "678a9b46-c558-41f3-b3e2-7e9f1d281354",
   "version": "7",
   "dialect": "postgresql",
@@ -2397,13 +2397,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         }
       },
       "indexes": {
@@ -7563,6 +7556,78 @@
           "value": "\"conversation_turn_queue\".\"attempt\" >= 1 AND \"conversation_turn_queue\".\"take_ms\" >= 0 AND CASE \"conversation_turn_queue\".\"state\"\n        WHEN 'queued' THEN \"conversation_turn_queue\".\"turn_nonce\" IS NOT NULL AND \"conversation_turn_queue\".\"turn_ciphertext\" IS NOT NULL AND \"conversation_turn_queue\".\"lease_id\" IS NULL AND \"conversation_turn_queue\".\"runtime_id\" IS NULL AND \"conversation_turn_queue\".\"lease_expires_at\" IS NULL AND \"conversation_turn_queue\".\"outcome\" IS NULL AND \"conversation_turn_queue\".\"ended_at\" IS NULL\n        WHEN 'leased' THEN (\"conversation_turn_queue\".\"turn_nonce\" IS NULL) = (\"conversation_turn_queue\".\"turn_ciphertext\" IS NULL) AND (\"conversation_turn_queue\".\"turn_nonce\" IS NULL OR \"conversation_turn_queue\".\"input_kept_until\" IS NOT NULL) AND \"conversation_turn_queue\".\"lease_id\" IS NOT NULL AND \"conversation_turn_queue\".\"runtime_id\" IS NOT NULL AND \"conversation_turn_queue\".\"lease_expires_at\" IS NOT NULL AND \"conversation_turn_queue\".\"outcome\" IS NULL AND \"conversation_turn_queue\".\"ended_at\" IS NULL\n        WHEN 'ended' THEN (\"conversation_turn_queue\".\"turn_nonce\" IS NULL) = (\"conversation_turn_queue\".\"turn_ciphertext\" IS NULL) AND (\"conversation_turn_queue\".\"turn_nonce\" IS NULL OR \"conversation_turn_queue\".\"input_kept_until\" IS NOT NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"runtime_id\" IS NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"lease_expires_at\" IS NULL) AND \"conversation_turn_queue\".\"outcome\" IS NOT NULL AND \"conversation_turn_queue\".\"ended_at\" IS NOT NULL\n        WHEN 'forgotten' THEN (\"conversation_turn_queue\".\"turn_nonce\" IS NULL) = (\"conversation_turn_queue\".\"turn_ciphertext\" IS NULL) AND (\"conversation_turn_queue\".\"turn_nonce\" IS NULL OR \"conversation_turn_queue\".\"input_kept_until\" IS NOT NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"runtime_id\" IS NULL) AND (\"conversation_turn_queue\".\"lease_id\" IS NULL) = (\"conversation_turn_queue\".\"lease_expires_at\" IS NULL) AND \"conversation_turn_queue\".\"outcome\" IS NULL AND \"conversation_turn_queue\".\"ended_at\" IS NOT NULL\n        ELSE false\n      END"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.conversation_turn_sessions": {
+      "name": "conversation_turn_sessions",
+      "schema": "",
+      "columns": {
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "conversation_turn_sessions_session_uniq": {
+          "name": "conversation_turn_sessions_session_uniq",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "conversation_turn_sessions_turn_fk": {
+          "name": "conversation_turn_sessions_turn_fk",
+          "tableFrom": "conversation_turn_sessions",
+          "tableTo": "conversation_turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "conversation_turn_sessions_session_fk": {
+          "name": "conversation_turn_sessions_session_fk",
+          "tableFrom": "conversation_turn_sessions",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "conversation_turn_sessions_turn_id_session_id_pk": {
+          "name": "conversation_turn_sessions_turn_id_session_id_pk",
+          "columns": ["turn_id", "session_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.conversation_turns": {

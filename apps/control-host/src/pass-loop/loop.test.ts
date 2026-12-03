@@ -10,6 +10,7 @@ import {
   PASS_SKIPPED_EXIT,
   type PassLoopConfig,
   type PassStatus,
+  PassWakeup,
   passLoopConfigFromEnv,
   runPassLoop,
 } from "./loop.ts";
@@ -837,5 +838,194 @@ describe("pass loop configuration", () => {
     ).toThrow(
       "SCHEDULER_HEALTH_STALE_SEC must be greater than SCHEDULER_INTERVAL_SEC + SCHEDULER_PASS_TIMEOUT_SEC",
     );
+  });
+});
+
+describe("pass loop wakeup", () => {
+  let dir: string;
+  let config: PassLoopConfig;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "pass-wake-"));
+    config = {
+      // Only a wake starts the passes after the first within a test.
+      intervalMs: 60_000,
+      passTimeoutMs: 10_000,
+      killGraceMs: 300,
+      maxConsecutiveFailures: 3,
+      statusFile: join(dir, "status.json"),
+    };
+  });
+
+  afterEach(async () => {
+    await rm(dir, { force: true, recursive: true });
+  });
+
+  /** A loop over `command` whose completed passes are counted. */
+  function looping(
+    command: string[],
+    wakeup: PassWakeup,
+    overrides: Partial<PassLoopConfig> = {},
+  ) {
+    const controller = new AbortController();
+    const ends: number[] = [];
+    let failures = 0;
+    const loop = runPassLoop({
+      name: "Test",
+      command,
+      config: { ...config, ...overrides },
+      logger: {
+        info: () => ends.push(performance.now()),
+        warn: () => {},
+        error: (message) => {
+          if (message === "Test pass failed") failures += 1;
+        },
+      },
+      signal: controller.signal,
+      wakeup,
+    });
+    return {
+      ends,
+      failures: () => failures,
+      stop: async () => {
+        controller.abort();
+        return loop;
+      },
+      loop,
+    };
+  }
+
+  async function until(check: () => boolean, withinMs = 10_000) {
+    const deadline = performance.now() + withinMs;
+    while (!check()) {
+      if (performance.now() > deadline) throw new Error("never happened");
+      await Bun.sleep(5);
+    }
+  }
+
+  test("a wake starts a pass at once, not at the interval", async () => {
+    const wakeup = new PassWakeup(10);
+    const run = looping(SUCCEEDS, wakeup);
+    await until(() => run.ends.length === 1);
+    const woken = performance.now();
+    wakeup.wake();
+    await until(() => run.ends.length === 2);
+    // Bun's start-up, not the minute's interval.
+    expect((run.ends[1] ?? 0) - woken).toBeLessThan(5_000);
+    expect(await run.stop()).toBe(0);
+  }, 30_000);
+
+  test("wakes spread over several ticks within the default gathering end one wait, a gathering after the first", async () => {
+    const wakeup = new PassWakeup();
+    const first = performance.now();
+    let endedAt = 0;
+    const waited = wakeup.wait(60_000, undefined).then((woken) => {
+      endedAt = performance.now();
+      return woken;
+    });
+    wakeup.wake();
+    for (let i = 0; i < 3; i += 1) {
+      await Bun.sleep(20);
+      wakeup.wake();
+    }
+    expect(await waited).toBe(true);
+    // Timers never fire early: without the gathering the first wake alone
+    // would have ended the wait within a tick, and each later one would be
+    // a pass of its own.
+    expect(endedAt - first).toBeGreaterThanOrEqual(95);
+  });
+
+  test("a pass a wake started is logged as woken; one the interval started is not", async () => {
+    const wakeup = new PassWakeup(10);
+    const controller = new AbortController();
+    const woken: unknown[] = [];
+    const loop = runPassLoop({
+      name: "Test",
+      command: SUCCEEDS,
+      config: { ...config, intervalMs: 60_000 },
+      logger: {
+        info: (message, fields) => {
+          if (message === "Test pass completed") woken.push(fields?.woken);
+        },
+        warn: () => {},
+        error: () => {},
+      },
+      signal: controller.signal,
+      wakeup,
+    });
+    await until(() => woken.length === 1);
+    wakeup.wake();
+    await until(() => woken.length === 2);
+    controller.abort();
+    expect(await loop).toBe(0);
+    expect(woken).toEqual([false, true]);
+  }, 30_000);
+
+  test("a burst of wakes is one pass", async () => {
+    const wakeup = new PassWakeup(50);
+    const run = looping(SUCCEEDS, wakeup);
+    await until(() => run.ends.length === 1);
+    for (let i = 0; i < 50; i += 1) wakeup.wake();
+    await until(() => run.ends.length === 2);
+    await Bun.sleep(1_000);
+    expect(run.ends).toHaveLength(2);
+    expect(await run.stop()).toBe(0);
+  }, 30_000);
+
+  test("wakes while a pass runs get one more pass once it ends, not one each", async () => {
+    const wakeup = new PassWakeup(10);
+    const run = looping(bun("await Bun.sleep(500)"), wakeup);
+    await Bun.sleep(100);
+    // The first pass is running.
+    expect(run.ends).toHaveLength(0);
+    for (let i = 0; i < 10; i += 1) wakeup.wake();
+    await until(() => run.ends.length === 2);
+    await Bun.sleep(1_500);
+    expect(run.ends).toHaveLength(2);
+    expect(await run.stop()).toBe(0);
+  }, 30_000);
+
+  test("a lost wake costs only the interval: passes go on without one", async () => {
+    const run = looping(SUCCEEDS, new PassWakeup(10), { intervalMs: 10 });
+    await until(() => run.ends.length >= 3);
+    expect(await run.stop()).toBe(0);
+  }, 30_000);
+
+  test("a wake after a failed pass waits out the interval", async () => {
+    const wakeup = new PassWakeup(10);
+    const started = performance.now();
+    const run = looping(FAILS, wakeup, { intervalMs: 1_000 });
+    const waking = setInterval(() => wakeup.wake(), 20);
+    try {
+      // Three failures in a row end the loop: two intervals in between.
+      expect(await run.loop).toBe(1);
+    } finally {
+      clearInterval(waking);
+    }
+    expect(run.failures()).toBe(3);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(2_000);
+  }, 30_000);
+
+  test("a delayed wake comes after its delay, and close drops it", async () => {
+    const wakeup = new PassWakeup(0);
+    const waited = wakeup.wait(60_000, undefined);
+    const started = performance.now();
+    wakeup.wake(200);
+    await waited;
+    expect(performance.now() - started).toBeGreaterThanOrEqual(190);
+
+    wakeup.taken();
+    wakeup.wake(50);
+    wakeup.close();
+    const controller = new AbortController();
+    let ended = false;
+    const after = wakeup.wait(60_000, controller.signal).then(() => {
+      ended = true;
+    });
+    await Bun.sleep(150);
+    // Past the delay and still waiting: the delayed wake was dropped.
+    expect(ended).toBe(false);
+    controller.abort();
+    await after;
   });
 });

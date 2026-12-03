@@ -80,6 +80,7 @@ async function insertReceipt(
     result: input.result,
     error: refusal === null ? null : PULL_REQUEST_REFUSAL_ERRORS[refusal],
     actor: input.actor,
+    requestId: input.requestId ?? null,
   });
   return id;
 }

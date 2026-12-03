@@ -32,6 +32,7 @@ import {
   agentSessionListsFilter,
   pendingRequestsQuery,
   sessionGithubWorkQuery,
+  sessionOutcomesQuery,
   sessionQuery,
   sessionShareQuery,
   sessionsQuery,
@@ -78,6 +79,11 @@ export function useSession(id: string) {
 export function useSessionUsage(id: string, enabled: boolean) {
   const { client } = useWerft();
   return useQuery({ ...sessionUsageQuery(client, id), enabled });
+}
+
+export function useSessionOutcomes(id: string, enabled: boolean) {
+  const { client } = useWerft();
+  return useQuery({ ...sessionOutcomesQuery(client, id), enabled });
 }
 
 export function useSessionShare(id: string, enabled: boolean) {
@@ -391,7 +397,8 @@ export type RecoveryChoice =
       readonly turnId: string;
       readonly revision: number;
     }
-  | { readonly decision: "start_fresh"; readonly revision: number };
+  | { readonly decision: "start_fresh"; readonly revision: number }
+  | { readonly decision: "retry_restore"; readonly revision: number };
 
 // The audit record's reason; nobody types one on the web.
 const WEB_RECOVERY_REASON = "Decided from the web console";
@@ -419,6 +426,18 @@ export function useRecoveryDecision(id: string) {
     mutationFn: async (choice, context) => {
       const params = commandParams(id, context);
       const reason = WEB_RECOVERY_REASON;
+      if (choice.decision === "retry_restore") {
+        return (await unwrap(
+          client.POST("/v1/sessions/{id}/recovery-decisions", {
+            params,
+            body: {
+              decision: "retry_restore",
+              expected_revision: choice.revision,
+              reason,
+            },
+          }),
+        )) as RecoveryDecisionResponse;
+      }
       if (choice.decision === "start_fresh") {
         return (await unwrap(
           client.POST("/v1/sessions/{id}/recovery-decisions", {

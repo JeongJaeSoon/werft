@@ -54,7 +54,7 @@ Secret は key ごとに一つのファイルを置いたディレクトリ（`0
 
 | key | 値 |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL 接続 URL |
+| `DATABASE_URL` | PostgreSQL 接続 URL。superuser ではない専用の role で接続します（[推奨する構成](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)） |
 | `EGRESS_AUTHORIZER_TOKEN` | ランダムな値。api と egress proxy で同じ値を使います |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex。保存した資格情報を封印します。なければ Pod は起動しません |
 | `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` | object store key。IRSA で署名する場合は両 key を外し、values に `secrets.objectStoreKeys: false` と `serviceAccounts.api.annotations` を設定します |

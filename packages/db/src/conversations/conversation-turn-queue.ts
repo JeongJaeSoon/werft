@@ -24,6 +24,7 @@ import {
   conversationTurns,
   conversationTurnQueue as queue,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
@@ -189,13 +190,15 @@ export function createPostgresConversationTurnQueue(
       return work(tx);
     });
 
-  const end = (
+  // A mention turn's end is the Slack role's to act on: its answer, its
+  // retry or its failure line, and its thread set back.
+  async function end(
     tx: Database,
     turnId: ConversationTurnId,
     outcome: ConversationTurnOutcome,
     now: Date,
-  ) =>
-    tx
+  ) {
+    const ended = await tx
       .update(queue)
       .set({
         state: "ended",
@@ -205,6 +208,8 @@ export function createPostgresConversationTurnQueue(
       })
       .where(eq(queue.turnId, turnId))
       .returning({ told: told(sql`${queue.turnId}::text`) });
+    if (ended.length > 0) await wakeSlack(tx, "turn_ended");
+  }
 
   // A turn that ended before a lease took its permit's token out (untaken,
   // or not a turn this key opens) keeps, for a try again, its input alone,
@@ -257,7 +262,7 @@ export function createPostgresConversationTurnQueue(
           sql`${queue.endedAt} <= ${new Date(now.getTime() - ENDED_TURN_KEPT_MS).toISOString()}::timestamptz`,
         ),
       );
-    await tx
+    const expired = await tx
       .update(queue)
       .set({
         state: "ended",
@@ -272,6 +277,7 @@ export function createPostgresConversationTurnQueue(
         ),
       )
       .returning({ told: told(sql`${queue.turnId}::text`) });
+    if (expired.length > 0) await wakeSlack(tx, "turn_ended");
     // A kept request its task's effect never took is let go at its deadline.
     await tx
       .update(queue)

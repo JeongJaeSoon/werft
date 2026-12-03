@@ -7,6 +7,7 @@ import {
   type SlackNotice,
   type SlackSurfaceAction,
   type SlackUser,
+  type SlackUserKind,
   type SurfaceCeiling,
   slackNoticeFor,
   slackUserKindOf,
@@ -54,9 +55,10 @@ export type SlackInput = {
   connectUrl: string;
   /**
    * Asks Slack whether another organization shares the channel and records
-   * the answer on its binding. Called for an allowed input in a channel
-   * whose binding was never told, so a session's place is known before its
-   * MCP calls are judged on it; a failure leaves it untold.
+   * the answer on its binding. Called for every allowed input in a channel,
+   * told before or not: a share whose channel_shared event never came is
+   * found by the next input, before the session's MCP calls are judged on
+   * it. A failure leaves the channel unconfirmed.
    */
   observeSharing?: (agentId: string) => Promise<unknown>;
   /**
@@ -124,6 +126,35 @@ export function slackCallerOf(
     subject: decision.subject,
     requestId,
   };
+}
+
+const KIND_REACH: Record<SlackUserKind, number> = {
+  member: 0,
+  guest: 1,
+  external: 2,
+};
+
+/**
+ * The caller of a turn several Slack posts make together, `authors` the kind
+ * of each post's author as far as it was read: a guest or a person of another
+ * organization among them makes the turn theirs, so their words never reach
+ * the workspace's MCP servers under a member's turn. An author whose kind was
+ * not read counts as the widest kind.
+ */
+export function slackBatchCallerOf(
+  caller: Caller,
+  authors: readonly (SlackUserKind | undefined)[],
+): Caller {
+  const { actor } = caller;
+  const own = actor?.slackUserKind;
+  if (actor === undefined || own === undefined) return caller;
+  const widest = authors.reduce<SlackUserKind>((kind, author) => {
+    const read = author ?? "external";
+    return KIND_REACH[read] > KIND_REACH[kind] ? read : kind;
+  }, own);
+  return widest === own
+    ? caller
+    : { ...caller, actor: { ...actor, slackUserKind: widest } };
 }
 
 /**
@@ -257,12 +288,7 @@ export async function authorizeSlackInput(
     input.refuse === undefined || refuse === undefined
       ? await deps.authorization.authorize(request)
       : await refuse(request, input.refuse);
-  if (
-    decision.outcome === "allow" &&
-    binding !== null &&
-    !input.channel.dm &&
-    binding.sharingObservedAt === null
-  ) {
+  if (decision.outcome === "allow" && binding !== null && !input.channel.dm) {
     await input.observeSharing?.(agentId).catch(() => undefined);
   }
   return {

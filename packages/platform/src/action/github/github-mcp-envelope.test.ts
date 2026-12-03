@@ -9,6 +9,7 @@ import {
   type ReceiptActor,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "../../access-control/index.ts";
+import type { GitHubToolCallRecord } from "../../github/ports/github-mcp.ts";
 import type { GitHubMcpServices } from "../tools/handler.ts";
 import { createGitHubMcpServer } from "./github-mcp-server.ts";
 
@@ -86,11 +87,26 @@ const run = {
   html_url: "https://github.com/acme/app/actions/runs/42",
 };
 
-/** Services answering every tool with a valid result, or one failure. */
-function server(failure: SessionServiceError | null) {
+/** What one call left in the store and the services, in order. */
+type Seen = Array<{ record: GitHubToolCallRecord } | "service">;
+
+/**
+ * Services answering every tool with a valid result, or one failure. A
+ * `fenced` store refuses the call's record with that outcome; `recordFault`
+ * throws instead.
+ */
+function server(
+  failure: SessionServiceError | null,
+  options: {
+    seen?: Seen;
+    fenced?: "stale_epoch" | "lease_expired";
+    recordFault?: Error;
+  } = {},
+) {
   const answer =
     <T>(value: T) =>
     async (): Promise<T> => {
+      options.seen?.push("service");
       if (failure !== null) throw failure;
       return value;
     };
@@ -104,6 +120,7 @@ function server(failure: SessionServiceError | null) {
         intent_refusal: null,
         push_request_id: ID,
         push_state: "pushed" as const,
+        push_error: null,
         repository_id: "app",
         target_branch: "agent/s",
         pull_request_scheduled: false,
@@ -256,6 +273,13 @@ function server(failure: SessionServiceError | null) {
         actor: creator,
       }),
       runningTurn: async () => 7,
+      recordToolCall: async (record) => {
+        options.seen?.push({ record });
+        if (options.recordFault !== undefined) throw options.recordFault;
+        return options.fenced === undefined
+          ? { outcome: "recorded", receiptId: RECEIPT }
+          : { outcome: options.fenced };
+      },
     },
     services,
   });
@@ -372,6 +396,86 @@ describe("tools/call", () => {
         },
       });
       expect(result.content[0]?.text).not.toContain("instruction");
+    }
+  });
+});
+
+describe("the record a write leaves before GitHub is called", () => {
+  // Pinned here: C2 reads a cut-off turn by these records.
+  const WRITES_AT_ONCE: readonly GitHubMcpTool[] = [
+    "open_pull_request",
+    "update_pull_request",
+    "comment_pull_request",
+    "close_pull_request",
+    "merge_pull_request",
+    "reopen_pull_request",
+    "dispatch_workflow",
+    "rerun_workflow",
+    "submit_review",
+  ];
+
+  test("each tool that writes at once is recorded before its service runs; no other tool is", async () => {
+    for (const tool of GITHUB_MCP_FIXED_TOOLS) {
+      const seen: Seen = [];
+      const result = await callTool(server(null, { seen }), tool);
+      expect({ tool, ok: result.structuredContent }).toMatchObject({
+        tool,
+        ok: { ok: true },
+      });
+      const records = seen.filter((entry) => entry !== "service");
+      if (!WRITES_AT_ONCE.includes(tool)) {
+        expect({ tool, records }).toEqual({ tool, records: [] });
+        continue;
+      }
+      expect({ tool, seen }).toEqual({
+        tool,
+        seen: [
+          {
+            record: {
+              ownerId: "owner-a",
+              sessionId: SESSION,
+              attemptId: "att_1",
+              tool,
+              requestId: "req-1",
+              actor: creator,
+            },
+          },
+          "service",
+        ],
+      });
+    }
+  });
+
+  test("a fenced attempt's write is refused and never reaches its service", async () => {
+    for (const fenced of ["stale_epoch", "lease_expired"] as const) {
+      for (const tool of WRITES_AT_ONCE) {
+        const seen: Seen = [];
+        const result = await callTool(server(null, { seen, fenced }), tool);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]).not.toBe("service");
+        expect(result.isError).toBeUndefined();
+        expect(result.structuredContent).toEqual({
+          ok: false,
+          refusal: { code: "lease_expired", by: "platform", retryable: true },
+        });
+      }
+    }
+  });
+
+  test("a record that cannot be written stops the call before its service", async () => {
+    for (const tool of WRITES_AT_ONCE) {
+      const seen: Seen = [];
+      const result = await callTool(
+        server(null, { seen, recordFault: new Error("database unavailable") }),
+        tool,
+      );
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).not.toBe("service");
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        ok: false,
+        refusal: { code: "internal_error" },
+      });
     }
   });
 });

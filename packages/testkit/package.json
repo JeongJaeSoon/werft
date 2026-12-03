@@ -7,6 +7,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./addresses": "./src/addresses.ts",
     "./callers": "./src/callers.ts",
     "./checkpoint-objects": "./src/checkpoint-objects.ts",
     "./fake-anthropic": "./src/fake-anthropic.ts",
@@ -21,6 +22,7 @@
     "./mock-oidc": "./src/mock-oidc.ts",
     "./pglite": "./src/pglite.ts",
     "./postgres": "./src/postgres.ts",
+    "./property": "./src/property.ts",
     "./skill-marketplace-fixtures": "./src/skill-marketplace-fixtures.ts",
     "./tls-client-hello": "./src/tls-client-hello.ts",
     "./workspace": "./src/workspace.ts"
@@ -37,6 +39,7 @@
     "@modelcontextprotocol/sdk": "1.32.1",
     "@types/pg": "8.15.5",
     "drizzle-orm": "0.45.2",
+    "fast-check": "4.11.0",
     "pg": "8.16.3"
   }
 }

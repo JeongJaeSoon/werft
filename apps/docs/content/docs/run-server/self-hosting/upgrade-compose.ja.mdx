@@ -29,6 +29,23 @@ outcome: "互換性とバックアップを確認して新 release を適用し�
 
 [パッケージ契約](/run-server/self-hosting/reference/packages)から対象タグを選び、[設置時の release 生成](/run-server/self-hosting/single-server#3-release-입력-생성)と同じ方法で checkout 外に release-new.json を作ります。生成前に対象 source commit を checkout し、`bun install --frozen-lockfile` を実行します。release の `source_commit` はこの checkout の HEAD でなければなりません。先に[バックアップ](/run-server/self-hosting/backup-and-restore)を実行します。
 
+リリースバンドル(`werft-test-ops-<tag>.tar.gz`)でインストールしたホストには checkout も Bun もありません。バンドルの `scripts/test-ops.sh` は `upgrade`、`backup`、`reseed`、`restore-drill` を拒否するので(`… is not in the release bundle`)、上げる前にホストを準備します。
+
+1. Bun 1.3.14 をインストールします(リポジトリの `packageManager` は `bun@1.3.14` です)。Docker のある glibc の Linux ホストなら、リポジトリが固定したイメージから実行ファイルをコピーして使えます。ほかの方法で入れた場合は `bun --version` が `1.3.14` か確かめます。
+
+```bash
+mkdir -p ~/.local/bin
+docker create --name bun-copy oven/bun:1.3.14@sha256:e10577f0db68676a7024391c6e5cb4b879ebd17188ab750cf10024a6d700e5c4
+docker cp bun-copy:/usr/local/bin/bun ~/.local/bin/bun
+docker rm bun-copy
+~/.local/bin/bun --version
+```
+
+2. リポジトリを clone し、いま配備している release の `source_commit` を checkout して `bun install --frozen-lockfile` を実行します。[バックアップ](/run-server/self-hosting/backup-and-restore)はこの checkout で取ります。
+3. 対象 release の `source_commit` を checkout し、`bun install --frozen-lockfile` をもう一度実行します。この checkout から `scripts/test-ops.sh upgrade` を呼び、バンドルで使っていた env ファイルと状態ディレクトリをそのまま渡します。checkout の HEAD が release の `source_commit` と違う場合や、追跡ファイルを編集した checkout では `upgrade` が拒否します。
+
+**バンドルから checkout へ最初に上げるときは、コンテナが作り直されることがあります。** compose ファイルの読み込み元がバンドルのディレクトリから checkout の `infra/` に変わり、compose は設定が変わったコンテナを作り直します。postgres と LocalStack のコンテナもこのとき作り直されることがあります。postgres のデータは named volume(`postgres-data`)に残ります。LocalStack(`TEST_OPS_OBJECT_STORE=localstack`、既定値)は S3 をメモリに置くので、作り直すと checkpoint のオブジェクトをすべて失います。そのインストールの API は次の起動で失った checkpoint を諦め、その checkpoint が復元点だったセッションは、閉じたものを除いて `recovery_required` になります。文脈を守るには、[試験インストールの計画再起動](/run-server/self-hosting/try-localstack#자주-막히는-곳)のように、先に `backup --stop` でバックアップを取って writer を止めます。AWS S3(`TEST_OPS_OBJECT_STORE=s3`)を使うインストールはオブジェクトがコンテナの外にあるので、これは起きません。
+
 <a id="2-egress-proxy--control-host--worker-순서" />
 ### 2. egress proxy → control-host → worker の順序
 
@@ -51,6 +68,8 @@ proxy を先に変えると、新しい control-host が grant に載せる印�
 
 upgrade 直前に一度[バックアップ](/run-server/self-hosting/backup-and-restore)を取ります。戻す操作も以前の release ファイルでの `upgrade` であり、worker イメージが再び変わるため同じ規則を適用します。
 
+`upgrade` が stderr に `upgrade impact: <理由>; fail-closed to all N uncollected session(s)` を出したときは、復元の検査を最後まで読めなかったため、未回収 checkpoint があるセッション N 件をすべて影響セッションとして扱っています。N が 0 なら影響セッションはなく、承認なしで進みます。
+
 新 release 起動前に upgrade が停止した場合（例：scheduler の quota 検査失敗）、環境は停止したままで、状態ディレクトリに `pending.json` が残ります。この状態では `status`、`reset`、`pending.json` と同内容の release ファイルを使う `upgrade` だけを許可し、以前の release へ戻す `upgrade` を含む他のコマンドは拒否します。原因を直し、同じ対象 release ファイルで `upgrade` を再実行すると解消します。
 
 upgrade ではなく `compose down` やホスト再起動で停止しただけなら、`upgrade`・`deploy` ではなく `scripts/test-ops.sh start` で同じ volume を使って再起動します（[停止](/run-server/self-hosting/stop-compose)）。`pending.json` があれば `start` は拒否します。
@@ -68,12 +87,14 @@ status の適用 release、サービス health、ready を確認します。既�
 
 上書きした CSS 名も変更履歴の運用者作業と照合し、新名に変えます。以前のメトリクス・CSS 名に alias があるとは考えないでください。
 
-upgrade 後は、開いたままのコンソールのタブを再読み込みします。再読み込みするまで、タブは以前のバージョンの画面のままです。
+upgrade 後は、開いたままのコンソールのタブを再読み込みします。再読み込みするまで、タブは以前のバージョンの画面のままです。web と API は一緒に上げます。`v0.6.5` までの web が新しい API から、最後の確認結果が `access_lost`・`access_changed` であるか push で始まったリポジトリを読み取ると、スキルリポジトリの画面(一覧と詳細)がエラー画面になります。スキルライブラリ画面の一覧の話ではありません。
 
 <a id="자주-막히는-곳" />
 ## よくある問題
 
 pending.json が残ると start と以前の release への upgrade は拒否されます。原因を直し、pending と同じ対象 release で再 upgrade します。影響セッション一覧が変わったら以前の承認ファイルは再利用しません。start_fresh は以前の context を破棄します。
+
+upgrade のあと、同じ Compose ネットワークに置いた内部のモデルサーバーや MCP サーバーへの呼び出しが拒否されたら、5 分待ちます。登録と discover は `address_not_allowed` で拒否され、セッションの呼び出しは egress proxy のログに `Credential route denied` と `is the installation's own` を残します。コンテナを作り直したときに、その対象が、作り直す前の Werft コンポーネントが知らせたアドレスを受け取ったためです。Werft はプロセスが知らせたアドレスを、最後の知らせから 5 分間ブロックします([設定](/run-server/self-hosting/reference/configuration)の `EGRESS_PRIVATE_DENY_HOSTS`)。対象のコンテナを起動し直しても Docker が同じアドレスをもう一度割り当てるため、解消しません。
 
 <a id="되돌리기" />
 ## 元に戻す
@@ -116,7 +137,7 @@ worker イメージが変わると、upgrade は変更前イメージを直前�
 <a id="runtime-버전의-공통-준비" />
 ### runtime バージョンの共通準備
 
-SDK を上げるリリースでは、イメージが載せるランタイムのバージョンが変わります。リリースは作成時にイメージが載せていたランタイムのバージョンを固定し、セッションはそのリリースのバージョンで動きます。現在・直前のどちらのイメージも載せていないバージョンのリリースでは新規セッションが `UNSUPPORTED_CAPABILITY` で拒否されるので、そのエージェントをリリースし直します。チェックポイントはこの判定とは関係なく、作成したビルドと同じエンジン・SDK・CLI の組み合わせのイメージでのみ再開します。Kubernetes（helm）設置の戻し方と注意点は [Kubernetes のアップグレード § 戻す](/run-server/self-hosting/upgrade-kubernetes#되돌리기) にあります。
+SDK を上げるリリースでは、イメージが載せるランタイムのバージョンが変わります。リリースは作成時にイメージが載せていたランタイムのバージョンを固定します。新規セッションはそのバージョンではなく、起動した worker イメージのエンジンのバージョンで動き、固定したバージョンの動作には従わないので、新しいエンジンの動作が必要なら worker イメージも一緒に上げます。現在・直前のどちらのイメージもそのバージョンを載せておらず、そのバージョンの組み込みツール一覧(ツール名、各ツールの boundary である `local`・`egress`・`provider`、別名)もイメージのバージョンの一覧と異なる場合は、新規セッションが `UNSUPPORTED_CAPABILITY` で拒否されるので、そのエージェントをリリースし直します。チェックポイントはこの判定とは関係なく、作成したビルドと同じエンジン・SDK・CLI の組み合わせのイメージでのみ再開します。Kubernetes（helm）設置の戻し方と注意点は [Kubernetes のアップグレード § 戻す](/run-server/self-hosting/upgrade-kubernetes#되돌리기) にあります。
 
 <a id="릴리스별-작업" />
 ## リリースごとの作業
@@ -126,6 +147,58 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 `v0.6.4` へ上げるインストールは、下の Codex エンジンを削除したリリースから単価不明のモデルを呼び出さないリリースまでの節と、[リポジトリのスキルの新しい版を管理者が承認するリリース](#저장소-스킬의-새-판을-관리자가-승인하는-릴리스)に従います。`v0.6.4` より下へは戻しません。リポジトリのスキルの CHECK が前のビルドの書き込みを拒否し、削除した Codex の記録はイメージを戻しても戻りません。どうしても戻す場合は、アップグレード前のバックアップから DB を復元します。下の節の戻し方の文は、その節の変更一つだけに当てはまります。
 
 `v0.6.5` へ上げるインストールは、これに加えて[park したターンの許可を判定し直すリリース](#멈춘-턴의-허용을-다시-판정하는-릴리스)と[リポジトリのスキル名の前にソースを付けるリリース](#저장소-스킬-이름에-출처를-붙이는-릴리스)の節に従い、そのほかの作業は変更履歴の `v0.6.5` の節で読みます。`v0.6.5` より下へは戻しません。前のビルドはリポジトリのスキルの新しい名前のせいで失敗します。どうしても戻す場合は、アップグレード前のバックアップから DB を復元します。
+
+`v0.6.5` の migration `0417_merge_owner_into_admin` は owner をすべて admin に変えます。この DB に `v0.6.4` 以前の control-host をつなぐと、その control-host は元の owner を admin として読み、owner だけが行っていた操作を拒否します。インストール設定の書き込み(`installation.settings.manage`)が 403 になるのはその一例で、拒否される操作は変更履歴の `v0.6.5` の節の表にあります。
+
+<a id="slack-채널-공유를-turn마다-다시-묻는-릴리스" />
+### Slack チャンネルの共有をターンごとに確認し直すリリース
+
+このリリースから、Slack チャンネルにつながったセッションは、ターンを受けるたびにそのチャンネルが他の組織と共有されたかを Slack に確認し直します。Slack の投稿だけでなく、Web のメッセージ、API key、続行、push 決定のあとのターンも同じです。ワークスペースの MCP サーバーを呼ぶ egress も、「共有なし」という答えが 5 分より古ければ確認し直してから呼びます。ターンの間の呼び出しも同じです。Slack が答えないと（429 を含む）、そのチャンネルは次の答えを得るまで `mcp_place_unconfirmed` で拒否され、そのターンの回答の下に理由が一行付きます。
+
+- migration はありません。
+- **Slack ロール（`slack` サービス）を API ロールより先に、または同時に上げます。** Compose では両方とも control-host イメージなので、[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)の 2 段階目で同時に変わります。以前の Slack ロールが残っている間、そのロールが受けた Slack の投稿は受けたときに共有を確認し直しません。そのため `channel_shared` イベントなしに共有されたチャンネルで、ワークスペースの MCP サーバーが呼ばれることがあります。新しい API の egress が 5 分を過ぎた答えを確認し直すので、その隙間は最後の答えから最大 5 分です。
+- `conversations.info` は Slack の Tier 3 で、アプリ・ワークスペースごとに毎分約 50 回までです。許可された Slack の投稿一つに 1 回、Slack チャンネルにつながったセッションの Web・API 入力一つにそのチャンネル数だけ呼びます。ターンなしに MCP を呼ぶセッションは 5 分に一度さらに呼びます。ワークスペース全体で毎分約 50 件を超えると Slack が 429 で答え、その間そのチャンネルの MCP 呼び出しは拒否されます。
+
+<a id="앱-role이-감사-행을-지우지-못하는-릴리스" />
+### アプリの role が監査の行を削除できないリリース
+
+このリリースから、Compose インストールのアプリの role `werft_app` は、監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）の行を削除できません（[アプリが接続するrole](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。保存期間を過ぎた行は、このリリースの migration が作る二つの関数が削除します。Kubernetes（チャート）のインストールでは権限は変わりません。
+
+- **いつもの順序で上げます。** 前の control-host イメージを残す中間の release では、`receipts` の `DELETE` だけが取り消され、`authz_decisions` と `tool_call_audits` の `DELETE` は残ります。前の reconciler がその行を直接削除するからです。control-host を上げると、migrate が関数を作り、二つの表の `DELETE` も取り消します。
+- **`werft_app` に保存した設定は移します。** migrate はこのリリースから、動くたびに role に保存された設定（`ALTER ROLE werft_app SET …`）と接続数の上限を既定値に戻します。必要な値は DB の設定（`ALTER DATABASE … SET`）かサーバーの設定に置きます。
+- **戻し方。** 前の release に戻すと、その release の migrate が `DELETE` の権限をもう一度与えます。関数は残りますが、呼ばれません。
+
+<a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
+### untracked ファイルを内容のアドレスで分けてアップロードするリリース
+
+このリリースから checkpoint はコミットしていないファイル（untracked）を内容のアドレスで保存します。前の checkpoint がすでにアップロードした内容は再びアップロードせず、256 MiB を超えるファイルは 256 MiB の断片に分けてアップロードします。untracked ファイルの上限は 256 MiB から checkpoint 一つあたり 10 GiB に変わります。この値は admin が **設定 > ワークスペース > 実行の上限** の **チェックポイントの保存量**（`checkpoint_workspace_limit_bytes`）で決めます。git bundle の鎖と untracked ファイルを合わせた量で、同じ内容は一度だけ数えます。上限を超えたセッションはその checkpoint を保存せず、worker はセッションを手放さずに実行枠を使い続け、セッションの Slack スレッドに一度知らせます。範囲は [Web で決める実行の上限](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)にあります。
+
+- migration はありません。値は `installation_config` 表のキー一つで、保存しなければ 10 GiB を使います。
+- **control-host を先に上げ、worker も同じ upgrade で最後まで上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば足ります。以前の worker はこれまでどおり untracked 256 MiB で checkpoint を拒否します。新しい worker が以前の control-host につながると、大きなファイルを断片で含む checkpoint を以前の control-host が拒否します。
+- **作業領域の quota が上限より小さいと quota に先に達します。** untracked ファイルはセッションの workspace にあるので、10 GiB を使うには `EXECUTION_WORKSPACE_QUOTA_MB`（Helm は `worker.workspace.quotaMb`、既定 4096）もそれだけ必要です。復元には書き込み中の断片一つ（256 MiB 以下）が余分に要ります（[worker の作業領域](/run-server/self-hosting/reference/storage)）。
+- 元に戻したビルドは、256 MiB を超えるファイルを断片で含む checkpoint や、同じ内容を別のパスで再利用した checkpoint を読めないため、そのセッションはその checkpoint から続けられません。
+
+<a id="앱이-superuser가-아닌-role로-db에-붙는-릴리스" />
+### アプリが superuser ではない role で DB に接続するリリース
+
+このリリースから、Compose のインストールのアプリ（api・scheduler・reconciler・slack・maintenance）は superuser（`POSTGRES_USER`）ではなく、行の権限だけを持つ role `werft_app` で DB に接続します（[アプリが接続するrole](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)）。role は migrate が作ります。migration はありません。Kubernetes（チャート）のインストールには変更がありません。
+
+**上げる前に、新しい必須の値 `POSTGRES_APP_PASSWORD` を決めて env ファイルに足します。** 英字、数字、`.` `_` `~` `-` だけを使い、`POSTGRES_PASSWORD` と違う値にします。値がなければ、`upgrade` は compose の `POSTGRES_APP_PASSWORD must be set for test-ops` の行を示して止まります。
+
+```bash
+printf 'POSTGRES_APP_PASSWORD=%s\n' "$(openssl rand -hex 16)" >> /etc/werft/test-ops.env
+```
+
+**いつもの順序で上げます。** [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)にそのまま従います。前の control-host イメージを残した中間 release でも migrate が role を作り、前の control-host がその role で接続します。
+
+**上げたあと、アプリの接続を確かめます。** DB コンテナの `psql`（[DB 遅延の診断](/run-server/self-hosting/diagnose-database)）で次を実行します。アプリの接続はすべて `werft_app` でなければなりません。
+
+```sql
+SELECT usename, count(*) FROM pg_stat_activity
+WHERE datname = current_database() AND client_addr IS NOT NULL GROUP BY usename;
+```
+
+**ロールバック。** 前の release に戻すと、アプリはまた superuser で接続します。role は残りますが、前の release は使いません。env ファイルの `POSTGRES_APP_PASSWORD` もそのままにします。
 
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### park したターンの許可を判定し直すリリース
@@ -206,6 +279,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 このリリース（`v0.6.4`）から会話スイッチを `on` に上げられます。`on` から下げると、まだ始まっていない Slack の会話ターンが `rollout_lowered` で取り消され、そのターンの Slack スレッド（thread ts のあるもの）ごとに `このエージェントは現在オフになっているため、リクエストを処理できませんでした。` が送信キュー（outbox）に一度入ります（エージェントのカードの言語、なければ製品の既定の言語）。送信は変更のコミット後に行われ、失敗することもあります。伝える Slack アプリがない、または行をキューに入れられなかったスレッドの数は receipt の `untold_threads` に残ります。
 
 - **slack ロールを api より先に、または同時に上げます。** `v0.6.3` までの slack ロールはキューの結果 `rollout_lowered` を読めません。新しい api がキューから取り消したターンの結果を読むたびに、終了 pass が `Mention turn ending failed; tried again` を残し、そのターンの終了処理を飛ばします。キューはその結果をターンが終わってから 10 分間保持するため、その間これが繰り返され、すでに表示したメンションの処理中表示はその間消えないことがあります。Compose の `up -d` は control-host のロールをまとめて入れ替えるので、slack ロールだけを古いイメージのまま残さないようにします。
+- **slack ロールは、古い replica を先に止めるか、まとめて入れ替えます(`v0.6.1` までの slack から上げる場合)。** 古い版と新しい版の slack replica が一緒に動いている間は、古い replica の規則が勝ちます。古い replica は空きがなくて拒否された試行も数えるので、新しい版が空きを待っていたメンションを古い replica が引き継ぐと、そのメンションは三回目の試行で(すでに三回を超えていればすぐに)三回試したという失敗の文言で終わることがあります。
 - すべての slack ロールが新しいイメージで起動するまで、スイッチを `on` から下げません。ロールバック中も下げません。
 - スイッチを `on` に上げるときは `shadow` を経由します。`off` から直接上げると `rollout_on_requires_shadow` で拒否されます。以前 `on` を拒否していた `rollout_on_unavailable` を見ていたスクリプトは、新しいコードを扱います。
 - コンソールのセッション cookie で `GET /v1/agents/{id}/slack/notice` や `POST /v1/agents/{id}/slack/notice/rollout` を呼んでいたスクリプトが `notice`・`state`・`approvals` 欄を読んでいたなら、それを削除します。残る欄は `rollout` と `can_approve` です。`v0.5.0` 以前から直接上げた場合は、上げる前に開いていたコンソールのタブを、Slack タブを開く前に再読み込みします。
@@ -234,6 +308,15 @@ SELECT count(*) FROM conversation_turns t JOIN conversation_turn_queue q ON q.tu
 1. **egress proxy を API より先に、または同時に上げる。** 一覧には、API が egress proxy に問い合わせて得る proxy 自身のアドレスが入る。`v0.6.2` までのリリースの proxy はその問い合わせ(`GET /own-addresses`)に答えない。そのため、その proxy が新しい API と一緒に動いている間は一覧ができず、公開のモデル呼び出しはすべて失敗する(原因 `egress_proxy_silent`。アドレスも知らせない `v0.6.1` までの proxy なら `address_unreported` のこともある)。private の印を読む proxy(`v0.6.2` がそうである)では、プライベートのモデル呼び出しも失敗する。proxy だけを前の版に戻しても同じである。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えば、この期間は生じない。
 2. **API が DB サーバーのアドレスを読むインストールでは、上げる前に DB の権限を確かめる。** API が DB サーバーのアドレスを読むインストール(`DATABASE_URL` の URL の host かドライバーが接続する host のどちらかが Compose の `postgres` のようにインストールの構成要素の名前であるとき)だけが対象で、下の確認・GRANT・所有者の変更・API の role の実行権限もすべてそのときだけ必要である。[DB サーバーのアドレスを読む関数](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)の読み取り専用の SQL で、migrate role が superuser でなければ `pg_read_server_files` と `pg_catalog.pg_read_file` の実行権限を両方持っているかを見る。どちらかがなければ関数が拒否され、一覧ができない(原因 `database_function_refused`)。同じ節の GRANT 二行(上げる前)か、関数の所有者の変更(migrate が関数を作った後)で解消する。広い権限は migrate role だけに与え、API の role には与えない。API が関数の所有者と別の role で接続するなら、確認の結果にかかわらず、migrate の後にその role へ関数の実行権限だけを与える。
 
+**上の 2 の GRANT 本文。** superuser で実行し、`werft_migrate` は migrate role の名前に置き換えます。この権限はその role に DB サーバーのファイルを読ませる広い権限なので、migrate role にだけ与えます。PostgreSQL 16 以降で、migrate role が `NOINHERIT` であるか、すでに `INHERIT FALSE` で membership を受けているなら、一行目の末尾に `WITH INHERIT TRUE` を付けます。オプションなしで与え直すと既存の `INHERIT FALSE` が残り、継承しない membership では関数が読めません。
+
+```sql
+GRANT pg_read_server_files TO werft_migrate WITH INHERIT TRUE;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_catalog.pg_read_file(text, bigint, bigint, boolean) TO werft_migrate;
+```
+
+`WITH INHERIT TRUE` が要らないインストールは、一行目からそこを外します。関数の所有者を変えるもう一つの方法は、[DB サーバーのアドレスを読む関数](/run-server/self-hosting/reference/database#db-서버의-주소를-읽는-함수)を見てください。
+
 **起動し直した直後。** API が起動してから一覧ができるまで、ふつう一秒あまりかかる。egress proxy はその間セッションのモデル呼び出しを最大 20 秒保留し、一覧ができたら送る。そのため上げた直後や起動し直した直後のセッションの呼び出しは遅れるだけで、失敗しない。ただし proxy が同時に保留する呼び出しの数には上限があり、あふれた呼び出しは保留されずに 503 で失敗する。ただしタイトルの呼び出しはトークンを一度しか使えないため、この間に当たると失敗し(セッションは最初のメッセージから切り出したタイトルを使う)、成果判定の呼び出しは保留されずにキューからもう一度試みられる。
 
 **一覧ができないとき。** 一覧が 20 秒のあいだできないと、API はエラーログ `The installation's own addresses have not been told for longer than a restart takes` を一度残す。フィールドは `reason_code`(`installation_hosts_pending`)、`cause`、`for_ms`、`fix` である。運用者向けの状態(`GET /v1/installation-status` の `installation_hosts`)は `state` `pending` と読んだ時点の `cause`、最初にできなかった時刻 `since` を示す。ログの `cause` は 20 秒たってから最初に確かめた時点の原因なので、その後の状態の `cause` は変わったり `null` になったりすることがある。一覧が再びできるとログ `The installation's own addresses are told again` が残り、状態は `known` に戻る。その間、公開モデル呼び出しは egress proxy が保留する間待ってから失敗し、モデル一覧の読み取りとワークスペース MCP の要求は待たずに 503 で失敗する(再試行できる)。
@@ -245,7 +328,7 @@ SELECT count(*) FROM conversation_turns t JOIN conversation_turn_queue q ON q.tu
 | `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS` か `INSTALLATION_REPORTING_HOSTS` の名前が解決されない | その構成要素を起動するか、なくてもよい名前の末尾に `?` を付ける |
 | `too_many_hosts` | 一覧が 256 host を超える | 一つの egress proxy に付く同時の worker を減らす。上限に収めるために `EGRESS_PRIVATE_DENY_HOSTS` の項目を外さない(前段の VIP や NAT アドレスのような項目の拒否が外れる) |
 | `egress_proxy_silent` | egress proxy が自身のアドレスを知らせない | egress proxy を上げる |
-| `address_unreported` | ある構成要素が、どのプロセスも知らせていないアドレスで応答する | そのイメージを上げるか、DB に届かないプロセスを起動し直す |
+| `address_unreported` | ある構成要素が、どのプロセスも知らせていないアドレスで応答する。または、自分ではアドレスを知らせないコンテナのアドレスを、実行中の scheduler が知らせていない(Compose) | そのイメージを上げるか、DB に届かないプロセスを起動し直す。scheduler は API と一緒に上げ、Docker に届くかを確かめる |
 
 `cause` は、一覧ができない間に見た原因のうち最も新しいものである。DB の関数と egress proxy の原因はその側がまた応答すれば外れるが、ほかの原因は一覧ができるまで残るため、すでに解消した原因を指すことがある。直した後も同じ `cause` なら、そのエラーログの前の警告を見る。`cause` が `untold`(状態では `null`)なら、その警告に応答しなかった所が書かれていることがある。構成要素のアドレス報告を読めなかったときのように、警告がないこともある。
 
@@ -254,6 +337,7 @@ SELECT count(*) FROM conversation_turns t JOIN conversation_turn_queue q ON q.tu
 - 一覧が 20 秒のあいだできなかったあとに grant を拒否されたセッションの会話のモデル呼び出しは、セッションに `error` イベント `INSTALLATION_HOSTS_PENDING` を残す。`reason_code` は公開接続なら `installation_hosts_pending`、プライベート接続なら `installation_hosts_unavailable` である。そのとき原因が分かれば `cause` に書き、分からなければ `cause` はない。このイベントは拒否の記録である。proxy は呼び出しを保留する間 grant をもう一度求め、その間に一覧ができて grant を受ければ呼び出しはそのまま進む。受けられなければ、ターンはその後エンジンの `server_error` イベントでも終わる。provider の失敗(`provider_unreachable`、`server_error`)だけではこのイベントは残らない。このイベントがあれば、まずインストールの側を見る(一覧ができた後にもう一度送った呼び出しが provider で失敗することもある)。タイトルと成果判定の呼び出しはこのイベントを残さない。20 秒以内に一覧ができればイベントは残らない。
 - 最初のターンの後のタイトル呼び出しがこうして失敗すると、セッションは最初のメッセージから切り出したタイトルをそのまま使う。成果判定はもう一度試み、試行を使い切ると `failed` で終わる。
 - 名前がインストール自身のアドレスに解決される保存済みの接続は、モデル一覧の読み取りが 400 `address_not_allowed` になり、セッションの呼び出しは grant が拒否されてターンが `authentication_failed` で終わる。その接続の endpoint の名前が何に解決されるかを確かめる。
+- 内部ネットワークとして登録していない接続のモデル一覧の読み取りは、アドレスの判定より前に、endpoint の host:port が credential allowlist(`EGRESS_CREDENTIAL_ALLOWLIST`。内部ネットワークの host は `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)にあるかを先に見ます。allowlist にない host は 400 `host_not_allowed` で終わり、`address_not_allowed` や `installation_hosts_pending` を出す段階までは進みません。二つの変数が両方空なら 400 `credential_allowlist_unset` です。
 
 **戻す場合。** API を `v0.6.2` に戻すと、保存された公開接続は判定し直されず、一覧も待たない。データは変わらない。このリリースの egress proxy は古い API の下でも自身の interface アドレスに解決される upstream を拒否するが、他の構成要素のアドレスを拒否するのは API だけである。
 

@@ -15,7 +15,12 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { queueDatabaseUrl } from "./database-url.ts";
-import type { PassLoopLogger, PassLoopRoleName } from "./pass-loop/loop.ts";
+import type {
+  PassLoopLogger,
+  PassLoopRoleName,
+  PassWakeup,
+} from "./pass-loop/loop.ts";
+import type { PassWakeListener } from "./pass-loop/wake.ts";
 
 const ROLES = ["api", "metrics", "scheduler", "reconciler", "slack"] as const;
 const MODES = ["--once", "--health", "--serve"] as const;
@@ -121,9 +126,12 @@ async function runOnce(
 }
 
 async function supervise(role: PassLoopRoleName): Promise<number> {
-  const { PASS_LOOP_ROLES, passLoopConfigFromEnv, runPassLoop } = await import(
-    "./pass-loop/loop.ts"
-  );
+  const {
+    PASS_LOOP_ROLES,
+    PassWakeup: Wakeup,
+    passLoopConfigFromEnv,
+    runPassLoop,
+  } = await import("./pass-loop/loop.ts");
   const { createLogger, logLevelFromEnv } = await import(
     "@werft-ai/observability"
   );
@@ -133,6 +141,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   let passEnv: Record<string, string> | undefined;
   let everyImageRetracted = false;
   let checkNodes: ((logger: PassLoopLogger) => Promise<void>) | undefined;
+  let inspect: {
+    read: () => Promise<readonly string[]>;
+    watchMs: number;
+  } | null = null;
+  let wakeDatabaseUrl: string | undefined;
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
     const { assertPassOutlastsStop, schedulerConfigFromEnv } = await import(
@@ -141,8 +154,9 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
     const { QUOTA_PREFLIGHT_MARKER_ENV } = await import(
       "./scheduler/quota-preflight.ts"
     );
-    const { execution, image, resources, retractedImages } =
+    const { databaseUrl, execution, image, resources, retractedImages } =
       schedulerConfigFromEnv(process.env);
+    wakeDatabaseUrl = databaseUrl;
     everyImageRetracted = retractedImages.some(
       (retracted) => retracted.image === image,
     );
@@ -155,9 +169,15 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       "./scheduler/node-capacity.ts"
     );
     checkNodes = nodeCapacityCheckFor(process.env, execution, resources);
+    const { INSPECT_WATCH_MS, inspectedReaderFor } = await import(
+      "./scheduler/inspected-addresses.ts"
+    );
+    const read = inspectedReaderFor(process.env, execution);
+    inspect = read === null ? null : { read, watchMs: INSPECT_WATCH_MS };
   } else if (role === "slack") {
     const { slackRoleStartup } = await import("./slack/main.ts");
     await slackRoleStartup(process.env);
+    wakeDatabaseUrl = queueDatabaseUrl(process.env);
   } else {
     const { reconcilerSettings } = await import("./reconciler/reconcile.ts");
     queueDatabaseUrl(process.env);
@@ -181,11 +201,40 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   // Every address of this process, for the API to hold off a private
   // upstream: its name answers with one of them alone.
   const { startRoleAddressReports } = await import("./api/address-reports.ts");
-  const addressReports = startRoleAddressReports(
+  const ownReports = startRoleAddressReports(
     role,
     queueDatabaseUrl(process.env),
     logger,
   );
+  // And, where the deployment names them, every address of the containers
+  // that say nothing themselves, read from the daemon this scheduler holds.
+  const inspectedReports =
+    inspect === null
+      ? null
+      : startRoleAddressReports(
+          "inspected",
+          queueDatabaseUrl(process.env),
+          logger,
+          inspect,
+        );
+  const addressReports = {
+    stop: async () => {
+      await Promise.all([ownReports.stop(), inspectedReports?.stop()]);
+    },
+  };
+  let wakeup: PassWakeup | undefined;
+  let wakeListener: PassWakeListener | undefined;
+  if (wakeDatabaseUrl !== undefined) {
+    wakeup = new Wakeup();
+    wakeListener = await passWakeListener(
+      role,
+      wakeDatabaseUrl,
+      wakeup,
+      logger,
+    );
+    // A first connect that fails retries in the background meanwhile.
+    void wakeListener.start();
+  }
   const shutdown = new AbortController();
   for (const name of ["SIGTERM", "SIGINT"] as const) {
     process.on(name, () => {
@@ -225,8 +274,40 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       config,
       logger,
       signal: shutdown.signal,
+      ...(wakeup === undefined ? {} : { wakeup }),
     });
   } finally {
+    wakeup?.close();
+    await wakeListener?.close();
     await addressReports.stop();
   }
+}
+
+async function passWakeListener(
+  role: PassLoopRoleName,
+  databaseUrl: string,
+  wakeup: PassWakeup,
+  logger: PassLoopLogger,
+) {
+  const { PassWakeListener, wakeSchedulerOn } = await import(
+    "./pass-loop/wake.ts"
+  );
+  const { channel, onNotice } =
+    role === "scheduler"
+      ? {
+          channel: (await import("@werft-ai/db/scheduler-wake"))
+            .SCHEDULER_WAKE_CHANNEL,
+          onNotice: wakeSchedulerOn(wakeup),
+        }
+      : {
+          channel: (await import("@werft-ai/db/slack-wake")).SLACK_WAKE_CHANNEL,
+          onNotice: () => wakeup.wake(),
+        };
+  return new PassWakeListener(databaseUrl, {
+    channel,
+    applicationName: `werft:${role}-listen`,
+    onNotice,
+    onListening: () => wakeup.wake(),
+    logger,
+  });
 }

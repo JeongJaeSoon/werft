@@ -76,6 +76,7 @@ import {
   ACCESS_LABEL,
   APPROVAL_REFUSAL,
   awaitingApproval,
+  checkOfOtherVersion,
   discoveryText,
   gateRuleText,
   issueReasons,
@@ -288,7 +289,7 @@ const leftRunning =
 
 /** A check an answer says has not written everything yet. */
 const unwritten = (check: CheckSkillRepositoryResponse["outcome"] | null) =>
-  check === "queued" || check === "lease_lost";
+  check === "queued" || check === "lease_lost" || check === "running";
 
 const lastSyncAt = (repository: SkillRepositoryView) =>
   repository.last_sync?.at ?? null;
@@ -553,6 +554,9 @@ function Repository({
   const sync = detail.data?.repository.last_sync ?? null;
   const syncAt = sync?.at ?? null;
   const syncResult = sync?.result ?? null;
+  // `last_sync` is written before the skills are checked: the check has
+  // ended only once nothing holds the repository.
+  const holding = detail.data?.repository.checking === true;
   const generation = readUpTo(detail.data?.repository.generation);
   // A check left running before the repository was removed and registered
   // again is not waited on: what the page reads now is another's.
@@ -561,7 +565,7 @@ function Repository({
       ? waiting.left
       : null;
   useEffect(() => {
-    if (!left || waiting === null || state !== "active") return;
+    if (!left || waiting === null || state !== "active" || holding) return;
     if (syncAt === null || syncResult === null || syncAt === left.seen) return;
     // A read from before the call shows an older check: nothing new.
     if (left.seen !== null && Date.parse(syncAt) < Date.parse(left.seen))
@@ -577,7 +581,7 @@ function Repository({
       },
       generation,
     );
-  }, [left, waiting, state, syncAt, syncResult, generation, say, t]);
+  }, [left, waiting, state, holding, syncAt, syncResult, generation, say, t]);
   // Reading ends with nothing to show for what it read for.
   const unsettled =
     waiting !== null &&
@@ -999,7 +1003,9 @@ function RepositoryInfo({
                 : t(
                     answer.outcome === "lease_lost"
                       ? "skills.repos.check.lease_lost"
-                      : "skills.repos.check.queued",
+                      : answer.outcome === "running"
+                        ? "skills.repos.check.running"
+                        : "skills.repos.check.queued",
                   ),
           },
           upTo,
@@ -1769,13 +1775,14 @@ function RepositorySkills({
                       if (flipping === null) return;
                       // Only a skill agents can have been given is confirmed: off,
                       // it leaves their new sessions; on, it comes back to the
-                      // agents still attached to it.
-                      // Not knowing who it comes back to asks too.
+                      // agents still attached to it. An agent's pin keeps one
+                      // with no current version a new attachment takes, so
+                      // its count asks too, and not knowing it does.
                       const use = usageAtClick(flipping.skill);
                       if (
-                        enabled
-                          ? use === undefined || use.agents > 0
-                          : flipping.skill.current_version_id !== null
+                        use === undefined ||
+                        use.agents > 0 ||
+                        (!enabled && flipping.skill.current_version_id !== null)
                       )
                         setAsking({
                           skill: flipping.skill,
@@ -1923,6 +1930,8 @@ function flipOutcome(
         : "skills.repos.switch.onTurnedOff",
     );
   }
+  if (answer.check === "running")
+    return notice("skills.repos.switch.onRunning");
   switch (skill.status) {
     case "on":
       // Queued or taken over, the check has not written for this skill yet.
@@ -2000,7 +2009,7 @@ function SkillRow({
   // say; bringing it back starts every one off.
   const reasons = removed ? [] : skillReasons(t, skill);
   const warnings =
-    !removed && skill.enabled && skill.last_check
+    !removed && skill.enabled && skill.last_check && !checkOfOtherVersion(skill)
       ? skill.last_check.warnings
       : [];
   const locked = removed || switchLocked(skill);
@@ -2198,6 +2207,41 @@ type Approving = {
 const compareUrl = (url: string | null) =>
   url?.startsWith("https://github.com/") ? url : null;
 
+/**
+ * What the check measured the version from, and the current version it
+ * replaces when that is not the same one: a lower version waiting again
+ * replaces a higher current.
+ */
+function ApprovalBaseline({
+  pending,
+}: {
+  readonly pending: SkillRepositoryPendingVersionView;
+}) {
+  const { t } = useI18n();
+  // An api from before the field answers without it.
+  const current = pending.current ?? null;
+  const replaces =
+    current !== null && current.version_id !== pending.baseline?.version_id;
+  return (
+    <>
+      <Text as="span" variant="meta">
+        {pending.baseline !== null
+          ? t("skills.repos.approval.since", {
+              version: pending.baseline.version,
+            })
+          : replaces
+            ? t("skills.repos.approval.whole")
+            : t("skills.repos.approval.first")}
+      </Text>
+      {replaces ? (
+        <Text as="span" variant="meta">
+          {t("skills.repos.approval.replaces", { version: current.version })}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 /** What the automatic check found in what changed, as the manager reads it. */
 function ApprovalFindings({
   pending,
@@ -2318,13 +2362,7 @@ function RepositoryApprovals({
                     version: pending.version,
                   })}
                 </Text>
-                <Text as="span" variant="meta">
-                  {pending.baseline === null
-                    ? t("skills.repos.approval.first")
-                    : t("skills.repos.approval.since", {
-                        version: pending.baseline.version,
-                      })}
-                </Text>
+                <ApprovalBaseline pending={pending} />
                 <ApprovalFindings pending={pending} />
                 {pending.refusal === null ? null : (
                   <Alert variant="amber" role="status">
@@ -2392,13 +2430,7 @@ function RepositoryApprovals({
       >
         {shown ? (
           <div className="flex flex-col gap-2">
-            <Text as="span" variant="meta">
-              {shown.baseline === null
-                ? t("skills.repos.approval.first")
-                : t("skills.repos.approval.since", {
-                    version: shown.baseline.version,
-                  })}
-            </Text>
+            <ApprovalBaseline pending={shown} />
             <ApprovalFindings pending={shown} />
             {shownCompare === null ? null : (
               <TextLink

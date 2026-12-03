@@ -53,11 +53,26 @@ x-worker-runtimes:
   previous: &worker-image-previous-runtime ${WORKER_IMAGE_PREVIOUS_RUNTIME:-}
   list: &worker-images ${WORKER_IMAGES:-}
 
+# The services that tell the API nothing of their own addresses: the ones in
+# INSTALLATION_COMPONENT_HOSTS that are not in INSTALLATION_REPORTING_HOSTS
+# (the api's values below), and the object store a local overlay adds. The
+# scheduler reads every address their containers hold from the daemon,
+# those on a network attached beside this file's among them, and reports
+# them in their place; the API waits on that report. A name no container
+# of this project runs under matches nothing. Not a value to set.
+x-inspected-services: &inspected-services postgres,migrate,worker,conversation-runtime,maintenance,localstack
+
 # The pass-loop roles (scheduler, reconciler, slack) each run two Bun
 # processes, the loop and its pass child, idle between passes. --smol keeps
 # their heaps smaller for a little more GC time; BUN_OPTIONS reaches the
 # child and the healthcheck too.
 x-pass-loop-bun-options: &pass-loop-bun-options --smol
+
+# What every app connects to postgres with: werft_app, a role with rights on
+# rows alone. The superuser (POSTGRES_USER) is migrate's and the operator's;
+# no app holds its password, so a statement that reaches the database through
+# an app cannot read the server's files, make a role or change the schema.
+x-app-database-url: &app-database-url postgresql://werft_app:${POSTGRES_APP_PASSWORD:-dev-app}@postgres:5432/${POSTGRES_DB:-sessions}
 
 # Every image is pinned by its multi-arch index digest or is one of the apps
 # built from this repository, so amd64 and arm64 daemons run the same bytes
@@ -118,6 +133,7 @@ services:
       - |
         set -e
         bun run --cwd packages/db db:migrate
+        bun run packages/db/src/app-role.ts
         bun run apps/control-host/src/wiring/installation-config-carry.ts
         # The first deploy of an empty installation only; the console keeps
         # the settings after.
@@ -130,6 +146,10 @@ services:
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
+      # The role the apps connect as (x-app-database-url). Migrate, as the
+      # role that owns the tables, makes it and grants it rows and nothing
+      # else, after every migration.
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:-dev-app}
       SETTINGS_DOCUMENT: ${SETTINGS_DOCUMENT-}
       # Read by no role any more. A value set the old way is carried into
       # the console once, while that key has nothing saved; blank is unset.
@@ -145,6 +165,11 @@ services:
       SESSION_ARCHIVE_DRY_RUN: ${SESSION_ARCHIVE_DRY_RUN:-}
       EXECUTION_WORKSPACE_STOPPED_TTL_SEC: ${EXECUTION_WORKSPACE_STOPPED_TTL_SEC:-}
       EXECUTION_WORKSPACE_PAUSED_TTL_SEC: ${EXECUTION_WORKSPACE_PAUSED_TTL_SEC:-}
+    volumes:
+      # From the checkout, over the image's own copy: an upgrade applies this
+      # file first and the images role by role, so the role step must run in
+      # the control-host image of the release before, which has no such file.
+      - ../packages/db/src/app-role.ts:/app/packages/db/src/app-role.ts:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -274,7 +299,7 @@ services:
       # runs migrate, and a production DSN sitting in someone's shell or
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
+      DATABASE_URL: *app-database-url
       # The proxy's lists, read only to warn when the trace collector's host
       # is on one. Same defaults as the egress-proxy service.
       EGRESS_ALLOWLIST: ${EGRESS_ALLOWLIST:-}
@@ -293,6 +318,13 @@ services:
       # The scheduler's, read only to say so: readiness and the console show
       # an installation whose worker workspaces have no kernel quota.
       EXECUTION_WORKSPACE_QUOTA: ${EXECUTION_WORKSPACE_QUOTA:-off}
+      # The scheduler's, the same anchors: a push that adds the address
+      # workers reach the credential routes at is refused.
+      EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
+      EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
+      # Days a public registry's new release waits before a session gets
+      # it; 0 turns the wait off.
+      PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
       # The egress proxy's credential lists, the same defaults: the console
       # warns when a connection's endpoint is on neither. Only a warning;
       # the proxy is what refuses.
@@ -329,6 +361,11 @@ services:
       # does not say, as an image from before does not, the API registers
       # and grants nothing private. Not a value to set.
       INSTALLATION_PROXY_ADDRESSES_URL: http://egress-proxy:3129
+      # The services whose addresses the scheduler reports in their place
+      # (x-inspected-services above). While no running scheduler reports
+      # them, as an image from before does not, the API registers and
+      # grants nothing private. Not a value to set.
+      INSTALLATION_INSPECTED_SERVICES: *inspected-services
       # Read by the API alone: every lease it grants carries its deadline
       # into the database, and the reconciler refuses to start with its own.
       HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
@@ -534,7 +571,7 @@ services:
       # runs migrate, and a production DSN sitting in someone's shell or
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
+      DATABASE_URL: *app-database-url
       DOCKER_HOST: unix:///var/run/docker.sock
       # Workers reach the API only through the proxy; `api` resolves on the
       # default network the proxy also sits on (EGRESS_PRIVATE_ALLOWLIST).
@@ -545,6 +582,12 @@ services:
       WORKER_IMAGE_PREVIOUS_RUNTIME: *worker-image-previous-runtime
       WORKER_IMAGES: *worker-images
       EXECUTION_INSTALLATION_ID: ${EXECUTION_INSTALLATION_ID:-local}
+      # The containers of this project that report no addresses of their
+      # own, read from the daemon and reported for them (x-inspected-services
+      # above). Only this project's containers are asked for, by the label
+      # compose gives them. Neither is a value to set.
+      INSTALLATION_INSPECTED_SERVICES: *inspected-services
+      INSTALLATION_INSPECTED_PROJECT: ${COMPOSE_PROJECT_NAME}
       EXECUTION_EGRESS_PROXY_URL: *worker-proxy-url
       EXECUTION_EGRESS_CREDENTIAL_PORT: *egress-credential-port
       <<: *installation-limits
@@ -636,7 +679,7 @@ services:
       # runs migrate, and a production DSN sitting in someone's shell or
       # env file must not get migrated by starting the local stack. An
       # external database is run against by the apps outside compose.
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
+      DATABASE_URL: *app-database-url
       RECONCILER_INTERVAL_SEC: ${RECONCILER_INTERVAL_SEC:-10}
       RECONCILER_PASS_TIMEOUT_SEC: ${RECONCILER_PASS_TIMEOUT_SEC:-60}
       RECONCILER_MAX_CONSECUTIVE_FAILURES: ${RECONCILER_MAX_CONSECUTIVE_FAILURES:-3}
@@ -671,7 +714,7 @@ services:
         done
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
+      DATABASE_URL: *app-database-url
       MAINTENANCE_INTERVAL_SEC: ${MAINTENANCE_INTERVAL_SEC:-604800}
       CHECKPOINT_GC_DRY_RUN: ${CHECKPOINT_GC_DRY_RUN:-false}
       AWS_REGION: ${AWS_REGION:-ap-northeast-1}
@@ -698,7 +741,7 @@ services:
       retries: 3
       start_period: 30s
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-dev}@postgres:5432/${POSTGRES_DB:-sessions}
+      DATABASE_URL: *app-database-url
       SLACK_ROLE_INTERVAL_SEC: ${SLACK_ROLE_INTERVAL_SEC:-2}
       SLACK_ROLE_PASS_TIMEOUT_SEC: ${SLACK_ROLE_PASS_TIMEOUT_SEC:-60}
       SLACK_ROLE_MAX_CONSECUTIVE_FAILURES: ${SLACK_ROLE_MAX_CONSECUTIVE_FAILURES:-3}

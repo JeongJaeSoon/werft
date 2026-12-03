@@ -5,6 +5,10 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  checkpointFallbackDedupeKey,
+  checkpointFallbackNoticeText,
+  checkpointStorageLimitDedupeKey,
+  checkpointStorageLimitNoticeText,
   modelCutDedupeKey,
   modelCutEventMessage,
   modelCutNoticeText,
@@ -20,6 +24,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
 import { recordEvent } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 
 /**
@@ -129,6 +134,52 @@ export function enqueueWorkerImageReplacedNotices(
   });
 }
 
+/**
+ * The thread hears that the session's restore fell back from its latest
+ * checkpoint to an earlier one, losing what the newer ones held.
+ */
+export function enqueueCheckpointFallbackNotices(
+  tx: Database,
+  input: {
+    sessionId: string;
+    pointerRevision: number;
+    restoredRevision: number;
+  },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: checkpointFallbackNoticeText,
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointFallbackDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.pointerRevision,
+        input.restoredRevision,
+        linkId,
+      ),
+  });
+}
+
+/**
+ * The thread hears that the session keeps its worker because the workspace
+ * is over what one checkpoint may pin; once until a checkpoint commits again.
+ */
+export function enqueueCheckpointStorageLimitNotices(
+  tx: Database,
+  input: { sessionId: string; pointerRevision: number; limitBytes: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) =>
+      checkpointStorageLimitNoticeText(locale, input.limitBytes),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointStorageLimitDedupeKey(
+        workspaceId,
+        input.sessionId,
+        input.pointerRevision,
+        linkId,
+      ),
+  });
+}
+
 async function enqueueThreadNotice(
   tx: Database,
   sessionId: string,
@@ -167,5 +218,7 @@ async function enqueueThreadNotice(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? 1 : 0;
+  if (!row) return 0;
+  await wakeSlack(tx, "outbox");
+  return 1;
 }

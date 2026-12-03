@@ -76,6 +76,7 @@ export {
   standaloneTaskOf,
   taskRequestInput,
 } from "./standalone-tasks.ts";
+export { recordOpenedSession, turnsOpening } from "./turn-sessions.ts";
 export {
   newTurnSources,
   outboxSources,

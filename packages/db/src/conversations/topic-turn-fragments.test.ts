@@ -19,14 +19,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
+import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
-import {
-  beginConversationTurn,
-  endConversationTurn,
-} from "./conversation-turns.ts";
+import { beginConversationTurn } from "./conversation-turns.ts";
 
 const TEAM = "T0TOPIC";
 const CHANNEL = "C0TOPIC";
@@ -105,7 +103,7 @@ describe("topic turn fragments", () => {
     });
     if (begun.outcome !== "begun") throw new Error(begun.outcome);
     const state = input.state ?? "decided";
-    await endConversationTurn(db, {
+    await endedConversationTurn(db, {
       turnId: begun.turnId,
       end:
         state === "decided"

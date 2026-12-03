@@ -366,6 +366,8 @@ function repositoryOf(row: Row, skillCount: number): SkillRepository {
     generation: row.generation,
     lastCommit: row.lastCommit,
     lastSync: syncOf(row.lastSync),
+    checking:
+      row.checkingUntil !== null && row.checkingUntil.getTime() > Date.now(),
     listing: listingOf(row.lastSync),
     skillCount,
     createdBy: row.createdBy,
@@ -674,7 +676,7 @@ async function detachMovedSkill(
   tx: Database,
   workspaceId: string,
   name: string,
-): Promise<{ agentId: string; mode: "required" | "optional" }[]> {
+): Promise<{ agentId: string; mode: "required" }[]> {
   const removed = await tx
     .delete(extensionAttachments)
     .where(
@@ -682,7 +684,7 @@ async function detachMovedSkill(
         eq(extensionAttachments.workspaceId, workspaceId),
         eq(extensionAttachments.name, name),
         eq(extensionAttachments.scope, "agent"),
-        inArray(extensionAttachments.mode, ["required", "optional"]),
+        eq(extensionAttachments.mode, "required"),
       ),
     )
     .returning({
@@ -696,7 +698,7 @@ async function detachMovedSkill(
         : [
             {
               agentId: row.agentId,
-              mode: row.mode as "required" | "optional",
+              mode: "required" as const,
             },
           ],
     )
@@ -842,6 +844,7 @@ export function createPostgresSkillRepositoryStore(
         const gate = gateRecordOf(row.gate);
         const baselineId = checkBaseline(named, row.id)?.id ?? null;
         const baseline = named.find((one) => one.id === gate?.baselineId);
+        const current = named.find((one) => one.id === currentOf.get(name));
         const commitOf = (git: unknown) => {
           const commit = record(git).commit;
           return typeof commit === "string" ? commit : null;
@@ -858,6 +861,14 @@ export function createPostgresSkillRepositoryStore(
                   versionId: baseline.id,
                   version: baseline.version ?? 0,
                   commit: commitOf(baseline.git),
+                },
+          current:
+            current === undefined
+              ? null
+              : {
+                  versionId: current.id,
+                  version: current.version ?? 0,
+                  commit: commitOf(current.git),
                 },
           gate,
           refusal: approvalRefusal({
@@ -1506,7 +1517,7 @@ export function createPostgresSkillRepositoryStore(
           .where(eq(skillRepositorySkills.id, skill.id));
         // The skill moves here: its versions and name come along, the
         // directory it left stays off, and no agent is given it unasked.
-        let detached: { agentId: string; mode: "required" | "optional" }[] = [];
+        let detached: { agentId: string; mode: "required" }[] = [];
         if (moved && full !== null) {
           await tx
             .update(skillGitSources)
@@ -1557,12 +1568,7 @@ export function createPostgresSkillRepositoryStore(
                   // By mode, as lists of ids: a reader who may not use an
                   // agent has its id masked (RECEIPT_AGENT_REFS).
                   detached: {
-                    required: detached
-                      .filter((one) => one.mode === "required")
-                      .map((one) => one.agentId),
-                    optional: detached
-                      .filter((one) => one.mode === "optional")
-                      .map((one) => one.agentId),
+                    required: detached.map((one) => one.agentId),
                   },
                 }
               : {}),
@@ -1692,7 +1698,7 @@ export function createPostgresSkillRepositoryStore(
               eq(extensionAttachments.workspaceId, workspaceId),
               eq(extensionAttachments.scope, "agent"),
               inArray(extensionAttachments.name, names),
-              inArray(extensionAttachments.mode, ["required", "optional"]),
+              eq(extensionAttachments.mode, "required"),
             ),
           );
         const live = await unarchivedAgents(
@@ -1758,33 +1764,40 @@ export function createPostgresSkillRepositoryStore(
       // past `before`, so another replica's pass leaves it and one that died
       // before checking it lets it go then; a recorded check overwrites it.
       const claimed = new Date(before.getTime() + claimMs);
+      const daily = and(
+        sql`${skillRepositories.ref} !~ ${COMMIT_REF}`,
+        or(
+          isNull(skillRepositories.lastCheckedAt),
+          lt(skillRepositories.lastCheckedAt, before),
+        ),
+      );
+      // A trigger kept past its holder's hold: the process that was to run it
+      // is gone. Due whenever it was last checked; its check takes a new
+      // hold, so the next pass leaves it.
+      const orphaned = sql<boolean>`${skillRepositories.checkAgain} IS NOT NULL AND (${skillRepositories.checkingUntil} IS NULL OR ${skillRepositories.checkingUntil} <= clock_timestamp())`;
       return db.transaction(async (tx) => {
         const rows = await tx
           .select({
             workspaceId: skillRepositories.workspaceId,
             id: skillRepositories.id,
+            daily: sql<boolean>`coalesce(${daily}, false)`,
           })
           .from(skillRepositories)
-          .where(
-            and(
-              isNull(skillRepositories.removedAt),
-              sql`${skillRepositories.ref} !~ ${COMMIT_REF}`,
-              or(
-                isNull(skillRepositories.lastCheckedAt),
-                lt(skillRepositories.lastCheckedAt, before),
-              ),
-            ),
+          .where(and(isNull(skillRepositories.removedAt), or(daily, orphaned)))
+          .orderBy(
+            sql`${orphaned} DESC`,
+            sql`${skillRepositories.lastCheckedAt} ASC NULLS FIRST`,
           )
-          .orderBy(sql`${skillRepositories.lastCheckedAt} ASC NULLS FIRST`)
           .limit(limit)
           .for("update", { skipLocked: true });
         for (const row of rows) {
+          if (!row.daily) continue;
           await tx
             .update(skillRepositories)
             .set({ lastCheckedAt: claimed })
             .where(eq(skillRepositories.id, row.id));
         }
-        return rows;
+        return rows.map(({ workspaceId, id }) => ({ workspaceId, id }));
       });
     },
 

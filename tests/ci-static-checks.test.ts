@@ -117,10 +117,11 @@ test("Bun cache restores on PRs but only saves outside PR events", () => {
   }
 });
 
-// A cold root install (7-11 s) is faster than restoring the cache main kept
-// (about 22 s), so no job restores it; agent-sdk-compat, main only, keeps its
-// own scope. A job that names restore-cache "true" must say why here.
-test("only agent-sdk-compat restores a bun install cache", () => {
+// A cold install is faster than restoring a cache: the root lockfile 7-11 s
+// against about 22 s, and agent-sdk-compat's two lockfiles likewise, whose
+// 0.93 GB cache took a new key at every bun.lock change. A job that names
+// restore-cache "true" must say why here.
+test("no job restores a bun install cache", () => {
   const dir = join(import.meta.dir, "../.github/workflows");
   const restoring: string[] = [];
   for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
@@ -138,13 +139,10 @@ test("only agent-sdk-compat restores a bun install cache", () => {
           restore: "false",
           save: "true",
         });
-        if (restore === "true")
-          restoring.push(
-            `${file} ${name} ${step.with?.["cache-scope"]} ${save}`,
-          );
+        if (restore === "true") restoring.push(`${file} ${name} ${save}`);
       }
   }
-  expect(restoring).toEqual(["ci.yml agent-sdk-compat agent-sdk-compat true"]);
+  expect(restoring).toEqual([]);
 });
 
 test("a job that skips the bun cache restore installs nothing and saves nothing", () => {
@@ -162,7 +160,11 @@ test("a job that skips the bun cache restore installs nothing and saves nothing"
       skipping += 1;
       expect(setup.with?.["save-cache"], `${file} ${name}`).toBeUndefined();
       expect(
-        job.steps.filter((step) => step.run?.includes("bun install")),
+        job.steps.filter((step) =>
+          /\bbun install\b|^\s*(\.\.\/)?scripts\/bun-install\.sh\b/m.test(
+            step.run ?? "",
+          ),
+        ),
         `${file} ${name}`,
       ).toEqual([]);
     }
@@ -258,7 +260,7 @@ test("static checks write no bun cache and report independent failures", () => {
     );
   }
   expect(job?.steps.find((step) => step.id === "install")?.run).toBe(
-    "bun install --frozen-lockfile",
+    "scripts/bun-install.sh --frozen-lockfile",
   );
   // The baseline ratchet runs on pull requests against their base, and reads
   // their labels for the one way past it.
@@ -722,15 +724,10 @@ test("integration refuses cancelled heavy jobs even after every domain passed", 
 });
 
 test("e2e and quickstart start only with work, and the gate holds their results to the plan", () => {
-  for (const [name, display, flag] of [
-    ["quickstart", "quickstart (guides)", "quickstart"],
-  ] as const) {
+  for (const [name, flag] of [["quickstart", "quickstart"]] as const) {
     const job = workflow.jobs[name];
-    // A manual run of this job alone has no gate to report the required
-    // name, so the job carries it; everywhere else it must not.
-    expect(job?.name).toBe(
-      `\${{ github.event.inputs.only == '${name}' && '${name}' || '${display}' }}`,
-    );
+    // One job per guide, side by side; the gate carries the required name.
+    expect(job?.name).toBe(`${name} (\${{ matrix.guide }})`);
     expect(job?.needs).toBe("changes");
     expect(job?.if).toMatch(
       new RegExp(
@@ -853,14 +850,17 @@ test("the required e2e and quickstart names are gate jobs of this workflow, neve
   for (const job of Object.values(workflow.jobs)) {
     expect(job.permissions?.checks).toBeUndefined();
   }
-  // A manual run of e2e alone reports through the gate too: a shard under
-  // the required name could cover another shard's failure.
+  // A manual run of e2e or quickstart alone reports through the gate too: a
+  // shard or guide under the required name could cover another's failure.
   for (const [name, all] of [
     [
       "e2e",
       `contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all')`,
     ],
-    ["quickstart", "(github.event.inputs.only || 'all') == 'all'"],
+    [
+      "quickstart",
+      `contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')`,
+    ],
   ] as const) {
     const gate = workflow.jobs[`${name}-gate`];
     // It runs whenever it carries the name: a skipped check of a required
@@ -871,15 +871,11 @@ test("the required e2e and quickstart names are gate jobs of this workflow, neve
     expect(gate?.steps.map((s) => s.id)).toEqual(["verdict", "cancelled"]);
     expect(JSON.stringify(gate)).not.toContain("continue-on-error");
   }
-  // Outside the gates and a manual run of quickstart alone (see above), no
-  // job carries those names, so a skipped one cannot stand in.
+  // Outside the gates no job carries those names, so a skipped one cannot
+  // stand in.
   for (const [id, job] of Object.entries(workflow.jobs)) {
     if (id === "e2e-gate" || id === "quickstart-gate") continue;
-    const name = (job.name ?? id).replace(
-      /^\$\{\{ github\.event\.inputs\.only == 'quickstart' && 'quickstart' \|\| '(.*)' \}\}$/,
-      "$1",
-    );
-    expect(["e2e", "quickstart"]).not.toContain(name);
+    expect(["e2e", "quickstart"]).not.toContain(job.name ?? id);
   }
   expect(workflow.jobs.integration?.steps.map((s) => s.id)).toEqual([
     "verdict",
@@ -1196,8 +1192,7 @@ describe("the daily conformance run", () => {
       check: only('["all","check"]'),
       integration: only('["all","integration"]'),
       "e2e-gate": only('["all","e2e"]'),
-      "quickstart-gate":
-        "always() && (github.event.inputs.only || 'all') == 'all'",
+      "quickstart-gate": only('["all","quickstart"]'),
     });
     expect(names).toContain(`conformance (\${{ matrix.engine }})`);
   });
@@ -1579,7 +1574,7 @@ test("a heavy job that passed ran every step it carries", () => {
   // a status: only the after-the-fact checks and uploads have conditions.
   for (const [name, ran] of [
     ["e2e", ["scenario"]],
-    ["quickstart", ["guide", "api-guide"]],
+    ["quickstart", ["guide"]],
   ] as const) {
     const steps = workflow.jobs[name]?.steps ?? [];
     for (const id of ran) {
@@ -1640,3 +1635,107 @@ test.each(["k8s-replicas", "k8s-upgrade"])(
     );
   },
 );
+
+// A registry download that stalls past Bun's HTTP idle timeout or ends early
+// fails the whole install; scripts/bun-install.sh runs it once more.
+test("every bun install in a workflow or an image build runs once more on failure", () => {
+  const dir = join(import.meta.dir, "../.github/workflows");
+  const plain: string[] = [];
+  for (const file of readdirSync(dir).filter((f) => f.endsWith(".yml"))) {
+    const parsed = Bun.YAML.parse(readFileSync(join(dir, file), "utf8")) as {
+      jobs: Record<string, Job>;
+    };
+    for (const [name, job] of Object.entries(parsed.jobs))
+      for (const step of job.steps ?? []) {
+        const run = step.run ?? "";
+        if (!/\bbun install\b/.test(run)) continue;
+        // pages and install-rehearsal check out an older commit, which may
+        // not have the script yet.
+        if (
+          run.trim() ===
+          "bun install --frozen-lockfile || bun install --frozen-lockfile"
+        )
+          continue;
+        plain.push(`${file} ${name}: ${run}`);
+      }
+  }
+  expect(plain).toEqual([]);
+  for (const app of ["control-host", "worker"]) {
+    const source = readFileSync(
+      join(import.meta.dir, `../apps/${app}/Dockerfile`),
+      "utf8",
+    )
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#"))
+      .join("\n");
+    expect(source, app).not.toMatch(/\bbun install\b/);
+    const calls = source.match(/sh \/tmp\/bun-install\.sh /g) ?? [];
+    const mounts =
+      source.match(
+        /RUN --mount=type=bind,source=scripts\/bun-install\.sh,target=\/tmp\/bun-install\.sh \\\n/g,
+      ) ?? [];
+    expect(calls.length, app).toBeGreaterThan(0);
+    expect(mounts.length, app).toBe(calls.length);
+  }
+});
+
+describe("scripts/bun-install.sh", () => {
+  const script = join(import.meta.dir, "../scripts/bun-install.sh");
+  // A fake bun on PATH that records each call and fails the first `failures`.
+  function install(failures: number, env: Record<string, string> = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "bun-install-"));
+    try {
+      const calls = join(dir, "calls");
+      writeFileSync(
+        join(dir, "bun"),
+        `#!/bin/sh\necho "$BUN_CONFIG_HTTP_IDLE_TIMEOUT $*" >>"${calls}"\n[ "$(wc -l <"${calls}")" -gt ${failures} ]\n`,
+        { mode: 0o755 },
+      );
+      const result = Bun.spawnSync(
+        ["sh", script, "--frozen-lockfile", "--filter", "./apps/web"],
+        { env: { PATH: `${dir}:${process.env.PATH}`, ...env } },
+      );
+      return {
+        exitCode: result.exitCode,
+        stderr: result.stderr.toString(),
+        calls: readFileSync(calls, "utf8").trim().split("\n"),
+      };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("a first success runs bun install once, with a 60 s idle timeout", () => {
+    const result = install(0);
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toEqual([
+      "60 install --frozen-lockfile --filter ./apps/web",
+    ]);
+    expect(result.stderr).toBe("");
+  });
+
+  test("a failed install runs once more and passes on its result", () => {
+    const result = install(1);
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toEqual([
+      "60 install --frozen-lockfile --filter ./apps/web",
+      "60 install --frozen-lockfile --filter ./apps/web",
+    ]);
+    expect(result.stderr).toContain(
+      "::warning::bun install failed; running it once more",
+    );
+  });
+
+  test("two failed installs fail the step, with no third run", () => {
+    const result = install(2);
+    expect(result.exitCode).toBe(1);
+    expect(result.calls).toHaveLength(2);
+  });
+
+  test("an idle timeout the caller set is kept", () => {
+    const result = install(0, { BUN_CONFIG_HTTP_IDLE_TIMEOUT: "15" });
+    expect(result.calls).toEqual([
+      "15 install --frozen-lockfile --filter ./apps/web",
+    ]);
+  });
+});

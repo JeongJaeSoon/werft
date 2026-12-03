@@ -220,6 +220,7 @@ import {
 } from "./source-participation.ts";
 import { readSessionTask } from "./task-close.ts";
 import { openTaskLimit, writeTaskRequest } from "./task-open.ts";
+import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { withheldEventPayload } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
@@ -1406,6 +1407,8 @@ type TurnRead = {
   awaitingInput: boolean;
   creatorName: string | null;
   sourceDeletedAt: Date | null;
+  /** When the worker that last took the turn was launched. */
+  launchedAt: Date | null;
 };
 
 const turnWorkspace = sql`(SELECT ws.workspace_id FROM sessions ws WHERE ws.id = ${turns.sessionId})`;
@@ -1464,7 +1467,13 @@ function requesterView(row: {
 }
 
 function summarizeTurn(
-  { turn: row, awaitingInput, creatorName, sourceDeletedAt }: TurnRead,
+  {
+    turn: row,
+    awaitingInput,
+    creatorName,
+    sourceDeletedAt,
+    launchedAt,
+  }: TurnRead,
   checkpointRevision: number | null,
 ): TurnSummary {
   return {
@@ -1492,6 +1501,8 @@ function summarizeTurn(
     created_at: row.createdAt.toISOString(),
     started_at: row.startedAt?.toISOString() ?? null,
     ended_at: row.endedAt?.toISOString() ?? null,
+    context: turnContextOf(row.resultJson),
+    timing: turnTimingOf(row, launchedAt),
   };
 }
 
@@ -1721,9 +1732,15 @@ export function createPostgresSessionReader(
         awaitingInput: sql<boolean>`exists (${actionableOfTurn(db)})`,
         creatorName: users.displayName,
         sourceDeletedAt: turnSourceDeletedAt(sources),
+        launchedAt: workerLaunches.createdAt,
       })
       .from(turns)
-      .leftJoin(users, eq(users.id, turns.actorId));
+      .leftJoin(users, eq(users.id, turns.actorId))
+      .leftJoin(attempts, eq(attempts.id, turns.attemptId))
+      .leftJoin(
+        workerLaunches,
+        eq(workerLaunches.executionId, attempts.executionId),
+      );
 
   // A reason a newer build recorded reads as unknown after a rollback
   // rather than failing the whole detail.

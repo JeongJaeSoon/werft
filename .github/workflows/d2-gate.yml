@@ -36,6 +36,7 @@ on:
       - .dockerignore
       - apps/*/Dockerfile
       - bun.lock
+      - scripts/bun-install.sh
       - infra/compose*.yml
       - tests/e2e/compose.ci-mirror.yml
       - scripts/d2-gate/**
@@ -84,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
-      - run: bun install --frozen-lockfile
+      - run: scripts/bun-install.sh --frozen-lockfile
       # The runner's own daemon, as in ci.yml's e2e: the scheduler refuses one
       # older than Docker 28. Both overlays point every third-party
       # image and the Dockerfiles' base at the CI mirror.

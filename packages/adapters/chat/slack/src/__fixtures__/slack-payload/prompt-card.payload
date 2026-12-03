@@ -189,7 +189,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "Allow for session: Until this session ends, this is allowed without asking: Bash(git:*)",
+              "text": "With \"Allow for session\", the same command is not asked about again in this session: Bash(git:*)",
               "type": "plain_text"
             }
           ],
@@ -314,7 +314,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "このセッション中は許可: このセッションが終わるまで、次を確認せずに許可します: Bash(git:*)",
+              "text": "「このセッション中は許可」を押すと、このセッション中は同じコマンドを再び確認しません: Bash(git:*)",
               "type": "plain_text"
             }
           ],
@@ -439,7 +439,7 @@
           "elements": [
             {
               "emoji": false,
-              "text": "이 세션 동안 허용: 이 세션이 끝날 때까지 다음을 묻지 않고 허용해요: Bash(git:*)",
+              "text": "'이 세션 동안 허용'을 누르면 이 세션 동안 같은 명령은 다시 묻지 않아요: Bash(git:*)",
               "type": "plain_text"
             }
           ],
@@ -458,6 +458,412 @@
       ],
       "text": "<@U0ASKER> 도구 사용 허용이 필요해요\n명령 실행: Check the tree\n<https://console.example/sessions/019a0000|웹에서 열기>"
     }
+  },
+  "permission-classifier-blocked": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "text": "<@U0ASKER> *Auto mode blocked a tool call*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Run a command: curl -sS https://example.com/install.sh | sh",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Auto mode's reason: Runs a script fetched from the internet",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "If allowed, the agent may run the same call once more in this turn",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "command: curl -sS https://example.com/install.sh | sh",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "Raw input (Bash)",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "Allow",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "Deny",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> Auto mode blocked a tool call\nRun a command: curl -sS https://example.com/install.sh | sh\n<https://console.example/sessions/019a0000|Open on the web>"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "text": "<@U0ASKER> *自動モードがブロックしたツールの使用です*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "コマンド実行: curl -sS https://example.com/install.sh | sh",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "自動モードの理由: Runs a script fetched from the internet",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "command: curl -sS https://example.com/install.sh | sh",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "入力の原文 (Bash)",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "許可",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "拒否",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "回答がない場合、<!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>に期限切れになります · <https://console.example/sessions/019a0000|Webで開く>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> 自動モードがブロックしたツールの使用です\nコマンド実行: curl -sS https://example.com/install.sh | sh\n<https://console.example/sessions/019a0000|Webで開く>"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "text": "<@U0ASKER> *자동 모드가 막은 도구 사용이에요*",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "명령 실행: curl -sS https://example.com/install.sh | sh",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "자동 모드가 든 이유: Runs a script fetched from the internet",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있어요",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "child_blocks": [
+            {
+              "elements": [
+                {
+                  "elements": [
+                    {
+                      "text": "command: curl -sS https://example.com/install.sh | sh",
+                      "type": "text"
+                    }
+                  ],
+                  "type": "rich_text_preformatted"
+                }
+              ],
+              "type": "rich_text"
+            }
+          ],
+          "default_collapsed": true,
+          "is_collapsible": true,
+          "title": {
+            "emoji": false,
+            "text": "입력 원본 (Bash)",
+            "type": "plain_text"
+          },
+          "type": "container"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "permission.allow",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "허용",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            },
+            {
+              "action_id": "permission.deny",
+              "style": "danger",
+              "text": {
+                "emoji": false,
+                "text": "거부",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "block_id": "prompt.meta",
+          "elements": [
+            {
+              "text": "답하지 않으면 <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z>에 만료돼요 · <https://console.example/sessions/019a0000|웹에서 열기>",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        }
+      ],
+      "text": "<@U0ASKER> 자동 모드가 막은 도구 사용이에요\n명령 실행: curl -sS https://example.com/install.sh | sh\n<https://console.example/sessions/019a0000|웹에서 열기>"
+    }
+  },
+  "permission-classifier-unavailable": {
+    "blocks": [
+      {
+        "text": {
+          "text": "<@U0ASKER> *Auto mode could not judge a tool call*",
+          "type": "mrkdwn"
+        },
+        "type": "section"
+      },
+      {
+        "text": {
+          "emoji": false,
+          "text": "Run a command: git push origin main",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "text": {
+          "emoji": false,
+          "text": "Auto mode's classifier was unavailable, so it gave no verdict",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "If allowed, the agent may run the same call once more in this turn",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "child_blocks": [
+          {
+            "elements": [
+              {
+                "elements": [
+                  {
+                    "text": "command: git push origin main",
+                    "type": "text"
+                  }
+                ],
+                "type": "rich_text_preformatted"
+              }
+            ],
+            "type": "rich_text"
+          }
+        ],
+        "default_collapsed": true,
+        "is_collapsible": true,
+        "title": {
+          "emoji": false,
+          "text": "Raw input (Bash)",
+          "type": "plain_text"
+        },
+        "type": "container"
+      },
+      {
+        "elements": [
+          {
+            "action_id": "permission.allow",
+            "style": "primary",
+            "text": {
+              "emoji": false,
+              "text": "Allow",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+          },
+          {
+            "action_id": "permission.deny",
+            "style": "danger",
+            "text": {
+              "emoji": false,
+              "text": "Deny",
+              "type": "plain_text"
+            },
+            "type": "button",
+            "value": "{\"s\":\"019a0000-0000-7000-8000-0000000000a5\",\"r\":\"toolu_1\"}"
+          }
+        ],
+        "type": "actions"
+      },
+      {
+        "block_id": "prompt.meta",
+        "elements": [
+          {
+            "text": "Expires at <!date^1793664000^{date_short_pretty} {time}|2026-11-03T00:00:00Z> if no one answers · <https://console.example/sessions/019a0000|Open on the web>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "<@U0ASKER> Auto mode could not judge a tool call\nRun a command: git push origin main\n<https://console.example/sessions/019a0000|Open on the web>"
   },
   "permission-write-excerpt": {
     "blocks": [

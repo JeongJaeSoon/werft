@@ -14,6 +14,42 @@ const ALLOW = "Allow: Bash · 0192f0c4";
 const DENY = "Deny: Bash · 0192f0c4";
 
 describe("ApprovalRow", () => {
+  test("자동 모드가 막은 호출은 줄 아래에 이유와 한 번 다시 실행된다는 안내를 보인다", () => {
+    const view = render(
+      <ApprovalRow
+        request={{
+          ...REQUEST,
+          classifier: {
+            verdict: "unavailable",
+            reason: "Classifier unavailable",
+          },
+        }}
+        messages={{
+          ...MESSAGES,
+          classifier: {
+            blocked: "blocked",
+            unavailable: "not judged",
+            reason: (reason) => `Why: ${reason}`,
+            unavailableReason: "no verdict",
+            once: "once more",
+          },
+        }}
+        onAllow={() => {}}
+        onDeny={() => {}}
+        now={NOW}
+      />,
+    );
+    const note = view.container.querySelector(
+      '[data-slot="classifier-note"]',
+    ) as HTMLElement;
+    // The engine's words stay in the audit; the card says it in its language.
+    expect(note.textContent).toBe("not judgedno verdictonce more");
+    // The answer buttons stay the two of any request.
+    expect(view.getByRole("button", { name: ALLOW })).toBeTruthy();
+    expect(view.getByRole("button", { name: DENY })).toBeTruthy();
+    expect(view.getAllByRole("button")).toHaveLength(2);
+  });
+
   test("답 버튼은 보이는 글자로 시작하고 무엇을 승인하는지 이름에 담는다", () => {
     const { getByRole } = render(
       <ApprovalRow

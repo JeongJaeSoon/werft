@@ -290,6 +290,26 @@ export async function checkRender(
       problems.push(
         `${name} may hold only letters, digits and . _ ~ - (it goes into DATABASE_URL unescaped)`,
       );
+  const appPassword = env("migrate", "POSTGRES_APP_PASSWORD") ?? "";
+  if (!URL_SAFE.test(appPassword))
+    problems.push(
+      "POSTGRES_APP_PASSWORD may hold only letters, digits and . _ ~ - (it goes into DATABASE_URL unescaped)",
+    );
+  else if (appPassword === env("postgres", "POSTGRES_PASSWORD"))
+    problems.push(
+      "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD: an app that holds the superuser's password is not held to its own role",
+    );
+  // The superuser is migrate's alone: an app that connects as it can read
+  // the server's files and make roles.
+  const superuser = `//${env("postgres", "POSTGRES_USER") ?? ""}:`;
+  for (const [name, service] of Object.entries(services))
+    if (
+      name !== "migrate" &&
+      service.environment?.DATABASE_URL?.includes(superuser)
+    )
+      problems.push(
+        `service ${name} must connect to postgres as the apps' role, not as POSTGRES_USER`,
+      );
   // The egress proxy exits on a shorter token and restarts forever.
   for (const service of ["api", "egress-proxy"])
     if ((env(service, "EGRESS_AUTHORIZER_TOKEN") ?? "").length < 32)

@@ -36,6 +36,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
+  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
@@ -120,7 +121,10 @@ import {
 } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
-import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
+import {
+  wireSlackChannelMembers,
+  wireSlackSessionPlace,
+} from "../wiring/slack-api.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   type SlackOutbound,
@@ -239,6 +243,8 @@ export function slackSessionHandler(deps: {
   notices: SlackNoticeSink;
   slackApiUrl?: string;
   inbox?: Pick<SurfaceInboundEventStore, "renew" | "followers">;
+  /** What a stop word interrupts a running turn with. */
+  interrupts?: Pick<ReturnType<typeof createInterruptService>, "interrupt">;
   /** The pass's catalog, already read. No timer reads it again. */
   catalog?: ReturnType<typeof slackCatalog>;
   /** Slack's answers about channels and people, kept across passes. */
@@ -309,10 +315,12 @@ export function slackSessionHandler(deps: {
     stops: createSessionStop({
       authorization,
       stops: createPostgresSessionStops(db),
-      interrupts: createInterruptService({
-        authorization,
-        store: createPostgresTurnInterrupts(db, { logger }),
-      }),
+      interrupts:
+        deps.interrupts ??
+        createInterruptService({
+          authorization,
+          store: createPostgresTurnInterrupts(db, { logger }),
+        }),
     }),
     agentDetails: agentStore,
     releaseRepositoryUnusable: async (workspaceId, releaseId) => {
@@ -392,6 +400,13 @@ function slackSessionServices(deps: {
     credentials,
     callerLimits: createPostgresCallerLimitGate(db, logger),
     limits: installationConfigOf(db, logger).sessionLimits,
+    place: wireSlackSessionPlace({
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      bindings: createPostgresSurfaceBindingStore(db),
+      channels: createPostgresSessionPlaceChannels(db),
+    }),
   });
   return { authorization, sessions, channelMembers };
 }
@@ -698,6 +713,15 @@ export async function main(
       botToken,
       delivery,
       bindings: createPostgresSurfaceBindingStore(db),
+      // An approval wait's direct message the reconciler could not place in
+      // a private channel asks Slack here, where Slack may be asked.
+      members: wireSlackChannelMembers({
+        apiUrl: slackApiUrlFrom(environment),
+        appStore: createPostgresSlackAppStore(db, secretKey),
+        secrets: () => createPostgresSecretStore(db, secretKey),
+        store: createPostgresChannelMemberStore(db),
+        logger,
+      }),
       logger,
       consoleOrigin,
       batchSize: settings.batchSize,

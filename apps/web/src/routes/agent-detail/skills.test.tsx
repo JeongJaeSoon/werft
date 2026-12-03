@@ -54,7 +54,7 @@ function attached(
   return {
     name,
     scope: "agent",
-    mode: "optional",
+    mode: "required",
     follows: false,
     availability: "ok",
     version: version(name, n),
@@ -69,6 +69,7 @@ function librarySkill(name: string, n: number): Skill {
     git: null,
     pending_count: 0,
     versions: [version(name, n)],
+    attachable_version_ids: [version(name, n).id],
     workspace_attachment: null,
   };
 }

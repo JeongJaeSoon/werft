@@ -25,12 +25,12 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# push 요청의 receipt는 세션을 연 key가 아닌 두 번째 key로 읽는다.
+# The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
-# 권한 요청과 질문에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+# A key cannot answer a permission request or a question. The person who opened the session (the demo owner) answers with the cookie of a web login.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
   sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
@@ -109,7 +109,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 선택 필드 `title`로 세션 이름을 줄 수 있다. 주면 공백·줄바꿈 연속을 공백 하나로 줄이고 앞뒤를 자른 값이 그대로 저장된다. 그 뒤로 비거나 80자(grapheme cluster, 이모지·결합 문자 하나가 1자)를 넘으면 400이다. 생략하면 첫 `message`에서 모델을 부르지 않고 같은 규칙으로 만든다. 공백을 줄인 결과가 80자 이하면 그대로 쓰고, 넘으면 앞 79자에서 끝 공백을 떼고 `…`를 붙인다. 같은 메시지는 늘 같은 제목이 된다. 공백만 있는 메시지면 `title`은 `null`이다. 이 필드가 생기기 전 세션도 backfill하지 않고 `null`로 읽힌다. 화면은 이때 세션 id를 보여 준다.
 
-`title`은 `GET /v1/sessions` 목록 항목과 `GET /v1/sessions/{id}` 상세에 있다. 이름을 바꾸려면 `PATCH /v1/sessions/{id}`(`updateSession`)에 `{"title": "..."}`를 보낸다. Idempotency-Key는 필요 없고, 같은 규칙으로 정리해 저장하며, 응답은 200과 상세 본문이다. 세션 `revision`은 오르지 않고 receipt도 남지 않는다. 제목이 실제로 바뀌면 SSE에 `status` 이벤트가 하나 생기고 `data.data.title`에 새 제목이 실린다(`phase`는 그때의 세션 status). 같은 제목이면 이벤트가 없다. 바꿀 수 있는 사람은 만든 사람(key가 만든 세션이면 그 key), 그 에이전트의 관리자, admin이다. 응답이 상세 본문이므로 key에는 `sessions:write`와 `sessions:read`가 둘 다 있어야 한다. 공유로 보기만 하는 사람은 403(`reason_code: role`), 볼 수 없는 사람은 404다.
+`title`은 `GET /v1/sessions` 목록 항목과 `GET /v1/sessions/{id}` 상세에 있다. 이름을 바꾸려면 `PATCH /v1/sessions/{id}`(`updateSession`)에 `{"title": "..."}`를 보낸다. Idempotency-Key는 필요 없고, 같은 규칙으로 정리해 저장하며, 응답은 200과 상세 본문이다. 세션 `revision`은 오르지 않고 receipt도 남지 않는다. 제목이 실제로 바뀌면 SSE에 `status` 이벤트가 하나 생기고 `data.data.title`에 새 제목이 실린다(`phase`는 그때의 세션 status). 같은 제목이면 이벤트가 없다. 바꿀 수 있는 사람은 만든 사람, 그 에이전트의 관리자, admin이다. 세션에 만든 사람의 user id가 기록돼 있으면 그 user id로, 기록돼 있지 않으면 만든 key로 판단한다. key로 부를 때 비교하는 user id는 그 key를 발급한 사람의 것이다. 응답이 상세 본문이므로 key에는 `sessions:write`와 `sessions:read`가 둘 다 있어야 한다. 공유로 보기만 하는 사람은 403(`reason_code: role`), 볼 수 없는 사람은 404다.
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
@@ -204,6 +204,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
 - 배경 작업이 끝난 뒤 engine이 스스로 낸 답은 그 turn의 이벤트로 온다. 이벤트의 `turn_id`가 그 turn이고 `data.after_turn`이 `true`다. turn이 끝날 때까지의 답만 보려면 `after_turn`이 없는 이벤트만 본다.
 - 메시지 없이 쉬던 세션의 worker가 idle 시간이 차서 끝날 때 배경 작업이 아직 살아 있으면, 5분을 더 기다린 뒤 그 작업을 멈추고, engine이 그 사실에 답하기를 기다렸다가(최대 1분) checkpoint를 찍고 끝난다. SSE에 `system` 이벤트(`subtype: "background_tasks_stopped"`, `commands`)가 한 번 온다. `commands`는 멈춘 프로세스의 명령 이름이고 인자는 들어 있지 않다. 다음 turn의 engine 입력에도 같은 사실이 한 줄 붙는다. 그 작업이 다시 필요하면 다음 메시지에서 다시 띄워 달라고 한다.
 - 그 사이(5분 유예 중이거나 그 전)에 worker가 종료 신호를 받으면(배포, 노드 정리) 기다리지 않고 바로 배경 작업을 멈추고, 같은 방법으로 checkpoint를 찍은 뒤 끝난다. 그 checkpoint를 찍지 못하면 세션은 복구 결정을 기다린다.
+- idle 시간이 찼을 때 checkpoint를 찍지 못하면(작업 공간이 저장 한도를 넘는 등) worker는 끝나지 않고 세션에 붙어 있다. 다음 메시지는 그 worker가 받아 이어 가므로 409를 받지 않는다. worker는 idle 시간이 찰 때마다 다시 찍어 보고, 찍히면 그때 끝난다. 그동안 worker 자리 하나를 계속 쓴다.
 - checkpoint 게시가 저장소나 control plane의 일시 오류로 실패하면(`publish_failed`) worker가 같은 turn의 checkpoint를 다시 시도한다. 그동안 다음 메시지는 queue에 남고, 재시도가 성공하면 바로 시작한다. 첫 실패부터 2분이 지나면 새 재시도를 시작하지 않고(하던 시도는 마친다) `publish_failed`가 보이는 채로 다음 메시지를 시작한다.
 
 ## 5. SSE로 진행 보기와 Last-Event-ID 재연결

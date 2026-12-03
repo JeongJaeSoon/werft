@@ -21,7 +21,8 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
 FROM ${BUN_IMAGE} AS web
 WORKDIR /app
 COPY --from=manifests /app/ ./
-RUN bun install --frozen-lockfile --filter ./apps/web
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
 COPY apps/web ./apps/web
 COPY packages ./packages
 RUN bun run --cwd apps/web build \
@@ -32,7 +33,8 @@ WORKDIR /app
 COPY --from=manifests /app/ ./
 # --filter limits the install to the one app this image runs, which is what
 # keeps @anthropic-ai/* out of it; the lockfile stays frozen either way.
-RUN bun install --frozen-lockfile --production \
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --production \
     --filter ./apps/control-host \
   && test ! -e node_modules/@anthropic-ai
 COPY apps ./apps
@@ -177,6 +179,20 @@ ENTRYPOINT ["/usr/bin/tini", "-s", "--", "/usr/local/bin/docker-entrypoint.sh"]
 # metrics endpoint; `<scheduler|reconciler|slack>` runs that role's pass loop
 # (compose's services); add `--once` for one pass.
 CMD ["bun", "run", "apps/control-host/src/main.ts", "api"]
+
+# The fake-model stack's MCP server (infra/compose.local.yml `fake-mcp`):
+# testkit with the packages it imports installed here, so the server starts
+# without fetching any. A fresh clone has no node_modules for a checkout
+# mount to resolve them from, and bun's fetch at start could outlast the
+# healthcheck. Nothing publishes it.
+FROM ${BUN_IMAGE} AS fake-mcp
+WORKDIR /app
+COPY --from=manifests /app/ ./
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./packages/testkit
+COPY packages/testkit ./packages/testkit
+USER 1000:1000
+CMD ["bun", "run", "packages/testkit/src/fake-mcp-main.ts"]
 
 # The local stack's image (scripts/local.sh, the e2e and kind stacks): the
 # published image plus what they run from it: testkit's fake git host and

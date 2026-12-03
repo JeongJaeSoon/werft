@@ -30,6 +30,8 @@ outcome: "永続 S3 を使うサーバーの ready 応答を確認します"
 
 設置方法は二つです。既定は `v*` リリースの GitHub Release に添付されたバンドル(`werft-test-ops-<tag>.tar.gz`)で、checkout とホストの Bun なしに設置します。リポジトリ checkout はすべての公開タグ(`main-<12>`、`v<version>`)に使えます。どちらでも compose ファイルと `scripts/test-ops.sh` は取得したディレクトリから読み、イメージはビルドしません。バンドルは `upgrade`、`backup`、`reseed`、`restore-drill` を拒否します。これらは同じ env ファイルと状態ディレクトリのまま、そのリリースの `source_commit` を checkout したリポジトリで実行します。
 
+バンドルには `compose.fake-model.yml` と `compose.mock-slack.yml` がありません。この二つはリポジトリの `infra/` にだけあるので、fake モデルや mock Slack で試すには checkout を使います。Docker Engine と Compose のインストール手順はこのページにありません。[Docker の公式ドキュメント](https://docs.docker.com/engine/install/)で、上の表のバージョン以上を先に入れてください。バンドルで設置したホストも、アップグレードするときは checkout と Bun が必要です([単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업))。
+
 - まず [XFS ディスク](/run-server/self-hosting/prepare-xfs)と [checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket)を準備します。
 - リモート bootstrap 前に[アクセス経路](/run-server/self-hosting/access)を決めます。
 - 設置環境ごとに別の project、設置 id、秘密ファイル、状態ディレクトリを使います。
@@ -124,13 +126,14 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
 | `--settings-document` | 任意。既定値は `/etc/werft/settings.json`。下の設定文書の絶対パス |
 | `--api-port`、`--postgres-port` | 任意。下のポートの表の `TEST_OPS_API_PORT`、`TEST_OPS_POSTGRES_PORT` になります |
 
-`init-config` は `POSTGRES_PASSWORD`（32 文字 hex）、`EGRESS_AUTHORIZER_TOKEN`（48 文字 hex）、`PLATFORM_SECRET_KEY`（64 文字 hex）をランダムな値で埋めます。`EXECUTION_WORKSPACE_QUOTA=on` と provider・Git host の credential allowlist は例の値のままです。`CONSOLE_ORIGIN` とポートは `deploy` の前に決めます。最初の `deploy` がこの値でコンテナを作ります。設置後に変えるには、env ファイルを直して `scripts/test-ops.sh start` で同じ release を再適用します。バンドルでも checkout でもこのコマンドを使い、`upgrade` は要りません。実行中の環境でも、`start` は変わった値を受け取る api・scheduler・reconciler・slack・maintenance とその依存サービスのコンテナだけを作り直し、volume と記録された release はそのまま残します。`start: done` の行が出れば反映されています。
+`init-config` は `POSTGRES_PASSWORD` と `POSTGRES_APP_PASSWORD`（それぞれ 32 文字 hex）、`EGRESS_AUTHORIZER_TOKEN`（48 文字 hex）、`PLATFORM_SECRET_KEY`（64 文字 hex）をランダムな値で埋めます。`EXECUTION_WORKSPACE_QUOTA=on` と provider・Git host の credential allowlist は例の値のままです。`CONSOLE_ORIGIN` とポートは `deploy` の前に決めます。最初の `deploy` がこの値でコンテナを作ります。設置後に変えるには、env ファイルを直して `scripts/test-ops.sh start` で同じ release を再適用します。バンドルでも checkout でもこのコマンドを使い、`upgrade` は要りません。実行中の環境でも、`start` は変わった値を受け取る api・scheduler・reconciler・slack・maintenance とその依存サービスのコンテナだけを作り直し、volume と記録された release はそのまま残します。`start: done` の行が出れば反映されています。
 
 env ファイルを自分で書くには、取得したディレクトリの `infra/test-ops.env.example` を運用者所有の `0600` で `/etc/werft/test-ops.env` にコピーし、エディターで次を設定します。
 
 | 変数 | 値 |
 | --- | --- |
 | `POSTGRES_PASSWORD` | ランダムな値。英字、数字、`.` `_` `~` `-` だけを使います |
+| `POSTGRES_APP_PASSWORD` | ランダムな値。同じ文字だけを使い、`POSTGRES_PASSWORD` と違う値にします。アプリが DB に接続する role `werft_app` のパスワードです |
 | `EGRESS_AUTHORIZER_TOKEN` | 32 文字以上のランダムな値 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32` の 64 文字 hex。失うと保存した資格情報を読めなくなります。この設置はキーをこの変数で受け取るため、キーをファイルで渡す `PLATFORM_SECRET_KEY_FILE` は一緒に置きません。両方あってキーが違うと api と slack は起動しません |
 | `CONSOLE_ORIGIN` | `--console-origin` と同じ値。env の例にはこの行がないため、自分で追加します |
@@ -159,6 +162,8 @@ env ファイルを自分で書くには、取得したディレクトリの `in
 `preflight` は範囲外のポート、二つのサービスが同じポートを使う値、形式の誤った URL を拒否します。設置後にポートを変えるには、env ファイルを直して `scripts/test-ops.sh start` で同じ release を再適用します。トンネルと `curl` のポートも合わせて変えます。`TEST_OPS_LOCALSTACK_PORT` を変えると LocalStack コンテナが作り直されて object がすべて消えるため、`preflight` は実行中のポートと違う値を拒否します。`scripts/test-ops.sh backup --stop` でバックアップし、env ファイルを直してから、そのバックアップで `reseed` を呼びます。
 
 env ファイルを `/etc/werft/test-ops.env` 以外の場所に置く場合は、スクリプトを呼ぶたびに `TEST_OPS_ENV_FILE` にそのパスを渡します。
+
+スクリプトは compose を `env -i` で呼ぶので、シェルに渡した環境変数は捨てられ、env ファイルの値だけが使われます。引き継ぐのは `PATH` と `HOME`、設定されている場合の `DOCKER_HOST`・`DOCKER_CONTEXT`・`DOCKER_CONFIG`・`DOCKER_CERT_PATH`・`DOCKER_TLS_VERIFY`、release のイメージ(`API_IMAGE`・`WORKER_IMAGE`・`EGRESS_PROXY_IMAGE` と worker runtime の値)だけです。そのため `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` のような値を `export` したりコマンドの前に付けたりしても適用されません。env ファイルに書き、`scripts/test-ops.sh start` で同じ release をもう一度適用します。
 
 モデル key は設置後にコンソールのモデル接続で入力するため、`ANTHROPIC_API_KEY` は空のままにします。ただし `v0.1.0` タグでは compose がこれを必須とし、空のままだと `preflight` が exit 1 で終わるため、env ファイルにモデル key (または後でコンソールで差し替える仮の値) を入れます。`PLATFORM_SECRET_KEY` を失うと保存した資格情報を読めなくなるため、別途安全にバックアップします。
 

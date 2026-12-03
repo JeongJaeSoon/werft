@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import {
   type ConversationInputId,
   DEFAULT_USER_LOCALE,
+  type PermissionClassifier,
   pendingQuestionSchema,
+  permissionClassifierSchema,
   RESPONSE_LANGUAGE_VALUES,
   type RuntimeKind,
   rememberRuleSchema,
@@ -141,6 +143,7 @@ import {
   type WaitingTurnAlias,
   waitingTurnColumns,
   workerLaunchesJoined,
+  workspaceToolsSkippedOfTurn,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -550,7 +553,9 @@ const outboxRow = (alias: OutboxAlias) =>
 // group waits no more, so it goes regardless. A direct message also needs its
 // person still the agent's admin (or, told as the requester, still a member)
 // with the Slack account it goes to still linked. Whether they are in a
-// private channel was read when it was written, from the cached list.
+// private channel was read when it was written, from the cached list; one
+// that list could not say carries the channels (`member_of`), and the
+// sender asks Slack before it goes.
 const approvalWaits = (db: Database, row: SQL) => sql`(
   ${row}.dedupe_key ~ '^approval_wait:[0-9]+:[a-z0-9_]+:[0-9a-f-]{36}(:|$)'
   AND (split_part(${row}.dedupe_key, ':', 3) = 'expired' OR ${parkedGroupWaits(
@@ -602,6 +607,13 @@ function rememberOfferOf(
         : { ruleContent: rule.rule_content }),
     })),
   };
+}
+
+function classifierOf(
+  stored: unknown,
+): { classifier: PermissionClassifier } | object {
+  const parsed = permissionClassifierSchema.safeParse(stored);
+  return parsed.success ? { classifier: parsed.data } : {};
 }
 
 function questionPrompt({
@@ -1161,7 +1173,20 @@ export function createPostgresSlackOutboxStore(
           ),
         )
         .limit(1);
-      return row?.locale ?? null;
+      if (row?.locale != null || reader.agentId === undefined) {
+        return row?.locale ?? null;
+      }
+      // No Werft language of the reader's: the agent card's, as its active
+      // release fixed it, as the thread's own lines read.
+      const [agent] = rowsOf<{ locale: UserLocale | null }>(
+        await db.execute(
+          sql`SELECT ${noticeLocale(
+            sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ${reader.agentId}::uuid)`,
+            sql`NULL`,
+          )} AS locale`,
+        ),
+      );
+      return agent?.locale ?? null;
     },
 
     async aiLabelFor({ agentId, sessionId, turnId }) {
@@ -1590,6 +1615,7 @@ export function createPostgresSlackOutboxStore(
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
+          workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
         })
         .from(sessionLinks)
         .innerJoin(
@@ -1690,9 +1716,11 @@ export function createPostgresSlackOutboxStore(
           turnRowId,
           status,
           attemptId: _,
+          workspaceToolsSkipped,
           ...row
         }): SurfaceUnansweredTurn => ({
           ...row,
+          ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)
@@ -2245,6 +2273,7 @@ export function createPostgresSlackOutboxStore(
           input?: unknown;
           questions?: unknown;
           remember_offer?: unknown;
+          classifier?: unknown;
         };
         if (stored.kind !== "permission" || typeof stored.tool !== "string") {
           prompts.push(
@@ -2268,6 +2297,7 @@ export function createPostgresSlackOutboxStore(
                 input,
               ),
               ...rememberOfferOf(stored.remember_offer),
+              ...classifierOf(stored.classifier),
               expiresAt: expiresAt.toISOString(),
             },
           },

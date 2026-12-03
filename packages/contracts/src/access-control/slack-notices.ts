@@ -101,6 +101,13 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "요청하신 대로 작업을 시작하기 전에 멈추고 닫았어요. 기다리던 글 {count}개도 처리하지 않았어요. 다시 하려면 새로 맡겨 주세요.",
   nothingToStop: "지금 멈출 작업이 없어요.",
   stopNotPermitted: "작업을 맡긴 사람만 멈출 수 있어요",
+  // The session refused the stop for good. Input queued before the refused
+  // interrupt may already be cancelled, so the line does not promise either way.
+  stopFailed:
+    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 웹의 세션에서 확인해 주세요",
+  // Every try of the stop failed in a way that may clear later.
+  stopGaveUp:
+    "작업을 멈추지 못했어요. 기다리던 글은 취소됐을 수 있어요. 잠시 뒤 다시 말해 주세요",
   taskCloseNotPermitted: "이 작업을 닫을 권한이 없어요",
   // A press whose value is not of the message pressed (surface_mismatch).
   pressMismatch: "이 메시지에서는 그 요청을 처리할 수 없어요",
@@ -183,7 +190,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "이 설치의 저장 한도에 남은 자리가 모자라 이 요청을 받지 못했어요. 관리자에게 한도를 올려 달라고 요청하세요",
   // Once in each thread whose turns not started yet were cancelled as the
   // agent's conversation switch left on.
-  rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.",
+  rolloutLowered: "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
+  // Under a turn's answer, once: the workspace's MCP servers were not
+  // used where another organization or a guest takes part.
+  workspaceToolsSharedChannel:
+    "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  workspaceToolsRequester:
+    "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // Slack could not tell whether the place is shared, or who asked.
+  workspaceToolsUnconfirmed:
+    "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
   // Once per request no one may answer where it was asked: in a private
   // channel no one in it may, elsewhere the agent has no one to.
   noApprover:
@@ -296,6 +312,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
     stopNotPermitted: "作業を依頼した人だけが止められます",
+    stopFailed:
+      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。Webのセッションで確認してください",
+    stopGaveUp:
+      "作業を止められませんでした。待っていたメッセージは取り消された可能性があります。しばらくしてからもう一度伝えてください",
     taskCloseNotPermitted: "この作業を閉じる権限がありません",
     pressMismatch: "このメッセージからはその操作はできません",
     pressEarlierCard:
@@ -350,6 +370,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "この環境の保存容量の上限に空きが足りず、このリクエストを受け付けられませんでした。管理者に上限を上げるよう依頼してください",
     rolloutLowered:
       "このエージェントは現在オフになっているため、リクエストを処理できませんでした。",
+    workspaceToolsSharedChannel:
+      "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+    workspaceToolsRequester:
+      "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
+    workspaceToolsUnconfirmed:
+      "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
     noApprover:
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
@@ -445,6 +471,10 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
     stopNotPermitted: "Only the person who asked for this task can stop it",
+    stopFailed:
+      "I couldn't stop the task. Waiting messages may have been cancelled. Check its session on the web",
+    stopGaveUp:
+      "I couldn't stop the task. Waiting messages may have been cancelled. Ask again in a moment",
     taskCloseNotPermitted: "You don't have permission to close this task",
     pressMismatch: "That request can't be made from this message",
     pressEarlierCard:
@@ -498,6 +528,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "This installation's storage limit has too little room left, so this request was not taken. Ask an administrator to raise the limit",
     rolloutLowered:
       "This agent is turned off right now, so your request could not be handled.",
+    workspaceToolsSharedChannel:
+      "This channel is shared with another organization, so tools connected to the workspace were not used",
+    workspaceToolsRequester:
+      "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
+    workspaceToolsUnconfirmed:
+      "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
     noApprover:
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:

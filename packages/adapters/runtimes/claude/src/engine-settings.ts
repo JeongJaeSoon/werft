@@ -34,8 +34,9 @@ export function engineAllowedTools(names: Iterable<string>): string[] {
  * the classifier judges the policy's judged lines and the routine commands of
  * their programs alike; an `ask` rule still goes to a person, never to the
  * classifier, and what a `deny` rule names is refused before either. The
- * engine skips the classifier for what it would allow in acceptEdits (a file
- * edit inside the workspace, `sed -i` on one, `mkdir` there).
+ * engine skips the classifier for a file tool's call it would allow in
+ * acceptEdits (a file edit inside the workspace); a shell line that edits or
+ * makes a file there (`sed -i`, `mkdir`) is judged like any other.
  *
  * An allow rule loses to a deny or ask rule of the same name, as every allow
  * does: the engine judges deny, then ask, then allow.
