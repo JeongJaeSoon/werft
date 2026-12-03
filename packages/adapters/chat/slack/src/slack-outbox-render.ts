@@ -308,9 +308,9 @@ export function slackOutboxPresentation(
 // Group notifications as Slack controls, and the bare words an app could
 // have Slack turn into them. The agent never calls a whole channel or group.
 const GROUP_CONTROL =
-  /(^|[ \t]+)?(?:<!(?:here|channel|everyone)(?:\|[^<>\n]*)?>|<!subteam\^[^<>\n]*>)([ \t]+)?/gim;
+  /(^|(?<![ \t])[ \t]+)?(?:<!(?:here|channel|everyone)(?:\|[^<>\n]*)?>|<!subteam\^[^<>\n]*>)([ \t]+)?/gim;
 const GROUP_WORD =
-  /(^|[ \t]+)?(?<![A-Za-z0-9@.])@(?:here|channel|everyone)(?![A-Za-z0-9])([ \t]+)?/gim;
+  /(^|(?<![ \t])[ \t]+)?(?<![A-Za-z0-9@.])@(?:here|channel|everyone)(?![A-Za-z0-9])([ \t]+)?/gim;
 
 // One space stays where the mention stood between two words.
 const dropSpaced = (_: string, before?: string, after?: string) =>
@@ -418,10 +418,145 @@ function slackUrlRefs(raw: string): { channels: string[]; teams: string[] } {
   return refs;
 }
 
-// A Markdown link, a Slack control, a URL (any scheme, or a Slack host Slack
-// links without one), or a bare channel id.
-const SLACK_REFERENCE =
-  /\[([^\]\n]*)\]\(\s*<?([^()\s<>]+)>?\s*\)|<([^<>\n]+)>|((?:[A-Za-z][A-Za-z0-9+.-]*:\/\/|\b(?:[A-Za-z0-9-]+\.)*slack\.com\/)[^\s<>()[\]|"'`]*)|(?<![A-Za-z0-9])([CGD](?=[A-Z0-9]*\d)[A-Z0-9]{8,11})(?![A-Za-z0-9])/gi;
+const MARKDOWN_LINK = /\[([^\]\n]*)\]\(\s*<?([^()\s<>]+)>?\s*\)/y;
+const SLACK_CONTROL = /<([^<>\n]+)>/y;
+const BARE_CHANNEL_ID =
+  /(?<![A-Za-z0-9])[CGD](?=[A-Z0-9]*\d)[A-Z0-9]{8,11}(?![A-Za-z0-9])/iy;
+const URL_STOP = /[\s<>()[\]|"'`]/;
+
+const isAlnum = (code: number) =>
+  (code >= 48 && code <= 57) ||
+  (code >= 65 && code <= 90) ||
+  (code >= 97 && code <= 122);
+const isLetter = (code: number) => isAlnum(code) && code > 57;
+const DOT = 46;
+const DASH = 45;
+
+export type SlackReferenceReplacer = (
+  whole: string,
+  markdownLabel?: string,
+  markdownUrl?: string,
+  control?: string,
+  bare?: string,
+  id?: string,
+) => string;
+
+/**
+ * The text with each Slack reference replaced, leftmost first, trying at
+ * each place in turn: a Markdown link, a Slack control, a URL (any scheme,
+ * or a Slack host Slack links without one), a bare channel id. The URL
+ * kinds are read off tables of where each run of their characters ends,
+ * so a long word costs its length once, not once per letter.
+ */
+export function replaceSlackReferences(
+  text: string,
+  replace: SlackReferenceReplacer,
+): string {
+  const n = text.length;
+  const runEnds = (inRun: (code: number) => boolean) => {
+    const ends = new Int32Array(n + 1);
+    ends[n] = n;
+    for (let i = n - 1; i >= 0; i -= 1) {
+      ends[i] = inRun(text.charCodeAt(i)) ? (ends[i + 1] as number) : i;
+    }
+    return ends;
+  };
+  const schemeEnd = runEnds(
+    (c) => isAlnum(c) || c === 43 || c === DOT || c === DASH,
+  );
+  const hostEnd = runEnds((c) => isAlnum(c) || c === DOT || c === DASH);
+  const urlEnd = runEnds((c) => !URL_STOP.test(String.fromCharCode(c)));
+  // A link's text ends at its first `]` or line break.
+  const labelEnd = runEnds((c) => c !== 93 && c !== 10);
+  // The first ".." at or after each place.
+  const doubleDot = new Int32Array(n + 1);
+  doubleDot[n] = n;
+  for (let i = n - 1; i >= 0; i -= 1) {
+    doubleDot[i] =
+      text.charCodeAt(i) === DOT && text.charCodeAt(i + 1) === DOT
+        ? i
+        : (doubleDot[i + 1] as number);
+  }
+  const isWord = (i: number) => {
+    const code = text.charCodeAt(i);
+    return isAlnum(code) || code === 95;
+  };
+  // A scheme's letters, digits, "+", "." and "-" run on to "://".
+  const schemeAt = (at: number) =>
+    isLetter(text.charCodeAt(at)) &&
+    text.startsWith("://", schemeEnd[at + 1] as number);
+  // Labels each ending in ".", then "slack.com/".
+  const slackHostAt = (at: number) => {
+    if (isWord(at - 1) === isWord(at)) return false;
+    const end = hostEnd[at] as number;
+    const name = end - 9;
+    if (
+      name < at ||
+      text.charCodeAt(end) !== 47 ||
+      text.slice(name, end).toLowerCase() !== "slack.com"
+    ) {
+      return false;
+    }
+    return (
+      name === at ||
+      (text.charCodeAt(at) !== DOT &&
+        text.charCodeAt(name - 1) === DOT &&
+        (doubleDot[at] as number) >= name - 1)
+    );
+  };
+  const sticky = (pattern: RegExp, at: number) => {
+    pattern.lastIndex = at;
+    return pattern.exec(text);
+  };
+  let out = "";
+  let from = 0;
+  // Every `[` whose text ends at the same place is a link or not alike.
+  let notLinkUntil = -1;
+  for (let at = 0; at < n; ) {
+    const code = text.charCodeAt(at);
+    let whole: string | undefined;
+    let replaced = "";
+    if (code === 91) {
+      const end = labelEnd[at + 1] as number;
+      const link = end === notLinkUntil ? null : sticky(MARKDOWN_LINK, at);
+      if (link === null) notLinkUntil = end;
+      else {
+        whole = link[0];
+        replaced = replace(whole, link[1], link[2]);
+      }
+    } else if (code === 60) {
+      const control = sticky(SLACK_CONTROL, at);
+      if (control !== null) {
+        whole = control[0];
+        replaced = replace(whole, undefined, undefined, control[1]);
+      }
+    } else if (schemeAt(at) || slackHostAt(at)) {
+      whole = text.slice(at, urlEnd[at]);
+      replaced = replace(whole, undefined, undefined, undefined, whole);
+    } else {
+      const id = sticky(BARE_CHANNEL_ID, at);
+      if (id !== null) {
+        whole = id[0];
+        replaced = replace(
+          whole,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          whole,
+        );
+      }
+    }
+    if (whole === undefined) {
+      at += 1;
+      continue;
+    }
+    out += text.slice(from, at) + replaced;
+    at += whole.length;
+    from = at;
+  }
+  return out + text.slice(from);
+}
 
 /**
  * The text without the Slack links and channel ids outside its scope, and the
@@ -451,8 +586,8 @@ export function dropOutOfScopeSlackRefs(
     dropped.push(...inner);
     return inner.length > 0;
   };
-  const kept = text.replace(
-    SLACK_REFERENCE,
+  const kept = replaceSlackReferences(
+    text,
     (
       whole,
       markdownLabel?: string,
@@ -505,7 +640,12 @@ export function slackOutboxGuard(
   const own = claim.kind === "instruction" || claim.kind === "input_mirror";
   const scope = slackOutboxScope(claim);
   const dropped = new Set<string>();
+  // One send renders the same text more than once (its text, its blocks,
+  // its fallback): each is worked out once.
+  const guarded = new Map<string, string>();
   const guard = (value: string) => {
+    const known = guarded.get(value);
+    if (known !== undefined) return known;
     let text = value;
     for (;;) {
       let next = stripSlackGroupMentions(text);
@@ -514,9 +654,11 @@ export function slackOutboxGuard(
         for (const id of scoped.dropped) dropped.add(id);
         next = scoped.text;
       }
-      if (next === text) return text;
+      if (next === text) break;
       text = next;
     }
+    guarded.set(value, text);
+    return text;
   };
   return { guard, dropped };
 }
