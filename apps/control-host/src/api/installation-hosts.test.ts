@@ -499,7 +499,23 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
     proxy: ["10.0.0.2"],
     cache: ["10.0.0.3"],
   };
-  const VALID = ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4", "fd00::5"];
+  const VALID = [
+    "10.0.0.1",
+    "10.0.0.2",
+    "10.0.0.3",
+    "10.0.0.4",
+    "fd00::5",
+    "FD00::5",
+    "FD00:0:0:0:0:0:0:5",
+  ];
+  // The model reads each spelling by this table, never by the product.
+  const SPELLED: Record<string, string> = {
+    "FD00::5": "fd00::5",
+    "FD00:0:0:0:0:0:0:5": "fd00::5",
+    "FD24:2469:0:0:0:0:0:5": "fd24:2469::5",
+  };
+  const canon = (keys: readonly string[]) =>
+    keys.map((key) => SPELLED[key] ?? key);
   const bulk = (count: number) =>
     Array.from({ length: count }, (_, i) => `10.99.${i >> 8}.${i & 255}`);
 
@@ -551,7 +567,13 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
             (o.ok
               ? keys.includes("junk") || (keys.length === 0 && host !== "cache")
               : host !== "cache" || o.code !== "ENOTFOUND");
-          read({ kind: "lookup", name: host, asked, keys, failed });
+          read({
+            kind: "lookup",
+            name: host,
+            asked,
+            keys: canon(keys),
+            failed,
+          });
           if (o !== null && !o.ok) {
             throw Object.assign(new Error(o.code), { code: o.code });
           }
@@ -571,7 +593,7 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
                 : null;
           read({
             kind: "report",
-            keys: row?.addresses ?? [],
+            keys: canon(row?.addresses ?? []),
             ...(row === null ? {} : { live: row.live }),
             failed: row === null || row.addresses.includes("junk"),
           });
@@ -589,14 +611,14 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
                     heard?.(o?.heard ?? []);
                     read({
                       kind: "heard",
-                      keys: o?.heard ?? [],
+                      keys: canon(o?.heard ?? []),
                       failed: false,
                     });
                     const said =
                       o === null ? [] : o.ok ? (o.addrs ?? []) : null;
                     read({
                       kind: "direct",
-                      keys: said ?? [],
+                      keys: canon(said ?? []),
                       failed: said === null || said.includes("junk"),
                     });
                     return said;
@@ -608,7 +630,11 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
                 last(() => verdict);
                 return later((o) => {
                   known(o?.heard ?? []);
-                  read({ kind: "heard", keys: o?.heard ?? [], failed: false });
+                  read({
+                    kind: "heard",
+                    keys: canon(o?.heard ?? []),
+                    failed: false,
+                  });
                   verdict = o?.check ?? true;
                   const said =
                     o === null
@@ -620,7 +646,7 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
                           : null;
                   read({
                     kind: "direct",
-                    keys: said ?? [],
+                    keys: canon(said ?? []),
                     failed: !verdict || !said || said.includes("junk"),
                   });
                   if (said === undefined) throw new Error("refused");
@@ -791,7 +817,7 @@ describe("createInstallationHosts, whatever order its reads are answered in", ()
       { weight: 20, arbitrary: fc.constant(true) },
       { weight: 1, arbitrary: fc.constant(false) },
     ),
-    heard: fc.subarray(["10.0.0.7", "junk"]),
+    heard: fc.subarray(["10.0.0.7", "junk", "FD24:2469:0:0:0:0:0:5"]),
     bulk: fc.oneof(
       { weight: 3, arbitrary: fc.constant(0) },
       { weight: 1, arbitrary: fc.integer({ min: 246, max: 252 }) },
@@ -3758,6 +3784,45 @@ describe("what a call reads on its way is known, though the list stops short of 
     lookup,
     direct: [async () => ["172.30.0.5"]],
   };
+  const knownBy = async (
+    deps: Parameters<typeof createInstallationHosts>[0],
+  ) => {
+    let keys: readonly string[] = [];
+    const hosts = await createInstallationHosts(deps)({
+      known: (told) => {
+        keys = told;
+      },
+    });
+    return { hosts, keys };
+  };
+
+  test("what one direct ask heard is known when it cannot tell the whole", async () => {
+    const { hosts, keys } = await knownBy({
+      ...base,
+      direct: [
+        async ({ known }) => {
+          known(["10.244.46.5", "not an address", "FD24:2469:0:0:0:0:0:5"]);
+          return null;
+        },
+      ],
+    });
+    expect(hosts).toBeNull();
+    expect(keys).toContain("10.244.46.5");
+    expect(keys).toContain("fd24:2469::5");
+    // The list is judged without what was heard.
+    expect(
+      await createInstallationHosts({
+        ...base,
+        direct: [
+          async ({ known }) => {
+            known(["10.244.46.9"]);
+            return ["10.244.46.5"];
+          },
+        ],
+      })(),
+    ).not.toContain("10.244.46.9");
+  });
+
   test("what a call read of the names' memory stays known though the memory lets it go before the call ends", async () => {
     let at = 0;
     let vip = "93.184.216.50";
