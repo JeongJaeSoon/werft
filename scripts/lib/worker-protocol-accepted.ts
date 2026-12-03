@@ -46,6 +46,24 @@ export const ACCEPTED: readonly {
   },
   {
     problem:
+      "/bootstrap-claim response $.runtime_config.classifier_approval: the receiver refuses this key (additionalProperties: false)",
+    why: "Set only for a worker that announced `classifier_approval`, which a baseline worker cannot send; without it the claim leaves the key out and the worker refuses auto mode's blocked calls as before.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].classifier_approval: the receiver refuses this key (additionalProperties: false)",
+    why: "Restore configs are rebuilt from the session's spec and stored legacy configs, never from a claim's runtime_config, and `classifier_approval` is added only to the claim's own runtime_config for a worker that announced it; a baseline worker cannot send that capability.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.grants[].policy_digest: the receiver refuses this key (additionalProperties: false)",
+    why: "Set only for a worker that announced `grant_policy`, which a baseline worker cannot send; without it each grant goes out as before, with no policy digest.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
       "/checkpoint-request response $<1>: no branch of the receiver's union accepts the sender; the closest one refuses:",
     why: "A blocked answer to a refused preparation repeats the reason the worker itself sent; a baseline worker never sends `workspace_too_large`, so it is never answered with it.",
     proof: "packages/platform/src/workers/worker-gateway.test.ts",

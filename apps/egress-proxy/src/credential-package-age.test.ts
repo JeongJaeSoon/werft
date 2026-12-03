@@ -70,7 +70,7 @@ describe("the packages route's wait on new releases", () => {
             { headers: { etag: '"upstream"', "cache-control": "max-age=300" } },
           );
         }
-        const asked = /^\/left-pad\/([^/-][^/]*)$/.exec(path)?.[1];
+        const asked = /^\/left-pad\/([^/-][^/]*)\/?$/.exec(path)?.[1];
         if (asked !== undefined) {
           return Response.json(
             { name: "left-pad", version: asked === "latest" ? "2.0.0" : asked },
@@ -212,6 +212,26 @@ describe("the packages route's wait on new releases", () => {
     expect(npm.seen.filter((seen) => seen.path === "/left-pad")).toHaveLength(
       1,
     );
+  });
+
+  test("an encoded spelling of a young release's tarball or version document is refused as the plain one", async () => {
+    const npm = registry();
+    const { get } = proxy(npm.port);
+    for (const path of [
+      "/left-pad/-/left%2Dpad-2.0.0.tgz",
+      "/left-pad/-/left-pad-2.0.0%2Etgz",
+      "/left%2dpad/2.0.0",
+      "/left-pad/2.0.0/",
+    ]) {
+      const response = await get(path);
+      const { error } = (await response.json()) as { error: string };
+      expect({ path, status: response.status }).toEqual({ path, status: 403 });
+      expect(error).toStartWith("left-pad@2.0.0 was published ");
+    }
+    const twice = await get("/left-pad/-/left%252Dpad-2.0.0.tgz");
+    await twice.body?.cancel();
+    expect(twice.status).toBe(404);
+    expect(npm.seen.filter((seen) => seen.path.includes("%"))).toEqual([]);
   });
 
   test("a revalidation with the filtered document's validator is answered 304", async () => {

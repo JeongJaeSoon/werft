@@ -5,6 +5,7 @@ import type {
   ConversationKind,
   ConversationTurnId,
   PendingQuestion,
+  PermissionClassifier,
   SessionRefusedLimit,
   SlackMirrorCorrelationId,
   SlackNoticeVersion,
@@ -497,6 +498,8 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
          * worker that registered it announced it can take the answer.
          */
         rememberOffer?: { toolName: string; ruleContent?: string }[];
+        /** Auto mode refused the call: its allow is good for one more call. */
+        classifier?: PermissionClassifier;
         expiresAt: string;
       }
     | {

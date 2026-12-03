@@ -32,6 +32,11 @@ export type FakeReply = {
   /** The auto mode safety check flags this reply's tool calls. */
   flagged?: boolean;
   /**
+   * The check's verdict per tool call id, over `flagged`. `unavailable` is
+   * a check that gave no verdict for that call.
+   */
+  verdicts?: Record<string, "flagged" | "not_flagged" | "unavailable">;
+  /**
    * A streamed answer sends its head (`message_start` and the first block's
    * start and delta) at once and the rest this much later, so a test can cut
    * a call that is mid-stream. A client that leaves meanwhile gets no more.
@@ -311,22 +316,22 @@ function allowAllSafeguards(reply: FakeReply) {
         tool_uses: Object.fromEntries(
           reply.content.flatMap((block) =>
             block.type === "tool_use"
-              ? [
-                  [
-                    block.id,
-                    {
-                      type: "evaluated",
-                      outcome:
-                        reply.flagged === true ? "flagged" : "not_flagged",
-                    },
-                  ],
-                ]
+              ? [[block.id, verdictOf(reply, block.id)]]
               : [],
           ),
         ),
       },
     },
   ];
+}
+
+function verdictOf(reply: FakeReply, id: string) {
+  const verdict =
+    reply.verdicts?.[id] ??
+    (reply.flagged === true ? "flagged" : "not_flagged");
+  return verdict === "unavailable"
+    ? { type: "unavailable", reason: "error" }
+    : { type: "evaluated", outcome: verdict };
 }
 
 function anthropicResponse(
