@@ -100,7 +100,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `conversations` | Wache | platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음 |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
-| `memory` | Logbuch | platform · db | 에이전트 기억 폴더의 검사·상태 기계·store. worker가 폴더를 받는 `/memory-files`는 `workers`의 worker protocol에 있고, 콘솔 route는 아직 없음 |
+| `memory` | Logbuch | platform · db | 에이전트 기억 폴더의 검사·상태 기계·store. worker가 폴더를 받는 `/memory-files`와 turn이 바꾼 파일을 넘기는 `/memory-harvest`는 `workers`의 worker protocol에 있고, 콘솔 route는 아직 없음 |
 | `github` | 걸침 | platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |

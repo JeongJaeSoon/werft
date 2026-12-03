@@ -92,6 +92,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
     };
     const sessions = startingInWorkspace(
       createSessionService({
+        place: { observe: async () => {} },
         authorization: createAuthorizationPolicy(),
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
@@ -101,6 +102,7 @@ export function flowHarness(options: FlowHarnessOptions): FlowHarness {
         releases: sessionReleases(db, catalog),
       }),
       createSessionService({
+        place: { observe: async () => {} },
         authorization: allowingPolicy,
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),

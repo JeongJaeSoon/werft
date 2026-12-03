@@ -8,6 +8,7 @@ import type {
   ControlIntent,
   MemoryAccess,
   MemoryFilesRequest,
+  MemoryHarvestRequest,
   NextInputResponse,
   ParkDeclinedRequest,
   PermissionGrant,
@@ -73,6 +74,7 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
+import { harvestsTurn, type MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   type ApprovalCheckpointer,
@@ -248,12 +250,16 @@ export type WorkerHostOptions = {
    * The agent's memory folder, on a claim that carries `agent_memory`.
    * `mount` lays it out before the engine starts and answers the directory
    * the engine keeps its memory in; `turnStarts` opens it to a turn that may
-   * write it, and `turnEnded` puts it back after one that may not. Absent,
-   * no engine keeps memory.
+   * write it; `harvest` hands in what such a turn changed and leaves the
+   * folder as the server took it; `turnEnded` puts it back as it last stood,
+   * whatever the turn left. Absent, no engine keeps memory.
    */
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
     turnStarts(access: MemoryAccess | undefined): void;
+    harvest(
+      scope: Omit<MemoryHarvestRequest, "files" | "unread">,
+    ): Promise<MemoryHarvested>;
     turnEnded(): void;
   };
   /** The git settings the claim's engine runs every git under. */
@@ -400,6 +406,9 @@ function parkReadinessOf(run: AgentRun): ParkReadiness {
 const TELEMETRY_SHUTDOWN_MS = 1_500;
 const CLAIM_RETRY_MS = 1_000;
 const GATEWAY_RETRY_MS = 500;
+// How long a turn's memory harvest is waited for. The turn is finalized by
+// then; past this the folder is put back and the next input is asked for.
+const MEMORY_HARVEST_BUDGET_MS = 30_000;
 // A session asks for few; the oldest goes first, and is only asked again.
 const SESSION_ALLOWS_HELD = 100;
 /**
@@ -2218,7 +2227,7 @@ export class WorkerHost {
     } finally {
       unwatch?.();
       clearTurnTimers(turn);
-      this.settleMemory(turn.turnId);
+      await this.settleMemory(turn.turnId, input.memory_access);
       // After the checkpoint and the finalize, so `werft.checkpoint` is inside
       // the root; sending starts at once and waits for nobody.
       turn.spans.end({
@@ -2230,11 +2239,58 @@ export class WorkerHost {
     }
   }
 
-  /** A folder that cannot be put back fails nothing: the turn has its outcome. */
-  private settleMemory(turnId: string): void {
-    if (this.memoryDirectory === undefined) return;
+  /**
+   * After the finalize, so that only a turn the control host took as this
+   * attempt's hands anything in, and a harvest that fails or hangs changes
+   * nothing of the turn's outcome. A turn that may not write the folder,
+   * ended some other way, or whose harvest was not answered, leaves the
+   * folder as it last stood: what it wrote is not carried into a later
+   * turn, which would hand it in as its own.
+   */
+  private async settleMemory(
+    turnId: string,
+    access: MemoryAccess | undefined,
+  ): Promise<void> {
+    const memory = this.options.memory;
+    if (this.memoryDirectory === undefined || memory === undefined) return;
+    const finalized = this.turns.at(-1);
+    if (
+      access === "read_write" &&
+      finalized?.turnId === turnId &&
+      harvestsTurn(finalized) &&
+      !this.ownerLost
+    ) {
+      const deadline =
+        performance.now() +
+        (this.options.timeouts.memoryHarvestMs ?? MEMORY_HARVEST_BUDGET_MS);
+      const asking = this.withRetry(
+        () => memory.harvest({ ...this.scope, turn_id: turnId }),
+        () => this.stopping !== undefined || performance.now() >= deadline,
+      );
+      try {
+        const harvested = await this.untilAbandonedBy(asking, deadline);
+        if (harvested !== undefined) {
+          this.logger.info("worker.memory.harvested", {
+            turn_id: turnId,
+            ...harvested,
+          });
+          return;
+        }
+        // Still out: whatever it comes to, the folder no longer waits on it.
+        asking.catch(() => {});
+        this.logger.warn("worker.memory.not_harvested", {
+          turn_id: turnId,
+          reason: "No answer within the harvest's budget",
+        });
+      } catch (error) {
+        this.logger.warn("worker.memory.not_harvested", {
+          turn_id: turnId,
+          reason: describe(error),
+        });
+      }
+    }
     try {
-      this.options.memory?.turnEnded();
+      memory.turnEnded();
     } catch (error) {
       this.logger.warn("worker.memory.not_restored", {
         turn_id: turnId,

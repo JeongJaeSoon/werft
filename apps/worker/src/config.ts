@@ -79,6 +79,12 @@ export type WorkerTimeouts = {
   /** Give up claiming a session and exit cleanly. */
   claimTimeoutMs: number;
   /**
+   * How long a turn's memory harvest is waited for before the folder is put
+   * back and the next input asked for; 30 s when unset. Not configurable
+   * from the environment.
+   */
+  memoryHarvestMs?: number;
+  /**
    * Budget for a turn to finish on its own once SIGTERM arrived. Never more
    * than the launcher's stop grace leaves after the shutdown that follows.
    */

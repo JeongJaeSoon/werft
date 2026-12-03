@@ -2409,6 +2409,20 @@
       "when": 1796288300654,
       "tag": "0436_agent_packages_enabled",
       "breakpoints": true
+    },
+    {
+      "idx": 437,
+      "version": "7",
+      "when": 1796299884099,
+      "tag": "0437_workspace_mcp_default_on",
+      "breakpoints": true
+    },
+    {
+      "idx": 438,
+      "version": "7",
+      "when": 1796327234852,
+      "tag": "0438_attempt_memory_mounted_at",
+      "breakpoints": true
     }
   ]
 }

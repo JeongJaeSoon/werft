@@ -115,6 +115,7 @@ integration("worker lease on the monotonic clock end to end", () => {
     const logger = createLogger({ sinks: [] });
     const sessions = startingInWorkspace(
       createSessionService({
+        place: { observe: async () => {} },
         authorization: createAuthorizationPolicy(),
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
@@ -129,6 +130,7 @@ integration("worker lease on the monotonic clock end to end", () => {
         releases: sessionReleases(db, catalog),
       }),
       createSessionService({
+        place: { observe: async () => {} },
         authorization: allowingPolicy,
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),

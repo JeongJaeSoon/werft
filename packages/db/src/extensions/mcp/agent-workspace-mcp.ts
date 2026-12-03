@@ -3,7 +3,7 @@ import type {
   AgentWorkspaceMcpServerRow,
   AgentWorkspaceMcpStore,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { lockAgentToChange } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -19,16 +19,25 @@ import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 
 const SUBJECT = "workspace";
 
+/** An agent uses a workspace server unless an agent admin turned it off. */
+const usedByAgent = or(
+  isNull(agentWorkspaceMcpServers.enabled),
+  eq(agentWorkspaceMcpServers.enabled, true),
+);
+
 /**
- * The workspace servers the release's agent has on, with their URLs and
- * tools now, for `sessions.workspace_mcp_start`. Called with the agent row held FOR
- * SHARE (a save holds it FOR UPDATE), so the set cannot move; the server
- * rows are held FOR SHARE so a delete waits for the session row. Null when
- * the agent has none on.
+ * The workspace servers the release's agent uses, with their URLs and tools
+ * now, for `sessions.workspace_mcp_start`: every server of its workspace but
+ * those turned off for it, and, when the caller's limit names the MCP
+ * servers it may reach (`allowed`), only those. Called with the agent row
+ * held FOR SHARE (a save holds it FOR UPDATE), so the agent's choices cannot
+ * move; the server rows are held FOR SHARE so a delete waits for the session
+ * row. Null when none is left.
  */
 export async function captureWorkspaceMcpStart(
   tx: Database,
   releaseId: string,
+  allowed: readonly string[] | null = null,
 ): Promise<WorkspaceMcpStart | null> {
   const rows = await tx
     .select({
@@ -38,28 +47,32 @@ export async function captureWorkspaceMcpStart(
       tools: workspaceMcpServers.tools,
     })
     .from(agentReleases)
-    .innerJoin(
-      agentWorkspaceMcpServers,
-      eq(agentWorkspaceMcpServers.agentId, agentReleases.agentId),
-    )
+    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
     .innerJoin(
       workspaceMcpServers,
+      eq(workspaceMcpServers.workspaceId, agents.workspaceId),
+    )
+    .leftJoin(
+      agentWorkspaceMcpServers,
       and(
-        eq(
-          workspaceMcpServers.workspaceId,
-          agentWorkspaceMcpServers.workspaceId,
-        ),
-        eq(workspaceMcpServers.id, agentWorkspaceMcpServers.serverId),
+        eq(agentWorkspaceMcpServers.agentId, agents.id),
+        eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
       ),
     )
     .where(
-      and(eq(agentReleases.id, releaseId), notDeleted(workspaceMcpServers)),
+      and(
+        eq(agentReleases.id, releaseId),
+        notDeleted(workspaceMcpServers),
+        usedByAgent,
+      ),
     )
     .orderBy(asc(workspaceMcpServers.name))
     .for("share", { of: workspaceMcpServers });
-  if (rows.length === 0) return null;
+  const kept =
+    allowed === null ? rows : rows.filter((row) => allowed.includes(row.name));
+  if (kept.length === 0) return null;
   return {
-    servers: rows.map((row) => ({
+    servers: kept.map((row) => ({
       id: row.id,
       name: row.name,
       url: row.url,
@@ -78,7 +91,7 @@ async function listOf(
       id: workspaceMcpServers.id,
       name: workspaceMcpServers.name,
       tools: workspaceMcpServers.tools,
-      on: agentWorkspaceMcpServers.serverId,
+      enabled: agentWorkspaceMcpServers.enabled,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
       connectorName: users.displayName,
@@ -109,7 +122,7 @@ async function listOf(
   return rows.map((row) => ({
     serverId: row.id,
     name: row.name,
-    on: row.on !== null,
+    on: row.enabled !== false,
     state: row.state ?? "none",
     connectedBy:
       row.connectedByUserId === null ||
@@ -166,52 +179,58 @@ export function createPostgresAgentWorkspaceMcpStore(
         if (unknown >= 0) {
           return { outcome: "server_unknown" as const, at: unknown };
         }
-        const before = await tx
+        // Every server of the workspace gets the agent's word: the ones not
+        // named are off, so a server added later is the only one left on by
+        // default.
+        const servers = await tx
           .select({
             id: workspaceMcpServers.id,
             name: workspaceMcpServers.name,
+            enabled: agentWorkspaceMcpServers.enabled,
           })
-          .from(agentWorkspaceMcpServers)
-          .innerJoin(
-            workspaceMcpServers,
+          .from(workspaceMcpServers)
+          .leftJoin(
+            agentWorkspaceMcpServers,
             and(
-              eq(workspaceMcpServers.id, agentWorkspaceMcpServers.serverId),
+              eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
+              eq(agentWorkspaceMcpServers.agentId, agentId),
+            ),
+          )
+          .where(
+            and(
+              eq(workspaceMcpServers.workspaceId, ws),
               notDeleted(workspaceMcpServers),
             ),
           )
-          .where(eq(agentWorkspaceMcpServers.agentId, agentId))
           .orderBy(asc(workspaceMcpServers.name));
-        const after = [...nameOf]
-          .map(([id, name]) => ({ id, name }))
-          .sort((a, b) => a.name.localeCompare(b.name));
+        const before = servers
+          .filter((row) => row.enabled !== false)
+          .map(({ id, name }) => ({ id, name }));
+        const after = servers
+          .filter((row) => nameOf.has(row.id))
+          .map(({ id, name }) => ({ id, name }));
         const same =
           before.length === after.length &&
           before.every((row) => nameOf.has(row.id));
         if (same) return { outcome: "saved" as const, receiptId: null };
-        await tx.delete(agentWorkspaceMcpServers).where(
-          and(
-            eq(agentWorkspaceMcpServers.agentId, agentId),
-            after.length === 0
-              ? undefined
-              : notInArray(
-                  agentWorkspaceMcpServers.serverId,
-                  after.map((row) => row.id),
-                ),
-          ),
-        );
-        if (after.length > 0) {
-          await tx
-            .insert(agentWorkspaceMcpServers)
-            .values(
-              after.map((row) => ({
-                agentId,
-                workspaceId: ws,
-                serverId: row.id,
-                addedByUserId: input.userId,
-              })),
-            )
-            .onConflictDoNothing();
-        }
+        await tx
+          .insert(agentWorkspaceMcpServers)
+          .values(
+            servers.map((row) => ({
+              agentId,
+              workspaceId: ws,
+              serverId: row.id,
+              addedByUserId: input.userId,
+              enabled: nameOf.has(row.id),
+            })),
+          )
+          .onConflictDoUpdate({
+            target: [
+              agentWorkspaceMcpServers.agentId,
+              agentWorkspaceMcpServers.serverId,
+            ],
+            set: { enabled: sql`excluded.enabled` },
+          });
         const receiptId = await writeSucceededReceipt(tx, input.principal, {
           operation: "set_agent_workspace_mcp",
           resource: { kind: "agent", id: agentId },

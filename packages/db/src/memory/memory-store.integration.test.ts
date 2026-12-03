@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { AgentId, SessionId } from "@werft-ai/contracts";
+import type { AgentId, AttemptId, SessionId } from "@werft-ai/contracts";
 import { createMemoryService, type MemoryService } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -59,11 +59,18 @@ integration("a memory harvest on PostgreSQL", () => {
       `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
       [sessionId, workspaceId, releaseId],
     );
+    const attemptId = `att_${randomUUID()}` as AttemptId;
     await pool.query(
-      "INSERT INTO turns (session_id, sequence, message, status, memory_access) VALUES ($1, 1, 'hi', 'completed', 'read_write')",
-      [sessionId],
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+      [attemptId, sessionId],
     );
-    return { agentId, sessionId, turn: 1 };
+    // Handed the agent's folder, empty as it is: its turn may hand files in.
+    await memory.recordMount(attemptId, []);
+    await pool.query(
+      "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, 1, 'hi', 'completed', 'read_write', $2)",
+      [sessionId, attemptId],
+    );
+    return { agentId, sessionId, attemptId, turn: 1 };
   }
 
   const pathsOf = async (agentId: string) =>

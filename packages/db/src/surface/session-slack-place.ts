@@ -57,25 +57,33 @@ const sharing = {
 /**
  * The binding of every Slack thread the session is linked to, and of the
  * channel its parent conversation is in (`channelId`, null for none or a
- * DM): undefined for a parent channel with none.
+ * DM): undefined for a parent channel with none. A session not made yet
+ * (`sessionId` null) has no thread.
  */
 export async function sessionSlackChannels(
   db: Database,
-  input: { sessionId: string; agentId: string; channelId: string | null },
+  input: {
+    sessionId: string | null;
+    agentId: string;
+    channelId: string | null;
+  },
 ): Promise<(SessionSlackChannel | undefined)[]> {
-  const linked: (SessionSlackChannel | undefined)[] = await db
-    .select(sharing)
-    .from(sessionLinks)
-    .innerJoin(
-      surfaceBindings,
-      eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
-    )
-    .where(
-      and(
-        eq(sessionLinks.sessionId, input.sessionId),
-        isNull(sessionLinks.revokedAt),
-      ),
-    );
+  const linked: (SessionSlackChannel | undefined)[] =
+    input.sessionId === null
+      ? []
+      : await db
+          .select(sharing)
+          .from(sessionLinks)
+          .innerJoin(
+            surfaceBindings,
+            eq(surfaceBindings.id, sessionLinks.surfaceBindingId),
+          )
+          .where(
+            and(
+              eq(sessionLinks.sessionId, input.sessionId),
+              isNull(sessionLinks.revokedAt),
+            ),
+          );
   if (input.channelId !== null) {
     const [parent] = await db
       .select(sharing)
@@ -115,7 +123,10 @@ type PlaceInput = {
   parentConversationId: string | null;
 };
 
-const channelInput = async (db: Database, input: PlaceInput) => ({
+const channelInput = async <S extends string | null>(
+  db: Database,
+  input: Omit<PlaceInput, "sessionId"> & { sessionId: S },
+) => ({
   sessionId: input.sessionId,
   agentId: input.agentId,
   channelId:
@@ -133,7 +144,7 @@ export const slackSessionPlaceParticipation = {
     sessionSlackPlace(db, await channelInput(db, input)),
   channels: async (
     db: Database,
-    input: PlaceInput,
+    input: Omit<PlaceInput, "sessionId"> & { sessionId: string | null },
   ): Promise<SessionSlackChannel[]> =>
     (await sessionSlackChannels(db, await channelInput(db, input))).filter(
       (channel): channel is SessionSlackChannel => channel !== undefined,

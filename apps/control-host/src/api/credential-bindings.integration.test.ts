@@ -142,6 +142,7 @@ integration("credential bindings over HTTP on PostgreSQL", () => {
       >,
     ) =>
       createSessionService({
+        place: { observe: async () => {} },
         limits: {
           queuedInputLimitPerSession: 1_000,
           storageLimitBytes: 1e15,

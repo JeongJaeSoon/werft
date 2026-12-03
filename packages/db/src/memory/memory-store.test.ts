@@ -65,8 +65,12 @@ describe("an agent's memory folder in the database", () => {
     await client.close();
   });
 
-  /** A new agent with memory on and one session of its release. */
-  async function agentWithSession(access = "read_write") {
+  /**
+   * A new agent with memory on and one session of its release, whose one
+   * attempt was handed the agent's folder, empty as it is, unless `handed`
+   * is false: an older worker's attempt.
+   */
+  async function agentWithSession(access = "read_write", handed = true) {
     const releaseId = await makeFixtureRelease(db, { workspaceId });
     const { rows } = await client.query<{ agent_id: string }>(
       "SELECT agent_id FROM agent_releases WHERE id = $1",
@@ -100,24 +104,37 @@ describe("an agent's memory folder in the database", () => {
       ],
     );
     let sequence = 0;
-    /** The session's next turn, judged `judged`; its reference. */
+    const attemptId = `att_${randomUUID()}` as AttemptId;
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+      [attemptId, sessionId],
+    );
+    if (handed) await memory.recordMount(attemptId, []);
+    /**
+     * The session's next turn, judged `judged` and handed to the session's
+     * one attempt; its reference. `handedOut` marks it started, as a turn a
+     * worker was given is.
+     */
     const turn = async (
       judged: string | null = "read_write",
       sources: unknown = { direct: [PLACE], inherited: [] },
+      handedOut = false,
     ) => {
       sequence += 1;
       await client.query(
-        "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources) VALUES ($1, $2, 'hi', 'completed', $3, $4)",
+        "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END)",
         [
           sessionId,
           sequence,
           judged,
           sources === null ? null : JSON.stringify(sources),
+          attemptId,
+          handedOut,
         ],
       );
-      return { agentId, sessionId, turn: sequence };
+      return { agentId, sessionId, attemptId, turn: sequence };
     };
-    return { agentId, sessionId, turn };
+    return { agentId, sessionId, attemptId, turn };
   }
 
   const put = (
@@ -229,6 +246,88 @@ describe("an agent's memory folder in the database", () => {
       [one.agentId],
     );
     expect(rows).toEqual([]);
+  });
+
+  test("only the attempt a turn was handed to hands it in, and only for the last turn its session handed out; anything else writes nothing", async () => {
+    const one = await agentWithSession();
+    const file = [put("a.md", "a note\n")];
+    const first = await one.turn(undefined, undefined, true);
+    expect(
+      await memory.harvest(
+        { ...first, attemptId: `att_${randomUUID()}` as AttemptId },
+        file,
+      ),
+    ).toEqual({ refused: "no_turn" });
+    // A later turn that is only queued has not taken the first one's place.
+    await one.turn("read_only");
+    expect("files" in (await memory.harvest(first, [put("b.md", "b\n")]))).toBe(
+      true,
+    );
+    // Handed out, it has: the earlier turn's name carries nothing any more.
+    const later = await one.turn("read_only", undefined, true);
+    expect(await memory.harvest(first, file)).toEqual({ refused: "no_turn" });
+    expect(await memory.harvest(later, file)).toEqual({
+      refused: "turn_not_read_write",
+    });
+    expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
+      "b.md",
+    ]);
+  });
+
+  test("a file handed in without its body is recorded as not taken, by the hash and the reason it was named with, beside the files that are taken", async () => {
+    const one = await agentWithSession();
+    const unread = (
+      path: string,
+      digit: string,
+      reason: "size" | "file_count" | "folder_size",
+    ) => ({ path, bytes: 10, bodySha256: digit.repeat(64), reason });
+    const refusals = async () =>
+      (
+        await client.query<{
+          path: string;
+          reason: string;
+          body_sha256: string;
+        }>(
+          "SELECT path, reason, body_sha256 FROM memory_harvest_refusals WHERE agent_id = $1 ORDER BY path",
+          [one.agentId],
+        )
+      ).rows;
+
+    expect(
+      await memory.harvest(
+        await one.turn(),
+        [put("kept.md", "kept\n")],
+        [
+          unread("huge.md", "a", "size"),
+          unread("n1.md", "b", "file_count"),
+          unread("n2.md", "c", "folder_size"),
+        ],
+      ),
+    ).toMatchObject({
+      files: [
+        { path: "kept.md", outcome: "accepted" },
+        { path: "huge.md", outcome: "refused", reason: "size" },
+        { path: "n1.md", outcome: "refused", reason: "file_count" },
+        { path: "n2.md", outcome: "refused", reason: "folder_size" },
+      ],
+    });
+    expect(await refusals()).toEqual([
+      { path: "huge.md", reason: "size", body_sha256: "a".repeat(64) },
+      { path: "n1.md", reason: "file_count", body_sha256: "b".repeat(64) },
+      { path: "n2.md", reason: "folder_size", body_sha256: "c".repeat(64) },
+    ]);
+    // A turn that may not write records nothing either.
+    expect(
+      await memory.harvest(
+        await one.turn("read_only"),
+        [],
+        [unread("late.md", "f", "size")],
+      ),
+    ).toEqual({ refused: "turn_not_read_write" });
+    expect((await refusals()).map((row) => row.path)).not.toContain("late.md");
+    expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
+      "kept.md",
+    ]);
   });
 
   test("a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body", async () => {
@@ -718,6 +817,54 @@ describe("an agent's memory folder in the database", () => {
       outcome: "refused",
       reason: "folder_size",
     });
+  });
+
+  test("an attempt handed an empty folder is marked as handed it, with no file row, and its turn's first file is kept; an attempt handed none is refused whole though its turn was judged read-write", async () => {
+    const mountOf = async (attemptId: AttemptId) => {
+      const { rows } = await client.query<{ handed: boolean; files: number }>(
+        "SELECT a.memory_mounted_at IS NOT NULL AS handed, (SELECT count(*)::int FROM memory_mounts m WHERE m.attempt_id = a.id) AS files FROM attempts a WHERE a.id = $1",
+        [attemptId],
+      );
+      return rows;
+    };
+    const first = await agentWithSession();
+    expect(await mountOf(first.attemptId)).toEqual([
+      { handed: true, files: 0 },
+    ]);
+    expect(
+      await memory.harvest(await first.turn(), [put("first.md", "- first\n")]),
+    ).toEqual({
+      files: [
+        { path: "first.md", outcome: "accepted", revision: 1, body: null },
+      ],
+    });
+
+    const older = await agentWithSession("read_write", false);
+    expect(await mountOf(older.attemptId)).toEqual([
+      { handed: false, files: 0 },
+    ]);
+    expect(
+      await memory.harvest(await older.turn("read_write"), [
+        put("older.md", "- older\n"),
+      ]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("an attempt handed its folder again keeps the time it was first handed it", async () => {
+    const { attemptId } = await agentWithSession();
+    const at = async () =>
+      (
+        await client.query<{ at: string }>(
+          "SELECT memory_mounted_at::text AS at FROM attempts WHERE id = $1",
+          [attemptId],
+        )
+      ).rows[0]?.at;
+    const first = await at();
+    expect(first).toMatch(/^\d{4}-/);
+    await new Promise((done) => setTimeout(done, 5));
+    await memory.recordMount(attemptId, []);
+    expect(await at()).toBe(first as string);
   });
 
   test("a mount records which revision of each file an attempt got", async () => {

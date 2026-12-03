@@ -56,6 +56,10 @@ const SCENES: Record<string, Scene> = {
     requesterAuth: member,
     refused: "mcp_place_unconfirmed",
   },
+  "a member's turn bundling a post whose author Slack did not tell about": {
+    requesterAuth: { method: "slack_link" },
+    refused: "mcp_place_unconfirmed",
+  },
   "unconfirmed, then shared": {
     requesterAuth: member,
     refused: "mcp_place_unconfirmed",
@@ -181,6 +185,9 @@ test("a turn's answer says why it left the workspace's MCP servers unused: the p
     "a guest asked": ["requester"],
     "a push decision following a person of another organization": ["requester"],
     "unconfirmed only": ["unconfirmed"],
+    "a member's turn bundling a post whose author Slack did not tell about": [
+      "unconfirmed",
+    ],
     "unconfirmed, then shared": ["shared_channel"],
     "a channel shared from the start, refused as the worker started": [
       "shared_channel",

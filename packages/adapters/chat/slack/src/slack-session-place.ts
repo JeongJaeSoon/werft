@@ -2,6 +2,7 @@ import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import type {
   ChannelSharingReadable,
   SessionPlaceObserver,
+  SessionPlaceOf,
   SurfaceBindingStore,
 } from "@werft-ai/platform";
 import { SLACK_AUDIENCE_CACHE_TTL_MS } from "./slack-audience.ts";
@@ -25,17 +26,17 @@ export type SlackPlaceChannel = {
  * until it does.
  */
 export function createSlackSessionPlaceObserver(deps: {
-  channels(sessionId: string): Promise<SlackPlaceChannel[]>;
+  channels(of: SessionPlaceOf): Promise<SlackPlaceChannel[]>;
   sharing: ChannelSharingReadable;
   bindings: Pick<SurfaceBindingStore, "unconfirmExternalShared">;
   now?: () => number;
 }): SessionPlaceObserver {
   const now = deps.now ?? Date.now;
   return {
-    async observe(sessionId, input) {
+    async observe(of, input) {
       const skip = new Set(input.asked);
       const seen = new Set<string>();
-      for (const channel of await deps.channels(sessionId)) {
+      for (const channel of await deps.channels(of)) {
         const { channelId, agentId } = channel;
         if (channelId === null || channel.surfaceKind === "dm") continue;
         if (skip.has(channelId) || seen.has(`${agentId}:${channelId}`)) {

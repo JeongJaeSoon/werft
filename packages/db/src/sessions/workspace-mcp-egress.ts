@@ -167,6 +167,11 @@ type SessionPlaceInput = {
   parentConversationId: string | null;
 };
 
+/** A session's, or none yet for one about to be made: no thread to read. */
+type SessionPlaceChannelsInput = Omit<SessionPlaceInput, "sessionId"> & {
+  sessionId: string | null;
+};
+
 /** A channel of a session's place, to ask Slack about. */
 export type SessionPlaceChannel = {
   workspaceId: string;
@@ -188,16 +193,23 @@ export type SessionPlaceParticipation = {
   ) => Promise<WorkspaceMcpSessionState["place"]>;
   channels: (
     db: Database,
-    input: SessionPlaceInput,
+    input: SessionPlaceChannelsInput,
   ) => Promise<SessionPlaceChannel[]>;
 };
 
-/** The channels of a session's place; none for a session with no agent. */
+/**
+ * The channels of a session's place; none for a session with no agent. A
+ * session about to be made under a conversation has its conversation's.
+ */
 export async function sessionPlaceChannelsOf(
   db: Database,
   participation: Pick<SessionPlaceParticipation, "channels">,
-  sessionId: string,
+  of: { sessionId: string } | { agentId: string; parentConversationId: string },
 ): Promise<SessionPlaceChannel[]> {
+  if (!("sessionId" in of)) {
+    return participation.channels(db, { sessionId: null, ...of });
+  }
+  const { sessionId } = of;
   const [session] = await db
     .select({
       releaseId: sessions.agentReleaseId,
@@ -254,7 +266,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           url: workspaceMcpServers.url,
           network: workspaceMcpServers.network,
           tools: workspaceMcpServers.tools,
-          on: agentWorkspaceMcpServers.serverId,
+          enabled: agentWorkspaceMcpServers.enabled,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
@@ -306,7 +318,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           row !== undefined &&
           row.name === started.name &&
           (started.url === undefined || row.url === started.url) &&
-          row.on !== null,
+          row.enabled !== false,
         url: row?.url ?? null,
         network: row?.network ?? null,
         connection:

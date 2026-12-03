@@ -7587,7 +7587,73 @@ describe.each(ENGINES)(
       }
     });
 
-    test("a released mention and reply whose author Slack does not tell about are not taken with the first mention either: they wait to be asked about again on their own", async () => {
+    test("a member's reply behind a post that waits is not taken with the first mention either: the turn stops at the first post it may not take", async () => {
+      slack.users.set(SECOND, { isRestricted: true });
+      try {
+        const fixture = await releasedTogether("admin", false, (fixture) =>
+          deliver(
+            fixture,
+            message("100.000550", {
+              thread_ts: "100.000100",
+              text: "the build log is attached",
+            }),
+          ).then(() => undefined),
+        );
+        const turn = await leased();
+        expect(turn.input.text).toBe("check the build");
+        expect(turn.input.text).not.toContain("the build log is attached");
+        expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+      } finally {
+        slack.users.delete(SECOND);
+      }
+    });
+
+    test("a turn of mentions taken together is the first mention's author's request, whoever wrote the others", async () => {
+      const fixture = await releasedTogether();
+      const requesters = (
+        await db
+          .select({ subject: schema.conversationTurns.slackSubject })
+          .from(schema.conversationTurns)
+          .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+          .orderBy(schema.conversationTurns.createdAt)
+      ).map((row) => ({
+        slackUserId: row.subject?.slackUserId,
+        userId: row.subject?.subject.principal?.id,
+      }));
+      // The task's own turn, then the one of all three posts.
+      expect(requesters).toHaveLength(2);
+      expect(requesters[1]?.slackUserId).toBe(PERSON);
+      expect(requesters[1]?.userId).toBe(requesters[0]?.userId);
+    });
+
+    const toSecond = () =>
+      ephemerals().filter((posted) => posted.userId === SECOND);
+    const failedEvents = (fixture: Fixture) =>
+      db
+        .select({ id: slackInboundEvents.id })
+        .from(slackInboundEvents)
+        .where(
+          and(
+            eq(slackInboundEvents.agentId, fixture.agentId),
+            eq(slackInboundEvents.status, "failed"),
+          ),
+        );
+    // Every post of theirs tried until none waits: a thread's posts go one
+    // at a time, each to its last try.
+    const tryToTheEnd = async (fixture: Fixture) => {
+      for (
+        let look = 0;
+        look <= 3 * SLACK_INBOUND_MAX_ATTEMPTS &&
+        (await waitingEvents(fixture)).length > 0;
+        look += 1
+      ) {
+        await dueNow();
+        await drain(outboxHandler().handle);
+      }
+      expect(await waitingEvents(fixture)).toEqual([]);
+    };
+
+    test("a released mention and reply whose author Slack does not tell about are not taken with the first mention: they wait through their fourth try, end failed on the fifth, and their author is told once in the thread", async () => {
       slack.users.set(SECOND, { unread: "user_not_found" });
       try {
         const fixture = await releasedTogether();
@@ -7599,6 +7665,60 @@ describe.each(ENGINES)(
         expect((await leased()).input.text).toBe("check the build");
         expect(await mentionKindsOf(fixture)).toEqual(["member", "member"]);
         expect(await waitingEvents(fixture)).toHaveLength(3);
+        await sendOutbox();
+        expect(toSecond()).toEqual([]);
+        await tryToTheEnd(fixture);
+        // The mention's two events; the reply behind them is let go once
+        // they end.
+        expect(await failedEvents(fixture)).toHaveLength(2);
+        // Still closed: no turn of theirs.
+        expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+        await sendOutbox();
+        expect(toSecond()).toMatchObject([
+          { userId: SECOND, threadTs: "100.000100" },
+        ]);
+        expect(toSecond()[0]?.text).toContain(
+          SLACK_NOTICE_MESSAGES.en.authorUnconfirmed,
+        );
+        // Another post of theirs in the thread fails the same way, untold.
+        await deliver(
+          fixture,
+          mention("100.000600", {
+            thread_ts: "100.000100",
+            user: SECOND,
+            text: `<@${BOT_USER}> and again`,
+          }),
+        );
+        await drain(outboxHandler().handle);
+        await tryToTheEnd(fixture);
+        expect(await failedEvents(fixture)).toHaveLength(3);
+        await sendOutbox();
+        expect(toSecond()).toHaveLength(1);
+      } finally {
+        slack.users.delete(SECOND);
+      }
+    });
+
+    test("the line to an author Slack does not tell about goes to the thread when Slack will not show it to them alone", async () => {
+      slack.users.set(SECOND, { unread: "user_not_found" });
+      try {
+        const fixture = await releasedTogether();
+        await tryToTheEnd(fixture);
+        const before = threadPosts().length;
+        slack.failures.set("chat.postEphemeral", "user_not_in_channel");
+        try {
+          await sendOutbox();
+        } finally {
+          slack.failures.delete("chat.postEphemeral");
+        }
+        expect(toSecond()).toEqual([]);
+        expect(
+          threadPosts()
+            .slice(before)
+            .filter((post) =>
+              post.text?.includes(SLACK_NOTICE_MESSAGES.en.authorUnconfirmed),
+            ),
+        ).toMatchObject([{ threadTs: "100.000100" }]);
       } finally {
         slack.users.delete(SECOND);
       }
@@ -11056,7 +11176,7 @@ describe.each(ENGINES)(
         | "closed" = "active",
     ) {
       const fixture = await agentInSlack("main", { rollout: "shadow" });
-      const { handle } = handler();
+      const { handle, notices } = handler();
       await deliver(fixture, mention(THREAD));
       expect(await drain(handle)).toMatchObject({ processed: 1 });
       const [session] = await sessionsOf(fixture);
@@ -11066,7 +11186,7 @@ describe.each(ENGINES)(
         .set({ status, admissionState: admission })
         .where(eq(sessions.id, session.id));
       await rollout(fixture, "on");
-      return { fixture, handle, sessionId: session.id };
+      return { fixture, handle, notices, sessionId: session.id };
     }
     const reply = (text = "and the next step") =>
       message(REPLY, { thread_ts: THREAD, text });
@@ -11712,7 +11832,7 @@ describe.each(ENGINES)(
         }
       });
 
-      test("a quiet reply whose author Slack does not tell about by the time a member's request takes it makes the turn a person of another organization's, for the workspace's MCP servers", async () => {
+      test("a quiet reply whose author Slack does not tell about by the time a member's request takes it leaves the turn's kind unknown, never a member's, for the workspace's MCP servers", async () => {
         const UNREAD = "U0UNREAD";
         slack.users.set(UNREAD, {});
         try {
@@ -11780,7 +11900,97 @@ describe.each(ENGINES)(
                 (row.auth as { slack_user_kind?: string } | null)
                   ?.slack_user_kind,
             ),
-          ).toEqual(["member", "external"]);
+          ).toEqual(["member", undefined]);
+          // Still a linked Slack person's turn, of a kind not known: the MCP
+          // egress refuses it as unconfirmed, and says so.
+          expect(
+            (kinds.at(-1)?.auth as { method?: string } | null)?.method,
+          ).toBe("slack_link");
+        } finally {
+          slack.users.delete(UNREAD);
+        }
+      });
+
+      test("a request whose author Slack never tells about, taken with a reply behind it, ends failed at its last try and its author is told once in the thread", async () => {
+        const UNREAD = "U0UNREAD";
+        slack.users.set(UNREAD, {});
+        try {
+          const { fixture, handle, notices, sessionId } =
+            await workThread("queued");
+          await deliver(
+            fixture,
+            message("100.000200", {
+              thread_ts: THREAD,
+              user: UNREAD,
+              text: "can you check the sheet",
+            }),
+          );
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          await deliver(
+            fixture,
+            message("100.000201", {
+              thread_ts: THREAD,
+              text: "now run the tests",
+            }),
+          );
+          await due();
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          slack.users.set(UNREAD, { unread: "user_not_found" });
+          await runReplyJudgments({
+            store: createPostgresM1JudgmentStore(db),
+            judge: judge("speak"),
+            logger,
+            deadline: Number.POSITIVE_INFINITY,
+          });
+          const failed = () =>
+            db
+              .select({ id: slackInboundEvents.id })
+              .from(slackInboundEvents)
+              .where(eq(slackInboundEvents.status, "failed"));
+          for (
+            let look = 0;
+            look < 3 * SLACK_INBOUND_MAX_ATTEMPTS &&
+            (await failed()).length === 0;
+            look += 1
+          ) {
+            await due();
+            await drain(handle);
+          }
+          expect(await failed()).toHaveLength(1);
+          const toUnread = () =>
+            notices.filter(
+              (notice) =>
+                notice.slackUserId === UNREAD &&
+                notice.notice.message === "authorUnconfirmed",
+            );
+          expect(toUnread()).toMatchObject([
+            { threadTs: THREAD, threadIfRefused: true },
+          ]);
+          // Their next request in the thread fails the same way, untold.
+          await deliver(
+            fixture,
+            message("100.000202", {
+              thread_ts: THREAD,
+              user: UNREAD,
+              text: "and the sheet again",
+            }),
+          );
+          for (let look = 0; look < 3 * SLACK_INBOUND_MAX_ATTEMPTS; look += 1) {
+            await runReplyJudgments({
+              store: createPostgresM1JudgmentStore(db),
+              judge: judge("speak"),
+              logger,
+              deadline: Number.POSITIVE_INFINITY,
+            });
+            await due();
+            await drain(handle);
+          }
+          expect(toUnread()).toHaveLength(1);
+          // No turn carries theirs; the member's request behind goes on alone.
+          const said = (await messagesOf(sessionId)).join("\n");
+          expect(said).not.toContain("can you check the sheet");
+          expect(said).not.toContain("and the sheet again");
+          expect(said).toContain("now run the tests");
         } finally {
           slack.users.delete(UNREAD);
         }

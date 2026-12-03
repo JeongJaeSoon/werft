@@ -3692,6 +3692,10 @@ export const attempts = pgTable(
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),
+    // When this attempt was handed its agent's memory folder to lay out, an
+    // empty one too. Null for an attempt handed none: its turns hand nothing
+    // in.
+    memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -4978,8 +4982,9 @@ export const workspaceMcpServers = pgTable(
   ],
 );
 
-// The workspace servers an agent turned on; at most 8 per agent, which the
-// writer holds under the agent's lock. Both keys carry the workspace, so a
+// An agent's own word on a workspace server. No row: the agent uses the
+// server, as it uses every server of its workspace; `enabled` false: an
+// agent admin turned it off. Both keys carry the workspace, so a
 // row cannot pair an agent with another workspace's server.
 export const agentWorkspaceMcpServers = pgTable(
   "agent_workspace_mcp_servers",
@@ -4992,6 +4997,7 @@ export const agentWorkspaceMcpServers = pgTable(
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    enabled: boolean().notNull().default(true),
   },
   (table) => [
     primaryKey({ columns: [table.agentId, table.serverId] }),

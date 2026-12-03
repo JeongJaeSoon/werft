@@ -754,18 +754,20 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     } as typeof member);
   });
 
-  test("an author whose kind Slack did not tell counts as a person of another organization: the turn is never a member's for them", async () => {
+  test("an author whose kind Slack did not tell leaves the turn's kind unknown, never a member's; a guest or another organization read beside it stays", async () => {
     link("U0B", 1);
     const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
     const kindOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
       slackBatchCallerOf(member, authors).actor?.slackUserKind;
-    expect(kindOf(["member", undefined, "member"])).toBe("external");
-    expect(kindOf(["guest", undefined])).toBe("external");
-    expect(kindOf([undefined])).toBe("external");
+    expect(kindOf(["member", undefined, "member"])).toBeUndefined();
+    expect(kindOf([undefined])).toBeUndefined();
+    expect(kindOf(["guest", undefined])).toBe("guest");
+    expect(kindOf([undefined, "external"])).toBe("external");
     expect(kindOf(["member", "member"])).toBe("member");
+    const { slackUserKind: _member, ...unknown } = member.actor ?? {};
     expect(slackBatchCallerOf(member, [undefined])).toEqual({
       ...member,
-      actor: { ...member.actor, slackUserKind: "external" },
+      actor: unknown,
     } as typeof member);
   });
 

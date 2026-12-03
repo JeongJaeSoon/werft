@@ -89,24 +89,37 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
     ).toBe("true");
   });
 
-  test("at the limit the servers still off cannot be turned on", async () => {
-    const items = [server(1, { on: true }), server(2, { on: true }), server(3)];
-    renderAt(ACCESS, {
+  test("every server is on by default; turning one off sends the rest", async () => {
+    const items = [1, 2, 3].map((n) => server(n, { on: true }));
+    const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
-      [`GET ${SERVERS}`]: () => json(200, { items, limit: 2 }),
+      [`GET ${SERVERS}`]: () => json(200, { items, limit: 20 }),
+      [`PUT ${SERVERS}`]: () =>
+        json(200, {
+          servers: {
+            items: items.map((item) =>
+              item.server_id === id(2) ? { ...item, on: false } : item,
+            ),
+            limit: 20,
+          },
+          receipt_id: RECEIPT_ID,
+        }),
     });
+    const user = await setupUser();
     const mcp = await section();
-    const off = await within(mcp).findByRole("switch", { name: "srv-3 켜기" });
-    expect((off as HTMLButtonElement).disabled).toBe(true);
+    expect(mcp.textContent).toContain(
+      "워크스페이스의 서버는 모두 기본으로 켜져 있습니다.",
+    );
+    await user.click(
+      await within(mcp).findByRole("switch", { name: "srv-2 켜기" }),
+    );
     expect(
-      (
-        within(mcp).getByRole("switch", {
-          name: "srv-1 켜기",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(false);
-    expect(within(mcp).getByText(/2개를 모두 켰습니다/)).toBeDefined();
+      await within(mcp).findByText("켠 서버를 저장했습니다."),
+    ).toBeDefined();
+    expect(puts(api).map((c) => c.body)).toEqual([
+      { server_ids: [id(1), id(3)] },
+    ]);
   });
 
   test("a refused save says why and reads the list again", async () => {

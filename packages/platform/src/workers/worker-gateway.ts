@@ -29,6 +29,8 @@ import type {
   InvalidateApprovalCheckpointResponse,
   MemoryFilesRequest,
   MemoryFilesResponse,
+  MemoryHarvestRequest,
+  MemoryHarvestResponse,
   ModelCutCause,
   NextInputRequest,
   NextInputResponse,
@@ -895,7 +897,7 @@ export function createWorkerGateway(deps: {
   repositoryPins?: RepositoryPinStore;
   // Absent, no claim names a memory folder and `/memory-files` hands none:
   // every engine's own memory stays off.
-  memory?: Pick<MemoryService, "sessionMounts" | "mountFolder">;
+  memory?: Pick<MemoryService, "sessionMounts" | "mountFolder" | "harvestTurn">;
   // Absent or 0, the public registries are relayed as they answer; else
   // the proxy holds back releases younger than this many days.
   packagesMinReleaseAgeDays?: number;
@@ -2618,6 +2620,41 @@ export function createWorkerGateway(deps: {
           body: file.body,
         })),
       };
+    },
+
+    // What a turn changed in the agent's memory folder. The worker names the
+    // turn; whether it may write, and whether it is this attempt's last
+    // handed-out turn at all, is read from the turn's own row.
+    async memoryHarvest(
+      principal: WorkerPrincipal,
+      request: MemoryHarvestRequest,
+    ): Promise<MemoryHarvestResponse> {
+      const fence = requireScope(principal, request);
+      if (deps.memory === undefined) return { refused: "memory_off" };
+      const state = await work.extensionsStateAtomic({ fence, now: now() });
+      if (state.outcome !== "ok") rejected(state);
+      const turn = /^[1-9][0-9]{0,8}$/.test(request.turn_id)
+        ? Number(request.turn_id)
+        : null;
+      if (turn === null) return { refused: "no_turn" };
+      return deps.memory.harvestTurn(
+        {
+          sessionId: fence.sessionId as SessionId,
+          attemptId: fence.attemptId as AttemptId,
+          turn,
+        },
+        request.files.map((file) => ({
+          path: file.path,
+          baseRevision: file.base_revision,
+          body: file.body,
+        })),
+        request.unread.map((file) => ({
+          path: file.path,
+          bytes: file.bytes,
+          bodySha256: file.body_sha256,
+          reason: file.reason,
+        })),
+      );
     },
 
     async extensionBundle(

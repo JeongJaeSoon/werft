@@ -1336,7 +1336,9 @@ export function createFakeSlackWebApi(
               typeof seed?.id === "string" &&
               /^[UW][A-Z0-9]{2,20}$/.test(seed.id) &&
               (seed.name === undefined || typeof seed.name === "string") &&
-              (seed.team_id === undefined || typeof seed.team_id === "string"),
+              (seed.team_id === undefined ||
+                typeof seed.team_id === "string") &&
+              (seed.unread === undefined || typeof seed.unread === "string"),
           );
         if (!valid) {
           return Response.json(
@@ -1350,6 +1352,7 @@ export function createFakeSlackWebApi(
             ...(seed.name === undefined ? {} : { name: seed.name }),
             isBot: seed.is_bot === true,
             deleted: seed.deleted === true,
+            ...(seed.unread === undefined ? {} : { unread: seed.unread }),
           });
         }
         return Response.json({ ok: true });

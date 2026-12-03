@@ -126,6 +126,7 @@ function setup(
     credentials: { unboundRefs: async () => options.unbound ?? [] },
   });
   const service = createSessionService({
+    place: { observe: async () => {} },
     authorization: {
       authorize: (request) => {
         asked.push(request);

@@ -26,7 +26,7 @@ import {
   Switch,
   Text,
 } from "@werft-ai/ui";
-import { type ReactNode, useId } from "react";
+import type { ReactNode } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
@@ -73,7 +73,6 @@ export function AgentWorkspaceMcp({
   const role = useRole();
   const manages = useManagesAgent();
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
-  const hintId = useId();
   const save = useMutation<
     PutAgentWorkspaceMcpServersResponse,
     ApiError,
@@ -137,9 +136,8 @@ export function AgentWorkspaceMcp({
       </Section>
     );
 
-  const { items, limit } = servers.data;
+  const { items } = servers.data;
   const on = items.filter((item) => item.on).map((item) => item.server_id);
-  const full = on.length >= limit;
   const toggle = (server: AgentWorkspaceMcpServer, next: boolean) => {
     if (save.isPending) return;
     save.mutate(
@@ -150,12 +148,7 @@ export function AgentWorkspaceMcp({
   };
 
   return (
-    <Section
-      title={title}
-      description={t("agentWorkspaceMcp.description", {
-        limit: String(limit),
-      })}
-    >
+    <Section title={title} description={t("agentWorkspaceMcp.description")}>
       <div className={SECTION_BODY}>
         {result}
         {items.length === 0 ? (
@@ -167,19 +160,12 @@ export function AgentWorkspaceMcp({
                 <ServerRow
                   key={server.server_id}
                   server={server}
-                  // Turning one more on past the limit is refused; off stays.
-                  locked={!manages || (!server.on && full)}
+                  locked={!manages}
                   busy={save.isPending}
-                  describedBy={full && !server.on ? hintId : undefined}
                   onToggle={(next) => toggle(server, next)}
                 />
               ))}
             </RowList>
-            {full ? (
-              <Text id={hintId} variant="sub">
-                {t("agentWorkspaceMcp.limitReached", { limit: String(limit) })}
-              </Text>
-            ) : null}
             <Text variant="sub">{t("agentWorkspaceMcp.denyHint")}</Text>
           </>
         )}
@@ -192,13 +178,11 @@ function ServerRow({
   server,
   locked,
   busy,
-  describedBy,
   onToggle,
 }: {
   readonly server: AgentWorkspaceMcpServer;
   readonly locked: boolean;
   readonly busy: boolean;
-  readonly describedBy: string | undefined;
   readonly onToggle: (next: boolean) => void;
 }) {
   const { t } = useI18n();
@@ -235,7 +219,6 @@ function ServerRow({
       </RowLines>
       <Switch
         aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}
-        aria-describedby={describedBy}
         checked={server.on}
         disabled={locked}
         aria-disabled={busy || undefined}
