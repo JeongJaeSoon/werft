@@ -154,6 +154,7 @@ async function run(
     pushRefusedWith?: string;
     /** What the session's claims issued; absent, the ledger is empty. */
     issued?: AttributionExpectation[];
+    internalOrigins?: string[];
   } = {},
 ): Promise<Run> {
   const finished: PushOutcome[] = [];
@@ -235,7 +236,10 @@ async function run(
         return { status: "ready", files };
       },
     },
-    pusher: createGitPusher({ gitRunner: recording }),
+    pusher: createGitPusher({
+      gitRunner: recording,
+      internalOrigins: options.internalOrigins ?? [],
+    }),
     attributions: {
       record: async () => {},
       recordTurnCoAuthor: async () => {},
@@ -741,6 +745,32 @@ describe("the platform's push", () => {
       (await run(catalog, jobFor(catalog, "app"), { bundles: [chain.base] }))
         .outcome,
     ).toMatchObject({ state: "failed", refusal: "push_failed" });
+  });
+});
+
+describe("the push's internal registry address check", () => {
+  test("a commit adding the route address fails with the files, and nothing reaches the remote", async () => {
+    const routed = await createGitBundleChain(
+      '"is-number": ["is-number@7.0.0", "http://egress-proxy:3129/packages/npm/is-number/-/is-number-7.0.0.tgz", {}],\n',
+    );
+    await github.createRepository("acme", "routed", { "README.md": "hello\n" });
+    await github.seedBranch("acme", "routed", "main", routed.base);
+    const catalog = catalogOf({ routed: appRepository("routed") });
+    const job = jobFor(catalog, "routed", { gitCommit: routed.tip.commit });
+    const result = await run(catalog, job, {
+      bundles: [routed.base, routed.tip],
+      internalOrigins: ["http://egress-proxy:3129"],
+    });
+    expect(result.outcome).toEqual({
+      state: "failed",
+      refusal: "internal_registry_address",
+      remoteUrl: `${github.origin}/acme/routed.git`,
+      remoteRef: `refs/heads/${job.targetBranch}`,
+      files: ["file.txt"],
+    });
+    expect(
+      (await github.refs("acme", "routed"))[`refs/heads/${job.targetBranch}`],
+    ).toBeUndefined();
   });
 });
 

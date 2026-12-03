@@ -58,10 +58,7 @@ spec:
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: WORKER_GATEWAY_URL
               value: {{ include "ap.workerGatewayUrl" . | quote }}
-            - name: EXECUTION_EGRESS_PROXY_URL
-              value: {{ printf "http://%s:3128" (include "ap.proxyHost" .) | quote }}
-            - name: EXECUTION_EGRESS_CREDENTIAL_PORT
-              value: "3129"
+            {{- include "ap.executionEgressEnv" . | nindent 12 }}
             - name: EXECUTION_INSTALLATION_ID
               value: {{ include "ap.installationId" . | quote }}
             - name: EXECUTION_WORKSPACE_QUOTA_MB
