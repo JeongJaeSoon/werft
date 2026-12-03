@@ -8,6 +8,8 @@ export interface ClassifierNoteMessages {
   readonly unavailable: string;
   /** Takes auto mode's own words for why it refused. */
   readonly reason: (reason: string) => string;
+  /** Said in place of the engine's words when it gave no verdict. */
+  readonly unavailableReason: string;
   /** What an allow does for such a call. */
   readonly once: string;
 }
@@ -29,7 +31,9 @@ export function ClassifierNote({
           : messages.unavailable}
       </Text>
       <Text variant="meta" className="[overflow-wrap:anywhere]">
-        {messages.reason(classifier.reason)}
+        {classifier.verdict === "blocked"
+          ? messages.reason(classifier.reason)
+          : messages.unavailableReason}
       </Text>
       <Text variant="meta">{messages.once}</Text>
     </div>

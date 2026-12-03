@@ -34,6 +34,7 @@ export * from "./slack-reaction.ts";
 export * from "./slack-secret-service.ts";
 export * from "./slack-send-result.ts";
 export * from "./slack-session-handler.ts";
+export * from "./slack-session-place.ts";
 export * from "./slack-session-status.ts";
 export * from "./slack-signature.ts";
 export * from "./slack-thread-reader.ts";

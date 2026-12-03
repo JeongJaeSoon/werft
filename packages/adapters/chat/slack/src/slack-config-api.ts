@@ -560,6 +560,14 @@ export interface SlackBotApi {
   ): Promise<SlackChannelMembership>;
   /** `conversations.join` (`channels:join`): public channels only. */
   joinChannel(botToken: string, channelId: string): Promise<void>;
+  /**
+   * One `conversations.info`: the channel's kind and whether another
+   * organization shares it, for an input that needs both.
+   */
+  channelPlace?(
+    botToken: string,
+    channelId: string,
+  ): Promise<{ kind: SurfaceChannelKind; sharing: SlackChannelSharing }>;
   /** `conversations.info`: what kind of place the channel is. */
   channelKind(botToken: string, channelId: string): Promise<SurfaceChannelKind>;
   /**
@@ -912,6 +920,22 @@ export function createSlackBotApi(
         conversationInfoAnswer,
       );
       return slackChannelSharingOf(channel);
+    },
+
+    async channelPlace(botToken, channelId) {
+      const { channel } = await call(
+        "conversations.info",
+        { token: botToken, body: new URLSearchParams({ channel: channelId }) },
+        conversationInfoAnswer,
+      );
+      return {
+        kind: channel.is_im
+          ? "dm"
+          : channel.is_private || channel.is_mpim
+            ? "private_channel"
+            : "public_channel",
+        sharing: slackChannelSharingOf(channel),
+      };
     },
 
     async channelMembership(botToken, channelId) {

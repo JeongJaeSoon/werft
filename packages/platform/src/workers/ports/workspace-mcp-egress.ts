@@ -65,9 +65,10 @@ export type WorkspaceMcpSessionState = {
   turnId: string | null;
   /**
    * Where the session's answers land in Slack; `internal` for a session
-   * with no Slack place.
+   * with no Slack place, `stale` for one Slack last told was not shared
+   * longer ago than that word holds.
    */
-  place: "internal" | "external" | "unconfirmed";
+  place: "internal" | "external" | "unconfirmed" | "stale";
   /**
    * Who the running turn's Slack requester is to the workspace; `unknown`
    * for a turn that did not keep it, null when no turn runs or its requester

@@ -1,3 +1,4 @@
+import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
 import { and, eq, isNull } from "drizzle-orm";
 import { conversationChannelOf } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
@@ -6,18 +7,31 @@ import { sessionLinks, surfaceBindings } from "../schema.ts";
 /**
  * Where a session's answers land in Slack, as its channels' bindings last
  * heard from Slack: `external` when another organization shares one,
- * `unconfirmed` when one was never told or has no binding, else `internal`.
- * A DM is internal: a person of another organization is refused at its door.
+ * `unconfirmed` when one was never told or has no binding, `stale` when one
+ * was told it is not shared longer than SLACK_CHANNEL_INTERNAL_FRESH_MS ago,
+ * else `internal`. A DM is internal: a person of another organization is
+ * refused at its door.
  */
-export type SessionSlackPlace = "internal" | "external" | "unconfirmed";
+export type SessionSlackPlace =
+  | "internal"
+  | "external"
+  | "unconfirmed"
+  | "stale";
 
-type Sharing = {
+/** A channel a session's answers land in, as its binding last heard. */
+export type SessionSlackChannel = {
+  workspaceId: string;
+  agentId: string;
+  channelId: string | null;
   surfaceKind: string | null;
   externalShared: boolean;
   externalSharedAt: Date | null;
 };
 
-const placeOf = (binding: Sharing | undefined): SessionSlackPlace =>
+const placeOf = (
+  binding: SessionSlackChannel | undefined,
+  now: number,
+): SessionSlackPlace =>
   binding === undefined
     ? "unconfirmed"
     : binding.surfaceKind === "dm"
@@ -26,24 +40,30 @@ const placeOf = (binding: Sharing | undefined): SessionSlackPlace =>
         ? "external"
         : binding.externalSharedAt === null
           ? "unconfirmed"
-          : "internal";
+          : now - binding.externalSharedAt.getTime() >
+              SLACK_CHANNEL_INTERNAL_FRESH_MS
+            ? "stale"
+            : "internal";
 
 const sharing = {
+  workspaceId: surfaceBindings.workspaceId,
+  agentId: surfaceBindings.agentId,
+  channelId: surfaceBindings.externalSurfaceId,
   surfaceKind: surfaceBindings.surfaceKind,
   externalShared: surfaceBindings.externalShared,
   externalSharedAt: surfaceBindings.externalSharedAt,
 };
 
 /**
- * The place of every Slack thread the session is linked to, and of the
+ * The binding of every Slack thread the session is linked to, and of the
  * channel its parent conversation is in (`channelId`, null for none or a
- * DM), taken together: the widest audience decides.
+ * DM): undefined for a parent channel with none.
  */
-export async function sessionSlackPlace(
+export async function sessionSlackChannels(
   db: Database,
   input: { sessionId: string; agentId: string; channelId: string | null },
-): Promise<SessionSlackPlace> {
-  const linked = await db
+): Promise<(SessionSlackChannel | undefined)[]> {
+  const linked: (SessionSlackChannel | undefined)[] = await db
     .select(sharing)
     .from(sessionLinks)
     .innerJoin(
@@ -56,7 +76,6 @@ export async function sessionSlackPlace(
         isNull(sessionLinks.revokedAt),
       ),
     );
-  const places = linked.map(placeOf);
   if (input.channelId !== null) {
     const [parent] = await db
       .select(sharing)
@@ -70,28 +89,53 @@ export async function sessionSlackPlace(
         ),
       )
       .limit(1);
-    places.push(placeOf(parent));
+    linked.push(parent);
   }
-  if (places.includes("external")) return "external";
-  return places.includes("unconfirmed") ? "unconfirmed" : "internal";
+  return linked;
 }
 
-/** The Slack side of a session's place, for the workspace MCP egress. */
+/** The channels' places taken together: the widest audience decides. */
+export async function sessionSlackPlace(
+  db: Database,
+  input: { sessionId: string; agentId: string; channelId: string | null },
+  now: Date = new Date(),
+): Promise<SessionSlackPlace> {
+  const places = (await sessionSlackChannels(db, input)).map((channel) =>
+    placeOf(channel, now.getTime()),
+  );
+  for (const place of ["external", "unconfirmed", "stale"] as const) {
+    if (places.includes(place)) return place;
+  }
+  return "internal";
+}
+
+type PlaceInput = {
+  sessionId: string;
+  agentId: string;
+  parentConversationId: string | null;
+};
+
+const channelInput = async (db: Database, input: PlaceInput) => ({
+  sessionId: input.sessionId,
+  agentId: input.agentId,
+  channelId:
+    input.parentConversationId === null
+      ? null
+      : await conversationChannelOf(db, input.parentConversationId),
+});
+
+/**
+ * The Slack side of a session's place, for the workspace MCP egress, and the
+ * channels to ask Slack about again.
+ */
 export const slackSessionPlaceParticipation = {
-  place: async (
+  place: async (db: Database, input: PlaceInput): Promise<SessionSlackPlace> =>
+    sessionSlackPlace(db, await channelInput(db, input)),
+  channels: async (
     db: Database,
-    input: {
-      sessionId: string;
-      agentId: string;
-      parentConversationId: string | null;
-    },
-  ): Promise<SessionSlackPlace> =>
-    sessionSlackPlace(db, {
-      sessionId: input.sessionId,
-      agentId: input.agentId,
-      channelId:
-        input.parentConversationId === null
-          ? null
-          : await conversationChannelOf(db, input.parentConversationId),
-    }),
+    input: PlaceInput,
+  ): Promise<SessionSlackChannel[]> =>
+    (await sessionSlackChannels(db, await channelInput(db, input))).filter(
+      (channel): channel is SessionSlackChannel => channel !== undefined,
+    ),
 };

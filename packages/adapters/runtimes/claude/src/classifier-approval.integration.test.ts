@@ -381,6 +381,7 @@ async function runWithDeniedHook(
   steps: Call[][],
   denied: HookCallback,
   timeoutSec?: number,
+  onRan?: (toolUseId: string) => void,
 ) {
   isolated = await createIsolatedWorkspace({ prefix: "classifier-hook-" });
   const { home, workspace } = isolated;
@@ -412,7 +413,10 @@ async function runWithDeniedHook(
     { onPermission: async () => ({ behavior: "allow" }) },
   );
   const ran: HookCallback = async (input) => {
-    if ("tool_use_id" in input) at(`ran ${input.tool_use_id}`);
+    if ("tool_use_id" in input) {
+      at(`ran ${input.tool_use_id}`);
+      onRan?.(input.tool_use_id);
+    }
     return {};
   };
   options.hooks = {
@@ -451,7 +455,14 @@ async function runWithDeniedHook(
 }
 
 test("the engine holds a refused call's result, and its siblings', until the PermissionDenied hook returns; the siblings still run", async () => {
-  const held = 1_500;
+  // The hook waits for the sibling to run, as a person's answer may take
+  // any time: an engine that held the sibling until the hook returned would
+  // leave it waiting to the cap instead. Judged by order, not by a clock.
+  let siblingRan = () => {};
+  const ran = new Promise<"sibling ran">((resolve) => {
+    siblingRan = () => resolve("sibling ran");
+  });
+  let waited = "";
   const { seen, notes } = await runWithDeniedHook(
     [
       [
@@ -465,16 +476,23 @@ test("the engine holds a refused call's result, and its siblings', until the Per
       ],
     ],
     async () => {
-      await Bun.sleep(held);
+      waited = await Promise.race([ran, Bun.sleep(30_000).then(() => "cap")]);
       return {
         hookSpecificOutput: { hookEventName: "PermissionDenied", retry: true },
       };
     },
+    undefined,
+    (toolUseId) => {
+      if (toolUseId === "toolu_sibling") siblingRan();
+    },
   );
 
-  const when = new Map(seen);
-  expect(when.get("ran toolu_sibling")).toBeLessThan(held);
-  expect(when.get("hook returned aborted=false")).toBeGreaterThanOrEqual(held);
+  expect(waited).toBe("sibling ran");
+  const order = seen.map(([what]) => what);
+  expect(order).toContain("hook returned aborted=false");
+  expect(order.indexOf("ran toolu_sibling")).toBeLessThan(
+    order.indexOf("hook returned aborted=false"),
+  );
   // Both results reach the model in the one message after the hook.
   expect(notes.get("toolu_blocked")).toContain(RETRY_NOTE);
   expect(notes.get("toolu_sibling")).toContain(RETRY_NOTE);

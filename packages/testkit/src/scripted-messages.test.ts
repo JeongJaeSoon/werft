@@ -220,6 +220,30 @@ describe("scripted Messages API", () => {
     ).toBeUndefined();
   });
 
+  test("a step's verdict is what auto mode's check says of that call alone", async () => {
+    const judged = {
+      ...spec,
+      steps: [
+        { ...spec.steps[0], verdict: "unavailable" },
+        { tool: "Bash", input: { command: "touch b" } },
+      ],
+    };
+    const prompt = {
+      role: "user",
+      content: [
+        { type: "text", text: `${SPEC_MARKER}${JSON.stringify(judged)}` },
+      ],
+    };
+    const recorded: GateRequest[] = [];
+    const first = await replyFor(request([prompt]), recorded);
+    expect(first.verdicts).toEqual({ toolu_gate_s1_0: "unavailable" });
+    const second = await replyFor(
+      request([prompt, { role: "assistant", content: [] }, toolResult("t0")]),
+      recorded,
+    );
+    expect(second.verdicts).toBeUndefined();
+  });
+
   test("answers the fallback without a spec, or without tools", async () => {
     const recorded: GateRequest[] = [];
     const plain = await replyFor(

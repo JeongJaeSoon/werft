@@ -36,6 +36,7 @@ import {
   createPostgresSecretStore,
   createPostgresSessionControl,
   createPostgresSessionLinkStore,
+  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionStops,
@@ -120,7 +121,10 @@ import {
 } from "../wiring/chat-slack.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
-import { wireSlackChannelMembers } from "../wiring/slack-api.ts";
+import {
+  wireSlackChannelMembers,
+  wireSlackSessionPlace,
+} from "../wiring/slack-api.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
 import {
   type SlackOutbound,
@@ -396,6 +400,13 @@ function slackSessionServices(deps: {
     credentials,
     callerLimits: createPostgresCallerLimitGate(db, logger),
     limits: installationConfigOf(db, logger).sessionLimits,
+    place: wireSlackSessionPlace({
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+      bindings: createPostgresSurfaceBindingStore(db),
+      channels: createPostgresSessionPlaceChannels(db),
+    }),
   });
   return { authorization, sessions, channelMembers };
 }

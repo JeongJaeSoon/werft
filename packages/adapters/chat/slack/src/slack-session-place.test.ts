@@ -1,0 +1,140 @@
+import { describe, expect, test } from "bun:test";
+import { SLACK_CHANNEL_INTERNAL_FRESH_MS } from "@werft-ai/contracts";
+import { createSlackChannelSharingReader } from "./slack-channel-sharing.ts";
+import { SlackApiError, SlackRateLimitedError } from "./slack-config-api.ts";
+import {
+  createSlackSessionPlaceObserver,
+  type SlackPlaceChannel,
+} from "./slack-session-place.ts";
+
+const NOW = 1_000_000_000;
+const ago = (ms: number) => new Date(NOW - ms);
+const channel = (
+  channelId: string,
+  over: Partial<SlackPlaceChannel> = {},
+): SlackPlaceChannel => ({
+  workspaceId: "ws-1",
+  agentId: "agent-1",
+  channelId,
+  surfaceKind: "public_channel",
+  externalShared: false,
+  externalSharedAt: ago(1_000),
+  ...over,
+});
+
+function observer(
+  channels: SlackPlaceChannel[],
+  answer: (channelId: string) => Promise<"internal" | "external">,
+) {
+  const asked: string[] = [];
+  const recorded: [string, boolean][] = [];
+  const unconfirmed: string[] = [];
+  const bindings = {
+    recordExternalShared: async (
+      _agentId: string,
+      channelId: string,
+      shared: boolean,
+    ) => {
+      recorded.push([channelId, shared]);
+      return true;
+    },
+    unconfirmExternalShared: async (_agentId: string, channelId: string) => {
+      unconfirmed.push(channelId);
+    },
+  };
+  const place = createSlackSessionPlaceObserver({
+    channels: async () => channels,
+    // The reader the api role asks with, the agent's own app and token.
+    sharing: createSlackChannelSharingReader({
+      apps: { findForAgent: async () => ({ id: "app-1" }) as never },
+      secrets: { get: async () => "bot-token-test" as never },
+      slack: {
+        channelSharing: async (_token, channelId) => {
+          asked.push(channelId);
+          return answer(channelId);
+        },
+      },
+      bindings,
+    }),
+    bindings,
+    now: () => NOW,
+  });
+  return { place, asked, recorded, unconfirmed };
+}
+
+describe("createSlackSessionPlaceObserver", () => {
+  test("a turn asks about every channel of the session not known shared: a DM, a share kept as the audience keeps one, and a channel its surface already asked about are not asked", async () => {
+    const { place, asked, recorded } = observer(
+      [
+        channel("C0FRESH"),
+        channel("C0NEVER", { externalSharedAt: null }),
+        channel("C0OLD", {
+          externalSharedAt: ago(SLACK_CHANNEL_INTERNAL_FRESH_MS + 1),
+        }),
+        channel("C0SHARED", { externalShared: true }),
+        channel("C0SHAREDOLD", {
+          externalShared: true,
+          externalSharedAt: ago(SLACK_CHANNEL_INTERNAL_FRESH_MS + 1),
+        }),
+        channel("D0PERSON", { surfaceKind: "dm" }),
+        channel("C0ASKED"),
+        channel("C0FRESH"),
+      ],
+      async () => "internal",
+    );
+    await place.observe("sess-1", { asked: ["C0ASKED"], staleOnly: false });
+    expect(asked).toEqual(["C0FRESH", "C0NEVER", "C0OLD", "C0SHAREDOLD"]);
+    expect(recorded).toEqual([
+      ["C0FRESH", false],
+      ["C0NEVER", false],
+      ["C0OLD", false],
+      ["C0SHAREDOLD", false],
+    ]);
+  });
+
+  test("for an MCP call only a word of not shared grown old is asked again", async () => {
+    const { place, asked } = observer(
+      [
+        channel("C0FRESH"),
+        channel("C0NEVER", { externalSharedAt: null }),
+        channel("C0OLD", {
+          externalSharedAt: ago(SLACK_CHANNEL_INTERNAL_FRESH_MS + 1),
+        }),
+        channel("C0SHAREDOLD", {
+          externalShared: true,
+          externalSharedAt: ago(SLACK_CHANNEL_INTERNAL_FRESH_MS + 1),
+        }),
+      ],
+      async () => "internal",
+    );
+    await place.observe("sess-1", { asked: [], staleOnly: true });
+    expect(asked).toEqual(["C0OLD"]);
+  });
+
+  test("a channel shared since with no event is recorded shared on the ask", async () => {
+    const { place, recorded, unconfirmed } = observer(
+      [channel("C0OPS")],
+      async () => "external",
+    );
+    await place.observe("sess-1", { asked: [], staleOnly: false });
+    expect(recorded).toEqual([["C0OPS", true]]);
+    expect(unconfirmed).toEqual([]);
+  });
+
+  test("Slack not answering, its 429 included, unconfirms the channel and records no answer", async () => {
+    for (const error of [
+      new SlackRateLimitedError("conversations.info", 30),
+      new SlackApiError("conversations.info", "timeout", false),
+    ]) {
+      const { place, recorded, unconfirmed } = observer(
+        [channel("C0OPS")],
+        async () => {
+          throw error;
+        },
+      );
+      await place.observe("sess-1", { asked: [], staleOnly: false });
+      expect(recorded).toEqual([]);
+      expect(unconfirmed).toEqual(["C0OPS"]);
+    }
+  });
+});

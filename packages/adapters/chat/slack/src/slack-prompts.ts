@@ -78,6 +78,8 @@ type PromptCopy = {
   classifierTitle: Record<PermissionClassifier["verdict"], string>;
   /** `{reason}` is the engine's own words. */
   classifierReason: string;
+  /** Said in place of the engine's words when it gave no verdict. */
+  classifierUnavailableReason: string;
   /** What an allow does for such a call. */
   classifierOnce: string;
   deny: string;
@@ -141,6 +143,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       unavailable: "자동 모드가 판단하지 못한 도구 사용이에요",
     },
     classifierReason: "자동 모드가 든 이유: {reason}",
+    classifierUnavailableReason:
+      "자동 모드의 분류기를 쓸 수 없어 판정하지 못했어요",
     classifierOnce:
       "허용하면 에이전트가 이번 턴에 같은 호출을 한 번 다시 실행할 수 있어요",
     deny: "거부",
@@ -217,6 +221,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       unavailable: "自動モードが判断できなかったツールの使用です",
     },
     classifierReason: "自動モードの理由: {reason}",
+    classifierUnavailableReason:
+      "自動モードの分類器が使えず、判定できませんでした",
     classifierOnce:
       "許可すると、エージェントはこのターンで同じ呼び出しをもう一度だけ実行できます",
     deny: "拒否",
@@ -293,6 +299,8 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       unavailable: "Auto mode could not judge a tool call",
     },
     classifierReason: "Auto mode's reason: {reason}",
+    classifierUnavailableReason:
+      "Auto mode's classifier was unavailable, so it gave no verdict",
     classifierOnce:
       "If allowed, the agent may run the same call once more in this turn",
     deny: "Deny",
@@ -920,7 +928,9 @@ export function slackPromptMessage(
       blocks.push({
         type: "section",
         text: plain(
-          copy.classifierReason.replace("{reason}", () => refused.reason),
+          refused.verdict === "blocked"
+            ? copy.classifierReason.replace("{reason}", () => refused.reason)
+            : copy.classifierUnavailableReason,
         ),
       });
       blocks.push({

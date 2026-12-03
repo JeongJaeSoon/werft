@@ -538,7 +538,9 @@ export async function enqueueSlackTurnAnswers(deps: {
         : SLACK_NOTICE_MESSAGES[locale][
             turn.workspaceToolsSkipped === "requester"
               ? "workspaceToolsRequester"
-              : "workspaceToolsSharedChannel"
+              : turn.workspaceToolsSkipped === "unconfirmed"
+                ? "workspaceToolsUnconfirmed"
+                : "workspaceToolsSharedChannel"
           ];
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
