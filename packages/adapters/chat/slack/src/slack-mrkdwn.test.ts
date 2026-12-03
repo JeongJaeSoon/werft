@@ -470,7 +470,7 @@ describe("markdownToSlackMrkdwn", () => {
               ...Array(16_000).fill("|"),
             ].join("\n"),
           ],
-          [`\`${"https://a.test/".repeat(16_000)} \`이고`],
+          [`\`${"https://a.test/".repeat(40_000)} \`이고`],
           // Openers with no close below must not each search to the end.
           ["~~~x\n".repeat(30_000)],
           [
