@@ -1,6 +1,6 @@
 {
-  "id": "6b661296-c6f4-4749-abcf-2e2f2314fc4f",
-  "prevId": "cf792abb-90cd-4c65-85a8-bba0db846816",
+  "id": "c7ec1afe-1b1c-4eab-9080-0a32c8ec321c",
+  "prevId": "5a586557-ee9b-4504-bc76-e955e7d73323",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10620,7 +10620,7 @@
       "checkConstraints": {
         "installation_component_addresses_component_check": {
           "name": "installation_component_addresses_component_check",
-          "value": "\"installation_component_addresses\".\"component\" IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')"
+          "value": "\"installation_component_addresses\".\"component\" IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack', 'inspected')"
         }
       },
       "isRLSEnabled": false
