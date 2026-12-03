@@ -123,7 +123,7 @@ function expectedAsks(method: Method, answers: Answer[]) {
   }
   const outcome =
     answer.kind === "ok"
-      ? { status: 200 }
+      ? { status: 200, body: me() }
       : answer.kind === "dropped"
         ? { status: 0, code: "NETWORK_ERROR" }
         : {
@@ -172,7 +172,7 @@ describe("asking again after a gateway failure", () => {
               "/v1/auth/me" as never,
             ),
           ).then(
-            () => ({ status: 200 }),
+            (body: unknown) => ({ status: 200, body }),
             (error) => ({ status: error.status, code: error.code }),
           );
           const expected = expectedAsks(method, answers);

@@ -5,11 +5,7 @@ import type {
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
-import {
-  createRowDelivery,
-  SLACK_RETRY_AFTER_MAX_MS,
-  slackOutboxSettleFor,
-} from "./outbox-delivery.ts";
+import { createRowDelivery, slackOutboxSettleFor } from "./outbox-delivery.ts";
 import {
   createSlackBotApi,
   type SlackBotSender,
@@ -21,7 +17,6 @@ import {
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
-import { SLACK_PERMANENT_SEND_ERRORS } from "./slack-send-result.ts";
 
 const TABLE_REPLY = [
   "저장소는 2개입니다.",
@@ -132,9 +127,7 @@ describe("slackOutboxSettleFor", () => {
           ).toEqual({
             status: "pending",
             errorCode: "ratelimited",
-            retryInMs: progress
-              ? wait
-              : Math.min(wait, SLACK_RETRY_AFTER_MAX_MS),
+            retryInMs: progress ? wait : Math.min(wait, 300_000),
           });
         },
       ),
@@ -156,13 +149,27 @@ describe("slackOutboxSettleFor", () => {
     );
   });
 
+  const permanentErrors = [
+    "account_inactive",
+    "channel_not_found",
+    "invalid_auth",
+    "invalid_blocks",
+    "invalid_blocks_format",
+    "is_archived",
+    "missing_scope",
+    "msg_too_long",
+    "msg_blocks_too_long",
+    "no_permission",
+    "not_in_channel",
+    "restricted_action",
+    "token_revoked",
+  ];
   const transientError = fc.oneof(
     fc.constantFrom("internal_error", "fatal_error", "request_timeout"),
     fc
       .string({ minLength: 1, maxLength: 12 })
       .filter(
-        (error) =>
-          error !== "ratelimited" && !SLACK_PERMANENT_SEND_ERRORS.has(error),
+        (error) => error !== "ratelimited" && !permanentErrors.includes(error),
       ),
   );
 
@@ -170,7 +177,7 @@ describe("slackOutboxSettleFor", () => {
     assertProperty(
       fc.property(
         transientError,
-        fc.constantFrom(...SLACK_PERMANENT_SEND_ERRORS),
+        fc.constantFrom(...permanentErrors),
         fc.integer({ min: 5, max: 1_000_000 }),
         (error, permanent, late) => {
           const failing = response({ body: { ok: false, error } });
