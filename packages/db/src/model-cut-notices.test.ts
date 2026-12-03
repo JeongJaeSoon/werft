@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
@@ -676,6 +677,125 @@ describe("a restore that falls back to an earlier checkpoint", () => {
 
     expect(await fallbacks(w.sessionId)).toHaveLength(1);
     expect(await w.outbox()).toEqual([]);
+  });
+});
+
+describe("a restore that left out paths .gitignore kept from its checkpoint", () => {
+  const LEFT_OUT = { count: 3, paths: ["dist/", "node_modules/"] };
+  const ready = async (
+    sessionId: string,
+    attemptId: string,
+    restoredRevision: number,
+    unrestoredPaths: typeof LEFT_OUT | null = LEFT_OUT,
+  ) => {
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: 1, executionGeneration: 1, authRevision: 1 })
+      .where(eq(sessions.id, sessionId));
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId,
+      executionId: `exec-${attemptId}`,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "running",
+      leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+    });
+    return createPostgresWorkerUnitOfWork(db).readyAtomic({
+      fence: {
+        sessionId,
+        attemptId,
+        leaseEpoch: 1,
+        executionGeneration: 1,
+        authRevision: 1,
+      },
+      now: NOW,
+      restoredRevision,
+      ...(unrestoredPaths === null ? {} : { unrestoredPaths }),
+    });
+  };
+  const lines = (sessionId: string) =>
+    db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.sessionId, sessionId))
+      .then((rows) =>
+        rows
+          .map(({ payload }) => payload as Record<string, unknown>)
+          .filter(
+            ({ subtype }) => subtype === WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+          ),
+      );
+
+  test("leaves one timeline line and one thread notice for the revision, however often it is reported", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    expect(await ready(w.sessionId, "att-1", 2)).toMatchObject({
+      outcome: "ok",
+    });
+    await ready(w.sessionId, "att-2", 2);
+
+    expect(await lines(w.sessionId)).toEqual([
+      expect.objectContaining({
+        restored_revision: 2,
+        attempt_id: "att-1",
+        ...LEFT_OUT,
+      }),
+    ]);
+    const rows = await w.outbox();
+    expect(posts(rows)).toHaveLength(1);
+    expect(rows[0]?.body.text).toContain("dist/, node_modules/ 외 1개");
+  });
+
+  test("another revision brought back tells again", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    await ready(w.sessionId, "att-1", 2);
+    await ready(w.sessionId, "att-2", 3);
+
+    expect(await lines(w.sessionId)).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
+  test("a report with nothing left out tells nobody", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    await ready(w.sessionId, "att-1", 2, null);
+
+    expect(await lines(w.sessionId)).toEqual([]);
+    expect(await w.outbox()).toEqual([]);
+  });
+
+  test("a restore refused as the wrong revision fails the resume and tells nothing of its paths", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+    await db
+      .update(sessions)
+      .set({ admissionState: "resuming", checkpointRevision: 3 })
+      .where(eq(sessions.id, w.sessionId));
+
+    expect(await ready(w.sessionId, "att-1", 2)).toEqual({
+      outcome: "restore_mismatch",
+    });
+
+    expect(await lines(w.sessionId)).toEqual([]);
+    expect(
+      (await w.outbox()).filter((row) =>
+        row.body.text.includes("node_modules/"),
+      ),
+    ).toEqual([]);
   });
 });
 

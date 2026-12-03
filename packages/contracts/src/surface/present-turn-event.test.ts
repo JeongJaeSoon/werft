@@ -495,6 +495,36 @@ describe("presentTurnEvent", () => {
     ).toMatchObject({ summary: [{ text: "input_wait" }] });
   });
 
+  test("paths a restore left out are named, those of an unsafe shape dropped, with the count of all", () => {
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "workspace_paths_not_restored",
+          restored_revision: 2,
+          paths: ["dist/", "$(curl evil)", "node_modules/"],
+          count: 4,
+        },
+      }),
+    ).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [
+        {
+          key: "session.event.workspacePathsNotRestored",
+          params: { paths: "dist/, node_modules/", count: "4" },
+        },
+      ],
+    });
+    // An engine's own system event of that name, carrying no list, is not it.
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "workspace_paths_not_restored" },
+      }),
+    ).toMatchObject({ summary: [{ text: "workspace_paths_not_restored" }] });
+  });
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({

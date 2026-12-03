@@ -1,5 +1,6 @@
 import {
   type CheckpointManifest,
+  ignoredPathsKey,
   type ObjectRef,
   storedOutputs,
 } from "@werft-ai/runtime-core";
@@ -105,6 +106,8 @@ export function keepSet() {
         checkpoint.manifestRef,
         trusted ? (checkpoint.manifestVersion ?? undefined) : undefined,
       );
+      // Written once beside the manifest and named by no version.
+      add(ignoredPathsKey(checkpoint.manifestRef), undefined);
       for (const ref of [
         ...manifest.transcripts.root.parts,
         ...Object.values(manifest.transcripts.subagents).flatMap(

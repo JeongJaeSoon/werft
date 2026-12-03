@@ -16,6 +16,10 @@ import {
   approvalCheckpointFailureSchema,
   sessionEventVariants,
 } from "../api/event.ts";
+import {
+  MAX_UNRESTORED_PATHS,
+  UNRESTORED_PATH_PATTERN,
+} from "../api/neutral-event.ts";
 import { pendingQuestionSchema } from "../api/pending.ts";
 import {
   PERMISSION_RULE_MAX_LENGTH,
@@ -1657,8 +1661,23 @@ export const releaseResponseSchema = z.object({ released: z.boolean() });
 // `paused` waits on it: this report is what makes it active again and
 // settles the resume receipt, so no queued input is handed out before the
 // restore is proven. For any other session it changes nothing.
+// `unrestored_paths`: what the restored checkpoint left out because
+// .gitignore kept it from being stored, for the session's thread. A gateway
+// older than the field refuses it with BAD_REQUEST, and the worker then
+// reports ready without it.
+export const unrestoredPathsSchema = z
+  .object({
+    paths: z
+      .array(z.string().regex(UNRESTORED_PATH_PATTERN))
+      .max(MAX_UNRESTORED_PATHS),
+    count: z.number().int().positive(),
+  })
+  .strict();
 export const workerReadyRequestSchema = workerScopeSchema
-  .extend({ restored_revision: revisionSchema.nullable() })
+  .extend({
+    restored_revision: revisionSchema.nullable(),
+    unrestored_paths: unrestoredPathsSchema.optional(),
+  })
   .strict();
 export const workerReadyResponseSchema = z.object({ activated: z.boolean() });
 
@@ -1712,6 +1731,7 @@ export type RestorePlanWire = z.infer<typeof restorePlanSchema>;
 export type RestorePlanResponse = z.infer<typeof restorePlanResponseSchema>;
 export type HeartbeatResponse = z.infer<typeof heartbeatResponseSchema>;
 export type WorkerReadyRequest = z.infer<typeof workerReadyRequestSchema>;
+export type UnrestoredPaths = z.infer<typeof unrestoredPathsSchema>;
 export type WorkerReadyResponse = z.infer<typeof workerReadyResponseSchema>;
 export type WorkerEvent = z.infer<typeof workerEventSchema>;
 export type AppendEventsRequest = z.infer<typeof appendEventsRequestSchema>;

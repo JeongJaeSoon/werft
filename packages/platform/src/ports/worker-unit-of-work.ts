@@ -614,6 +614,11 @@ export type ReadyInput = {
   now: Date;
   /** The checkpoint revision the worker restored (its claim's); null when it started fresh. */
   restoredRevision: number | null;
+  /**
+   * What that checkpoint left out because .gitignore kept it from being
+   * stored; the session's thread and timeline are told once per revision.
+   */
+  unrestoredPaths?: { paths: readonly string[]; count: number };
 };
 export type ReadyResult =
   // `activated` when this report completed a resume from `paused`.

@@ -36,6 +36,11 @@ export type RuntimeResumePlan =
        * what the worker reports as restored rather than the claim's pointer.
        */
       restoredRevision?: number;
+      /**
+       * Paths .gitignore kept out of the restored checkpoint, and so gone
+       * from the workspace now: `count` in all, `paths` those to name.
+       */
+      unrestored?: { count: number; paths: string[] };
     };
 
 /**

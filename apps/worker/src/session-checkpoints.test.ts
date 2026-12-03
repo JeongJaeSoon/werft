@@ -29,6 +29,7 @@ import {
   DEFAULT_MAX_MANIFEST_BYTES,
   DEFAULT_MAX_MANIFEST_OBJECTS,
   type ImageRuntime,
+  ignoredPathsKey,
   MAX_TRANSCRIPT_PART_BYTES,
   ObjectIntegrityError,
   type ObjectRef,
@@ -1033,7 +1034,10 @@ describe("a publish that fails for a reason other than the mirror", () => {
   const directory = manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1);
   const bundle = new TextEncoder().encode("bundle bytes");
   const captured =
-    (untracked: readonly UntrackedBody[] = []) =>
+    (
+      untracked: readonly UntrackedBody[] = [],
+      ignored: { count: number; paths: string[] } = { count: 0, paths: [] },
+    ) =>
     async (input: {
       bundlePath: string;
       root: string;
@@ -1051,6 +1055,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
           },
           gitCommit: "c".repeat(40),
           headCommit: "c".repeat(40),
+          ignored,
           sources: [],
           untracked: await placed(input.root, untracked),
         },
@@ -2228,6 +2233,7 @@ async function published(
     instructions?: boolean;
     untracked?: boolean;
     partBytes?: number;
+    ignored?: boolean;
   } = {},
 ): Promise<Published> {
   const objects = createMemoryCheckpointObjectStore({
@@ -2266,6 +2272,14 @@ async function published(
   }
   if (options.instructions === true) {
     await writeFile(join(workspace, "CLAUDE.md"), "rules the engine wrote\n");
+  }
+  if (options.ignored === true) {
+    const exclude = join(workspace, ".git", "info", "exclude");
+    const kept = await readFile(exclude, "utf8").catch(() => "");
+    await writeFile(exclude, `${kept}node_modules/\n*.log\n`);
+    await mkdir(join(workspace, "node_modules"));
+    await writeFile(join(workspace, "node_modules", "dep.js"), "x\n");
+    await writeFile(join(workspace, "build output.log"), "x\n");
   }
   const ref = await h.port.capture(ready, {
     scope: scopeOf(claim),
@@ -2368,6 +2382,68 @@ function outage(
 }
 
 describe("SessionCheckpoints restoring a checkpoint", () => {
+  test("names the paths .gitignore kept out of the checkpoint, read from beside its manifest", async () => {
+    const from = await published({ ignored: true });
+    const stored = await from.objects.get(
+      ignoredPathsKey(from.ref.manifest_ref),
+    );
+    expect(JSON.parse(new TextDecoder().decode(stored))).toEqual({
+      count: 2,
+      paths: ["node_modules/"],
+    });
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.unrestored).toEqual({ count: 2, paths: ["node_modules/"] });
+    expect(existsSync(join(workspace, "node_modules"))).toBe(false);
+  });
+
+  test("a checkpoint with nothing kept out stores no list, and its restore names none", async () => {
+    const from = await published();
+    expect(
+      await from.objects.get(ignoredPathsKey(from.ref.manifest_ref)),
+    ).toBeUndefined();
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.unrestored).toBeUndefined();
+    expect(h.warnings).toEqual([]);
+  });
+
+  test("a list that cannot be read costs the notice, not the restore", async () => {
+    const from = await published({ ignored: true });
+    await from.objects.overwrite(
+      ignoredPathsKey(from.ref.manifest_ref),
+      new TextEncoder().encode('{"count":1,"paths":["$(rm -rf ~)"]'),
+    );
+    await replaceWorkspaceWithLeftovers();
+    const h = restoring(from);
+
+    const plan = await h.port.restorePlan(
+      await claimOf(h.gateway),
+      neverStopped(),
+    );
+
+    if (plan.mode !== "resume") throw new Error("expected a resume plan");
+    expect(plan.unrestored).toBeUndefined();
+    expect(plan.restoredRevision).toBe(from.ref.revision);
+    expect(h.warnings.map((logged) => logged.event)).toEqual([
+      "worker.checkpoint.ignored_paths_unread",
+    ]);
+  });
+
   test("puts back the checkout and the transcript, reading each object at the version the checkpoint pinned", async () => {
     const from = await published({ versioned: true, instructions: true });
     expect(from.ref.manifest_version).toBeDefined();

@@ -299,6 +299,7 @@ What carries a session on is the checkpoint, not the volume. At the end of every
 
 - **What remains.** Everything up to the last committed checkpoint. Which turn it covers is in `checkpoint_revision` and `durability.last_checkpointed_turn_id` on the session detail. When it equals `durability.last_completed_turn_id`, the last completed turn is included.
 - **What is lost.** Work after the last checkpoint, untracked files matched by `.gitignore` or `.git/info/exclude` (build output, dependencies, an ignored `.env`), and state outside the working directory (such as `git config --global` in the tmpfs HOME). Files already tracked go into the checkpoint even when an ignore rule matches them. Write outputs you need to keep to a path that is not ignored (for example `out/`).
+- **What is told.** Paths a restored checkpoint left out this way are named in one line in the session's Slack thread and in the web console's conversation, and the same is put, in English, before the first input the agent gets after the restore. A directory counts as one (for example `node_modules/`). When the checkpoint is saved, up to 20 names are kept in `ignored.json` beside the manifest; the rest, and names with characters other than letters, digits and `._@+-/`, are only counted. `AGENTS.md` and `CLAUDE.md`, which the platform writes, are not counted.
 
 <a id="닫힌-세션의-workspace에서-파일-꺼내기" />
 ## Copying files out of a closed session's workspace

@@ -232,6 +232,38 @@ exec "$REAL_GIT" "$@"`);
     }
   });
 
+  test("counts the paths .gitignore keeps out, a directory as one, and names only those safe to show", async () => {
+    await commitFiles({
+      ".gitignore": "node_modules/\ndist/\n*.log\n",
+      "tracked.txt": "a\n",
+    });
+    await mkdir(join(root, "node_modules", "left-pad"), { recursive: true });
+    await writeFile(join(root, "node_modules", "left-pad", "index.js"), "x\n");
+    await mkdir(join(root, "dist"));
+    await writeFile(join(root, "dist", "out.js"), "x\n");
+    await writeFile(join(root, "build output.log"), "x\n");
+    // The platform writes these and keeps them out through info/exclude.
+    await writeFile(
+      join(root, ".git", "info", "exclude"),
+      "AGENTS.md\nCLAUDE.md\n",
+    );
+    await writeFile(join(root, "AGENTS.md"), "# agents\n");
+    await writeFile(join(root, "CLAUDE.md"), "# claude\n");
+
+    const result = await captured();
+
+    expect(result.ignored).toEqual({
+      count: 3,
+      paths: ["dist/", "node_modules/"],
+    });
+  });
+
+  test("a workspace .gitignore leaves nothing out of is captured with no ignored paths", async () => {
+    await commitFiles({ "tracked.txt": "a\n" });
+
+    expect((await captured()).ignored).toEqual({ count: 0, paths: [] });
+  });
+
   test("pins HEAD itself when the working tree matches it, and bundles the branch", async () => {
     const head = await commitFiles({ "a.txt": "a\n", "src/b.txt": "b\n" });
     const before = await fingerprint();

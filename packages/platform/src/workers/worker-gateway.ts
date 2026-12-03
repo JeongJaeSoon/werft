@@ -4022,6 +4022,10 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         restoredRevision: request.restored_revision,
+        ...(request.unrestored_paths === undefined ||
+        request.restored_revision === null
+          ? {}
+          : { unrestoredPaths: request.unrestored_paths }),
       });
       if (result.outcome === "restore_mismatch") {
         throw new WorkerGatewayError(

@@ -8,11 +8,12 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import type { CheckpointRef } from "@werft-ai/contracts";
-import type {
-  CheckpointCodec,
-  CheckpointManifest,
-  ObjectRef,
-  RuntimeFingerprint,
+import {
+  type CheckpointCodec,
+  type CheckpointManifest,
+  ignoredPathsKey,
+  type ObjectRef,
+  type RuntimeFingerprint,
 } from "@werft-ai/runtime-core";
 import {
   createMemoryCheckpointObjectStore,
@@ -403,6 +404,29 @@ describe("superseded revisions", () => {
 
     const plan = await service().getRestorePlan({ runtime, sessionId });
     expect(plan.status).toBe("ready");
+  });
+
+  test("the list of paths kept out of a checkpoint goes with its revision, and stays with a kept one", async () => {
+    const part = await transcriptPart(0);
+    const lists = [];
+    for (let revision = 0; revision < 3; revision += 1) {
+      const { checkpoint } = await commit(revision, "attempt-a", [part]);
+      lists.push(
+        await upload(
+          ignoredPathsKey(checkpoint.manifest_ref),
+          encode('{"count":1,"paths":["dist/"]}'),
+        ),
+      );
+    }
+
+    await collector({ maxRestoreFallbacks: 1 }).collectSession(sessionId, {
+      dryRun: false,
+    });
+
+    const kept = await Promise.all(
+      lists.map(async (list) => present(versionOf(list))),
+    );
+    expect(kept).toEqual([false, true, true]);
   });
 
   test("the default window keeps the pointer and three revisions below it", async () => {
