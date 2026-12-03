@@ -13,7 +13,7 @@ outcome: "役割ごとの接続数とtimeoutを確認します"
 PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
 
 <a id="앱이-db에-붙는-role" />
-## アプリが接続するrole
+## アプリが接続する role
 
 アプリ（api・scheduler・reconciler・slack・maintenance）に必要なのは、表の行を読み書きする権限だけです。schemaを変えるのはmigrateだけです。アプリがsuperuserで接続すると、アプリを通ってDBに届いたSQLがDBサーバーのファイルを読んだり、roleを作ったりできます。
 
@@ -21,7 +21,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 | 対象 | 権限 |
 |---|---|
-| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）には `DELETE` がありません |
+| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）には `DELETE` がなく、`receipts` の `UPDATE` は結果を記録する列（`status`、`result`、`error`、`updated_at`）だけです |
 | `public` のsequence | `USAGE`, `SELECT`, `UPDATE` |
 | `public` の関数 | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -40,7 +40,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 1. `DATABASE_URL` のroleは、superuserではない専用のroleにし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールのDBだけを所有させます。superuserのアカウントはDBAだけが使い、Secretには入れません。
 2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、アプリが接続するroleがサーバーのファイルを読めるようになります。
 
-この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。監査の表の `DELETE` も残ります（表の所有者からは取り消せません）。保存期間を過ぎた行の削除は、Composeと同じ関数で行います。サーバーのファイルの読み取りとroleの作成は拒否されます。
+この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。監査の表の `DELETE` と、`receipts` のすべての列の `UPDATE` も残ります（表の所有者からは取り消せません）。保存期間を過ぎた行の削除は、Composeと同じ関数で行います。サーバーのファイルの読み取りとroleの作成は拒否されます。
 
 <a id="역할별-연결-수" />
 ## 役割ごとの接続数

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { requestEstimate, usageMeter } from "./usage.ts";
 
 const encoder = new TextEncoder();
@@ -494,124 +495,228 @@ describe("an answer whose usage names no token count", () => {
     output_tokens: 500,
     estimated: true,
   };
-  const json = (usage: unknown) =>
-    metered("application/json", [
-      JSON.stringify({ model: "claude-sonnet-4-5", usage }),
-    ]);
 
-  test("an empty usage is charged from its request, as no usage is", () => {
-    expect(json({})).toMatchObject(fromRequest);
-    expect(json([])).toMatchObject(fromRequest);
-    expect(
-      metered("application/json", ['{"model":"claude-sonnet-4-5"}']),
-    ).toMatchObject(fromRequest);
-  });
-
-  test("a negative too small to read is no count, though it parses as -0", () => {
-    expect(
-      metered("application/json", [
-        '{"model":"claude-sonnet-4-5","usage":{"input_tokens":-1e-400}}',
-      ]),
-    ).toMatchObject(fromRequest);
-  });
-
-  test("counts that are null, negative, fractional or strings name no token", () => {
-    expect(
-      json({
-        input_tokens: null,
-        output_tokens: "40",
-        cache_creation_input_tokens: -1,
-        cache_read_input_tokens: 1.5,
-        server_tool_use: { web_search_requests: 2 },
-        speed: "standard",
-      }),
-    ).toMatchObject(fromRequest);
-  });
-
-  test("only the tokens come from the request: the searches, speed and model the answer named stay", () => {
-    expect(
-      json({ server_tool_use: { web_search_requests: 2 }, speed: "fast" }),
-    ).toMatchObject({
-      ...fromRequest,
-      web_search_requests: 2,
-      speed: "fast",
-    });
-    // An alias nothing prices keeps its name, so the call is still of
-    // unknown price whatever the request asked for.
-    for (const body of [
-      '{"model":"alias-nothing-prices","usage":{}}',
-      '{"model":"alias-nothing-prices"}',
-    ]) {
-      expect(metered("application/json", [body])).toMatchObject({
-        ...fromRequest,
-        model: "alias-nothing-prices",
-      });
-    }
-  });
-
-  test("a model name no report can carry is not the answer's: the request's is charged", () => {
+  // P6: an answer names its use only by a count it reads as one: a safe
+  // integer of 0 or more. One that names none is charged from its request,
+  // never as nothing (#2417), and keeps the model, searches, speed and geo it
+  // named a report can carry. A stream says it as its JSON answer does.
+  test("an answer that reads no token count is charged from its request, never as nothing, and one that reads any is measured, the rest 0", () => {
     const lone = String.fromCharCode(0xd800);
-    for (const model of ["", "m".repeat(257), 7, "\x00", "a\nb", lone]) {
-      expect(
-        metered("application/json", [JSON.stringify({ model, usage: {} })]),
-      ).toMatchObject(fromRequest);
-    }
-    const stream = sse([
-      { ...started, message: { ...started.message, model: "", usage: {} } },
-      { type: "message_stop" },
-    ]);
-    expect(metered("text/event-stream", [stream])).toMatchObject(fromRequest);
-  });
-
-  test("a speed or geo Postgres cannot store is unknown, so priced high", () => {
-    const lone = String.fromCharCode(0xd800);
-    for (const name of ["\x00", lone]) {
-      expect(
-        json({ input_tokens: 5, speed: name, inference_geo: `us${name}` }),
-      ).toMatchObject({
-        input_tokens: 5,
-        speed: "unknown",
-        inference_geo: "unknown",
-      });
-    }
-  });
-
-  test("one count read is a measured answer: the rest are 0, an explicit 0 stands", () => {
-    expect(json({ output_tokens: 7 })).toMatchObject({
-      model: "claude-sonnet-4-5",
-      input_tokens: 0,
-      output_tokens: 7,
-      estimated: false,
+    const COUNTS = [
+      "input_tokens",
+      "output_tokens",
+      "cache_creation_input_tokens",
+      "cache_read_input_tokens",
+    ] as const;
+    /** Counts as JSON text, so a -0 or a -1e-400 is written as it came. */
+    type Usage = Partial<
+      Record<(typeof COUNTS)[number], string | undefined>
+    > & {
+      web_search_requests?: number | undefined;
+      speed?: unknown;
+      inference_geo?: unknown;
+    };
+    type Answer = { model?: unknown; usage?: Usage | "[]" | undefined };
+    const countText = fc.oneof(
+      fc.nat(1_000_000).map(String),
+      fc.constantFrom(
+        "0",
+        "-0",
+        "-1e-400",
+        "-1",
+        "1.5",
+        '"40"',
+        "null",
+        "true",
+        "1e3",
+        "9007199254740992",
+      ),
+    );
+    const name = fc.constantFrom<unknown>(
+      null,
+      "fast",
+      "standard",
+      "us",
+      "",
+      "x".repeat(65),
+      "\x00",
+      lone,
+      `us${lone}`,
+      7,
+    );
+    const optional = <T>(arbitrary: fc.Arbitrary<T>) =>
+      fc.option(arbitrary, { nil: undefined });
+    const answer: fc.Arbitrary<Answer> = fc.record({
+      model: optional(
+        fc.constantFrom<unknown>(
+          "claude-sonnet-4-5",
+          "alias-nothing-prices",
+          "m".repeat(256),
+          "",
+          "m".repeat(257),
+          7,
+          null,
+          "\x00",
+          "a\nb",
+          lone,
+        ),
+      ),
+      usage: optional(
+        fc.oneof(
+          fc.constant("[]" as const),
+          fc.record({
+            input_tokens: optional(countText),
+            output_tokens: optional(countText),
+            cache_creation_input_tokens: optional(countText),
+            cache_read_input_tokens: optional(countText),
+            web_search_requests: optional(fc.nat(5)),
+            speed: optional(name),
+            inference_geo: optional(name),
+          }),
+        ),
+      ),
     });
-    expect(json({ input_tokens: 0, output_tokens: 0 })).toMatchObject({
-      input_tokens: 0,
-      output_tokens: 0,
-      estimated: false,
-    });
-    expect(json({ input_tokens: 12, output_tokens: "x" })).toMatchObject({
-      input_tokens: 12,
-      output_tokens: 0,
-      estimated: false,
-    });
-  });
 
-  test("a full usage is read as before", () => {
-    expect(
-      json({
-        input_tokens: 100,
-        output_tokens: 20,
-        cache_read_input_tokens: 5,
+    const usageText = (usage: Usage | "[]") =>
+      usage === "[]"
+        ? "[]"
+        : `{${[
+            ...COUNTS.flatMap((part) =>
+              usage[part] === undefined ? [] : [`"${part}":${usage[part]}`],
+            ),
+            ...(usage.web_search_requests === undefined
+              ? []
+              : [
+                  `"server_tool_use":{"web_search_requests":${usage.web_search_requests}}`,
+                ]),
+            ...(["speed", "inference_geo"] as const).flatMap((part) =>
+              usage[part] === undefined
+                ? []
+                : [`"${part}":${JSON.stringify(usage[part])}`],
+            ),
+          ].join(",")}}`;
+    const fields = ({ model, usage }: Answer) => [
+      ...(model === undefined ? [] : [`"model":${JSON.stringify(model)}`]),
+      ...(usage === undefined ? [] : [`"usage":${usageText(usage)}`]),
+    ];
+    const streamed = (said: Answer) =>
+      [
+        `{"type":"message_start","message":{${[...fields(said), '"content":[]'].join(",")}}}`,
+        '{"type":"message_delta","delta":{},"usage":{}}',
+        '{"type":"message_stop"}',
+      ]
+        .map((data) => `event: x\ndata: ${data}\n\n`)
+        .join("");
+
+    const read = (text: string | undefined) => {
+      const value: unknown = text === undefined ? undefined : JSON.parse(text);
+      return typeof value === "number" &&
+        Number.isSafeInteger(value) &&
+        value >= 0 &&
+        !Object.is(value, -0)
+        ? value
+        : undefined;
+    };
+    /** A name a report can carry: one Postgres stores, as long as the schema takes. */
+    const carried = (value: unknown, longest: number): value is string =>
+      typeof value === "string" &&
+      value !== "" &&
+      value.length <= longest &&
+      Buffer.from(value, "utf8").toString("utf8") === value &&
+      ![...value].some(
+        (c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f,
+      );
+    const nameOf = (value: unknown) =>
+      value === undefined || value === null
+        ? undefined
+        : carried(value, 64)
+          ? value
+          : "unknown";
+
+    assertProperty(
+      fc.property(answer, (said) => {
+        const json = metered("application/json", [
+          `{${fields(said).join(",")}}`,
+        ]);
+        expect(metered("text/event-stream", [streamed(said)])).toEqual(json);
+        if (!carried(said.model, 256)) {
+          expect(json).toEqual(requestEstimate(request));
+          return;
+        }
+        const usage =
+          said.usage === undefined || said.usage === "[]" ? {} : said.usage;
+        const [input, output, written, cached] = COUNTS.map((part) =>
+          read(usage[part]),
+        );
+        const named = [input, output, written, cached].some(
+          (count) => count !== undefined,
+        );
+        expect(json).toEqual({
+          model: said.model,
+          input_tokens: named ? (input ?? 0) : request.byteLength,
+          output_tokens: named ? (output ?? 0) : 500,
+          cache_creation_input_tokens: written ?? 0,
+          cache_read_input_tokens: cached ?? 0,
+          cache_creation_1h_input_tokens: 0,
+          speed: nameOf(usage.speed) ?? "standard",
+          inference_geo: nameOf(usage.inference_geo) ?? "unknown",
+          web_search_requests: usage.web_search_requests ?? 0,
+          web_fetch_requests: 0,
+          code_execution_requests: 0,
+          estimated: !named,
+        });
+        if (!named) {
+          expect(json.input_tokens + json.output_tokens).toBeGreaterThan(0);
+        }
       }),
-    ).toEqual({
-      model: "claude-sonnet-4-5",
-      input_tokens: 100,
-      output_tokens: 20,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 5,
-      cache_creation_1h_input_tokens: 0,
-      ...noTools,
-      estimated: false,
-    });
+      {
+        runs: 300,
+        examples: (
+          [
+            { usage: {} },
+            { usage: "[]" },
+            {},
+            { usage: { input_tokens: "-1e-400" } },
+            {
+              usage: {
+                input_tokens: "null",
+                output_tokens: '"40"',
+                cache_creation_input_tokens: "-1",
+                cache_read_input_tokens: "1.5",
+                web_search_requests: 2,
+                speed: "standard",
+              },
+            },
+            { usage: { web_search_requests: 2, speed: "fast" } },
+            { model: "alias-nothing-prices", usage: {} },
+            { model: "alias-nothing-prices" },
+            ...["", "m".repeat(257), 7, "\x00", "a\nb", lone].map((model) => ({
+              model,
+              usage: {},
+            })),
+            ...["\x00", lone].map((bad) => ({
+              usage: {
+                input_tokens: "5",
+                speed: bad,
+                inference_geo: `us${bad}`,
+              },
+            })),
+            { usage: { output_tokens: "7" } },
+            { usage: { input_tokens: "0", output_tokens: "0" } },
+            { usage: { input_tokens: "12", output_tokens: '"x"' } },
+            {
+              usage: {
+                input_tokens: "100",
+                output_tokens: "20",
+                cache_read_input_tokens: "5",
+              },
+            },
+          ] as Answer[]
+        ).map((said) => [
+          "model" in said ? said : { model: "claude-sonnet-4-5", ...said },
+        ]),
+      },
+    );
   });
 
   test("a stream that stops with empty usage is charged from its request and what it delivered", () => {

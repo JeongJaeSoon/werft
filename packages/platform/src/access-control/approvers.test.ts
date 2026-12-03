@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRole } from "@werft-ai/contracts";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import type {
   ApprovalPlace,
   ApproverCandidate,
@@ -188,8 +189,11 @@ describe("who answers a tool permission or question, by where it was asked", () 
 });
 
 describe("a session in more than one private channel", () => {
-  // One private channel per answer, in the order given.
-  const across = (...got: (AnswerMembership | Promise<AnswerMembership>)[]) => {
+  // One private channel per answer, in the order given, asked of `who`.
+  const acrossAs = (
+    who: Who,
+    got: readonly (AnswerMembership | Promise<AnswerMembership>)[],
+  ) => {
     const ids = got.map((_, i) => `C0PRIV${i}`);
     const place: RequestPlace = {
       ...placeAt("private_channel"),
@@ -208,24 +212,16 @@ describe("a session in more than one private channel", () => {
       },
     };
     return {
-      mayAnswerNow: () => answers("private_channel", "requester", check, place),
-      waits: () => anyApprover(place, [candidate("requester")], check),
+      mayAnswerNow: () => answers("private_channel", who, check, place),
+      waits: () => anyApprover(place, [candidate(who)], check),
     };
   };
+  const across = (...got: (AnswerMembership | Promise<AnswerMembership>)[]) =>
+    acrossAs("requester", got);
 
   // answers: may answer now. waits: the registration has someone to wait on.
   test.each<[AnswerMembership[], boolean, boolean]>([
-    [["member", "member"], true, true],
-    [["member", "not_member"], false, false],
     [["member", "unconfirmed"], false, true],
-    [["member", "unknowable"], false, false],
-    [["not_member", "not_member"], false, false],
-    [["not_member", "unconfirmed"], false, false],
-    [["not_member", "unknowable"], false, false],
-    [["unconfirmed", "unconfirmed"], false, true],
-    [["unconfirmed", "unknowable"], false, false],
-    [["unknowable", "unknowable"], false, false],
-    [["member", "member", "not_member"], false, false],
   ])(
     "%j, in either order: answers %p, waits %p",
     async (got, answered, waited) => {
@@ -235,6 +231,71 @@ describe("a session in more than one private channel", () => {
       }
     },
   );
+
+  test("in any order, an approver the table names answers only as a member of every channel, and the request waits on them only while no channel says not_member or unknowable", async () => {
+    const MEMBERSHIPS: AnswerMembership[] = [
+      "member",
+      "not_member",
+      "unconfirmed",
+      "unknowable",
+    ];
+    type Input = [
+      who: Who,
+      got: AnswerMembership[],
+      order: number[],
+      // [answers, waits], written out for an example.
+      expected: [boolean, boolean] | undefined,
+    ];
+    const example = (
+      got: AnswerMembership[],
+      answered: boolean,
+      waited: boolean,
+    ): Input => ["requester", got, [4, 3, 2, 1, 0], [answered, waited]];
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom<Who>("requester", "manager", "agentAdmin", "other"),
+        fc.array(fc.constantFrom(...MEMBERSHIPS), {
+          minLength: 1,
+          maxLength: 5,
+        }),
+        fc.array(fc.nat({ max: 99 }), { minLength: 5, maxLength: 5 }),
+        fc.constant<[boolean, boolean] | undefined>(undefined),
+        async (who, got, order, expected) => {
+          // The table names all but `other` in a private channel.
+          const named = who !== "other";
+          const answered = named && got.every((m) => m === "member");
+          const waited =
+            named && got.every((m) => m === "member" || m === "unconfirmed");
+          if (expected !== undefined) {
+            expect([answered, waited]).toEqual(expected);
+          }
+          const shuffled = got
+            .map((m, i) => ({ m, key: order[i] ?? 0 }))
+            .sort((a, b) => a.key - b.key)
+            .map(({ m }) => m);
+          for (const asked of [got, [...got].reverse(), shuffled]) {
+            const session = acrossAs(who, asked);
+            expect(await session.mayAnswerNow()).toBe(answered);
+            expect(await session.waits()).toBe(waited);
+          }
+        },
+      ),
+      {
+        examples: [
+          example(["member", "member"], true, true),
+          example(["member", "not_member"], false, false),
+          example(["member", "unknowable"], false, false),
+          example(["not_member", "not_member"], false, false),
+          example(["not_member", "unconfirmed"], false, false),
+          example(["not_member", "unknowable"], false, false),
+          example(["unconfirmed", "unconfirmed"], false, true),
+          example(["unconfirmed", "unknowable"], false, false),
+          example(["unknowable", "unknowable"], false, false),
+          example(["member", "member", "not_member"], false, false),
+        ],
+      },
+    );
+  });
 
   test("the verdict comes after every channel has answered, even once one has refused", async () => {
     for (const refusal of ["not_member", "unknowable"] as const) {

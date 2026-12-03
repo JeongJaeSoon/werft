@@ -9,8 +9,10 @@ import {
   type SessionScope,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createPendingRequestService } from "../decision/pending-service.ts";
 import { createInterruptService } from "../sessions/interrupt-service.ts";
+import type { RequestPlace } from "../sessions/ports/session-share-store.ts";
 import { createSessionService } from "../sessions/session-service.ts";
 import { createUsageService } from "../usage/usage-service.ts";
 import {
@@ -21,6 +23,7 @@ import {
   createAuthorizationPolicy,
   deciderKeyOf,
   type IdentityReader,
+  type IdentityReading,
   MANAGEMENT_ROLES,
   mustRecord,
   noAgentAuthority,
@@ -341,33 +344,6 @@ describe("authorize", () => {
       effective_scopes: without("sessions:recover"),
       policy_version: "m17",
     });
-  });
-
-  test("the role is a ceiling the membership's scopes cannot pass", async () => {
-    const decision = await decide(
-      request(web, {
-        subject: {
-          ...web.subject,
-          // A hand-built subject the contract rejects.
-          principal: { ...member, scopes: [...SESSION_SCOPE_VALUES] },
-        },
-        action: "session.recover",
-      }),
-    );
-    expect(decision).toMatchObject({ outcome: "deny", reason_code: "error" });
-  });
-
-  test("a member is refused recovery for their role", async () => {
-    const decision = await decide(request(web, { action: "session.recover" }));
-    expect(decision).toMatchObject({ outcome: "deny", reason_code: "role" });
-  });
-
-  test("an API key holds exactly its scopes", async () => {
-    const key = testCaller("owner-a", ["sessions:read"]);
-    expect(await decide(request(key))).toMatchObject({ outcome: "allow" });
-    expect(
-      await decide(request(key, { action: "session.submit" })),
-    ).toMatchObject({ outcome: "deny", reason_code: "role" });
   });
 
   test("a resource in another workspace does not exist", async () => {
@@ -1198,20 +1174,6 @@ describe("authorize when its store cannot be read", () => {
   const isDown = (error: unknown) => error === down;
   const web = callerFor(member, { kind: "web" }, "req-1");
 
-  test("throws undecided instead of refusing, and never answers allow", async () => {
-    const undecided = createAuthorizationPolicy({
-      identity: {
-        reread: async () => {
-          throw down;
-        },
-      },
-      storageUnavailable: isDown,
-    });
-    const error = await undecided.authorize(request(web)).catch((e) => e);
-    expect(error).toBeInstanceOf(AuthorizationUndecidedError);
-    expect(error.cause).toBe(down);
-  });
-
   test("any other failure is still a refusal with reason error", async () => {
     const broken = createAuthorizationPolicy({
       identity: {
@@ -1270,6 +1232,413 @@ describe("authorize when its store cannot be read", () => {
         }),
       ),
     ).toMatchObject({ outcome: "deny" });
+  });
+});
+
+describe("authorize, for any caller, action and store failure", () => {
+  // Written out, not read from the contract: the scopes each role holds, the
+  // scope each session action needs, and who takes each management action
+  // (these roles, and the agent's admins where `agentAdmin`).
+  const ALL: SessionScope[] = [
+    "sessions:read",
+    "sessions:write",
+    "sessions:approve",
+    "sessions:control",
+    "sessions:recover",
+  ];
+  const CEILING: Record<"admin" | "member", SessionScope[]> = {
+    admin: ALL,
+    member: [
+      "sessions:read",
+      "sessions:write",
+      "sessions:approve",
+      "sessions:control",
+    ],
+  };
+  const NEEDS: Partial<Record<AuthorizationAction, SessionScope>> = {
+    "session.read": "sessions:read",
+    "session.submit": "sessions:write",
+    "session.approve": "sessions:approve",
+    "session.control": "sessions:control",
+    "session.recover": "sessions:recover",
+  };
+  const MANAGES: Partial<
+    Record<
+      AuthorizationAction,
+      { roles: ("admin" | "member")[]; agentAdmin: boolean }
+    >
+  > = {
+    "workspace.manage": { roles: ["admin"], agentAdmin: false },
+    "member.manage": { roles: ["admin"], agentAdmin: false },
+    "api_key.manage_own": { roles: ["admin", "member"], agentAdmin: false },
+    "agent.manage": { roles: ["admin"], agentAdmin: true },
+    "binding.manage": { roles: ["admin"], agentAdmin: true },
+    "binding.approve": { roles: [], agentAdmin: true },
+  };
+  const ON_WORKSPACE = [
+    "workspace.manage",
+    "member.manage",
+    "api_key.manage_own",
+  ];
+  const AGENT = "019a0000-0000-7000-8000-00000000a0a1";
+  const CARD = "toolu_card_1";
+  const SOMEONE_ELSE = "019a0000-0000-7000-8000-0000000000c9";
+
+  type Asker = {
+    kind: "user" | "service_key" | "personal_key";
+    // The user's role, or a personal key's creator's.
+    role: "admin" | "member";
+    scopes: SessionScope[];
+    agentAdmin: boolean;
+    // Asked for the turn whose card is answered.
+    requester: boolean;
+  };
+  const askerArb: fc.Arbitrary<Asker> = fc.record({
+    kind: fc.constantFrom("user", "service_key", "personal_key"),
+    role: fc.constantFrom("admin", "member"),
+    scopes: fc.subarray(ALL),
+    agentAdmin: fc.boolean(),
+    requester: fc.boolean(),
+  });
+  const actionArb = fc.constantFrom(
+    ...(Object.keys(NEEDS) as AuthorizationAction[]),
+    ...(Object.keys(MANAGES) as AuthorizationAction[]),
+  );
+  const asker = (over: Partial<Asker>): Asker => ({
+    kind: "user",
+    role: "member",
+    scopes: CEILING.member,
+    agentAdmin: false,
+    requester: false,
+    ...over,
+  });
+
+  function ask(a: Asker, action: AuthorizationAction): AuthorizationRequest {
+    const caller =
+      a.kind === "user"
+        ? callerFor(
+            {
+              kind: "user",
+              id: USER,
+              workspace_id: WORKSPACE_A,
+              role: a.role,
+              scopes: a.scopes,
+            },
+            { kind: "web" },
+            "req-any",
+          )
+        : callerFor(workspaceKey(a.scopes), { kind: "api" }, "req-any", {
+            creatorId: a.kind === "personal_key" ? USER : null,
+          });
+    const resource: AuthorizationRequest["resource"] =
+      NEEDS[action] !== undefined
+        ? {
+            kind: "session",
+            id: SESSION,
+            owner_scope: WORKSPACE_A,
+            ...(action === "session.approve" && { pending_request_id: CARD }),
+          }
+        : ON_WORKSPACE.includes(action)
+          ? { kind: "workspace", id: WORKSPACE_A, owner_scope: WORKSPACE_A }
+          : { kind: "agent", id: AGENT, owner_scope: WORKSPACE_A };
+    return {
+      subject: caller.subject,
+      action,
+      resource,
+      request_id: caller.requestId,
+    };
+  }
+
+  // The model: what the asker holds, and whether the action is theirs.
+  function judged(
+    a: Asker,
+    action: AuthorizationAction,
+  ): { allow: boolean; held: SessionScope[] } {
+    const ceiling = CEILING[a.role];
+    // A user's own scopes past their role: a subject the contract refuses.
+    if (a.kind === "user" && !a.scopes.every((s) => ceiling.includes(s))) {
+      return { allow: false, held: [] };
+    }
+    const held =
+      a.kind === "service_key"
+        ? a.scopes
+        : a.scopes.filter((s) => ceiling.includes(s));
+    const need = NEEDS[action];
+    if (need !== undefined) {
+      if (!held.includes(need)) return { allow: false, held };
+      // A card in the console: its requester, a manager or the agent's admin,
+      // and only a signed-in person.
+      if (action === "session.approve") {
+        return {
+          allow:
+            a.kind === "user" &&
+            (a.requester || a.role === "admin" || a.agentAdmin),
+          held,
+        };
+      }
+      return { allow: true, held };
+    }
+    const manages = MANAGES[action];
+    return {
+      allow:
+        a.kind === "user" &&
+        manages !== undefined &&
+        (manages.roles.includes(a.role) ||
+          (manages.agentAdmin && a.agentAdmin)),
+      held,
+    };
+  }
+
+  const unavailable = Object.assign(new Error("connection terminated"), {
+    code: "57P01",
+  });
+  const STORES = [
+    "identity",
+    "agentOf",
+    "isAdmin",
+    "usageOf",
+    "visibleTo",
+    "originOf",
+    "requestPlace",
+    "record",
+  ] as const;
+  type Store = (typeof STORES)[number];
+
+  function policyFor(a: Asker, failing: Store | null, classified: boolean) {
+    const touched = new Set<Store>();
+    async function read<T>(store: Store, value: T): Promise<T> {
+      touched.add(store);
+      if (store === failing) throw unavailable;
+      return value;
+    }
+    const at: RequestPlace = {
+      workspaceId: WORKSPACE_A,
+      agentId: AGENT,
+      place: "console",
+      requesterUserId: a.requester ? USER : SOMEONE_ELSE,
+      channels: [],
+    };
+    const policy = createAuthorizationPolicy({
+      identity: {
+        reread: (subject) =>
+          read<IdentityReading>(
+            "identity",
+            a.kind === "personal_key"
+              ? {
+                  status: "ok",
+                  principal: subject.principal,
+                  keyCreator: { userId: USER, role: a.role },
+                }
+              : { status: "ok", principal: subject.principal },
+          ),
+      },
+      agents: {
+        agentOf: () => read("agentOf", AGENT),
+        isAdmin: () => read("isAdmin", a.agentAdmin),
+        usageOf: () =>
+          read("usageOf", {
+            allowed: true,
+            basis: "public",
+            teamId: null,
+          } as const),
+      },
+      sessions: {
+        visibleTo: () => read("visibleTo", true),
+        originOf: () =>
+          read("originOf", {
+            creatorUserId: SOMEONE_ELSE,
+            creatorApiKeyId: null,
+          }),
+        requestPlace: () => read("requestPlace", at),
+      },
+      decisions: { record: () => read("record", undefined) },
+      ...(classified && {
+        storageUnavailable: (error: unknown) => error === unavailable,
+      }),
+    });
+    return { policy, touched };
+  }
+
+  test("allows exactly what the role's ceiling, the held scopes and the action's roles all allow, and a key never answers a card", async () => {
+    type Input = [
+      asker: Asker,
+      action: AuthorizationAction,
+      // Written out for an example.
+      expected: { outcome: "allow" | "deny"; reason_code: string } | undefined,
+    ];
+    await assertProperty(
+      fc.asyncProperty(
+        askerArb,
+        actionArb,
+        fc.constant<Input[2]>(undefined),
+        async (a, action, expected) => {
+          const want = judged(a, action);
+          if (expected !== undefined) {
+            expect(want.allow ? "allow" : "deny").toBe(expected.outcome);
+          }
+          const decision = await decide(
+            ask(a, action),
+            policyFor(a, null, true).policy,
+          );
+          expect(decision.outcome).toBe(want.allow ? "allow" : "deny");
+          if (expected !== undefined) expect(decision).toMatchObject(expected);
+          if (decision.outcome === "allow") {
+            expect([...decision.effective_scopes].sort()).toEqual(
+              [...want.held].sort(),
+            );
+          }
+        },
+      ),
+      {
+        examples: [
+          // The role is a ceiling the membership's scopes cannot pass: a
+          // hand-built subject the contract rejects.
+          [
+            asker({ scopes: ALL }),
+            "session.recover",
+            { outcome: "deny", reason_code: "error" },
+          ],
+          // A member is refused recovery for their role.
+          [
+            asker({}),
+            "session.recover",
+            { outcome: "deny", reason_code: "role" },
+          ],
+          [asker({}), "session.read", { outcome: "allow", reason_code: "ok" }],
+          // An API key holds exactly its scopes.
+          [
+            asker({ kind: "service_key", scopes: ["sessions:read"] }),
+            "session.read",
+            { outcome: "allow", reason_code: "ok" },
+          ],
+          [
+            asker({ kind: "service_key", scopes: ["sessions:read"] }),
+            "session.submit",
+            { outcome: "deny", reason_code: "role" },
+          ],
+          // A personal key holds no more than its creator's role.
+          [
+            asker({ kind: "personal_key", scopes: ALL }),
+            "session.recover",
+            { outcome: "deny", reason_code: "role" },
+          ],
+          // No key answers a card, whatever its scopes and creator.
+          [
+            asker({ kind: "personal_key", role: "admin", scopes: ALL }),
+            "session.approve",
+            { outcome: "deny", reason_code: "role" },
+          ],
+          [
+            asker({ role: "admin", scopes: ALL }),
+            "session.approve",
+            { outcome: "allow", reason_code: "ok" },
+          ],
+          // Only the agent's admins approve a binding, a workspace admin
+          // included only as one.
+          [
+            asker({ role: "admin", scopes: ALL }),
+            "binding.approve",
+            { outcome: "deny", reason_code: "role" },
+          ],
+          [
+            asker({ agentAdmin: true }),
+            "binding.approve",
+            { outcome: "allow", reason_code: "ok" },
+          ],
+        ],
+      },
+    );
+  });
+
+  test("a store it cannot read never ends in an allow: with the classifier it throws undecided, without it refuses, and a store it never reached changes nothing", async () => {
+    type Input = [
+      asker: Asker,
+      action: AuthorizationAction,
+      failing: Store,
+      classified: boolean,
+      // Written out for an example.
+      expected: "undecided" | "deny" | undefined,
+    ];
+    await assertProperty(
+      fc.asyncProperty(
+        askerArb,
+        actionArb,
+        fc.constantFrom(...STORES),
+        fc.boolean(),
+        fc.constant<Input[4]>(undefined),
+        async (a, action, failing, classified, expected) => {
+          const healthy = await decide(
+            ask(a, action),
+            policyFor(a, null, classified).policy,
+          );
+          const { policy: broken, touched } = policyFor(a, failing, classified);
+          const got = await broken.authorize(ask(a, action)).then(
+            (decision) => authorizationDecisionSchema.parse(decision),
+            (error: unknown) => error,
+          );
+          if (!touched.has(failing)) {
+            expect(expected).toBeUndefined();
+            expect(got).toMatchObject({
+              outcome: healthy.outcome,
+              reason_code: healthy.reason_code,
+              effective_scopes: healthy.effective_scopes,
+            });
+            return;
+          }
+          // A refusal stands unrecorded.
+          if (failing === "record" && healthy.outcome === "deny") {
+            expect(expected).not.toBe("undecided");
+            expect(got).toMatchObject({
+              outcome: "deny",
+              reason_code: healthy.reason_code,
+            });
+            return;
+          }
+          if (classified) {
+            expect(expected).not.toBe("deny");
+            expect(got).toBeInstanceOf(AuthorizationUndecidedError);
+            expect((got as AuthorizationUndecidedError).cause).toBe(
+              unavailable,
+            );
+          } else {
+            expect(expected).not.toBe("undecided");
+            expect(got).toMatchObject({
+              outcome: "deny",
+              reason_code: "error",
+            });
+          }
+        },
+      ),
+      {
+        examples: [
+          // The identity read fails: undecided, never an allow.
+          [asker({}), "session.read", "identity", true, "undecided"],
+          [asker({}), "session.read", "identity", false, "deny"],
+          // An allow whose record cannot be written is undecided.
+          [
+            asker({ role: "admin", scopes: ALL }),
+            "session.approve",
+            "record",
+            true,
+            "undecided",
+          ],
+          [
+            asker({ role: "admin", scopes: ALL }),
+            "session.approve",
+            "record",
+            false,
+            "deny",
+          ],
+          [
+            asker({ agentAdmin: true }),
+            "binding.approve",
+            "isAdmin",
+            true,
+            "undecided",
+          ],
+        ],
+      },
+    );
   });
 });
 

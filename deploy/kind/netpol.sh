@@ -90,8 +90,7 @@ installation="$(k get "deploy/${fullname}-scheduler" \
 [ -n "$installation" ] || fail "the scheduler names no installation"
 
 cluster_ip() { kubectl -n "$1" get svc "$2" -o jsonpath='{.spec.clusterIP}'; }
-proxy_svc="$(k get svc -l app.kubernetes.io/component=egress-proxy -o name | head -n 1)"
-proxy="$(cluster_ip "$NAMESPACE" "${proxy_svc#service/}")"
+proxy="$(cluster_ip "$NAMESPACE" "${fullname}-egress-proxy")"
 api="$(cluster_ip "$NAMESPACE" "${fullname}-api")"
 authorizer="$(cluster_ip "$NAMESPACE" "${fullname}-api-authorizer")"
 internal="$(cluster_ip "$NAMESPACE" "${fullname}-api-internal")"

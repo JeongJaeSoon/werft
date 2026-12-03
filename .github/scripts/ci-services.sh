@@ -38,7 +38,7 @@ bounded() { timeout "${SERVICES_CALL_TIMEOUT:-10}" "$docker" "$@"; }
 # every try together.
 pull_cut() {
   local out=$1 image=$2 pid size last=-1 idle=0 status=0 grace
-  if ! script --version 2>/dev/null | grep -q util-linux; then
+  if ! grep -q util-linux <<<"$(script --version 2>/dev/null)"; then
     "$docker" pull "$image"
     return
   fi

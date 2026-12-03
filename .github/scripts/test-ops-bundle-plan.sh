@@ -63,7 +63,7 @@ fi
 git diff --quiet --no-renames "$before" HEAD -- "${specs[@]}"
 case $? in
   0) ;;
-  1) build "$(git diff --name-only --no-renames "$before" HEAD -- "${specs[@]}" | head -n 1) changed in ${before::12}..${head::12}" ;;
+  1) build "$(git diff --name-only --no-renames "$before" HEAD -- "${specs[@]}" | sed -n 1p) changed in ${before::12}..${head::12}" ;;
   *) build "cannot diff ${before::12}..${head::12}" ;;
 esac
 

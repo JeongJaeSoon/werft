@@ -27,7 +27,9 @@ kind_claim_cluster() {
   local clusters
   clusters="$(kind get clusters)"
   created=""
-  if printf '%s\n' "$clusters" | grep -qx "$CLUSTER_NAME"; then
+  # A here-string, not a pipe: under pipefail grep's early exit could read as
+  # "no cluster".
+  if grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
     [ "${REUSE_CLUSTER:-}" = 1 ] || {
       echo "a cluster named ${CLUSTER_NAME} already exists; set CLUSTER_NAME, or REUSE_CLUSTER=1 to run on it" >&2
       exit 1

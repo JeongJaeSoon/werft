@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
+  JUDGE_MODEL_PRICES,
+  type ProviderUsage,
   priceJudgmentUsage,
   priceProviderUsage,
   priceSettledUsage,
@@ -60,26 +63,6 @@ describe("priceProviderUsage", () => {
     ).toBe("unknown");
   });
 
-  test("a model nothing prices has no amount, whatever the call used", () => {
-    expect(
-      priceProviderUsage({
-        ...nothing,
-        model: "litellm-alias",
-        inputTokens: 1_000_000,
-        outputTokens: 1_000_000,
-        cacheCreationInputTokens: 1_000_000,
-        cacheCreation1hInputTokens: 1_000_000,
-        cacheReadInputTokens: 1_000_000,
-        speed: "fast",
-        inferenceGeo: "us",
-        webSearchRequests: 10,
-      }),
-    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
-    expect(
-      priceProviderUsage({ ...nothing, model: "constructor" }).pricedBy,
-    ).toBe("unknown");
-  });
-
   test("a fast answer pays the fast rates, cache multipliers on top", () => {
     // claude-opus-5-5 fast: $8 in, $40 out, $0.40 cache read per million.
     const { costUsd, pricedBy } = priceProviderUsage({
@@ -102,31 +85,6 @@ describe("priceProviderUsage", () => {
         outputTokens: 1_000_000,
       }).costUsd,
     ).toBe(20);
-  });
-
-  test("a fast answer from a model without fast mode, or an unknown speed, pays its own rates at the highest multiple either table has", () => {
-    // 6x is OpenAI's ultrafast, above Claude's 2x fast.
-    for (const [usage, costUsd] of [
-      [{ model: "claude-sonnet-5", speed: "fast" }, 10 * 6],
-      [{ model: "claude-opus-5", speed: "turbo" }, 25 * 6],
-      [{ model: "claude-opus-5", speed: "unknown" }, 25 * 6],
-      [{ model: "claude-fable-5-2", speed: "turbo" }, 40 * 6],
-    ] as const) {
-      expect([
-        usage,
-        priceProviderUsage({ ...nothing, ...usage, outputTokens: 1_000_000 }),
-      ]).toEqual([usage, { costUsd, pricedBy: "table" }]);
-    }
-    // A long prompt keeps its long rates at that multiple.
-    expect(
-      priceProviderUsage({
-        ...nothing,
-        model: "claude-haiku-5-5",
-        speed: "turbo",
-        inputTokens: 200_000,
-      }),
-      // 200K at $0.50 long input, times 6.
-    ).toEqual({ costUsd: 0.6, pricedBy: "table" });
   });
 
   test("each web search adds $0.01; web fetch and code execution add nothing", () => {
@@ -450,17 +408,6 @@ describe("priceJudgmentUsage", () => {
         inferenceGeo: "unknown",
       }),
     ).toEqual({ costUsd: 0.00006, pricedBy: "table" });
-  });
-
-  test("a model the judge table does not know has no amount", () => {
-    expect(
-      priceJudgmentUsage({
-        ...nothing,
-        model: "claude-sonnet-5",
-        inputTokens: 1_000_000,
-        outputTokens: 1_000_000,
-      }),
-    ).toEqual({ costUsd: 0, pricedBy: "unknown" });
   });
 });
 
@@ -890,46 +837,6 @@ describe("a model neither table names", () => {
     ).toBe("table");
   });
 
-  test("one in neither is unknown and has no amount: no other model's rate stands in", () => {
-    expect(
-      priceProviderUsage({
-        ...nothing,
-        model: unknownModel,
-        inputTokens: 1_000_000,
-        outputTokens: 1_000_000,
-        cacheReadInputTokens: 1_000_000,
-        webSearchRequests: 3,
-      }),
-    ).toEqual(unpriced);
-  });
-
-  test("a settlement charges the dearer of the model asked for and the model that answered", () => {
-    const usage = { ...nothing, model: listed, outputTokens: 1_000_000 };
-    const answered = priceProviderUsage(usage);
-    const asked = priceProviderUsage({ ...usage, model: "claude-sonnet-5" });
-    expect(asked.costUsd).not.toBe(answered.costUsd);
-    const dearer = asked.costUsd > answered.costUsd ? asked : answered;
-    expect(priceSettledUsage(usage, "claude-sonnet-5")).toEqual(dearer);
-    // The same model, or a report with no request on record, is the answer's.
-    expect(priceSettledUsage(usage, listed)).toEqual(answered);
-    expect(priceSettledUsage(usage, null)).toEqual(answered);
-  });
-
-  test("a settlement has no amount when nothing prices either model, whatever the other one costs", () => {
-    const priced = { ...nothing, model: listed, outputTokens: 1_000_000 };
-    expect(priceProviderUsage(priced).costUsd).toBeGreaterThan(0);
-    // Asked for an unknown model, answered as a listed one.
-    expect(priceSettledUsage(priced, unknownModel)).toEqual(unpriced);
-    // Asked for a table model, answered as an unknown one.
-    expect(
-      priceSettledUsage({ ...priced, model: unknownModel }, "claude-sonnet-5"),
-    ).toEqual(unpriced);
-    // A table model asked for past its card is unknown as well.
-    const long = { ...nothing, model: "claude-sonnet-5", inputTokens: 300_000 };
-    expect(priceProviderUsage(long).pricedBy).toBe("table");
-    expect(priceSettledUsage(long, "gpt-5.4-mini")).toEqual(unpriced);
-  });
-
   test("a judgment model goes to the snapshot's judgment entries, and has no amount in neither", () => {
     const [judge, judgeInput, judgeOutput] = LITELLM_DECISION_RATES[0] ?? [];
     if (judge === undefined) throw new Error("the snapshot has no judge");
@@ -954,6 +861,422 @@ describe("a model neither table names", () => {
     // A session model's entry is not a judgment model's.
     expect(priceJudgmentUsage({ ...nothing, model: listed }).pricedBy).toBe(
       "unknown",
+    );
+  });
+});
+
+// P6: what a call costs, against rules written apart from the tables. A
+// model nothing prices has no amount and no other model's rate stands in
+// (#1048); a price never falls as the tokens grow; a settlement is the
+// dearer of two priced models, or has none; and a speed, geo or cache write
+// a card does not list pays the dearest multiple the cards give it, no less
+// and no more (#1630, #1644).
+describe("what a call costs, whatever it used", () => {
+  const UNPRICED = { costUsd: 0, pricedBy: "unknown" } as const;
+  const CARD_NAMES = [
+    ...Object.keys(CLAUDE_CARDS),
+    ...Object.keys(OPENAI_CARDS),
+  ];
+  const SNAPSHOT_ROWS = new Map(
+    LITELLM_TOKEN_RATES.map((row) => [row[0], row]),
+  );
+  const SNAPSHOT_NAMES = [...SNAPSHOT_ROWS.keys()];
+  const JUDGES = new Set([
+    ...Object.keys(JUDGE_MODEL_PRICES),
+    ...LITELLM_DECISION_RATES.map(([name]) => name),
+  ]);
+  /** No table, snapshot or judgment entry starts so. */
+  const NOTHING_PRICES = "werft-priced-by-nothing-";
+  /** A snapshot model no table names, with none of its own cache write rates. */
+  const SNAPSHOT_ONLY = SNAPSHOT_NAMES.find(
+    (name) =>
+      SNAPSHOT_ROWS.get(name)?.length === 4 &&
+      !Object.hasOwn(CLAUDE_CARDS, name) &&
+      !Object.hasOwn(OPENAI_CARDS, name.replace(/-\d{4}-\d{2}-\d{2}$/, "")),
+  );
+  if (SNAPSHOT_ONLY === undefined) throw new Error("no snapshot-only model");
+
+  /** The speeds a model's own card lists; null for a model no card names. */
+  function cardSpeeds(model: string): readonly string[] | null {
+    const openAi = model.replace(/-\d{4}-\d{2}-\d{2}$/, "");
+    if (Object.hasOwn(OPENAI_CARDS, openAi)) {
+      return Object.keys(OPENAI_CARDS[openAi]?.speeds ?? {});
+    }
+    if (Object.hasOwn(CLAUDE_CARDS, model)) {
+      return CLAUDE_CARDS[model]?.fast === undefined ? [] : ["fast"];
+    }
+    return null;
+  }
+  const LISTED_SPEEDS = [
+    ...new Set(CARD_NAMES.flatMap((m) => cardSpeeds(m) ?? [])),
+  ];
+  const SPEEDS = [
+    "standard",
+    ...LISTED_SPEEDS,
+    "turbo",
+    "unknown",
+    "constructor",
+  ];
+  const GEOS = ["global", "us", "unknown", "eu", "US", "constructor"];
+
+  const cost = (model: string, part: Partial<ProviderUsage>) =>
+    priceProviderUsage({ ...nothing, model, ...part }).costUsd;
+  // The multiples the cards give, read off the prices themselves.
+  const speedMultiples = CARD_NAMES.flatMap((model) =>
+    (cardSpeeds(model) ?? []).map((speed) => ({
+      speed,
+      multiple:
+        cost(model, { speed, outputTokens: 1_000_000 }) /
+        cost(model, { outputTokens: 1_000_000 }),
+    })),
+  );
+  const dearestSpeed = (speed?: string) =>
+    Math.max(
+      ...speedMultiples
+        .filter((listed) => speed === undefined || listed.speed === speed)
+        .map(({ multiple }) => multiple),
+    );
+  const dearestGeo = Math.max(
+    ...CARD_NAMES.map(
+      (model) =>
+        cost(model, { inferenceGeo: "us", outputTokens: 1_000_000 }) /
+        cost(model, { outputTokens: 1_000_000 }),
+    ),
+  );
+  // Inside every card's short prompt.
+  const writeMultiples = CARD_NAMES.map((model) => {
+    const input = cost(model, { inputTokens: 10_000 });
+    return {
+      short: cost(model, { cacheCreationInputTokens: 10_000 }) / input,
+      long:
+        cost(model, {
+          cacheCreationInputTokens: 10_000,
+          cacheCreation1hInputTokens: 10_000,
+        }) / input,
+    };
+  });
+  const dearestWrite = {
+    short: Math.max(...writeMultiples.map(({ short }) => short)),
+    long: Math.max(...writeMultiples.map(({ long }) => long)),
+  };
+  /** `expected`, but for the last bits of a product. */
+  const same = (amount: number, expected: number) =>
+    expect(Math.abs(amount - expected)).toBeLessThanOrEqual(expected * 1e-12);
+
+  const tokens = fc.oneof(
+    { weight: 3, arbitrary: fc.integer({ min: 0, max: 100_000 }) },
+    {
+      weight: 1,
+      arbitrary: fc.constantFrom(100_001, 200_000, 200_001, 272_000, 272_001),
+    },
+    { weight: 1, arbitrary: fc.integer({ min: 0, max: 1_000_000 }) },
+  );
+  const usageWith = (model: fc.Arbitrary<string>) =>
+    fc.record({
+      model,
+      inputTokens: tokens,
+      outputTokens: tokens,
+      cacheCreationInputTokens: tokens,
+      cacheCreation1hInputTokens: tokens,
+      cacheReadInputTokens: tokens,
+      speed: fc.constantFrom(...SPEEDS),
+      inferenceGeo: fc.constantFrom(...GEOS),
+      webSearchRequests: fc.nat(20),
+      webFetchRequests: fc.nat(20),
+      codeExecutionRequests: fc.nat(20),
+      estimated: fc.boolean(),
+    });
+  const priced = fc.oneof(
+    fc.constantFrom(...CARD_NAMES),
+    fc.constantFrom(...CARD_NAMES).map((name) => `${name}-2026-04-23`),
+    fc.constantFrom(...SNAPSHOT_NAMES),
+  );
+  /** Names no table lists, one of them a property every object has. */
+  const UNLISTED = ["litellm-alias", "constructor"];
+  const named = fc.oneof(
+    priced,
+    fc.constantFrom(...JUDGES),
+    fc.constantFrom(...CARD_NAMES).map((name) => name.toUpperCase()),
+    fc
+      .tuple(
+        fc.constantFrom("anthropic", "openai", "gateway", "a/b"),
+        fc.constantFrom(...CARD_NAMES, ...SNAPSHOT_NAMES),
+      )
+      .map(([prefix, name]) => `${prefix}/${name}`),
+    fc
+      .tuple(
+        fc.constantFrom("", "openai/", "gateway/"),
+        fc.stringMatching(/^[a-z0-9.-]{0,12}$/),
+      )
+      .map(([prefix, rest]) => `${prefix}${NOTHING_PRICES}${rest}`),
+    fc.constantFrom(
+      ...UNLISTED,
+      "",
+      "/",
+      "/claude-sonnet-5-5",
+      "claude-sonnet-5-5/",
+    ),
+  );
+  /** The name priced once more without what is before its first `/`. */
+  const bare = (name: string) =>
+    name.indexOf("/") > 0 ? name.slice(name.indexOf("/") + 1) : name;
+  const call = (model: string, part: Partial<ProviderUsage> = {}) => ({
+    ...nothing,
+    model,
+    ...part,
+  });
+  const none = {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheCreationInputTokens: 0,
+    cacheCreation1hInputTokens: 0,
+    cacheReadInputTokens: 0,
+    webSearchRequests: 0,
+  };
+  const million = {
+    inputTokens: 1_000_000,
+    outputTokens: 1_000_000,
+    cacheCreationInputTokens: 1_000_000,
+    cacheCreation1hInputTokens: 1_000_000,
+    cacheReadInputTokens: 1_000_000,
+  };
+
+  test("a call nothing prices has no amount, a priced one pays no less for more tokens, and a settlement is the dearer of two priced models or has none", () => {
+    // Mostly one part grown at a time, so another's drop shows.
+    const grow = (most: number) =>
+      fc.oneof({ weight: 2, arbitrary: fc.constant(0) }, fc.nat(most));
+    const more = fc.record({
+      inputTokens: grow(300_000),
+      outputTokens: grow(300_000),
+      cacheCreationInputTokens: grow(300_000),
+      cacheCreation1hInputTokens: grow(300_000),
+      cacheReadInputTokens: grow(300_000),
+      webSearchRequests: grow(5),
+    });
+    const unknownModel = `${NOTHING_PRICES}model`;
+    assertProperty(
+      fc.property(
+        usageWith(named),
+        more,
+        fc.option(named, { nil: null }),
+        (usage, added, asked) => {
+          const answered = priceProviderUsage(usage);
+          expect(Number.isFinite(answered.costUsd)).toBe(true);
+          expect(answered.costUsd).toBeGreaterThanOrEqual(0);
+          if (answered.pricedBy === "unknown")
+            expect(answered).toEqual(UNPRICED);
+          if (
+            bare(usage.model).startsWith(NOTHING_PRICES) ||
+            UNLISTED.includes(usage.model)
+          ) {
+            expect(answered).toEqual(UNPRICED);
+          }
+
+          const grown = priceProviderUsage({
+            ...usage,
+            inputTokens: usage.inputTokens + added.inputTokens,
+            outputTokens: usage.outputTokens + added.outputTokens,
+            cacheCreationInputTokens:
+              usage.cacheCreationInputTokens + added.cacheCreationInputTokens,
+            cacheCreation1hInputTokens:
+              usage.cacheCreation1hInputTokens +
+              added.cacheCreation1hInputTokens,
+            cacheReadInputTokens:
+              usage.cacheReadInputTokens + added.cacheReadInputTokens,
+            webSearchRequests:
+              usage.webSearchRequests + added.webSearchRequests,
+          });
+          // More of a call is priced by what priced less of it, never lower.
+          if (grown.pricedBy !== "unknown") {
+            expect(answered.pricedBy).toBe(grown.pricedBy);
+            expect(grown.costUsd).toBeGreaterThanOrEqual(answered.costUsd);
+          }
+
+          const other =
+            asked === null
+              ? answered
+              : priceProviderUsage({ ...usage, model: asked });
+          expect(priceSettledUsage(usage, asked)).toEqual(
+            asked === null || asked === usage.model
+              ? answered
+              : answered.pricedBy === "unknown" || other.pricedBy === "unknown"
+                ? UNPRICED
+                : other.costUsd > answered.costUsd
+                  ? other
+                  : answered,
+          );
+
+          const judged = priceJudgmentUsage(usage);
+          if (judged.pricedBy === "unknown") expect(judged).toEqual(UNPRICED);
+          if (!JUDGES.has(usage.model) && !JUDGES.has(bare(usage.model))) {
+            expect(judged).toEqual(UNPRICED);
+          }
+        },
+      ),
+      {
+        runs: 300,
+        examples: [
+          [
+            call("litellm-alias", {
+              ...million,
+              speed: "fast",
+              inferenceGeo: "us",
+              webSearchRequests: 10,
+            }),
+            none,
+            null,
+          ],
+          [call("constructor"), none, "constructor"],
+          [
+            call(unknownModel, { ...million, webSearchRequests: 3 }),
+            none,
+            null,
+          ],
+          [
+            call("claude-sonnet-5", million),
+            { ...none, ...million },
+            "gpt-6-luna",
+          ],
+          [
+            call(SNAPSHOT_ONLY, { outputTokens: 1_000_000 }),
+            none,
+            "claude-sonnet-5",
+          ],
+          [
+            call(SNAPSHOT_ONLY, { outputTokens: 1_000_000 }),
+            none,
+            unknownModel,
+          ],
+          [
+            call(unknownModel, { outputTokens: 1_000_000 }),
+            none,
+            "claude-sonnet-5",
+          ],
+          [
+            call("claude-sonnet-5", { inputTokens: 300_000 }),
+            none,
+            "gpt-5.4-mini",
+          ],
+          [
+            call("gpt-5.5", { inputTokens: 270_000 }),
+            { ...none, inputTokens: 3_000 },
+            null,
+          ],
+          [
+            call("claude-haiku-5-5", { inputTokens: 100_000 }),
+            { ...none, inputTokens: 1 },
+            null,
+          ],
+          [
+            call("claude-sonnet-4-5", { inputTokens: 200_000 }),
+            { ...none, cacheReadInputTokens: 1 },
+            null,
+          ],
+        ],
+      },
+    );
+  });
+
+  test("a speed, geo or cache write a card does not list pays exactly the dearest multiple the cards give it", () => {
+    assertProperty(
+      fc.property(usageWith(priced), (usage) => {
+        const at = (speed: string, inferenceGeo: string) =>
+          priceProviderUsage({
+            ...usage,
+            webSearchRequests: 0,
+            speed,
+            inferenceGeo,
+          });
+        const standard = at("standard", "global");
+        const fast = at(usage.speed, "global");
+        const geo = at("standard", usage.inferenceGeo);
+        // Neither a speed nor a geo decides whether a call is priced.
+        expect([fast.pricedBy, geo.pricedBy]).toEqual([
+          standard.pricedBy,
+          standard.pricedBy,
+        ]);
+        if (standard.pricedBy === "unknown") return;
+
+        // A speed its card does not list: the dearest any card gives it, or
+        // the dearest of all for one no card lists. A model no card names
+        // may be any provider's.
+        const own = cardSpeeds(usage.model);
+        if (usage.speed !== "standard" && !(own ?? []).includes(usage.speed)) {
+          const multiple =
+            own === null && LISTED_SPEEDS.includes(usage.speed)
+              ? dearestSpeed(usage.speed)
+              : dearestSpeed();
+          same(fast.costUsd, standard.costUsd * multiple);
+        }
+
+        // A geo no table lists pays what US-only inference does, which for a
+        // model no card names is the dearest any card gives it.
+        const us = at("standard", "us");
+        if (own === null) same(us.costUsd, standard.costUsd * dearestGeo);
+        else expect(us.costUsd).toBeGreaterThanOrEqual(standard.costUsd);
+        if (usage.inferenceGeo !== "global" && usage.inferenceGeo !== "us") {
+          same(geo.costUsd, us.costUsd);
+        }
+
+        // A cache write the snapshot does not price, at the dearer
+        // provider's multiple of the input.
+        const row = SNAPSHOT_ROWS.get(usage.model);
+        if (own === null && row !== undefined && row.length <= 4) {
+          const written = Math.max(1, usage.cacheCreationInputTokens % 100_000);
+          const input = cost(usage.model, { inputTokens: written });
+          same(
+            cost(usage.model, { cacheCreationInputTokens: written }),
+            input * dearestWrite.short,
+          );
+          same(
+            cost(usage.model, {
+              cacheCreationInputTokens: written,
+              cacheCreation1hInputTokens: written,
+            }),
+            input * dearestWrite.long,
+          );
+        }
+      }),
+      {
+        runs: 300,
+        examples: [
+          ...(
+            [
+              ["claude-sonnet-5", "fast"],
+              ["claude-opus-5", "turbo"],
+              ["claude-opus-5", "unknown"],
+              ["claude-fable-5-2", "turbo"],
+              ["gpt-5.5", "ultrafast"],
+              ["gpt-5.5", "constructor"],
+              ["gpt-5-nano", "fast"],
+              [SNAPSHOT_ONLY, "fast"],
+              [SNAPSHOT_ONLY, "ultrafast"],
+              [SNAPSHOT_ONLY, "turbo"],
+            ] as const
+          ).map(
+            ([model, speed]) =>
+              [call(model, { speed, outputTokens: 1_000_000 })] as [
+                ProviderUsage,
+              ],
+          ),
+          [call("claude-haiku-5-5", { speed: "turbo", inputTokens: 200_000 })],
+          ...["unknown", "eu", "US", "constructor"].map(
+            (inferenceGeo) =>
+              [
+                call("claude-sonnet-5", {
+                  inferenceGeo,
+                  outputTokens: 1_000_000,
+                }),
+              ] as [ProviderUsage],
+          ),
+          [
+            call(SNAPSHOT_ONLY, {
+              inferenceGeo: "unknown",
+              cacheCreationInputTokens: 1_000_000,
+            }),
+          ],
+        ],
+      },
     );
   });
 });
