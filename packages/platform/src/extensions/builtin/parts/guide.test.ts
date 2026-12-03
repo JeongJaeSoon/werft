@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { skillNameSchema } from "@werft-ai/contracts";
+import { INSTRUCTION_PATTERNS, maskSecrets } from "../../../text-checks.ts";
 import {
   checkSkillVersion,
-  INSTRUCTION_PATTERNS,
   plainTextHostExtractor,
 } from "../../skills/skill-checks.ts";
 import { WERFT_FIRST_RULE, WERFT_MCP_INSTRUCTIONS } from "../instructions.ts";
-import { maskSecrets } from "../secrets.ts";
 import { createWerftMcpServer } from "../server.ts";
 import {
   guidePart,

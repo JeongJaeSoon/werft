@@ -194,6 +194,73 @@ describe("migration safety", () => {
       ),
     ).toEqual([]);
   });
+
+  test("a no-transaction migration that a failure part way would stop from running again is caught", () => {
+    const again = " to run again after a failure part way";
+    expect(
+      problemsOf(
+        `${"-- migrate:no-transaction\n"}CREATE TABLE "widgets" ("id" uuid);`,
+        `CREATE INDEX "widgets_id_idx" ON "widgets" ("id");`,
+        `ALTER TABLE "widgets" ADD COLUMN "kind" text;`,
+        `ALTER TABLE "widgets" ADD CONSTRAINT "widgets_kind_check" CHECK ("kind" <> '') NOT VALID;`,
+        `ALTER TABLE "widgets" ADD CHECK ("kind" <> '') NOT VALID;`,
+        `ALTER TABLE "widgets" DROP COLUMN "old";`,
+        `ALTER TABLE "widgets" RENAME COLUMN "a" TO "b";`,
+        `CREATE FUNCTION f() RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql;`,
+        `CREATE TRIGGER "widgets_t" BEFORE UPDATE ON "widgets" FOR EACH ROW EXECUTE FUNCTION f();`,
+        `CREATE TYPE "widget_kind" AS ENUM ('a');`,
+        `ALTER TYPE "widget_kind" ADD VALUE 'b';`,
+        `CREATE SEQUENCE "widgets_seq";`,
+        `DROP TABLE "gadgets";`,
+      ).map((problem) => problem.replace(again, "")),
+    ).toEqual([
+      "under_test.sql: CREATE TABLE needs IF NOT EXISTS",
+      "under_test.sql: index widgets_id_idx needs IF NOT EXISTS, or DROP INDEX IF EXISTS before it",
+      "under_test.sql: column kind needs ADD COLUMN IF NOT EXISTS",
+      "under_test.sql: constraint widgets_kind_check needs DROP CONSTRAINT IF EXISTS before it",
+      "under_test.sql: a constraint needs a name, so a second run can drop it first",
+      "under_test.sql: DROP COLUMN and DROP CONSTRAINT need IF EXISTS",
+      "under_test.sql: a rename fails once done; do it in a DO block that checks the name",
+      "under_test.sql: CREATE FUNCTION and CREATE VIEW need OR REPLACE",
+      "under_test.sql: trigger widgets_t needs DROP TRIGGER IF EXISTS before it",
+      "under_test.sql: CREATE TYPE has no IF NOT EXISTS; create it in a DO block that checks pg_type",
+      "under_test.sql: ALTER TYPE ... ADD VALUE needs IF NOT EXISTS",
+      "under_test.sql: CREATE SEQUENCE, SCHEMA and EXTENSION need IF NOT EXISTS",
+      "under_test.sql: DROP needs IF EXISTS",
+    ]);
+  });
+
+  test("the rerunnable forms pass in a no-transaction migration", () => {
+    expect(
+      problemsOf(
+        `${"-- migrate:no-transaction\n"}CREATE TABLE IF NOT EXISTS "widgets" ("id" uuid);`,
+        `DROP INDEX CONCURRENTLY IF EXISTS "widgets_id_idx";`,
+        `CREATE INDEX CONCURRENTLY "widgets_id_idx" ON "widgets" ("id");`,
+        `CREATE INDEX IF NOT EXISTS "widgets_kind_idx" ON "widgets" ("kind");`,
+        `ALTER TABLE "widgets" ADD COLUMN IF NOT EXISTS "kind" text;`,
+        `ALTER TABLE "widgets" DROP CONSTRAINT IF EXISTS "widgets_kind_check";`,
+        `ALTER TABLE "widgets" ADD CONSTRAINT "widgets_kind_check" CHECK ("kind" <> '') NOT VALID;`,
+        `ALTER TABLE "widgets" DROP COLUMN IF EXISTS "old";`,
+        `CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ BEGIN END $$ LANGUAGE plpgsql;`,
+        `DROP TRIGGER IF EXISTS "widgets_t" ON "widgets";`,
+        `CREATE TRIGGER "widgets_t" BEFORE UPDATE ON "widgets" FOR EACH ROW EXECUTE FUNCTION f();`,
+        `DO $$ BEGIN CREATE TYPE "widget_kind" AS ENUM ('a'); EXCEPTION WHEN duplicate_object THEN NULL; END $$;`,
+        `ALTER TYPE "widget_kind" ADD VALUE IF NOT EXISTS 'b';`,
+        `CREATE SEQUENCE IF NOT EXISTS "widgets_seq";`,
+        `DROP TABLE IF EXISTS "gadgets";`,
+        `UPDATE "widgets" SET "kind" = 'a' WHERE "kind" IS NULL;`,
+      ),
+    ).toEqual([]);
+  });
+
+  test("a migration in a transaction rolls back whole, so it is not checked for a second run", () => {
+    expect(
+      problemsOf(
+        `CREATE TABLE "widgets" ("id" uuid);`,
+        `ALTER TABLE "widgets" ADD COLUMN "kind" text;`,
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("contract migrations", () => {
