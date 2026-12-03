@@ -150,6 +150,15 @@ An installation upgrading to `v0.6.5` follows, on top of these, the sections [Re
 
 Migration `0417_merge_owner_into_admin` of `v0.6.5` turns every owner into an admin. If you attach a `v0.6.4` or earlier control-host to this database, it reads a former owner as an admin and refuses what only an owner did. Writing the installation settings (`installation.settings.manage`) answering 403 is one example; the changelog's `v0.6.5` table lists what is refused.
 
+<a id="앱-role이-감사-행을-지우지-못하는-릴리스" />
+### Release where the apps' role cannot delete audit rows
+
+From this release the apps' role of a Compose installation, `werft_app`, cannot delete a row of the three audit tables (`receipts`, `authz_decisions`, `tool_call_audits`) ([The role the apps connect as](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Rows past retention are deleted by two functions this release's migration creates. Nothing changes in the rights of a Kubernetes (chart) installation.
+
+- **Upgrade in the usual order.** In the middle release, which keeps the earlier control-host image, only `DELETE` on `receipts` is revoked; `DELETE` on `authz_decisions` and `tool_call_audits` stays, because the earlier reconciler deletes those rows itself. When you upgrade control-host, migrate creates the functions and revokes `DELETE` on the two tables as well.
+- **Move any setting stored on `werft_app`.** From this release, each time it runs, migrate puts the settings stored for the role (`ALTER ROLE werft_app SET …`) and its connection limit back to the defaults. Keep a value you need in the database's settings (`ALTER DATABASE … SET`) or the server's.
+- **Rolling back.** When you roll back to the earlier release, that release's migrate grants `DELETE` again. The functions stay but are not called.
+
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### Release that stores untracked files by content, in parts
 
