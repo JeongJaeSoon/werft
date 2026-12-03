@@ -98,11 +98,7 @@ function recordedPath(parts: readonly string[]): string {
  */
 export async function readRepositoryTemplate(
   forge: RepositoryReadable,
-  options: {
-    templateName?: string | null;
-  } = {},
 ): Promise<TemplateRead> {
-  const wanted = options.templateName?.toLowerCase() ?? null;
   let commit: string | null = null;
   try {
     const { defaultBranch } = await forge.getRepository();
@@ -187,16 +183,8 @@ export async function readRepositoryTemplate(
       const inside = await tree(directory.sha);
       const files = named(inside, (name) => name.endsWith(".md"));
       if (files.length === 0) continue;
-      const matching = files.filter(
-        (file) => file.name.toLowerCase() === wanted,
-      );
-      const chosen =
-        files.length === 1
-          ? files[0]
-          : matching.length === 1
-            ? matching[0]
-            : undefined;
-      if (chosen === undefined) {
+      const [chosen] = files;
+      if (chosen === undefined || files.length > 1) {
         throw new Skip("multiple", recordedPath([...here.at, directory.name]));
       }
       return await candidate(chosen, [...here.at, directory.name]);
@@ -466,25 +454,6 @@ export function prepareTemplate(raw: string): PreparedTemplate | null {
     return result;
   });
   return { rows };
-}
-
-export type TemplateTextResult =
-  | { ok: true; template: PreparedTemplate }
-  | { ok: false; reason: "too_large" | "not_utf8" | "unsupported" };
-
-export function prepareTemplateText(text: string): TemplateTextResult {
-  // A lone surrogate cannot be written as UTF-8; a pair is one code point.
-  // PostgreSQL text and jsonb cannot hold NUL either.
-  if (/\p{Cs}/u.test(text) || text.includes("\u0000")) {
-    return { ok: false, reason: "not_utf8" };
-  }
-  if (new TextEncoder().encode(text).length > TEMPLATE_MAX_BYTES) {
-    return { ok: false, reason: "too_large" };
-  }
-  const template = prepareTemplate(text);
-  return template === null
-    ? { ok: false, reason: "unsupported" }
-    : { ok: true, template };
 }
 
 function isSection(name: string): name is SectionName {

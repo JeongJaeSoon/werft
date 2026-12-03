@@ -64,6 +64,7 @@ function build(telemetry: ClaimTelemetrySource | undefined) {
         deliveryStartedAt: input.now,
         actorId: null,
         traceContext: null,
+        memoryAccess: "off",
       },
     }),
   } as unknown as WorkerUnitOfWork;

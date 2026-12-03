@@ -20,6 +20,7 @@ import {
   type HeartbeatResponse,
   type InvalidateApprovalCheckpointRequest,
   type InvalidateApprovalCheckpointResponse,
+  type MemoryAccess,
   type NextInputRequest,
   type NextInputResponse,
   type ParkDeclinedRequest,
@@ -75,6 +76,8 @@ export type FakeWorkerGatewayOptions = {
   /** Where this session's turn numbering carries on from. */
   firstTurn?: number;
   leaseTtlMs?: number;
+  /** The claim names a memory folder for the attempt to lay out. */
+  agentMemory?: true;
   /** The owner partition the claim names as the checkpoint principal. */
   ownerScope?: string;
   /** What the claim says the session has left to spend; null for none. */
@@ -96,6 +99,7 @@ type Queued = {
   coAuthor?: CoAuthor;
   traceContext?: string;
   contentMode?: "full" | "metadata";
+  memoryAccess?: MemoryAccess;
 };
 
 /**
@@ -214,10 +218,13 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
   private readonly options: Required<
     Omit<
       FakeWorkerGatewayOptions,
-      "checkpoints" | "restore" | "workspace" | "telemetry"
+      "agentMemory" | "checkpoints" | "restore" | "workspace" | "telemetry"
     >
   > &
-    Pick<FakeWorkerGatewayOptions, "restore" | "workspace" | "telemetry">;
+    Pick<
+      FakeWorkerGatewayOptions,
+      "agentMemory" | "restore" | "workspace" | "telemetry"
+    >;
   private currentTraceparent: (() => string | undefined) | undefined;
   readonly traceparents: Array<{ call: string; traceparent?: string }> = [];
   private readonly queue: Queued[] = [];
@@ -257,6 +264,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.workspace === undefined
         ? {}
         : { workspace: options.workspace }),
+      ...(options.agentMemory === undefined
+        ? {}
+        : { agentMemory: options.agentMemory }),
       ...(options.telemetry === undefined
         ? {}
         : { telemetry: options.telemetry }),
@@ -289,6 +299,7 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       coAuthor?: CoAuthor;
       traceContext?: string;
       contentMode?: "full" | "metadata";
+      memoryAccess?: MemoryAccess;
     } = {},
   ): string {
     const turnId = String(this.nextTurn);
@@ -304,6 +315,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       ...(options.contentMode === undefined
         ? {}
         : { contentMode: options.contentMode }),
+      ...(options.memoryAccess === undefined
+        ? {}
+        : { memoryAccess: options.memoryAccess }),
     });
     for (const wake of this.waiting.splice(0)) wake();
     return turnId;
@@ -432,6 +446,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
       restore: this.options.restore ?? null,
       remaining_budget_usd: this.options.remainingBudgetUsd,
       ...(this.grants.length === 0 ? {} : { grants: [...this.grants] }),
+      ...(this.options.agentMemory === true
+        ? { agent_memory: true as const }
+        : {}),
       ...(this.options.telemetry === undefined
         ? {}
         : { telemetry: this.options.telemetry }),
@@ -481,6 +498,9 @@ export class FakeWorkerGateway implements WorkerGatewaySession {
               ...(next.contentMode === undefined
                 ? {}
                 : { content_mode: next.contentMode }),
+              ...(next.memoryAccess === undefined
+                ? {}
+                : { memory_access: next.memoryAccess }),
             },
       lease_expires_at: this.leaseExpiresAt(),
     };

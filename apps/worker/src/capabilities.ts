@@ -46,4 +46,7 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   grant_policy: true,
   // composition.ts reads the project settings switch by either name.
   repository_instructions: true,
+  // worker-host.ts lays the claim's memory folder out (memory-folder.ts)
+  // before the engine starts, and closes it to a turn that may not write it.
+  agent_memory: true,
 };

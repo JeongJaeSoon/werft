@@ -1127,8 +1127,9 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
   // The repositories agent sessions may reach. Null allows none. `revision`
   // covers it.
   repositoryCeiling: jsonb("repository_ceiling").$type<unknown>(),
-  // How pull request bodies are laid out. Null reads as the defaults. Its
-  // own revision keeps a save here from conflicting with one of the ceiling.
+  // contract: no code reads or writes `pull_request` or
+  // `pull_request_revision` since the release after v0.6.6, their last user.
+  // A later release drops them.
   pullRequest: jsonb("pull_request").$type<unknown>(),
   pullRequestRevision: integer("pull_request_revision").notNull().default(0),
   oauthClientSecretSet: boolean("oauth_client_secret_set")
@@ -5071,10 +5072,8 @@ export const workspaceMcpConnections = pgTable(
   ],
 );
 
-// How an agent's pull request bodies differ from the workspace's. Apart from
-// `agent_github_settings`: a row there makes the agent's sessions follow it
-// instead of their release, and saving a template must not do that. No row:
-// the workspace's values apply. `template` is never read back into a receipt.
+// contract: no code reads or writes this table since the release after
+// v0.6.6, its last user. A later release drops it.
 export const agentPullRequestSettings = pgTable(
   "agent_pull_request_settings",
   {

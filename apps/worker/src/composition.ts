@@ -34,6 +34,7 @@ import {
   writeGitTrailers,
 } from "./git-trailers.ts";
 import { placeInstructionFiles } from "./instruction-files.ts";
+import { sessionMemoryFolder } from "./memory-folder.ts";
 import { messageOf } from "./message-of.ts";
 import {
   createWorkerObjectStore,
@@ -165,6 +166,7 @@ export function createWorkerHost(
         gateway,
         signal,
       }),
+    memory: sessionMemoryFolder(config.runtime.home, gateway),
     placeInstructions: (claim, signal) =>
       placeInstructionFiles({
         root: config.runtime.cwd,
@@ -298,6 +300,11 @@ export function runtimeStart(
         ? { classifierApproval: true as const }
         : {}),
       ...(maxBudgetUsd === undefined ? {} : { maxBudgetUsd }),
+      // Not in runtimeProfile: an agent's memory is turned on and off
+      // between two starts of one session.
+      ...(launch.memoryDirectory === undefined
+        ? {}
+        : { memoryDirectory: launch.memoryDirectory }),
       ...(launch.gitEnvironment === undefined
         ? {}
         : { gitEnvironment: launch.gitEnvironment }),

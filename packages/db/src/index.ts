@@ -59,7 +59,6 @@ export * from "./access-control/slack-settings.ts";
 export * from "./access-control/surface-bindings.ts";
 export * from "./access-control/workspace-settings.ts";
 export * from "./action/pull-request-drain.ts";
-export * from "./action/pull-request-settings.ts";
 export * from "./action/pull-requests.ts";
 export * from "./action/push-follow-ups.ts";
 export * from "./action/push-intents.ts";

@@ -11,7 +11,8 @@ import {
   reservationTokens,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -185,24 +186,6 @@ describe("opening and renewing a provider exchange", () => {
     ).toEqual({ outcome: "unknown_attempt" });
     expect(await rows()).toEqual([]);
   });
-
-  test("a renewal extends a row that exists and clears its notice; it never makes one", async () => {
-    const who = await owner();
-    const ledger = ledgerOf();
-    expect(await ledger.renew(crypto.randomUUID())).toBe("gone");
-    expect(await rows()).toEqual([]);
-
-    const exchangeId = crypto.randomUUID();
-    await ledger.open({ exchangeId, ...who, reserve: RESERVE });
-    await expireLease(exchangeId);
-    await reconcileProviderExchanges(db, { limit: 10, dryRun: false });
-    expect((await rows())[0]?.noticedAt).not.toBeNull();
-
-    expect(await ledger.renew(exchangeId)).toBe("open");
-    const [renewed] = await rows();
-    expect(renewed?.noticedAt).toBeNull();
-    expect(renewed?.leaseExpiresAt.getTime()).toBeGreaterThan(Date.now());
-  });
 });
 
 describe("judging a session's budget at the open", () => {
@@ -345,37 +328,6 @@ describe("releasing a call the provider never billed", () => {
     );
   });
 
-  test("a release before its open leaves a mark, so the late open counts nothing", async () => {
-    const who = await owner();
-    const ledger = ledgerOf();
-    const exchangeId = crypto.randomUUID();
-    expect(await ledger.release({ exchangeId, ...who, reserve: RESERVE })).toBe(
-      "released",
-    );
-    expect(await ledger.open({ exchangeId, ...who, reserve: RESERVE })).toEqual(
-      { outcome: "released" },
-    );
-    const [mark] = await rows();
-    expect(mark?.releasedAt).not.toBeNull();
-  });
-
-  test("a release after the report changes nothing; a released row a report reaches is deleted", async () => {
-    const who = await owner();
-    const ledger = ledgerOf();
-    const reported = crypto.randomUUID();
-    await report(who, reported);
-    expect(
-      await ledger.release({ exchangeId: reported, ...who, reserve: RESERVE }),
-    ).toBe("settled");
-    expect(await rows()).toEqual([]);
-
-    const released = crypto.randomUUID();
-    await ledger.open({ exchangeId: released, ...who, reserve: RESERVE });
-    await ledger.release({ exchangeId: released, ...who, reserve: RESERVE });
-    expect(await report(who, released)).toMatchObject({ outcome: "recorded" });
-    expect(await rows()).toEqual([]);
-  });
-
   test("another owner's release, or one for no such pair, changes nothing", async () => {
     const a = await owner();
     const b = await owner();
@@ -399,20 +351,6 @@ describe("releasing a call the provider never billed", () => {
 });
 
 describe("a usage report and the ledger", () => {
-  test("a report deletes its own row, and a replay of it changes nothing more", async () => {
-    const who = await owner();
-    const ledger = ledgerOf();
-    const exchangeId = crypto.randomUUID();
-    await ledger.open({ exchangeId, ...who, reserve: RESERVE });
-    expect(await report(who, exchangeId)).toMatchObject({
-      outcome: "recorded",
-    });
-    expect(await rows()).toEqual([]);
-    const replayed = await report(who, exchangeId);
-    expect(replayed).toMatchObject({ outcome: "replayed" });
-    expect("ledgerForeignRow" in replayed).toBe(false);
-  });
-
   test("a replayed report deletes a row an open left after the first report", async () => {
     const who = await owner();
     const exchangeId = crypto.randomUUID();
@@ -428,18 +366,6 @@ describe("a usage report and the ledger", () => {
     expect(await report(who, exchangeId)).toMatchObject({
       outcome: "replayed",
     });
-    expect(await rows()).toEqual([]);
-  });
-
-  test("once reported, a late open makes no row and a late renewal finds none", async () => {
-    const who = await owner();
-    const ledger = ledgerOf();
-    const exchangeId = crypto.randomUUID();
-    await report(who, exchangeId);
-    expect(await ledger.open({ exchangeId, ...who, reserve: RESERVE })).toEqual(
-      { outcome: "settled" },
-    );
-    expect(await ledger.renew(exchangeId)).toBe("gone");
     expect(await rows()).toEqual([]);
   });
 
@@ -547,46 +473,6 @@ describe("the reconciler's pass over the ledger", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("an expired unsettled row is noticed once; a renewal and a second expiry notice it again", async () => {
-    const who = await owner();
-    const exchangeId = await expiredRow(who);
-    const first = await reconcileProviderExchanges(db, {
-      limit: 10,
-      dryRun: false,
-    });
-    expect(first.noticed).toEqual([
-      expect.objectContaining({ exchangeId, ...who }),
-    ]);
-    expect(
-      (await reconcileProviderExchanges(db, { limit: 10, dryRun: false }))
-        .noticed,
-    ).toEqual([]);
-
-    await ledgerOf().renew(exchangeId);
-    expect(
-      (await reconcileProviderExchanges(db, { limit: 10, dryRun: false }))
-        .noticed,
-    ).toEqual([]);
-    await expireLease(exchangeId);
-    expect(
-      (await reconcileProviderExchanges(db, { limit: 10, dryRun: false }))
-        .noticed,
-    ).toEqual([expect.objectContaining({ exchangeId })]);
-  });
-
-  test("a row whose lease is still running is left alone", async () => {
-    const who = await owner();
-    await ledgerOf().open({
-      exchangeId: crypto.randomUUID(),
-      ...who,
-      reserve: RESERVE,
-    });
-    expect(
-      await reconcileProviderExchanges(db, { limit: 10, dryRun: false }),
-    ).toEqual({ settled: 0, noticed: [], deleted: 0, unknown: 0 });
-    expect(await rows()).toHaveLength(1);
-  });
-
   test("a row released past the keep period is deleted; an unreleased row is kept whatever its age", async () => {
     const who = await owner();
     const day = 24 * 60 * 60 * 1_000;
@@ -606,16 +492,6 @@ describe("the reconciler's pass over the ledger", () => {
     expect((await rows()).map((row) => row.exchangeId).sort()).toEqual(
       [recent, unreleased].sort(),
     );
-  });
-
-  test("a released row is never noticed, expired or not", async () => {
-    const who = await owner();
-    const exchangeId = await expiredRow(who);
-    await ledgerOf().release({ exchangeId, ...who, reserve: RESERVE });
-    expect(
-      (await reconcileProviderExchanges(db, { limit: 10, dryRun: false }))
-        .noticed,
-    ).toEqual([]);
   });
 
   test("each step takes at most the batch limit", async () => {
@@ -736,31 +612,6 @@ describe("holding a call on a budget account beside its session", () => {
     return row;
   }
 
-  test("an open both admit holds the reserve on the session and on the account", async () => {
-    const { who, userId, budget } = await budgeted();
-    const exchangeId = crypto.randomUUID();
-    expect(
-      await ledgerOf().open({ exchangeId, ...who, reserve: RESERVE, budget }),
-    ).toEqual({ outcome: "created" });
-    const account = await accountOf(userId);
-    expect(account).toMatchObject({
-      reservedCostUsd: Math.round(COST * 1e6) / 1e6,
-      reservedTokens: TOKENS,
-      spentCostUsd: 0,
-      spentTokens: 0,
-    });
-    const [row] = await rows();
-    expect(row).toMatchObject({
-      budgetRootKind: "user",
-      budgetAccountId: account?.id,
-    });
-    expect(await reservationOf(exchangeId)).toMatchObject({
-      state: "reserved",
-      rootKind: "user",
-      accountId: account?.id,
-    });
-  });
-
   test("the session's limit refuses though the account has room: nothing held on either", async () => {
     const { who, userId, budget } = await budgeted();
     await saveBudgetLimit(
@@ -792,193 +643,7 @@ describe("holding a call on a budget account beside its session", () => {
     expect(await accountOf(userId)).toBeUndefined();
   });
 
-  test("the account's limit refuses though the session admits: nothing held on either", async () => {
-    const { who, userId, budget } = await budgeted();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "user", userId },
-      {
-        costUsd: COST / 2,
-        tokens: null,
-      },
-    );
-    const exchangeId = crypto.randomUUID();
-    expect(
-      await ledgerOf().open({ exchangeId, ...who, reserve: RESERVE, budget }),
-    ).toMatchObject({ outcome: "budget_exceeded", by: "account" });
-    expect(await rows()).toEqual([]);
-    expect(await reservationOf(exchangeId)).toBeUndefined();
-    expect(await accountOf(userId)).toMatchObject({
-      reservedCostUsd: 0,
-      reservedTokens: 0,
-    });
-  });
-
-  test("a report settles the account at what it charged, once however often it comes", async () => {
-    const { who, userId, budget } = await budgeted();
-    const exchangeId = crypto.randomUUID();
-    await ledgerOf().open({ exchangeId, ...who, reserve: RESERVE, budget });
-    expect((await report(who, exchangeId)).outcome).toBe("recorded");
-    const settled = {
-      spentCostUsd: 0.0084,
-      spentTokens: reservationTokens(USED),
-      reservedCostUsd: 0,
-      reservedTokens: 0,
-    };
-    expect(await accountOf(userId)).toMatchObject(settled);
-    expect(await reservationOf(exchangeId)).toMatchObject({
-      state: "settled",
-      settledCostUsd: 0.0084,
-      settledTokens: reservationTokens(USED),
-    });
-    expect((await report(who, exchangeId)).outcome).toBe("replayed");
-    expect(await accountOf(userId)).toMatchObject(settled);
-  });
-
-  test("a release frees the account's reserve; a second release and a late report count once", async () => {
-    const { who, userId, budget } = await budgeted();
-    const exchangeId = crypto.randomUUID();
-    const ledger = ledgerOf();
-    await ledger.open({ exchangeId, ...who, reserve: RESERVE, budget });
-    expect(await ledger.release({ exchangeId, ...who, reserve: RESERVE })).toBe(
-      "released",
-    );
-    expect(await accountOf(userId)).toMatchObject({
-      reservedCostUsd: 0,
-      reservedTokens: 0,
-      spentCostUsd: 0,
-    });
-    expect(await reservationOf(exchangeId)).toMatchObject({
-      state: "released",
-    });
-    expect(await ledger.release({ exchangeId, ...who, reserve: RESERVE })).toBe(
-      "released",
-    );
-    expect(await accountOf(userId)).toMatchObject({ reservedCostUsd: 0 });
-    // Billed after all: the spend counts, the reserve is not taken off again.
-    expect((await report(who, exchangeId)).outcome).toBe("recorded");
-    expect(await accountOf(userId)).toMatchObject({
-      reservedCostUsd: 0,
-      reservedTokens: 0,
-      spentCostUsd: 0.0084,
-    });
-  });
-
-  test("an account with no limit never refuses, and still records the reserve and the settlement", async () => {
-    const { who, userId, budget } = await budgeted();
-    const exchangeId = crypto.randomUUID();
-    expect(
-      await ledgerOf().open({ exchangeId, ...who, reserve: RESERVE, budget }),
-    ).toEqual({ outcome: "created" });
-    expect(await reservationOf(exchangeId)).toMatchObject({
-      state: "reserved",
-    });
-    await report(who, exchangeId);
-    expect(await reservationOf(exchangeId)).toMatchObject({ state: "settled" });
-    expect(await accountOf(userId)).toMatchObject({ spentCostUsd: 0.0084 });
-  });
-
   describe("a call with no report within the lease", () => {
-    async function unknownCall() {
-      const { who, userId, budget } = await budgeted();
-      // Room for one reserve and a half.
-      await saveBudgetLimit(
-        db,
-        WORKSPACE,
-        { kind: "user", userId },
-        { costUsd: COST * 1.5, tokens: null },
-      );
-      const exchangeId = crypto.randomUUID();
-      const ledger = ledgerOf();
-      await ledger.open({ exchangeId, ...who, reserve: RESERVE, budget });
-      await expireLease(exchangeId);
-      expect(
-        await reconcileProviderExchanges(db, { limit: 10, dryRun: false }),
-      ).toMatchObject({ noticed: [{ exchangeId }], unknown: 1 });
-      return { who, userId, budget, exchangeId, ledger };
-    }
-
-    test("is unknown and still held; a reserve past the rest is refused", async () => {
-      const { who, userId, budget, exchangeId, ledger } = await unknownCall();
-      // Before, nothing marked it past its lease. Still reserved, so an
-      // older image settles or releases it as before.
-      expect(await reservationOf(exchangeId)).toMatchObject({
-        state: "reserved",
-        unknownAt: expect.any(Date),
-        endedAt: null,
-      });
-      expect(await accountOf(userId)).toMatchObject({
-        reservedCostUsd: Math.round(COST * 1e6) / 1e6,
-        reservedTokens: TOKENS,
-        spentCostUsd: 0,
-      });
-      expect(
-        await ledger.open({
-          exchangeId: crypto.randomUUID(),
-          ...who,
-          reserve: RESERVE,
-          budget,
-        }),
-      ).toMatchObject({ outcome: "budget_exceeded", by: "account" });
-      // Marked once: a second pass finds nothing more to mark.
-      expect(
-        await reconcileProviderExchanges(db, { limit: 10, dryRun: false }),
-      ).toMatchObject({ noticed: [], unknown: 0 });
-    });
-
-    test("a late report settles it at what it charged and frees the reserve", async () => {
-      const { who, userId, exchangeId } = await unknownCall();
-      expect((await report(who, exchangeId)).outcome).toBe("recorded");
-      expect(await reservationOf(exchangeId)).toMatchObject({
-        state: "settled",
-        settledCostUsd: 0.0084,
-        settledTokens: reservationTokens(USED),
-        unknownAt: null,
-      });
-      expect(await accountOf(userId)).toMatchObject({
-        reservedCostUsd: 0,
-        reservedTokens: 0,
-        spentCostUsd: 0.0084,
-        spentTokens: reservationTokens(USED),
-      });
-    });
-
-    test("a renewal, or the same open again, clears the mark", async () => {
-      const { who, budget, exchangeId, ledger } = await unknownCall();
-      expect(await ledger.renew(exchangeId)).toBe("open");
-      expect(await reservationOf(exchangeId)).toMatchObject({
-        state: "reserved",
-        unknownAt: null,
-      });
-      await expireLease(exchangeId);
-      expect(
-        await reconcileProviderExchanges(db, { limit: 10, dryRun: false }),
-      ).toMatchObject({ unknown: 1 });
-      expect(
-        await ledger.open({ exchangeId, ...who, reserve: RESERVE, budget }),
-      ).toEqual({ outcome: "open" });
-      expect(await reservationOf(exchangeId)).toMatchObject({
-        state: "reserved",
-        unknownAt: null,
-      });
-    });
-
-    test("a release frees it", async () => {
-      const { who, userId, exchangeId, ledger } = await unknownCall();
-      expect(
-        await ledger.release({ exchangeId, ...who, reserve: RESERVE }),
-      ).toBe("released");
-      expect(await reservationOf(exchangeId)).toMatchObject({
-        state: "released",
-        unknownAt: null,
-      });
-      expect(await accountOf(userId)).toMatchObject({
-        reservedCostUsd: 0,
-        reservedTokens: 0,
-      });
-    });
-
     test("a row noticed by an earlier build is marked on the next pass; a dry run only counts", async () => {
       const { who, budget } = await budgeted();
       const exchangeId = crypto.randomUUID();
@@ -1199,6 +864,437 @@ describe("holding a call on a budget account beside its session", () => {
     expect(await reservationOf(own)).toBeUndefined();
     expect((await rows()).map((row) => row.exchangeId)).toEqual([key]);
   });
+});
+
+describe("the ledger after any order of opens, renewals, releases, reports and sweeps", () => {
+  const WORKSPACE = "00000000-0000-4000-8000-0000000000b2";
+  // What each reserve holds and each report charges, written out: micro-USD
+  // at the ledger's scale, and tokens.
+  const SIZES = {
+    big: { reserve: RESERVE, micros: 998_040, tokens: 33_968 },
+    small: {
+      reserve: { ...RESERVE, outputTokens: 8_192 },
+      micros: 260_760,
+      tokens: 9_392,
+    },
+  } as const;
+  const USES = {
+    a: { usage: USED, costUsd: 0.0084, micros: 8_400, tokens: 1_280 },
+    b: {
+      usage: { ...USED, outputTokens: 400 },
+      costUsd: 0.042,
+      micros: 42_000,
+      tokens: 1_600,
+    },
+  } as const;
+  type Size = keyof typeof SIZES;
+  type Use = keyof typeof USES;
+  type Command =
+    | { op: "open" | "release"; id: number; size: Size }
+    | { op: "renew" | "expire"; id: number }
+    | { op: "report"; id: number; use: Use }
+    | { op: "sweep" }
+    | { op: "again" };
+  type Amount = { micros: number; tokens: number };
+  type Final = { spent: Amount; held: Amount };
+
+  // The reference model: each id's ledger row and its reservation on the
+  // account (null when it has none).
+  type Call = {
+    row: "open" | "released" | "reported";
+    size: Size;
+    held: "reserved" | "released" | "settled" | null;
+    use: Use | null;
+    expired: boolean;
+    noticed: boolean;
+    unknown: boolean;
+  };
+  function modelOf(limit: number | null) {
+    const calls = new Map<number, Call>();
+    const total = (pick: (call: Call) => Amount | null): Amount =>
+      [...calls.values()].reduce(
+        (sum, call) => {
+          const amount = pick(call);
+          return amount === null
+            ? sum
+            : {
+                micros: sum.micros + amount.micros,
+                tokens: sum.tokens + amount.tokens,
+              };
+        },
+        { micros: 0, tokens: 0 },
+      );
+    const spent = () =>
+      total((c) => (c.held === "settled" && c.use ? USES[c.use] : null));
+    const held = () =>
+      total((c) => (c.held === "reserved" ? SIZES[c.size] : null));
+    const live = (call: Call) =>
+      Object.assign(call, { expired: false, noticed: false, unknown: false });
+    const fresh = (row: Call["row"], size: Size): Call => ({
+      row,
+      size,
+      held: null,
+      use: null,
+      expired: false,
+      noticed: false,
+      unknown: false,
+    });
+    function step(command: Exclude<Command, { op: "again" }>): unknown {
+      if (command.op === "sweep") {
+        const due = [...calls].filter(([, c]) => c.row === "open" && c.expired);
+        const noticed = due.filter(([, c]) => !c.noticed).map(([id]) => id);
+        const marked = due.filter(
+          ([, c]) => c.held === "reserved" && !c.unknown,
+        );
+        for (const [, call] of due) call.noticed = true;
+        for (const [, call] of marked) call.unknown = true;
+        return { settled: 0, noticed, deleted: 0, unknown: marked.length };
+      }
+      const call = calls.get(command.id);
+      switch (command.op) {
+        case "open": {
+          if (call?.row === "reported") return { outcome: "settled" };
+          if (call?.row === "released") return { outcome: "released" };
+          if (call) {
+            if (call.size !== command.size) return { outcome: "conflict" };
+            live(call);
+            return { outcome: "open" };
+          }
+          const sum =
+            spent().tokens + held().tokens + SIZES[command.size].tokens;
+          if (limit !== null && sum >= limit) {
+            return { outcome: "budget_exceeded", by: "account" };
+          }
+          calls.set(command.id, {
+            ...fresh("open", command.size),
+            held: "reserved",
+          });
+          return { outcome: "created" };
+        }
+        case "renew":
+          if (call?.row !== "open") return "gone";
+          live(call);
+          return "open";
+        case "release":
+          if (call?.row === "reported") return "settled";
+          if (!call) calls.set(command.id, fresh("released", command.size));
+          else if (call.row === "open") {
+            Object.assign(call, {
+              row: "released",
+              held: "released",
+              unknown: false,
+            });
+          }
+          return "released";
+        case "report": {
+          if (call?.use) {
+            return {
+              outcome: call.use === command.use ? "replayed" : "conflict",
+            };
+          }
+          const reported = call ?? fresh("reported", "big");
+          calls.set(command.id, reported);
+          Object.assign(reported, {
+            row: "reported",
+            use: command.use,
+            unknown: false,
+          });
+          if (reported.held !== null) reported.held = "settled";
+          return { outcome: "recorded" };
+        }
+        case "expire":
+          if (call?.row === "open") call.expired = true;
+          return undefined;
+      }
+    }
+    return { calls, spent, held, step };
+  }
+
+  const id = fc.integer({ min: 0, max: 2 });
+  const size = fc.constantFrom<Size>("big", "small");
+  const command: fc.Arbitrary<Command> = fc.oneof(
+    {
+      weight: 4,
+      arbitrary: fc.record({ op: fc.constant("open" as const), id, size }),
+    },
+    {
+      weight: 2,
+      arbitrary: fc.record({ op: fc.constant("release" as const), id, size }),
+    },
+    {
+      weight: 2,
+      arbitrary: fc.record({
+        op: fc.constantFrom("renew" as const, "expire" as const),
+        id,
+      }),
+    },
+    {
+      weight: 3,
+      arbitrary: fc.record({
+        op: fc.constant("report" as const),
+        id,
+        use: fc.constantFrom<Use>("a", "b"),
+      }),
+    },
+    {
+      weight: 2,
+      arbitrary: fc.record({
+        op: fc.constantFrom("sweep" as const, "again" as const),
+      }),
+    },
+  );
+
+  test("the account's spend is its settled calls' sum, only calls not ended hold, and a call again changes nothing", async () => {
+    const examples: [number | null, Command[], Final | undefined][] = [
+      [
+        40_000,
+        [
+          { op: "open", id: 0, size: "big" },
+          // 33,968 held and 9,392 more reach 40,000: refused.
+          { op: "open", id: 1, size: "small" },
+          { op: "report", id: 0, use: "a" },
+          { op: "again" },
+          { op: "open", id: 1, size: "small" },
+          { op: "release", id: 1, size: "small" },
+          { op: "again" },
+          // Billed after its release: spent once, never held again.
+          { op: "report", id: 1, use: "b" },
+          { op: "open", id: 2, size: "big" },
+          { op: "expire", id: 2 },
+          // Its end unknown, it is still held.
+          { op: "sweep" },
+          { op: "renew", id: 2 },
+        ],
+        {
+          spent: { micros: 50_400, tokens: 2_880 },
+          held: { micros: 998_040, tokens: 33_968 },
+        },
+      ],
+      [
+        null,
+        [
+          { op: "release", id: 0, size: "big" },
+          { op: "open", id: 0, size: "big" },
+          { op: "report", id: 1, use: "a" },
+          { op: "open", id: 1, size: "small" },
+          { op: "open", id: 2, size: "small" },
+          { op: "open", id: 2, size: "big" },
+          { op: "report", id: 2, use: "a" },
+          { op: "report", id: 2, use: "b" },
+          { op: "release", id: 2, size: "small" },
+          { op: "expire", id: 2 },
+          { op: "sweep" },
+          { op: "renew", id: 2 },
+        ],
+        {
+          spent: { micros: 8_400, tokens: 1_280 },
+          held: { micros: 0, tokens: 0 },
+        },
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom<number | null>(null, 40_000, 60_000),
+        fc.array(command, { minLength: 1, maxLength: 12 }),
+        fc.constant<Final | undefined>(undefined),
+        async (limit, commands, final) => {
+          // Rows earlier runs left past their lease are noticed and marked
+          // now, so this run's sweeps count only its own.
+          await reconcileProviderExchanges(db, { limit: 100, dryRun: false });
+          const who = await owner();
+          await db
+            .update(sessions)
+            .set({ workspaceId: WORKSPACE })
+            .where(eq(sessions.id, who.sessionId));
+          const userId = crypto.randomUUID();
+          if (limit !== null) {
+            await saveBudgetLimit(
+              db,
+              WORKSPACE,
+              { kind: "user", userId },
+              { costUsd: null, tokens: limit },
+            );
+          }
+          const budget: BudgetChoice = {
+            rootKind: "user",
+            owner: { kind: "user", userId },
+          };
+          const ids: string[] = [0, 1, 2].map(() => crypto.randomUUID());
+          const exchangeOf = (n: number) => ids[n] as string;
+          const ledger = ledgerOf();
+          const model = modelOf(limit);
+
+          async function run(c: Exclude<Command, { op: "again" }>) {
+            switch (c.op) {
+              case "open": {
+                const opened = await ledger.open({
+                  exchangeId: exchangeOf(c.id),
+                  ...who,
+                  reserve: SIZES[c.size].reserve,
+                  budget,
+                });
+                return opened.outcome === "budget_exceeded"
+                  ? { outcome: opened.outcome, by: opened.by }
+                  : opened;
+              }
+              case "renew":
+                return ledger.renew(exchangeOf(c.id));
+              case "release":
+                return ledger.release({
+                  exchangeId: exchangeOf(c.id),
+                  ...who,
+                  reserve: SIZES[c.size].reserve,
+                });
+              case "report": {
+                const reported = await createPostgresWorkerUnitOfWork(
+                  db,
+                ).recordProviderUsageAtomic({
+                  exchangeId: exchangeOf(c.id),
+                  ...who,
+                  usage: USES[c.use].usage,
+                  priceFor: () => ({
+                    costUsd: USES[c.use].costUsd,
+                    pricedBy: "table",
+                  }),
+                });
+                // Its own row: never another owner's.
+                expect("ledgerForeignRow" in reported).toBe(false);
+                return { outcome: reported.outcome };
+              }
+              case "expire":
+                await expireLease(exchangeOf(c.id));
+                return undefined;
+              case "sweep": {
+                const swept = await reconcileProviderExchanges(db, {
+                  limit: 10,
+                  dryRun: false,
+                });
+                return {
+                  ...swept,
+                  noticed: swept.noticed.map((row) =>
+                    ids.indexOf(row.exchangeId),
+                  ),
+                };
+              }
+            }
+          }
+
+          // The account and every reservation of this run's ids, as amounts.
+          async function amounts() {
+            const [account] = await db
+              .select()
+              .from(budgetAccounts)
+              .where(eq(budgetAccounts.ownerId, userId));
+            const reservations = await db
+              .select()
+              .from(budgetReservations)
+              .where(inArray(budgetReservations.callId, ids));
+            const micros = (usd: number | null | undefined) =>
+              Math.round((usd ?? 0) * 1e6);
+            const sum = (
+              state: string,
+              pick: (
+                row: (typeof reservations)[number],
+              ) => [number | null, number | null],
+            ) =>
+              reservations
+                .filter((row) => row.state === state)
+                .reduce(
+                  (total, row) => {
+                    const [usd, tokens] = pick(row);
+                    return {
+                      micros: total.micros + micros(usd),
+                      tokens: total.tokens + (tokens ?? 0),
+                    };
+                  },
+                  { micros: 0, tokens: 0 },
+                );
+            return {
+              accountId: account?.id ?? null,
+              spent: {
+                micros: micros(account?.spentCostUsd),
+                tokens: account?.spentTokens ?? 0,
+              },
+              held: {
+                micros: micros(account?.reservedCostUsd),
+                tokens: account?.reservedTokens ?? 0,
+              },
+              settledSum: sum("settled", (row) => [
+                row.settledCostUsd,
+                row.settledTokens,
+              ]),
+              reservedSum: sum("reserved", (row) => [row.costUsd, row.tokens]),
+              reservations: Object.fromEntries(
+                reservations.map((row) => [
+                  ids.indexOf(row.callId),
+                  [row.state, row.unknownAt !== null],
+                ]),
+              ) as Record<string, unknown>,
+            };
+          }
+
+          let last: Exclude<Command, { op: "again" }> | undefined;
+          for (const next of commands) {
+            const c = next.op === "again" ? last : next;
+            if (c === undefined) continue;
+            const before = next.op === "again" ? await amounts() : null;
+            const want = model.step(c);
+            const got: unknown = await run(c);
+            expect({ c, got }).toEqual({ c, got: want });
+            const now = await amounts();
+            // (a) the account's spend is the sum its settled calls charged
+            expect(now.spent).toEqual(model.spent());
+            expect(now.settledSum).toEqual(now.spent);
+            // (b) what it holds is the reserves of calls not ended, an
+            // unknown end included; an ended call holds nothing
+            expect(now.held).toEqual(model.held());
+            expect(now.reservedSum).toEqual(now.held);
+            expect(now.reservations).toEqual(
+              Object.fromEntries(
+                [...model.calls]
+                  .filter(([, call]) => call.held !== null)
+                  .map(([n, call]) => [n, [call.held, call.unknown]]),
+              ),
+            );
+            const rows = await db
+              .select({
+                exchangeId: providerExchanges.exchangeId,
+                budgetRootKind: providerExchanges.budgetRootKind,
+                budgetAccountId: providerExchanges.budgetAccountId,
+              })
+              .from(providerExchanges)
+              .where(inArray(providerExchanges.exchangeId, ids));
+            // A held call's row names the account it is held on.
+            expect(
+              rows
+                .map((row): unknown[] => [
+                  ids.indexOf(row.exchangeId),
+                  row.budgetRootKind,
+                  row.budgetAccountId === null
+                    ? null
+                    : row.budgetAccountId === now.accountId,
+                ])
+                .sort(),
+            ).toEqual(
+              [...model.calls]
+                .filter(([, call]) => call.row !== "reported")
+                .map(([n, call]): unknown[] =>
+                  call.held === null ? [n, null, null] : [n, "user", true],
+                )
+                .sort(),
+            );
+            // (c) the same call again changes no amount
+            if (before !== null) expect(now).toEqual(before);
+            last = c;
+          }
+          if (final !== undefined) {
+            expect({ spent: model.spent(), held: model.held() }).toEqual(final);
+          }
+        },
+      ),
+      { runs: 30, examples },
+    );
+  }, 15_000);
 });
 
 describe("a model nothing prices", () => {

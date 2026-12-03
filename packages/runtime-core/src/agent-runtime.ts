@@ -55,6 +55,13 @@ export type RuntimeStartConfig = RuntimeMode & {
   maxBudgetUsd?: number;
   maxTurns?: number;
   /**
+   * The agent's memory folder, laid out before the start: the engine keeps
+   * its own memory there and nowhere else. Absent, the engine's own memory is
+   * off. Never part of a checkpoint's fingerprint: an agent's memory is
+   * turned on and off between two starts of one session.
+   */
+  memoryDirectory?: string;
+  /**
    * The most output tokens one provider request may ask for. A caller whose
    * provider call was reserved with a cap passes it, so the engine never asks
    * for more than was held. Unset leaves the engine's own default. Never part

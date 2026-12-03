@@ -20,8 +20,8 @@ import { readJournal } from "../src/migration-journal.ts";
 
 // db:restack runs on git history, so each case builds it in a scratch
 // repository holding a copy of this package: `fork` is where the branch left
-// main, and a branch is committed as `git rebase` plus
-// `git checkout --ours -- packages/db/migrations/meta` leaves it.
+// main, and a branch is committed as `git rebase` plus taking the base side of
+// packages/db/migrations/meta leaves it.
 const packageDir = join(import.meta.dir, "..");
 const repoRoot = join(packageDir, "../..");
 const TIMEOUT_MS = 180_000;
@@ -254,6 +254,29 @@ describe("db:restack", () => {
       );
       expect(forgot.status, `${forgot.stdout}${forgot.stderr}`).toBe(1);
       expect(forgot.stderr).toContain("the folder is not sound");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
+    "a refused restack leaves the tree as the branch committed it",
+    () => {
+      git("switch", "-qc", "refused", "fork");
+      addTable("restack_refused");
+      const own = generate("restack_refused");
+      appendFileSync(join(migrations, `${own}.sql`), "\nSELECT 1;\n");
+      git("add", ".");
+      git("commit", "-qm", "hand-written");
+
+      const result = bun(
+        "run",
+        "scripts/restack-migration.ts",
+        "--base",
+        "fork",
+      );
+      expect(result.status, `${result.stdout}${result.stderr}`).toBe(1);
+      expect(result.stderr).toContain("--keep-handwritten");
+      expect(git("status", "--porcelain")).toBe("");
     },
     TIMEOUT_MS,
   );

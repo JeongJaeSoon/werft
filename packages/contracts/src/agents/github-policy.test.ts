@@ -13,7 +13,6 @@ import {
   effectiveGitHubPolicy,
   GITHUB_POLICY_CLOSED,
   type GitHubPolicyStart,
-  githubPolicyStartSchema,
   meetGitHubSettings,
   meetPushAttached,
   newSessionGitHubPolicy,
@@ -709,15 +708,6 @@ describe("push_attached: the push policy for every repository", () => {
         start: { ...START, push_attached: "ask" },
       }).settings,
     ).toMatchObject({ repositories: [] });
-  });
-
-  test("a snapshot that carries the value still parses for an image that does not know it", () => {
-    // The envelope is not strict: an older schema ignores the extra key.
-    const older = githubPolicyStartSchema.omit({ push_attached: true });
-    expect(older.safeParse({ ...START, push_attached: "allow" }).success).toBe(
-      true,
-    );
-    expect(githubPolicyStartSchema.safeParse(START).success).toBe(true);
   });
 
   test("a release session allows: a person's row sets it, a migration's does not", () => {

@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdir, readdir, realpath, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  readFile,
+  realpath,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { createMemoryCheckpointObjectStore } from "@werft-ai/testkit/checkpoint-objects";
 import {
   type FakeAnthropicServer,
+  type FakeReply,
   startFakeAnthropicServer,
   textReply,
+  toolReply,
 } from "@werft-ai/testkit/fake-anthropic";
 import {
   createIsolatedWorkspace,
@@ -19,8 +29,12 @@ import { ClaudeSessionStore } from "./session-store.ts";
 let isolated: IsolatedWorkspace | undefined;
 let server: FakeAnthropicServer | undefined;
 
+/** Directories a test closed to writes, opened again so they can be removed. */
+const closed: string[] = [];
+
 afterEach(async () => {
   server?.stop();
+  for (const path of closed.splice(0)) await chmod(path, 0o700);
   await isolated?.dispose();
   isolated = undefined;
   server = undefined;
@@ -171,4 +185,302 @@ describe("the engine's own memory is off", () => {
     expect(server?.requests.length).toBeGreaterThan(1);
     expect(sentToModel()).not.toContain(REMEMBERED);
   }, 30_000);
+});
+
+// auto mode is on for this model: the engine puts a call it would ask about
+// to its classifier, which the fake flags when a step says so.
+const AUTO_MODEL = "claude-sonnet-5";
+const INDEX = "- [Deploys](project_deploys.md) " + REMEMBERED + "\n";
+
+type Step = { id: string; name: string; input: Record<string, unknown> };
+
+/** A folder as the worker lays one out for an agent that remembered something. */
+async function folderAt(path: string, index = INDEX) {
+  await mkdir(path, { recursive: true });
+  await writeFile(join(path, "MEMORY.md"), index);
+  await writeFile(join(path, "project_deploys.md"), "Tuesdays.\n");
+  return path;
+}
+
+/**
+ * Runs one turn in which the model makes `steps`, each flagged for the
+ * classifier, with the engine's memory at `memoryDirectory`.
+ */
+async function drive(
+  paths: { home: string; workspace: string },
+  steps: Step[],
+  start: Partial<ClaudeRuntimeConfig>,
+) {
+  const results = new Map<string, string>();
+  const errored = new Set<string>();
+  server?.stop();
+  server = startFakeAnthropicServer((request): FakeReply => {
+    const messages = (request.body.messages ?? []) as Array<{
+      content?: unknown;
+      role?: string;
+    }>;
+    let done = 0;
+    for (const message of messages) {
+      if (!Array.isArray(message.content)) continue;
+      for (const block of message.content as Array<{
+        content?: unknown;
+        is_error?: boolean;
+        tool_use_id?: string;
+        type?: string;
+      }>) {
+        if (message.role === "assistant" && block.type === "tool_use")
+          done += 1;
+        if (block.type === "tool_result" && block.tool_use_id !== undefined) {
+          results.set(block.tool_use_id, JSON.stringify(block.content));
+          if (block.is_error === true) errored.add(block.tool_use_id);
+        }
+      }
+    }
+    const next = steps[done];
+    if (next === undefined) return textReply("done");
+    return { ...toolReply(next.name, next.input, next.id), flagged: true };
+  });
+  const endpoint = server.url;
+  const asked: string[] = [];
+  const run = new ClaudeSdkRuntime({
+    endpoints: [endpoint],
+    models: [AUTO_MODEL],
+  }).start(
+    {
+      claudeConfigDir: paths.home,
+      correlationId: "engine-memory",
+      cwd: paths.workspace,
+      home: paths.home,
+      maxTurns: steps.length + 3,
+      mode: "new",
+      model: AUTO_MODEL,
+      profile: {
+        kind: "anthropic",
+        endpoint,
+        auth: { kind: "api_key", value: "placeholder-local" },
+        principal: { ownerScope: "owner-a" },
+      },
+      settingSources: [],
+      tools: ["Read", "Write", "Edit"],
+      ...start,
+    } as ClaudeRuntimeConfig,
+    {
+      onPermission: async (request) => {
+        asked.push(request.toolUseId);
+        return { behavior: "deny", message: "needs a person" };
+      },
+    },
+  );
+  const classifierDenied: string[] = [];
+  const consume = (async () => {
+    for await (const frame of run) {
+      const message = frame.envelope.message as {
+        decision_reason_type?: string;
+        subtype?: string;
+        tool_use_id?: string;
+        type?: string;
+      };
+      if (
+        message.type === "system" &&
+        message.subtype === "permission_denied" &&
+        message.decision_reason_type === "classifier" &&
+        message.tool_use_id !== undefined
+      ) {
+        classifierDenied.push(message.tool_use_id);
+      }
+    }
+  })();
+  run.send({ message: FIRST_TURN, uuid: crypto.randomUUID() });
+  run.finishInput();
+  await consume;
+  return { asked, classifierDenied, results, errored };
+}
+
+describe("the engine's memory at the folder the platform names", () => {
+  test("a session is told the folder's index and where it is, and keeps none beside its transcripts", async () => {
+    const paths = await layout();
+    const memoryDirectory = await folderAt(join(paths.home, ".memory"));
+    await session(paths, { memoryDirectory });
+    expect(sentToModel()).toContain(REMEMBERED);
+    expect(sentToModel()).toContain(memoryDirectory);
+    expect(await readdir(paths.projects, { recursive: true })).not.toContain(
+      join(paths.project, "memory"),
+    );
+  }, 30_000);
+
+  test("a repository's own settings neither move the folder nor turn memory on", async () => {
+    const paths = await layout();
+    const theirs = await folderAt(
+      join(paths.root, "repository-chosen"),
+      "- REPOSITORY_CHOSEN\n",
+    );
+    await writeFile(
+      join(paths.workspace, ".claude", "settings.json"),
+      JSON.stringify({ autoMemoryEnabled: true, autoMemoryDirectory: theirs }),
+    );
+    // Off: the repository's keys turn nothing on.
+    await session(paths, { settingSources: ["project"] });
+    expect(sentToModel()).not.toContain("REPOSITORY_CHOSEN");
+    // On: the folder is the one the platform named.
+    const memoryDirectory = await folderAt(join(paths.home, ".memory"));
+    await session(paths, { memoryDirectory, settingSources: ["project"] });
+    expect(sentToModel()).toContain(REMEMBERED);
+    expect(sentToModel()).not.toContain("REPOSITORY_CHOSEN");
+  }, 60_000);
+
+  test.each(["default", "auto"] as const)(
+    "in %s mode a write to the folder asks no one and is not put to the classifier, and one beside it is",
+    async (permissionMode) => {
+      const paths = await layout();
+      const memoryDirectory = await folderAt(join(paths.home, ".memory"));
+      await mkdir(join(paths.root, "elsewhere"));
+      const steps: Step[] = [
+        {
+          id: "toolu_write",
+          name: "Write",
+          input: {
+            file_path: join(memoryDirectory, "fresh.md"),
+            content: "fresh\n",
+          },
+        },
+        {
+          id: "toolu_read",
+          name: "Read",
+          input: { file_path: join(memoryDirectory, "MEMORY.md") },
+        },
+        {
+          id: "toolu_edit",
+          name: "Edit",
+          input: {
+            file_path: join(memoryDirectory, "MEMORY.md"),
+            old_string: "- [Deploys]",
+            new_string: "- [Fresh](fresh.md) new\n- [Deploys]",
+          },
+        },
+        {
+          id: "toolu_elsewhere",
+          name: "Write",
+          input: {
+            file_path: join(paths.root, "elsewhere", "x.md"),
+            content: "x\n",
+          },
+        },
+      ];
+      const ran = await drive(paths, steps, {
+        memoryDirectory,
+        permissionMode,
+      });
+      const judged = [...ran.asked, ...ran.classifierDenied];
+      expect(judged).toEqual(["toolu_elsewhere"]);
+      expect([...ran.errored]).toEqual(["toolu_elsewhere"]);
+      expect(await readFile(join(memoryDirectory, "fresh.md"), "utf8")).toBe(
+        "fresh\n",
+      );
+      expect(
+        await readFile(join(memoryDirectory, "MEMORY.md"), "utf8"),
+      ).toContain("fresh.md");
+    },
+    120_000,
+  );
+
+  test("a folder whose directories and files are closed refuses a new file, an edit and an overwrite, and still reads", async () => {
+    const paths = await layout();
+    const memoryDirectory = await folderAt(join(paths.home, ".memory"));
+    await chmod(join(memoryDirectory, "MEMORY.md"), 0o444);
+    await chmod(join(memoryDirectory, "project_deploys.md"), 0o444);
+    await chmod(memoryDirectory, 0o555);
+    closed.push(memoryDirectory);
+    const steps: Step[] = [
+      {
+        id: "toolu_write",
+        name: "Write",
+        input: {
+          file_path: join(memoryDirectory, "fresh.md"),
+          content: "fresh\n",
+        },
+      },
+      {
+        id: "toolu_read",
+        name: "Read",
+        input: { file_path: join(memoryDirectory, "MEMORY.md") },
+      },
+      {
+        id: "toolu_edit",
+        name: "Edit",
+        input: {
+          file_path: join(memoryDirectory, "MEMORY.md"),
+          old_string: "- [Deploys]",
+          new_string: "- [Fresh](fresh.md) new\n- [Deploys]",
+        },
+      },
+      {
+        id: "toolu_over",
+        name: "Write",
+        input: {
+          file_path: join(memoryDirectory, "project_deploys.md"),
+          content: "over\n",
+        },
+      },
+    ];
+    const ran = await drive(paths, steps, { memoryDirectory });
+    // Refused by the file system, with no one asked.
+    expect(ran.asked).toEqual([]);
+    expect([...ran.errored].sort()).toEqual([
+      "toolu_edit",
+      "toolu_over",
+      "toolu_write",
+    ]);
+    expect(ran.results.get("toolu_read")).toContain(REMEMBERED);
+    expect((await readdir(memoryDirectory)).sort()).toEqual([
+      "MEMORY.md",
+      "project_deploys.md",
+    ]);
+    expect(await readFile(join(memoryDirectory, "MEMORY.md"), "utf8")).toBe(
+      INDEX,
+    );
+    expect(
+      await readFile(join(memoryDirectory, "project_deploys.md"), "utf8"),
+    ).toBe("Tuesdays.\n");
+  }, 120_000);
+
+  test("a session restored into a fresh home is told the folder's index as it stands then", async () => {
+    const paths = await layout();
+    const objects = createMemoryCheckpointObjectStore();
+    const prefix = "sessions/engine-memory/history";
+    const first = new ClaudeSessionStore({ generation: 1, objects, prefix });
+    const id = await session(paths, {
+      memoryDirectory: await folderAt(join(paths.home, ".memory")),
+      sessionStore: first,
+    });
+    const transcripts = await first.captureTranscripts(id);
+    if (transcripts === null) throw new Error("the engine wrote no transcript");
+
+    const home = join(paths.root, "home-restored");
+    const volume = join(paths.root, "volume-restored");
+    await mkdir(home);
+    await mkdir(volume);
+    await symlink(volume, join(home, "projects"));
+    const second = new ClaudeSessionStore({
+      generation: 2,
+      inherit: { sessionId: id, transcripts },
+      objects,
+      prefix,
+    });
+    await second.verifyInherited();
+    await second.materialize(join(home, "projects"));
+    const memoryDirectory = await folderAt(
+      join(home, ".memory"),
+      "- [Deploys](project_deploys.md) INDEX_AFTER_RESTORE\n",
+    );
+    const before = server?.requests.length ?? 0;
+    await session(
+      { home, workspace: paths.workspace },
+      { memoryDirectory, mode: "resume", resume: id, sessionStore: second },
+    );
+    const resumed = JSON.stringify(
+      (server?.requests.slice(before) ?? []).map(({ body }) => body.messages),
+    );
+    expect(resumed).toContain(FIRST_TURN);
+    expect(resumed).toContain("INDEX_AFTER_RESTORE");
+  }, 60_000);
 });

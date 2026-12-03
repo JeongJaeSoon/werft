@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { conversationTopicIdSchema } from "@werft-ai/contracts";
+import { MemoryFolder } from "../memory-folder.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 
 let root: string;
@@ -57,6 +58,20 @@ describe("TopicDirectories", () => {
 
     await topics.reset();
 
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  test("a topic whose home holds a memory folder, laid out closed, is dropped and reset whole", async () => {
+    const topics = new TopicDirectories(root);
+    const files = [{ path: "notes/a.md", body: "a\n" }];
+    const dropped = topic();
+    const first = await topics.open(dropped);
+    new MemoryFolder(first.home, files).layOut();
+    await topics.drop(dropped);
+    expect(await stat(first.root).catch(() => null)).toBeNull();
+
+    new MemoryFolder((await topics.open(topic())).home, files).layOut();
+    await topics.reset();
     expect(await readdir(root)).toEqual([]);
   });
 

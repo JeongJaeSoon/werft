@@ -139,6 +139,7 @@ const GO = (at: Date) => ({
   deliveryStartedAt: at,
   actorId: null,
   traceContext: null,
+  memoryAccess: "off" as const,
 });
 
 /**
@@ -226,6 +227,7 @@ describe("WorkerGateway", () => {
                   deliveryStartedAt: input.now,
                   actorId: null,
                   traceContext: TRACEPARENT,
+                  memoryAccess: "read_only",
                 }
               : null,
         };
@@ -238,6 +240,8 @@ describe("WorkerGateway", () => {
     expect(response.input?.turn_id).toBe("1");
     // The stored traceparent goes out as is; platform never parses it.
     expect(response.input?.trace_context).toBe(TRACEPARENT);
+    // What the turn's row says of the memory folder goes out with it.
+    expect(response.input?.memory_access).toBe("read_only");
     expect(slept).toEqual([100, 100]);
     expect(seen[0]?.fence).toEqual({
       sessionId: scope.session_id,
@@ -287,6 +291,7 @@ describe("WorkerGateway", () => {
                 deliveryStartedAt: input.now,
                 actorId,
                 traceContext: null,
+                memoryAccess: "off",
               },
             };
           },
@@ -351,6 +356,7 @@ describe("WorkerGateway", () => {
               deliveryStartedAt: input.now,
               actorId: "user-a",
               traceContext: null,
+              memoryAccess: "off",
             },
           };
         },
@@ -1446,61 +1452,6 @@ describe("WorkerGateway", () => {
     expect(agentKey.git).toEqual({ co_author: null, session_url: sessionUrl });
     expect(asked).toEqual([scope.session_id, scope.session_id]);
 
-    // The workspace chose `id`: the claim sends no address, so the worker's
-    // trailer names the session id. Asked for the claim's workspace.
-    const linksAsked: string[] = [];
-    const idOnly = createWorkerGateway({
-      work: work({
-        claimAtomic: async () => ({ outcome: "claimed", binding }),
-      }),
-      catalog: testCatalog(),
-      checkpoints: acceptAllCheckpoints,
-      attribution: {
-        store: {
-          attribution: async () => null,
-          githubLinkOf: async () => null,
-        },
-        consoleOrigin: "https://console.example.com",
-        sessionLink: async (workspaceId) => {
-          linksAsked.push(workspaceId);
-          return "id";
-        },
-      },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 30_000,
-      },
-    });
-    const bare = await idOnly.bootstrapClaim({ kind: "bootstrap" }, request);
-    expect(bare.git).toEqual({ co_author: null, session_url: null });
-    expect(linksAsked).toEqual([binding.ownerScope]);
-
-    // A failing settings read is the claim's failure, not a silent default:
-    // a wrong address in a commit is worse than a session that retries.
-    const unreadable = createWorkerGateway({
-      work: work({
-        claimAtomic: async () => ({ outcome: "claimed", binding }),
-      }),
-      catalog: testCatalog(),
-      checkpoints: acceptAllCheckpoints,
-      attribution: {
-        store: {
-          attribution: async () => null,
-          githubLinkOf: async () => null,
-        },
-        consoleOrigin: "https://console.example.com",
-        sessionLink: async () => {
-          throw new Error("connection refused");
-        },
-      },
-      options: {
-        sessionBudget: { costUsd: 1_000, tokens: null },
-        leaseTtlMs: 30_000,
-      },
-    });
-    await expect(
-      unreadable.bootstrapClaim({ kind: "bootstrap" }, request),
-    ).rejects.toThrow("connection refused");
     // No bot found: the claim leaves the image's author alone.
     expect(linked.git_author ?? null).toBeNull();
 
