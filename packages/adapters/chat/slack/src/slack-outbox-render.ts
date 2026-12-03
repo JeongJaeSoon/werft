@@ -1334,15 +1334,20 @@ function codeLength(text: string): number {
   return length;
 }
 
+/** The most closing reads the guard gives one text. */
+export const SLACK_GUARD_CLOSES_MAX = 4;
+
 /**
  * What a row's text may say: no group mention, and, past a person's own words
  * (an instruction or its mirror), no Slack reference outside the row's
  * conversation. A removal can join the text around it into a new one, which
  * the next pass would find, and a text built of such chains would take a pass
- * per link. So one pass runs, the chains it left are closed in one read, and
- * one last pass takes whatever is still there: three reads, however the text
- * is built. `dropped` gathers the ids taken out, over every text the guard
- * is given.
+ * per link. So the chains a pass left are closed in one read, and since that
+ * read can leave one too, this repeats until a pass changes nothing: the guard
+ * given its own result changes nothing. The cap on the repeats keeps the time
+ * linear however the text is built; a text a pass would still change there
+ * comes out empty. `dropped` gathers the ids taken out, over every text the
+ * guard is given.
  */
 export function slackOutboxGuard(
   claim: Pick<SurfaceOutboxClaim, "kind" | "channelId" | "conversationScope">,
@@ -1357,19 +1362,24 @@ export function slackOutboxGuard(
     for (const id of scoped.dropped) dropped.add(id);
     return scoped.text;
   };
+  const settle = (value: string) => {
+    let text = value;
+    for (let closes = 0; ; closes += 1) {
+      const next = pass(text);
+      if (next === text) return text;
+      if (closes === SLACK_GUARD_CLOSES_MAX) return "";
+      const closedDropped: string[] = [];
+      text = closeSlackOutboxChains(next, own, scope, closedDropped);
+      for (const id of closedDropped) dropped.add(id);
+    }
+  };
   // One send renders the same text more than once (its text, its blocks,
   // its fallback): each is worked out once.
   const guarded = new Map<string, string>();
   const guard = (value: string) => {
     const known = guarded.get(value);
     if (known !== undefined) return known;
-    const once = pass(value);
-    let text = once;
-    if (once !== value) {
-      const closedDropped: string[] = [];
-      text = pass(closeSlackOutboxChains(once, own, scope, closedDropped));
-      for (const id of closedDropped) dropped.add(id);
-    }
+    const text = settle(value);
     guarded.set(value, text);
     return text;
   };
