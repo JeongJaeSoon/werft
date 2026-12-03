@@ -152,6 +152,16 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.6` へ上げるインストールは、これに加えて[前の worker の checkpoint を直前のイメージでだけ続けるリリース](#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)から[アプリが superuser ではない role で DB に接続するリリース](#앱이-superuser가-아닌-role로-db에-붙는-릴리스)までの節に従い、そのほかの作業は変更履歴の `v0.6.6` の節で読みます。control-host を先に上げ、worker を後に上げます。以前の API に新しい worker がつながると、モデルが NUL や対のない surrogate を出したターンで worker のイベント報告（`append-events`）が 500 で拒否され、そのセッションは `recovery_required` になります。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えばそうなります。このリリースから api もほかの常駐サービスと同じく `restart: unless-stopped` で、OOM や crash の後に再び起動します。api を意図して止めておくには `docker compose stop api` で止めます。戻すときは前の release ファイルで `upgrade` をもう一度呼び、compose ファイルとイメージを一緒に戻します。migration `0424_skill_path_sources_removed` と `0429_skill_optional_mode_removed` が削除した指定は戻らず、前の control-host のパスでの登録と任意の指定の書き込みは失敗します。データまで戻す必要があれば、アップグレード前のバックアップから DB を復元します。`v0.6.6` で作った release（Claude Agent SDK 0.3.334 固定）のセッションは、`v0.6.5` に戻すと `Session needs runtime version 0.3.334` を残して `recovery_required` になることがあります。
 
+<a id="mcp-도구마다-허용과-차단을-두는-릴리스" />
+### MCP ツールごとに許可とブロックを置くリリース
+
+このリリースから、ワークスペース MCP サーバーのツールごとに許可とブロックを置く。サーバーが `readOnlyHint: true` と示したツールだけを読み取りツールとみなし、そのヒントがないか `false` のツールは書き込み・削除ツールとみなす。管理者がツールごとに置いた値がサーバーの既定値より優先する。エージェントの管理者はその上にブロックだけを足せ、許可を送ると 400(`agent_cannot_allow`)になる。ブロックしたツールはセッション開始のツール一覧と `tools/list` から外れ、セッション中にブロックしたツールは egress が `tool_not_allowed` で拒否する。
+
+- このリリース以降に登録したサーバーは既定が読み取りのみ許可(`read_only`)なので、書き込みツールがブロックされる。上げる前からあったサーバーは migration `workspace_mcp_tool_rules` がすべて許可(`allow_all`)にするので、今までどおりすべてのツールを使う。サーバーの既定値とツールごとの値は `PUT /v1/workspace/mcp-servers/{id}/tools` で、エージェントのブロックは `PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools` で変える。サーバーが後から足したツールはそのサーバーの既定値に従う。
+- この migration は `workspace_mcp_servers` に列を足し(テーブルは書き直さない)、`sessions` に trigger `sessions_workspace_mcp_tool_rules` を置く。trigger を置く間、`sessions` への書き込みは少し待つ(`ShareRowExclusiveLock`)。
+- **上げる順序。** migrate が終わってアプリが新しいイメージに替わるまでの間も、trigger が前の control-host の書くセッション開始のツール一覧からブロックしたツールを外す。前の control-host の egress もセッション開始の一覧にないツールを拒否するので、ブロックしたツールはどちらのリリースでも呼ばれない。ただし前の control-host はセッション中の変更を読まないので、そのセッションは開始時の一覧のまま進み、変えた規則は次のセッションから従う。前の control-host で登録したサーバーや、前の control-host でツール一覧を読み直したサーバーには読み取りの印がない。そのサーバーの既定が `read_only` なら、新しいリリースでツール一覧を読み直す(`POST /v1/workspace/mcp-servers/{id}/tools/refresh`)まですべてのツールがブロックされる。
+- **戻す。** 前の release に戻しても trigger は残り、セッション開始のツールを規則どおりに絞る。前のコンソールは規則を見せることも変えることもできず、戻している間に登録したサーバーは既定が `read_only` で読み取りの印がないので、すべてのツールがブロックされる。規則を変えるにはもう一度上げる。この trigger は二リリース後に消す。
+
 <a id="워크스페이스-mcp-서버를-기본으로-켜는-릴리스" />
 ### ワークスペース MCP サーバーを既定でオンにするリリース
 

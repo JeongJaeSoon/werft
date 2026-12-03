@@ -1,6 +1,6 @@
 {
-  "id": "e288b302-938a-4a0e-8e51-252b0032496e",
-  "prevId": "278e2706-824b-400c-afd6-8658b0fee72d",
+  "id": "af879768-4168-4054-8e76-da380818bb70",
+  "prevId": "e288b302-938a-4a0e-8e51-252b0032496e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2275,6 +2275,97 @@
           "value": "\"agent_versions\".\"content_sha256\" ~ '^[0-9a-f]{64}$'"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.agent_workspace_mcp_server_tools": {
+      "name": "agent_workspace_mcp_server_tools",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "server_id": {
+          "name": "server_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "blocked": {
+          "name": "blocked",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "changed_by_user_id": {
+          "name": "changed_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_workspace_mcp_server_tools_server_idx": {
+          "name": "agent_workspace_mcp_server_tools_server_idx",
+          "columns": [
+            {
+              "expression": "server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_workspace_mcp_server_tools_agent_fk": {
+          "name": "agent_workspace_mcp_server_tools_agent_fk",
+          "tableFrom": "agent_workspace_mcp_server_tools",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_workspace_mcp_server_tools_server_fk": {
+          "name": "agent_workspace_mcp_server_tools_server_fk",
+          "tableFrom": "agent_workspace_mcp_server_tools",
+          "tableTo": "workspace_mcp_servers",
+          "columnsFrom": ["workspace_id", "server_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_workspace_mcp_server_tools_agent_id_server_id_pk": {
+          "name": "agent_workspace_mcp_server_tools_agent_id_server_id_pk",
+          "columns": ["agent_id", "server_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.agent_workspace_mcp_servers": {
@@ -24304,6 +24395,33 @@
           "primaryKey": false,
           "notNull": false
         },
+        "tool_default": {
+          "name": "tool_default",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'read_only'"
+        },
+        "tool_choices": {
+          "name": "tool_choices",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "tools_read_only": {
+          "name": "tools_read_only",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "tools_hints_read_at": {
+          "name": "tools_hints_read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by_user_id": {
           "name": "created_by_user_id",
           "type": "uuid",
@@ -24398,6 +24516,14 @@
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
           "value": "jsonb_typeof(\"workspace_mcp_servers\".\"tools\") = 'array' AND jsonb_array_length(\"workspace_mcp_servers\".\"tools\") <= 200 AND \"workspace_mcp_servers\".\"tools_skipped\" >= 0"
+        },
+        "workspace_mcp_servers_tool_default_check": {
+          "name": "workspace_mcp_servers_tool_default_check",
+          "value": "\"workspace_mcp_servers\".\"tool_default\" IN ('allow_all', 'read_only')"
+        },
+        "workspace_mcp_servers_tool_choices_check": {
+          "name": "workspace_mcp_servers_tool_choices_check",
+          "value": "jsonb_typeof(\"workspace_mcp_servers\".\"tool_choices\") = 'object'"
         }
       },
       "isRLSEnabled": false

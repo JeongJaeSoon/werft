@@ -202,6 +202,10 @@ export function createWorkspaceMcpEgress(deps: {
             verdict === "method_not_routed"
               ? `JSON-RPC method ${method} is not routed`
               : "The workspace does not allow this MCP tool",
+          blockedBy:
+            tool === null
+              ? undefined
+              : state.toolBlocks[`mcp__${request.server}__${tool}`],
         },
         deps,
       );

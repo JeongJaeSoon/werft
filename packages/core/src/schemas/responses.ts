@@ -138,6 +138,7 @@ import {
   putAgentGitHubSettingsResponseSchema,
   putAgentUsageResponseSchema,
   putAgentWorkspaceMcpServersResponseSchema,
+  putAgentWorkspaceMcpToolsResponseSchema,
   putEnvVariableGrantsResponseSchema,
   putEnvVariableResponseSchema,
   putGitHubAppResponseSchema,
@@ -151,6 +152,7 @@ import {
   putSlackConfigTokenResponseSchema,
   putSlackSecretResponseSchema,
   putTeamBudgetLimitResponseSchema,
+  putWorkspaceMcpToolsResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   recheckSlackAppEventsResponseSchema,
@@ -349,6 +351,8 @@ export const responseSchemas = {
     agentWorkspaceMcpServerListSchema,
   "PUT /v1/agents/{id}/mcp/workspace-servers":
     putAgentWorkspaceMcpServersResponseSchema,
+  "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools":
+    putAgentWorkspaceMcpToolsResponseSchema,
   "GET /v1/agents/{id}/github/repositories":
     listAgentGitHubRepositoriesResponseSchema,
   "POST /v1/agents/{id}/github/repositories":
@@ -463,6 +467,8 @@ export const responseSchemas = {
   "POST /v1/workspace/mcp-servers/{id}/disconnect":
     disconnectWorkspaceMcpServerResponseSchema,
   "POST /v1/workspace/mcp-servers/{id}/tools/refresh": workspaceMcpServerSchema,
+  "PUT /v1/workspace/mcp-servers/{id}/tools":
+    putWorkspaceMcpToolsResponseSchema,
   "GET /v1/workspace/skills": skillListSchema,
   "POST /v1/workspace/skills": registerSkillResponseSchema,
   "GET /v1/workspace/skill-repositories": skillRepositoryListSchema,

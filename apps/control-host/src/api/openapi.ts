@@ -36,6 +36,7 @@ import {
   agentUsageSchema,
   agentVariableParamsSchema,
   agentWorkspaceMcpServerListSchema,
+  agentWorkspaceMcpToolsParamsSchema,
   apiErrorResponseSchema,
   apiKeyIdParamsSchema,
   apiRootResponseSchema,
@@ -247,6 +248,8 @@ import {
   putAgentUsageResponseSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
+  putAgentWorkspaceMcpToolsRequestSchema,
+  putAgentWorkspaceMcpToolsResponseSchema,
   putEnvVariableGrantsRequestSchema,
   putEnvVariableGrantsResponseSchema,
   putEnvVariableRequestSchema,
@@ -279,6 +282,8 @@ import {
   putTeamBudgetLimitResponseSchema,
   putWorkspaceMcpBearerTokenRequestSchema,
   putWorkspaceMcpOAuthClientRequestSchema,
+  putWorkspaceMcpToolsRequestSchema,
+  putWorkspaceMcpToolsResponseSchema,
   readyResponseSchema,
   receiptAcceptedResponseSchema,
   receiptIdParamsSchema,
@@ -835,6 +840,10 @@ const responseComponents = {
   PutAgentWorkspaceMcpServersRequest: putAgentWorkspaceMcpServersRequestSchema,
   PutAgentWorkspaceMcpServersResponse:
     putAgentWorkspaceMcpServersResponseSchema,
+  PutAgentWorkspaceMcpToolsRequest: putAgentWorkspaceMcpToolsRequestSchema,
+  PutAgentWorkspaceMcpToolsResponse: putAgentWorkspaceMcpToolsResponseSchema,
+  PutWorkspaceMcpToolsRequest: putWorkspaceMcpToolsRequestSchema,
+  PutWorkspaceMcpToolsResponse: putWorkspaceMcpToolsResponseSchema,
   AgentEnvVariables: agentEnvVariablesSchema,
   LinkAgentIdentityResponse: linkAgentIdentityResponseSchema,
   ListAgentIdentitiesResponse: listAgentIdentitiesResponseSchema,
@@ -1219,7 +1228,23 @@ const EXAMPLE_WORKSPACE_MCP_SERVER = {
     granted_scope: "read:issues write:issues offline_access",
     access_expires_at: "2026-11-15T02:00:00.000Z",
   },
-  tools: [{ name: "search_issues", description: "Search issues by text." }],
+  tool_default: "read_only",
+  tools: [
+    {
+      name: "search_issues",
+      description: "Search issues by text.",
+      read_only: true,
+      choice: null,
+      allowed: true,
+    },
+    {
+      name: "close_issue",
+      description: "Close an issue.",
+      read_only: false,
+      choice: null,
+      allowed: false,
+    },
+  ],
   tools_skipped: 0,
   tools_read_at: "2026-11-15T01:00:01.000Z",
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Ada" },
@@ -1231,7 +1256,22 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
   on: true,
   state: "active",
   connected_by: { user_id: EXAMPLE_USER_ID, display_name: "Ada" },
-  tool_count: 1,
+  tool_count: 2,
+  tool_default: "read_only",
+  tools: [
+    {
+      name: "search_issues",
+      read_only: true,
+      workspace_allowed: true,
+      agent_blocked: false,
+    },
+    {
+      name: "close_issue",
+      read_only: false,
+      workspace_allowed: false,
+      agent_blocked: false,
+    },
+  ],
 };
 const WORKSPACE_MCP_MANAGERS =
   "Admins signed in to the console as a person; never an API key.";
@@ -6525,6 +6565,31 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "put",
+    path: "/v1/workspace/mcp-servers/{id}/tools",
+    operationId: "putWorkspaceMcpTools",
+    tag: "Workspace settings",
+    summary: "Set which of a workspace MCP server's tools agents may call",
+    description: `${WORKSPACE_MCP_MANAGERS} \`tool_default\` is what a tool no admin chose for gets: \`read_only\` lets only the tools the server marks \`readOnlyHint: true\` (a tool that says nothing counts as one that writes), \`allow_all\` every tool. A server registered from this release starts \`read_only\`; one registered before keeps \`allow_all\`. \`tool_choices\` replaces every admin word, \`allow\` or \`block\` by tool name, and a word wins over the default; a tool the server lists later follows the default. Every name must be one of the tools last read (400 \`tool_unknown\`). A tool blocked now is refused at a running session's next \`tools/call\` (\`tool_not_allowed\`); a tool allowed now reaches the sessions that start after the save. Writes a \`set_workspace_mcp_tools\` receipt with the default and the words before and after; \`receipt_id\` is null when nothing changed.`,
+    auth: "session",
+    body: "PutWorkspaceMcpToolsRequest",
+    requestExample: {
+      tool_default: "read_only",
+      tool_choices: { close_issue: "allow" },
+    },
+    success: {
+      status: 200,
+      schema: "PutWorkspaceMcpToolsResponse",
+      description: "Saved; the server as it is now.",
+      example: {
+        server: EXAMPLE_WORKSPACE_MCP_SERVER,
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
     method: "get",
     path: "/v1/workspace/skills",
     operationId: "listSkills",
@@ -7882,7 +7947,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Which of the workspace's MCP servers the agent may call",
     description:
-      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an admin connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server; no address, token or tool list is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "Every workspace MCP server by name, with `on` when the agent has it turned on. `state` is the server's connection (`none` until an admin connects it, `needs_reauth` after its sign-in lapsed): a server that is on but not connected shows the agent no tools until it is. `connected_by` is the console user whose external account the remote service records the agent's calls under. `tool_count` counts the tools last read from the server, and `tools` names them, each with `read_only` (the server marked it `readOnlyHint: true`), `workspace_allowed` (the workspace's rules let agents call it) and `agent_blocked` (an agent manager blocked it for this agent); `tool_default` is what a tool no admin chose for gets. No address or token is returned. A session takes the servers that are on, with their tools, when it starts. Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
@@ -7909,6 +7974,29 @@ export const API_ROUTE_DECLARATIONS = [
     success: {
       status: 200,
       schema: "PutAgentWorkspaceMcpServersResponse",
+      description: "Saved; the servers as they are now.",
+      example: {
+        servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER], limit: 8 },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
+    idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools",
+    operationId: "putAgentWorkspaceMcpTools",
+    tag: "Agents",
+    summary: "Block tools of a workspace MCP server for the agent",
+    description:
+      "`tool_choices` names the tools of the server the agent may not call afterwards, each as `block`; every other tool follows the workspace's rules. An agent narrows those rules only: `allow` is refused with 400 `agent_cannot_allow`, so a tool the workspace blocks stays blocked. Every name must be one of the server's tools last read (400 `tool_unknown`); a server not in the workspace answers 404. It makes no release: a session that starts after the save leaves the tools out, and a running session's next call of one is refused (`tool_not_allowed`). Writes a `set_agent_workspace_mcp_tools` receipt with the blocked names before and after; `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.",
+    auth: "session",
+    body: "PutAgentWorkspaceMcpToolsRequest",
+    requestExample: { tool_choices: { search_issues: "block" } },
+    success: {
+      status: 200,
+      schema: "PutAgentWorkspaceMcpToolsResponse",
       description: "Saved; the servers as they are now.",
       example: {
         servers: { items: [EXAMPLE_AGENT_WORKSPACE_MCP_SERVER], limit: 8 },
@@ -10366,6 +10454,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
   if (path.startsWith("/v1/workspace/skills/{name}"))
     return skillNameParamsSchema;
   if (path === "/v1/agents/{id}/skills/{name}") return agentSkillParamsSchema;
+  if (path === "/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools")
+    return agentWorkspaceMcpToolsParamsSchema;
   if (path === "/v1/agents/{id}/variables/{name}")
     return agentVariableParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")

@@ -223,7 +223,6 @@ beforeAll(async () => {
   await offRow(agent.kept, s1);
   await onRow(agent.kept, s1);
   await offRow(agent.early, s1);
-  for (const name of NAMES) session[name] = await sessionOf(name);
 
   // The gap: migrate has run, an earlier control-host still saves.
   await olderSave(agent.gapOff, []); // turns s2 off
@@ -238,6 +237,8 @@ beforeAll(async () => {
   );
 
   await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  // Starting a session reads columns later migrations add.
+  for (const name of NAMES) session[name] = await sessionOf(name);
 });
 
 afterAll(async () => {

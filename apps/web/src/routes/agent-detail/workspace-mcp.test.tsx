@@ -28,7 +28,9 @@ function server(
     on: false,
     state: "active",
     connected_by: { user_id: USER_ID, display_name: "Owner" },
-    tool_count: 3,
+    tool_count: 0,
+    tool_default: "read_only",
+    tools: [],
     ...over,
   };
 }

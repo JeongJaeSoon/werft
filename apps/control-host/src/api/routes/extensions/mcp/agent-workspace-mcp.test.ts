@@ -5,6 +5,7 @@ import {
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
   putAgentWorkspaceMcpServersResponseSchema,
+  putAgentWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
@@ -34,6 +35,7 @@ const { cookieFor, identity, keyStore, key: KEY } = fakeWebSessions(WORKSPACE);
 
 function appWith() {
   const on = new Set<string>([TRACKER]);
+  let blocked: string[] = [];
   const rows = (): AgentWorkspaceMcpServerRow[] => [
     {
       serverId: TRACKER,
@@ -41,7 +43,22 @@ function appWith() {
       on: on.has(TRACKER),
       state: "active",
       connectedBy: { userId: CONNECTOR, displayName: "Ada" },
-      toolCount: 3,
+      toolCount: 2,
+      toolDefault: "read_only",
+      tools: [
+        {
+          name: "search_issues",
+          readOnly: true,
+          workspaceAllowed: true,
+          agentBlocked: blocked.includes("search_issues"),
+        },
+        {
+          name: "close_issue",
+          readOnly: false,
+          workspaceAllowed: false,
+          agentBlocked: blocked.includes("close_issue"),
+        },
+      ],
     },
     {
       serverId: WIKI,
@@ -50,8 +67,11 @@ function appWith() {
       state: "none",
       connectedBy: null,
       toolCount: 0,
+      toolDefault: "allow_all",
+      tools: [],
     },
   ];
+  const toolPuts: string[][] = [];
   const puts: string[][] = [];
   const store: AgentWorkspaceMcpStore = {
     list: async (_workspaceId, agentId) => (agentId === AGENT ? rows() : null),
@@ -67,6 +87,22 @@ function appWith() {
         input.serverIds.every((id) => on.has(id));
       on.clear();
       for (const id of input.serverIds) on.add(id);
+      return {
+        outcome: "saved",
+        receiptId: same ? null : crypto.randomUUID(),
+      };
+    },
+    async putTools(input) {
+      if (input.agentId !== AGENT) return { outcome: "not_found" };
+      if (input.serverId !== TRACKER) return { outcome: "server_unknown" };
+      const unknown = input.blocked.find(
+        (name) => name !== "search_issues" && name !== "close_issue",
+      );
+      if (unknown !== undefined)
+        return { outcome: "tool_unknown", tool: unknown };
+      toolPuts.push([...input.blocked]);
+      const same = JSON.stringify(blocked) === JSON.stringify(input.blocked);
+      blocked = [...input.blocked];
       return {
         outcome: "saved",
         receiptId: same ? null : crypto.randomUUID(),
@@ -112,7 +148,7 @@ function appWith() {
       json: text ? JSON.parse(text) : null,
     };
   };
-  return { call, puts };
+  return { call, puts, toolPuts };
 }
 
 const serversPath = (id = AGENT) => `/v1/agents/${id}/mcp/workspace-servers`;
@@ -138,7 +174,22 @@ describe("the agent workspace MCP servers API", () => {
           on: true,
           state: "active",
           connected_by: { user_id: CONNECTOR, display_name: "Ada" },
-          tool_count: 3,
+          tool_count: 2,
+          tool_default: "read_only",
+          tools: [
+            {
+              name: "search_issues",
+              read_only: true,
+              workspace_allowed: true,
+              agent_blocked: false,
+            },
+            {
+              name: "close_issue",
+              read_only: false,
+              workspace_allowed: false,
+              agent_blocked: false,
+            },
+          ],
         },
         {
           server_id: WIKI,
@@ -147,6 +198,8 @@ describe("the agent workspace MCP servers API", () => {
           state: "none",
           connected_by: null,
           tool_count: 0,
+          tool_default: "allow_all",
+          tools: [],
         },
       ],
       limit: WORKSPACE_MCP_SERVERS_MAX,
@@ -261,5 +314,111 @@ describe("the agent workspace MCP servers API", () => {
       body: { server_ids: [], pad: "x".repeat(REQUEST_BODY_MAX_BYTES) },
     });
     expect(huge.status).toBe(413);
+  });
+});
+
+const toolsPath = (id = AGENT, server = TRACKER) =>
+  `/v1/agents/${id}/mcp/workspace-servers/${server}/tools`;
+
+describe("the agent workspace MCP tools API", () => {
+  test("an agent manager blocks a tool; the same blocks again write no receipt", async () => {
+    const { call, toolPuts } = appWith();
+    const admin = cookieFor("admin");
+    const saved = await call("PUT", toolsPath(), {
+      cookie: admin,
+      body: { tool_choices: { search_issues: "block" } },
+    });
+    expect(saved.status).toBe(200);
+    const parsed = putAgentWorkspaceMcpToolsResponseSchema.parse(saved.json);
+    expect(parsed.receipt_id).not.toBeNull();
+    expect(
+      parsed.servers.items[0]?.tools.map((tool) => [
+        tool.name,
+        tool.agent_blocked,
+      ]),
+    ).toEqual([
+      ["search_issues", true],
+      ["close_issue", false],
+    ]);
+    const again = await call("PUT", toolsPath(), {
+      cookie: admin,
+      body: { tool_choices: { search_issues: "block" } },
+    });
+    expect(
+      putAgentWorkspaceMcpToolsResponseSchema.parse(again.json).receipt_id,
+    ).toBeNull();
+    expect(toolPuts).toEqual([["search_issues"], ["search_issues"]]);
+  });
+
+  test("allow would widen the workspace's rules: 400 agent_cannot_allow, nothing saved", async () => {
+    const { call, toolPuts } = appWith();
+    const widened = await call("PUT", toolsPath(), {
+      cookie: cookieFor("admin"),
+      body: { tool_choices: { close_issue: "allow" } },
+    });
+    expect(widened.status).toBe(400);
+    expect(reason(widened.json)).toBe("agent_cannot_allow");
+    expect(apiErrorResponseSchema.parse(widened.json).error.details).toEqual(
+      expect.objectContaining({ field: "tool_choices.close_issue" }),
+    );
+    expect(toolPuts).toEqual([]);
+  });
+
+  test("a tool not listed is 400; a server or agent not found is 404; a member or a key is 403", async () => {
+    const { call, toolPuts } = appWith();
+    const owner = cookieFor("admin");
+    const unknown = await call("PUT", toolsPath(), {
+      cookie: owner,
+      body: { tool_choices: { drop_everything: "block" } },
+    });
+    expect(unknown.status).toBe(400);
+    expect(reason(unknown.json)).toBe("tool_unknown");
+    expect(
+      (
+        await call("PUT", toolsPath(AGENT, ELSEWHERE), {
+          cookie: owner,
+          body: { tool_choices: {} },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call("PUT", toolsPath(MISSING), {
+          cookie: owner,
+          body: { tool_choices: {} },
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call("PUT", toolsPath(), {
+          cookie: cookieFor("member"),
+          body: { tool_choices: {} },
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call("PUT", toolsPath(), {
+          key: true,
+          body: { tool_choices: {} },
+        })
+      ).status,
+    ).toBe(403);
+    for (const bad of [
+      {},
+      { tool_choices: { close_issue: "ask" } },
+      { tool_choices: {}, extra: 1 },
+    ]) {
+      expect(
+        (await call("PUT", toolsPath(), { cookie: owner, body: bad })).status,
+      ).toBe(400);
+    }
+    const huge = await call("PUT", toolsPath(), {
+      cookie: owner,
+      body: { tool_choices: {}, pad: "x".repeat(REQUEST_BODY_MAX_BYTES) },
+    });
+    expect(huge.status).toBe(413);
+    expect(toolPuts).toEqual([]);
   });
 });

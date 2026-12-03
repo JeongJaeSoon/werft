@@ -320,6 +320,9 @@ export function memoryWorkspaceMcpStore(
           tools: [],
           toolsSkipped: 0,
           toolsReadAt: null,
+          toolDefault: "read_only",
+          toolsReadOnly: [],
+          toolChoices: {},
           createdBy: personOf(input.actorUserId),
           createdAt: new Date("2026-11-15T00:00:00.000Z"),
           connection:
@@ -534,10 +537,38 @@ export function memoryWorkspaceMcpStore(
       ) {
         return { outcome: "stale" };
       }
-      stored.record.tools = input.tools;
+      stored.record.tools = input.tools.map(({ name, description }) => ({
+        name,
+        description,
+      }));
       stored.record.toolsSkipped = input.skipped;
       stored.record.toolsReadAt = input.readAt;
+      stored.record.toolsReadOnly = input.tools
+        .filter((tool) => tool.readOnly)
+        .map((tool) => tool.name);
       return { outcome: "saved", record: copy(stored) };
+    },
+    async setToolRules(input) {
+      if (inactive.has(input.actorUserId)) return { outcome: "actor_inactive" };
+      const stored = held(input.workspaceId, input.serverId);
+      if (!stored) return { outcome: "not_found" };
+      const listed = stored.record.tools.map((tool) => tool.name);
+      const unknown = Object.keys(input.choices).find(
+        (name) => !listed.includes(name),
+      );
+      if (unknown !== undefined)
+        return { outcome: "tool_unknown", tool: unknown };
+      const same =
+        stored.record.toolDefault === input.toolDefault &&
+        JSON.stringify(stored.record.toolChoices) ===
+          JSON.stringify(input.choices);
+      stored.record.toolDefault = input.toolDefault;
+      stored.record.toolChoices = { ...input.choices };
+      return {
+        outcome: "saved",
+        record: copy(stored),
+        receiptId: same ? null : crypto.randomUUID(),
+      };
     },
   };
 

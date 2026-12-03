@@ -77,6 +77,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       name,
       url: `https://${name}.example.com/mcp`,
       authKind: "bearer",
+      toolDefault: "allow_all",
       tools: tools.map((tool) => ({ name: tool, description: null })),
     });
     return id;

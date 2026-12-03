@@ -1,4 +1,5 @@
 import type { ReceiptActor, SlackUserKind } from "@werft-ai/contracts";
+import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 import type {
   McpCallRefusalRecord,
   McpRefusalCap,
@@ -61,6 +62,11 @@ export type WorkspaceMcpSessionState = {
    * stored, less every deny source as the rows are now.
    */
   tools: readonly string[];
+  /**
+   * Of the tools the session started with, the ones the workspace's tool
+   * rules block now, by full name, with who blocks each.
+   */
+  toolBlocks: Readonly<Record<string, WorkspaceMcpToolBlocker>>;
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;
   /**
