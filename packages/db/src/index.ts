@@ -17,7 +17,10 @@ import {
 import { createPostgresSessionStops as createSessionStopsWith } from "./sessions/stop-control.ts";
 import { createPostgresTaskCloses as createTaskClosesWith } from "./sessions/task-close.ts";
 import { createPostgresWorkerUnitOfWork as createWorkerUnitOfWorkWith } from "./sessions/worker-unit-of-work.ts";
-import { createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith } from "./sessions/workspace-mcp-egress.ts";
+import {
+  createPostgresWorkspaceMcpEgressStore as createWorkspaceMcpEgressStoreWith,
+  sessionPlaceChannelsOf,
+} from "./sessions/workspace-mcp-egress.ts";
 import {
   enqueueApprovalWaitDm,
   enqueueApprovalWaitLine,
@@ -270,6 +273,11 @@ export const createPostgresSessionStops = (db: Database) =>
 export const createPostgresWorkspaceMcpEgressStore = (db: Database) =>
   createWorkspaceMcpEgressStoreWith(db, slackSessionPlaceParticipation);
 
+/** The Slack channels a session's answers land in, to ask Slack about. */
+export const createPostgresSessionPlaceChannels =
+  (db: Database) => (sessionId: string) =>
+    sessionPlaceChannelsOf(db, slackSessionPlaceParticipation, sessionId);
+
 /** The task closes, on the activity and hand-off of a task's threads. */
 export const createPostgresTaskCloses = (db: Database) =>
   createTaskClosesWith(db, slackSessionCloseParticipation);
@@ -330,6 +338,7 @@ export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
 export {
+  type SessionPlaceChannel,
   type SessionPlaceParticipation,
   sessionWorkspaceMcpOf,
 } from "./sessions/workspace-mcp-egress.ts";

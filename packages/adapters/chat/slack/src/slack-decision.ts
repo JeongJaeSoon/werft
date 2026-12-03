@@ -138,7 +138,8 @@ const KIND_REACH: Record<SlackUserKind, number> = {
  * The caller of a turn several Slack posts make together, `authors` the kind
  * of each post's author as far as it was read: a guest or a person of another
  * organization among them makes the turn theirs, so their words never reach
- * the workspace's MCP servers under a member's turn.
+ * the workspace's MCP servers under a member's turn. An author whose kind was
+ * not read counts as the widest kind.
  */
 export function slackBatchCallerOf(
   caller: Caller,
@@ -147,13 +148,10 @@ export function slackBatchCallerOf(
   const { actor } = caller;
   const own = actor?.slackUserKind;
   if (actor === undefined || own === undefined) return caller;
-  const widest = authors.reduce<SlackUserKind>(
-    (kind, author) =>
-      author !== undefined && KIND_REACH[author] > KIND_REACH[kind]
-        ? author
-        : kind,
-    own,
-  );
+  const widest = authors.reduce<SlackUserKind>((kind, author) => {
+    const read = author ?? "external";
+    return KIND_REACH[read] > KIND_REACH[kind] ? read : kind;
+  }, own);
   return widest === own
     ? caller
     : { ...caller, actor: { ...actor, slackUserKind: widest } };

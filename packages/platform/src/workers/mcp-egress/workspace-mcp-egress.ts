@@ -5,6 +5,7 @@ import {
   MCP_TOOL_METHODS,
   WorkspaceMcpRemoteError,
 } from "../../extensions/index.ts";
+import type { SessionPlaceObserver } from "../../sessions/ports/session-place-observer.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
@@ -84,6 +85,11 @@ export function createWorkspaceMcpEgress(deps: {
    * left to the proxy's public rules.
    */
   publicUpstream?: PublicUpstreamGate;
+  /**
+   * Asks Slack again about a session's channels whose word that they are
+   * not shared has grown old. Absent, such a place is unconfirmed.
+   */
+  observePlace?: SessionPlaceObserver;
   onReceiptError?: (error: unknown) => void;
 }) {
   const { store } = deps;
@@ -92,11 +98,21 @@ export function createWorkspaceMcpEgress(deps: {
     fenced: { sessionId: string; attemptId: string },
     request: McpEgressRequest,
   ): Promise<McpEgressDecision | null> {
-    const state = await store.sessionState({
+    const of = {
       sessionId: fenced.sessionId,
       attemptId: fenced.attemptId,
       server: request.server,
-    });
+    };
+    let read = await store.sessionState(of);
+    if (read?.place === "stale" && deps.observePlace !== undefined) {
+      // Whatever surface the turn came from, or none between turns: a channel
+      // may have been shared since with no event to say so.
+      await deps.observePlace
+        .observe(fenced.sessionId, { asked: [], staleOnly: true })
+        .catch(() => undefined);
+      read = await store.sessionState(of);
+    }
+    const state = read;
     if (state === null) return null;
 
     const refuse = async (
@@ -151,6 +167,7 @@ export function createWorkspaceMcpEgress(deps: {
     }
     if (
       state.place === "unconfirmed" ||
+      state.place === "stale" ||
       state.requesterSlackKind === "unknown"
     ) {
       return refuse("mcp_place_unconfirmed");

@@ -194,6 +194,7 @@ import type {
   RepositoryAttachmentStore,
   RepositoryPinStore,
 } from "../sessions/ports/repository-attachments.ts";
+import type { SessionPlaceObserver } from "../sessions/ports/session-place-observer.ts";
 import type { SessionTitleStore } from "../sessions/ports/session-title-store.ts";
 import { hashToken } from "../token-hash.ts";
 import {
@@ -847,6 +848,8 @@ export function createWorkerGateway(deps: {
     operatorListed?: (url: string) => "public" | "private" | null;
     /** A server registered as public, judged again on every exchange. */
     publicUpstream?: PublicUpstreamGate;
+    /** Asks Slack again about a session's channels told so long ago. */
+    observePlace?: SessionPlaceObserver;
   };
   onMcpReceiptError?: (error: unknown) => void;
   // Called when the note on why a model was cut could not be written; the

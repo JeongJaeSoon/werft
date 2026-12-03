@@ -136,6 +136,14 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 `v0.6.5`의 migration `0417_merge_owner_into_admin`이 owner를 모두 admin으로 바꾼다. 이 DB에 `v0.6.4` 이하의 control-host를 붙이면 그 control-host는 옛 owner를 admin으로 읽어, 옛 owner만 하던 일을 거절한다. 설치 설정 쓰기(`installation.settings.manage`)가 403인 것이 그 예이고, 거절되는 동작은 변경 기록의 `v0.6.5` 절 표에 있다.
 
+### Slack 채널 공유를 turn마다 다시 묻는 릴리스
+
+이 릴리스부터 Slack 채널에 이어진 세션은 turn을 받을 때마다 그 채널이 다른 조직과 공유됐는지 Slack에 다시 묻는다. Slack 글뿐 아니라 웹 메시지, API key, 이어 가기, push 결정 뒤의 turn도 같다. 워크스페이스 MCP 서버를 부르는 egress도 '공유 아님'이라는 답이 5분보다 오래됐으면 다시 물은 뒤에만 부른다. turn 사이의 호출도 같다. Slack이 답하지 않으면(429 포함) 그 채널은 다음 답을 들을 때까지 `mcp_place_unconfirmed`로 거절되고, 그 turn의 답 아래에 까닭이 한 줄 붙는다.
+
+- migration은 없다.
+- **Slack 역할(`slack` 서비스)을 API 역할보다 먼저, 또는 함께 올린다.** Compose에서는 둘 다 control-host 이미지라 [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)의 2단계에서 함께 바뀐다. 이전 Slack 역할이 남아 있으면 그 역할이 받은 Slack 글은 받을 때 공유를 다시 묻지 않는다. 그래서 `channel_shared` 이벤트 없이 공유된 채널에서 워크스페이스 MCP 서버가 불릴 수 있다. 새 API의 egress가 5분 넘은 답을 다시 묻기 때문에, 그 틈은 마지막 답 뒤 최대 5분이다.
+- `conversations.info`는 Slack Tier 3로 앱·워크스페이스마다 분당 약 50회까지다. 허용된 Slack 글 하나에 1회, Slack 채널에 이어진 세션의 웹·API 입력 하나에 그 채널 수만큼 부른다. turn 없이 MCP를 부르는 세션은 5분에 한 번 더 부른다. 워크스페이스 전체에서 분당 약 50건을 넘으면 Slack이 429로 답하고, 그동안 그 채널의 MCP 호출은 거절된다.
+
 ### untracked 파일을 내용 주소로 나눠 올리는 릴리스
 
 이 릴리스부터 checkpoint는 커밋하지 않은 파일(untracked)을 내용 주소로 저장한다. 앞 checkpoint가 이미 올린 내용은 다시 올리지 않고, 256 MiB를 넘는 파일은 256 MiB 조각으로 나눠 올린다. untracked 파일의 상한은 256 MiB에서 checkpoint 하나에 10 GiB로 바뀐다. 이 값은 admin이 **설정 > 워크스페이스 > 실행 한도**의 **체크포인트 저장본**(`checkpoint_workspace_limit_bytes`)에서 정한다. git bundle 사슬과 untracked 파일을 더한 양이고, 같은 내용은 한 번만 센다. 상한을 넘은 세션은 그 checkpoint를 저장하지 않고, worker가 세션을 내려놓지 않은 채 자리를 계속 쓰며, 세션의 Slack 스레드에 한 번 알린다. 범위는 [웹에서 정하는 실행 한도](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)에 있다.

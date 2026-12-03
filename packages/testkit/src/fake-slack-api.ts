@@ -149,6 +149,8 @@ export type FakeSlackUser = {
   isBot?: boolean;
   deleted?: boolean;
   name?: string;
+  /** users.info answers ok:false with this error for this user. */
+  unread?: string;
 };
 
 export type FakeSlackChannel = {
@@ -502,6 +504,7 @@ export function createFakeSlackWebApi(
       const id = context.params.user;
       if (!id) throw new SlackError("user_not_found");
       const user = users.get(id) ?? {};
+      if (user.unread !== undefined) throw new SlackError(user.unread);
       return {
         user: {
           id,
