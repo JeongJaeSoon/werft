@@ -3,11 +3,14 @@ import type { SkillCalling } from "@werft-ai/runtime-core";
 import { pluginNamesApart } from "../skills/skill-names.ts";
 import type { BundleManifest } from "./bundle-validator.ts";
 
-export const EXTENSION_MODES = ["required", "optional", "forbidden"] as const;
+export const EXTENSION_MODES = ["required", "forbidden"] as const;
 
 export type ExtensionMode = (typeof EXTENSION_MODES)[number];
 
-/** Outermost first: a later scope can only narrow what an earlier one set. */
+/**
+ * Outermost first: a later scope can only narrow what an earlier one set.
+ * `session` is only read back: a session once turned a bundle on itself.
+ */
 export const EXTENSION_SCOPES = ["workspace", "agent", "session"] as const;
 export type ExtensionScope = (typeof EXTENSION_SCOPES)[number];
 
@@ -25,11 +28,6 @@ export type ScopeEntry = {
   ref: ExtensionRef;
 };
 
-export type SessionSelection = {
-  enable: readonly ExtensionRef[];
-  disable: readonly ExtensionRef[];
-};
-
 export type ResolvedExtension = {
   bundleId: string;
   name: string;
@@ -43,7 +41,6 @@ export type ExtensionRefusalCode =
   | "required_removed"
   | "required_replaced"
   | "forbidden_revived"
-  | "not_optional"
   | "bundle_not_found"
   | "bundle_not_approved"
   /** A required attachment follows a skill that has no current version. */
@@ -66,7 +63,6 @@ type State = {
   mode: ExtensionMode;
   ref: ExtensionRef;
   scope: ExtensionScope;
-  enabled: boolean;
 };
 
 const refuse = (
@@ -80,15 +76,9 @@ const refuse = (
  */
 export function resolveExtensions(input: {
   scopes: Partial<Record<Exclude<ExtensionScope, "session">, ScopeEntry[]>>;
-  session?: SessionSelection;
   /** The runtime's descriptor entry; null when it takes no skills. */
   skills: SkillCalling | null;
   tools: readonly string[];
-  /**
-   * The activation-time question: would every bundle a session could turn on
-   * be allowed on this release?
-   */
-  includeOptional?: boolean;
 }): ExtensionResolution {
   const states = new Map<string, State>();
 
@@ -135,67 +125,14 @@ export function resolveExtensions(input: {
         mode: entry.mode,
         ref: entry.ref,
         scope,
-        enabled: entry.mode === "required",
       });
     }
   }
 
-  const selection = input.session;
-  if (selection) {
-    const named = new Set<string>();
-    for (const [verb, refs] of [
-      ["enable", selection.enable],
-      ["disable", selection.disable],
-    ] as const) {
-      for (const ref of refs) {
-        if (named.has(ref.name)) {
-          return refuse(
-            "skill_name_collision",
-            ref.name,
-            `The session names "${ref.name}" more than once`,
-          );
-        }
-        named.add(ref.name);
-        const state = states.get(ref.name);
-        if (state?.mode === "forbidden") {
-          return refuse(
-            "forbidden_revived",
-            ref.name,
-            `"${ref.name}" is forbidden by the ${state.scope} scope`,
-          );
-        }
-        if (!state || state.mode !== "optional") {
-          return refuse(
-            "not_optional",
-            ref.name,
-            state?.mode === "required"
-              ? `"${ref.name}" is required by the ${state.scope} scope and cannot be turned off or on`
-              : `"${ref.name}" is not offered to this session`,
-          );
-        }
-        if (state.ref.digest !== ref.digest) {
-          return refuse(
-            "not_optional",
-            ref.name,
-            `"${ref.name}" is offered at another version than the one named`,
-          );
-        }
-        state.enabled = verb === "enable";
-        if (verb === "enable") state.scope = "session";
-      }
-    }
-  }
-
   const applied: ResolvedExtension[] = [];
-  const judged: State[] = [];
-  for (const state of states.values()) {
-    if (state.mode === "forbidden") continue;
-    if (state.enabled) {
-      judged.push(state);
-    } else if (input.includeOptional && state.mode === "optional") {
-      judged.push(state);
-    }
-  }
+  const judged = [...states.values()].filter(
+    (state) => state.mode === "required",
+  );
   const apart = pluginNamesApart(
     judged.map((state) => ({
       name: state.ref.name,
@@ -204,7 +141,6 @@ export function resolveExtensions(input: {
     })),
   );
   for (const state of judged) {
-    if (!state.enabled) continue;
     const pluginName = apart.get(state.ref.name);
     applied.push({
       bundleId: state.ref.bundleId,

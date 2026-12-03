@@ -131,7 +131,7 @@ function harness(
     ) => RuntimeFingerprint[];
     instructionsCommit?: () => string | null;
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-    claudeConfigDir?: string;
+    engineStateDir?: string;
     transcriptLimits?: { partBytes: number; totalBytes: number };
     outputLimits?: {
       maxFileBytes: number;
@@ -170,6 +170,7 @@ function harness(
     runtime: {
       checkpointCodec: options.codec ?? claudeCheckpointCodec,
       openTranscriptStore: claude.openTranscriptStore,
+      transcriptsDirectory: claude.transcriptsDirectory,
     },
     ...(options.captureWorkspace === undefined
       ? {}
@@ -178,9 +179,9 @@ function harness(
       ? {}
       : { instructionsCommit: options.instructionsCommit }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
-    ...(options.claudeConfigDir === undefined
+    ...(options.engineStateDir === undefined
       ? {}
-      : { claudeConfigDir: options.claudeConfigDir }),
+      : { engineStateDir: options.engineStateDir }),
     ...(options.transcriptLimits === undefined
       ? {}
       : { transcriptLimits: options.transcriptLimits }),
@@ -263,7 +264,7 @@ describe("SessionCheckpoints", () => {
 
   test("keeps a fresh engine's transcripts on the workspace volume, not in HOME", async () => {
     const config = join(scratch, "home", ".claude");
-    const h = harness({ claudeConfigDir: config });
+    const h = harness({ engineStateDir: config });
 
     await opened(h);
 
@@ -275,7 +276,7 @@ describe("SessionCheckpoints", () => {
     // A directory of its own is left where it is.
     const own = join(scratch, "own-home", ".claude");
     await mkdir(join(own, "projects"), { recursive: true });
-    await opened(harness({ claudeConfigDir: own }));
+    await opened(harness({ engineStateDir: own }));
     expect((await lstat(join(own, "projects"))).isDirectory()).toBe(true);
   });
 
@@ -1859,7 +1860,7 @@ function restoring(
       claim: BootstrapClaimResponse,
     ) => RuntimeFingerprint[];
     sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
-    claudeConfigDir?: string;
+    engineStateDir?: string;
   } = {},
 ) {
   const gateway = new PlanningGateway(
@@ -1876,9 +1877,9 @@ function restoring(
       ? {}
       : { earlierSchemeFingerprints: options.earlierSchemeFingerprints }),
     ...(options.sleep === undefined ? {} : { sleep: options.sleep }),
-    ...(options.claudeConfigDir === undefined
+    ...(options.engineStateDir === undefined
       ? {}
-      : { claudeConfigDir: options.claudeConfigDir }),
+      : { engineStateDir: options.engineStateDir }),
   });
 }
 
@@ -1996,7 +1997,7 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
     const from = await published();
     await replaceWorkspaceWithLeftovers();
     const config = join(scratch, "home", ".claude");
-    const h = restoring(from, { claudeConfigDir: config });
+    const h = restoring(from, { engineStateDir: config });
 
     const plan = await h.port.restorePlan(
       await claimOf(h.gateway),
