@@ -72,7 +72,16 @@ function cutAt(
     (span) => span.mark === "`" && span.start < end && end < span.end,
   );
   if (inline !== undefined && inline.start > from) end = inline.start;
-  while (end > from && text[end - 1] === "`" && text[end] === "`") end -= 1;
+  // Not between a fence's backticks either; between two pieces of code, or
+  // code and text, is a cut like any other.
+  while (
+    end > from &&
+    text[end - 1] === "`" &&
+    text[end] === "`" &&
+    !spans.some((span) => span.start === end || span.end === end)
+  ) {
+    end -= 1;
+  }
   const code = text.charCodeAt(end - 1);
   if (code >= 0xd800 && code <= 0xdbff) end -= 1;
   return end > from ? end : null;
