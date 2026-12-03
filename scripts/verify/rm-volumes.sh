@@ -115,7 +115,7 @@ set -f
                     remove_volume "$name"
         fi ;;
       *)
-        if printf '%s' "$name" | grep -Eq '^[0-9a-f]{64}$'; then
+        if grep -Eq '^[0-9a-f]{64}$' <<<"$name"; then
           rm_anonymous "$name"
         else
           echo "left (name starts with neither ${COMPOSE_PROJECT_NAME}_ nor $workspaces): $name"

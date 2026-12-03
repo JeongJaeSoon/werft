@@ -226,7 +226,7 @@ dc() {
 # A service's running container, whichever checkout's files defined it.
 container() {
   docker ps -q --filter "label=com.docker.compose.project=${project}" \
-    --filter "label=com.docker.compose.service=$1" | head -1
+    --filter "label=com.docker.compose.service=$1" | sed -n 1p
 }
 fake_git="$(container fake-git)"
 secrets="$(container secrets)"

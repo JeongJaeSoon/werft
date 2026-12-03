@@ -241,7 +241,8 @@ values=(-f "$root/deploy/kind/values.yaml")
 # A published chart from before secrets.catalogEnv was removed hands the api
 # the Secret's keys listed there, ANTHROPIC_API_KEY by default, which this
 # Secret no longer holds: it names one the Secret holds and no api reads.
-if [ -n "${CHART_PACKAGE:-}" ] && helm show values "$CHART_PACKAGE" | grep -q '^  catalogEnv:'; then
+if [ -n "${CHART_PACKAGE:-}" ] && chart_values="$(helm show values "$CHART_PACKAGE")" &&
+  grep -q '^  catalogEnv:' <<<"$chart_values"; then
   values+=(--set-json 'secrets.catalogEnv=["E2E_OWNER_SECRET"]')
 fi
 
@@ -321,7 +322,7 @@ done
 
 # preview.sh runs this copy over older heads, whose chart has another name
 # and another default Secret, and may keep the chart in another directory.
-chart="$(dirname "$(printf '%s\n' "$root"/deploy/helm/*/Chart.yaml | head -n 1)")"
+chart="$(dirname "$(printf '%s\n' "$root"/deploy/helm/*/Chart.yaml | sed -n 1p)")"
 chart_name="$(sed -n 's/^name: //p' "$chart/Chart.yaml")"
 
 # Helm waits for the migrate hook, and the rollouts below for the rest.

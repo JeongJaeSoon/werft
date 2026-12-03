@@ -68,7 +68,7 @@ if ! services=$(docker compose --profile apps --profile fake-model config --serv
   echo "down.sh: compose could not list this run's services; nothing was deleted, rerun down.sh $run" >&2
   exit 1
 fi
-if printf '%s\n' "$services" | grep -qx stack-cleanup &&
+if grep -qx stack-cleanup <<<"$services" &&
   ! docker compose --profile apps --profile fake-model kill -s SIGKILL stack-cleanup >&2; then
   echo "down.sh: stack-cleanup could not be killed; nothing was deleted, rerun down.sh $run" >&2
   exit 1

@@ -63,6 +63,55 @@ test("smoke.sh keeps the failed step's exit code through long, failing diagnosti
   expect(code).toBe(7);
 });
 
+/** kind_setup_link_token over a kubectl whose bootstrap-owner exec runs `issue`. */
+function setupLink(issue: string, pods = "werft-api-b6f-c4p9k") {
+  fake(
+    "bin/kubectl",
+    `case "$*" in
+  *" get pod "*) echo "${pods}" ;;
+  *" bootstrap-owner "*) ${issue} ;;
+  *" sed -n "*) echo issued-token ;;
+esac`,
+  );
+  const result = Bun.spawnSync(
+    [
+      "bash",
+      "-c",
+      'set -euo pipefail; . "$1"; NAMESPACE=werft; kind_setup_link_token werft',
+      "bash",
+      join(kindDir, "release-key.sh"),
+    ],
+    { env: { PATH: `${join(dir, "bin")}:${Bun.env.PATH}` } },
+  );
+  return {
+    code: result.exitCode,
+    out: result.stdout.toString(),
+    err: result.stderr.toString(),
+  };
+}
+
+test("kind_setup_link_token prints why no link was issued", () => {
+  const refused = setupLink(
+    'echo "timeout exceeded when trying to connect" >&2; exit 1',
+  );
+  expect(refused.err).toContain("no setup link from pod/werft-api-b6f-c4p9k:");
+  expect(refused.err).toContain("timeout exceeded when trying to connect");
+  expect(refused).toMatchObject({ code: 0, out: "" });
+
+  const none = setupLink(":", "");
+  expect(none.err).toContain("no setup link: no Ready api Pod of werft");
+  expect(none).toMatchObject({ code: 0, out: "" });
+});
+
+test("kind_setup_link_token says nothing for a new link or an existing owner", () => {
+  expect(setupLink(":")).toEqual({ code: 0, out: "issued-token", err: "" });
+  expect(
+    setupLink(
+      'echo "A live owner exists, so no setup link is issued." >&2; exit 1',
+    ),
+  ).toEqual({ code: 0, out: "", err: "" });
+});
+
 test("netpol.sh finds the proxy beside the headless Service of the same label", () => {
   fake("bin/kind", ":");
   fake("deploy/kind/up.sh", ":");
