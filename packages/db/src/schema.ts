@@ -4573,7 +4573,8 @@ export const egressDenials = pgTable(
 // away. Held off every upstream registered as on the internal network
 // (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
 // by a process on its way out: its addresses stay held off, and the row no
-// longer stands for whatever answers at them.
+// longer stands for whatever answers at them. `inspected` is no process's
+// own: what the scheduler read of the containers that report nothing.
 export const installationComponentAddresses = pgTable(
   "installation_component_addresses",
   {
@@ -4588,7 +4589,7 @@ export const installationComponentAddresses = pgTable(
   (table) => [
     check(
       "installation_component_addresses_component_check",
-      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')`,
+      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack', 'inspected')`,
     ),
   ],
 );

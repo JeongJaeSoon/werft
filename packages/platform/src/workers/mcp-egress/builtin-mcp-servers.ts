@@ -5,6 +5,11 @@ import {
   type SessionWorkspaceMcp,
   workspaceMcpBinding,
 } from "../../catalog/index.ts";
+import {
+  type AttachedSkill,
+  type SessionAttachment,
+  sessionAttachments,
+} from "../../extensions/index.ts";
 import type { GitHubMcpStore } from "../../github/ports/github-mcp.ts";
 import {
   type BuiltinMcpAudit,
@@ -15,8 +20,9 @@ import { claimedGitHubMcp, githubMcpEgress } from "./github-mcp-egress.ts";
 import type { McpEgressDecision, McpEgressRequest } from "./mcp-egress.ts";
 import { claimedWerftMcp, werftMcpEgress } from "./werft-mcp-egress.ts";
 
-/** What a claim names a session's MCP servers from. */
+/** What a session pinned when it started, read by a claim. */
 export type McpClaimSession = {
+  extensions?: readonly AttachedSkill[] | null;
   workspaceMcp?: readonly SessionWorkspaceMcp[];
   githubMcp?: SessionGitHubMcp | null;
 };
@@ -120,44 +126,27 @@ export function createMcpEgressRoute(deps: {
 }
 
 /**
- * The servers in the checkpoint fingerprint: the workspace servers the
- * session started with, then the fingerprinted built-in ones it gets. A
- * retired catalog server is not claimed, and no restore config names it.
+ * What the session carries, from what it pinned when it started: its skills,
+ * its workspace servers and the built-in servers this worker gets. A retired
+ * catalog server is not claimed, and no restore config names it.
  */
-export function claimedFingerprintedMcp(
+export function sessionAttachmentsOf(
   builtin: readonly BuiltinMcpServer[],
   session: McpClaimSession,
   worker: McpClaimWorker,
-): ClaimedMcpServer[] {
-  return [
-    ...(session.workspaceMcp ?? []).map((workspace) => ({
+): SessionAttachment[] {
+  return sessionAttachments({
+    skills: session.extensions ?? [],
+    workspaceMcp: (session.workspaceMcp ?? []).map((workspace) => ({
       name: workspace.name,
       endpoint: workspace.url,
       binding: workspaceMcpBinding(workspace),
       tools: workspace.tools,
     })),
-    ...builtin
-      .filter((server) => server.fingerprinted)
-      .flatMap((server) => server.claim(session, worker) ?? []),
-  ];
-}
-
-/**
- * What a claim names: those servers, then the built-in ones the worker
- * leaves out of the fingerprint, last, so the MCP token stays held to the
- * first entry's binding.
- */
-export function claimedMcpServers(
-  builtin: readonly BuiltinMcpServer[],
-  session: McpClaimSession,
-  worker: McpClaimWorker,
-): ClaimedMcpServer[] {
-  const last = builtin.filter((server) => !server.fingerprinted);
-  const reserved = new Set(last.map((server) => server.name));
-  return [
-    ...claimedFingerprintedMcp(builtin, session, worker).filter(
-      (server) => !reserved.has(server.name),
-    ),
-    ...last.flatMap((server) => server.claim(session, worker) ?? []),
-  ];
+    builtinMcp: builtin.map((server) => ({
+      name: server.name,
+      fingerprinted: server.fingerprinted,
+      server: server.claim(session, worker),
+    })),
+  });
 }

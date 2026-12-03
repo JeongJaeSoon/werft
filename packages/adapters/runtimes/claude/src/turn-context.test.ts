@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { compactionOf, TurnContext } from "./turn-context.ts";
+import {
+  compactionOf,
+  ENGINE_STAND_IN_MODEL,
+  TurnContext,
+} from "./turn-context.ts";
 
 function call(
   usage: Record<string, unknown>,
@@ -69,13 +73,42 @@ describe("TurnContext", () => {
     const context = new TurnContext();
     context.observe(call({ input_tokens: 990_000, output_tokens: 10 }));
     context.observe(
-      call({ input_tokens: 0, output_tokens: 0 }, { model: "<synthetic>" }),
+      call(
+        { input_tokens: 0, output_tokens: 0 },
+        { model: ENGINE_STAND_IN_MODEL },
+      ),
     );
 
     expect(context.settle(result())).toMatchObject({
       tokens: 990_010,
       model: "claude-a",
     });
+  });
+
+  test("a real call that reports no tokens is the context's size all the same", () => {
+    const context = new TurnContext();
+    context.observe(call({ input_tokens: 990_000, output_tokens: 10 }));
+    context.observe(call({ input_tokens: 0, output_tokens: 0 }));
+
+    expect(context.settle(result())).toMatchObject({
+      tokens: 0,
+      model: "claude-a",
+    });
+  });
+
+  test("the stand-in's model is the one the pinned SDK stamps on its stand-in replies", async () => {
+    const sdk = import.meta.resolve("@anthropic-ai/claude-agent-sdk");
+    const bridge = await Bun.file(new URL("bridge.mjs", sdk)).text();
+    const names = [
+      ...bridge.matchAll(
+        new RegExp(
+          `([\\w$]+)=${JSON.stringify(ENGINE_STAND_IN_MODEL)}[,;]`,
+          "g",
+        ),
+      ),
+    ].map((match) => match[1]);
+
+    expect(names.some((name) => bridge.includes(`model:${name},`))).toBe(true);
   });
 
   test("a turn that made no call of its own reports nothing", () => {
