@@ -70,6 +70,12 @@ Set the following only to send GitHub Packages bot tokens to another host, such 
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | github-npm upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | github-rubygems upstream |
 
+How many days a public registry's new release waits before a session can install it is the API's value below; `0` turns the wait off. Anything but a whole number from 0 to 3650 stops the API at startup. It applies to npm for now; see [isolation](/run-server/self-hosting/explanation/isolation) for the behavior.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | Releases younger than this many days are left out of listings and refused for download |
+
 <a id="웹에서-정하는-실행-한도" />
 ## Execution limits set on the web
 
@@ -181,7 +187,7 @@ Proxy and API authorizer use these settings. Lists **replace**, rather than exte
 | `INSTALLATION_INSPECTED_SERVICES` | Code: unset; Compose: `postgres,migrate,worker,conversation-runtime,maintenance,localstack`; chart: unset | No separate key | Read by the API and the scheduler. The deployment sets it and the operator does not change it (the chart refuses a render that gives it through `extraEnv` or `config.limits`). The names of the Compose services that report no addresses of their own. Every second the scheduler reads from Docker the containers of the Compose project in `INSTALLATION_INSPECTED_PROJECT`, those of these services alone, and reports every address each holds on whatever network in their place. A server of the operator's in the same project (a private MCP or model server) is not read. Every address reported is held off a connection registered as on the internal network (400 `address_not_allowed`). When a network is attached to a running container (`docker network connect`), its address there is not in the list until the next read and its report land (about a second). An API given this value waits on that report: with none from a running scheduler within 45 seconds (the scheduler is stopped, cannot reach Docker or the database, or runs an image from before this report), the installation's address list does not form and everything that depends on it is closed (cause `address_unreported`; what closes is the same as for `INSTALLATION_PROXY_ADDRESSES_URL` above). So upgrade the API and the scheduler together. With this value set and `INSTALLATION_INSPECTED_PROJECT` empty, or `EXECUTION_BACKEND` other than `local_docker`, the scheduler does not start. |
 | `INSTALLATION_INSPECTED_PROJECT` | Code: unset; Compose: the Compose project name (`COMPOSE_PROJECT_NAME`); chart: unset | No separate key | Read by the scheduler alone. The deployment sets it and the operator does not change it. The name of the Compose project the scheduler belongs to. The scheduler reads only containers whose Docker label `com.docker.compose.project` is this value, so another project on the same Docker daemon is not read. |
 
-Compose's three ports/two internal URLs come from x-egress-ports at the top of infra/compose.core.yml. Proxy EGRESS_PROXY_PORT/EGRESS_CREDENTIAL_PORT/EGRESS_AUTHORIZER_URL, API EGRESS_AUTHORIZER_PORT, and scheduler EXECUTION_EGRESS_PROXY_URL/EXECUTION_EGRESS_CREDENTIAL_PORT all use it. Change listener/URL pairs together.
+Compose's three ports/two internal URLs come from x-egress-ports at the top of infra/compose.core.yml. Proxy EGRESS_PROXY_PORT/EGRESS_CREDENTIAL_PORT/EGRESS_AUTHORIZER_URL, API EGRESS_AUTHORIZER_PORT, and scheduler and API EXECUTION_EGRESS_PROXY_URL/EXECUTION_EGRESS_CREDENTIAL_PORT all use it. The API builds the credential route address workers get from those two and refuses a push that adds it, so the API's and the scheduler's must match; the Helm chart gives both the same. Without them the API looks for any `/packages/<route>/` path, whatever the host, and logs a warning at startup. Change listener/URL pairs together.
 
 API memory is determined by checkpoint bundle validation: at most two validations concurrently, each running git fetch and index-pack together under individual CHECKPOINT_GIT_MEMORY_MB address-space limits. Change both settings together; raising only the limit leaves OOM victim selection to the kernel. See the api service comment in infra/compose.core.yml.
 

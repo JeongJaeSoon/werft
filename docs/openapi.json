@@ -15298,6 +15298,7 @@
               "delete_github_packages_token",
               "set_github_packages_allowlist",
               "fetch_github_package",
+              "fetch_package",
               "create_achievement_category",
               "update_achievement_category",
               "archive_achievement_category",
