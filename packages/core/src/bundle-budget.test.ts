@@ -82,11 +82,8 @@ const BUDGET_BYTES: Record<string, number> = {
   // recovery decision responses add to it under that. The turn's context
   // and timing, with the finalize's context and phases they come from, put
   // ./forms 344 bytes over 161 (1,030 bytes over main), so it moves to 162;
-  // ./schemas takes its 998 bytes under 164. A failed push's reason on the
-  // push request read, the internal registry address refusal and its file
-  // list, merged with that, put ./schemas 126 bytes over 164, so it moves
-  // to 165.
-  "./schemas": 165 * 1024,
+  // ./schemas takes its 998 bytes under 164.
+  "./schemas": 164 * 1024,
   "./forms": 162 * 1024,
 };
 
