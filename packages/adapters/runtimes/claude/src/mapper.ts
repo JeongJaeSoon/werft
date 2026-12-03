@@ -247,10 +247,25 @@ function answerText(question: PendingQuestion, answer: QuestionAnswer): string {
   return labels.join(", ");
 }
 
+// A person must read a question as the model asked it: a control character
+// (line breaks and tabs aside) can hide or reorder what a card shows, and a
+// prompt past this length does not fit one.
+const QUESTION_PROMPT_MAX_CODE_POINTS = 2000;
+const HIDDEN_CONTROL = /(?![\t\n\r])\p{Cc}/u;
+
+function unreadable(question: PendingQuestion): boolean {
+  return (
+    [...question.prompt].length > QUESTION_PROMPT_MAX_CODE_POINTS ||
+    [question.prompt, ...question.options.map((option) => option.label)].some(
+      (text) => HIDDEN_CONTROL.test(text),
+    )
+  );
+}
+
 /**
  * The questions an AskUserQuestion input asks, or null when it carries none
- * to show. Ids are positional so an answer can only name a question and an
- * option that was offered.
+ * to show or one a person could not read as asked. Ids are positional so an
+ * answer can only name a question and an option that was offered.
  */
 function questionsOf(input: Record<string, unknown>): PendingQuestion[] | null {
   const raw = input.questions;
@@ -281,7 +296,7 @@ function questionsOf(input: Record<string, unknown>): PendingQuestion[] | null {
       },
     ];
   });
-  return questions.length > 0 ? questions : null;
+  return questions.length > 0 && !questions.some(unreadable) ? questions : null;
 }
 
 /**

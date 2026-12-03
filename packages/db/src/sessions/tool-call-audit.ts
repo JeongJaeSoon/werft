@@ -393,17 +393,28 @@ function servesThisCall(
     granted: { turnId: number; attemptId: string | null } | undefined;
   },
 ): boolean {
-  const sameCall =
-    report.toolUseId !== null &&
-    request.toolUseId === report.toolUseId &&
+  const sameRun =
     request.attemptId === context.attemptId &&
     request.turnId === context.turnRowId;
-  if (sameCall) return true;
+  const sameCall =
+    report.toolUseId !== null && request.toolUseId === report.toolUseId;
+  if (sameRun && sameCall) return true;
+  // A call auto mode refused never runs itself: the allow lets the run make
+  // the same call once more, under a new id and with no grant row. The tool
+  // and the arguments hash were matched above; one use is checked after.
+  if (sameRun && refusedByAutoMode(request)) return true;
   const grant = context.granted;
   return (
     grant !== undefined &&
     grant.turnId === context.turnRowId &&
     grant.attemptId === context.attemptId
+  );
+}
+
+function refusedByAutoMode(request: PendingRow): boolean {
+  return (
+    (request.payload as { classifier?: unknown } | null)?.classifier !==
+    undefined
   );
 }
 

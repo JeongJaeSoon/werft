@@ -179,6 +179,13 @@ describe("Slack prompt cards", () => {
         blocked: "*Auto mode blocked a tool call*",
         unavailable: "*Auto mode could not judge a tool call*",
       } as const;
+      // With no verdict the card says so in its own language; the engine's
+      // words stay in the audit.
+      const reasons = {
+        blocked: "Auto mode's reason: Deletes *files* <!here>",
+        unavailable:
+          "Auto mode's classifier was unavailable, so it gave no verdict",
+      } as const;
       for (const verdict of ["blocked", "unavailable"] as const) {
         const { blocks } = slackPromptMessage(
           permission(
@@ -196,7 +203,7 @@ describe("Slack prompt cards", () => {
           type: "section",
           text: {
             type: "plain_text",
-            text: "Auto mode's reason: Deletes *files* <!here>",
+            text: reasons[verdict],
             emoji: false,
           },
         });
