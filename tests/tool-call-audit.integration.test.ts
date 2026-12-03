@@ -454,6 +454,7 @@ integration("tool call audit end to end", () => {
         attemptId?: string;
         expiresAt?: Date;
         settledOutcome?: string;
+        classifier?: boolean;
       } = {},
     ): Promise<string> {
       const requestId = options.id ?? `req_${crypto.randomUUID()}`;
@@ -464,7 +465,14 @@ integration("tool call audit end to end", () => {
         turnId: worker.turnRowId,
         attemptId: options.attemptId ?? worker.scope.attempt_id,
         kind: "permission",
-        payload: { kind: "permission", tool: "Bash", input: {} },
+        payload: {
+          kind: "permission",
+          tool: "Bash",
+          input: {},
+          ...(options.classifier
+            ? { classifier: { verdict: "blocked", reason: "Outside" } }
+            : {}),
+        },
         inputHash: options.inputHash ?? REQUEST_HASH,
         expiresAt: options.expiresAt ?? new Date(Date.now() + 600_000),
         tool: options.tool ?? "Bash",
@@ -519,6 +527,78 @@ integration("tool call audit end to end", () => {
         answerDecisionId: request?.answerDecisionId,
       });
       expect(row?.answeredBy).toEqual(request?.answeredBy ?? null);
+    }, 60_000);
+
+    // One run carries several turns, so the same attempt is not enough: the
+    // allow of a call auto mode refused ends with the turn that asked.
+    test("a refused call's allow grounds no call of a later turn in the same run", async () => {
+      const worker = await startWorker();
+      const earlier = await ask(worker, {
+        answer: "allow",
+        classifier: true,
+        toolUseId: "toolu_refused",
+      });
+      await workers.finalize(worker.principal, {
+        ...worker.scope,
+        finalize_key: `${worker.scope.attempt_id}:1`,
+        final_source_sequence: 0,
+        terminal: {
+          status: "completed",
+          reason: null,
+          result: null,
+          usage: null,
+        },
+        checkpoint: {
+          revision: 0,
+          manifest_ref: `manifests/${worker.sessionId}/0`,
+          manifest_sha256: SHA,
+        },
+      });
+      const more = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
+        limits: { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 },
+        principal: { ownerId: owner },
+        sessionId: worker.sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        message: "second turn",
+      });
+      expect(more.outcome).toBe("accepted");
+      const input = await workers.nextInput(worker.principal, {
+        ...worker.scope,
+        turn_id: null,
+        wait_ms: 0,
+      });
+      expect(input.input?.turn_id).toBe("2");
+      const [turn] = await db
+        .select({ id: schema.turns.id })
+        .from(schema.turns)
+        .where(
+          and(
+            eq(schema.turns.sessionId, worker.sessionId),
+            eq(schema.turns.sequence, 2),
+          ),
+        );
+      const later: Worker = {
+        ...worker,
+        scope: { ...worker.scope, turn_id: "2" },
+        turnRowId: turn?.id ?? 0,
+      };
+      const current = await ask(later, {
+        answer: "allow",
+        classifier: true,
+        toolUseId: "toolu_refused_again",
+      });
+      await append(later, [
+        approved(earlier, { call_key: "t:late", tool_use_id: "late" }),
+        approved(current, { call_key: "t:now", tool_use_id: "now" }),
+      ]);
+      const bases = new Map(
+        (await rowsOf(worker.sessionId)).map((row) => [row.callKey, row.basis]),
+      );
+      expect(Object.fromEntries(bases)).toEqual({
+        "t:late": "approval_unverified",
+        "t:now": "approval",
+      });
     }, 60_000);
 
     test("a denial, an expiry and a cancel are grounded the same way", async () => {
