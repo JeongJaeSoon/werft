@@ -242,7 +242,7 @@ SELECT count(*) FROM conversation_turns t JOIN conversation_turn_queue q ON q.tu
 | `component_unresolved` | `INSTALLATION_COMPONENT_HOSTS`나 `INSTALLATION_REPORTING_HOSTS`의 이름이 풀리지 않는다 | 그 구성요소를 띄우거나, 없어도 되는 이름 끝에 `?`를 붙인다 |
 | `too_many_hosts` | 목록이 256 host를 넘는다 | egress proxy 하나에 붙는 동시 worker를 줄인다. 한도를 맞추려고 `EGRESS_PRIVATE_DENY_HOSTS`의 항목을 빼지 않는다(앞단 VIP·NAT 주소 같은 항목의 차단이 풀린다) |
 | `egress_proxy_silent` | egress proxy가 자기 주소를 알리지 않는다 | egress proxy를 올린다 |
-| `address_unreported` | 어떤 구성요소가 어느 프로세스도 알리지 않은 주소로 답한다 | 그 이미지를 올리거나, DB에 닿지 못하는 프로세스를 다시 띄운다 |
+| `address_unreported` | 어떤 구성요소가 어느 프로세스도 알리지 않은 주소로 답한다. 또는 주소를 스스로 알리지 않는 컨테이너의 주소를 실행 중인 scheduler가 알리지 않는다(Compose) | 그 이미지를 올리거나, DB에 닿지 못하는 프로세스를 다시 띄운다. scheduler는 API와 함께 올리고, Docker에 닿는지 본다 |
 
 `cause`는 목록이 서지 않는 동안 본 원인 가운데 가장 최근 것이다. DB 함수와 egress proxy의 원인은 그쪽이 다시 답하면 빠지지만, 나머지 원인은 목록이 설 때까지 남으므로 이미 풀린 원인을 가리킬 수 있다. 고친 뒤에도 같은 `cause`이면 그 오류 로그 앞의 경고를 본다. `cause`가 `untold`(상태에서는 `null`)이면 그 경고에 답하지 않은 곳이 적혀 있을 수 있다. 구성요소의 주소 보고를 읽지 못한 때처럼 경고가 없을 수도 있다.
 

@@ -6,8 +6,20 @@ export { WERFT_MCP_METHODS } from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";
 export {
+  type AttachedSkill,
+  attachedMcpServers,
+  attachedSkills,
+  type SessionAttachment,
+  sessionAttachments,
+} from "./bundles/session-attachments.ts";
+export {
   checkAgentExtensions,
   resolveSessionExtensions,
   type SessionExtensionsDeps,
 } from "./bundles/session-extensions.ts";
+export {
+  decideMcpCall,
+  MCP_TOOL_METHODS,
+  type McpCallRule,
+} from "./mcp/call-decision.ts";
 export { WorkspaceMcpRemoteError } from "./mcp/remote.ts";

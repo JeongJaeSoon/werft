@@ -53,6 +53,7 @@ import {
   type LifecycleStop,
   messageOrigin,
   placeSource,
+  RETRYABLE_SESSION_CODES,
   type SessionService,
   SessionServiceError,
   type SessionStop,
@@ -81,6 +82,7 @@ import {
   SlackInboundDropped,
   type SlackInboundHandler,
   type SlackInboxLogger,
+  slackInboundLastTry,
 } from "./slack-inbox.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
@@ -160,11 +162,6 @@ const UNHEARD_MENTION_NOTICE: Partial<
 > = {
   agent_inactive: "agentInactive",
 };
-
-const RETRYABLE_SESSION_CODES = new Set([
-  "RATE_LIMITED",
-  "BACKEND_UNAVAILABLE",
-]);
 
 class SlackLeaseLost extends Error {
   constructor() {
@@ -484,7 +481,7 @@ export type SlackSessionHandlerDeps = {
   /** `threadReplies`: the replies a stop left unheard, read again. */
   slack: SlackBotApi & SlackThreadApi;
   /** Whether a channel's posts and a person's may be held at all. */
-  audience: Pick<SlackAudience, "unheardReason">;
+  audience: Pick<SlackAudience, "unheardReason" | "channelSharing">;
   /** The app's bot token from the secret store; null when it has none. */
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;
   notices: SlackNoticeSink;
@@ -505,6 +502,15 @@ export function createSlackSessionHandler(
   deps: SlackSessionHandlerDeps,
 ): SlackInboundHandler {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
+  // An input's channel, as `authorizeSlackInput` asks it of Slack.
+  const sharingOf =
+    (claim: SurfaceInboundClaim, channelId: string) =>
+    async (agentId: string) =>
+      deps.audience.channelSharing({
+        agentId,
+        channelId,
+        botToken: await deps.botToken(claim.workspaceId, claim.slackAppId),
+      });
 
   // `carried`: the replies a bound thread's head took as one turn, this
   // event the lead of them under the head's claim.
@@ -896,6 +902,7 @@ export function createSlackSessionHandler(
             resource: { kind: "session_link", id: linkId },
             requestId: newRequestId(),
             connectUrl: deps.connectUrl,
+            observeSharing: sharingOf(claim, event.channel),
           });
           // A decision that failed is no refusal: nothing is taken together,
           // and each reply is decided again on its own.
@@ -1539,6 +1546,7 @@ export function createSlackSessionHandler(
             resource,
             requestId: newRequestId(),
             connectUrl: deps.connectUrl,
+            observeSharing: sharingOf(claim, event.channel),
           });
           // A decision that failed is no refusal: that post goes on its own,
           // to be decided again.
@@ -1734,9 +1742,47 @@ export function createSlackSessionHandler(
       await stopIfLeft();
       // Input queued until now is cancelled: the thread's earlier posts are
       // in, and its later ones wait for this event's lease.
-      const stopped = await deps.stops.stop(caller, sessionId, {
-        idempotencyKey: stopKey,
-      });
+      let stopped: Awaited<ReturnType<typeof deps.stops.stop>>;
+      try {
+        stopped = await deps.stops.stop(caller, sessionId, {
+          idempotencyKey: stopKey,
+        });
+      } catch (error) {
+        const refused =
+          error instanceof SessionServiceError &&
+          !RETRYABLE_SESSION_CODES.has(error.code)
+            ? error.code
+            : null;
+        // What may clear is tried again, and told only on the last try: after
+        // it the row ends `failed` and the writer would hear nothing. A refusal
+        // waiting cannot clear is told at once, and the thread's next post is
+        // not held behind five more tries.
+        if (refused === null && !slackInboundLastTry(claim.attempts)) {
+          throw error;
+        }
+        if (refused !== null) {
+          deps.logger.info("Slack stop request refused", {
+            ...ids,
+            session_id: sessionId,
+            code: refused,
+          });
+        }
+        await deps.notices.record({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+          slackUserId: event.user,
+          reason: "stop_failed",
+          notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
+          onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
+        });
+        if (refused === null) throw error;
+        throw new SlackInboundDropped("stop_failed");
+      }
       deps.logger.info("Slack stop request", {
         ...ids,
         session_id: sessionId,
@@ -2606,6 +2652,7 @@ export function createSlackSessionHandler(
       resource,
       requestId,
       connectUrl: deps.connectUrl,
+      observeSharing: sharingOf(claim, event.channel),
     });
     if (decision.status === "dropped") {
       // Queued while the channel was in use, taken after the bot left: the

@@ -1,71 +1,71 @@
 {
   "default": {
     "repository": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "574cab6e9d2c3df9ede2ef6ca103503eaf4fa2f391e444b742110816bcf771ce"
     },
     "repositoryless": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "9fadb11a2142f3d12b1a9f436de5958ae8b94982aa762fe995640cda4b7fc155"
     }
   },
   "claude-md": {
     "repository": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "11264a133b88785aea552a70fe41191476cde610102801b3af6f0c421b9908a0"
     },
     "repositoryless": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "1766025caa844e476bd2f8e8231c1f640cd96cd62fae8df7327f3fc3b37e615a"
     }
   },
   "claude-md-off": {
     "repository": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "574cab6e9d2c3df9ede2ef6ca103503eaf4fa2f391e444b742110816bcf771ce"
     },
     "repositoryless": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "9fadb11a2142f3d12b1a9f436de5958ae8b94982aa762fe995640cda4b7fc155"
     }
   },
   "mcp": {
     "repository": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "6f4464929c3cf7a6e24b35bd7960b703338d72b0307d4ba51eb1028a9af52ab8"
     },
     "repositoryless": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "0f41af792ef49bcd5aeff466b9c5b08e108790241dbb17944b44b3eb3aab352c"
     }
   },
   "litellm": {
     "repository": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "ba8b24fe064ab1e27a890dc67285edd9835c7d8af42dcda0e883fca5af5c86c7"
     },
     "repositoryless": {
-      "cliVersion": "2.1.319",
+      "cliVersion": "2.1.334",
       "engine": "claude",
-      "sdkVersion": "0.3.319",
+      "sdkVersion": "0.3.334",
       "profileSha256": "f8f886c80050992d0e82bc718fc24ef91aa530735c97438d2de27c93d41ce313"
     }
   }

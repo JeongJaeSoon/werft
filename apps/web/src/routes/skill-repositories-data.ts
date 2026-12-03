@@ -415,6 +415,19 @@ const turnedOffBy = (check: SkillCheck) =>
   check.result === "name_conflict" ||
   check.issues.some((issue) => issue.code === "name_changed");
 
+/**
+ * A check that passed another version than the current one or the one
+ * waiting for approval: a manager approved the current one past it (an
+ * upgrade keeps the check from before), so it says nothing of what runs.
+ */
+export const checkOfOtherVersion = (skill: SkillRepositorySkillView) =>
+  skill.current_version_id !== null &&
+  skill.last_check !== null &&
+  skill.last_check.result === "passed" &&
+  skill.last_check.version_id !== null &&
+  skill.last_check.version_id !== skill.current_version_id &&
+  skill.last_check.version_id !== skill.pending_version?.version_id;
+
 /** A current version beside a check that did not pass: the update waits. */
 export const updateHeld = (skill: SkillRepositorySkillView) =>
   skill.enabled &&
@@ -455,6 +468,11 @@ export function skillReasons(
     (check === null || check.result === "passed")
   )
     reasons.push({ text: t("skills.repos.reason.noVersion"), details: [] });
+  if (skill.enabled && checkOfOtherVersion(skill))
+    reasons.push({
+      text: t("skills.repos.reason.currentUnchecked"),
+      details: [],
+    });
   // A switch turned off keeps its last check; only one that turned it off
   // itself (the name went to another skill, or SKILL.md names another) still
   // says why it is off.

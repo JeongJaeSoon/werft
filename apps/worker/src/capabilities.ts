@@ -39,4 +39,6 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts holds a session allow and asks `/allow-check` before
   // each call it covers; the engine is never handed the rule.
   session_allow_check: true,
+  // composition.ts reads the project settings switch by either name.
+  repository_instructions: true,
 };

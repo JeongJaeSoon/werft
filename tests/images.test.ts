@@ -3796,9 +3796,18 @@ describe("compose layers", () => {
       );
       const services = model?.services ?? {};
       expect(Object.keys(services).sort()).toEqual(Object.keys(merged).sort());
-      /** A value as compose resolves it with nothing set. */
+      /**
+       * A value as compose resolves it with nothing set: its default, and
+       * the name of the project compose runs it under, which the scheduler
+       * reads its own project's containers by.
+       */
       const resolved = (value: string) =>
-        value.replace(/\$\{[A-Z0-9_]+:?-([^}]*)\}/g, "$1");
+        value
+          .replace(/\$\{[A-Z0-9_]+:?-([^}]*)\}/g, "$1")
+          .replaceAll("${COMPOSE_PROJECT_NAME}", model?.name ?? "");
+      expect(services.scheduler?.environment).toMatchObject({
+        INSTALLATION_INSPECTED_PROJECT: model?.name,
+      });
       for (const [name, service] of Object.entries(services)) {
         const layered = merged[name];
         // Only the keys compose files set: a developer's ../.env adds more

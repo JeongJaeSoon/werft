@@ -956,6 +956,40 @@ describe("스킬 저장소 상세", () => {
     );
   });
 
+  test("현재 버전이 아닌 버전의 통과 검사는 결과 대신 아직 검사하지 않았다고 보인다", async () => {
+    const warned = check({
+      version_id: NEXT_VERSION_ID,
+      warnings: [
+        { rule: "instruction_like", paths: ["SKILL.md"], samples: [] },
+      ],
+    });
+    renderAt(PAGE, {
+      ...asOwner,
+      [`GET ${ONE}`]: () =>
+        json(
+          200,
+          detail([
+            // Upgraded past its check: a manager's version is current.
+            { ...on(1, "pdf"), last_check: warned },
+            // The check is of the version waiting for approval.
+            {
+              ...on(2, "docx"),
+              pending_version: pendingVersion(),
+              last_check: warned,
+            },
+          ]),
+        ),
+    });
+    const unchecked =
+      "현재 버전은 아직 자동 검사를 받지 않았습니다. 마지막 검사 결과는 다른 버전의 것이라 보이지 않습니다. 다음 확인에서 현재 버전을 검사합니다.";
+    const pdf = await rowOf("pdf");
+    expect(pdf.textContent).toContain(unchecked);
+    expect(pdf.textContent).not.toContain("경고 1개");
+    const docx = await rowOf("docx");
+    expect(docx.textContent).not.toContain(unchecked);
+    expect(docx.textContent).toContain("경고 1개: 지시처럼 보이는 문장");
+  });
+
   test("소유자가 바뀐 저장소는 업데이트가 멈췄다고 알린다", async () => {
     renderAt(PAGE, {
       ...asOwner,
@@ -1415,7 +1449,7 @@ describe("스킬 스위치", () => {
             },
             {
               agent_id: "00000000-0000-4000-8000-0000000000a2",
-              mode: "optional",
+              mode: "required",
             },
           ],
         });

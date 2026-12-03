@@ -68,8 +68,8 @@ import {
   githubRefusalStatus,
   IMAGE_GIT_AUTHOR,
   MAX_RESTORE_CONFIGS,
-  MCP_TOOL_PREFIX,
   type RuntimeKind,
+  repositoryInstructionsOn,
   sanitizeToolDecision,
   WERFT_MCP_SERVER,
 } from "@werft-ai/contracts";
@@ -88,28 +88,22 @@ import type {
   SessionAttributionStore,
 } from "../action/ports/session-attribution.ts";
 import {
+  type CatalogConnection,
   type ClaimedMcpServer,
   type ConnectionNetwork,
   claimCatalogOf,
   connectionModels,
   connectionOf,
   type EgressUpstream,
-  GITHUB_MCP_ENDPOINT,
-  githubMcpBinding,
   type InstalledEngine,
   providerUpstreamOf,
   repositoryBinding,
   repositoryUpstreamOf,
   runtimeConfigWithMcp,
   type SessionCatalog,
-  type SessionGitHubMcp,
-  type SessionWorkspaceMcp,
   storedRuntimeRuns,
   trustedGitHubTools,
-  WERFT_MCP_ENDPOINT,
-  werftMcpBinding,
   withoutDeniedTools,
-  workspaceMcpBinding,
 } from "../catalog/index.ts";
 import {
   type CheckpointRequestDecision,
@@ -125,7 +119,12 @@ import type {
   CheckpointOutputObject,
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
-import { BundleIntegrityError } from "../extensions/index.ts";
+import {
+  type AttachedSkill,
+  attachedMcpServers,
+  attachedSkills,
+  BundleIntegrityError,
+} from "../extensions/index.ts";
 import type { GitHubConnectionResolver } from "../github/index.ts";
 import {
   allowedOwners,
@@ -201,12 +200,15 @@ import {
   legacyConfigsFromRow,
   servedLegacyConfig,
 } from "./legacy-runtime-configs.ts";
-import { createGitHubMcpEgress } from "./mcp-egress/github-mcp-egress.ts";
+import {
+  builtinMcpServers,
+  createMcpEgressRoute,
+  sessionAttachmentsOf,
+} from "./mcp-egress/builtin-mcp-servers.ts";
 import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
-import { createWerftMcpEgress } from "./mcp-egress/werft-mcp-egress.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -453,9 +455,8 @@ export type ConversationCallEgressGrant = {
 };
 
 function claimedExtensionsOf(
-  binding: Pick<WorkerBinding, "extensions">,
+  pinned: readonly AttachedSkill[],
 ): RuntimeConfig["extensions"] {
-  const pinned = binding.extensions ?? [];
   return pinned.length === 0
     ? undefined
     : pinned.map(({ name, digest, scope, pluginName }) => ({
@@ -482,6 +483,36 @@ function withRestoreExtensions(
     : {
         restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
           withExtensions(config, extensions),
+        ),
+      };
+}
+
+// A worker that announced `repository_instructions` is handed the project
+// settings switch by that name; any other gets `claude_md`, the only one it
+// parses. The value is the same, so no fingerprint moves with the name.
+export function withSettingsNamedFor(
+  config: RuntimeConfig,
+  neutral: boolean,
+): RuntimeConfig {
+  const settings = config.project_settings;
+  if (!neutral || settings === undefined) return config;
+  return {
+    ...config,
+    project_settings: {
+      repository_instructions: repositoryInstructionsOn(settings),
+    },
+  };
+}
+
+function withRestoreSettingsNamedFor(
+  restore: { restore_runtime_configs?: RuntimeConfig[] },
+  neutral: boolean,
+): { restore_runtime_configs?: RuntimeConfig[] } {
+  return restore.restore_runtime_configs === undefined
+    ? restore
+    : {
+        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
+          withSettingsNamedFor(config, neutral),
         ),
       };
 }
@@ -1164,15 +1195,21 @@ export function createWorkerGateway(deps: {
             ? {}
             : { onReceiptError: deps.onMcpReceiptError }),
         });
-  const decideGitHubMcp =
-    deps.githubMcp === undefined ? null : createGitHubMcpEgress(deps.githubMcp);
-  const decideWerftMcp =
-    deps.werftMcp === undefined
-      ? null
-      : createWerftMcpEgress({ grantKey: deps.werftMcp.grantKey });
-  const werftTools = (deps.werftMcp?.tools ?? []).map(
-    (tool) => `${MCP_TOOL_PREFIX}${WERFT_MCP_SERVER}__${tool}`,
-  );
+  const builtinMcp = builtinMcpServers({
+    ...(deps.githubMcp === undefined ? {} : { github: deps.githubMcp }),
+    ...(deps.werftMcp === undefined ? {} : { werft: deps.werftMcp }),
+  });
+  const decideMcpRoute = createMcpEgressRoute({
+    builtin: builtinMcp,
+    audit: {
+      ...(deps.mcp === undefined ? {} : { refusals: deps.mcp }),
+      ...(deps.onMcpReceiptError === undefined
+        ? {}
+        : { onReceiptError: deps.onMcpReceiptError }),
+    },
+    workspace: decideWorkspaceMcp,
+    retired: decideMcp,
+  });
   const decideGitHubPackages =
     deps.githubPackages === undefined
       ? null
@@ -1324,78 +1361,6 @@ export function createWorkerGateway(deps: {
       };
     }
     return runnableOf.input;
-  }
-
-  // The servers a claim named before the built-in `werft` server existed:
-  // the workspace servers the session started with, then the built-in
-  // `github` when the release carries GitHub settings. A retired catalog
-  // server is not claimed, and no restore config names it.
-  function claimedBeforeWerft(
-    session: {
-      workspaceMcp?: readonly SessionWorkspaceMcp[];
-      githubMcp?: SessionGitHubMcp | null;
-    },
-    // The claiming worker announced `platform_tool_trust`; for one that did
-    // not, the strict claim schema refuses the marks, so they are left off.
-    trust = false,
-  ): ClaimedMcpServer[] {
-    const { githubMcp } = session;
-    return [
-      ...(session.workspaceMcp ?? []).map((workspace) => ({
-        name: workspace.name,
-        endpoint: workspace.url,
-        binding: workspaceMcpBinding(workspace),
-        tools: workspace.tools,
-      })),
-      ...(githubMcp
-        ? [
-            {
-              name: GITHUB_MCP_SERVER,
-              endpoint: GITHUB_MCP_ENDPOINT,
-              binding: githubMcpBinding(githubMcp.releaseId),
-              tools: githubMcp.tools,
-              ...(trust
-                ? { trusted: trustedGitHubTools(githubMcp.tools) }
-                : {}),
-            },
-          ]
-        : []),
-    ];
-  }
-
-  // What a claim names: those servers, and for a worker that announced
-  // `werft_mcp` the built-in `werft`, last, so the MCP token stays held to
-  // the first entry's binding. No release, agent or workspace is read for
-  // it: every session such a worker claims has it. A workspace server
-  // registered as `werft` before the name was reserved is left out for
-  // every worker, since the name is the built-in server's.
-  //
-  // None of the built-in server's tools is in `tools`: they ride in
-  // `trusted`, and the worker leaves the entry out of the checkpoint
-  // fingerprint. So neither attaching the server nor its serving another
-  // tool stops a session's checkpoints from restoring, and a worker that
-  // did not announce it is claimed as before.
-  function claimedMcp(
-    session: Parameters<typeof claimedBeforeWerft>[0],
-    announced: { trust?: boolean; werft?: boolean } = {},
-  ): ClaimedMcpServer[] {
-    return [
-      ...claimedBeforeWerft(session, announced.trust === true).filter(
-        (server) => server.name !== WERFT_MCP_SERVER,
-      ),
-      ...(announced.werft === true
-        ? [
-            {
-              name: WERFT_MCP_SERVER,
-              endpoint: WERFT_MCP_ENDPOINT,
-              binding: werftMcpBinding(),
-              tools: [],
-              platform: true as const,
-              trusted: werftTools,
-            },
-          ]
-        : []),
-    ];
   }
 
   function withMcp(
@@ -1560,7 +1525,10 @@ export function createWorkerGateway(deps: {
     const provider = session.specDigest;
     const object_store = sessionObjectPrefix(session.id);
     // One token serves every server; it is held to the first one's binding.
-    const claimed = claimedMcp(session, { werft });
+    const claimed = attachedMcpServers(
+      sessionAttachmentsOf(builtinMcp, session, { trust: false, werft }),
+      "claimed",
+    );
     // The name check on writes keeps a workspace server off `github`, and
     // one named `werft` is left out of the claim; this is the last guard
     // should one be missed.
@@ -1823,9 +1791,15 @@ export function createWorkerGateway(deps: {
     if (deps.titles === undefined || !token.startsWith(TITLE_TOKEN_PREFIX)) {
       return null;
     }
-    const result = await deps.titles.store.authorizeAtomic({
-      tokenHash: hashTitleToken(token),
-    });
+    const tokenHash = hashTitleToken(token);
+    // Judged before the claim: see judgedAhead.
+    const asked = await deps.titles.store.peekAuthorize({ tokenHash });
+    if (asked === null) return null;
+    const ahead = await judgedAhead(
+      titleRun(catalog, asked)?.connection,
+      proxy,
+    );
+    const result = await deps.titles.store.authorizeAtomic({ tokenHash });
     if (result.outcome !== "ok") return null;
     if (budgetExceeded(result, await budgetNow())) {
       throw new WorkerGatewayError(
@@ -1839,11 +1813,7 @@ export function createWorkerGateway(deps: {
     return {
       session_id: result.sessionId,
       attempt_id: result.attemptId,
-      upstream: await marked(
-        providerUpstreamOf(run.connection.provider),
-        run.connection.network,
-        proxy,
-      ),
+      upstream: await judgedUpstream(ahead, run.connection, proxy),
       request_limits: {
         path: TITLE_PROVIDER_PATH,
         model: run.model,
@@ -1852,12 +1822,54 @@ export function createWorkerGateway(deps: {
     };
   }
 
+  // The upstream a grant on `connection` would go out on, judged before the
+  // grant consumes its token (a title's claim, a call's bind, a turn call's
+  // row and reservation). A judgment that refuses (the installation's hosts
+  // not told yet, an address the upstream may not be) then leaves the token
+  // as it was: the proxy's next question for the exchange is granted once
+  // the judgment passes, and a call never sent holds no reservation and
+  // counts against no turn. Null with no connection to judge: the grant
+  // itself says what that is.
+  async function judgedAhead(
+    connection: CatalogConnection | undefined,
+    proxy: ProxyReads,
+  ): Promise<{
+    connection: CatalogConnection;
+    upstream: EgressUpstream;
+  } | null> {
+    if (connection === undefined) return null;
+    return {
+      connection,
+      upstream: await marked(
+        providerUpstreamOf(connection.provider),
+        connection.network,
+        proxy,
+      ),
+    };
+  }
+  // That upstream once the token is consumed. The catalog's connection is
+  // judged again when it is no longer the one judged ahead (a setting saved
+  // in between): what goes out is never an upstream no judgment passed.
+  function judgedUpstream(
+    ahead: { connection: CatalogConnection; upstream: EgressUpstream } | null,
+    connection: CatalogConnection,
+    proxy: ProxyReads,
+  ): Promise<EgressUpstream> | EgressUpstream {
+    return ahead?.connection === connection
+      ? ahead.upstream
+      : marked(
+          providerUpstreamOf(connection.provider),
+          connection.network,
+          proxy,
+        );
+  }
+
   // A conversation call's token, bound to the exchange that first presents
   // it; null for any other token, and for one that is unknown, expired,
   // used up or bound to another exchange, which the session route then
   // refuses as any token it does not know. Its account was held when it was
-  // issued, so nothing is judged here but the token and, after the bind,
-  // the private mark its upstream goes out with.
+  // issued, so nothing is judged here but the token and, before the bind,
+  // the upstream its connection goes out on.
   async function authorizedConversationEgress(
     token: string,
     exchangeId: string | undefined,
@@ -1879,8 +1891,17 @@ export function createWorkerGateway(deps: {
         proxy,
       );
     }
+    const tokenHash = hashConversationCallToken(token);
+    const asked = await deps.conversationCalls.store.peekAuthorize({
+      tokenHash,
+    });
+    if (asked === null) return null;
+    const ahead = await judgedAhead(
+      connectionOf(catalog, asked.connectionId),
+      proxy,
+    );
     const result = await deps.conversationCalls.store.authorizeAtomic({
-      tokenHash: hashConversationCallToken(token),
+      tokenHash,
       exchangeId,
     });
     if (result.outcome !== "ok") return null;
@@ -1888,11 +1909,7 @@ export function createWorkerGateway(deps: {
     if (!connection) moved("call's connection");
     return {
       conversation_call_id: result.callId,
-      upstream: await marked(
-        providerUpstreamOf(connection.provider),
-        connection.network,
-        proxy,
-      ),
+      upstream: await judgedUpstream(ahead, connection, proxy),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -1909,8 +1926,15 @@ export function createWorkerGateway(deps: {
     exchangeId: string,
     proxy: ProxyReads,
   ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
+    const tokenHash = hashConversationCallToken(token);
+    const asked = await store.peekTurnCall({ tokenHash });
+    if (asked === null) return null;
+    const ahead = await judgedAhead(
+      connectionOf(catalog, asked.connectionId),
+      proxy,
+    );
     const result = await store.authorizeTurnCallAtomic({
-      tokenHash: hashConversationCallToken(token),
+      tokenHash,
       exchangeId,
       callId: conversationCallIdSchema.parse(randomUUID()),
       reserveFor(permit) {
@@ -1960,11 +1984,7 @@ export function createWorkerGateway(deps: {
     if (!connection) moved("call's connection");
     return {
       conversation_call_id: result.callId,
-      upstream: await marked(
-        providerUpstreamOf(connection.provider),
-        connection.network,
-        proxy,
-      ),
+      upstream: await judgedUpstream(ahead, connection, proxy),
       request_limits: {
         path: result.path,
         model: result.model,
@@ -2354,10 +2374,12 @@ export function createWorkerGateway(deps: {
         default: {
           const binding = result.binding;
           const trust = request.capabilities?.platform_tool_trust === true;
-          const mcp = claimedMcp(binding, {
+          const worker = {
             trust,
             werft: request.capabilities?.werft_mcp === true,
-          });
+          };
+          const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
+          const mcp = attachedMcpServers(attached, "claimed");
           const current = specConfigOf(binding, providerToken);
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
@@ -2373,30 +2395,35 @@ export function createWorkerGateway(deps: {
             spec_digest: binding.specDigest,
             runtime_config: current,
           };
-          const extensions = claimedExtensionsOf(binding);
+          const extensions = claimedExtensionsOf(attachedSkills(attached));
+          const neutralSettings =
+            request.capabilities?.repository_instructions === true;
           const resolved = {
             ...run,
-            runtime_config: {
-              ...withExtensions(
-                withMcp(run.runtime_config, mcp, mcpToken),
-                extensions,
-              ),
-              // Only for a worker that announced `user_env` (the claim
-              // refused otherwise), and absent when there are none.
-              ...(binding.env === undefined ? {} : { env: binding.env }),
-              // Only for a worker that announced `response_language`: an
-              // older one refuses the field, so it runs without the language
-              // rather than not at all. Outside every fingerprint.
-              ...(binding.releaseLanguage != null &&
-              request.capabilities?.response_language === true
-                ? { response_language: binding.releaseLanguage }
-                : {}),
-              // An older worker refuses the field; it runs with the check on.
-              ...(binding.skipWebFetchPreflight === true &&
-              request.capabilities?.web_fetch_preflight === true
-                ? { skip_web_fetch_preflight: true as const }
-                : {}),
-            },
+            runtime_config: withSettingsNamedFor(
+              {
+                ...withExtensions(
+                  withMcp(run.runtime_config, mcp, mcpToken),
+                  extensions,
+                ),
+                // Only for a worker that announced `user_env` (the claim
+                // refused otherwise), and absent when there are none.
+                ...(binding.env === undefined ? {} : { env: binding.env }),
+                // Only for a worker that announced `response_language`: an
+                // older one refuses the field, so it runs without the language
+                // rather than not at all. Outside every fingerprint.
+                ...(binding.releaseLanguage != null &&
+                request.capabilities?.response_language === true
+                  ? { response_language: binding.releaseLanguage }
+                  : {}),
+                // An older worker refuses the field; it runs with the check on.
+                ...(binding.skipWebFetchPreflight === true &&
+                request.capabilities?.web_fetch_preflight === true
+                  ? { skip_web_fetch_preflight: true as const }
+                  : {}),
+              },
+              neutralSettings,
+            ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
           const attribution = deps.attribution;
@@ -2438,15 +2465,18 @@ export function createWorkerGateway(deps: {
             lease_expires_at: binding.leaseExpiresAt.toISOString(),
             lease_remaining_ms: binding.leaseRemainingMs,
             ...resolved,
-            ...withRestoreExtensions(
-              restoreRuntimesOf(
-                binding,
-                current,
-                providerToken,
-                claimedBeforeWerft(binding, trust),
-                mcpToken,
+            ...withRestoreSettingsNamedFor(
+              withRestoreExtensions(
+                restoreRuntimesOf(
+                  binding,
+                  current,
+                  providerToken,
+                  attachedMcpServers(attached, "fingerprinted"),
+                  mcpToken,
+                ),
+                extensions,
               ),
-              extensions,
+              neutralSettings,
             ),
             packages: {
               access: { kind: "egress_token", token: packagesToken },
@@ -2611,31 +2641,17 @@ export function createWorkerGateway(deps: {
         token: request.token,
         purpose: "mcp",
       });
-      // A built-in server's name is its own: `werft` and `github` never go
-      // to a workspace server's decision. For any other name the workspace
-      // snapshot decides the route; a name it does not hold is never
-      // granted (`createMcpEgress`).
-      const builtin =
-        request.server === WERFT_MCP_SERVER
-          ? decideWerftMcp
-          : request.server === GITHUB_MCP_SERVER
-            ? decideGitHubMcp
-            : undefined;
-      let decision =
-        builtin !== undefined || decideWorkspaceMcp === null
-          ? null
-          : await decideWorkspaceMcp(result, request);
+      // A built-in server's name is its own: it never goes to a workspace
+      // server's decision, and a name neither holds is never granted
+      // (`createMcpEgressRoute`).
+      const decision = await decideMcpRoute(result, request);
       if (decision === null) {
-        const decide = builtin === undefined ? decideMcp : builtin;
-        if (decide === null) {
-          throw new WorkerGatewayError(
-            503,
-            "BACKEND_UNAVAILABLE",
-            "This gateway does not serve the MCP route",
-            true,
-          );
-        }
-        decision = await decide(result, request);
+        throw new WorkerGatewayError(
+          503,
+          "BACKEND_UNAVAILABLE",
+          "This gateway does not serve the MCP route",
+          true,
+        );
       }
       if (decision.kind === "unavailable") {
         throw new WorkerGatewayError(
