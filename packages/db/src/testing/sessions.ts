@@ -69,10 +69,28 @@ export async function claimedSession(
   db: Database,
   gateway: WorkerGateway,
   principal: AcceptSessionInput["principal"],
-  claim: {
-    capabilities?: WorkerCapabilities;
-    before?: (sessionId: string) => Promise<unknown>;
-  } = {},
+  claim: SessionClaim = {},
+): Promise<TestWorker & { sessionId: string }> {
+  const { claimed: _, ...worker } = await sessionClaim(
+    db,
+    gateway,
+    principal,
+    claim,
+  );
+  return worker;
+}
+
+type SessionClaim = {
+  capabilities?: WorkerCapabilities;
+  before?: (sessionId: string) => Promise<unknown>;
+};
+
+/** As `claimedSession`, with what the claim answered beside the worker. */
+export async function sessionClaim(
+  db: Database,
+  gateway: WorkerGateway,
+  principal: AcceptSessionInput["principal"],
+  claim: SessionClaim = {},
 ): Promise<
   TestWorker & {
     sessionId: string;

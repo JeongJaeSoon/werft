@@ -90,9 +90,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // screens and skill runs rather than raise it a few bytes at a time.
   // The worker's ready field for the paths a restore left out, with its
   // path pattern and cap, put ./forms 83 bytes over main's 165,811 and 6
-  // bytes over 162, so it takes 128 bytes more.
+  // bytes over 162, so it takes 128 bytes more. The worker's memory folder
+  // route, its files and the turn's memory_access put ./forms 83 bytes over
+  // main's 165,934 and 1 byte over that, so it moves to 163.
   "./schemas": 166 * 1024,
-  "./forms": 162 * 1024 + 128,
+  "./forms": 163 * 1024,
 };
 
 test("every entry has a budget", () => {

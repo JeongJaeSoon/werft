@@ -324,7 +324,7 @@ const turnsOf = (sessionId: string) =>
     .orderBy(asc(turns.sequence));
 
 /** The fenced worker's execution is seen gone, so the pause settles. */
-async function executionGone(worker: Pick<Stage["worker"], "executionId">) {
+async function executionGone(worker: Stage["worker"]) {
   await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
     executionId: worker.executionId,
     now: new Date(),
@@ -616,7 +616,7 @@ describe("going on after an emergency stop", () => {
       { sequence: 1, status: "failed", reason: "emergency_stopped" },
       { sequence: 2, status: "cancelled" },
     ]);
-    await executionGone(back);
+    await executionGone({ ...back, sessionId: s.worker.sessionId });
     expect((await turnOn(s, s.admin, "checked again")).outcome).toBe("set");
     expect((await resume(s.worker.sessionId)).outcome).toBe("accepted");
     await restored(s.worker.sessionId);

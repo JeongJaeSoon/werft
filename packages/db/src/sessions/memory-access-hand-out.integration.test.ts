@@ -29,7 +29,7 @@ import {
   turns,
 } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
-import { claimedSession } from "../testing/sessions.ts";
+import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
@@ -396,7 +396,7 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     access: MemoryAccess,
     capabilities?: typeof asks,
   ) =>
-    claimedSession(db, gateway, OWNER, {
+    sessionClaim(db, gateway, OWNER, {
       before: (sessionId) => placed(sessionId, access),
       ...(capabilities === undefined ? {} : { capabilities }),
     });
@@ -416,7 +416,7 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     expect(
       (await claimWith(serving, "off", asks)).claimed.agent_memory,
     ).toBeUndefined();
-    const ceilinged = await claimedSession(db, serving, OWNER, {
+    const ceilinged = await sessionClaim(db, serving, OWNER, {
       capabilities: asks,
       before: async (sessionId) => {
         const { workspaceId } = await placed(sessionId, "read_write");
