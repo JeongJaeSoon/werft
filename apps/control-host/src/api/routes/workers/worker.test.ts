@@ -9,6 +9,7 @@ import {
   finalizeResponseSchema,
   heartbeatResponseSchema,
   nextInputResponseSchema,
+  REQUEST_BODY_MAX_BYTES,
   releaseResponseSchema,
   restorePlanResponseSchema,
   type SessionExtension,
@@ -351,6 +352,28 @@ describe("/internal/worker", () => {
       ),
     ).toEqual({ status: 403, code: "FORBIDDEN" });
     expect(seeded.session_id).toBe(binding.session_id);
+  });
+
+  test("a memory harvest is a call like any other: answered within the body limit, 413 past it", async () => {
+    const seeded = await seedSession();
+    const { binding } = await claimed(seeded.session_id);
+    const token = binding.session_credential;
+    const harvest = (bytes: number) =>
+      post("memory-harvest", token, {
+        ...scope(binding, "1"),
+        files: [
+          { path: "big.md", base_revision: null, body: "x".repeat(bytes) },
+        ],
+        unread: [],
+      });
+    // This gateway serves no memory; the body was read to say so.
+    const taken = await harvest(32 * 1024);
+    expect(taken.status).toBe(200);
+    expect(await taken.json()).toEqual({ refused: "memory_off" });
+    expect(await errorOf(await harvest(REQUEST_BODY_MAX_BYTES))).toEqual({
+      status: 413,
+      code: "PAYLOAD_TOO_LARGE",
+    });
   });
 
   test("bootstrap-claim answers 404 when the partition has no waiting session", async () => {

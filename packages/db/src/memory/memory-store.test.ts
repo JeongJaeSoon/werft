@@ -100,24 +100,32 @@ describe("an agent's memory folder in the database", () => {
       ],
     );
     let sequence = 0;
-    /** The session's next turn, judged `judged`; its reference. */
+    const attemptId = `att_${randomUUID()}` as AttemptId;
+    /**
+     * The session's next turn, judged `judged` and handed to the session's
+     * one attempt; its reference. `handedOut` marks it started, as a turn a
+     * worker was given is.
+     */
     const turn = async (
       judged: string | null = "read_write",
       sources: unknown = { direct: [PLACE], inherited: [] },
+      handedOut = false,
     ) => {
       sequence += 1;
       await client.query(
-        "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources) VALUES ($1, $2, 'hi', 'completed', $3, $4)",
+        "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END)",
         [
           sessionId,
           sequence,
           judged,
           sources === null ? null : JSON.stringify(sources),
+          attemptId,
+          handedOut,
         ],
       );
-      return { agentId, sessionId, turn: sequence };
+      return { agentId, sessionId, attemptId, turn: sequence };
     };
-    return { agentId, sessionId, turn };
+    return { agentId, sessionId, attemptId, turn };
   }
 
   const put = (
@@ -229,6 +237,88 @@ describe("an agent's memory folder in the database", () => {
       [one.agentId],
     );
     expect(rows).toEqual([]);
+  });
+
+  test("only the attempt a turn was handed to hands it in, and only for the last turn its session handed out; anything else writes nothing", async () => {
+    const one = await agentWithSession();
+    const file = [put("a.md", "a note\n")];
+    const first = await one.turn(undefined, undefined, true);
+    expect(
+      await memory.harvest(
+        { ...first, attemptId: `att_${randomUUID()}` as AttemptId },
+        file,
+      ),
+    ).toEqual({ refused: "no_turn" });
+    // A later turn that is only queued has not taken the first one's place.
+    await one.turn("read_only");
+    expect("files" in (await memory.harvest(first, [put("b.md", "b\n")]))).toBe(
+      true,
+    );
+    // Handed out, it has: the earlier turn's name carries nothing any more.
+    const later = await one.turn("read_only", undefined, true);
+    expect(await memory.harvest(first, file)).toEqual({ refused: "no_turn" });
+    expect(await memory.harvest(later, file)).toEqual({
+      refused: "turn_not_read_write",
+    });
+    expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
+      "b.md",
+    ]);
+  });
+
+  test("a file handed in without its body is recorded as not taken, by the hash and the reason it was named with, beside the files that are taken", async () => {
+    const one = await agentWithSession();
+    const unread = (
+      path: string,
+      digit: string,
+      reason: "size" | "file_count" | "folder_size",
+    ) => ({ path, bytes: 10, bodySha256: digit.repeat(64), reason });
+    const refusals = async () =>
+      (
+        await client.query<{
+          path: string;
+          reason: string;
+          body_sha256: string;
+        }>(
+          "SELECT path, reason, body_sha256 FROM memory_harvest_refusals WHERE agent_id = $1 ORDER BY path",
+          [one.agentId],
+        )
+      ).rows;
+
+    expect(
+      await memory.harvest(
+        await one.turn(),
+        [put("kept.md", "kept\n")],
+        [
+          unread("huge.md", "a", "size"),
+          unread("n1.md", "b", "file_count"),
+          unread("n2.md", "c", "folder_size"),
+        ],
+      ),
+    ).toMatchObject({
+      files: [
+        { path: "kept.md", outcome: "accepted" },
+        { path: "huge.md", outcome: "refused", reason: "size" },
+        { path: "n1.md", outcome: "refused", reason: "file_count" },
+        { path: "n2.md", outcome: "refused", reason: "folder_size" },
+      ],
+    });
+    expect(await refusals()).toEqual([
+      { path: "huge.md", reason: "size", body_sha256: "a".repeat(64) },
+      { path: "n1.md", reason: "file_count", body_sha256: "b".repeat(64) },
+      { path: "n2.md", reason: "folder_size", body_sha256: "c".repeat(64) },
+    ]);
+    // A turn that may not write records nothing either.
+    expect(
+      await memory.harvest(
+        await one.turn("read_only"),
+        [],
+        [unread("late.md", "f", "size")],
+      ),
+    ).toEqual({ refused: "turn_not_read_write" });
+    expect((await refusals()).map((row) => row.path)).not.toContain("late.md");
+    expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
+      "kept.md",
+    ]);
   });
 
   test("a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body", async () => {

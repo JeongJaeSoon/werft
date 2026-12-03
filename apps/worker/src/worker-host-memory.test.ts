@@ -28,8 +28,12 @@ function setup(
   options: {
     agentMemory?: true;
     mount?: () => Promise<string>;
+    harvest?: () => Promise<unknown>;
     turnEnded?: () => void;
     port?: false;
+    /** How the engine ends each turn, by its input. */
+    ends?: (message: string) => "done" | "error";
+    memoryHarvestMs?: number;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -38,6 +42,7 @@ function setup(
   const run = new ScriptedRun();
   const seen: string[] = [];
   const scopes: MemoryFilesRequest[] = [];
+  const harvests: unknown[] = [];
   const warned: string[] = [];
   const memory: WorkerHostOptions["memory"] = {
     mount: async (scope) => {
@@ -47,6 +52,16 @@ function setup(
     },
     turnStarts: (access) => {
       seen.push(`turn starts ${access}`);
+    },
+    harvest: async (scope) => {
+      // Asked only once the turn's finalize was taken.
+      const finalized = gateway.finalized.some(
+        (taken) => taken.turn_id === scope.turn_id,
+      );
+      seen.push(`harvest ${scope.turn_id} finalized=${finalized}`);
+      harvests.push(scope);
+      await options.harvest?.();
+      return { changed: 1, taken: 1, unread: 0 };
     },
     turnEnded: () => {
       seen.push("turn ended");
@@ -58,7 +73,7 @@ function setup(
     run.push({
       type: "turn.ended",
       turn: {
-        isError: false,
+        isError: options.ends?.(sent.message) === "error",
         abortedByStop: false,
         budgetExceeded: false,
         engineResult: { outcome: "done" },
@@ -86,11 +101,14 @@ function setup(
         },
       }),
     },
-    timeouts,
+    timeouts:
+      options.memoryHarvestMs === undefined
+        ? timeouts
+        : { ...timeouts, memoryHarvestMs: options.memoryHarvestMs },
     workspace: noWorkspace,
     ...(options.port === false ? {} : { memory }),
   });
-  return { gateway, worker, seen, scopes, warned };
+  return { gateway, worker, seen, scopes, harvests, warned };
 }
 
 describe("the agent's memory folder through the worker host", () => {
@@ -112,7 +130,7 @@ describe("the agent's memory folder through the worker host", () => {
       `engine at ${FOLDER}`,
       "turn starts read_write",
       "input one",
-      "turn ended",
+      "harvest 1 finalized=true",
       "turn starts read_only",
       "input two",
       "turn ended",
@@ -179,5 +197,115 @@ describe("the agent's memory folder through the worker host", () => {
     expect(
       warned.filter((event) => event === "worker.memory.not_restored"),
     ).toHaveLength(2);
+  });
+
+  test("a read-write turn that reached its end hands its changes in after its finalize, with the attempt's scope and the turn's id; the folder is not put back over what was taken", async () => {
+    const { gateway, worker, seen, harvests } = setup({ agentMemory: true });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    await worker.runLoop();
+
+    expect(seen).toEqual([
+      "mount",
+      `engine at ${FOLDER}`,
+      "turn starts read_write",
+      "input one",
+      "harvest 1 finalized=true",
+    ]);
+    expect(harvests).toEqual([
+      {
+        session_id: "11111111-1111-4111-8111-111111111111",
+        turn_id: "1",
+        attempt_id: "att_fake",
+        lease_epoch: 1,
+        execution_generation: 1,
+        auth_revision: 0,
+      },
+    ]);
+  });
+
+  test("a harvest that fails changes nothing of the turn: its result is reported as it was, the folder is put back, and the next turn runs and is harvested", async () => {
+    let failing = true;
+    const { gateway, worker, seen, warned } = setup({
+      agentMemory: true,
+      harvest: async () => {
+        if (!failing) return;
+        failing = false;
+        throw new Error("The harvest was refused: turn_not_read_write");
+      },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    const summary = await worker.runLoop();
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(gateway.finalized.map((taken) => taken.terminal.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(seen.slice(2)).toEqual([
+      "turn starts read_write",
+      "input one",
+      "harvest 1 finalized=true",
+      "turn ended",
+      "turn starts read_write",
+      "input two",
+      "harvest 2 finalized=true",
+    ]);
+    expect(
+      warned.filter((event) => event === "worker.memory.not_harvested"),
+    ).toHaveLength(1);
+  });
+
+  test("a harvest that is not answered within its budget is waited for no longer: the folder is put back and the next turn runs", async () => {
+    const { gateway, worker, seen, warned } = setup({
+      agentMemory: true,
+      memoryHarvestMs: 30,
+      harvest: () => new Promise(() => {}),
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_only" });
+    const summary = await worker.runLoop();
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "completed",
+      "completed",
+    ]);
+    expect(seen.slice(2)).toEqual([
+      "turn starts read_write",
+      "input one",
+      "harvest 1 finalized=true",
+      "turn ended",
+      "turn starts read_only",
+      "input two",
+      "turn ended",
+    ]);
+    expect(warned).toContain("worker.memory.not_harvested");
+  });
+
+  test("a turn that failed hands nothing in, though it might write: what it left is put back", async () => {
+    const { gateway, worker, seen, harvests } = setup({
+      agentMemory: true,
+      ends: (message) => (message === "one" ? "error" : "done"),
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    const summary = await worker.runLoop();
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "failed",
+      "completed",
+    ]);
+    expect(seen.slice(2)).toEqual([
+      "turn starts read_write",
+      "input one",
+      "turn ended",
+      "turn starts read_write",
+      "input two",
+      "harvest 2 finalized=true",
+    ]);
+    expect(harvests).toHaveLength(1);
   });
 });

@@ -185,6 +185,31 @@ describe("HttpWorkerGatewayClient", () => {
     await expect(leaving.gateway.memoryFiles(scope)).rejects.toThrow();
   });
 
+  test("hands a turn's memory changes in on the route the API mounts, and reads either answer", async () => {
+    const request = {
+      ...scope,
+      turn_id: "3",
+      files: [{ path: "a.md", base_revision: null, body: "a\n" }],
+      unread: [],
+    };
+    const answer = {
+      files: [
+        { path: "a.md", outcome: "accepted" as const, revision: 1, body: null },
+      ],
+    };
+    const { gateway, recorded } = client(() => ok(answer));
+    expect(await gateway.memoryHarvest(request)).toEqual(answer);
+    expect(new URL(recorded[0]?.url ?? "").pathname).toBe(
+      "/internal/worker/memory-harvest",
+    );
+    expect(recorded[0]?.body).toEqual(request);
+
+    const refused = client(() => ok({ refused: "turn_not_read_write" }));
+    expect(await refused.gateway.memoryHarvest(request)).toEqual({
+      refused: "turn_not_read_write",
+    });
+  });
+
   test("decodes an API error body into a typed decision", async () => {
     const { gateway } = client(() => apiError(409, "LEASE_EXPIRED"));
     const error = await gateway

@@ -109,9 +109,11 @@ describe("whether a turn may hand its files in", () => {
                 ? "other_agent"
                 : agentAccess === "off" || ceiling === "off"
                   ? "memory_off"
-                  : turnAccess !== "read_write"
-                    ? "turn_not_read_write"
-                    : null;
+                  : agentAccess === "read_write" &&
+                      ceiling === "read_write" &&
+                      turnAccess === "read_write"
+                    ? null
+                    : "turn_not_read_write";
             expect(
               got,
               `${agentAccess} ${ceiling} ${turnAccess} ${sessionAgentId}`,
@@ -120,5 +122,19 @@ describe("whether a turn may hand its files in", () => {
         }
       }
     }
+  });
+
+  test("a read-write turn is closed by a setting or a ceiling that is read-only when it hands in, whatever it was judged", () => {
+    const handsIn = (agentAccess: MemoryAccess, ceiling: MemoryAccess) =>
+      memoryHarvestRefusal({
+        agentId: agent,
+        sessionAgentId: agent,
+        agentAccess,
+        ceiling,
+        turnAccess: "read_write",
+      });
+    expect(handsIn("read_write", "read_write")).toBeNull();
+    expect(handsIn("read_only", "read_write")).toBe("turn_not_read_write");
+    expect(handsIn("read_write", "read_only")).toBe("turn_not_read_write");
   });
 });

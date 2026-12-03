@@ -41,6 +41,7 @@ const revisions: Record<number, MemoryRevisionRead> = {
 };
 
 const sessionId = "44444444-4444-4444-8444-444444444444" as SessionId;
+const attemptId = "att_1" as AttemptId;
 
 /** A store whose one agent's memory is at `access`, under the ceiling. */
 function fakeStore(access: MemoryAccess = "read_write") {
@@ -102,7 +103,7 @@ describe("the memory service", () => {
 
   test("each handed file is checked against the turn's variable values, and a deletion goes through unchecked", async () => {
     const { service, handed } = fakeStore();
-    await service.harvest({ agentId, sessionId, turn: 1 }, [
+    await service.harvest({ agentId, sessionId, attemptId, turn: 1 }, [
       {
         path: "notes/a.md",
         baseRevision: null,
@@ -148,6 +149,38 @@ describe("the memory service", () => {
     expect(await on.service.sessionMounts(other)).toBe(false);
     expect(await on.service.mountFolder(other, attempt)).toEqual([]);
     expect([...off.asked, ...on.asked]).toEqual(["mount att_1 2"]);
+  });
+
+  test("what an attempt hands in goes to the store under its session's agent, checked, with the files it could not read; a session with no agent hands nothing in", async () => {
+    const { service, handed } = fakeStore();
+    const turn = { sessionId, attemptId, turn: 3 };
+    const unread = [
+      {
+        path: "big.md",
+        bytes: 9,
+        bodySha256: "0".repeat(64),
+        reason: "size" as const,
+      },
+    ];
+    expect(
+      await service.harvestTurn(
+        turn,
+        [{ path: "a.md", baseRevision: 2, body: "region eu-central-7a\n" }],
+        unread,
+      ),
+    ).toEqual({ files: [] });
+    expect(handed()).toEqual([
+      {
+        path: "a.md",
+        baseRevision: 2,
+        body: "region eu-central-7a\n",
+        verdict: { kind: "refused", reason: "variable_value" },
+      },
+    ]);
+    const other = "55555555-5555-4555-8555-555555555555" as SessionId;
+    expect(
+      await service.harvestTurn({ ...turn, sessionId: other }, [], unread),
+    ).toEqual({ refused: "no_turn" });
   });
 
   test("a conversation turn reads the masked folder, and nothing while memory is off", async () => {
