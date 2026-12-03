@@ -909,10 +909,18 @@ export function createSlackSessionHandler(
           id: post.slackUserId,
         };
         // Every author is read, one M1 kept quiet too: its words go with the
-        // turn, so a guest's or a stranger's makes the turn theirs.
-        const user = await deps.slack.userInfo(botToken, post.slackUserId);
-        const kind = slackUserKindOf(user, claim.teamId);
-        if (post.route !== "quiet") {
+        // turn, so a guest's or a stranger's makes the turn theirs. A quiet
+        // one Slack does not tell about goes with the turn unread, which
+        // counts it as the widest kind; a request needs its author decided.
+        const user = await deps.slack
+          .userInfo(botToken, post.slackUserId)
+          .catch((error: unknown) => {
+            if (post.route !== "quiet") throw error;
+            return null;
+          });
+        const kind =
+          user === null ? undefined : slackUserKindOf(user, claim.teamId);
+        if (post.route !== "quiet" && user !== null) {
           const decided = await authorizeSlackInput(deps, {
             event: {
               appId: claim.appId,
@@ -954,7 +962,7 @@ export function createSlackSessionHandler(
           role: requester.kind === "user" ? "request" : "context",
           requester,
           inboundEventId: post.inboundEventId,
-          kind,
+          ...(kind === undefined ? {} : { kind }),
           raw: post.raw,
         });
       }

@@ -11669,6 +11669,80 @@ describe.each(ENGINES)(
         }
       });
 
+      test("a quiet reply whose author Slack does not tell about by the time a member's request takes it makes the turn a person of another organization's, for the workspace's MCP servers", async () => {
+        const UNREAD = "U0UNREAD";
+        slack.users.set(UNREAD, {});
+        try {
+          const { fixture, handle, sessionId } = await workThread("queued");
+          await deliver(
+            fixture,
+            message("100.000200", {
+              thread_ts: THREAD,
+              user: UNREAD,
+              text: "the numbers are in the sheet",
+            }),
+          );
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          await deliver(
+            fixture,
+            message("100.000201", {
+              thread_ts: THREAD,
+              text: "now run the tests",
+            }),
+          );
+          await due();
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          slack.users.set(UNREAD, { unread: "user_not_found" });
+          let n = 0;
+          await runReplyJudgments({
+            store: createPostgresM1JudgmentStore(db),
+            judge: {
+              judge: async (subject) => {
+                const said = n++ === 0 ? judge("quiet") : judge("speak");
+                return said.judge(subject);
+              },
+            },
+            logger,
+            deadline: Number.POSITIVE_INFINITY,
+          });
+          await due();
+          // The member's request is not held back by the read that failed.
+          expect(await drain(handle)).toMatchObject({
+            processed: 1,
+            retried: 0,
+            failed: 0,
+          });
+          expect((await messagesOf(sessionId)).at(-1)).toBe(
+            slackBatchMessage([
+              {
+                slackUserId: UNREAD,
+                text: "the numbers are in the sheet",
+                role: "context",
+              },
+              {
+                slackUserId: PERSON,
+                text: "now run the tests",
+                role: "request",
+              },
+            ]),
+          );
+          const kinds = await db
+            .select({ auth: turns.requesterAuth })
+            .from(turns)
+            .where(eq(turns.sessionId, sessionId))
+            .orderBy(turns.sequence);
+          expect(
+            kinds.map(
+              (row) =>
+                (row.auth as { slack_user_kind?: string } | null)
+                  ?.slack_user_kind,
+            ),
+          ).toEqual(["member", "external"]);
+        } finally {
+          slack.users.delete(UNREAD);
+        }
+      });
+
       test("a reply that would lead the turn, deleted after it was read, is no lost context: the first is looked at again and goes with the next request (94S-2536)", async () => {
         const { fixture, handle, sessionId } = await workThread("queued");
         for (const [ts, text] of [
