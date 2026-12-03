@@ -74,6 +74,7 @@ import {
 } from "./session-actions.tsx";
 import { SessionChat } from "./session-chat.tsx";
 import {
+  blockedReason,
   SessionInputNeeded,
   SessionProgress,
   SessionStepList,
@@ -271,6 +272,9 @@ export function SessionDetail({
       ? last.turn_id
       : null;
   const cutOff = lostTurnId !== null && detail.status === "idle";
+  // While the platform opens the work again the stored status still reads as
+  // rest, so the head says what the line under it says.
+  const reopening = blockedReason(t, detail.attention)?.pending === true;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -434,11 +438,13 @@ export function SessionDetail({
             )}
             <span className="flex items-center gap-2 font-normal text-body">
               <SessionStatusLabel
-                status={cutOff ? "failed" : detail.status}
+                status={cutOff && !reopening ? "failed" : detail.status}
                 label={
-                  cutOff
-                    ? t("session.status.ownershipLost")
-                    : t(`sessions.status.${detail.status}`)
+                  reopening
+                    ? t("session.status.reopening")
+                    : cutOff
+                      ? t("session.status.ownershipLost")
+                      : t(`sessions.status.${detail.status}`)
                 }
                 capacityWait={detail}
                 capacityWaitLabel={t("sessions.capacityWait")}
@@ -936,9 +942,11 @@ function CostPerOutcome({
   return (
     <Text as="p" variant="meta" className="flex flex-col">
       <span className="tabular-nums">
-        {count > 0
-          ? t("session.costOutcome", { cost, count })
-          : t("session.costOutcome.none", { cost })}
+        {count === 1
+          ? t("session.costOutcome.one", { cost })
+          : count > 0
+            ? t("session.costOutcome", { cost, count })
+            : t("session.costOutcome.none", { cost })}
       </span>
       {opening ? (
         <span className="text-caption text-muted-foreground tabular-nums">

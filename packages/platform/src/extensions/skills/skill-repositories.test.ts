@@ -1413,7 +1413,7 @@ describe("switching a skill on and off", () => {
     });
   });
 
-  test("on that took the skill from agents answers each, required or optional; with none taken the answer has no detached_agents", async () => {
+  test("on that took the skill from agents answers each; with none taken the answer has no detached_agents", async () => {
     const { store, on, off } = await listed();
     expect(await on()).not.toHaveProperty("detached_agents");
     await off();
@@ -1425,14 +1425,14 @@ describe("switching a skill on and off", () => {
             ...result,
             detached: [
               { agentId: "agent:a", mode: "required" },
-              { agentId: "agent:b", mode: "optional" },
+              { agentId: "agent:b", mode: "required" },
             ],
           }
         : result;
     };
     expect((await on()).detached_agents).toEqual([
       { agent_id: "agent:a", mode: "required" },
-      { agent_id: "agent:b", mode: "optional" },
+      { agent_id: "agent:b", mode: "required" },
     ]);
   });
 

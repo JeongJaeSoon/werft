@@ -1574,6 +1574,25 @@ describe("UsageCostTable", () => {
       ),
     ).toBeTruthy();
     talking.unmount();
+    // An api from before the conversation cost answers without it.
+    const older = withPlatform(
+      <UsageOutcomes
+        data={
+          {
+            ...outcomes,
+            conversation_cost_usd: undefined,
+            conversation_cost_complete: undefined,
+          } as unknown as typeof outcomes
+        }
+      />,
+    );
+    expect(
+      older.getByText(
+        "나눈 비용은 작업 세션 12개 $10.00, 그 세션을 연 대화 —입니다. 보고 안 된 비용이 있어 실제 비용은 더 많을 수 있습니다.",
+      ),
+    ).toBeTruthy();
+    expect(older.queryByText(/NaN/)).toBeNull();
+    older.unmount();
     const none = withPlatform(
       <UsageOutcomes
         data={{ ...outcomes, merged_pr_count: 0, cost_per_merged_pr_usd: null }}

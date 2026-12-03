@@ -275,7 +275,7 @@ case "$app" in
     # workspace mount point.
     version="$(docker run --rm "$image" claude --version)"
     echo "claude --version: $version"
-    echo "$version" | grep -q '^2\.1\.319 ' || { echo "expected 2.1.319"; exit 1; }
+    echo "$version" | grep -q '^2\.1\.334 ' || { echo "expected 2.1.334"; exit 1; }
     # No other engine's package is in the image.
     docker run --rm "$image" test ! -e node_modules/@openai
     docker run --rm "$image" sh -c 'test "$(id -u)" = 1000 && git --version && git lfs version && gh --version && test -d /workspace'
