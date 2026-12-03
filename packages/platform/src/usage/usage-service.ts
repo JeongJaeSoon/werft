@@ -492,19 +492,37 @@ export function createUsageService(deps: {
           achievement_count: row.achievementCount,
           cost_per_achievement_usd: row.costPerAchievementUsd,
         })),
-        recent: read.recent.map((row) => ({
-          id: row.id,
-          created_at: row.createdAt.toISOString(),
-          session_id: row.sessionId,
-          session_title: row.sessionTitle,
-          rule_id: row.ruleId,
-          rule_title: row.ruleTitle,
-          title: row.title,
-          link: row.link,
-          evidence_kind: row.evidenceKind,
-          judge: row.judge,
-          review_state: row.reviewState,
-        })),
+        recent: read.recent.map((row) => {
+          const shown = {
+            id: row.id,
+            created_at: row.createdAt.toISOString(),
+            rule_id: row.ruleId,
+            rule_title: row.ruleTitle,
+            evidence_kind: row.evidenceKind,
+            judge: row.judge,
+            review_state: row.reviewState,
+            type_key: row.typeKey,
+            type_name: row.typeName,
+            agent_id: row.agentId,
+            agent_name: row.agentName,
+            session_cost_usd: row.sessionCostUsd,
+            session_achievement_count: row.sessionAchievementCount,
+          };
+          return row.hidden
+            ? {
+                ...shown,
+                hidden: true as const,
+                ...(row.link === null ? {} : { link: row.link }),
+              }
+            : {
+                ...shown,
+                hidden: false as const,
+                session_id: row.sessionId,
+                session_title: row.sessionTitle,
+                title: row.title,
+                link: row.link,
+              };
+        }),
       };
     },
 
