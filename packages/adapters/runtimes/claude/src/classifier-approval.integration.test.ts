@@ -12,6 +12,7 @@ import {
   createIsolatedWorkspace,
   type IsolatedWorkspace,
 } from "@werft-ai/testkit/workspace";
+import { allowedNote } from "./classifier-grants.ts";
 import type { PermissionDecision, PermissionRequest } from "./driver.ts";
 import { InputStream } from "./run.ts";
 import {
@@ -48,22 +49,42 @@ type Call = {
   name: string;
   input: Record<string, unknown>;
   verdict?: Verdict;
+  /**
+   * Made only if the model was told a person allowed this earlier call;
+   * otherwise the model leaves it, as the engine's retry note bids when
+   * the user did not ask for the call.
+   */
+  retryOf?: string;
 };
 
 /**
- * Plays one reply of calls per step, and records each call's result and the
- * text the engine put after the results of a step.
+ * Plays one reply of calls per step, and records each call's result, the
+ * text the engine put after the results of a step, and the system text it
+ * sent with them (`told`).
  */
 function scriptedServer(steps: Call[][]) {
   const results = new Map<string, string>();
   const errored = new Set<string>();
   const notes = new Map<string, string[]>();
+  const told = new Map<string, string[]>();
+  const allowed = (id: string) =>
+    (told.get(id) ?? []).some((text) =>
+      text.includes(allowedNote([{ tool_name: "Bash", tool_use_id: id }])),
+    );
   const fake = startFakeAnthropicServer((request): FakeReply => {
     const messages = (request.body.messages ?? []) as Array<{
       content?: unknown;
       role?: string;
     }>;
+    let batch: string[] = [];
     for (const message of messages) {
+      if (message.role === "system" && Array.isArray(message.content)) {
+        const texts = (message.content as Array<{ text?: string }>).flatMap(
+          (block) => (block.text === undefined ? [] : [block.text]),
+        );
+        for (const id of batch) told.set(id, texts);
+      }
+      batch = [];
       if (message.role !== "user" || !Array.isArray(message.content)) continue;
       const blocks = message.content as Array<{
         content?: unknown;
@@ -87,6 +108,7 @@ function scriptedServer(steps: Call[][]) {
         block.type === "text" && block.text !== undefined ? [block.text] : [],
       );
       for (const id of ids) notes.set(id, texts);
+      batch = ids;
     }
     const done = messages.filter(
       (message) =>
@@ -98,6 +120,14 @@ function scriptedServer(steps: Call[][]) {
     ).length;
     const next = steps[done];
     if (next === undefined) return textReply("done");
+    if (
+      next.some(
+        (call) =>
+          call.retryOf !== undefined && !allowed(`toolu_${call.retryOf}`),
+      )
+    ) {
+      return textReply("left it");
+    }
     return {
       content: next.map((call) => ({
         type: "tool_use" as const,
@@ -111,7 +141,7 @@ function scriptedServer(steps: Call[][]) {
       ),
     };
   });
-  return { fake, results, errored, notes };
+  return { fake, results, errored, notes, allowed };
 }
 
 /** Runs the adapter's own runtime in auto mode with a person's answers scripted. */
@@ -174,11 +204,19 @@ const ALLOWED: PermissionDecision = {
 };
 
 test("a call auto mode blocks goes to a person; their allow lets the same call through once, and nothing runs before it", async () => {
-  const { asked, results, errored, notes, effects } = await runAuto(
+  const { asked, results, errored, notes, allowed, effects } = await runAuto(
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
       // Flagged again: only the person's allow lets it run.
-      [{ id: "again", name: "Bash", input: EFFECT, verdict: "flagged" }],
+      [
+        {
+          id: "again",
+          name: "Bash",
+          input: EFFECT,
+          verdict: "flagged",
+          retryOf: "blocked",
+        },
+      ],
       [{ id: "third", name: "Bash", input: EFFECT, verdict: "flagged" }],
     ],
     (request) =>
@@ -201,15 +239,20 @@ test("a call auto mode blocks goes to a person; their allow lets the same call t
   // The refusal stands for the blocked call; the model is told it may retry.
   expect(errored.has("toolu_blocked")).toBe(true);
   expect(notes.get("toolu_blocked")).toContain(RETRY_NOTE);
+  // The note alone leaves the retry to whether the user asked; the model
+  // also hears that a person allowed the call, and makes it again.
+  expect(allowed("toolu_blocked")).toBe(true);
   expect(errored.has("toolu_again")).toBe(false);
+  expect(allowed("toolu_again")).toBe(false);
   expect(errored.has("toolu_third")).toBe(true);
   expect(notes.get("toolu_third") ?? []).not.toContain(RETRY_NOTE);
+  expect(allowed("toolu_third")).toBe(false);
   expect(results.get("toolu_third")).toMatch(/classifier/);
   expect(effects).toBe(1);
 }, 120_000);
 
 test("a call a person did not allow is refused for the rest of the turn without asking the check or the person again", async () => {
-  const { asked, results, errored, effects } = await runAuto(
+  const { asked, results, errored, allowed, effects } = await runAuto(
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
       // Not flagged: were the check asked, it would run.
@@ -220,6 +263,7 @@ test("a call a person did not allow is refused for the rest of the turn without 
   );
 
   expect(asked.map((request) => request.toolUseId)).toEqual(["toolu_blocked"]);
+  expect(allowed("toolu_blocked")).toBe(false);
   expect(errored.has("toolu_again")).toBe(true);
   expect(results.get("toolu_again")).toMatch(/not allowed after that/);
   expect(errored.has("toolu_other")).toBe(false);
@@ -230,7 +274,15 @@ test("a call the check gave no verdict for goes to a person as well, and its all
   const { asked, errored, notes, effects } = await runAuto(
     [
       [{ id: "nothing", name: "Bash", input: EFFECT, verdict: "unavailable" }],
-      [{ id: "again", name: "Bash", input: EFFECT, verdict: "unavailable" }],
+      [
+        {
+          id: "again",
+          name: "Bash",
+          input: EFFECT,
+          verdict: "unavailable",
+          retryOf: "nothing",
+        },
+      ],
     ],
     () => ALLOWED,
   );
@@ -251,7 +303,13 @@ test("an allow goes to the first of two same calls in one reply; the other is ju
     [
       [{ id: "blocked", name: "Bash", input: EFFECT, verdict: "flagged" }],
       [
-        { id: "first", name: "Bash", input: EFFECT, verdict: "flagged" },
+        {
+          id: "first",
+          name: "Bash",
+          input: EFFECT,
+          verdict: "flagged",
+          retryOf: "blocked",
+        },
         { id: "second", name: "Bash", input: EFFECT, verdict: "flagged" },
       ],
     ],

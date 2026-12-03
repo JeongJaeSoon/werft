@@ -91,6 +91,16 @@ const NO_VERDICT = /^(Classifier unavailable|Auto mode could not evaluate)/;
 
 const REASON_MAX = 1000;
 
+/** What the model is told of the calls a person allowed in one batch. */
+export function allowedNote(
+  calls: readonly { tool_name: string; tool_use_id: string }[],
+): string {
+  const named = calls
+    .map((call) => `${call.tool_name} (${call.tool_use_id})`)
+    .join(", ");
+  return `A person was asked about ${named} after auto mode refused it, and allowed it. Make the same call again now, with the same input: this allow lets it run once.`;
+}
+
 /** The PermissionDenied hook's reason as a card shows it. */
 export function classifierOf(reason: string): PermissionClassifier {
   const trimmed = reason.trim();

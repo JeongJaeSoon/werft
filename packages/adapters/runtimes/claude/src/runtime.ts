@@ -15,6 +15,7 @@ import type {
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
 import {
+  allowedNote,
   ClassifierGrants,
   classifierOf,
   heldAsk,
@@ -322,7 +323,12 @@ export function buildSdkOptions(
     };
   };
   const grants = new ClassifierGrants();
-  ledger.onResult(() => grants.turnEnded());
+  // Calls a person allowed whose batch has not reached the model yet.
+  const untold = new Set<string>();
+  ledger.onResult(() => {
+    grants.turnEnded();
+    untold.clear();
+  });
   const settleRefused: HookCallback = async (input, _toolUseId, { signal }) => {
     if (!("tool_use_id" in input)) return {};
     if (notes.delete(input.tool_use_id)) {
@@ -360,10 +366,26 @@ export function buildSdkOptions(
       return {};
     }
     grants.allow(key, decision.approval);
+    untold.add(input.tool_use_id);
     return {
       hookSpecificOutput: {
         hookEventName: "PermissionDenied" as const,
         retry: true,
+      },
+    };
+  };
+  // The engine's retry note leaves the retry to whether the user asked for
+  // the call; the model hears from this that a person allowed it.
+  const tellAllowed: HookCallback = async (input) => {
+    if (input.hook_event_name !== "PostToolBatch") return {};
+    const allowed = input.tool_calls.filter((call) =>
+      untold.delete(call.tool_use_id),
+    );
+    if (allowed.length === 0) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PostToolBatch" as const,
+        additionalContext: allowedNote(allowed),
       },
     };
   };
@@ -575,6 +597,9 @@ export function buildSdkOptions(
             : {}),
         },
       ],
+      ...(config.classifierApproval === true
+        ? { PostToolBatch: [{ hooks: [tellAllowed] }] }
+        : {}),
     },
     ...(config.maxBudgetUsd === undefined
       ? {}
