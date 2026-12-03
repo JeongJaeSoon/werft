@@ -92,7 +92,7 @@ import {
 import {
   mayDecidePush,
   type PushActor,
-  pushReceiptActor,
+  receiptBy,
   requireVerified,
 } from "./push-decision.ts";
 
@@ -369,7 +369,7 @@ export function createPullRequestService(deps: {
       ownerId: actor.ownerId,
       sessionId,
       pushRequestId,
-      actor: pushReceiptActor(actor),
+      ...receiptBy(actor),
       operation,
     };
     const refuse = async (
@@ -531,7 +531,7 @@ export function createPullRequestService(deps: {
         ...(merging === undefined
           ? {}
           : { pushRequestId: source.id, pullRequestUrl: merging.url }),
-        actor: pushReceiptActor(actor),
+        ...receiptBy(actor),
       });
     } catch (error) {
       if (error instanceof GitHubGateError) {
