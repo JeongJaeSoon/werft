@@ -82,8 +82,13 @@ const BUDGET_BYTES: Record<string, number> = {
   // recovery decision responses add to it under that. The turn's context
   // and timing, with the finalize's context and phases they come from, put
   // ./forms 344 bytes over 161 (1,030 bytes over main), so it moves to 162;
-  // ./schemas takes its 998 bytes under 164.
-  "./schemas": 164 * 1024,
+  // ./schemas takes its 998 bytes under 164. The recent achievements' hidden
+  // rows and their pull request address put ./schemas 27 bytes over 164
+  // (30 bytes over main's 167,933). Main's last sixteen merges grew it by
+  // 1,135 bytes, 1,009 of them the turn's context and timing, so it moves
+  // to 166, about 2 KiB over main, to leave room for the next session
+  // screens and skill runs rather than raise it a few bytes at a time.
+  "./schemas": 166 * 1024,
   "./forms": 162 * 1024,
 };
 

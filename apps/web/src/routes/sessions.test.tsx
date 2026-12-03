@@ -2895,6 +2895,17 @@ describe("session detail", () => {
     expect(screen.queryByText("아직 확정되지 않은 비용입니다")).toBeNull();
   });
 
+  test("in English one merged pull request reads in the singular", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      costOutcome({ cost_usd: "0.25", complete: true }, [pullRequest(1)]),
+      "en",
+    );
+    expect(
+      await screen.findByText("This session $1.50 → 1 merged pull request"),
+    ).toBeTruthy();
+  });
+
   test("a session with no merged pull request says it has none yet", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,

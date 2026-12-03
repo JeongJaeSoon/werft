@@ -942,9 +942,11 @@ function CostPerOutcome({
   return (
     <Text as="p" variant="meta" className="flex flex-col">
       <span className="tabular-nums">
-        {count > 0
-          ? t("session.costOutcome", { cost, count })
-          : t("session.costOutcome.none", { cost })}
+        {count === 1
+          ? t("session.costOutcome.one", { cost })
+          : count > 0
+            ? t("session.costOutcome", { cost, count })
+            : t("session.costOutcome.none", { cost })}
       </span>
       {opening ? (
         <span className="text-caption text-muted-foreground tabular-nums">

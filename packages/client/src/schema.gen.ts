@@ -5434,7 +5434,7 @@ export interface paths {
          *
          *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.
          *
-         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is left out of `recent`, since a conversation's achievement carries its session's title and link; the counts still include it. The period cuts on when each session was created. It changes nothing.
+         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -10968,25 +10968,56 @@ export interface components {
                 achievement_count: number;
                 cost_per_achievement_usd: string | null;
             }[];
-            recent: {
+            recent: ({
                 /** Format: uuid */
                 id: string;
                 /** Format: date-time */
                 created_at: string;
-                session_id: string | null;
-                session_title: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 rule_title: string;
-                title: string | null;
-                link: string | null;
                 /** @enum {string} */
                 evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
                 /** @enum {string} */
                 judge: "always" | "luna";
                 /** @enum {string} */
                 review_state: "auto" | "needs_review" | "confirmed" | "rejected";
-            }[];
+                type_key: string;
+                type_name: string;
+                agent_id: string | null;
+                agent_name: string | null;
+                session_cost_usd: string;
+                session_achievement_count: number;
+                /** @constant */
+                hidden: false;
+                session_id: string | null;
+                session_title: string | null;
+                title: string | null;
+                link: string | null;
+            } | {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                rule_id: string;
+                rule_title: string;
+                /** @enum {string} */
+                evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
+                /** @enum {string} */
+                judge: "always" | "luna";
+                /** @enum {string} */
+                review_state: "auto" | "needs_review" | "confirmed" | "rejected";
+                type_key: string;
+                type_name: string;
+                agent_id: string | null;
+                agent_name: string | null;
+                session_cost_usd: string;
+                session_achievement_count: number;
+                /** @constant */
+                hidden: true;
+                link?: string;
+            })[];
         };
         UsageSeriesResponse: {
             period: {
@@ -55330,7 +55361,31 @@ export interface operations {
                      *           "link": "https://github.com/acme/shop/pull/412",
                      *           "evidence_kind": "github_pull_request",
                      *           "judge": "luna",
-                     *           "review_state": "auto"
+                     *           "review_state": "auto",
+                     *           "type_key": "pull_request",
+                     *           "type_name": "GitHub PR",
+                     *           "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+                     *           "agent_name": "backend-fixer",
+                     *           "session_cost_usd": "0.840000",
+                     *           "session_achievement_count": 1,
+                     *           "hidden": false
+                     *         },
+                     *         {
+                     *           "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+                     *           "created_at": "2026-10-29T16:40:00.000Z",
+                     *           "rule_id": "2f3e4d5c-6b7a-4980-8b1c-2d3e4f5a6b7c",
+                     *           "rule_title": "Merged pull request",
+                     *           "link": "https://github.com/acme/shop/pull/409",
+                     *           "evidence_kind": "github_review",
+                     *           "judge": "luna",
+                     *           "review_state": "auto",
+                     *           "type_key": "pull_request",
+                     *           "type_name": "GitHub PR",
+                     *           "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+                     *           "agent_name": "backend-fixer",
+                     *           "session_cost_usd": "0.510000",
+                     *           "session_achievement_count": 1,
+                     *           "hidden": true
                      *         }
                      *       ]
                      *     }
