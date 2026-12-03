@@ -97,6 +97,7 @@ import {
 } from "./telemetry/turn-spans.ts";
 import { ToolAuditCollector } from "./tool-audit.ts";
 import { TurnPhases } from "./turn-phases.ts";
+import { unrestoredInputLine } from "./unrestored-input.ts";
 import { settledWithin, until } from "./waits.ts";
 import { AttachLimitError, type WorkspacePreparer } from "./workspace.ts";
 import type { WorkspaceObserver } from "./workspace-observer.ts";
@@ -476,7 +477,7 @@ function owedModeOf(
     case "publish_failed":
       return refusal.infrastructure ? "hold" : "deferred";
     // Kept on, so the session is not left to a recovery decision; a capture
-    // fits again once files are committed or removed.
+    // fits again once large files are removed (or a commit of one undone).
     case "workspace_too_large":
       return "deferred";
     default:
@@ -583,6 +584,7 @@ export class WorkerHost {
   private readonly abandoned: Promise<void>;
   private announceAbandon: () => void = () => {};
   private abandonedNow = false;
+  private readonly abandonment = new AbortController();
   /** When the drain under way gives the turn up, on the monotonic clock its timer runs on. */
   private abandonsAt: number | undefined;
   /** Aborted by any stop: a clone in progress is not worth finishing. */
@@ -609,6 +611,8 @@ export class WorkerHost {
    * release that commits the pause ends the loop.
    */
   private pauseControl: string | undefined;
+  /** Said before the first input after a restore that left paths out. */
+  private unrestoredLine: string | undefined;
   /**
    * The pause whose release may have committed unseen: one is out, or one
    * went unanswered and nothing has said since whether it landed.
@@ -654,6 +658,7 @@ export class WorkerHost {
     this.abandoned = new Promise<void>((resolve) => {
       this.announceAbandon = () => {
         this.abandonedNow = true;
+        this.abandonment.abort();
         resolve();
       };
     });
@@ -1313,11 +1318,30 @@ export class WorkerHost {
       plan.mode === "resume"
         ? (plan.restoredRevision ?? claim.restore.revision)
         : null;
+    const unrestored =
+      plan.mode === "resume" && restored !== null ? plan.unrestored : undefined;
+    if (unrestored !== undefined) {
+      this.unrestoredLine = unrestoredInputLine(unrestored);
+    }
+    const ready = (paths: typeof unrestored) =>
+      this.options.gateway.ready({
+        ...this.scope,
+        restored_revision: restored,
+        ...(paths === undefined ? {} : { unrestored_paths: paths }),
+      });
     const answer = await this.untilStopped(
       this.withRetry(() =>
-        this.options.gateway.ready({
-          ...this.scope,
-          restored_revision: restored,
+        ready(unrestored).catch((error: unknown) => {
+          // A gateway older than the field: the thread goes untold, and
+          // the engine is still told with the first input.
+          if (
+            unrestored !== undefined &&
+            error instanceof WorkerGatewayRequestError &&
+            error.code === "BAD_REQUEST"
+          ) {
+            return ready(undefined);
+          }
+          throw error;
         }),
       ),
     );
@@ -2110,7 +2134,13 @@ export class WorkerHost {
     let settledAs: Settlement | undefined;
     try {
       unwatch = await this.armQuota(run, turn);
-      await this.deliver(run, turn, input.message);
+      const line = this.unrestoredLine;
+      this.unrestoredLine = undefined;
+      await this.deliver(
+        run,
+        turn,
+        line === undefined ? input.message : `${line}\n\n${input.message}`,
+      );
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([
@@ -3820,6 +3850,7 @@ export class WorkerHost {
             recheck: () => run.prepareCheckpoint("approval_wait"),
             workerState: { pendingApprovals: waiting },
             point: "approval_wait",
+            abandoned: this.abandonment.signal,
           }),
           late,
         ]);
@@ -4012,6 +4043,7 @@ export class WorkerHost {
         refused: (refusal) => {
           told.refusal = refusal;
         },
+        abandoned: this.abandonment.signal,
       });
       // The lease keeps tools and input out, not the engine's own answer to
       // a task that ended meanwhile (the order of a task leaving the run's

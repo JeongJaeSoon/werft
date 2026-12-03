@@ -59,6 +59,21 @@ function resumedOn(
   };
 }
 
+const LEFT_OUT = { count: 3, paths: ["dist/", "node_modules/"] };
+
+// A restore that put back a checkpoint .gitignore had kept paths out of.
+function resumedLeavingOut(gateway: FakeWorkerGateway): WorkerCheckpointPort {
+  return {
+    ...committedOn(gateway),
+    restorePlan: async () => ({
+      mode: "resume",
+      resume: "fake-session",
+      restoredRevision: RESTORE.revision,
+      unrestored: LEFT_OUT,
+    }),
+  };
+}
+
 function restoredGateway(): FakeWorkerGateway {
   const gateway = new FakeWorkerGateway({ restore: RESTORE });
   gateway.checkpointRevision = RESTORE.revision;
@@ -135,6 +150,85 @@ describe("WorkerHost ready report", () => {
     expect(gateway.calls.indexOf("ready")).toBeGreaterThanOrEqual(0);
     expect(gateway.calls.indexOf("ready")).toBeLessThan(
       gateway.calls.indexOf("nextInput"),
+    );
+  });
+
+  test("a restore that left paths out reports them at ready and says so before the first input only", async () => {
+    const gateway = restoredGateway();
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+      ],
+      { checkpoints: resumedLeavingOut(gateway), gateway },
+    );
+    gateway.enqueue("build it again");
+    gateway.enqueue("and run the tests");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 2, "both turns");
+    host.drain("received SIGTERM");
+    await loop;
+
+    expect(gateway.readies.map((ready) => ready.unrestored_paths)).toEqual([
+      LEFT_OUT,
+    ]);
+    const [first, second] = runtime.inputs.map((input) => input.message);
+    expect(first).toStartWith(
+      "This session's workspace was restored from its last checkpoint",
+    );
+    expect(first).toContain(": dist/, node_modules/ and 1 more.");
+    expect(first).toEndWith("\n\nbuild it again");
+    expect(second).toBe("and run the tests");
+  });
+
+  test("a gateway older than the field is sent ready again without it, and the engine is still told", async () => {
+    class OldGateway extends FakeWorkerGateway {
+      override async ready(request: Parameters<FakeWorkerGateway["ready"]>[0]) {
+        if (request.unrestored_paths !== undefined) {
+          this.readies.push(request);
+          throw new WorkerGatewayRequestError(
+            400,
+            "BAD_REQUEST",
+            "Request body is invalid",
+            false,
+          );
+        }
+        return super.ready(request);
+      }
+    }
+    const gateway = new OldGateway({ restore: RESTORE });
+    gateway.checkpointRevision = RESTORE.revision;
+    const { host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { checkpoints: resumedLeavingOut(gateway), gateway },
+    );
+    gateway.enqueue("build it again");
+
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "the first turn");
+    host.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect(
+      gateway.readies.map((ready) => [
+        ready.restored_revision,
+        ready.unrestored_paths,
+      ]),
+    ).toEqual([
+      [4, LEFT_OUT],
+      [4, undefined],
+    ]);
+    expect(summary.turns.map((turn) => turn.status)).toEqual(["completed"]);
+    expect(runtime.inputs[0]?.message).toContain(
+      ": dist/, node_modules/ and 1 more.",
     );
   });
 

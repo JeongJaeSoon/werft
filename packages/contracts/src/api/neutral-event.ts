@@ -22,6 +22,48 @@ export const BACKGROUND_TASKS_STOPPED_SUBTYPE = "background_tasks_stopped";
 const STOPPED_BACKGROUND_COMMAND = /^[A-Za-z0-9._+-]{1,32}$/;
 const MAX_STOPPED_BACKGROUND_COMMANDS = 16;
 
+export const WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE =
+  "workspace_paths_not_restored";
+/** At most this many names travel; the rest are only counted. */
+export const MAX_UNRESTORED_PATHS = 20;
+/**
+ * A workspace path as it may be shown in a thread or handed to an engine: a
+ * file name the session itself chose, so only names of this shape, with no
+ * markup or line breaks, ever leave the worker.
+ */
+export const UNRESTORED_PATH_PATTERN =
+  /^[A-Za-z0-9._@+-][A-Za-z0-9._@+/-]{0,127}$/;
+
+/**
+ * What a restore left behind, from a `workspace_paths_not_restored` event:
+ * paths .gitignore kept out of the checkpoint, and how many there were in
+ * all. Null for anything else.
+ */
+export function unrestoredPathsOf(
+  data: unknown,
+): { paths: string[]; count: number } | null {
+  const record = asRecord(data);
+  if (
+    record === null ||
+    record.type !== "system" ||
+    record.subtype !== WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE ||
+    !Array.isArray(record.paths)
+  ) {
+    return null;
+  }
+  const paths = record.paths
+    .filter(
+      (path): path is string =>
+        typeof path === "string" && UNRESTORED_PATH_PATTERN.test(path),
+    )
+    .slice(0, MAX_UNRESTORED_PATHS);
+  const count =
+    typeof record.count === "number" && Number.isSafeInteger(record.count)
+      ? Math.max(record.count, paths.length)
+      : paths.length;
+  return { paths, count };
+}
+
 /**
  * The command names of a `background_tasks_stopped` event, or null for
  * anything else. The event arrives from a worker, so only names of that shape

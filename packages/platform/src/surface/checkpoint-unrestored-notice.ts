@@ -1,0 +1,49 @@
+import { DEFAULT_USER_LOCALE, type UserLocale } from "@werft-ai/contracts";
+
+/**
+ * One post per checkpoint brought back: another attempt that restores the
+ * same revision finds the same paths gone and tells nothing new.
+ */
+export function checkpointUnrestoredDedupeKey(
+  workspaceId: string,
+  sessionId: string,
+  restoredRevision: number,
+  sessionLinkId: string,
+): string {
+  return `checkpoint-unrestored:${workspaceId}:${sessionId}:${restoredRevision}:${sessionLinkId}`;
+}
+
+type Unrestored = { paths: readonly string[]; count: number };
+
+const MORE: Record<UserLocale, (more: number) => string> = {
+  ko: (more) => ` 외 ${more}개`,
+  ja: (more) => ` ほか ${more} 件`,
+  en: (more) => ` and ${more} more`,
+};
+
+/** The paths as one line: those named, then how many more there were. */
+export function unrestoredPathsList(
+  locale: UserLocale | null | undefined,
+  unrestored: Unrestored,
+): string {
+  const more = unrestored.count - unrestored.paths.length;
+  return `${unrestored.paths.join(", ")}${more > 0 ? MORE[locale ?? DEFAULT_USER_LOCALE](more) : ""}`;
+}
+
+const COPY: Record<UserLocale, (list: string) => string> = {
+  ko: (list) =>
+    `작업 공간을 체크포인트에서 되살리면서 .gitignore로 빠진 경로는 되살리지 않았어요. 필요하면 다시 만들어야 해요: ${list}. 에이전트에게도 같은 내용을 알렸어요.`,
+  ja: (list) =>
+    `チェックポイントから作業スペースを戻す際、.gitignore で除外されたパスは戻していません。必要なら作り直してください: ${list}。エージェントにも同じ内容を伝えました。`,
+  en: (list) =>
+    `The workspace was brought back from its checkpoint without the paths .gitignore leaves out. Make them again if they are needed: ${list}. The agent was told the same.`,
+};
+
+export function checkpointUnrestoredNoticeText(
+  locale: UserLocale | null | undefined,
+  unrestored: Unrestored,
+): string {
+  return COPY[locale ?? DEFAULT_USER_LOCALE](
+    unrestoredPathsList(locale, unrestored),
+  );
+}

@@ -157,6 +157,9 @@ describe("claudeEventCodec", () => {
     });
     expect(engine({ subtype: "input_wait" })).toBeUndefined();
     expect(engine({ subtype: "session_closed" })).toBeUndefined();
+    expect(
+      engine({ subtype: "workspace_paths_not_restored", paths: [], count: 1 }),
+    ).toBeUndefined();
   });
 
   test("fields already there are kept and nothing more is added", () => {

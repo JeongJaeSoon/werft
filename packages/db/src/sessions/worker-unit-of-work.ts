@@ -24,6 +24,7 @@ import {
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
+  WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -125,6 +126,7 @@ import {
 import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointUnrestoredNotices,
   enqueueSessionModelMoveNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -429,6 +431,61 @@ function leaseRemainingMs(leaseExpiresAt: Date, at: Date): number {
 
 // The system event a restore that fell back to an earlier revision leaves.
 export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
+
+/**
+ * The timeline line and the thread notice for paths a restore left out,
+ * once per revision brought back: a ready report sent again, or another
+ * attempt restoring the same checkpoint, finds the line already there.
+ */
+async function recordUnrestoredPaths(
+  tx: Database,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    restoredRevision: number;
+    unrestored: { paths: readonly string[]; count: number };
+    now: Date;
+  },
+): Promise<void> {
+  const unrestored = {
+    paths: [...input.unrestored.paths],
+    count: Math.max(input.unrestored.count, input.unrestored.paths.length),
+  };
+  const [told] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, input.sessionId),
+        eq(events.type, "system"),
+        sql`${events.payload}->>'subtype' = ${WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE}`,
+        sql`${events.payload}->>'restored_revision' = ${String(input.restoredRevision)}`,
+      ),
+    )
+    .limit(1);
+  if (told === undefined) {
+    // The attempt goes in the payload, as with a fallback: the event's own
+    // attempt column numbers the worker's sourced stream.
+    await recordEvent(tx, {
+      sessionId: input.sessionId,
+      type: "system",
+      payload: {
+        type: "system",
+        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
+        attempt_id: input.attemptId,
+        restored_revision: input.restoredRevision,
+        ...unrestored,
+      },
+      turnRowId: null,
+      now: input.now,
+    });
+  }
+  await enqueueCheckpointUnrestoredNotices(tx, {
+    sessionId: input.sessionId,
+    restoredRevision: input.restoredRevision,
+    unrestored,
+  });
+}
 
 // Turns a checkpoint may be put on after they ended: the ones that ran.
 // `outcome_unknown` waits on a recovery decision, and `cancelled` never ran.
@@ -4448,47 +4505,66 @@ export function createPostgresWorkerUnitOfWork(
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") return fenced;
         const { session } = fenced;
-        // The attempt restored the base its claim and plan handed it, so the
-        // restores that failed before it no longer count.
+        const result = await (async (): Promise<ReadyResult> => {
+          // The attempt restored the base its claim and plan handed it, so
+          // the restores that failed before it no longer count.
+          if (
+            session.restoreAttemptId === fence.attemptId &&
+            input.restoredRevision !== null &&
+            input.restoredRevision === restoreBaseRevision(session)
+          ) {
+            await tx
+              .update(sessions)
+              .set(RESTORE_FAILURES_CLEARED)
+              .where(eq(sessions.id, session.id));
+          }
+          // Only a resume from `paused` waits on this report; a fresh or a
+          // stopped-resume claim is already active.
+          if (session.admissionState !== "resuming") {
+            return { outcome: "ok", activated: false };
+          }
+          // A draining attempt takes no input, so it cannot carry the
+          // session on; its exit settles the resume instead.
+          if (fenced.attempt.state === "draining") {
+            return { outcome: "ok", activated: false };
+          }
+          if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
+            return { outcome: "lease_expired" };
+          }
+          if (
+            !hasRestorePoint(session) ||
+            session.checkpointRevision !== input.restoredRevision
+          ) {
+            await failResume(tx, {
+              sessionId: session.id,
+              error: {
+                code: "CHECKPOINT_UNAVAILABLE",
+                message: `the worker restored checkpoint revision ${input.restoredRevision ?? "none"}, but the session was resumed onto ${session.checkpointRevision ?? "none"}${session.checkpointPendingReason === null ? "" : ` (${session.checkpointPendingReason})`}`,
+              },
+              now,
+            });
+            return { outcome: "restore_mismatch" };
+          }
+          await completeResume(tx, session, now);
+          return { outcome: "ok", activated: true };
+        })();
+        // Told only of a restore the session goes on from: one refused as
+        // the wrong revision fails the resume instead.
         if (
-          session.restoreAttemptId === fence.attemptId &&
-          input.restoredRevision !== null &&
-          input.restoredRevision === restoreBaseRevision(session)
+          result.outcome === "ok" &&
+          input.unrestoredPaths !== undefined &&
+          input.unrestoredPaths.count > 0 &&
+          input.restoredRevision !== null
         ) {
-          await tx
-            .update(sessions)
-            .set(RESTORE_FAILURES_CLEARED)
-            .where(eq(sessions.id, session.id));
-        }
-        // Only a resume from `paused` waits on this report; a fresh or a
-        // stopped-resume claim is already active.
-        if (session.admissionState !== "resuming") {
-          return { outcome: "ok", activated: false };
-        }
-        // A draining attempt takes no input, so it cannot carry the
-        // session on; its exit settles the resume instead.
-        if (fenced.attempt.state === "draining") {
-          return { outcome: "ok", activated: false };
-        }
-        if (!leaseHeld(fenced.attempt, await dbNow(tx))) {
-          return { outcome: "lease_expired" };
-        }
-        if (
-          !hasRestorePoint(session) ||
-          session.checkpointRevision !== input.restoredRevision
-        ) {
-          await failResume(tx, {
+          await recordUnrestoredPaths(tx, {
             sessionId: session.id,
-            error: {
-              code: "CHECKPOINT_UNAVAILABLE",
-              message: `the worker restored checkpoint revision ${input.restoredRevision ?? "none"}, but the session was resumed onto ${session.checkpointRevision ?? "none"}${session.checkpointPendingReason === null ? "" : ` (${session.checkpointPendingReason})`}`,
-            },
+            attemptId: fence.attemptId,
+            restoredRevision: input.restoredRevision,
+            unrestored: input.unrestoredPaths,
             now,
           });
-          return { outcome: "restore_mismatch" };
         }
-        await completeResume(tx, session, now);
-        return { outcome: "ok", activated: true };
+        return result;
       });
     },
 

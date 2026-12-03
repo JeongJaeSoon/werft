@@ -115,7 +115,7 @@ export const executionLimitsKo = {
   "limits.checkpoint.hint":
     "체크포인트 하나가 세션의 작업 공간에서 저장하는 양의 상한입니다. git 번들과 커밋하지 않은 파일을 합해 세고, 같은 내용은 한 번만 셉니다. .gitignore로 무시한 파일은 저장하지 않습니다.",
   "limits.checkpoint.detail":
-    "넘으면 그 세션은 쉬고 있어도 실행 자리를 놓지 않고, 스레드에 한 번 알립니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+    "넘으면 그 세션은 쉬고 있어도 실행 자리를 놓지 않고, 스레드에 한 번 알립니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다.",
   "limits.checkpoint.label": "체크포인트 저장본 상한 (바이트)",
   "limits.checkpoint.unit": "바이트",
   "limits.checkpoint.value": "{value}바이트",
@@ -309,7 +309,7 @@ export const executionLimitsEn: Record<keyof typeof executionLimitsKo, string> =
     "limits.checkpoint.hint":
       "The most one checkpoint stores of a session's workspace: its git bundles and its uncommitted files together, the same content counted once. Files .gitignore ignores are never stored.",
     "limits.checkpoint.detail":
-      "Past that, the session keeps its execution slot even while idle, and its thread is told once. Committing or deleting large files frees it.",
+      "Past that, the session keeps its execution slot even while idle, and its thread is told once. Deleting large files or moving them out of the workspace frees it.",
     "limits.checkpoint.label": "Checkpoint size limit (bytes)",
     "limits.checkpoint.unit": "bytes",
     "limits.checkpoint.value": "{value} bytes",
@@ -505,7 +505,7 @@ export const executionLimitsJa: Record<keyof typeof executionLimitsKo, string> =
     "limits.checkpoint.hint":
       "チェックポイント一つがセッションの作業領域から保存する量の上限です。git バンドルとコミットしていないファイルを合わせて数え、同じ内容は一度だけ数えます。.gitignore で無視したファイルは保存しません。",
     "limits.checkpoint.detail":
-      "超えるとそのセッションは待機中でも実行枠を手放さず、スレッドに一度知らせます。大きなファイルをコミットするか削除すると解放されます。",
+      "超えるとそのセッションは待機中でも実行枠を手放さず、スレッドに一度知らせます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。",
     "limits.checkpoint.label": "チェックポイントの保存上限 (バイト)",
     "limits.checkpoint.unit": "バイト",
     "limits.checkpoint.value": "{value} バイト",

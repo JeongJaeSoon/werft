@@ -3304,6 +3304,50 @@ describe("WorkerHost outcomes a drain must not hide", () => {
     expect(gateway.calls).not.toContain("finalize");
   });
 
+  test("a capture is told once the lease it runs under is gone", async () => {
+    const gateway = new FakeWorkerGateway();
+    let host: WorkerHost | undefined;
+    const told: boolean[] = [];
+    let captured: Promise<void> | undefined;
+    const checkpoints: WorkerCheckpointPort = {
+      restorePlan: async () => ({ mode: "new" }),
+      capture: async (_preparation, context) => {
+        let settle!: () => void;
+        captured = new Promise((resolve) => {
+          settle = resolve;
+        });
+        told.push(context.abandoned?.aborted ?? true);
+        gateway.heartbeatFailure = "LEASE_EXPIRED";
+        host?.drain("received SIGTERM");
+        try {
+          await waitFor(
+            () => context.abandoned?.aborted === true,
+            "the capture told its attempt is given up",
+          );
+        } finally {
+          told.push(context.abandoned?.aborted ?? false);
+          settle();
+        }
+        return null;
+      },
+    };
+    const built = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(uuidForTurn(1)) },
+        { type: "await-input" },
+      ],
+      { checkpoints, gateway },
+    );
+    host = built.host;
+    gateway.enqueue("a turn whose lease runs out at the end");
+
+    expect((await built.host.runLoop()).outcome).toBe("lease_lost");
+    // The loop does not wait for a capture its attempt gave up.
+    await captured;
+    expect(told).toEqual([false, true]);
+  });
+
   test("a poll that comes back after the release is not a lease loss", async () => {
     let releaseCalled!: () => void;
     const released = new Promise<void>((resolve) => {

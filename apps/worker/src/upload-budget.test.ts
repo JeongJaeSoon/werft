@@ -46,6 +46,35 @@ describe("withinUploadBudget", () => {
     expect(peaks.count).toBe(1);
   });
 
+  test("gives an item's bytes back when it ends, so the next starts beside one still running", async () => {
+    const release = new Map<number, () => void>();
+    const events: string[] = [];
+    const done = withinUploadBudget(
+      [50, 40, 50],
+      { count: 8, bytes: 100 },
+      (n) => n,
+      (n) =>
+        new Promise<void>((resolve) => {
+          events.push(`start ${n}`);
+          release.set(n, () => {
+            events.push(`end ${n}`);
+            resolve();
+          });
+        }),
+    );
+    await Bun.sleep(1);
+    expect(events).toEqual(["start 50", "start 40"]);
+
+    release.get(50)?.();
+    await Bun.sleep(1);
+    // 40 still holds its bytes; the 50 it ended made room for the next.
+    expect(events).toEqual(["start 50", "start 40", "end 50", "start 50"]);
+
+    release.get(40)?.();
+    release.get(50)?.();
+    await done;
+  });
+
   test("keeps to the count when the bytes would allow more", async () => {
     const { peaks, task } = recorder();
 

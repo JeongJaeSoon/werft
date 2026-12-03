@@ -386,6 +386,36 @@ describe("chatItems for a turn's wait on an answer", () => {
   });
 });
 
+describe("chatItems for paths a restore left out", () => {
+  test("is one notice line naming them", () => {
+    expect(
+      chatItems(
+        [
+          frame("5", "1", "1", {
+            event: "system",
+            data: {
+              type: "system",
+              subtype: "workspace_paths_not_restored",
+              restored_revision: 2,
+              paths: ["dist/", "node_modules/"],
+              count: 3,
+            },
+          }),
+        ],
+        [],
+        (part) =>
+          `${part.key}(${part.params?.paths ?? ""}|${part.params?.count ?? ""})`,
+      ),
+    ).toMatchObject([
+      {
+        kind: "notice",
+        id: "5",
+        text: "session.event.workspacePathsNotRestored(dist/, node_modules/|3)",
+      },
+    ]);
+  });
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {
