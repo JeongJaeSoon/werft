@@ -17,8 +17,10 @@ import {
 import * as schema from "@werft-ai/db";
 import {
   createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   events,
+  pendingRequests,
   sessions,
   turns,
 } from "@werft-ai/db";
@@ -81,6 +83,7 @@ beforeEach(async () => {
       },
     }),
     checkpoints: acceptAllCheckpoints,
+    pending: createPostgresWorkerPendingStore(db),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: LEASE_TTL_MS,
@@ -537,6 +540,116 @@ describe("/internal/worker", () => {
         }),
       ),
     ).toEqual({ status: 409, code: "STALE_EPOCH" });
+  });
+
+  test("a NUL anywhere a model can put one is stored as U+FFFD, and the turn goes on", async () => {
+    const nul = String.fromCharCode(0);
+    const mark = String.fromCharCode(0xfffd);
+    const seeded = await seedSession();
+    const { binding } = await claimed(seeded.session_id);
+    const token = binding.session_credential;
+    const next = await post("next-input", token, {
+      ...scope(binding),
+      wait_ms: 0,
+    });
+    expect(next.status).toBe(200);
+    const turn = scope(binding, "1");
+    const at = clock.toISOString();
+    const appended = await post("append-events", token, {
+      ...turn,
+      batch_key: "nul",
+      events: [
+        {
+          event: "assistant",
+          data: {
+            type: "assistant",
+            message: { text: `said${nul}`, [`name${nul}`]: 1 },
+          },
+          source_sequence: 1,
+          occurred_at: at,
+        },
+        {
+          event: "tool_result",
+          data: {
+            tool_result: {
+              tool_call_id: "tu_1",
+              is_error: false,
+              text: `printed${nul}`,
+            },
+          },
+          source_sequence: 2,
+          occurred_at: at,
+        },
+      ],
+    });
+    expect(appended.status).toBe(200);
+    // The request row keeps what was asked: the audit's original.
+    const asked = await post("register-pending", token, {
+      ...turn,
+      request_id: "req_nul",
+      input_hash: "a".repeat(64),
+      request: {
+        kind: "question",
+        questions: [
+          {
+            question_id: "q0",
+            prompt: `asked${nul}`,
+            options: [{ option_id: "q0o0", label: `offered${nul}` }],
+            multi_select: false,
+            allow_free_text: true,
+          },
+        ],
+      },
+      announce: { tool_use_id: "tu_2", tool: "AskUserQuestion" },
+    });
+    expect(asked.status).toBe(200);
+    const finalized = await post("finalize", token, {
+      ...turn,
+      finalize_key: "fin-nul",
+      final_source_sequence: 2,
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: { text: `ended${nul}` },
+        usage: null,
+      },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: "s3://b/m.json",
+        manifest_sha256: "f".repeat(64),
+      },
+    });
+    expect(finalized.status).toBe(200);
+
+    const stored = JSON.stringify([
+      await db
+        .select()
+        .from(events)
+        .where(eq(events.sessionId, seeded.session_id)),
+      await db
+        .select()
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, seeded.session_id)),
+      await db
+        .select()
+        .from(turns)
+        .where(eq(turns.sessionId, seeded.session_id)),
+    ]);
+    for (const word of [
+      "said",
+      "name",
+      "printed",
+      "asked",
+      "offered",
+      "ended",
+    ]) {
+      expect(stored).toContain(`${word}${mark}`);
+    }
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, seeded.session_id));
+    expect(session?.admissionState).toBe("active");
   });
 
   test("append-events without batch_key is stored, and its resend is a replay", async () => {

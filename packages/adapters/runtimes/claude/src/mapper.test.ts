@@ -176,6 +176,17 @@ describe("native SDK message mapping", () => {
     });
   });
 
+  test("keeps a question holding a NUL: the API stores it as the replacement character", () => {
+    const nul = String.fromCharCode(0);
+    expect(
+      approvalView("AskUserQuestion", {
+        questions: [
+          { question: `Ship${nul}?`, options: [{ label: `y${nul}` }] },
+        ],
+      }).kind,
+    ).toBe("question");
+  });
+
   test("redacts the questions shown but answers with the words asked", () => {
     const secret = ["sk", "ant", "api03", "x".repeat(20)].join("-");
     const input = {

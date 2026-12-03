@@ -1,4 +1,5 @@
 import {
+  REQUEST_BODY_MAX_BYTES,
   WORKER_PROTOCOL_ROUTES,
   type WorkerProtocolRoute,
 } from "@werft-ai/contracts";
@@ -22,6 +23,24 @@ type Routes = typeof WORKER_PROTOCOL_ROUTES;
 function bearerToken(value: string | undefined): string | null {
   const match = value ? /^Bearer ([^\s]+)$/.exec(value) : null;
   return match?.[1] ?? null;
+}
+
+const NUL = String.fromCharCode(0);
+const REPLACEMENT = String.fromCharCode(0xfffd);
+const withoutNul = (text: string) => text.replaceAll(NUL, REPLACEMENT);
+
+// PostgreSQL holds a NUL in neither text nor jsonb, and a model can put one in
+// anything a worker reports: stored as sent, the write fails and the turn with
+// it. Every string and key of a worker's body gets the replacement character.
+function storable(_key: string, value: unknown): unknown {
+  if (typeof value === "string") return withoutNul(value);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+  const entries = Object.entries(value);
+  return entries.some(([key]) => key.includes(NUL))
+    ? Object.fromEntries(entries.map(([key, held]) => [withoutNul(key), held]))
+    : value;
 }
 
 async function mapped<T>(work: () => Promise<T>): Promise<T> {
@@ -64,9 +83,12 @@ export function registerWorkerRoutes(
       const token = bearerToken(context.req.header("Authorization"));
       const principal = await mapped(() => gateway.authenticate(token));
       // TypeScript widens the generic lookup to the union of every route.
-      const body = (await parseJsonBody(context, request)) as z.infer<
-        Routes[P]["request"]
-      >;
+      const body = (await parseJsonBody(
+        context,
+        request,
+        REQUEST_BODY_MAX_BYTES,
+        storable,
+      )) as z.infer<Routes[P]["request"]>;
       // Only a call the token's own session acts for may join that turn's
       // trace; the gateway rejects a body naming another session below.
       // Not every request carries a scope (bootstrap-claim has none).
