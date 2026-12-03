@@ -410,6 +410,11 @@ describe("the guard's output is a fixed point", () => {
     expect(slackOutboxGuard(IN_SCOPE).guard(levels(4))).toBe("");
   });
 
+  test("a row whose text is past the cap goes out as the line alone", async () => {
+    const post = await delivered(levels(4));
+    expect(post?.text).toBe("The answer is done. See it on the web");
+  });
+
   test("a 160k nest past the cap comes out empty in time", () => {
     const text = levels(4_300);
     const { guard } = slackOutboxGuard(IN_SCOPE);
