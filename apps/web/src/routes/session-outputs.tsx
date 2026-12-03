@@ -518,10 +518,14 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
   const items = outputs.data?.items ?? [];
   // A session gone from view is the detail screen's to report.
   const failed = error && !isApiError(error, "NOT_FOUND");
+  // The latest checkpoint's manifest is gone or damaged: asking again reads
+  // the same one. A store that cannot be reached answers 503 instead.
+  const lasting = failed && isApiError(error, "CHECKPOINT_UNAVAILABLE");
   const retry = () => void outputs.refetch();
+  const noRecord = <Text variant="meta">{t("session.outputs.noRecord")}</Text>;
 
   if (failed && items.length === 0) {
-    return <LoadFailure error={error} onRetry={retry} />;
+    return lasting ? noRecord : <LoadFailure error={error} onRetry={retry} />;
   }
   if (items.length === 0) return null;
   const summary = t("session.outputs.count", { count: items.length });
@@ -532,7 +536,9 @@ function SessionOutputs({ session }: { readonly session: SessionDetail }) {
       aria-label={summary}
       className={cn("min-w-0", SECTION_BODY)}
     >
-      {failed ? (
+      {lasting ? (
+        noRecord
+      ) : failed ? (
         <LoadFailure
           error={error}
           kept

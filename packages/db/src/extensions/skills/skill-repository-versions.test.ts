@@ -1708,6 +1708,85 @@ describe("the daily pass", () => {
       await branch.repositories.due(new Date(before.getTime() + 60_001), 10, 1),
     ).toEqual([{ workspaceId: branch.workspaceId, id: branch.id }]);
   });
+
+  test("takes a trigger kept past its holder's hold, whenever the repository was last checked, and leaves it while a check holds it again", async () => {
+    const ws = await switchedOn();
+    const manual: SkillRepositoryTrigger = {
+      kind: "manual",
+      userId: ws.owner.userId,
+    };
+    expect(
+      await ws.repositories.begin(ws.workspaceId, ws.id, manual, 60_000),
+    ).toEqual({ outcome: "queued" });
+    const day = 864e5;
+    const checkedAt = new Date(AT.getTime() + 2 * day);
+    await db
+      .update(skillRepositories)
+      .set({ lastCheckedAt: checkedAt })
+      .where(eq(skillRepositories.id, ws.id));
+    const due = () =>
+      ws.repositories.due(new Date(AT.getTime() + day), 10, 60_000);
+    // Its holder still holds it, and it is not a day old.
+    expect(await due()).toEqual([]);
+    // The holder is gone (an api restarted): its hold passes.
+    await db
+      .update(skillRepositories)
+      .set({ checkingUntil: new Date(Date.now() - 60_000) })
+      .where(eq(skillRepositories.id, ws.id));
+    expect(await due()).toEqual([{ workspaceId: ws.workspaceId, id: ws.id }]);
+    const [row] = await db
+      .select({ at: skillRepositories.lastCheckedAt })
+      .from(skillRepositories)
+      .where(eq(skillRepositories.id, ws.id));
+    expect(row?.at).toEqual(checkedAt);
+    // The pass's check holds it again: the next pass leaves it, and the
+    // check runs the kept trigger after its own.
+    const again = await ws.repositories.begin(
+      ws.workspaceId,
+      ws.id,
+      { kind: "daily", userId: null },
+      60_000,
+    );
+    if (again.outcome !== "started") throw new Error(again.outcome);
+    expect(await due()).toEqual([]);
+    expect(
+      await ws.repositories.finish(ws.workspaceId, ws.id, 60_000, again.token),
+    ).toEqual(manual);
+    expect(await due()).toEqual([]);
+  });
+
+  test("does not take twice, within the hold its check took again, a repository it took for a kept trigger", async () => {
+    const ws = await switchedOn();
+    expect(
+      await ws.repositories.begin(
+        ws.workspaceId,
+        ws.id,
+        { kind: "manual", userId: ws.owner.userId },
+        60_000,
+      ),
+    ).toEqual({ outcome: "queued" });
+    const day = 864e5;
+    await db
+      .update(skillRepositories)
+      .set({
+        lastCheckedAt: new Date(AT.getTime() + 2 * day),
+        checkingUntil: new Date(Date.now() - 60_000),
+      })
+      .where(eq(skillRepositories.id, ws.id));
+    const due = () =>
+      ws.repositories.due(new Date(AT.getTime() + day), 10, 60_000);
+    expect(await due()).toEqual([{ workspaceId: ws.workspaceId, id: ws.id }]);
+    const held = await ws.repositories.begin(
+      ws.workspaceId,
+      ws.id,
+      { kind: "daily", userId: null },
+      60_000,
+    );
+    expect(held.outcome).toBe("started");
+    // Passes every ten minutes, and other replicas', while the check holds it.
+    expect(await due()).toEqual([]);
+    expect(await due()).toEqual([]);
+  });
 });
 
 describe("a listing that reads another name for a directory switched on", () => {

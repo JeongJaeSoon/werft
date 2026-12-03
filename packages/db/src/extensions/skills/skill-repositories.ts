@@ -1753,33 +1753,40 @@ export function createPostgresSkillRepositoryStore(
       // past `before`, so another replica's pass leaves it and one that died
       // before checking it lets it go then; a recorded check overwrites it.
       const claimed = new Date(before.getTime() + claimMs);
+      const daily = and(
+        sql`${skillRepositories.ref} !~ ${COMMIT_REF}`,
+        or(
+          isNull(skillRepositories.lastCheckedAt),
+          lt(skillRepositories.lastCheckedAt, before),
+        ),
+      );
+      // A trigger kept past its holder's hold: the process that was to run it
+      // is gone. Due whenever it was last checked; its check takes a new
+      // hold, so the next pass leaves it.
+      const orphaned = sql<boolean>`${skillRepositories.checkAgain} IS NOT NULL AND (${skillRepositories.checkingUntil} IS NULL OR ${skillRepositories.checkingUntil} <= clock_timestamp())`;
       return db.transaction(async (tx) => {
         const rows = await tx
           .select({
             workspaceId: skillRepositories.workspaceId,
             id: skillRepositories.id,
+            daily: sql<boolean>`coalesce(${daily}, false)`,
           })
           .from(skillRepositories)
-          .where(
-            and(
-              isNull(skillRepositories.removedAt),
-              sql`${skillRepositories.ref} !~ ${COMMIT_REF}`,
-              or(
-                isNull(skillRepositories.lastCheckedAt),
-                lt(skillRepositories.lastCheckedAt, before),
-              ),
-            ),
+          .where(and(isNull(skillRepositories.removedAt), or(daily, orphaned)))
+          .orderBy(
+            sql`${orphaned} DESC`,
+            sql`${skillRepositories.lastCheckedAt} ASC NULLS FIRST`,
           )
-          .orderBy(sql`${skillRepositories.lastCheckedAt} ASC NULLS FIRST`)
           .limit(limit)
           .for("update", { skipLocked: true });
         for (const row of rows) {
+          if (!row.daily) continue;
           await tx
             .update(skillRepositories)
             .set({ lastCheckedAt: claimed })
             .where(eq(skillRepositories.id, row.id));
         }
-        return rows;
+        return rows.map(({ workspaceId, id }) => ({ workspaceId, id }));
       });
     },
 

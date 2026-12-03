@@ -289,7 +289,7 @@ const leftRunning =
 
 /** A check an answer says has not written everything yet. */
 const unwritten = (check: CheckSkillRepositoryResponse["outcome"] | null) =>
-  check === "queued" || check === "lease_lost";
+  check === "queued" || check === "lease_lost" || check === "running";
 
 const lastSyncAt = (repository: SkillRepositoryView) =>
   repository.last_sync?.at ?? null;
@@ -1000,7 +1000,9 @@ function RepositoryInfo({
                 : t(
                     answer.outcome === "lease_lost"
                       ? "skills.repos.check.lease_lost"
-                      : "skills.repos.check.queued",
+                      : answer.outcome === "running"
+                        ? "skills.repos.check.running"
+                        : "skills.repos.check.queued",
                   ),
           },
           upTo,
@@ -1924,6 +1926,8 @@ function flipOutcome(
         : "skills.repos.switch.onTurnedOff",
     );
   }
+  if (answer.check === "running")
+    return notice("skills.repos.switch.onRunning");
   switch (skill.status) {
     case "on":
       // Queued or taken over, the check has not written for this skill yet.

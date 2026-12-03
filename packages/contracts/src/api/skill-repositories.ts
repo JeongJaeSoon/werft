@@ -538,7 +538,7 @@ export const checkSkillRepositoryResponseSchema = skillRepositoryDetailSchema
   .extend({
     outcome: z.enum(SKILL_CHECK_OUTCOME_VALUES).meta({
       description:
-        "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything.",
+        "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything. `running`: the check took longer than an answer waits for (20 seconds); it goes on, and what it records shows under the repository's last check. Checks that arrived meanwhile run after the answer.",
     }),
   })
   .strict();
@@ -553,7 +553,7 @@ export const putSkillRepositoryRefResponseSchema = skillRepositoryDetailSchema
     }),
     check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
       description:
-        "The check this call ran at the new ref; null when the ref did not change.",
+        "The check this call ran at the new ref; null when the ref did not change. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer.",
     }),
   })
   .strict();
@@ -570,7 +570,7 @@ export const setSkillRepositoryAccessResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check this call ran with the installation; null when nothing changed.",
+          "The check this call ran with the installation; null when nothing changed. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer.",
       }),
     })
     .strict();
@@ -586,7 +586,7 @@ export const putSkillRepositorySkillSwitchResponseSchema =
       }),
       check: z.enum(SKILL_CHECK_OUTCOME_VALUES).nullable().meta({
         description:
-          "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
+          "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. `running` when it took longer than an answer waits for (20 seconds); it goes on, and `last_check` shows its result once it ends. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again.",
       }),
       detached_agents: z
         .array(

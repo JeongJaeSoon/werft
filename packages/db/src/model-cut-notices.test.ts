@@ -605,7 +605,9 @@ describe("a restore that falls back to an earlier checkpoint", () => {
         slackUserId: null,
       },
     ]);
-    expect(rows[0]?.body.text).toContain("その前の checkpoint から続けます");
+    expect(rows[0]?.body.text).toContain(
+      "その前のチェックポイントから続けます",
+    );
     expect(rows[0]?.body.locale).toBe("ja");
   });
 
