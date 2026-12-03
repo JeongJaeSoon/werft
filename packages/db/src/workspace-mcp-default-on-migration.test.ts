@@ -15,6 +15,7 @@ const TAG =
 
 let client: PGlite;
 let before: string;
+let through: string;
 const workspaceId = randomUUID();
 const [first, second] = [randomUUID(), randomUUID()];
 const [tracker, wiki, gone] = [randomUUID(), randomUUID(), randomUUID()];
@@ -65,6 +66,8 @@ const saved = (
 beforeAll(async () => {
   client = new PGlite();
   before = migrationsThrough(TAG, { exclusive: true });
+  // Through this migration only: a later one moves the off pairs out.
+  through = migrationsThrough(TAG);
   await migrate(drizzle(client), { migrationsFolder: before });
   // The rows the pairs name are not what is under test.
   await client.exec("SET session_replication_role = replica");
@@ -85,12 +88,13 @@ beforeAll(async () => {
   await saved(second, [gone], []);
   await saved(second, [wiki], [], "something_else");
   await client.exec("SET session_replication_role = origin");
-  await migrate(drizzle(client), { migrationsFolder: MIGRATIONS_FOLDER });
+  await migrate(drizzle(client), { migrationsFolder: through });
 });
 
 afterAll(async () => {
   await client.close();
   rmSync(before, { recursive: true, force: true });
+  rmSync(through, { recursive: true, force: true });
 });
 
 test("a pair an agent admin turned off stays off; every other pair is on, rows kept as they were", async () => {

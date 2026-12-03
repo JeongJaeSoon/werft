@@ -17,10 +17,10 @@ import {
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { workspaceMcpTurnedOff } from "../extensions/index.ts";
 import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
-  agentWorkspaceMcpServers,
   receipts,
   sessions,
   turns,
@@ -266,19 +266,10 @@ export function createPostgresWorkspaceMcpEgressStore(
           url: workspaceMcpServers.url,
           network: workspaceMcpServers.network,
           tools: workspaceMcpServers.tools,
-          enabled: agentWorkspaceMcpServers.enabled,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
         .from(workspaceMcpServers)
-        .leftJoin(
-          agentWorkspaceMcpServers,
-          and(
-            eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
-            eq(agentWorkspaceMcpServers.workspaceId, session.workspaceId),
-            eq(agentWorkspaceMcpServers.agentId, release.agentId),
-          ),
-        )
         .leftJoin(
           workspaceMcpConnections,
           and(
@@ -294,6 +285,10 @@ export function createPostgresWorkspaceMcpEgressStore(
           ),
         )
         .limit(1);
+      const turnedOff = await workspaceMcpTurnedOff(db, {
+        agentId: release.agentId,
+        serverId: started.id,
+      });
       const stored = new Set(
         (row?.tools ?? []).map((tool) => `mcp__${started.name}__${tool.name}`),
       );
@@ -318,7 +313,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           row !== undefined &&
           row.name === started.name &&
           (started.url === undefined || row.url === started.url) &&
-          row.enabled !== false,
+          !turnedOff,
         url: row?.url ?? null,
         network: row?.network ?? null,
         connection:

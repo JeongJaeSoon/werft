@@ -19,6 +19,7 @@ import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServers,
+  agentWorkspaceMcpServersOff,
   secretValues,
   users,
   workspaceMcpConnections,
@@ -514,6 +515,9 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .delete(agentWorkspaceMcpServers)
           .where(eq(agentWorkspaceMcpServers.serverId, server.id));
+        await tx
+          .delete(agentWorkspaceMcpServersOff)
+          .where(eq(agentWorkspaceMcpServersOff.serverId, server.id));
         await tx
           .update(workspaceMcpServers)
           .set({ oauth: null, ...deletedBy(input.actorUserId) })
