@@ -375,10 +375,13 @@ function format(
     elapsed: (ms) =>
       ms >= 60000 ? duration(ms / 1000) : seconds((ms / 1000).toFixed(1)),
     percent: (a, b) => `${(b ? (100 * a) / b : 0).toFixed(1)}%`,
+    // An api from before a figure existed answers without it: no "$NaN".
     usd: (amount) =>
-      Number(amount) > 0 && Number(amount) < 0.005
-        ? "<$0.01"
-        : `$${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      amount == null || !Number.isFinite(Number(amount))
+        ? "—"
+        : Number(amount) > 0 && Number(amount) < 0.005
+          ? "<$0.01"
+          : `$${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     tokens: (n) =>
       !units
         ? n >= 1e4

@@ -6,6 +6,13 @@ export { WERFT_MCP_METHODS } from "./builtin/index.ts";
 export { BundleIntegrityError } from "./bundles/bundle-service.ts";
 export type { ExtensionRefusal } from "./bundles/resolve.ts";
 export {
+  type AttachedSkill,
+  attachedMcpServers,
+  attachedSkills,
+  type SessionAttachment,
+  sessionAttachments,
+} from "./bundles/session-attachments.ts";
+export {
   checkAgentExtensions,
   resolveSessionExtensions,
   type SessionExtensionsDeps,

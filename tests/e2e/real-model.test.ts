@@ -133,7 +133,7 @@ case "$*" in
   *" exec -T -e SEED_COOKIE fake-git bun run packages/testkit/src/seed-credentials-main.ts")
     printf 'cookie=%s ' "\${SEED_COOKIE:+present}" >>"$STUB_ARGV.seed"
     cat >>"$STUB_ARGV.seed" ;;
-  *" logs --no-color worker") echo "worker-1  | 2.1.319 (Claude Code)" ;;
+  *" logs --no-color worker") echo "worker-1  | 2.1.334 (Claude Code)" ;;
   *" logs --no-color --timestamps")
     echo "api-1  | listening"
     if [ -n "\${STUB_LEAK:-}" ]; then echo "api-1  | \${${KEY_VARIABLE}}"; fi ;;

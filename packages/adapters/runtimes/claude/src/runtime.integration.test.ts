@@ -134,7 +134,7 @@ describe("actual Claude SDK adapter with local Messages API", () => {
       checkpoint: {
         engine: "claude",
         resume: sessionId,
-        sdkVersion: "0.3.319",
+        sdkVersion: "0.3.334",
       },
     });
     const init = frames.find(
@@ -142,8 +142,8 @@ describe("actual Claude SDK adapter with local Messages API", () => {
         frame.envelope.message.type === "system" &&
         frame.envelope.message.subtype === "init",
     );
-    expect(init?.envelope.message.claude_code_version).toBe("2.1.319");
-    expect(init?.envelope.sdk_version).toBe("0.3.319");
+    expect(init?.envelope.message.claude_code_version).toBe("2.1.334");
+    expect(init?.envelope.sdk_version).toBe("0.3.334");
     expect(
       frames.every((frame) => frame.envelope.message.type.length > 0),
     ).toBe(true);
