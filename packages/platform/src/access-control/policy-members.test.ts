@@ -61,11 +61,7 @@ describe("member policy truth table", () => {
       };
       const [admin, member, disable, enable] = expected;
       expect(memberActions(actor, target)).toEqual({
-        change_role: {
-          admin,
-          member,
-          owner: { allowed: false, reason: "owner_protected" },
-        },
+        change_role: { admin, member },
         disable,
         enable,
       });

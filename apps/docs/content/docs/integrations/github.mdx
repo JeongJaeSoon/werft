@@ -122,7 +122,7 @@ GitHub를 쓰려면 먼저 관리자가 에이전트의 GitHub 탭에서 저장�
 
 1. 그 저장소의 `repository_id`로 세션을 만든다([시작](/sessions/start)).
 2. 결과를 [push 요청](/approvals/request)한다. 정책이 허용하면 요청은 만들어지는 즉시 승인된다. 요청이 `pushed`가 되면 저장소에 `agent/<session-id>` 브랜치가 생긴다.
-3. PR을 연다. `sessions:approve`가 필요하다. 아래 예제는 [push 요청](/approvals/request)의 `sessionId`와 `push`(HTTP API는 `SID`, `PUSH_ID`)를 쓴다.
+3. PR을 연다. `sessions:approve`가 있거나, 그 세션에 입력을 보낼 수 있으면(`sessions:write`) 연다. 아래 예제는 [push 요청](/approvals/request)의 `sessionId`와 `push`(HTTP API는 `SID`, `PUSH_ID`)를 쓴다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -343,7 +343,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 | 409 `PUSH_NOT_PUSHED` | 요청이 아직 `pushed`가 아니다 |
 | 409 `PULL_REQUEST_MISSING` | 코멘트 전에 PR을 먼저 열어야 한다 |
 | 409 `CATALOG_MISMATCH` | 요청 뒤에 운영자가 저장소 설정을 바꿨다 |
-| 403 `FORBIDDEN` | `sessions:approve`가 없거나, 세션을 보기만 하고 승인할 사람이 아니거나, GitHub가 아닌 저장소다(`no_forge`) |
+| 403 `FORBIDDEN` | `sessions:approve`로 승인할 수도, 그 세션에 입력을 보낼 수도(`sessions:write`) 없거나(세션을 보기만 하는 사람 포함), GitHub가 아닌 저장소다(`no_forge`) |
 | 503 `BACKEND_UNAVAILABLE` | GitHub 호출이 재시도 뒤에도 실패했다 |
 
 ## 다음 단계

@@ -171,6 +171,7 @@ export const baseline: Baseline = {
  * repository root.
  */
 export const dbRootFiles: readonly string[] = [
+  "packages/db/src/app-role.ts",
   "packages/db/src/control-shared.ts",
   "packages/db/src/cursors.ts",
   "packages/db/src/db-clock.ts",
@@ -185,6 +186,7 @@ export const dbRootFiles: readonly string[] = [
   "packages/db/src/request-deadline.ts",
   "packages/db/src/schema-drift.ts",
   "packages/db/src/schema.ts",
+  "packages/db/src/slack-wake.ts",
   "packages/db/src/soft-delete.ts",
   "packages/db/src/sql-literals.ts",
   "packages/db/src/statement-rows.ts",
@@ -207,6 +209,7 @@ export const pathFixed: readonly string[] = [
   "packages/db/src/migrate.ts",
   "packages/db/src/pool.ts",
   "packages/db/src/sessions/scheduler-wake.ts",
+  "packages/db/src/slack-wake.ts",
   "packages/db/src/testing/checkpoints.ts",
   "packages/db/src/testing/decision-model.ts",
   "packages/db/src/testing/empty-admin-team.ts",

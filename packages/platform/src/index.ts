@@ -225,6 +225,8 @@ export * from "./usage/usage-service.ts";
 export * from "./workers/mcp-egress/github-mcp-egress.ts";
 export * from "./workers/mcp-egress/werft-mcp-egress.ts";
 export * from "./extensions/builtin/index.ts";
+export { MASKED, maskSecrets } from "./text-checks.ts";
+export * from "./memory/index.ts";
 export * from "./workers/legacy-runtime-configs.ts";
 export * from "./github/egress/github-packages.ts";
 export * from "./github/egress/github-packages-egress.ts";

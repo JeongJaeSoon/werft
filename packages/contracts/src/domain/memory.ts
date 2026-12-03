@@ -43,6 +43,28 @@ export const MEMORY_TOMBSTONE_KIND_VALUES = ["normal", "contaminated"] as const;
 export const MEMORY_ACCESS_VALUES = ["off", "read_only", "read_write"] as const;
 export const memoryAccessSchema = z.enum(MEMORY_ACCESS_VALUES);
 
+/** A memory_documents row's id. */
+export const memoryDocumentIdSchema = z.guid().brand<"MemoryDocumentId">();
+export type MemoryDocumentId = z.infer<typeof memoryDocumentIdSchema>;
+
+/**
+ * Why a harvested file's revision was not taken. Only a hash of its body is
+ * kept, never the body.
+ */
+export const MEMORY_HARVEST_REFUSAL_REASON_VALUES = [
+  "path",
+  "size",
+  "file_count",
+  "folder_size",
+  "secret",
+  "variable_value",
+  "sources_overflow",
+  "source_deleted",
+  "check_failed",
+] as const;
+export type MemoryHarvestRefusalReason =
+  (typeof MEMORY_HARVEST_REFUSAL_REASON_VALUES)[number];
+
 export const MEMORY_TITLE_MAX_LENGTH = 200;
 export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
 
@@ -63,8 +85,14 @@ export const memoryPathSchema = z
   .regex(/\.md$/)
   .refine((path) => !/(?:^|\/)\.\.?(?:\/|$)/.test(path), {
     message: "no . or .. segment",
-  });
+  })
+  .refine(
+    (path) =>
+      [...path].every((char) => {
+        const code = char.codePointAt(0) ?? 0;
+        return code > 0x1f && (code < 0x7f || code > 0x9f);
+      }),
+    { message: "no control characters" },
+  );
 
-export type MemoryState = (typeof MEMORY_STATE_VALUES)[number];
-export type MemoryScanStatus = (typeof MEMORY_SCAN_STATUS_VALUES)[number];
 export type MemoryAccess = z.infer<typeof memoryAccessSchema>;

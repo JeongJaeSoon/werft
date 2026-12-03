@@ -9049,6 +9049,14 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
                     "answerable": {
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
@@ -9189,6 +9197,14 @@
                       "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
                       "type": "string",
                       "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
                     },
                     "answerable": {
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
@@ -9356,6 +9372,14 @@
                           "type": "string",
                           "minLength": 1
                         },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
+                        },
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
@@ -9496,6 +9520,14 @@
                           "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
                           "type": "string",
                           "minLength": 1
+                        },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
                         },
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
@@ -10644,29 +10676,6 @@
                               "additionalProperties": false
                             }
                           ]
-                        },
-                        "owner": {
-                          "deprecated": true,
-                          "description": "Always refused: the role is gone. Sent for one release so a console loaded before the upgrade still opens its member dialog. Do not read it.",
-                          "type": "object",
-                          "properties": {
-                            "allowed": {
-                              "type": "boolean",
-                              "const": false
-                            },
-                            "reason": {
-                              "type": "string",
-                              "enum": [
-                                "owner_protected",
-                                "self_protected"
-                              ]
-                            }
-                          },
-                          "required": [
-                            "allowed",
-                            "reason"
-                          ],
-                          "additionalProperties": false
                         }
                       },
                       "required": [
@@ -15276,6 +15285,7 @@
               "delete_github_packages_token",
               "set_github_packages_allowlist",
               "fetch_github_package",
+              "fetch_package",
               "create_achievement_category",
               "update_achievement_category",
               "archive_achievement_category",
@@ -15338,7 +15348,10 @@
               "revoke_slack_notice",
               "resolve_unknown_budget",
               "set_conversation_rollout",
-              "emergency_stop_surface_binding"
+              "emergency_stop_surface_binding",
+              "revert_memory_file",
+              "purge_memory_file",
+              "release_memory_file"
             ]
           },
           "target_ref": {
@@ -17626,6 +17639,7 @@
                   "description": "A decision's outcome, or a receipt's status."
                 },
                 "reason_code": {
+                  "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                   "type": [
                     "string",
                     "null"
@@ -17859,6 +17873,7 @@
                 "description": "A decision's outcome, or a receipt's status."
               },
               "reason_code": {
+                "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                 "type": [
                   "string",
                   "null"
@@ -36326,6 +36341,15 @@
                   },
                   "description": "Every version of the name, oldest first."
                 },
+                "attachable_version_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "description": "The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived."
+                },
                 "workspace_attachment": {
                   "anyOf": [
                     {
@@ -36374,6 +36398,7 @@
                 "git",
                 "pending_count",
                 "versions",
+                "attachable_version_ids",
                 "workspace_attachment"
               ],
               "additionalProperties": false
@@ -37321,6 +37346,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -37430,6 +37491,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -38666,6 +38728,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -38775,6 +38873,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -40007,6 +40106,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -40116,6 +40251,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -40398,9 +40534,10 @@
             "enum": [
               "checked",
               "queued",
-              "lease_lost"
+              "lease_lost",
+              "running"
             ],
-            "description": "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything."
+            "description": "`queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything. `running`: the check took longer than an answer waits for (20 seconds); it goes on, and what it records shows under the repository's last check. Checks that arrived meanwhile run after the answer."
           }
         },
         "required": [
@@ -41056,6 +41193,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -41165,6 +41338,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -41462,14 +41636,15 @@
                 "enum": [
                   "checked",
                   "queued",
-                  "lease_lost"
+                  "lease_lost",
+                  "running"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The check this call ran at the new ref; null when the ref did not change."
+            "description": "The check this call ran at the new ref; null when the ref did not change. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer."
           }
         },
         "required": [
@@ -42125,6 +42300,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -42234,6 +42445,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -42531,14 +42743,15 @@
                 "enum": [
                   "checked",
                   "queued",
-                  "lease_lost"
+                  "lease_lost",
+                  "running"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The check this call ran with the installation; null when nothing changed."
+            "description": "The check this call ran with the installation; null when nothing changed. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer."
           }
         },
         "required": [
@@ -43192,6 +43405,42 @@
                           ],
                           "description": "The approved version its automatic check measured it from; null for a first version."
                         },
+                        "current": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "version_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "version": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                "commit": {
+                                  "description": "The commit the version was read at.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "version_id",
+                                "version",
+                                "commit"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none."
+                        },
                         "compare_url": {
                           "description": "GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same.",
                           "type": [
@@ -43301,6 +43550,7 @@
                         "version",
                         "commit",
                         "baseline",
+                        "current",
                         "compare_url",
                         "checked_at",
                         "warnings",
@@ -43598,14 +43848,15 @@
                 "enum": [
                   "checked",
                   "queued",
-                  "lease_lost"
+                  "lease_lost",
+                  "running"
                 ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again."
+            "description": "The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. `running` when it took longer than an answer waits for (20 seconds); it goes on, and `last_check` shows its result once it ends. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again."
           },
           "detached_agents": {
             "description": "Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent that had the skill required. A forbidding attachment stays. Give it to them again to have them use it.",
@@ -77605,7 +77856,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:submit`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers (`AUTH_MODE=none`), or the repository has no GitHub credential (a GitHub App).\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -78005,7 +78256,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:submit`, the deployment does not authenticate callers, or the repository has no GitHub credential.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:approve`, judged once the request is read. Also when the principal holds neither `sessions:approve` nor `sessions:write`, the deployment does not authenticate callers, or the repository has no GitHub credential.\n- `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -96358,6 +96609,9 @@
                           "archived_at": null,
                           "current": true
                         }
+                      ],
+                      "attachable_version_ids": [
+                        "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
                       ],
                       "workspace_attachment": {
                         "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",

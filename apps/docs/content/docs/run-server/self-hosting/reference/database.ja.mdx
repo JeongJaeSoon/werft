@@ -12,6 +12,33 @@ outcome: "役割ごとの接続数とtimeoutを確認します"
 
 PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査は[DB遅延の診断](/run-server/self-hosting/diagnose-database)を参照してください。
 
+<a id="앱이-db에-붙는-role" />
+## アプリが接続するrole
+
+アプリ（api・scheduler・reconciler・slack・maintenance）に必要なのは、表の行を読み書きする権限だけです。schemaを変えるのはmigrateだけです。アプリがsuperuserで接続すると、アプリを通ってDBに届いたSQLがDBサーバーのファイルを読んだり、roleを作ったりできます。
+
+**Compose。** アプリはrole `werft_app` で接続し、superuser（`POSTGRES_USER`）で接続するのはmigrateと運用者だけです。migrateはmigrationを適用したあと、毎回このroleを作るか合わせ直します。roleはログインだけができ（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、受け取る権限は次のものがすべてです。
+
+| 対象 | 権限 |
+|---|---|
+| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `public` のsequence | `USAGE`, `SELECT`, `UPDATE` |
+| `public` の関数 | `EXECUTE` |
+| `drizzle.__drizzle_migrations` | `SELECT` |
+
+あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
+
+パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。
+
+`werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。
+
+**Kubernetes（チャート）。** チャートはmigrate Jobとアプリに同じSecretキー `DATABASE_URL` を渡すので、一つのroleがmigrateもアプリの接続も受け持ちます。推奨する構成は次のとおりです。
+
+1. `DATABASE_URL` のroleは、superuserではない専用のroleにし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールのDBだけを所有させます。superuserのアカウントはDBAだけが使い、Secretには入れません。
+2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、アプリが接続するroleがサーバーのファイルを読めるようになります。
+
+この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。サーバーのファイルの読み取りとroleの作成は拒否されます。
+
 <a id="역할별-연결-수" />
 ## 役割ごとの接続数
 
@@ -23,15 +50,17 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 | metrics | 10 | 1回のscrapeで7つの集計を並列に読みます |
 | scheduler | 4 + アドレス通知 1 + LISTEN 1 | pass内のSQLは逐次実行ですが、pass lockが別の接続を保持します。passを動かすloopプロセスが、自分のinterfaceアドレスを知らせる接続を1本と、passを起こす通知を受けるLISTEN接続（`werft:scheduler-listen`）をプール外に1本持ちます |
 | reconciler | 4 + アドレス通知 1 | pass内のSQLを逐次実行します。アドレス通知はschedulerと同じです |
-| slack | 7 + アドレス通知 1 | inboxのイベントをチャンネルごとに1つずつ、同時に4つまで処理してからoutboxを処理します。処理中の1つが接続を1つ使うことがあります。アドレス通知はschedulerと同じです |
+| slack | 7 + アドレス通知 1 + LISTEN 1 | inboxのイベントをチャンネルごとに1つずつ、同時に4つまで処理してからoutboxを処理します。処理中の1つが接続を1つ使うことがあります。アドレス通知はschedulerと同じで、passを起こす通知を受けるLISTEN接続（`werft:slack-listen`）をプール外に1本持ちます |
 | checkpoint GC、session archive、upgrade check、migrate、運用CLI（`keys`・`grants`など） | 10 | 1回実行して終了します。既定値（`DEFAULT_POOL_MAX`）を使います |
 
-Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）では、常時開き得る接続はapi 28 + scheduler 6 + reconciler 5 + slack 8 = 47です。conversation runtimeを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 14 + scheduler 6 + reconciler 5 + slack 8 = 33です。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに14、slackは8を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
+Helmの既定値（api 2、slack 1、scheduler・reconciler各1、metrics無効）では、常時開き得る接続はapi 28 + scheduler 6 + reconciler 5 + slack 9 = 48です。conversation runtimeを有効にするとapiのreplicaごとに1が加わります。`metrics.enabled` を有効にすると10が加わります。checkpoint GC（既定は日曜04:00）とsession archive（既定は日曜05:00）はCronJobで `concurrencyPolicy: Forbid` のため、それぞれ同時に1つだけ動きます。upgrade checkとmigrateはHelm hookで、1つが終わってから次が始まるため同時に動くのは1つだけです。この3つが重なると最大30が加わります。既定の日程では、GCが1時間を超えて動くか日程を変えた場合にだけGCとsession archiveが重なります。Composeではapi 14 + scheduler 6 + reconciler 5 + slack 9 = 34です。PostgreSQLの既定 `max_connections` は100で、3はsuperuser用です。apiを増やす場合はreplicaごとに14、slackは9を足し、max_connectionsと比較してください。管理DBはインスタンスによって100未満の場合があるため、実際の値を確認します。
 
 <a id="연결마다-거는-세션-설정" />
 イベント通知用LISTEN接続（`werft:api-listen`）の通知は、セッションのイベントストリームと、次の入力を待つアイドル中のworkerのリクエストを起こします。通知が届くと、apiはそのリクエストをすぐに読み直します。通知がない間は5秒ごとに読み直します。キューの先頭の入力が待機中で、まだ渡せないセッション（引き継ぎが必要なセッションなど）は、250 msごとに読み直します。接続が切れると、再接続した時点で待機中のリクエストをすべて起こします。再接続できない間は、切断から遅くとも5秒後以降、250 msごとに読み直します。transactionモードのpoolerを経由すると、この接続でもLISTENは成功しますが、通知は届きません。会話ターンのキューと違い、apiはこれを検知しないため、アイドル中のworkerが新しい入力を受け取るまで最大5秒かかります。
 
 schedulerのLISTEN接続（`werft:scheduler-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、セッションがworkerを待つ列に並んだとき（workerのいないセッションに入力が届いたとき、再開や復旧がセッションを列に戻したとき）と、workerが終了したときです。workerの終了を知らせる通知では、0.5秒後にもう一度passを回します。コンテナの終了が少し遅れても、次の周期を待たずにslotを取り戻すためです。100 ms以内に続けて届いた通知は1回のpassにまとめます。passの実行中に届いた通知では、そのpassの終了後にもう1回だけpassを回します。passが失敗した後は、通知が届いても周期を守ります。通知がなくても、passは `SCHEDULER_INTERVAL_SEC`（既定5秒）ごとに動きます。接続するたびに短い接続をもう1本開いて通知を1つ送り、その通知がこの接続に戻ってくるかを確かめます。transactionモードのpoolerのように通知が届かない場合は、警告 `Pass wake notices do not arrive on the listening connection; passes run at the interval only` を1回記録し、周期だけでpassを回します。接続が切れると1秒後に再接続し、再接続したらpassを1回回します。
+
+slackのLISTEN接続（`werft:slack-listen`）に通知が届くと、次のpassがすぐに始まります。通知が届くのは、apiがSlackのイベントを記録したとき、セッションのturnや会話のturnが終わったとき、ほかのロールがoutboxに投稿を入れたとき（お知らせ、承認を待っているという案内、Slackのスレッドに写すWebの入力など）です。通知のまとめ方、pass実行中に届いた通知、失敗後の周期、接続の確認と警告、再接続はschedulerと同じです。通知がなくても、passは `SLACK_ROLE_INTERVAL_SEC`（既定2秒）ごとに動きます。時間がたって初めて生じる仕事（進捗メッセージの更新、少しのあいだ保留した投稿の送信など）は、この周期のpassが受け持ちます。schedulerとslackのpass完了ログには、通知がそのpassを始めたかどうかが `woken` として付きます。
 
 ## 接続ごとのセッション設定
 

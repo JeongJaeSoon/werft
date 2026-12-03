@@ -1,6 +1,6 @@
 # 상태 기계
 
-네 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
+다섯 상태 기계(세션 admission, turn·attempt, 대화 turn, rollout 스위치, 기억 파일)의 전이를 더하거나 바꾸는 변경은 그 기계의 표를 여기에 적거나 함께 고친다. 표마다 지금 상태, 입력과 조건, 다음 상태, 누가 일으키는지를 적고, 지켜야 할 성질을 함께 적는다.
 
 절에는 세 가지를 적는다.
 
@@ -1151,3 +1151,49 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 - 다시 시도를 발급한 직후, 큐에 넣기 전에 내림이 그 턴을 취소하면, 발급 뒤에 쓰는 "다시 해 볼게요" 안내는 이미 outbox에 들어가 있을 수 있다. 턴은 돌지 않는다.
 - 스위치 변경과 겹쳐 새로 열린 링크는 보고 방식을 적는 `UPDATE`가 보지 못할 수 있다. 그 링크는 새 기본값을 따른다.
+
+## 5. 기억 파일
+
+에이전트 기억 폴더의 파일 하나(`memory_documents` 한 줄)다. 기계는 `packages/platform/src/memory/document-machine.ts`의 `memoryFileMove`이고, 사건을 일으키는 곳은 `packages/db/src/memory/memory-store.ts`다.
+
+상태:
+
+- `absent`: 줄이 없다. 만든 적이 없거나 영구 삭제했다.
+- `active`: 폴더에 있고 세션에 들어간다.
+- `quarantined`: 지시·숨은 글자 패턴이 있어 사람이 풀 때까지 폴더 밖에 둔다.
+- `deleted`: 엔진이 지웠다. revision은 남는다.
+
+사건:
+
+- `harvest_clean`, `harvest_quarantined`, `harvest_delete`: read-write로 판정된 turn이 끝나며 바뀐 파일을 넘긴다(거두기). 검사에 깨끗하면 `harvest_clean`, 지시·숨은 글자 패턴이 있으면 `harvest_quarantined`, 엔진이 지운 파일이면 `harvest_delete`다. 경로·크기·비밀·변수 값·파일 수·폴더 크기로 거절한 파일은 사건이 아니다. 문서를 바꾸지 않고 `memory_harvest_refusals`에 (에이전트, 경로, 본문 hash)로 한 줄 남는다.
+- `release`(격리 풀기), `revert`(되돌리기), `purge`(영구 삭제): 사람이 일으키고 같은 transaction에서 receipt를 쓴다. receipt에는 본문 없이 문서 id, revision, hash만 싣는다.
+- `source_deleted`: 파일의 출처 Slack 글이 지워졌다. 이 사건을 일으키는 코드는 아직 없다. 지금은 지워진 출처를 가진 turn의 거두기가 통째로 거절된다.
+
+칸: 다음 상태와 그 뒤 현재 revision. written은 이번에 쓴 revision, kept는 있던 현재 revision 그대로(새 revision은 보류로 남는다), released는 사람이 푼 보류 revision이다. 거절은 아무것도 바꾸지 않는다.
+
+### 전이 표
+
+| 지금 상태 | `harvest_clean` | `harvest_quarantined` | `harvest_delete` | `release` | `revert` | `purge` | `source_deleted` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `absent` | `active`, written | `quarantined`, kept | 거절 | 거절 | 거절 | 거절 | 거절 |
+| `active` | `active`, written | `active`, kept | `deleted`, kept | `active`, released | `active`, written | `absent` | `absent` |
+| `quarantined` | `active`, written | `quarantined`, kept | 거절 | `active`, released | 거절 | `absent` | `absent` |
+| `deleted` | `active`, written | `deleted`, kept | 거절 | `active`, released | `active`, written | `absent` | `absent` |
+
+시험: `packages/platform/src/memory/document-machine.test.ts`의 "every state and event, as the table says"가 이 표를 읽어 28칸 모두를 기계와 맞춘다. store 쪽은 `packages/db/src/memory/memory-store.test.ts`의 "a read-write turn's clean file becomes the folder's current revision, with the turn's sources", "an instruction pattern holds a file out of the folder until a person lets it in", "a held revision does not replace the current one", "a file the engine deleted leaves the folder, and a person's revert brings an earlier revision back as a new one", "a purge takes the file and every revision, and its receipt keeps only a hash".
+
+### 막을 전이
+
+| 전이 | 거절 | 시험 |
+| --- | --- | --- |
+| 코드 사건(거두기, 출처 삭제)이 보류 revision을 현재로 | 표에 그런 칸이 없다. 보류 revision은 사람의 `release`로만 현재가 된다 | "no code event makes a held revision current, and only a purge or a deleted source removes the file", "a held revision does not replace the current one" |
+| 영구 삭제한 파일을 사람이 되살림(`absent` → `release`·`revert`) | 거절. 영구 삭제는 revision까지 지운다 | "a purged file is not brought back by a person" |
+| 다른 에이전트의 세션, 기억이 꺼진 에이전트(워크스페이스 상한 포함), read-write로 판정되지 않은 turn, 없는 turn의 거두기 | turn 전체를 거절하고 아무것도 쓰지 않는다(`other_agent`, `memory_off`, `turn_not_read_write`, `no_turn`) | "every agent setting, ceiling, turn judgment and session agent", "a turn not judged read-write, memory off, another agent's session or no such turn is refused whole and writes nothing" |
+| 출처가 넘친(256 초과) turn, 지워진 Slack 글을 출처로 가진 turn의 거두기 | turn 전체를 거절한다 | "a turn whose sources overflowed or hold a deleted Slack message writes nothing" |
+
+### 지킬 성질
+
+- 한 에이전트 폴더의 쓰기(거두기, 되돌리기, 격리 풀기, 영구 삭제)는 폴더 advisory lock 하나로 줄을 선다. 출처 글 잠금은 폴더 잠금보다 먼저 잡는다.
+- 색인 파일(`MEMORY.md`)은 두 세션이 같은 판에서 고쳐도 두 세션이 더한 줄이 모두 남는다. 시험: `packages/platform/src/memory/index-merge.test.ts`의 "a line either session added is kept, whichever lands first", `memory-store.test.ts`의 "two sessions' changes to the index file keep both sessions' lines, and each new line names its turn's sources".
+- 폴더는 파일 200개, 1 MiB를 넘지 않는다. 시험: "the folder takes 200 files and 1 MiB, no more".
+- 거절한 파일의 본문은 어디에도 남지 않는다. 같은 본문은 한 줄로 모인다. 시험: "a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body".

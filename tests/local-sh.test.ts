@@ -1129,35 +1129,60 @@ esac
     expect(await Bun.file(join(runDir, "ports.yml")).exists()).toBe(true);
   });
 
-  test("every service the local stack builds under a compose name is one whose image the teardown lists", async () => {
+  test("every image a verify stack's compose files build is one the teardown lists", async () => {
     const root = join(import.meta.dir, "..");
+    type Services = Record<string, { build?: unknown; image?: string }>;
     const layer = async (file: string) =>
       (
         Bun.YAML.parse(await readFile(join(root, file), "utf8")) as {
-          services: Record<string, { build?: unknown; image?: unknown }>;
+          services?: Services;
         }
-      ).services;
-    const [core, local] = await Promise.all([
-      layer("infra/compose.core.yml"),
-      layer("infra/compose.local.yml"),
-    ]);
-    // With no image: line in either layer compose names the image
-    // <project>-<service>, which no tag up.sh sets covers: left behind, it
-    // stays on the daemon after every run.
-    const unnamed = Object.keys(local).filter(
-      (name) =>
-        local[name]?.build !== undefined &&
-        local[name]?.image === undefined &&
-        core[name]?.image === undefined,
+      ).services ?? {};
+    // up.sh takes any overlay as an argument, so every file it could be given
+    // is read rather than a list that the next overlay would be missing from.
+    const files = ["infra/compose*.yml", "scripts/verify/**/*.yml"].flatMap(
+      (pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: root })],
     );
-    expect(unnamed).toContain("fake-mcp");
+    const base = await Promise.all(
+      ["infra/compose.core.yml", "infra/compose.local.yml"].map(layer),
+    );
+    const tags = {
+      API: "werft-control-host",
+      WORKER: "werft-worker",
+      EGRESS_PROXY: "werft-egress-proxy",
+    };
+    const built = new Set<string>();
+    for (const overlay of await Promise.all(files.map(layer))) {
+      const layers = [...base, overlay];
+      for (const name of new Set(layers.flatMap(Object.keys))) {
+        if (!layers.some((services) => services[name]?.build)) continue;
+        const image = layers
+          .map((services) => services[name]?.image)
+          .filter((value) => value !== undefined)
+          .at(-1);
+        // With no image: line compose names the image <project>-<service>;
+        // otherwise the variable resolves to what up.sh sets for the run.
+        built.add(
+          image === undefined
+            ? `$1-${name}:latest`
+            : image
+                .replace(
+                  /^\$\{(API|WORKER|EGRESS_PROXY)_IMAGE\b.*\}$/,
+                  (_, variable: keyof typeof tags) => `${tags[variable]}:$1`,
+                )
+                .replace(/\$\{COMPOSE_PROJECT_NAME\}/, "$$1"),
+        );
+      }
+    }
+    // One from the local layer and one only an overlay builds: the read found
+    // both kinds.
+    expect(built).toContain("$1-fake-mcp:latest");
+    expect(built).toContain("werft-worker-deps:$1");
     const lib = await readFile(
       join(root, "scripts/verify/teardown-lib.sh"),
       "utf8",
     );
-    expect(
-      unnamed.filter((name) => !lib.includes(`"$1-${name}:latest"`)),
-    ).toEqual([]);
+    expect([...built].filter((tag) => !lib.includes(`"${tag}"`))).toEqual([]);
   });
 
   test("a network left behind fails the teardown and keeps the run", async () => {

@@ -11,6 +11,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { purgeUnknownSlackSourceMarks } from "../surface/slack-source-marks.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
@@ -237,6 +238,19 @@ describe("conversation turns (0345)", () => {
     });
   });
 
+  test("a turn's end wakes the Slack role to post it; an end already written wakes no one", async () => {
+    const turnId = await begun();
+    const woken: string[] = [];
+    await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
+    await endConversationTurn(db, { turnId, end: { state: "no_decision" } });
+    await endConversationTurn(db, { turnId, end: { state: "no_decision" } });
+    // PGlite hands notices over after the statement that committed them.
+    await client.query("SELECT 1");
+    expect(woken).toEqual(["turn_ended"]);
+  });
+
   test("the turn table holds no channel message's text", async () => {
     const text = "a buffered message only the input row holds";
     await buffer("1700000000.000500", text);
@@ -417,6 +431,27 @@ describe("conversation turns (0345)", () => {
         clientMessageId: clientMessageIdSchema.parse(key),
         body,
       });
+
+    test("a web input wakes the Slack role only when Slack has a thread to mirror it into", async () => {
+      const woken: string[] = [];
+      await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+        woken.push(payload);
+      });
+      expect(await take("key-unlinked", "no Slack yet")).toMatchObject({
+        receipt: { slackMirror: "not_target" },
+      });
+      await client.query("SELECT 1");
+      expect(woken).toEqual([]);
+      await client.query(
+        "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, 'U0PERSON', 'slack_oidc', now())",
+        [randomUUID(), workspaceId, personId, TEAM],
+      );
+      expect(await take("key-linked", "now in Slack too")).toMatchObject({
+        receipt: { slackMirror: "pending" },
+      });
+      await client.query("SELECT 1");
+      expect(woken).toEqual(["outbox"]);
+    });
 
     test("a web input's text goes to its one turn row, and a retry is told by the hash", async () => {
       const taken = await take("key-1", "hello there");

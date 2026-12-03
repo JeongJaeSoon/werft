@@ -23,7 +23,7 @@
 | Kollegium | 에이전트 명부(정의, release, 관리 팀, 채널 연결 설정) | `agents` |
 | Musterrolle | 누구인지 확인하고, 해도 되는지 판정하고, 그 판정을 기록 | `access-control` |
 | Takelage | 에이전트에 달 것(skill, 원격 MCP 서버)을 들이고, 검사하고, 내줌 | `extensions/{skills,bundles,mcp,builtin}` |
-| Logbuch | 에이전트 기억: 종류(agent, channel, person), 범위 판정, 세션에 넣기, 쓰기, 콘솔에서 보기와 고치기, 보존. 이것은 맡을 범위이고, 지금 코드에는 표와 계약만 있음 | `memory` |
+| Logbuch | 에이전트 기억: 종류(agent, channel, person), 범위 판정, 세션에 넣기, 쓰기, 콘솔에서 보기와 고치기, 보존. 이것은 맡을 범위이고, 지금 코드에는 에이전트 기억 폴더의 거두기·되돌리기·격리 풀기·영구 삭제가 있음 | `memory` |
 | Lotse | 세션과 세션 사이의 협업. 앞으로 올 모듈이고 아직 폴더가 없음 | 없음 |
 
 Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입니다.
@@ -100,7 +100,7 @@ Werft는 제품 전체의 이름이고, 바깥에 내놓는 유일한 이름입�
 | `conversations` | Wache | platform · db | 결정·문맥은 대화 기능, 턴 큐·permit·호출 정산은 실행 책임(Kiel) |
 | `surface` | Wache | contracts · platform · db · route | 채널 연결 설정(binding, Slack 앱)은 Kollegium과 맞닿음 |
 | `extensions` | Takelage | platform · db · route | `skills` `bundles` `mcp` `builtin`. `builtin`(내장 werft MCP 서버와 그 안내)은 걸침: 제품 표면이고 호출 허가에 Kiel·Musterrolle이 관여 |
-| `memory` | Logbuch | db | 지금은 표와 계약만 있고 서비스·route가 없음 |
+| `memory` | Logbuch | platform · db | 에이전트 기억 폴더의 검사·상태 기계·store. route는 아직 없음 |
 | `github` | 걸침 | platform · db · route | 토큰 발급·작업 실행은 Kiel, App·workspace·에이전트 설정은 관리 권한 |
 | `usage` | 걸침 | platform · db · route | 집계는 Kiel, 사람별 열람 권한과 보고서는 Musterrolle·Kollegium |
 | `domain` | 공용 | contracts | 소속을 정하지 않은 계약 |

@@ -641,4 +641,71 @@ describe("a skill of a registered repository on the skill screens", () => {
       "BAD_REQUEST:repository_skill",
     );
   });
+  test("names as attachable only the versions the store attaches: approved, not archived, and a repository's only as it hands them out", async () => {
+    const { service, rows, unavailable } = setup();
+    const web = caller("web");
+    for (const body of ["one", "two", "three", "four", "five"])
+      await service.register(web, upload("research", body));
+    await service.register(web, upload("mine"));
+    const [manager, gateOnly, currentGateOnly, archived, waiting] = rows;
+    const mine = rows.at(-1);
+    if (
+      !manager ||
+      !gateOnly ||
+      !currentGateOnly ||
+      !archived ||
+      !waiting ||
+      !mine
+    )
+      throw new Error("not registered");
+    const gate = {
+      digest: "d".repeat(64),
+      baselineId: null,
+      generation: 1,
+      grantId: "grant",
+      treeSha: "t".repeat(40),
+      commit: "c".repeat(40),
+      at: new Date(0),
+      warnings: [],
+      notices: [],
+    };
+    // A manager approved it over a check's pass.
+    Object.assign(manager, { review: "approved", reviewedBy: USER, gate });
+    // A check approved it before managers did, and it is current no more.
+    Object.assign(gateOnly, {
+      review: "approved",
+      gateAutoApproved: true,
+      gate,
+    });
+    // The same, still the current version.
+    Object.assign(currentGateOnly, {
+      review: "approved",
+      gateAutoApproved: true,
+      gate,
+      current: true,
+    });
+    Object.assign(archived, {
+      review: "approved",
+      reviewedBy: USER,
+      gate,
+      archivedAt: new Date(0),
+    });
+    mine.review = "approved";
+    const attachableOf = async (name: string) =>
+      (await service.list(web)).items.find((item) => item.name === name)
+        ?.attachable_version_ids;
+    // An upload's approved version not archived is attached, whoever approved it.
+    expect(await attachableOf("research")).toEqual([
+      manager.id,
+      gateOnly.id,
+      currentGateOnly.id,
+    ]);
+    expect(await attachableOf("mine")).toEqual([mine.id]);
+    unavailable.set("research", "ok");
+    expect(await attachableOf("research")).toEqual([
+      manager.id,
+      currentGateOnly.id,
+    ]);
+    expect(waiting.review).toBe("pending");
+  });
 });

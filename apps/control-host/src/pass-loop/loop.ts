@@ -234,6 +234,9 @@ export async function runPassLoop(input: {
   };
   await writeStatus(config.statusFile, status, logger);
   let child: PassChild | undefined;
+  // Whether a wake, not the interval, started the pass: a pass that finds
+  // work without one is a wake that never came.
+  let woken = false;
   try {
     while (!signal?.aborted) {
       status.passDeadlineAt = new Date(
@@ -259,6 +262,7 @@ export async function runPassLoop(input: {
         if (!running(child.process)) child = undefined;
       }
       const durationMs = Math.round(performance.now() - started);
+      const startedBy = wakeup === undefined ? {} : { woken };
       // A pass cut short by shutdown is neither a success nor a failure.
       if (signal?.aborted) break;
       status.passDeadlineAt = null;
@@ -267,12 +271,16 @@ export async function runPassLoop(input: {
       if (result.outcome === "succeeded") {
         status.lastSuccessAt = now().toISOString();
         status.consecutiveFailures = 0;
-        logger.info(`${name} pass completed`, { duration_ms: durationMs });
+        logger.info(`${name} pass completed`, {
+          duration_ms: durationMs,
+          ...startedBy,
+        });
       } else if (result.outcome === "degraded") {
         status.lastDegradedAt = now().toISOString();
         status.consecutiveFailures = 0;
         logger.warn(`${name} pass completed degraded`, {
           duration_ms: durationMs,
+          ...startedBy,
         });
       } else if (result.outcome === "skipped") {
         status.lastSkippedAt = now().toISOString();
@@ -300,8 +308,9 @@ export async function runPassLoop(input: {
       // the failures out within a second and restart the process.
       if (wakeup === undefined || result.outcome === "failed") {
         await sleep(config.intervalMs, signal);
+        woken = false;
       } else {
-        await wakeup.wait(config.intervalMs, signal);
+        woken = await wakeup.wait(config.intervalMs, signal);
       }
     }
     return 0;
@@ -346,23 +355,27 @@ export class PassWakeup {
     this.#pending = false;
   }
 
-  /** Resolves after `ms`, on `signal`, or `coalesceMs` after a wake. */
-  wait(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  /**
+   * Resolves after `ms`, on `signal`, or `coalesceMs` after a wake; true
+   * for a wake.
+   */
+  wait(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
     return new Promise((resolve) => {
-      if (signal?.aborted) return resolve();
+      if (signal?.aborted) return resolve(false);
       let gathering: ReturnType<typeof setTimeout> | undefined;
-      const done = () => {
+      const done = (woken: boolean) => {
         clearTimeout(timer);
         clearTimeout(gathering);
-        signal?.removeEventListener("abort", done);
+        signal?.removeEventListener("abort", elapsed);
         this.#woken = undefined;
-        resolve();
+        resolve(woken);
       };
-      const timer = setTimeout(done, ms);
+      const elapsed = () => done(false);
+      const timer = setTimeout(elapsed, ms);
       this.#woken = () => {
-        gathering ??= setTimeout(done, this.#coalesceMs);
+        gathering ??= setTimeout(() => done(true), this.#coalesceMs);
       };
-      signal?.addEventListener("abort", done, { once: true });
+      signal?.addEventListener("abort", elapsed, { once: true });
       if (this.#pending) this.#woken();
     });
   }

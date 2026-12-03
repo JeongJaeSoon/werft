@@ -177,6 +177,7 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   } else if (role === "slack") {
     const { slackRoleStartup } = await import("./slack/main.ts");
     await slackRoleStartup(process.env);
+    wakeDatabaseUrl = queueDatabaseUrl(process.env);
   } else {
     const { reconcilerSettings } = await import("./reconciler/reconcile.ts");
     queueDatabaseUrl(process.env);
@@ -225,7 +226,12 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   let wakeListener: PassWakeListener | undefined;
   if (wakeDatabaseUrl !== undefined) {
     wakeup = new Wakeup();
-    wakeListener = await schedulerWakeListener(wakeDatabaseUrl, wakeup, logger);
+    wakeListener = await passWakeListener(
+      role,
+      wakeDatabaseUrl,
+      wakeup,
+      logger,
+    );
     // A first connect that fails retries in the background meanwhile.
     void wakeListener.start();
   }
@@ -277,7 +283,8 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   }
 }
 
-async function schedulerWakeListener(
+async function passWakeListener(
+  role: PassLoopRoleName,
   databaseUrl: string,
   wakeup: PassWakeup,
   logger: PassLoopLogger,
@@ -285,13 +292,21 @@ async function schedulerWakeListener(
   const { PassWakeListener, wakeSchedulerOn } = await import(
     "./pass-loop/wake.ts"
   );
-  const { SCHEDULER_WAKE_CHANNEL } = await import(
-    "@werft-ai/db/scheduler-wake"
-  );
+  const { channel, onNotice } =
+    role === "scheduler"
+      ? {
+          channel: (await import("@werft-ai/db/scheduler-wake"))
+            .SCHEDULER_WAKE_CHANNEL,
+          onNotice: wakeSchedulerOn(wakeup),
+        }
+      : {
+          channel: (await import("@werft-ai/db/slack-wake")).SLACK_WAKE_CHANNEL,
+          onNotice: () => wakeup.wake(),
+        };
   return new PassWakeListener(databaseUrl, {
-    channel: SCHEDULER_WAKE_CHANNEL,
-    applicationName: "werft:scheduler-listen",
-    onNotice: wakeSchedulerOn(wakeup),
+    channel,
+    applicationName: `werft:${role}-listen`,
+    onNotice,
     onListening: () => wakeup.wake(),
     logger,
   });

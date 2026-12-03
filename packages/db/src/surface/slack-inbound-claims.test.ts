@@ -15,6 +15,7 @@ import {
   slackInstallations,
   workspaces,
 } from "../schema.ts";
+import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
@@ -535,6 +536,52 @@ describe("claiming the Slack inbox", () => {
       conversationKey: null,
       claimToken: null,
     });
+  });
+
+  test("an event recorded to act on wakes the Slack role; a duplicate, one handled where it arrived or one rolled back wakes no one", async () => {
+    await settle();
+    const app = await agentApp();
+    const woken: string[] = [];
+    const unlisten = await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
+    try {
+      const event = (eventId: string) => ({
+        workspaceId: app.workspaceId,
+        agentId: app.agentId,
+        slackAppId: app.slackAppId,
+        teamId: app.teamId,
+        appId: app.appId,
+        eventId,
+        eventType: "app_mention",
+        eventSubtype: null,
+        eventTime: null,
+        status: "received" as const,
+        payload: {},
+        conversationKey: null,
+      });
+      expect(await inbox.record(event("Ev0WAKE"))).toBe("recorded");
+      expect(await inbox.record(event("Ev0WAKE"))).toBe("duplicate");
+      expect(
+        await inbox.record({
+          ...event("Ev0EDITED"),
+          status: "processed",
+          payload: null,
+        }),
+      ).toBe("recorded");
+      const rolledBack = db.transaction(async (tx) => {
+        await createPostgresSlackInboundEventStore(tx).record(
+          event("Ev0UNDONE"),
+        );
+        throw new Error("rolled back");
+      });
+      await expect(rolledBack).rejects.toThrow("rolled back");
+      // PGlite hands notices over after the statement that committed them.
+      await client.query("SELECT 1");
+      expect(woken).toEqual(["inbound"]);
+    } finally {
+      await unlisten();
+    }
   });
 
   test("two apps of one team keep one row each for one event_id; a retry is a duplicate", async () => {

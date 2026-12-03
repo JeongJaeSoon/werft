@@ -467,6 +467,34 @@ describe("presentTurnEvent", () => {
     });
   });
 
+  test("a turn that parked or whose parked requests lapsed says so; a lost wait and an engine's own event of that name do not", () => {
+    const waited = (stage: string) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "input_wait",
+          stage,
+          request_ids: ["toolu_1"],
+        },
+      });
+    expect(waited("parked")).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.inputWaitParked" }],
+    });
+    expect(waited("expired")).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [{ key: "session.event.inputWaitExpired" }],
+    });
+    expect(waited("lost")).toMatchObject({ summary: [{ text: "input_wait" }] });
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "input_wait", stage: "parked" },
+      }),
+    ).toMatchObject({ summary: [{ text: "input_wait" }] });
+  });
+
   test("a session moved to the next model of its series names both models", () => {
     expect(
       presentTurnEvent({

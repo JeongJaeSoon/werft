@@ -14,6 +14,19 @@ export const brandedUserIdSchema = z.guid().brand<"UserId">();
 export type UserId = z.infer<typeof brandedUserIdSchema>;
 export const parseUserId = (value: string): UserId =>
   brandedUserIdSchema.parse(value);
+/** A workspaces row's id, checked once where it enters a command of its owner. */
+export const brandedWorkspaceIdSchema = z.guid().brand<"WorkspaceId">();
+export type WorkspaceId = z.infer<typeof brandedWorkspaceIdSchema>;
+export const parseWorkspaceId = (value: string): WorkspaceId =>
+  brandedWorkspaceIdSchema.parse(value);
+/** An agents row's id, checked once where it enters a command of its owner. */
+export const brandedAgentIdSchema = z.guid().brand<"AgentId">();
+export type AgentId = z.infer<typeof brandedAgentIdSchema>;
+export const parseAgentId = (value: string): AgentId =>
+  brandedAgentIdSchema.parse(value);
+/** An attempts row's id. */
+export const brandedAttemptIdSchema = z.string().min(1).brand<"AttemptId">();
+export type AttemptId = z.infer<typeof brandedAttemptIdSchema>;
 export const turnIdSchema = z.string().min(1);
 export const attemptIdSchema = z.string().min(1);
 export const executionIdSchema = z.string().min(1);

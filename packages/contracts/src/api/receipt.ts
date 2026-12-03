@@ -196,6 +196,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_github_packages_allowlist",
   // One GitHub Packages request through the egress proxy, allowed or refused.
   "fetch_github_package",
+  // A public registry download held back because its release is too new.
+  "fetch_package",
   // Achievement rules: ids and versions only, never a definition's text.
   "create_achievement_category",
   "update_achievement_category",
@@ -306,6 +308,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",
+  // A person's action on one file of an agent's memory folder: a file put
+  // back to an earlier revision, deleted for good, or a held revision let
+  // in. The file's id, revisions and body hashes, never its text or path.
+  "revert_memory_file",
+  "purge_memory_file",
+  "release_memory_file",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

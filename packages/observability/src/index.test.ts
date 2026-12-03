@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   createLogger,
   logLevelFromEnv,
@@ -24,39 +24,6 @@ describe("structured logging", () => {
     });
     expect(sink.records[0]?.fields).not.toHaveProperty("event");
   });
-
-  test.each([false, true])(
-    "redacts sensitive text in log messages with includeMessageBodies=%s",
-    (includeMessageBodies) => {
-      const sink = new MemoryLogSink();
-      const logger = createLogger({ sinks: [sink], includeMessageBodies });
-      const canary = "SYNTHETIC_LOG_CANARY";
-      const keys = [
-        "password",
-        "api_key",
-        "access-key",
-        "authorization",
-        "token",
-        "credential",
-        "request_body",
-        "prompt",
-      ];
-
-      for (const key of keys) {
-        logger.error(`operation failed: ${key}=${canary}`);
-        logger.warn(`operation failed: ${key}: ${canary}`);
-      }
-
-      expect(sink.records).toHaveLength(keys.length * 2);
-      expect(
-        sink.records.every((record) => record.message === "[REDACTED]"),
-      ).toBe(true);
-      expect(JSON.stringify(sink.records).includes(canary)).toBe(false);
-
-      logger.info("checkpoint.completed");
-      expect(sink.records.at(-1)?.message).toBe("checkpoint.completed");
-    },
-  );
 
   test("redacts credentials, omits message bodies, and tolerates broken sinks", () => {
     const sink = new MemoryLogSink();
@@ -141,50 +108,283 @@ describe("structured logging", () => {
     expect(JSON.stringify(sink.records).includes(canary)).toBe(false);
   });
 
-  test("hides a named value that runs on into the next lines", () => {
-    const sink = new MemoryLogSink();
-    const logger = createLogger({ sinks: [sink] });
-    const canary = "canary-named-1552";
+  // Every value the generator plants is named canary..., so a leak is a
+  // canary in the written record.
+  const REDACTED = "[REDACTED]";
+  const canaryOf = (n: number) => `canary${n}x`;
 
-    logger.warn("cases", {
-      yaml: `config\npassword:\n  ${canary}\nafter`,
-      continued: `start\nprompt: first line\n${canary}`,
-      split: `start\npassword\n=${canary}`,
-      cr: `start\rtoken=${canary}\rafter`,
-      frame: `input: x\n    at ${canary} (/srv/app.ts:1:2)`,
-      inFrame: `Error\n    at f (/srv/password:${canary}:1:2)\nnext`,
-      blank: "start\npassword:\n\t\t \n\n",
+  test("a multi-line value loses the lines a secret spans and everything from a named value on, and keeps the rest", () => {
+    type Line = { raw: string; shown: string; hidden: boolean; named: boolean };
+    const line = (raw: string, hidden: boolean, named = false): Line => ({
+      raw,
+      shown: raw,
+      hidden,
+      named,
     });
-
-    expect(sink.records[0]?.fields).toEqual({
-      yaml: "config\n[REDACTED]",
-      continued: "start\n[REDACTED]",
-      split: "start\n[REDACTED]",
-      cr: "start\r[REDACTED]",
-      frame: "[REDACTED]",
-      inFrame: "Error\n[REDACTED]",
-      blank: "start\n[REDACTED]",
-    });
-    expect(JSON.stringify(sink.records).includes(canary)).toBe(false);
+    // Lines no rule points at.
+    const plain = fc
+      .constantFrom(
+        "start",
+        "end",
+        "worker.claimed",
+        "    at f (/srv/app.ts:1:2)",
+        "{",
+        "}",
+        "path /srv/a.ts",
+        "",
+        "  ",
+      )
+      .map((text) => [line(text, false)]);
+    // The login goes; the host, path and query say which call failed.
+    const url = fc.oneof(
+      fc
+        .tuple(fc.nat(), fc.constantFrom("", "?by=a@b"))
+        .map(([n, query]): Line[] => [
+          {
+            raw: `clone https://agent:${canaryOf(n)}@host.test/r.git${query}`,
+            shown: `clone https://${REDACTED}@host.test/r.git${query}`,
+            hidden: false,
+            named: false,
+          },
+        ]),
+      // A name in the query says a value follows, as it does anywhere else.
+      fc
+        .tuple(fc.nat(), fc.constantFrom("?token=", "?by=a&api_key="))
+        .map(([n, query]) => [
+          line(
+            `fetch https://host.test/r.git${query}${canaryOf(n)}`,
+            true,
+            true,
+          ),
+        ]),
+    );
+    const shaped = fc
+      .tuple(fc.constantFrom("sk-", "ghp_", "Bearer ", "AKIA"), fc.nat())
+      .map(([prefix, n]) => [
+        line(
+          `key ${prefix}${prefix === "AKIA" ? String(n).padStart(16, "0") : canaryOf(n)}`,
+          true,
+        ),
+      ]);
+    const across = fc
+      .nat()
+      .map((n) => [line("Bearer", true), line(canaryOf(n), true)]);
+    const named = fc.oneof(
+      fc
+        .tuple(
+          fc.constantFrom(
+            "password: ",
+            "token=",
+            "prompt: ",
+            "api_key=",
+            "authorization: ",
+          ),
+          fc.nat(),
+        )
+        .map(([name, n]) => [line(`${name}${canaryOf(n)}`, true, true)]),
+      fc
+        .nat()
+        .map((n) => [
+          line("password:", true, true),
+          line(`  ${canaryOf(n)}`, true, true),
+        ]),
+    );
+    type Case = { value: string; expected: string; planted: string[] };
+    const cases: fc.Arbitrary<Case> = fc
+      .tuple(
+        fc.array(fc.oneof(plain, plain, url, shaped, across, named), {
+          minLength: 1,
+          maxLength: 8,
+        }),
+        fc.constantFrom("\n", "\r\n", "\r"),
+      )
+      .map(([groups, eol]) => {
+        const lines = groups.flat();
+        const from = lines.findIndex((each) => each.named);
+        let expected = "";
+        let hiding = false;
+        for (const [index, each] of lines.entries()) {
+          const hide = each.hidden || (from !== -1 && index >= from);
+          if (!(hide && hiding)) {
+            expected +=
+              (index === 0 ? "" : eol) + (hide ? REDACTED : each.shown);
+          }
+          hiding = hide;
+        }
+        return {
+          value: lines.map((each) => each.raw).join(eol),
+          expected,
+          planted: [
+            ...lines.flatMap((each) => each.raw.match(/canary\d+x/g) ?? []),
+            ...lines.flatMap((each) => each.raw.match(/AKIA\d{16}/g) ?? []),
+          ],
+        };
+      });
+    const named1552 = "canary-named-1552";
+    const shaped1552 = "canary1552shaped";
+    const example = (value: string, expected: string, planted: string[]) => [
+      { value, expected, planted },
+    ];
+    assertProperty(
+      fc.property(cases, ({ value, expected, planted }) => {
+        const sink = new MemoryLogSink();
+        createLogger({ sinks: [sink] }).warn("cases", { log_tail: value });
+        expect(sink.records[0]?.fields).toEqual({ log_tail: expected });
+        const written = JSON.stringify(sink.records);
+        for (const secret of planted) expect(written).not.toContain(secret);
+      }),
+      {
+        examples: [
+          example(
+            `start\nfetch https://host.test/r.git?token=${named1552}\nafter`,
+            `start\n${REDACTED}`,
+            [named1552],
+          ),
+          example(
+            `config\npassword:\n  ${named1552}\nafter`,
+            `config\n${REDACTED}`,
+            [named1552],
+          ),
+          example(
+            `start\nprompt: first line\n${named1552}`,
+            `start\n${REDACTED}`,
+            [named1552],
+          ),
+          example(`start\npassword\n=${named1552}`, `start\n${REDACTED}`, [
+            named1552,
+          ]),
+          example(`start\rtoken=${named1552}\rafter`, `start\r${REDACTED}`, [
+            named1552,
+          ]),
+          example(`input: x\n    at ${named1552} (/srv/app.ts:1:2)`, REDACTED, [
+            named1552,
+          ]),
+          example(
+            `Error\n    at f (/srv/password:${named1552}:1:2)\nnext`,
+            `Error\n${REDACTED}`,
+            [named1552],
+          ),
+          example("start\npassword:\n\t\t \n\n", `start\n${REDACTED}`, []),
+          example(
+            `start\nkey sk-${shaped1552}\nend`,
+            `start\n${REDACTED}\nend`,
+            [shaped1552],
+          ),
+          example(
+            `start\nBearer\n${shaped1552}\nend`,
+            `start\n${REDACTED}\nend`,
+            [shaped1552],
+          ),
+          example(
+            "clone https://agent:pw@host.test/r.git\nnext",
+            `clone https://${REDACTED}@host.test/r.git\nnext`,
+            [],
+          ),
+        ],
+      },
+    );
   });
 
-  test("hides only the lines a secret-shaped value spans", () => {
-    const sink = new MemoryLogSink();
-    const logger = createLogger({ sinks: [sink] });
-    const canary = "canary1552shaped";
-
-    logger.warn("cases", {
-      one: `start\nkey sk-${canary}\nend`,
-      across: `start\nBearer\n${canary}\nend`,
-      url: "clone https://agent:pw@host.test/r.git\nnext",
-    });
-
-    expect(sink.records[0]?.fields).toEqual({
-      one: "start\n[REDACTED]\nend",
-      across: "start\n[REDACTED]\nend",
-      url: "clone https://[REDACTED]@host.test/r.git\nnext",
-    });
-    expect(JSON.stringify(sink.records).includes(canary)).toBe(false);
+  test("a message naming a sensitive value, or carrying a secret-shaped one, is hidden whole, with message bodies or without", () => {
+    const KEYS = [
+      "password",
+      "api_key",
+      "access-key",
+      "authorization",
+      "token",
+      "credential",
+      "request_body",
+      "prompt",
+    ];
+    type Piece = { raw: string; shown: string; hides: boolean };
+    const piece = fc.oneof(
+      fc
+        .constantFrom(
+          "operation",
+          "failed:",
+          "checkpoint.completed",
+          "at",
+          "/srv/a.ts",
+        )
+        .map((text): Piece => ({ raw: text, shown: text, hides: false })),
+      fc.nat().map(
+        (n): Piece => ({
+          raw: `https://agent:${canaryOf(n)}@host.test/r.git`,
+          shown: `https://${REDACTED}@host.test/r.git`,
+          hides: false,
+        }),
+      ),
+      fc.tuple(fc.constantFrom("?token=", "?by=a&api_key="), fc.nat()).map(
+        ([query, n]): Piece => ({
+          raw: `https://host.test/r.git${query}${canaryOf(n)}`,
+          shown: "",
+          hides: true,
+        }),
+      ),
+      fc.tuple(fc.constantFrom("sk-", "ghp_", "Bearer "), fc.nat()).map(
+        ([prefix, n]): Piece => ({
+          raw: `${prefix}${canaryOf(n)}`,
+          shown: "",
+          hides: true,
+        }),
+      ),
+      fc
+        .tuple(fc.constantFrom(...KEYS), fc.constantFrom("=", ": "), fc.nat())
+        .map(
+          ([name, mark, n]): Piece => ({
+            raw: `${name}${mark}${canaryOf(n)}`,
+            shown: "",
+            hides: true,
+          }),
+        ),
+    );
+    type Case = { message: string; expected: string; bodies: boolean };
+    const cases: fc.Arbitrary<Case> = fc
+      .tuple(fc.array(piece, { minLength: 1, maxLength: 6 }), fc.boolean())
+      .map(([pieces, bodies]) => ({
+        message: pieces.map((each) => each.raw).join(" "),
+        expected: pieces.some((each) => each.hides)
+          ? REDACTED
+          : pieces.map((each) => each.shown).join(" "),
+        bodies,
+      }));
+    const canary = "SYNTHETIC_LOG_CANARY";
+    const examples = [false, true].flatMap((bodies) =>
+      KEYS.flatMap((name) =>
+        [`${name}=${canary}`, `${name}: ${canary}`].map((said) => [
+          { message: `operation failed: ${said}`, expected: REDACTED, bodies },
+        ]),
+      ),
+    );
+    assertProperty(
+      fc.property(cases, ({ message, expected, bodies }) => {
+        const sink = new MemoryLogSink();
+        const logger = createLogger({
+          sinks: [sink],
+          includeMessageBodies: bodies,
+        });
+        logger.error(message);
+        expect(sink.records[0]?.message).toBe(expected);
+        const written = JSON.stringify(sink.records);
+        for (const planted of message.match(
+          /canary\d+x|SYNTHETIC_LOG_CANARY/g,
+        ) ?? []) {
+          expect(written).not.toContain(planted);
+        }
+      }),
+      {
+        examples: [
+          ...examples,
+          [
+            {
+              message: `fetch https://host.test/r.git?token=${canary} failed`,
+              expected: REDACTED,
+              bodies: false,
+            },
+          ],
+        ],
+      },
+    );
   });
 
   test("does not propagate logging preparation failures", () => {

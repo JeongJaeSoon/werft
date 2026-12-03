@@ -1,0 +1,243 @@
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import {
+  agedReadOf,
+  GO_LIST_LOOKUPS,
+  goEncode,
+  goInfoOf,
+  goVersionsToCheck,
+  infoDigest,
+  infoTimesOf,
+  unjudgedPackagePath,
+  withholdYoungInfo,
+  withholdYoungList,
+} from "./package-age-registries.ts";
+
+const CUTOFF = Date.parse("2026-11-26T00:00:00Z");
+
+describe("an encoded path", () => {
+  const PLAIN = [
+    ["npm", "/left-pad"],
+    ["npm", "/@types/node"],
+    ["npm", "/left-pad/1.3.0"],
+    ["npm", "/left-pad/-/left-pad-1.3.0.tgz"],
+    ["rubygems", "/info/mixpanel-ruby"],
+    ["rubygems", "/gems/mixpanel-ruby-3.6.0.gem"],
+    ["rubygems", "/downloads/nokogiri-1.16.0-x86_64-linux.gem"],
+    ["go", "/github.com/aws/smithy-go/@v/list"],
+    ["go", "/github.com/aws/smithy-go/@latest"],
+    ["go", "/github.com/aws/smithy-go/@v/v1.28.13.info"],
+    ["go", "/github.com/aws/smithy-go/@v/v1.28.13.zip"],
+  ] as const;
+
+  test("reads as the plain path, whichever of its characters are encoded", () => {
+    assertProperty(
+      fc.property(
+        fc.constantFrom(...PLAIN),
+        fc.array(fc.boolean(), { minLength: 64, maxLength: 64 }),
+        fc.boolean(),
+        ([registry, path], picks, lower) => {
+          const encoded = [...path]
+            .map((char, at) => {
+              if (!picks[at % 64]) return char;
+              const hex = char.charCodeAt(0).toString(16).padStart(2, "0");
+              return `%${lower ? hex : hex.toUpperCase()}`;
+            })
+            .join("");
+          const plain = agedReadOf(registry, path);
+          expect(plain).not.toBeNull();
+          expect(agedReadOf(registry, encoded)).toEqual(plain);
+        },
+      ),
+    );
+  });
+
+  test("encoded twice reads as nothing", () => {
+    expect(
+      agedReadOf("rubygems", "/gems/mixpanel%252Druby-3.6.0.gem"),
+    ).toBeNull();
+    expect(
+      agedReadOf("go", "/github.com/aws/smithy-go/%2540v/v1.28.13.zip"),
+    ).toBeNull();
+    expect(agedReadOf("npm", "/left-pad/-/left%252Dpad-1.3.0.tgz")).toBeNull();
+  });
+});
+
+describe("unjudgedPackagePath", () => {
+  test("is a package file or listing shape, never another endpoint", () => {
+    for (const [registry, path] of [
+      ["rubygems", "/info/mixpanel-ruby/"],
+      ["rubygems", "/gems/mixpanel-ruby.gem"],
+      ["go", "/github.com/aws/smithy-go/@v/list/"],
+      ["go", "/github.com/aws/smithy-go/@latest/"],
+      ["npm", "/left-pad/-/other-1.0.0.tgz"],
+    ] as const) {
+      expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
+        path,
+        unjudged: true,
+      });
+    }
+    for (const [registry, path] of [
+      ["rubygems", "/versions"],
+      ["rubygems", "/api/v1/versions/rack.json"],
+      ["go", "/sumdb/sum.golang.org/supported"],
+      ["npm", "/-/v1/search"],
+    ] as const) {
+      expect({ path, unjudged: unjudgedPackagePath(registry, path) }).toEqual({
+        path,
+        unjudged: false,
+      });
+    }
+  });
+});
+
+describe("agedReadOf", () => {
+  test("npm reads keep their package document and tarball", () => {
+    expect(agedReadOf("npm", "/@types%2fnode")).toEqual({
+      registry: "npm",
+      kind: "listing",
+      name: "@types/node",
+    });
+    expect(agedReadOf("npm", "/left-pad/-/left-pad-1.3.0.tgz")).toEqual({
+      registry: "npm",
+      kind: "download",
+      name: "left-pad",
+      version: "1.3.0",
+    });
+  });
+
+  test("a RubyGems /info is a listing and a .gem a download keyed as /info keys it", () => {
+    expect(agedReadOf("rubygems", "/info/aws-sdk-s3")).toEqual({
+      registry: "rubygems",
+      kind: "listing",
+      name: "aws-sdk-s3",
+    });
+    expect(
+      agedReadOf("rubygems", "/gems/nokogiri-1.19.7-x86_64-linux-gnu.gem"),
+    ).toEqual({
+      registry: "rubygems",
+      kind: "download",
+      name: "nokogiri",
+      version: "1.19.7-x86_64-linux-gnu",
+    });
+    expect(agedReadOf("rubygems", "/downloads/aws-sdk-s3-1.2.0.gem")).toEqual({
+      registry: "rubygems",
+      kind: "download",
+      name: "aws-sdk-s3",
+      version: "1.2.0",
+    });
+    for (const other of [
+      "/versions",
+      "/gems/rack.gem",
+      "/quick/Marshal.4.8/rack-1.0.0.gemspec.rz",
+    ]) {
+      expect(agedReadOf("rubygems", other)).toBeNull();
+    }
+  });
+
+  test("Go paths decode the module and version and keep the proxy's spelling", () => {
+    const base = "/github.com/!burnt!sushi/toml/@v/";
+    expect(agedReadOf("go", "/github.com/!burnt!sushi/toml/@v/list")).toEqual({
+      registry: "go",
+      kind: "listing",
+      name: "github.com/BurntSushi/toml",
+      version: null,
+      base,
+    });
+    expect(
+      agedReadOf("go", "/github.com/!burnt!sushi/toml/@latest"),
+    ).toMatchObject({
+      kind: "dated",
+      version: null,
+    });
+    expect(agedReadOf("go", `${base}v1.4.0.info`)).toMatchObject({
+      kind: "dated",
+      version: "v1.4.0",
+    });
+    for (const ext of ["mod", "zip"]) {
+      expect(agedReadOf("go", `${base}v1.4.0.${ext}`)).toMatchObject({
+        kind: "download",
+        version: "v1.4.0",
+      });
+    }
+    expect(agedReadOf("go", "/github.com/x/y")).toBeNull();
+    expect(agedReadOf("gosum", "/lookup/github.com/x/y@v1.0.0")).toBeNull();
+    expect(goEncode("github.com/BurntSushi/toml")).toBe(
+      "github.com/!burnt!sushi/toml",
+    );
+  });
+});
+
+describe("RubyGems /info", () => {
+  const info = [
+    "---",
+    "1.0.0 |checksum:aa,created_at:2026-11-01T00:00:00Z",
+    "1.1.0 racc:~> 1.4|checksum:bb,ruby:>= 3.2,created_at:2026-11-30T00:00:00Z",
+    "0.9.0 |checksum:cc",
+    "",
+  ].join("\n");
+
+  test("times are read per line key; a line without one has none", () => {
+    expect(infoTimesOf(info)).toEqual(
+      new Map([
+        ["1.0.0", Date.parse("2026-11-01T00:00:00Z")],
+        ["1.1.0", Date.parse("2026-11-30T00:00:00Z")],
+      ]),
+    );
+    expect(infoTimesOf("not an index")).toBeNull();
+  });
+
+  test("young lines and lines without a time are left out", () => {
+    const filtered = withholdYoungInfo(info, CUTOFF);
+    expect(filtered?.body).toBe(
+      "---\n1.0.0 |checksum:aa,created_at:2026-11-01T00:00:00Z\n",
+    );
+    expect(filtered?.held).toEqual([
+      { version: "1.1.0", publishedAt: "2026-11-30T00:00:00.000Z" },
+      { version: "0.9.0", publishedAt: "unknown" },
+    ]);
+  });
+
+  test("the digest is spelled as rubygems.org spells it", () => {
+    const body = new TextEncoder().encode("---\n");
+    expect(infoDigest(body)).toBe(
+      `sha-256="${createHash("sha256").update(body).digest("base64")}"`,
+    );
+  });
+});
+
+describe("Go", () => {
+  test(".info reads the version and time", () => {
+    const body = new TextEncoder().encode(
+      '{"Version":"v1.0.0","Time":"2026-11-01T00:00:00Z","Origin":{}}',
+    );
+    expect(goInfoOf(body)).toEqual({
+      version: "v1.0.0",
+      at: Date.parse("2026-11-01T00:00:00Z"),
+    });
+    expect(goInfoOf(new TextEncoder().encode("{}"))).toBeNull();
+    expect(goInfoOf(new TextEncoder().encode("nope"))).toBeNull();
+  });
+
+  test("only the highest versions are looked up", () => {
+    const versions = Array.from({ length: 30 }, (_, i) => `v1.${i}.0`);
+    const checked = goVersionsToCheck(versions);
+    expect(checked).toHaveLength(GO_LIST_LOOKUPS);
+    expect(checked[0]).toBe("v1.29.0");
+    expect(checked.at(-1)).toBe(`v1.${30 - GO_LIST_LOOKUPS}.0`);
+  });
+
+  test("a list leaves out versions known to be young and keeps the unknown", () => {
+    const times = new Map([
+      ["v1.0.0", Date.parse("2026-11-01T00:00:00Z")],
+      ["v1.2.0", Date.parse("2026-11-30T00:00:00Z")],
+    ]);
+    expect(
+      withholdYoungList(["v1.0.0", "v1.1.0", "v1.2.0"], times, CUTOFF),
+    ).toEqual({
+      body: "v1.0.0\nv1.1.0\n",
+      held: [{ version: "v1.2.0", publishedAt: "2026-11-30T00:00:00.000Z" }],
+    });
+  });
+});

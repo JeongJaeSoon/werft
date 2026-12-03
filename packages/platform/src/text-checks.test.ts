@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MASKED, maskSecrets, maskSecretsIn } from "./secrets.ts";
+import { MASKED, maskSecrets, maskSecretsIn } from "./text-checks.ts";
 
 // Built here, so no file holds a value shaped like a credential.
 const tail = "A1b2C3d4".repeat(5);

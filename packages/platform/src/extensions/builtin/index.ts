@@ -20,7 +20,6 @@ export {
   type WerftStatusFacts,
   type WerftStatusStore,
 } from "./parts/status.ts";
-export { MASKED, maskSecrets } from "./secrets.ts";
 export {
   createWerftMcpServer,
   WERFT_MCP_METHODS,
