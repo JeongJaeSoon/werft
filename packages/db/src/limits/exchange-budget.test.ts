@@ -658,39 +658,44 @@ describe("the account any turn's call is held on", () => {
             ).toEqual(choice);
           }
           const reservation = await reservationOf(exchangeId);
-          if (refused || choice === undefined) {
+          if (refused) {
             expect(reservation).toBeUndefined();
             return;
           }
-          const [account] =
-            reservation?.accountId == null
-              ? []
-              : await db
-                  .select()
-                  .from(budgetAccounts)
-                  .where(eq(budgetAccounts.id, reservation.accountId));
-          expect({
-            rootKind: reservation?.rootKind,
-            owner:
-              account === undefined
-                ? null
-                : { kind: account.ownerKind, id: account.ownerId },
-            reservedTokens: account?.reservedTokens ?? null,
-          }).toEqual({
-            rootKind: choice.rootKind,
-            owner:
-              choice.owner === null
-                ? null
-                : {
-                    kind: choice.owner.kind,
-                    id:
-                      choice.owner.kind === "user"
-                        ? choice.owner.userId
-                        : choice.owner.teamId,
-                  },
-            reservedTokens: choice.owner === null ? null : 33_968,
-          });
-          // Another person's turn starts: the same open again keeps the account.
+          if (choice === undefined) {
+            expect(reservation).toBeUndefined();
+          } else {
+            const [account] =
+              reservation?.accountId == null
+                ? []
+                : await db
+                    .select()
+                    .from(budgetAccounts)
+                    .where(eq(budgetAccounts.id, reservation.accountId));
+            expect({
+              rootKind: reservation?.rootKind,
+              owner:
+                account === undefined
+                  ? null
+                  : { kind: account.ownerKind, id: account.ownerId },
+              reservedTokens: account?.reservedTokens ?? null,
+            }).toEqual({
+              rootKind: choice.rootKind,
+              owner:
+                choice.owner === null
+                  ? null
+                  : {
+                      kind: choice.owner.kind,
+                      id:
+                        choice.owner.kind === "user"
+                          ? choice.owner.userId
+                          : choice.owner.teamId,
+                    },
+              reservedTokens: choice.owner === null ? null : 33_968,
+            });
+          }
+          // Another person's turn starts: the same open again keeps the
+          // account, or still holds none.
           await db
             .update(turns)
             .set({ status: "completed" })
@@ -795,6 +800,16 @@ describe("the account a running turn's calls are held on", () => {
     expect((await accountOf(person))?.reservedTokens).toBe(
       reservationTokens(smaller),
     );
+  });
+
+  test("an open held on the session's limit alone is replayed so after a turn starts", async () => {
+    const who = await sessionOf();
+    const first = await open(who);
+    expect(first.budget).toBeUndefined();
+    await who.run(web(crypto.randomUUID()));
+    const again = await open(who, first.exchangeId);
+    expect(again.budget).toBeUndefined();
+    expect(again.opened).toEqual({ outcome: "open" });
   });
 
   test("two people's turns in one session are each charged to their own account", async () => {
