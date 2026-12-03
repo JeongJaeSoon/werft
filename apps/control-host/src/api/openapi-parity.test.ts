@@ -35,6 +35,7 @@ import type {
   JudgmentReviewService,
   LinkedAccountService,
   MemberService,
+  MemoryRefusalListService,
   PendingRequestService,
   PullRequestService,
   PushRequestService,
@@ -113,6 +114,7 @@ import {
 import { registerInstallationConfigRoutes } from "./routes/limits/installation-config.ts";
 import { registerInstallationStatusRoutes } from "./routes/limits/installation-status.ts";
 import { registerLostCheckpointNoticeRoutes } from "./routes/limits/lost-checkpoint-notices.ts";
+import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts";
 import {
   registerAchievementRoutes,
   registerSessionAchievementRoutes,
@@ -211,6 +213,7 @@ function apiApp() {
       });
       registerSlackJudgmentRoutes(router, {} as JudgmentReviewService);
       registerConversationTurnRoutes(router, {} as ConversationTurnListService);
+      registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

@@ -1,0 +1,55 @@
+---
+title: "Memory"
+description: Where an agent's memory folder lives, what is harvested or thrown away, and where to see what was not taken in
+---
+
+Each agent has one memory folder. A session's engine reads and writes it as files, and when a turn ends the server harvests the changed files and lays them out again for later sessions. File bodies are kept on the server as revisions, and earlier revisions are not deleted.
+
+## Where the folder is
+
+It is the `.memory` folder under the HOME of the engine the session runs. When an attempt starts, the folder is laid out with the server's current revisions. The worker reads only this place. A copy or move under another name inside HOME is not harvested.
+
+Moving the whole folder to another name hands its files in as deleted. The server's revisions stay.
+
+## Access levels and the ceiling
+
+Memory reaches a turn at one of three levels.
+
+| Level | In the turn |
+| --- | --- |
+| `off` | The folder is not laid out |
+| `read_only` | The folder is laid out, but what changed is thrown away when the turn ends and the folder is put back |
+| `read_write` | The folder is laid out, and the changed files are harvested when the turn ends |
+
+The lowest of three values decides: the agent's setting (default `off`), the workspace ceiling (default `read_write`), and each turn's judgment. A turn is judged `read_write` only when a member sent it directly in a session the whole workspace sees. A turn from Slack also needs its sender to be a member and its channel to be shared with no outside organization. Any other turn, and every conversation turn, is `read_only`. Within a session it only goes down. The setting and the ceiling are read again at the harvest, so lowering them to `read_only` after a turn was handed out refuses that turn's harvest too.
+
+There is no console screen or API yet that changes the agent's setting or the workspace ceiling.
+
+What the folder holds has limits.
+
+- Only Markdown (`.md`) files are memory files. A path is at most three segments deep from the folder (`a/b/c.md`) and 200 characters long.
+- One file is at most 32 KiB.
+- The whole folder is at most 200 files and 1 MiB.
+
+## What is harvested and what is thrown away
+
+Only a turn that reached its end (`completed`) and a turn paused waiting for a person's answer are harvested. What a failed turn, a stopped turn (`interrupted`), a turn whose result is unknown, or a turn whose finalize was not accepted wrote is thrown away, and the folder is put back.
+
+A harvested turn's files are checked one by one. A file whose path breaks the rules, that is over a size limit, or that holds a secret or a variable value is not taken in. A file with text that looks like instructions or with hidden characters is quarantined and stays out of the folder. When one file is not taken in, the turn's other files are still harvested.
+
+## Line merging
+
+When two sessions change the same file from the same revision, the lines both sessions added stay. The later session's change is merged line by line: lines it took out are taken out, and lines it added are appended to the end of the file.
+
+When two sessions change the same line differently, both lines stay in the file, and the later session is told about that line once, when its next turn starts. If the attempt ends before then there is no notice, and the line stays in the file. A merged file over 32 KiB is not taken in, and the current revision stays.
+
+## What was not taken in
+
+Each file not taken in, and each turn refused whole, is recorded as one line. No body is kept.
+
+- Console: the **Not taken into memory** table on the agent's **Memory** tab. Time, reason and path, newest first. When the same file was refused more than once, its first time is shown under its last. A turn refused whole shows the path `(whole turn)`.
+- API: `GET /v1/agents/{id}/memory/refusals`. A turn refused whole has the path `(turn)`.
+
+Only workspace owners and admins and the agent's admins can see it. An API key cannot.
+
+The path is as it was cleaned up at the refusal. Control characters and the bytes of a name that is no UTF-8 are written as `%XX`, and a directory ends in `/`. The screen does not draw characters that reorder or hide text; it names them, as in `⟨U+202E⟩`. File sizes are not recorded. A file refused for its size shows a size limit as its reason.

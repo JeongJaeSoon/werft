@@ -13,6 +13,7 @@ export const AGENT_TABS = [
   "card",
   "release",
   "access",
+  "memory",
   "admins",
   "slack",
   "github",

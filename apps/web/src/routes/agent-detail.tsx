@@ -50,6 +50,7 @@ import { CardTab } from "./agent-detail/card-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
 import { saveFailureText } from "./agent-detail/effective-behavior.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
+import { MemoryTab } from "./agent-detail/memory.tsx";
 import {
   AGENT_TABS,
   type AgentTab,
@@ -280,6 +281,13 @@ function AgentView({
           outcomeAt={outcomeAt}
           unbound={activation.unbound}
           credentialsTitle={credentialsTitle}
+        />
+      </TabsContent>
+      <TabsContent {...tabPanel("memory")}>
+        <MemoryTab
+          agentId={agent.id}
+          manages={manages}
+          mounted={hasShown("memory")}
         />
       </TabsContent>
       <TabsContent {...tabPanel("admins")}>

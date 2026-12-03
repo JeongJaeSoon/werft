@@ -6,6 +6,7 @@ import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import {
   closeSlackOutboxChains,
   dropOutOfScopeSlackRefs,
+  SLACK_GUARD_CLOSES_MAX,
   slackGuardSource,
   slackOutboxGuard,
   stripSlackGroupMentions,
@@ -63,12 +64,12 @@ const isSubsequence = (part: string, whole: string) => {
 // What Slack would draw as a group mention, outside code.
 const RENDERED_MENTION =
   /<!(?:here|channel|everyone|subteam\^)|(?:^|[ \t\n])@(?:here|channel|everyone)(?![A-Za-z0-9])/i;
-const rendersMention = (text: string) => {
+const rendersMention = (text: string, mention = RENDERED_MENTION) => {
   let found = false;
   mapCodeAndText(
     text,
     (part) => {
-      if (RENDERED_MENTION.test(part)) found = true;
+      if (mention.test(part)) found = true;
       return part;
     },
     (code) => code,
@@ -306,6 +307,141 @@ describe("closing the chains a guard pass leaves, in one read", () => {
         SCOPE,
       ).text,
     ).toBe(words);
+  });
+});
+
+// A group mention as Slack draws it: a control that is closed, or the word.
+const DRAWN_MENTION =
+  /<!(?:here|channel|everyone)(?:\|[^<>\n]*)?>|<!subteam\^[^<>\n]*>|(?:^|[ \t\n])@(?:here|channel|everyone)(?![A-Za-z0-9])/i;
+// Forms split open with what came before put inside, level on level.
+const NEST_FORMS = [
+  "<!subteam^S0|t>",
+  "<!channel|a>",
+  "@everyone",
+  "<#C08AWAY222>",
+  "<C08AWAY222>",
+  "slack.com/archives/C0BADBAD12",
+  "[t](https://slack.com/archives/C08AWAY222)",
+  "[](2)",
+  "[",
+  "](",
+  ")",
+];
+const referenceNestText = fc
+  .tuple(
+    fc.constantFrom(...NEST_FORMS),
+    fc.array(
+      fc.tuple(
+        fc.constantFrom(...NEST_FORMS),
+        fc.nat({ max: 1_000 }),
+        fc.constantFrom("", "", "", "a", " ", "\n"),
+      ),
+      { minLength: 5, maxLength: 30, size: "max" },
+    ),
+  )
+  .map(([core, levels]) => {
+    let text = core;
+    for (const [form, at, before] of levels) {
+      const cut = form.length === 1 ? 1 : 1 + (at % (form.length - 1));
+      text = before + form.slice(0, cut) + text + form.slice(cut);
+    }
+    return text;
+  });
+
+// A link whose text opens a group control that a reference taken out of its
+// target closes only after the link: the shape one closing read leaves.
+const acrossLinkText = fc
+  .tuple(
+    fc.constantFrom("", "[", "a ["),
+    fc.constantFrom(
+      ["", "<!subteam^", ""],
+      ["<!channel[<#", "<!subteam^", ""],
+      ["<!s", "<!subteam^", "ubteam^>"],
+      ["@ever<#[", "<!subteam^", "yone"],
+    ),
+    fc.constantFrom(
+      "<#<#C0999999999>>",
+      "<#C08AW<#C0999999999>AY222>",
+      "C08AW<#C0999999999>AY222",
+    ),
+    fc.constantFrom("", "2"),
+    fc.constantFrom(")>", ")>>", "2)>", ")>>](2)>"),
+  )
+  .map(([lead, [head, open, tail], reference, after, close]) => {
+    const bracket = lead.includes("[") || head.includes("[") ? "" : "[";
+    return `${lead}${head}${bracket}${open}](${reference}${after}${close}${tail}`;
+  });
+
+describe("the guard's output is a fixed point", () => {
+  test("guarded again it stays as it is, and Slack draws no group mention in it", () => {
+    assertProperty(
+      fc.property(
+        claim,
+        fc.oneof(referenceNestText, acrossLinkText, EVERY_TEXT),
+        (claim, text) => {
+          const guarded = slackOutboxGuard(claim).guard(text);
+          expect(slackOutboxGuard(claim).guard(guarded)).toBe(guarded);
+          expect(rendersMention(guarded, DRAWN_MENTION)).toBe(false);
+        },
+      ),
+      { runs: 6_000 },
+    );
+  });
+
+  // The closing read leaves a chain in each; one more pass left a mention.
+  test.each([
+    ["<!channel[<#<!subteam^](a<#<C08AWAY22>>)>>](2)>", ""],
+    ["[<!s<!subteam^](<slack.com/e[<C08AWAY22](2)2>2)>ubteam^>", "["],
+    ["@ever<#[<!subteam^](<C08AW<#>0123>2)>>yone", ""],
+  ])(
+    "a chain the closing read leaves is closed too: %p is guarded to %p",
+    (text, expected) => {
+      expect(slackOutboxGuard(IN_SCOPE).guard(text)).toBe(expected);
+    },
+  );
+
+  // Each level of this nest takes one more closing read.
+  const levels = (depth: number) =>
+    `keep ${"<!channel[<#<!subteam^](a<#".repeat(depth)}<C08AWAY22>${">)>>](2)>".repeat(depth)} tail`;
+
+  test("a text is closed at most four times, then comes out empty", () => {
+    expect(SLACK_GUARD_CLOSES_MAX).toBe(4);
+    expect(slackOutboxGuard(IN_SCOPE).guard(levels(3))).toBe("keep tail");
+    expect(slackOutboxGuard(IN_SCOPE).guard(levels(4))).toBe("");
+  });
+
+  test("a row whose text is past the cap goes out as the line alone", async () => {
+    const post = await delivered(levels(4));
+    expect(post?.text).toBe("The answer is done. See it on the web");
+  });
+
+  test("a 160k nest past the cap comes out empty in time", () => {
+    const text = levels(4_300);
+    const { guard } = slackOutboxGuard(IN_SCOPE);
+    const started = performance.now();
+    expect(guard(text)).toBe("");
+    expect(performance.now() - started).toBeLessThan(500);
+  }, 120_000);
+});
+
+// The closing read alone: the guard's next pass would hide what it misses.
+describe("the closing read", () => {
+  test.each([
+    ["a mention joined in capitals", "<!HE<!here>RE> after", true, "after"],
+    [
+      "a capital mention a reference's removal completes",
+      "<!HERE<#C0999999999>> after",
+      false,
+      "after",
+    ],
+    [
+      "a mention a new code fence brings out of code",
+      "``@here` <!here>``",
+      true,
+      "`````",
+    ],
+  ])("takes out %s", (_, text, own, expected) => {
+    expect(closeSlackOutboxChains(text, own, SCOPE, [])).toBe(expected);
   });
 });
 

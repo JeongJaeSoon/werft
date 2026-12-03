@@ -3790,6 +3790,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agents/{id}/memory/refusals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What harvests left out of the agent's memory folder, newest first
+         * @description The files a turn's harvest did not take into the agent's memory folder, and the turns refused whole, newest `last_at` first (ties by path, then by the body's hash, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item stands for one path and body: the same body refused again moves its `last_at` and takes the latest `reason`; `first_at` stays. `path` is as the refusal recorded it: relative to the folder, cut to 200 characters, a control character written as the `%XX` of its UTF-8 bytes, a name that is no UTF-8 written with `%XX` too, a directory ending in `/`, and `(turn)` for a turn refused whole, whose `reason` is why (`no_turn`, `other_agent`, `memory_off`, `memory_not_mounted` or `turn_not_read_write`). A file's `reason` is `path`, `size`, `file_count`, `folder_size`, `secret`, `variable_value`, `sources_overflow`, `source_deleted` or `check_failed`. The body and its hash are never returned, nor the file's size. Admins and the agent's admins; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["listMemoryHarvestRefusals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/slack/instructions-head": {
         parameters: {
             query?: never;
@@ -5723,6 +5745,11 @@ export interface components {
             limit: number;
             /** @enum {string} */
             initiator?: "person" | "agent";
+        };
+        ListMemoryHarvestRefusalsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
         };
         ListMyTeamsQuery: {
             cursor?: string;
@@ -15265,6 +15292,18 @@ export interface components {
                     url: string;
                 } | null;
                 thread_task_session_id: string | null;
+            }[];
+            next_cursor: string | null;
+        };
+        ListMemoryHarvestRefusalsResponse: {
+            items: {
+                path: string;
+                /** @enum {string} */
+                reason: "path" | "size" | "file_count" | "folder_size" | "secret" | "variable_value" | "sources_overflow" | "source_deleted" | "check_failed" | "no_turn" | "other_agent" | "memory_off" | "memory_not_mounted" | "turn_not_read_write";
+                /** Format: date-time */
+                first_at: string;
+                /** Format: date-time */
+                last_at: string;
             }[];
             next_cursor: string | null;
         };
@@ -43018,6 +43057,131 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["ListConversationTurnsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listMemoryHarvestRefusals: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the agent's harvest refusals. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "path": "(turn)",
+                     *           "reason": "turn_not_read_write",
+                     *           "first_at": "2026-12-03T00:00:09.000Z",
+                     *           "last_at": "2026-12-03T00:00:09.000Z"
+                     *         },
+                     *         {
+                     *           "path": "notes/keys.md",
+                     *           "reason": "secret",
+                     *           "first_at": "2026-12-02T00:00:00.000Z",
+                     *           "last_at": "2026-12-02T00:00:05.000Z"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListMemoryHarvestRefusalsResponse"];
                 };
             };
             /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */

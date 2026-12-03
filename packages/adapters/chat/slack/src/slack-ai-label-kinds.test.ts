@@ -149,10 +149,7 @@ describe("the AI line on outbox rows", () => {
         weight: 2,
         arbitrary: fc
           .array(word, { minLength: 1, maxLength: 8 })
-          // A space after: inline code right after inline code is left out
-          // until the cut stops adding a backtick there (the test.failing
-          // below).
-          .map((words) => `\`${words.join(" ")}\` `),
+          .map((words) => `\`${words.join(" ")}\``),
       },
       {
         weight: 2,
@@ -193,7 +190,7 @@ describe("the AI line on outbox rows", () => {
         weight: 1,
         arbitrary: fc
           .integer({ min: 1, max: 2_000 })
-          .map((n) => `\`${"z ".repeat(n)}\` `),
+          .map((n) => `\`${"z ".repeat(n)}\``),
       },
     );
   const answerOf = (solid: boolean, about: number) =>
@@ -212,6 +209,18 @@ describe("the AI line on outbox rows", () => {
   // an example. Every delivery runs the guard, whose link search slows with
   // a word's length squared (25 ms for 3000 characters): its runs have spaces.
   const post = answerOf(false, 12_000);
+  // Only an answer is long enough for sections; every other kind goes
+  // through the same cut, so short text covers its line.
+  const LONG = new Set<SurfaceOutboxKind>(["reply", "conversation_reply"]);
+  const brief = fc
+    .array(
+      fc.oneof(
+        word,
+        fc.constantFrom(" ", "\n", "&", "<", "*so*", "🚀", "`so`"),
+      ),
+      { minLength: 1, maxLength: 20 },
+    )
+    .map((pieces) => `go ${pieces.join("")}`);
   const answer = answerOf(true, 60_000);
 
   // Slack's limits: a post's text, 50 blocks, 3000 characters a section.
@@ -231,12 +240,13 @@ describe("the AI line on outbox rows", () => {
     await assertProperty(
       fc.asyncProperty(
         post,
+        brief,
         fc.constantFrom("ko", "ja", "en", undefined),
         // A requester's name as people write it, too long for the line too.
         fc.option(fc.stringMatching(/^[a-z ]{0,120}$/), { nil: null }),
         fc.boolean(),
         fc.boolean(),
-        async (text, locale, requestedBy, refuseBlocks, edit) => {
+        async (text, short, locale, requestedBy, refuseBlocks, edit) => {
           for (const kind of SURFACE_OUTBOX_KIND_VALUES) {
             const labelled = LINE[kind];
             if (labelled === undefined) {
@@ -251,8 +261,7 @@ describe("the AI line on outbox rows", () => {
                 row(kind, {
                   body: {
                     ...body,
-                    // A card's text is its own renderer's, cut there.
-                    text: kind === "input_notice" ? text.slice(0, 3_000) : text,
+                    text: LONG.has(kind) ? text : short,
                     ...(locale === undefined ? {} : { locale }),
                   },
                   ...(progress ? { progressKey: "build" } : {}),
@@ -275,6 +284,14 @@ describe("the AI line on outbox rows", () => {
               const last = sent.at(-1);
               expect(last?.text).toEndWith(`\n\n${slackAiLabelText(locale)}`);
               expect(last?.text?.split("Werft")).toHaveLength(2);
+              // Whole, or cut with "…" before the line.
+              const said = last?.text?.slice(
+                0,
+                -`\n\n${slackAiLabelText(locale)}`.length,
+              );
+              if (LONG.has(kind) && said !== slackOutboxText({ text })) {
+                expect(said).toEndWith("…");
+              }
               if (last?.blocks === undefined || last.blocks.length === 0) {
                 // Text alone only once Slack refused the blocks.
                 expect(refused).toBe(true);
@@ -298,10 +315,11 @@ describe("the AI line on outbox rows", () => {
       {
         runs: 12,
         examples: [
-          ["Done.", "ko", "Ada", false, false],
-          ["Done.", "ko", "Ada", true, true],
-          ["Done.", "ko", null, false, false],
-          ["&".repeat(16_000), "en", "Ada", false, false],
+          ["Done.", "Done.", "ko", "Ada", false, false],
+          ["Done.", "Done.", "ko", "Ada", true, true],
+          ["Done.", "Done.", "ko", null, false, false],
+          // The one run that reaches Slack's 40 000: the line's room in the cut.
+          ["&".repeat(16_000), "Done.", "en", "Ada", false, false],
         ],
       },
     );
@@ -375,7 +393,8 @@ describe("the AI line on outbox rows", () => {
    * Whether sections read back as the text they were cut from. A cut inside
    * code closes it and the next section opens it again; inline code is cut
    * only where it begins its section. A cut outside code stands for the line
-   * break or space it falls on, inside code for a line break alone. Nothing
+   * break or space it falls on, inside code for a line break alone; space
+   * that would be a section alone is left out, as Slack refuses one. Nothing
    * else is added or lost.
    */
   const readsBack = (text: string, pieces: string[]) => {
@@ -389,9 +408,11 @@ describe("the AI line on outbox rows", () => {
       const said = piece.slice(reopen.length);
       const end = at + said.length;
       if (text.slice(at, end) === said && within(end) === undefined) {
-        const next = text[end] === "\n" || text[end] === " " ? end + 1 : end;
-        if (from(index + 1, index === pieces.length - 1 ? end : next, "")) {
-          return true;
+        let space = end;
+        while (text[space] === "\n" || text[space] === " ") space += 1;
+        const least = space > end ? end + 1 : end;
+        for (let next = space; next >= least; next -= 1) {
+          if (from(index + 1, next, "")) return true;
         }
       }
       for (const [close, open] of [
@@ -458,18 +479,21 @@ describe("the AI line on outbox rows", () => {
     );
   });
 
-  // Found by the property above, left out of its answers until fixed.
-  test.failing(
-    "adjacent inline code at a section's end gains one backtick in the next",
-    () => {
-      const text = `${"x".repeat(2_985)}\`aa\`\`${"b".repeat(17)}\`${"x".repeat(50)}`;
+  // The first was found by the property above. Both cuts once added a
+  // backtick to the next section.
+  test("a section's end between inline code and the backtick after it adds no backtick", () => {
+    for (const text of [
+      `${"x".repeat(2_985)}\`aa\`\`${"b".repeat(17)}\`${"x".repeat(50)}`,
+      // A backtick of text right after the code, the cut between them.
+      `${"x".repeat(2_992)}\`aa\`\`${"b".repeat(50)}`,
+    ]) {
       const pieces = (
         (slackTextSections(text) ?? []) as { text: { text: string } }[]
       ).map((block) => block.text.text);
       expect(pieces.length).toBeGreaterThan(1);
       expect(readsBack(text, pieces)).toBe(true);
-    },
-  );
+    }
+  });
 
   test("a reply with a table never passes 50 blocks: one that would goes as text, with the line once", async () => {
     // Lines too long for two in a section: each a section of its own.

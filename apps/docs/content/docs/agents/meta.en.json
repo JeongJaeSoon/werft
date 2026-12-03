@@ -1,4 +1,4 @@
 {
   "title": "Agents",
-  "pages": ["create", "instructions-and-roles", "permissions"]
+  "pages": ["create", "instructions-and-roles", "permissions", "memory"]
 }

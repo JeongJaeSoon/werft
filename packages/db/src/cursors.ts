@@ -101,6 +101,32 @@ export function rethrowCursorCastError(error: unknown): never {
   throw error;
 }
 
+// A memory folder's refusals page on (last_at, path, body hash), newest
+// first: the three make a row's key under its agent.
+export type MemoryRefusalCursor = {
+  last_at: string;
+  path: string;
+  sha: string;
+};
+
+export function encodeMemoryRefusalCursor(cursor: MemoryRefusalCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeMemoryRefusalCursor(value: string): MemoryRefusalCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.last_at === "string" &&
+    PG_TIMESTAMPTZ_TEXT.test(parsed.last_at) &&
+    typeof parsed.path === "string" &&
+    parsed.path.length > 0 &&
+    parsed.path.length <= 400 &&
+    typeof parsed.sha === "string" &&
+    /^[0-9a-f]{64}$/.test(parsed.sha)
+      ? { last_at: parsed.last_at, path: parsed.path, sha: parsed.sha }
+      : undefined,
+  );
+}
+
 // Turns page in FIFO order; the cursor is the last sequence on the page.
 export type TurnCursor = { sequence: number };
 
