@@ -135,7 +135,7 @@ On a worker image change, upgrade retains the old image in the state directory's
 <a id="runtime-버전의-공통-준비" />
 ### Shared runtime version preparation
 
-An SDK upgrade release changes the runtime version the image ships. A release pins the runtime version its image shipped when it was made, and its sessions run that version. A new session on a release whose version neither the current nor the previous image ships is refused with `UNSUPPORTED_CAPABILITY`; release that agent again. Checkpoints resume only on images with the same engine/SDK/CLI combination they were made with, regardless of this check. For Kubernetes (helm) rollback steps and cautions, see [Kubernetes upgrade § Rollback](/run-server/self-hosting/upgrade-kubernetes#되돌리기).
+An SDK upgrade release changes the runtime version the image ships. A release pins the runtime version its image shipped when it was made. A new session runs the engine version of the worker image it launches on, not that one, and does not follow the pinned version's behavior, so upgrade the worker image too to get a newer engine's behavior. When neither the current nor the previous image ships the pinned version and that version's built-in tool list (names and aliases) also differs from the image versions', a new session is refused with `UNSUPPORTED_CAPABILITY`; release that agent again. Checkpoints resume only on images with the same engine/SDK/CLI combination they were made with, regardless of this check. For Kubernetes (helm) rollback steps and cautions, see [Kubernetes upgrade § Rollback](/run-server/self-hosting/upgrade-kubernetes#되돌리기).
 
 <a id="릴리스별-작업" />
 ## Per-release tasks
