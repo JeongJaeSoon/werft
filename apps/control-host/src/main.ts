@@ -141,6 +141,10 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   let passEnv: Record<string, string> | undefined;
   let everyImageRetracted = false;
   let checkNodes: ((logger: PassLoopLogger) => Promise<void>) | undefined;
+  let inspect: {
+    read: () => Promise<readonly string[]>;
+    watchMs: number;
+  } | null = null;
   let wakeDatabaseUrl: string | undefined;
   // The passes would refuse a bad setting one by one; refuse it here, once.
   if (role === "scheduler") {
@@ -165,6 +169,11 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
       "./scheduler/node-capacity.ts"
     );
     checkNodes = nodeCapacityCheckFor(process.env, execution, resources);
+    const { INSPECT_WATCH_MS, inspectedReaderFor } = await import(
+      "./scheduler/inspected-addresses.ts"
+    );
+    const read = inspectedReaderFor(process.env, execution);
+    inspect = read === null ? null : { read, watchMs: INSPECT_WATCH_MS };
   } else if (role === "slack") {
     const { slackRoleStartup } = await import("./slack/main.ts");
     await slackRoleStartup(process.env);
@@ -191,11 +200,27 @@ async function supervise(role: PassLoopRoleName): Promise<number> {
   // Every address of this process, for the API to hold off a private
   // upstream: its name answers with one of them alone.
   const { startRoleAddressReports } = await import("./api/address-reports.ts");
-  const addressReports = startRoleAddressReports(
+  const ownReports = startRoleAddressReports(
     role,
     queueDatabaseUrl(process.env),
     logger,
   );
+  // And, where the deployment names them, every address of the containers
+  // that say nothing themselves, read from the daemon this scheduler holds.
+  const inspectedReports =
+    inspect === null
+      ? null
+      : startRoleAddressReports(
+          "inspected",
+          queueDatabaseUrl(process.env),
+          logger,
+          inspect,
+        );
+  const addressReports = {
+    stop: async () => {
+      await Promise.all([ownReports.stop(), inspectedReports?.stop()]);
+    },
+  };
   let wakeup: PassWakeup | undefined;
   let wakeListener: PassWakeListener | undefined;
   if (wakeDatabaseUrl !== undefined) {

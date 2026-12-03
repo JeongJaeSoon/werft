@@ -32,11 +32,7 @@ export const skillReviewSchema = z.enum([
   "rejected",
   "superseded",
 ]);
-export const skillAttachmentModeSchema = z.enum([
-  "required",
-  "optional",
-  "forbidden",
-]);
+export const skillAttachmentModeSchema = z.enum(["required", "forbidden"]);
 
 /**
  * Whether a new session may take the skill an attachment names. Only a skill
@@ -400,7 +396,7 @@ export const putSkillAttachmentRequestSchema = z.union([
         description:
           "Follow the skill's current version: each new session takes the one current when it starts.",
       }),
-      mode: z.enum(["required", "optional"]),
+      mode: z.enum(["required"]),
     })
     .strict(),
 ]);

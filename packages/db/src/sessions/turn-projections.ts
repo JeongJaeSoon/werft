@@ -143,6 +143,30 @@ export const sessionLimitOfTurn = sql<SessionRefusedLimit | null>`(
   END
 )`;
 
+/**
+ * Why the turn left the workspace's MCP servers unused: an exchange of it the
+ * egress refused as `mcp_place_external`. `requester` when a Slack guest or a
+ * person of another organization asked for it, else `shared_channel`; null
+ * when none was refused so.
+ */
+export const workspaceToolsSkippedOfTurn = sql<NonNullable<
+  SurfaceUnansweredTurn["workspaceToolsSkipped"]
+> | null>`(
+  CASE WHEN EXISTS (
+    SELECT 1 FROM receipts mr
+    WHERE mr.owner_id = ${sessions.ownerId}
+      AND mr.created_at >= ${turns.createdAt}
+      AND mr.operation = 'call_mcp'
+      AND mr.target_ref->>'session_id' = ${turns.sessionId}::text
+      AND mr.target_ref->>'turn_id' = ${turns.sequence}::text
+      AND mr.result->>'reason' = 'mcp_place_external')
+  THEN CASE WHEN coalesce(
+      ${turns.requesterAuth}->>'slack_user_kind',
+      ${turns.requesterAuth}->'root'->'requester_auth'->>'slack_user_kind'
+    ) IN ('guest', 'external') THEN 'requester' ELSE 'shared_channel' END
+  END
+)`;
+
 /** Who asked `session`'s first turn, if a person did. */
 export const firstTurnActor = (session: Expression) =>
   sql`(SELECT st.actor_id FROM turns st

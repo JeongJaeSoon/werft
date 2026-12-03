@@ -266,7 +266,7 @@ function AttachForm({
   const library = useQuery(skillsQuery(client));
   const [name, setName] = useState("");
   const [versionId, setVersionId] = useState("");
-  const [mode, setMode] = useState<Mode>("optional");
+  const [mode, setMode] = useState<Mode>("required");
   const save = useMutation<
     SkillAttachmentResponse,
     ApiError,

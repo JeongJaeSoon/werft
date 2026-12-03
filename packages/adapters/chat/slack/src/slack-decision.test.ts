@@ -19,6 +19,7 @@ import {
 import {
   authorizeSlackInput,
   type SlackInput,
+  slackBatchCallerOf,
   slackCallerOf,
 } from "./slack-decision.ts";
 
@@ -669,7 +670,7 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     };
   };
 
-  test("an allowed input in a channel Slack never told about asks once, for the agent", async () => {
+  test("an allowed input in a channel Slack never told about asks, for the agent", async () => {
     link("U0B", 1);
     const { asked, observeSharing } = observer();
     await judge(
@@ -681,16 +682,22 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     expect(asked).toEqual([AGENT]);
   });
 
-  test("a channel already told, a store that does not read it, a refused input or a DM asks nothing", async () => {
+  test("a channel already told it is not shared is asked again on every allowed input", async () => {
     link("U0B", 1);
     const { asked, observeSharing } = observer();
-    await judge(
-      input(slackUser("U0B"), {
-        binding: { sharingObservedAt: new Date(0) },
-        observeSharing,
-      }),
-    );
+    const told = input(slackUser("U0B"), {
+      binding: { sharingObservedAt: new Date(0) },
+      observeSharing,
+    });
+    await judge(told);
+    await judge(told);
     await judge(input(slackUser("U0B"), { observeSharing }));
+    expect(asked).toEqual([AGENT, AGENT, AGENT]);
+  });
+
+  test("a refused input or a DM asks nothing", async () => {
+    link("U0B", 1);
+    const { asked, observeSharing } = observer();
     await judge(
       input(slackUser("U0D"), {
         binding: { sharingObservedAt: null },
@@ -728,6 +735,22 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
     expect(slackCallerOf(guest, "req-1").actor?.slackUserKind).toBe("guest");
     const member = await judge(input(slackUser("U0B")));
     expect(slackCallerOf(member, "req-2").actor?.slackUserKind).toBe("member");
+  });
+
+  test("posts taken together into a member's turn: a guest or a person of another organization among their authors makes the turn theirs", async () => {
+    link("U0B", 1);
+    const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
+    const kindOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
+      slackBatchCallerOf(member, authors).actor?.slackUserKind;
+    expect(kindOf([])).toBe("member");
+    expect(kindOf(["member", undefined, "member"])).toBe("member");
+    expect(kindOf(["member", "guest"])).toBe("guest");
+    expect(kindOf(["guest", "external", "member"])).toBe("external");
+    // Nothing else of the caller changes.
+    expect(slackBatchCallerOf(member, ["guest"])).toEqual({
+      ...member,
+      actor: { ...member.actor, slackUserKind: "guest" },
+    } as typeof member);
   });
 });
 

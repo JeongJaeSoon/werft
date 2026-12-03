@@ -108,6 +108,7 @@ function service(
     lastLeaveNoted: async () => null,
     recordJoin: async () => true,
     recordExternalShared: async () => false,
+    unconfirmExternalShared: async () => {},
     ...overrides,
     list: async () => [],
     resolveSlackChannel: async () => null,
