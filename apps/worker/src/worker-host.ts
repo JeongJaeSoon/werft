@@ -640,6 +640,8 @@ export class WorkerHost {
   private pauseControl: string | undefined;
   /** Said before the first input after a restore that left paths out. */
   private unrestoredLine: string | undefined;
+  /** Said before the next input after a harvest that left lines unmerged. */
+  private unmergedLine: string | undefined;
   /**
    * The pause whose release may have committed unseen: one is out, or one
    * went unanswered and nothing has said since whether it landed.
@@ -2192,13 +2194,12 @@ export class WorkerHost {
         this.options.memory?.turnStarts(input.memory_access);
       }
       unwatch = await this.armQuota(run, turn);
-      const line = this.unrestoredLine;
-      this.unrestoredLine = undefined;
-      await this.deliver(
-        run,
-        turn,
-        line === undefined ? input.message : `${line}\n\n${input.message}`,
+      const lines = [this.unrestoredLine, this.unmergedLine].filter(
+        (line) => line !== undefined,
       );
+      this.unrestoredLine = undefined;
+      this.unmergedLine = undefined;
+      await this.deliver(run, turn, [...lines, input.message].join("\n\n"));
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([
@@ -2270,9 +2271,14 @@ export class WorkerHost {
       try {
         const harvested = await this.untilAbandonedBy(asking, deadline);
         if (harvested !== undefined) {
+          const { notice, ...counts } = harvested;
+          // Only this attempt's next turn is told: an attempt that ends
+          // first hands the merged folder to the one after it, untold.
+          this.unmergedLine = notice;
           this.logger.info("worker.memory.harvested", {
             turn_id: turnId,
-            ...harvested,
+            ...counts,
+            unmerged: notice !== undefined,
           });
           return;
         }
