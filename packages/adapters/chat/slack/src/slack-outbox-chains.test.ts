@@ -60,16 +60,21 @@ const isSubsequence = (part: string, whole: string) => {
   for (const char of whole) if (part[at] === char) at += 1;
   return at === part.length;
 };
+// A mention taken out from between two words leaves one space, where tabs
+// stood too.
+const spaced = (text: string) => text.replaceAll("\t", " ");
 
-// What Slack would draw as a group mention, outside code.
-const RENDERED_MENTION =
-  /<!(?:here|channel|everyone|subteam\^)|(?:^|[ \t\n])@(?:here|channel|everyone)(?![A-Za-z0-9])/i;
-const rendersMention = (text: string, mention = RENDERED_MENTION) => {
+// A group mention as Slack draws it, outside code: a control that is closed,
+// or the word. The opening of a control that other text follows before its
+// ">" is none: main's guard leaves it, and it goes out escaped, as text.
+const DRAWN_MENTION =
+  /<!(?:here|channel|everyone)(?:\|[^<>\n]*)?>|<!subteam\^[^<>\n]*>|(?:^|[ \t\n])@(?:here|channel|everyone)(?![A-Za-z0-9])/i;
+const rendersMention = (text: string) => {
   let found = false;
   mapCodeAndText(
     text,
     (part) => {
-      if (mention.test(part)) found = true;
+      if (DRAWN_MENTION.test(part)) found = true;
       return part;
     },
     (code) => code,
@@ -233,19 +238,74 @@ const EVERY_TEXT = fc.oneof(
 );
 const claim = fc.constantFrom(...CLAIMS);
 
+// A link taken out with the reference in its text joins the opening of a group
+// control to what stood after the link.
+const OPENING_BEFORE_LINK =
+  "<!he[a@he[a<#C0999999999>b](https://ok.example/x)reb](https://ok.example/x)re>";
+// Texts the daily seeds found, with what the guard makes of each and what
+// main's guard, pass on pass, made of it.
+const SEED_FOUND: [text: string, guarded: string, main: string][] = [
+  [
+    OPENING_BEFORE_LINK,
+    "<!hereb](https://ok.example/x)re>",
+    "<!hereb](https://ok.example/x)re>",
+  ],
+  // Main's passes took the reference out before the last mention, and with
+  // that mention the space after it.
+  ["@channel@everyone@here<#C08AW<#C0999999999>AY222> ", " ", ""],
+  // Main's passes read the mention's word into the link; the closing read
+  // took the mention out first.
+  [
+    "@everyone@here@everyone.https://slack.com/archives/C<!he<!here>re>08AWAY222",
+    ".",
+    "@",
+  ],
+  // One space stays where tabs stood around the mention.
+  ["a\t@he<#C0999999999>re\tb", "a b", "a b"],
+];
+
 describe("closing the chains a guard pass leaves, in one read", () => {
-  test("lets through no mention or reference main's guard took out", () => {
-    assertProperty(
-      fc.property(claim, EVERY_TEXT, (claim, text) => {
-        const guarded = slackOutboxGuard(claim).guard(text);
-        // Nothing left for main's guard to take out.
+  // One assertion a test, so a failure names what broke.
+  describe("lets through no mention or reference main's guard took out", () => {
+    const everyGuarded = (
+      holds: (claim: GuardClaim, text: string, guarded: string) => void,
+    ) =>
+      assertProperty(
+        fc.property(claim, EVERY_TEXT, (claim, text) =>
+          holds(claim, text, slackOutboxGuard(claim).guard(text)),
+        ),
+        {
+          runs: 3000,
+          examples: SEED_FOUND.map(([text]): [GuardClaim, string] => [
+            IN_SCOPE,
+            text,
+          ]),
+        },
+      );
+
+    test("nothing is left for main's guard to take out", () => {
+      everyGuarded((claim, _text, guarded) => {
         expect(parentPass(claim, guarded)).toBe(guarded);
-        // Nothing main's guard took out comes back.
-        expect(isSubsequence(guarded, parentGuard(claim, text))).toBe(true);
+      });
+    });
+
+    // The guard starts with main's pass and from there only takes out. Main's
+    // later passes take out in another order than the closing read, so what
+    // they leave around a mention can differ by a space or a mark, as in
+    // SEED_FOUND.
+    test("nothing main's pass took out comes back", () => {
+      everyGuarded((claim, text, guarded) => {
+        expect(
+          isSubsequence(spaced(guarded), spaced(parentPass(claim, text))),
+        ).toBe(true);
+      });
+    });
+
+    test("Slack draws no group mention in it", () => {
+      everyGuarded((_claim, _text, guarded) => {
         expect(rendersMention(guarded)).toBe(false);
-      }),
-      { runs: 3000 },
-    );
+      });
+    });
   });
 
   test("the last pass finds nothing the closing read left", () => {
@@ -293,6 +353,19 @@ describe("closing the chains a guard pass leaves, in one read", () => {
     expect(slackOutboxGuard(IN_SCOPE).guard(text)).toBe(expected);
   });
 
+  test.each(SEED_FOUND)(
+    "a text a daily seed found: %p is guarded to %p, where main's guard left %p",
+    (text, guarded, main) => {
+      expect(slackOutboxGuard(IN_SCOPE).guard(text)).toBe(guarded);
+      expect(parentGuard(IN_SCOPE, text)).toBe(main);
+    },
+  );
+
+  test("the opening of a group control the guard leaves goes out as text", async () => {
+    const post = await delivered(OPENING_BEFORE_LINK);
+    expect(post?.text).toBe("&lt;!hereb](https://ok.example/x)re&gt;");
+  });
+
   test("a reference far into a long text is dropped", () => {
     const words = "word ".repeat(2_000);
     expect(slackOutboxGuard(IN_SCOPE).guard(`${words}<#C08AWAY222>`)).toBe(
@@ -310,9 +383,6 @@ describe("closing the chains a guard pass leaves, in one read", () => {
   });
 });
 
-// A group mention as Slack draws it: a control that is closed, or the word.
-const DRAWN_MENTION =
-  /<!(?:here|channel|everyone)(?:\|[^<>\n]*)?>|<!subteam\^[^<>\n]*>|(?:^|[ \t\n])@(?:here|channel|everyone)(?![A-Za-z0-9])/i;
 // Forms split open with what came before put inside, level on level.
 const NEST_FORMS = [
   "<!subteam^S0|t>",
@@ -381,7 +451,7 @@ describe("the guard's output is a fixed point", () => {
         (claim, text) => {
           const guarded = slackOutboxGuard(claim).guard(text);
           expect(slackOutboxGuard(claim).guard(guarded)).toBe(guarded);
-          expect(rendersMention(guarded, DRAWN_MENTION)).toBe(false);
+          expect(rendersMention(guarded)).toBe(false);
         },
       ),
       { runs: 6_000 },
