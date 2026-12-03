@@ -9,11 +9,13 @@ import {
 import { placeSource, storedSourceSet } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresConversationCalls } from "../limits/conversation-calls.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { deleteConversationRecords } from "../surface/conversation-records.ts";
 import { purgeUnknownSlackSourceMarks } from "../surface/slack-source-marks.ts";
+import { endedConversationTurn } from "../testing/conversation-turn-ends.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresContextFragmentSource } from "./context-fragments.ts";
@@ -21,7 +23,6 @@ import { createPostgresConversationInputStore } from "./conversation-inputs.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
 import {
   beginConversationTurn,
-  endConversationTurn,
   webInputBodyHash,
 } from "./conversation-turns.ts";
 import { inputTexts } from "./input-texts.ts";
@@ -208,49 +209,6 @@ describe("conversation turns (0345)", () => {
     expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(0);
   });
 
-  test("a turn ends once, with its decision and answer", async () => {
-    const turnId = await begun();
-    expect(
-      await endConversationTurn(db, {
-        turnId,
-        end: {
-          state: "decided",
-          decision: "reply",
-          reason: "asked",
-          answer: "the answer",
-        },
-      }),
-    ).toBe("recorded");
-    expect(
-      await endConversationTurn(db, { turnId, end: { state: "no_decision" } }),
-    ).toBe("already_ended");
-    const [row] = (
-      await client.query(
-        "SELECT state, decision, decision_reason, answer_text FROM conversation_turns WHERE id = $1",
-        [turnId],
-      )
-    ).rows;
-    expect(row).toEqual({
-      state: "decided",
-      decision: "reply",
-      decision_reason: "asked",
-      answer_text: "the answer",
-    });
-  });
-
-  test("a turn's end wakes the Slack role to post it; an end already written wakes no one", async () => {
-    const turnId = await begun();
-    const woken: string[] = [];
-    await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
-      woken.push(payload);
-    });
-    await endConversationTurn(db, { turnId, end: { state: "no_decision" } });
-    await endConversationTurn(db, { turnId, end: { state: "no_decision" } });
-    // PGlite hands notices over after the statement that committed them.
-    await client.query("SELECT 1");
-    expect(woken).toEqual(["turn_ended"]);
-  });
-
   test("the turn table holds no channel message's text", async () => {
     const text = "a buffered message only the input row holds";
     await buffer("1700000000.000500", text);
@@ -258,7 +216,7 @@ describe("conversation turns (0345)", () => {
       sources: ["1700000000.000500"],
       engage: "1700000000.000500",
     });
-    await endConversationTurn(db, {
+    await endedConversationTurn(db, {
       turnId,
       end: {
         state: "decided",
@@ -357,7 +315,8 @@ describe("conversation turns (0345)", () => {
     });
     expect(await count("SELECT count(*) AS n FROM conversation_turns")).toBe(0);
     expect(
-      await endConversationTurn(db, { turnId, end: { state: "no_decision" } }),
+      (await createPostgresConversationCalls(db).endTurnAtomic({ turnId }))
+        .ended,
     ).toBe("gone");
     const [kept] = (
       await client.query(
