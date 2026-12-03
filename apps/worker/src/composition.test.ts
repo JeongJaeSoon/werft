@@ -515,6 +515,17 @@ describe("user variables from the claim", () => {
     expect(other).toEqual(plain);
   });
 
+  test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
+    const at = "/home/bun/.memory";
+    expect(
+      runtimeStart(config, claude, { ...launch(), memoryDirectory: at }).config
+        .memoryDirectory,
+    ).toBe(at);
+    expect(
+      "memoryDirectory" in runtimeStart(config, claude, launch()).config,
+    ).toBe(false);
+  });
+
   test("runtimeStart passes the workspace's WebFetch host check off, and the fingerprint does not move", () => {
     const off = {
       ...launch(),

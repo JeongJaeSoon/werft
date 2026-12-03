@@ -670,6 +670,24 @@ describe("claim against a control-host older than user_env", () => {
     expect(second).toEqual(rest);
   });
 
+  test("a control-host that does not know agent_memory is claimed again without it only", async () => {
+    const { gateway, sent } = gatewayAgainst((request) =>
+      lacks(request, "agent_memory")
+        ? json(200, claimAnswer)
+        : badRequest(refusing("agent_memory")),
+    );
+    const claimed = await gateway.bootstrapClaim(withUserEnv);
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent.map(
+      (entry) => entry.body.capabilities as Record<string, unknown>,
+    );
+    const { agent_memory, ...rest } = first ?? {};
+    expect(agent_memory).toBe(true);
+    expect(second).toEqual(rest);
+    // An old control host names no folder: the worker lays none out.
+    expect(claimed).not.toHaveProperty("agent_memory");
+  });
+
   test("a control-host that does not know repository_instructions is claimed again without it only", async () => {
     const { gateway, sent } = gatewayAgainst((request) =>
       lacks(request, "repository_instructions")

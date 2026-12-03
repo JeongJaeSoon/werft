@@ -14,7 +14,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MemoryFolder, memoryFolderPath } from "./memory-folder.ts";
+import {
+  MemoryFolder,
+  memoryFolderPath,
+  sessionMemoryFolder,
+} from "./memory-folder.ts";
 
 const FILES = [
   { path: "MEMORY.md", body: "- [Deploys](project_deploys.md) - when\n" },
@@ -141,6 +145,49 @@ describe("the agent's memory folder on a worker", () => {
     expect(lstatSync(join(folder.path, "notes")).isSymbolicLink()).toBe(false);
     expect(readdirSync(elsewhere)).toEqual(["kept.txt"]);
     expect(existsSync(join(elsewhere, "deep"))).toBe(false);
+  });
+
+  test("the host's folder is what the gateway hands the attempt, laid out closed; before that, a turn changes nothing", async () => {
+    const at = home();
+    const asked: unknown[] = [];
+    const scope = {
+      session_id: "11111111-1111-4111-8111-111111111111",
+      turn_id: null,
+      attempt_id: "att_1",
+      lease_epoch: 1,
+      execution_generation: 1,
+      auth_revision: 0,
+    };
+    const port = sessionMemoryFolder(at, {
+      memoryFiles: async (request) => {
+        asked.push(request);
+        return {
+          files: FILES.map((file) => ({
+            ...file,
+            revision: 1,
+            body_sha256: "0".repeat(64),
+          })),
+        };
+      },
+    });
+    port.turnStarts("read_write");
+    port.turnEnded();
+    expect(existsSync(memoryFolderPath(at))).toBe(false);
+
+    const path = await port.mount(scope as never);
+    expect(path).toBe(memoryFolderPath(at));
+    expect(asked).toEqual([scope]);
+    expect(engineWrite(join(path, "fresh.md"), "x")).toBe(false);
+    port.turnStarts("read_write");
+    expect(engineWrite(join(path, "fresh.md"), "x")).toBe(true);
+    port.turnStarts("read_only");
+    port.turnEnded();
+    expect(existsSync(join(path, "fresh.md"))).toBe(false);
+
+    // A gateway that hands out no folder: nothing is laid out.
+    await expect(
+      sessionMemoryFolder(home(), {}).mount(scope as never),
+    ).rejects.toThrow("no memory folder");
   });
 
   test("a path that would leave the folder is refused before anything is written to it", () => {
