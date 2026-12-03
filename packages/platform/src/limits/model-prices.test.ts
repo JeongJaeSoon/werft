@@ -135,6 +135,20 @@ describe("priceProviderUsage", () => {
     ).toBe(0.0275);
   });
 
+  test("a geo the table does not know pays the model's own rates at the highest geo multiplier", () => {
+    for (const inferenceGeo of ["unknown", "eu", "US", "constructor"]) {
+      expect([
+        inferenceGeo,
+        priceProviderUsage({
+          ...nothing,
+          model: "claude-sonnet-5",
+          outputTokens: 1_000_000,
+          inferenceGeo,
+        }),
+      ]).toEqual([inferenceGeo, { costUsd: 11, pricedBy: "table" }]);
+    }
+  });
+
   test("a model from before 4.6 pays standard rates whatever the geo says", () => {
     for (const inferenceGeo of ["us", "unknown"]) {
       expect(
@@ -557,6 +571,26 @@ describe("priceProviderUsage for an OpenAI model", () => {
     ).toBeCloseTo(24 + 90, 9);
   });
 
+  // A tier the page adds later, or one the answer names in a way the proxy does
+  // not map, may be dearer than fast: it is priced at the highest
+  // known multiple.
+  test("a tier the model's card does not list is priced at the highest known multiple, not the fast one", () => {
+    const call = { ...openAi, model: "gpt-5.5", outputTokens: 100_000 };
+    const standard = priceProviderUsage(call).costUsd;
+    for (const speed of ["ultrafast", "unknown", "turbo", "constructor"]) {
+      expect(priceProviderUsage({ ...call, speed }).costUsd).toBeCloseTo(
+        standard * 6,
+        9,
+      );
+    }
+    // A model on neither speed tab pays the same for a `fast` answer.
+    const nano = { ...openAi, model: "gpt-5-nano", outputTokens: 1_000_000 };
+    expect(priceProviderUsage({ ...nano, speed: "fast" }).costUsd).toBeCloseTo(
+      priceProviderUsage(nano).costUsd * 6,
+      9,
+    );
+  });
+
   test("a Pro model is priced from its own card, a cache read at the input rate", () => {
     // gpt-5.5-pro: $30 in, no cached rate, $180 out; long $60 in, $270 out.
     expect(
@@ -757,6 +791,39 @@ describe("a model neither table names", () => {
     expect(priced.costUsd).toBeCloseTo(input + output + cacheRead, 9);
   });
 
+  test("the snapshot's rates still pay the dearest multiple off the standard speed and the global geo", () => {
+    const call = { ...nothing, model: listed, outputTokens: 1_000_000 };
+    expect(
+      priceProviderUsage({ ...call, inferenceGeo: "unknown" }).costUsd,
+    ).toBeCloseTo(output * 1.1, 9);
+    // It may be an OpenAI call: fast is gpt-5.5's 2.5x, and a tier past fast
+    // the highest multiple that table knows.
+    for (const [speed, multiple] of [
+      ["fast", 2.5],
+      ["ultrafast", 6],
+      ["turbo", 6],
+      ["unknown", 6],
+    ] as const) {
+      expect(priceProviderUsage({ ...call, speed }).costUsd).toBeCloseTo(
+        output * multiple,
+        9,
+      );
+    }
+  });
+
+  test("a cache write the snapshot does not price costs the dearer provider's multiple of the input rate", () => {
+    const written = (hourLong: number) =>
+      priceProviderUsage({
+        ...nothing,
+        model: listed,
+        cacheCreationInputTokens: 1_000_000,
+        cacheCreation1hInputTokens: hourLong,
+      }).costUsd;
+    // OpenAI's 30 minutes (1.25x) and 12 hours (2.5x).
+    expect(written(0)).toBeCloseTo(input * 1.25, 9);
+    expect(written(1_000_000)).toBeCloseTo(input * 2.5, 9);
+  });
+
   test("a model the tables name is never priced from the snapshot, even past its card", () => {
     // gpt-5.4-mini has no long-context card; the snapshot may list it.
     const past = priceProviderUsage({
@@ -802,8 +869,8 @@ describe("a model neither table names", () => {
 // model nothing prices has no amount and no other model's rate stands in
 // (#1048); a price never falls as the tokens grow; a settlement is the
 // dearer of two priced models, or has none; and a speed, geo or cache write
-// a card does not list pays at least the dearest multiple the cards give it
-// (#1630, #1644).
+// a card does not list pays the dearest multiple the cards give it, no less
+// and no more (#1630, #1644).
 describe("what a call costs, whatever it used", () => {
   const UNPRICED = { costUsd: 0, pricedBy: "unknown" } as const;
   const CARD_NAMES = [
@@ -869,6 +936,13 @@ describe("what a call costs, whatever it used", () => {
         .filter((listed) => speed === undefined || listed.speed === speed)
         .map(({ multiple }) => multiple),
     );
+  const dearestGeo = Math.max(
+    ...CARD_NAMES.map(
+      (model) =>
+        cost(model, { inferenceGeo: "us", outputTokens: 1_000_000 }) /
+        cost(model, { outputTokens: 1_000_000 }),
+    ),
+  );
   // Inside every card's short prompt.
   const writeMultiples = CARD_NAMES.map((model) => {
     const input = cost(model, { inputTokens: 10_000 });
@@ -885,9 +959,9 @@ describe("what a call costs, whatever it used", () => {
     short: Math.max(...writeMultiples.map(({ short }) => short)),
     long: Math.max(...writeMultiples.map(({ long }) => long)),
   };
-  /** At least `floor`, but for the last bits of a product. */
-  const atLeast = (amount: number, floor: number) =>
-    expect(amount).toBeGreaterThanOrEqual(floor * (1 - 1e-12));
+  /** `expected`, but for the last bits of a product. */
+  const same = (amount: number, expected: number) =>
+    expect(Math.abs(amount - expected)).toBeLessThanOrEqual(expected * 1e-12);
 
   const tokens = fc.oneof(
     { weight: 3, arbitrary: fc.integer({ min: 0, max: 100_000 }) },
@@ -917,6 +991,8 @@ describe("what a call costs, whatever it used", () => {
     fc.constantFrom(...CARD_NAMES).map((name) => `${name}-2026-04-23`),
     fc.constantFrom(...SNAPSHOT_NAMES),
   );
+  /** Names no table lists, one of them a property every object has. */
+  const UNLISTED = ["litellm-alias", "constructor"];
   const named = fc.oneof(
     priced,
     fc.constantFrom(...JUDGES),
@@ -934,9 +1010,9 @@ describe("what a call costs, whatever it used", () => {
       )
       .map(([prefix, rest]) => `${prefix}${NOTHING_PRICES}${rest}`),
     fc.constantFrom(
+      ...UNLISTED,
       "",
       "/",
-      "constructor",
       "/claude-sonnet-5-5",
       "claude-sonnet-5-5/",
     ),
@@ -989,7 +1065,10 @@ describe("what a call costs, whatever it used", () => {
           expect(answered.costUsd).toBeGreaterThanOrEqual(0);
           if (answered.pricedBy === "unknown")
             expect(answered).toEqual(UNPRICED);
-          if (bare(usage.model).startsWith(NOTHING_PRICES)) {
+          if (
+            bare(usage.model).startsWith(NOTHING_PRICES) ||
+            UNLISTED.includes(usage.model)
+          ) {
             expect(answered).toEqual(UNPRICED);
           }
 
@@ -1098,7 +1177,7 @@ describe("what a call costs, whatever it used", () => {
     );
   });
 
-  test("a speed, geo or cache write a card does not list pays at least the dearest multiple the cards give it", () => {
+  test("a speed, geo or cache write a card does not list pays exactly the dearest multiple the cards give it", () => {
     assertProperty(
       fc.property(usageWith(priced), (usage) => {
         const at = (speed: string, inferenceGeo: string) =>
@@ -1123,17 +1202,20 @@ describe("what a call costs, whatever it used", () => {
         // may be any provider's.
         const own = cardSpeeds(usage.model);
         if (usage.speed !== "standard" && !(own ?? []).includes(usage.speed)) {
-          const floor =
+          const multiple =
             own === null && LISTED_SPEEDS.includes(usage.speed)
               ? dearestSpeed(usage.speed)
               : dearestSpeed();
-          atLeast(fast.costUsd, standard.costUsd * floor);
+          same(fast.costUsd, standard.costUsd * multiple);
         }
 
+        // A geo no table lists pays what US-only inference does, which for a
+        // model no card names is the dearest any card gives it.
         const us = at("standard", "us");
-        atLeast(us.costUsd, standard.costUsd);
+        if (own === null) same(us.costUsd, standard.costUsd * dearestGeo);
+        else expect(us.costUsd).toBeGreaterThanOrEqual(standard.costUsd);
         if (usage.inferenceGeo !== "global" && usage.inferenceGeo !== "us") {
-          atLeast(geo.costUsd, us.costUsd);
+          same(geo.costUsd, us.costUsd);
         }
 
         // A cache write the snapshot does not price, at the dearer
@@ -1142,11 +1224,11 @@ describe("what a call costs, whatever it used", () => {
         if (own === null && row !== undefined && row.length <= 4) {
           const written = Math.max(1, usage.cacheCreationInputTokens % 100_000);
           const input = cost(usage.model, { inputTokens: written });
-          atLeast(
+          same(
             cost(usage.model, { cacheCreationInputTokens: written }),
             input * dearestWrite.short,
           );
-          atLeast(
+          same(
             cost(usage.model, {
               cacheCreationInputTokens: written,
               cacheCreation1hInputTokens: written,
