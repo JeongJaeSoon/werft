@@ -2200,7 +2200,6 @@ type Approving = {
 const compareUrl = (url: string | null) =>
   url?.startsWith("https://github.com/") ? url : null;
 
-/** What the automatic check found in what changed, as the manager reads it. */
 /**
  * What the check measured the version from, and the current version it
  * replaces when that is not the same one: a lower version waiting again
@@ -2236,6 +2235,7 @@ function ApprovalBaseline({
   );
 }
 
+/** What the automatic check found in what changed, as the manager reads it. */
 function ApprovalFindings({
   pending,
 }: {
