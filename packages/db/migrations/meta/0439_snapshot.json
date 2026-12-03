@@ -1,5 +1,5 @@
 {
-  "id": "f7ecd931-0650-4445-aaac-8d2f903adff3",
+  "id": "8de62d50-8701-4ae1-9f47-0de0713faec8",
   "prevId": "172bcfde-57bb-4bfc-912e-83291cdf0036",
   "version": "7",
   "dialect": "postgresql",
@@ -2360,6 +2360,90 @@
       "compositePrimaryKeys": {
         "agent_workspace_mcp_servers_agent_id_server_id_pk": {
           "name": "agent_workspace_mcp_servers_agent_id_server_id_pk",
+          "columns": ["agent_id", "server_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_workspace_mcp_servers_off": {
+      "name": "agent_workspace_mcp_servers_off",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "server_id": {
+          "name": "server_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turned_off_by_user_id": {
+          "name": "turned_off_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turned_off_at": {
+          "name": "turned_off_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_workspace_mcp_servers_off_server_idx": {
+          "name": "agent_workspace_mcp_servers_off_server_idx",
+          "columns": [
+            {
+              "expression": "server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_workspace_mcp_servers_off_agent_fk": {
+          "name": "agent_workspace_mcp_servers_off_agent_fk",
+          "tableFrom": "agent_workspace_mcp_servers_off",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_workspace_mcp_servers_off_server_fk": {
+          "name": "agent_workspace_mcp_servers_off_server_fk",
+          "tableFrom": "agent_workspace_mcp_servers_off",
+          "tableTo": "workspace_mcp_servers",
+          "columnsFrom": ["workspace_id", "server_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_workspace_mcp_servers_off_agent_id_server_id_pk": {
+          "name": "agent_workspace_mcp_servers_off_agent_id_server_id_pk",
           "columns": ["agent_id", "server_id"]
         }
       },
@@ -12824,7 +12908,7 @@
       "checkConstraints": {
         "memory_harvest_refusals_reason_check": {
           "name": "memory_harvest_refusals_reason_check",
-          "value": "\"memory_harvest_refusals\".\"reason\" IN ('path', 'size', 'file_count', 'folder_size', 'secret', 'variable_value', 'sources_overflow', 'source_deleted', 'check_failed', 'no_turn', 'other_agent', 'memory_off', 'memory_not_mounted', 'turn_not_read_write')"
+          "value": "\"memory_harvest_refusals\".\"reason\" IN ('path', 'size', 'file_count', 'folder_size', 'secret', 'variable_value', 'sources_overflow', 'source_deleted', 'check_failed')"
         },
         "memory_harvest_refusals_path_check": {
           "name": "memory_harvest_refusals_path_check",

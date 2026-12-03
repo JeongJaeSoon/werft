@@ -3,13 +3,14 @@ import type {
   AgentWorkspaceMcpServerRow,
   AgentWorkspaceMcpStore,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { lockAgentToChange } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentReleases,
   agents,
   agentWorkspaceMcpServers,
+  agentWorkspaceMcpServersOff,
   users,
   workspaceMcpConnections,
   workspaceMcpServers,
@@ -19,11 +20,23 @@ import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
 
 const SUBJECT = "workspace";
 
-/** An agent uses a workspace server unless an agent admin turned it off. */
-const usedByAgent = or(
-  isNull(agentWorkspaceMcpServers.enabled),
-  eq(agentWorkspaceMcpServers.enabled, true),
-);
+/** Whether an agent admin turned the workspace server off for the agent. */
+export async function workspaceMcpTurnedOff(
+  db: Database,
+  of: { agentId: string; serverId: string },
+): Promise<boolean> {
+  const [row] = await db
+    .select({ serverId: agentWorkspaceMcpServersOff.serverId })
+    .from(agentWorkspaceMcpServersOff)
+    .where(
+      and(
+        eq(agentWorkspaceMcpServersOff.agentId, of.agentId),
+        eq(agentWorkspaceMcpServersOff.serverId, of.serverId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
 
 /**
  * The workspace servers the release's agent uses, with their URLs and tools
@@ -53,17 +66,17 @@ export async function captureWorkspaceMcpStart(
       eq(workspaceMcpServers.workspaceId, agents.workspaceId),
     )
     .leftJoin(
-      agentWorkspaceMcpServers,
+      agentWorkspaceMcpServersOff,
       and(
-        eq(agentWorkspaceMcpServers.agentId, agents.id),
-        eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
+        eq(agentWorkspaceMcpServersOff.agentId, agents.id),
+        eq(agentWorkspaceMcpServersOff.serverId, workspaceMcpServers.id),
       ),
     )
     .where(
       and(
         eq(agentReleases.id, releaseId),
         notDeleted(workspaceMcpServers),
-        usedByAgent,
+        isNull(agentWorkspaceMcpServersOff.serverId),
       ),
     )
     .orderBy(asc(workspaceMcpServers.name))
@@ -91,17 +104,17 @@ async function listOf(
       id: workspaceMcpServers.id,
       name: workspaceMcpServers.name,
       tools: workspaceMcpServers.tools,
-      enabled: agentWorkspaceMcpServers.enabled,
+      off: agentWorkspaceMcpServersOff.serverId,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
       connectorName: users.displayName,
     })
     .from(workspaceMcpServers)
     .leftJoin(
-      agentWorkspaceMcpServers,
+      agentWorkspaceMcpServersOff,
       and(
-        eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
-        eq(agentWorkspaceMcpServers.agentId, agentId),
+        eq(agentWorkspaceMcpServersOff.serverId, workspaceMcpServers.id),
+        eq(agentWorkspaceMcpServersOff.agentId, agentId),
       ),
     )
     .leftJoin(
@@ -122,7 +135,7 @@ async function listOf(
   return rows.map((row) => ({
     serverId: row.id,
     name: row.name,
-    on: row.enabled !== false,
+    on: row.off === null,
     state: row.state ?? "none",
     connectedBy:
       row.connectedByUserId === null ||
@@ -186,14 +199,14 @@ export function createPostgresAgentWorkspaceMcpStore(
           .select({
             id: workspaceMcpServers.id,
             name: workspaceMcpServers.name,
-            enabled: agentWorkspaceMcpServers.enabled,
+            off: agentWorkspaceMcpServersOff.serverId,
           })
           .from(workspaceMcpServers)
           .leftJoin(
-            agentWorkspaceMcpServers,
+            agentWorkspaceMcpServersOff,
             and(
-              eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
-              eq(agentWorkspaceMcpServers.agentId, agentId),
+              eq(agentWorkspaceMcpServersOff.serverId, workspaceMcpServers.id),
+              eq(agentWorkspaceMcpServersOff.agentId, agentId),
             ),
           )
           .where(
@@ -204,7 +217,7 @@ export function createPostgresAgentWorkspaceMcpStore(
           )
           .orderBy(asc(workspaceMcpServers.name));
         const before = servers
-          .filter((row) => row.enabled !== false)
+          .filter((row) => row.off === null)
           .map(({ id, name }) => ({ id, name }));
         const after = servers
           .filter((row) => nameOf.has(row.id))
@@ -213,24 +226,57 @@ export function createPostgresAgentWorkspaceMcpStore(
           before.length === after.length &&
           before.every((row) => nameOf.has(row.id));
         if (same) return { outcome: "saved" as const, receiptId: null };
+        // Off pairs are kept apart from agentWorkspaceMcpServers, and its
+        // rows name exactly the servers left on: a control-host from before
+        // default-on reads a row there as on, so it too keeps the off ones off.
+        const onIds = after.map((row) => row.id);
+        const off = servers.filter((row) => !nameOf.has(row.id));
+        if (onIds.length > 0) {
+          await tx
+            .delete(agentWorkspaceMcpServersOff)
+            .where(
+              and(
+                eq(agentWorkspaceMcpServersOff.agentId, agentId),
+                inArray(agentWorkspaceMcpServersOff.serverId, onIds),
+              ),
+            );
+        }
+        if (off.length > 0) {
+          await tx
+            .insert(agentWorkspaceMcpServersOff)
+            .values(
+              off.map((row) => ({
+                agentId,
+                workspaceId: ws,
+                serverId: row.id,
+                turnedOffByUserId: input.userId,
+              })),
+            )
+            .onConflictDoNothing();
+        }
         await tx
-          .insert(agentWorkspaceMcpServers)
-          .values(
-            servers.map((row) => ({
-              agentId,
-              workspaceId: ws,
-              serverId: row.id,
-              addedByUserId: input.userId,
-              enabled: nameOf.has(row.id),
-            })),
-          )
-          .onConflictDoUpdate({
-            target: [
-              agentWorkspaceMcpServers.agentId,
-              agentWorkspaceMcpServers.serverId,
-            ],
-            set: { enabled: sql`excluded.enabled` },
-          });
+          .delete(agentWorkspaceMcpServers)
+          .where(
+            and(
+              eq(agentWorkspaceMcpServers.agentId, agentId),
+              onIds.length === 0
+                ? undefined
+                : notInArray(agentWorkspaceMcpServers.serverId, onIds),
+            ),
+          );
+        if (onIds.length > 0) {
+          await tx
+            .insert(agentWorkspaceMcpServers)
+            .values(
+              onIds.map((serverId) => ({
+                agentId,
+                workspaceId: ws,
+                serverId,
+                addedByUserId: input.userId,
+              })),
+            )
+            .onConflictDoNothing();
+        }
         const receiptId = await writeSucceededReceipt(tx, input.principal, {
           operation: "set_agent_workspace_mcp",
           resource: { kind: "agent", id: agentId },

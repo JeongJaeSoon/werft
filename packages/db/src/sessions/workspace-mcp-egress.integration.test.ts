@@ -28,6 +28,7 @@ import {
   agentReleases,
   agentVersions,
   agentWorkspaceMcpServers,
+  agentWorkspaceMcpServersOff,
   conversations,
   receipts,
   sessions,
@@ -149,12 +150,11 @@ integration("workspace MCP servers in the claim and the egress", () => {
       await server(workspaceId, `more${i}`, ["read"]);
     }
     if (options.on === false) {
-      await db.insert(agentWorkspaceMcpServers).values(
+      await db.insert(agentWorkspaceMcpServersOff).values(
         [tracker, wiki].map((serverId) => ({
           agentId,
           workspaceId,
           serverId,
-          enabled: false,
         })),
       );
     }
@@ -587,8 +587,14 @@ integration("workspace MCP servers in the claim and the egress", () => {
       });
 
       await db
+        .insert(agentWorkspaceMcpServersOff)
+        .values({ agentId, workspaceId, serverId: tracker });
+      expect((await stateOf(sessionId, "tracker"))?.available).toBe(false);
+      // The row an older control-host saves for a server on does not turn
+      // an off pair back on.
+      await db
         .insert(agentWorkspaceMcpServers)
-        .values({ agentId, workspaceId, serverId: tracker, enabled: false });
+        .values({ agentId, workspaceId, serverId: tracker });
       expect((await stateOf(sessionId, "tracker"))?.available).toBe(false);
 
       await db

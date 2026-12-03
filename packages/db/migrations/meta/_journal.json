@@ -2425,10 +2425,10 @@
       "breakpoints": true
     },
     {
-      "idx": 440,
+      "idx": 439,
       "version": "7",
-      "when": 1796329722602,
-      "tag": "0440_memory_whole_turn_refusals",
+      "when": 1796329857625,
+      "tag": "0439_workspace_mcp_off_apart",
       "breakpoints": true
     }
   ]

@@ -7863,7 +7863,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn workspace MCP servers on or off for the agent",
     description:
-      "`server_ids` is the whole set the agent has on afterwards, up to 8; a server left out is turned off. Every id must be one of the workspace's servers (400 `server_unknown`), named once (`duplicate`). It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
+      "`server_ids` is the servers the agent uses afterwards, up to 20 (a workspace's server limit); every other server of the workspace is turned off for it, and a server added later is on until an agent manager turns it off. Every id must be one of the workspace's servers (400 `server_unknown`), named once (`duplicate`). It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentWorkspaceMcpServersRequest",
     requestExample: { server_ids: [EXAMPLE_WORKSPACE_MCP_SERVER_ID] },
