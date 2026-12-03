@@ -1,6 +1,6 @@
 {
-  "id": "172bcfde-57bb-4bfc-912e-83291cdf0036",
-  "prevId": "0376c8c6-b33f-4fce-9dd9-e8a389009034",
+  "id": "8de62d50-8701-4ae1-9f47-0de0713faec8",
+  "prevId": "172bcfde-57bb-4bfc-912e-83291cdf0036",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2360,6 +2360,90 @@
       "compositePrimaryKeys": {
         "agent_workspace_mcp_servers_agent_id_server_id_pk": {
           "name": "agent_workspace_mcp_servers_agent_id_server_id_pk",
+          "columns": ["agent_id", "server_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_workspace_mcp_servers_off": {
+      "name": "agent_workspace_mcp_servers_off",
+      "schema": "",
+      "columns": {
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "server_id": {
+          "name": "server_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turned_off_by_user_id": {
+          "name": "turned_off_by_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turned_off_at": {
+          "name": "turned_off_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "agent_workspace_mcp_servers_off_server_idx": {
+          "name": "agent_workspace_mcp_servers_off_server_idx",
+          "columns": [
+            {
+              "expression": "server_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "agent_workspace_mcp_servers_off_agent_fk": {
+          "name": "agent_workspace_mcp_servers_off_agent_fk",
+          "tableFrom": "agent_workspace_mcp_servers_off",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "agent_workspace_mcp_servers_off_server_fk": {
+          "name": "agent_workspace_mcp_servers_off_server_fk",
+          "tableFrom": "agent_workspace_mcp_servers_off",
+          "tableTo": "workspace_mcp_servers",
+          "columnsFrom": ["workspace_id", "server_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_workspace_mcp_servers_off_agent_id_server_id_pk": {
+          "name": "agent_workspace_mcp_servers_off_agent_id_server_id_pk",
           "columns": ["agent_id", "server_id"]
         }
       },

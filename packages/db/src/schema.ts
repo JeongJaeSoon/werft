@@ -4982,10 +4982,12 @@ export const workspaceMcpServers = pgTable(
   ],
 );
 
-// An agent's own word on a workspace server. No row: the agent uses the
-// server, as it uses every server of its workspace; `enabled` false: an
-// agent admin turned it off. Both keys carry the workspace, so a
-// row cannot pair an agent with another workspace's server.
+// The workspace servers an agent admin left on for an agent, which is what a
+// control-host from before default-on reads a row as. Nothing reads them to
+// decide what an agent uses: that is every server of its workspace but those
+// in agentWorkspaceMcpServersOff. `enabled` is no longer read or written
+// false; off pairs written there moved out. Both keys carry the workspace, so
+// a row cannot pair an agent with another workspace's server.
 export const agentWorkspaceMcpServers = pgTable(
   "agent_workspace_mcp_servers",
   {
@@ -5012,6 +5014,37 @@ export const agentWorkspaceMcpServers = pgTable(
       foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
     }).onDelete("cascade"),
     index("agent_workspace_mcp_servers_server_idx").on(table.serverId),
+  ],
+);
+
+// A workspace server an agent admin turned off for an agent. Kept apart from
+// agentWorkspaceMcpServers, whose rows an older control-host takes for
+// servers the agent has on: there an off pair would turn the server on.
+export const agentWorkspaceMcpServersOff = pgTable(
+  "agent_workspace_mcp_servers_off",
+  {
+    agentId: uuid("agent_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    /** No foreign key: the row outlives the account. */
+    turnedOffByUserId: uuid("turned_off_by_user_id"),
+    turnedOffAt: timestamp("turned_off_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.serverId] }),
+    foreignKey({
+      name: "agent_workspace_mcp_servers_off_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "agent_workspace_mcp_servers_off_server_fk",
+      columns: [table.workspaceId, table.serverId],
+      foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
+    }).onDelete("cascade"),
+    index("agent_workspace_mcp_servers_off_server_idx").on(table.serverId),
   ],
 );
 

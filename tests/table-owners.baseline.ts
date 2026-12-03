@@ -480,7 +480,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/sessions/worker-unit-of-work.ts -> agents",
     "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints",
     "packages/db/src/sessions/worker-unit-of-work.ts -> workspaces",
-    "packages/db/src/sessions/workspace-mcp-egress.ts -> agent_workspace_mcp_servers",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_connections",
     "packages/db/src/sessions/workspace-mcp-egress.ts -> workspace_mcp_servers",
     "packages/db/src/sql-literals.ts -> (unknown table)",
