@@ -15,7 +15,11 @@ export {
 export { enqueueWithin } from "./enqueue.ts";
 export { attemptStartedAt, holdAttemptFence } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
-export { memoryTurnOf } from "./memory-turns.ts";
+export {
+  markMemoryMounted,
+  memorySessionOf,
+  memoryTurnOf,
+} from "./memory-turns.ts";
 export {
   type OutsideWrite,
   type TurnOutsideWrites,

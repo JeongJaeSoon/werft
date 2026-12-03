@@ -301,6 +301,11 @@ export function claudeStartConfig(
     ...(config.compactionOff === undefined
       ? {}
       : { compactionOff: config.compactionOff }),
+    // Not in claudeProfileConfig: an agent's memory is turned on and off
+    // between two starts, and a checkpoint must restore across that.
+    ...(config.memoryDirectory === undefined
+      ? {}
+      : { memoryDirectory: config.memoryDirectory }),
     ...(config.maxBudgetUsd === undefined
       ? {}
       : { maxBudgetUsd: config.maxBudgetUsd }),

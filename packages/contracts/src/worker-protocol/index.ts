@@ -38,6 +38,13 @@ import {
   REGISTERED_SKILL_NAME_PATTERN,
   SKILL_NAME_PATTERN,
 } from "../api/skill-name.ts";
+import {
+  MEMORY_FOLDER_MAX_FILES,
+  MEMORY_HARVEST_REFUSAL_REASON_VALUES,
+  MEMORY_HARVEST_TURN_REFUSAL_VALUES,
+  memoryAccessSchema,
+  memoryPathSchema,
+} from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
@@ -201,6 +208,14 @@ export const workerCapabilitiesSchema = z
      * `repository_instructions` in place of the engine's `claude_md`.
      */
     repository_instructions: z.literal(true).optional(),
+    /**
+     * A claim may carry `agent_memory`: the worker then lays the agent's
+     * memory folder out from `/memory-files` before its engine starts, turns
+     * the engine's own memory on at that folder, and lets a turn write there
+     * only as its `memory_access` says. A worker without the key is handed
+     * no folder, and its engine's memory stays off.
+     */
+    agent_memory: z.literal(true).optional(),
   })
   .strict();
 
@@ -747,6 +762,11 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // The session's agent has a memory folder for this attempt to lay out
+  // (`/memory-files`). Only for a worker that announced `agent_memory`, and
+  // absent while the agent's memory is off or from an older API: the engine's
+  // own memory then stays off. Top-level so an older worker drops it.
+  agent_memory: z.literal(true).optional(),
   session_credential: z.string().min(1),
   lease_expires_at: timestampSchema,
   lease_remaining_ms: leaseRemainingMsSchema,
@@ -884,6 +904,12 @@ export const nextInputResponseSchema = z.object({
       // installation's ceiling. Absent while tracing is off and from a
       // control host that predates it; the claim's `content_mode` stands.
       content_mode: traceContentModeSchema.optional(),
+      // How the agent's memory folder reaches this turn, as the server judged
+      // the turn's place when it first handed it out: the worker lets the
+      // engine write the folder only for `read_write`. `off` too for a turn
+      // an older API handed out, whose place nobody judged. Absent from a
+      // control host that predates it; the worker then keeps the folder closed.
+      memory_access: memoryAccessSchema.optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1357,6 +1383,108 @@ export const repositoryPinsResponseSchema = z
   .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
   .strict();
 
+// One file of an agent's memory folder as an attempt mounts it: its path
+// under the folder, and the revision its body is.
+export const memoryFolderFileSchema = z.object({
+  path: memoryPathSchema,
+  revision: z.number().int().positive(),
+  body_sha256: sha256HexSchema,
+  body: z.string(),
+});
+// The agent's memory folder as it stands now, for the attempt to lay out
+// before its engine starts; the server keeps which revisions it handed over.
+// Empty while the agent's memory is off. Called only by a worker that
+// announced `agent_memory`, on a claim that carried it.
+export const memoryFilesRequestSchema = workerScopeSchema.strict();
+export const memoryFilesResponseSchema = z.object({
+  files: z.array(memoryFolderFileSchema),
+});
+
+/** How many files a turn hands in without their bodies, at most. */
+export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
+/** The longest path a harvest names; a longer one is never handed in. */
+export const MEMORY_HARVEST_PATH_MAX_LENGTH = 1_024;
+// Any path, so that one outside the folder is refused and recorded by the
+// server rather than answered as a bad request.
+const memoryHarvestPathSchema = z
+  .string()
+  .min(1)
+  .max(MEMORY_HARVEST_PATH_MAX_LENGTH);
+// What a turn that ended changed in the agent's memory folder, handed in by
+// its worker after the turn's finalize was taken, in as many requests as the
+// request size makes it: for each file the revision its copy came from (null
+// for a new file) and its new body, or null when the session deleted it. The
+// server reads the turn's own row for whether it may write, never the
+// worker's word. `unread` names a file by path, size and hash without its
+// body, for the record of what was not taken: one too large for a request
+// (`size`), every file of a turn that changed more than the folder holds
+// (`file_count`, `folder_size`), or what the folder holds under a name or at
+// a depth no memory file has (`path`: a name that is no UTF-8 written with
+// `%XX` for each such byte, a directory by its path and a slash).
+export const memoryHarvestRequestSchema = workerScopeSchema
+  .extend({
+    turn_id: turnIdSchema,
+    files: z
+      .array(
+        z
+          .object({
+            path: memoryHarvestPathSchema,
+            base_revision: z.number().int().positive().nullable(),
+            body: z.string().nullable(),
+          })
+          .strict(),
+      )
+      .max(MEMORY_FOLDER_MAX_FILES),
+    unread: z
+      .array(
+        z
+          .object({
+            path: memoryHarvestPathSchema,
+            bytes: z.number().int().nonnegative(),
+            body_sha256: sha256HexSchema,
+            reason: z.enum(["size", "file_count", "folder_size", "path"]),
+          })
+          .strict(),
+      )
+      .max(MEMORY_HARVEST_UNREAD_MAX_FILES),
+  })
+  .strict();
+// Refused whole, or each file's outcome: taken as the folder's current
+// revision, held for a person, deleted, already so, or refused. A file
+// another session changed since this one's copy was laid out is merged line
+// by line: `body` is the merged file when it differs from what was handed
+// in, and `unmerged` the lines this session wrote in the place of lines the
+// other changed too (both are in the file). The worker leaves its folder as
+// the answer says and tells its next turn of the unmerged lines.
+export const memoryHarvestResponseSchema = z.union([
+  z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
+  z.object({
+    files: z.array(
+      z.discriminatedUnion("outcome", [
+        z.object({
+          path: z.string(),
+          outcome: z.literal("accepted"),
+          revision: z.number().int().positive(),
+          body: z.string().nullable(),
+          unmerged: z.array(z.string()).optional(),
+        }),
+        z.object({
+          path: z.string(),
+          outcome: z.literal("quarantined"),
+          revision: z.number().int().positive(),
+        }),
+        z.object({ path: z.string(), outcome: z.literal("deleted") }),
+        z.object({ path: z.string(), outcome: z.literal("unchanged") }),
+        z.object({
+          path: z.string(),
+          outcome: z.literal("refused"),
+          reason: z.enum(MEMORY_HARVEST_REFUSAL_REASON_VALUES),
+        }),
+      ]),
+    ),
+  }),
+]);
+
 // Whether a session allow still stands for one more call: the person who
 // gave it is judged again as they stand now. `grant_request_id` is the
 // request the allow answered; the rest names the call, for the record.
@@ -1757,6 +1885,10 @@ export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
 export type RepositoryPinsResponse = z.infer<
   typeof repositoryPinsResponseSchema
 >;
+export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
+export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
+export type MemoryHarvestRequest = z.infer<typeof memoryHarvestRequestSchema>;
+export type MemoryHarvestResponse = z.infer<typeof memoryHarvestResponseSchema>;
 export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
 export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
 export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
@@ -1885,6 +2017,14 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/repository-pins": {
     request: repositoryPinsRequestSchema,
     response: repositoryPinsResponseSchema,
+  },
+  "/memory-files": {
+    request: memoryFilesRequestSchema,
+    response: memoryFilesResponseSchema,
+  },
+  "/memory-harvest": {
+    request: memoryHarvestRequestSchema,
+    response: memoryHarvestResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

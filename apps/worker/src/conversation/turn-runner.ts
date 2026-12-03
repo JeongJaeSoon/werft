@@ -15,6 +15,7 @@ import type {
   RuntimeModule,
   RuntimeProcessObserver,
 } from "@werft-ai/runtime-core";
+import { MemoryFolder } from "../memory-folder.ts";
 import type { ConversationTools } from "./conversation-tools.ts";
 import type { PermitRelay } from "./permit-relay.ts";
 import type { TopicSession, TopicSessions } from "./topic-sessions.ts";
@@ -98,6 +99,28 @@ function goesOn(
 }
 
 /**
+ * The agent's memory folder for a new session of the topic: laid out closed,
+ * as the turn carries it, and never opened, since a conversation turn only
+ * reads it. A folder that cannot be laid out is left out, and the session
+ * runs without it. A session the topic keeps goes on with the folder as it
+ * was first laid out: laying it out again for each turn belongs with a
+ * conversation turn that can write it.
+ */
+function memoryOf(
+  directory: TopicSession["directory"],
+  turn: ConversationRuntimeTurn,
+): { memoryDirectory?: string } {
+  if (turn.memory === undefined) return {};
+  try {
+    const folder = new MemoryFolder(directory.home, turn.memory.files);
+    folder.layOut();
+    return { memoryDirectory: folder.path };
+  } catch {
+    return {};
+  }
+}
+
+/**
  * A turn runs in its topic's session: the topic's live engine, when the
  * control host's check keeps it and it has not grown past `maxBytes`, which
  * is sent the turn's input; else a new engine in a new, empty directory, sent
@@ -159,6 +182,7 @@ export function createConversationTurnRunner(deps: {
               home: directory.home,
               tmpDir: directory.tmp,
               model: turn.model,
+              ...memoryOf(directory, turn),
               // Nobody answers a permission request here: what is not allowed is refused.
               permissionMode: "dontAsk",
               tools: turnTools(turn),

@@ -74,10 +74,6 @@ import {
   receiptTitle,
   useAgentGitHubActivity,
 } from "./github-activity.ts";
-import {
-  AgentPullRequestSettingsCard,
-  PULL_REQUEST_SECTION,
-} from "./github-pull-request.tsx";
 import { RepositoryList } from "./github-repositories.tsx";
 import {
   type SavedSwitch,
@@ -172,13 +168,12 @@ function followSwitch(
 }
 
 // The workspace's Integrations > GitHub order (GitHub with the repositories
-// under it, features, pull requests), then what only an agent has: push
+// under it, features), then what only an agent has: push
 // approval, its receipts and the danger zone.
 const SECTION = {
   github: "github-overview",
   repositories: "github-repositories",
   features: "github-features",
-  pullRequest: PULL_REQUEST_SECTION,
   push: "github-push",
   activity: "github-activity",
   danger: "github-danger",
@@ -769,7 +764,6 @@ function GitHubSettings({
   const keys: SectionKey[] = [
     "github",
     ...(settings ? (["repositories", "features"] as const) : []),
-    "pullRequest",
     ...(settings ? (["push"] as const) : []),
     "activity",
     ...(manages && data.enabled ? (["danger"] as const) : []),
@@ -1141,8 +1135,6 @@ function GitHubSettings({
         </div>
       ) : null}
 
-      <AgentPullRequestSettingsCard agentId={agentId} notify={notify} />
-
       {settings ? (
         <div id={SECTION.push} tabIndex={-1} className={FOCUS_TARGET}>
           <SettingsSection
@@ -1314,7 +1306,6 @@ const SECTION_LABEL = {
   github: "agentGitHub.section.github",
   repositories: "github.repos.title",
   features: "github.ceiling.title",
-  pullRequest: "github.pullRequest.title",
   push: "agentGitHub.section.push",
   activity: "agentGitHub.section.activity",
   danger: "workspace.danger",
@@ -1341,7 +1332,6 @@ export default function GitHubTab({
   });
   const [keys, setKeys] = useState<readonly SectionKey[]>([
     "github",
-    "pullRequest",
     "activity",
   ]);
   const sectionKeys = useRef((next: readonly SectionKey[]) =>

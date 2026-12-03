@@ -241,8 +241,6 @@ import {
   putAgentGitHubRepositoryAccessResponseSchema,
   putAgentGitHubSettingsRequestSchema,
   putAgentGitHubSettingsResponseSchema,
-  putAgentPullRequestSettingsRequestSchema,
-  putAgentPullRequestSettingsResponseSchema,
   putAgentUsageRequestSchema,
   putAgentUsageResponseSchema,
   putAgentWorkspaceMcpServersRequestSchema,
@@ -259,8 +257,6 @@ import {
   putGitHubOAuthClientSecretResponseSchema,
   putGitHubPackagesAllowlistRequestSchema,
   putGitHubPackagesTokenRequestSchema,
-  putGitHubPullRequestSettingsRequestSchema,
-  putGitHubPullRequestSettingsResponseSchema,
   putGitHubRepositoryAppPinRequestSchema,
   putGitHubRepositoryAppPinResponseSchema,
   putGitHubSettingsRequestSchema,
@@ -497,9 +493,6 @@ const requestComponents = {
   RerunWorkflowRequest: rerunWorkflowRequestSchema,
   SubmitPullRequestReviewRequest: submitPullRequestReviewRequestSchema,
   PutGitHubSettingsRequest: putGitHubSettingsRequestSchema,
-  PutAgentPullRequestSettingsRequest: putAgentPullRequestSettingsRequestSchema,
-  PutGitHubPullRequestSettingsRequest:
-    putGitHubPullRequestSettingsRequestSchema,
   PutGitHubOAuthClientSecretRequest: putGitHubOAuthClientSecretRequestSchema,
   PutGitHubPackagesTokenRequest: putGitHubPackagesTokenRequestSchema,
   PutGitHubPackagesAllowlistRequest: putGitHubPackagesAllowlistRequestSchema,
@@ -698,10 +691,6 @@ const responseComponents = {
   ListGitHubAppsResponse: listGitHubAppsResponseSchema,
   PutGitHubUserLinkAppResponse: putGitHubUserLinkAppResponseSchema,
   AgentPullRequestResponse: agentPullRequestResponseSchema,
-  PutAgentPullRequestSettingsResponse:
-    putAgentPullRequestSettingsResponseSchema,
-  PutGitHubPullRequestSettingsResponse:
-    putGitHubPullRequestSettingsResponseSchema,
   GetGitHubRepositoryAppPinsResponse: getGitHubRepositoryAppPinsResponseSchema,
   PutGitHubRepositoryAppPinResponse: putGitHubRepositoryAppPinResponseSchema,
   ListGitHubRepositoriesResponse: listGitHubRepositoriesResponseSchema,
@@ -1054,7 +1043,9 @@ export type RouteDeclaration = {
       }
     // A file download: the body is the file's bytes, not JSON.
     | { status: 200; download: true; description: string }
-    | { status: 204; description?: string };
+    | { status: 204; description?: string }
+    // A retired route: it answers only its errors, so no success is listed.
+    | { status: 204; never: true; description?: undefined };
   // A second success status the route can answer, with its own body.
   alsoSucceeds?: {
     status: 202;
@@ -2900,7 +2891,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Workspace settings",
     summary: "The workspace's GitHub ceiling (members)",
     description:
-      "What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent or release holds it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's release may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active release turns it on; sessions still running an earlier release are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.",
+      "What the workspace lets its agents turn on beyond writing a pull request: `workflows`, `actions`, `checks`, `issues`, `review`. `pull_request` and `pull_request_revision` are deprecated: pull request settings are retired and they read the defaults at revision 0 until they are removed. Until an admin saves the ceiling (`revision` 0 until then) it reads the default: `workflows` and `checks` on (workflow files and CI results), the rest off. `merge` is the ceiling's alone, no agent or release holds it: it lets the workspace's agents squash-merge the pull request their own session opened, it reads false when a stored ceiling lacks it, and GitHub's branch protection and required checks still apply. An agent's release may turn a feature on only under the ceiling, and every GitHub token is cut to the ceiling again when it is issued. `agents_using` counts, per feature, agents with GitHub on whose active release turns it on; sessions still running an earlier release are not counted. `connections` lists every registered App (author ones first; a role may have several) with its `name`, `app_id`, the `owner` account GitHub names, the `permissions` it asks for, `key_status`, and where it is installed: each installation's `account`, `account_type` and `status` (`suspended`, `approval_pending` when the account has not approved every permission the App asks for, `unknown` before the App's permissions were read or when the list could not be read now, else `active`). Installations are read from GitHub with each App's own key on every request, so one App failing does not hide another's: its `check` is `failed` with `reason_code` (`github_unavailable` or `github_app_auth_failed`), its `installations` is the last list read for that App with each `status` `unknown` (empty when none was ever read), and `installations_read_at` says when that list was read (null when never). An App whose stored key this server cannot open (sealed under another master key) is still listed and GitHub is not asked: `key_status` `unknown`, `check` `failed` with `github_app_auth_failed`, until its key is put again. An installation's `detail` (connection, account id, approved permissions, `approval`, `repository_count` for the first 20 when read now, `repository_selection`, its settings page, `created_at`, `suspended_at`, and `connected`: who finished installing it from the console and when, null when not recorded) is given to admins only; a member reads null. `apps` has each role's App permissions as last read from GitHub; it reads null for a role with several Apps, so read `connections`. Any member signed in to the console reads it; API keys are refused.",
     auth: "session",
     success: {
       status: 200,
@@ -3010,39 +3001,15 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/github-settings/pull-request",
     operationId: "putGitHubPullRequestSettings",
     tag: "Workspace settings",
-    summary:
-      "Change how the workspace's pull request bodies are laid out (admin)",
+    summary: "Retired: change the workspace's pull request settings",
     description:
-      "Replaces `formatting` (`off` leaves every template out, so the fields land on the platform's default layout), `template_mode` (`repository_first`: the repository's template, else `default_template`; `override`: `default_template` always, the repository's is not read), `default_template` (markdown up to 16 KiB, or null for the platform's default) and `session_link` (`id` leaves the console's address out of the pull request tail and the `Agent-Session` trailer). `revision` is `pull_request_revision` as last read; a stale one is 409 `REVISION_CONFLICT` and nothing changes. It is separate from the ceiling's `revision`. A template the platform will not lay text around is 400 with `reason_code` `template_too_large`, `template_not_utf8` or `template_unsupported`. A change reaches pull requests opened or updated afterwards and commits made after a worker's next claim; text already on GitHub is not rewritten. Writes a `set_github_pull_request_settings` receipt with the values before and after (a template as its size and hash, never its text); `receipt_id` is null when nothing changed. API keys are refused.",
+      "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). An API key is refused with 403 `details.reason_code` `web_session_required`. The route will be removed in a later release. Settings saved before are not read.",
     auth: "session",
-    body: "PutGitHubPullRequestSettingsRequest",
-    requestExample: {
-      pull_request: {
-        formatting: "on",
-        default_template: null,
-        template_mode: "repository_first",
-        session_link: "id",
-      },
-      revision: 0,
-    },
-    success: {
-      status: 200,
-      schema: "PutGitHubPullRequestSettingsResponse",
-      description: "Stored; the settings and their new revision.",
-      example: {
-        pull_request: {
-          formatting: "on",
-          default_template: null,
-          template_mode: "repository_first",
-          session_link: "id",
-        },
-        pull_request_revision: 1,
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    success: { status: 204, never: true },
+    errors: [401, 403, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "get",
@@ -7896,7 +7863,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Turn workspace MCP servers on or off for the agent",
     description:
-      "`server_ids` is the whole set the agent has on afterwards, up to 8; a server left out is turned off. Every id must be one of the workspace's servers (400 `server_unknown`), named once (`duplicate`). It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
+      "`server_ids` is the servers the agent uses afterwards, up to 20 (a workspace's server limit); every other server of the workspace is turned off for it, and a server added later is on until an agent manager turns it off. Every id must be one of the workspace's servers (400 `server_unknown`), named once (`duplicate`). It makes no release: a session that starts after the save takes the new set, and a server turned off, disconnected or deleted is refused to a running session at its next request. Writes a `set_agent_workspace_mcp` receipt with the servers' ids and names before and after; `receipt_id` is null when the agent already had that set. Agent managers with a web session only; API keys are refused.",
     auth: "session",
     body: "PutAgentWorkspaceMcpServersRequest",
     requestExample: { server_ids: [EXAMPLE_WORKSPACE_MCP_SERVER_ID] },
@@ -7917,60 +7884,40 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/agents/{id}/github/pull-request",
     operationId: "getAgentPullRequestSettings",
     tag: "Agents",
-    summary: "How the agent's pull request bodies differ from the workspace's",
+    summary: "Retired: the agent's pull request settings",
     description:
-      "`pull_request` holds `formatting` (`inherit` follows the workspace; `on` or `off` overrides it), `template` (markdown up to 16 KiB that stands in for the workspace's `default_template`; null uses the workspace's) and `template_name` (which file of a repository's `.github/PULL_REQUEST_TEMPLATE/` directory to use when it holds several; matched to the names found there, never used as a path). An agent with nothing saved reads as `inherit`, no template, no name, with `pull_request_revision` 0. Kept apart from the agent's GitHub settings: saving it does not make the agent's sessions follow those instead of their release. Whoever manages the agent reads it, and so do the live members of its managing team.",
+      "Retired with the pull request settings. Answers `inherit`, no `template`, no `template_name` and `pull_request_revision` 0, whatever was saved before. The route will be removed in a later release. Whoever manages the agent reads it, and so do the live members of its managing team.",
     auth: "session",
     success: {
       status: 200,
       schema: "AgentPullRequestResponse",
-      description: "The agent's values and the revision that guards them.",
+      description: "The defaults.",
       example: {
         pull_request: {
           formatting: "inherit",
           template: null,
-          template_name: "feature.md",
+          template_name: null,
         },
-        pull_request_revision: 2,
+        pull_request_revision: 0,
       },
     },
     errors: [401, 403, 404, 503],
+    deprecated: true,
   },
   {
     method: "put",
     path: "/v1/agents/{id}/github/pull-request",
     operationId: "putAgentPullRequestSettings",
     tag: "Agents",
-    summary: "Change how the agent's pull request bodies are laid out",
+    summary: "Retired: change the agent's pull request settings",
     description:
-      "Replaces the three values. `revision` is `pull_request_revision` as last read (0 when none was saved); a stale one is 409 `REVISION_CONFLICT` and nothing changes. A template the platform will not lay text around is 400 with `reason_code` `template_too_large`, `template_not_utf8` or `template_unsupported`. A change reaches pull requests the agent's sessions open or update afterwards; text already on GitHub is not rewritten. Writes a `set_agent_pull_request_settings` receipt with the values before and after (a template as its size and hash, never its text); `receipt_id` is null when nothing changed. Agent managers with a web session only; API keys are refused.",
+      "Retired with the pull request settings: a pull request is laid out on the repository's template when it has one, else the platform's, and always links the session. A signed-in console session is answered 410 ENDPOINT_RETIRED with `details.reason_code` `pull_request_settings_retired`, whatever its body, and nothing is stored; the checks the protected `/v1` routes share come first (401 without a login, 403 on a failed CSRF check, 408 and 413 while the body is read). An API key is refused with 403 `details.reason_code` `web_session_required`. The route will be removed in a later release. Settings saved before are not read.",
     auth: "session",
-    body: "PutAgentPullRequestSettingsRequest",
-    requestExample: {
-      pull_request: {
-        formatting: "inherit",
-        template: null,
-        template_name: "feature.md",
-      },
-      revision: 0,
-    },
-    success: {
-      status: 200,
-      schema: "PutAgentPullRequestSettingsResponse",
-      description: "Stored; the values and their new revision.",
-      example: {
-        pull_request: {
-          formatting: "inherit",
-          template: null,
-          template_name: "feature.md",
-        },
-        pull_request_revision: 1,
-        receipt_id: EXAMPLE_RECEIPT_ID,
-      },
-    },
-    errors: [400, 401, 403, 404, 409, 413, 503],
-    errorCodes: { 409: ["REVISION_CONFLICT"] },
+    success: { status: 204, never: true },
+    errors: [401, 403, 410, 413, 503],
+    errorCodes: { 410: ["ENDPOINT_RETIRED"] },
     idempotent: false,
+    deprecated: true,
   },
   {
     method: "put",
@@ -10655,6 +10602,7 @@ function createApiRouteConfig(route: RouteDeclaration): ApiRouteConfig {
                   },
             },
   };
+  if ("never" in success) delete responses[success.status];
   if (route.alsoSucceeds !== undefined) {
     responses[route.alsoSucceeds.status] = {
       description: route.alsoSucceeds.description,

@@ -139,7 +139,8 @@ const KIND_REACH: Record<SlackUserKind, number> = {
  * of each post's author as far as it was read: a guest or a person of another
  * organization among them makes the turn theirs, so their words never reach
  * the workspace's MCP servers under a member's turn. An author whose kind was
- * not read counts as the widest kind.
+ * not read beside members only leaves the turn's kind unknown, which refuses
+ * the same and tells the person it could not be confirmed.
  */
 export function slackBatchCallerOf(
   caller: Caller,
@@ -148,10 +149,18 @@ export function slackBatchCallerOf(
   const { actor } = caller;
   const own = actor?.slackUserKind;
   if (actor === undefined || own === undefined) return caller;
-  const widest = authors.reduce<SlackUserKind>((kind, author) => {
-    const read = author ?? "external";
-    return KIND_REACH[read] > KIND_REACH[kind] ? read : kind;
-  }, own);
+  let widest = own;
+  let unread = false;
+  for (const author of authors) {
+    if (author === undefined) unread = true;
+    else if (KIND_REACH[author] > KIND_REACH[widest]) widest = author;
+  }
+  // Members beside an author not read: who that is stays unknown, so the
+  // turn keeps no kind and is held as unconfirmed, not told a guest asked.
+  if (unread && widest === "member") {
+    const { slackUserKind: _unread, ...unknown } = actor;
+    return { ...caller, actor: unknown };
+  }
   return widest === own
     ? caller
     : { ...caller, actor: { ...actor, slackUserKind: widest } };

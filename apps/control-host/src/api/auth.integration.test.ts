@@ -122,6 +122,7 @@ integration("auth API on PostgreSQL", () => {
       },
     });
     const sessions = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

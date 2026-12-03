@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentGitHubFeatures,
   type AgentGitHubSettingsRow,
-  DEFAULT_PULL_REQUEST_SETTINGS,
   effectiveGitHubPolicy,
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
@@ -298,13 +297,6 @@ function harness(
       githubLinkOf: async () => null,
       lastRequesterOf: async () => null,
       requesterOfPushRequest: async () => null,
-    },
-    settings: {
-      get: async () => ({
-        settings: DEFAULT_PULL_REQUEST_SETTINGS,
-        revision: 0,
-      }),
-      agentOfSession: async () => null,
     },
     consoleOrigin: null,
     logger: { warn: () => {} },

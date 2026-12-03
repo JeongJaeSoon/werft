@@ -164,6 +164,52 @@ describe("HttpWorkerGatewayClient", () => {
     expect(recorded[1]?.body).toEqual({ ...scope, runtime });
   });
 
+  test("asks for the agent's memory folder on the route the API mounts, with the attempt's scope alone", async () => {
+    const file = {
+      path: "MEMORY.md",
+      revision: 2,
+      body_sha256: "a".repeat(64),
+      body: "- kept\n",
+    };
+    const { gateway, recorded } = client(() => ok({ files: [file] }));
+    expect(await gateway.memoryFiles(scope)).toEqual({ files: [file] });
+    expect(new URL(recorded[0]?.url ?? "").pathname).toBe(
+      "/internal/worker/memory-files",
+    );
+    expect(recorded[0]?.body).toEqual(scope);
+
+    // A file whose path would leave the folder is refused as it is read.
+    const leaving = client(() =>
+      ok({ files: [{ ...file, path: "../outside.md" }] }),
+    );
+    await expect(leaving.gateway.memoryFiles(scope)).rejects.toThrow();
+  });
+
+  test("hands a turn's memory changes in on the route the API mounts, and reads either answer", async () => {
+    const request = {
+      ...scope,
+      turn_id: "3",
+      files: [{ path: "a.md", base_revision: null, body: "a\n" }],
+      unread: [],
+    };
+    const answer = {
+      files: [
+        { path: "a.md", outcome: "accepted" as const, revision: 1, body: null },
+      ],
+    };
+    const { gateway, recorded } = client(() => ok(answer));
+    expect(await gateway.memoryHarvest(request)).toEqual(answer);
+    expect(new URL(recorded[0]?.url ?? "").pathname).toBe(
+      "/internal/worker/memory-harvest",
+    );
+    expect(recorded[0]?.body).toEqual(request);
+
+    const refused = client(() => ok({ refused: "turn_not_read_write" }));
+    expect(await refused.gateway.memoryHarvest(request)).toEqual({
+      refused: "turn_not_read_write",
+    });
+  });
+
   test("decodes an API error body into a typed decision", async () => {
     const { gateway } = client(() => apiError(409, "LEASE_EXPIRED"));
     const error = await gateway

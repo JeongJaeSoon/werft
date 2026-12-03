@@ -2,16 +2,19 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   type AgentId,
   type AttemptId,
+  MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_TITLE_MAX_LENGTH,
   type MemoryAccess,
   type MemoryDocumentId,
   type MemoryHarvestRefusalReason,
+  type MemoryHarvestTurnRefusal,
   type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   bodyBytes,
   type CheckedMemoryFile,
   checkMemoryFile,
+  lowestMemoryAccess,
   MEMORY_FOLDER_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_INDEX_PATH,
@@ -23,6 +26,7 @@ import {
   type MemoryHarvestResult,
   type MemoryStore,
   type MemoryTurnRef,
+  type MemoryUnreadFile,
   memoryFileMove,
   memoryHarvestRefusal,
   mergeIndexLines,
@@ -31,6 +35,8 @@ import {
   type StoredSourceSet,
   sourceSetOf,
   storedSourceSet,
+  turnMemoryAccess,
+  unmergedLines,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { plainEnvOf } from "../access-control/index.ts";
@@ -45,9 +51,14 @@ import {
   memoryRevisions,
   memoryWorkspaceSettings,
 } from "../schema.ts";
-import { memoryTurnOf } from "../sessions/index.ts";
+import {
+  markMemoryMounted,
+  memorySessionOf,
+  memoryTurnOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { memoryCeilingOf } from "./ceiling.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -139,14 +150,25 @@ async function revisionBody(
   return row?.body ?? null;
 }
 
+const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
+
 /**
- * The path a refusal row keeps: without control characters (PostgreSQL text
- * cannot hold a NUL), cut to the path limit in code points.
+ * The path a refusal row keeps, cut to the path limit in code points. A
+ * control character is written as the `%XX` of its UTF-8 bytes (PostgreSQL
+ * text cannot hold a NUL), so that two names that differ only in one stay
+ * two. A lone surrogate has no UTF-8 form, so it is kept as U+FFFD: sent as
+ * it is, the row would lose its end or be refused whole.
  */
 function refusalPath(path: string): string {
-  const kept = [...path].filter((char) => {
+  const kept = [...path].flatMap((char) => {
     const code = char.codePointAt(0) ?? 0;
-    return code > 0x1f && (code < 0x7f || code > 0x9f);
+    // Iterated by code point, so a surrogate left on its own is a lone one.
+    if (code >= 0xd800 && code <= 0xdfff) return [REPLACEMENT_CHARACTER];
+    if (code > 0x1f && (code < 0x7f || code > 0x9f)) return [char];
+    return [...Buffer.from(char)].flatMap((byte) => [
+      ..."%",
+      ...byte.toString(16).toUpperCase().padStart(2, "0"),
+    ]);
   });
   return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
 }
@@ -157,8 +179,8 @@ async function recordRefusal(
     workspaceId: string;
     turn: MemoryTurnRef;
     path: string;
-    body: string;
-    reason: MemoryHarvestRefusalReason;
+    bodySha256: string;
+    reason: MemoryHarvestRefusalReason | MemoryHarvestTurnRefusal;
   },
 ): Promise<void> {
   const values = {
@@ -173,7 +195,7 @@ async function recordRefusal(
       workspaceId: input.workspaceId,
       agentId: input.turn.agentId,
       path: refusalPath(input.path),
-      bodySha256: sha256(input.body),
+      bodySha256: input.bodySha256,
     })
     .onConflictDoUpdate({
       target: [
@@ -190,10 +212,41 @@ async function harvestIn(
   turn: MemoryTurnRef,
   files: readonly CheckedMemoryFile[],
   variableValues: readonly string[],
+  unread: readonly MemoryUnreadFile[],
 ): Promise<MemoryHarvestResult> {
   const row = await memoryTurnOf(tx, turn.sessionId, turn.turn);
   if (row === null || row.workspaceId === null) return { refused: "no_turn" };
   const workspaceId = row.workspaceId;
+  // A turn refused whole leaves one line under its session's agent, however
+  // many requests it is refused over: what it wrote was not taken, and no
+  // file's refusal says so.
+  const refusedWhole = async (
+    refused: MemoryHarvestTurnRefusal,
+  ): Promise<MemoryHarvestResult> => {
+    if (row.agentId !== null) {
+      const agentId = row.agentId as AgentId;
+      try {
+        await tx.transaction((savepoint) =>
+          recordRefusal(savepoint, {
+            workspaceId,
+            turn: { ...turn, agentId },
+            path: MEMORY_HARVEST_WHOLE_TURN_PATH,
+            bodySha256: sha256(`${turn.sessionId}:${turn.turn}`),
+            reason: refused,
+          }),
+        );
+      } catch {
+        // The row only records the refusal; the answer still says it.
+      }
+    }
+    return { refused };
+  };
+  // Only the attempt the turn was handed to, and only for the last turn its
+  // session handed out: an earlier turn's name would carry what a later,
+  // narrower one wrote.
+  if (row.attemptId !== turn.attemptId || row.later) {
+    return refusedWhole("no_turn");
+  }
   const [levels] = rowsOf<{
     agent_access: string | null;
     ceiling: string | null;
@@ -208,8 +261,9 @@ async function harvestIn(
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
     turnAccess: row.memoryAccess as MemoryAccess | null,
+    mounted: row.mounted,
   });
-  if (refused !== null) return { refused };
+  if (refused !== null) return refusedWhole(refused);
 
   const turnSources = sourceSetOf(row.sources);
   const whole: MemoryHarvestRefusalReason | null = turnSources.overflow
@@ -233,7 +287,13 @@ async function harvestIn(
     body: string,
     reason: MemoryHarvestRefusalReason,
   ): Promise<FileOutcome> => {
-    await recordRefusal(db, { workspaceId, turn, path, body, reason });
+    await recordRefusal(db, {
+      workspaceId,
+      turn,
+      path,
+      bodySha256: sha256(body),
+      reason,
+    });
     return { result: { path, outcome: "refused", reason } };
   };
 
@@ -264,19 +324,23 @@ async function harvestIn(
     let verdict =
       file.verdict ??
       checkMemoryFile({ path: file.path, body, variableValues });
+    let unmerged: string[] = [];
     if (
       verdict.kind !== "refused" &&
-      file.path === MEMORY_INDEX_PATH &&
       doc?.currentRevision != null &&
-      file.baseRevision !== doc.currentRevision
+      file.baseRevision !== doc.currentRevision &&
+      // A file another session deleted is written as this one left it.
+      (file.path === MEMORY_INDEX_PATH || state === "active")
     ) {
-      // Another session changed the index since this one's copy was mounted.
+      // Another session changed the file since this one's copy was mounted:
+      // neither one's lines are dropped for the other's.
       const current =
         (await revisionBody(db, doc.id, doc.currentRevision)) ?? "";
       const base =
         file.baseRevision === null
           ? ""
           : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
+      unmerged = unmergedLines({ current, base, mine: body });
       body = mergeIndexLines({ current, base, mine: body });
       verdict = checkMemoryFile({ path: file.path, body, variableValues });
     }
@@ -391,6 +455,7 @@ async function harvestIn(
             outcome: "accepted",
             revision,
             body: body === file.body ? null : body,
+            ...(unmerged.length > 0 ? { unmerged } : {}),
           }
         : { path: file.path, outcome: "quarantined", revision },
     };
@@ -418,7 +483,7 @@ async function harvestIn(
             workspaceId,
             turn,
             path: file.path,
-            body: file.body ?? "",
+            bodySha256: sha256(file.body ?? ""),
             reason: "check_failed",
           }),
         );
@@ -428,6 +493,24 @@ async function harvestIn(
     }
     if (outcome.row !== undefined) byPath.set(file.path, outcome.row);
     results.push(outcome.result);
+  }
+  // A file handed in without its body is recorded as not taken, under the
+  // hash and the reason its worker gave.
+  for (const file of unread) {
+    try {
+      await tx.transaction((savepoint) =>
+        recordRefusal(savepoint, {
+          workspaceId,
+          turn,
+          path: file.path,
+          bodySha256: file.bodySha256,
+          reason: file.reason,
+        }),
+      );
+    } catch {
+      // The row only records the refusal; the result below still says it.
+    }
+    results.push({ path: file.path, outcome: "refused", reason: file.reason });
   }
   return { files: results };
 }
@@ -521,22 +604,65 @@ export function createPostgresMemoryStore(db: Database): MemoryStore {
       return Object.values(plainEnvOf(row?.envStart) ?? {});
     },
 
-    harvest: (turn, files, variableValues) =>
-      db.transaction((tx) => harvestIn(tx, turn, files, variableValues)),
+    harvest: (turn, files, variableValues, unread) =>
+      db.transaction((tx) =>
+        harvestIn(tx, turn, files, variableValues, unread),
+      ),
+
+    async sessionAgent(sessionId) {
+      const row = await memorySessionOf(db, sessionId);
+      return (
+        row && {
+          workspaceId: row.workspaceId as WorkspaceId,
+          agentId: row.agentId as AgentId,
+          access: lowestMemoryAccess(row.agentAccess, row.ceiling),
+        }
+      );
+    },
+
+    async conversationAccess(workspaceId, agentId) {
+      const [row] = rowsOf<{
+        agent_access: MemoryAccess | null;
+        ceiling: MemoryAccess;
+      }>(
+        await db.execute(sql`
+          SELECT ${agentMemoryAccessOf(agentId)} AS agent_access,
+            ${memoryCeilingOf(workspaceId)} AS ceiling`),
+      );
+      if (!row || row.agent_access === null) return "off";
+      // Judged as any turn is, with nothing of the place closing it but
+      // that it is a conversation turn.
+      return turnMemoryAccess({
+        agentAccess: row.agent_access,
+        ceiling: row.ceiling,
+        scope: "workspace",
+        requesterKind: "user",
+        slackUserKind: null,
+        slackPlace: "internal",
+        preview: false,
+        conversation: true,
+        earlierBelowReadWrite: false,
+      });
+    },
 
     async recordMount(attemptId: AttemptId, files) {
-      if (files.length === 0) return;
-      await db
-        .insert(memoryMounts)
-        .values(
-          files.map((file) => ({
-            attemptId,
-            documentId: file.documentId,
-            revision: file.revision,
-            path: file.path,
-          })),
-        )
-        .onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        // An empty folder is a mount too: its attempt's turns write the
+        // agent's first files.
+        await markMemoryMounted(tx, attemptId);
+        if (files.length === 0) return;
+        await tx
+          .insert(memoryMounts)
+          .values(
+            files.map((file) => ({
+              attemptId,
+              documentId: file.documentId,
+              revision: file.revision,
+              path: file.path,
+            })),
+          )
+          .onConflictDoNothing();
+      });
     },
 
     async revision(workspaceId, agentId, documentId, revision) {

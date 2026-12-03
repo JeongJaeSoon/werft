@@ -22,7 +22,8 @@ import {
   type SessionCatalog,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq, sql } from "drizzle-orm";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { dropBufferedInputs } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
@@ -379,48 +380,6 @@ describe("a conversation call's reservation", () => {
     });
   });
 
-  test("a report before any grant is another exchange's", async () => {
-    const { agentId } = await agentOf();
-    const call = await issued(agentId, person(crypto.randomUUID()));
-    expect(await settle(call.callId, crypto.randomUUID())).toEqual({
-      outcome: "conflict",
-    });
-    expect((await callOf(call.callId))?.state).toBe("reserved");
-  });
-
-  test("an account that cannot hold the call gets no token and no row", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "user", userId },
-      { costUsd: null, tokens: RESERVE.tokens },
-    );
-    const refused = await issue(agentId, person(userId));
-    expect(refused).toMatchObject({ outcome: "refused", rootKind: "user" });
-    expect(await db.select().from(conversationCalls)).toEqual([]);
-    expect(await db.select().from(budgetReservations)).toEqual([]);
-    expect(await accountOf(userId)).toMatchObject({ reservedTokens: 0 });
-  });
-
-  test("a limit that fits one call: the second is refused until the first settles", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    await saveBudgetLimit(
-      db,
-      WORKSPACE,
-      { kind: "user", userId },
-      { costUsd: null, tokens: RESERVE.tokens * 2 - 1 },
-    );
-    const first = await issued(agentId, person(userId));
-    expect((await issue(agentId, person(userId))).outcome).toBe("refused");
-    const exchange = crypto.randomUUID();
-    await grant(first.token, exchange);
-    await settle(first.callId, exchange);
-    expect((await issue(agentId, person(userId))).outcome).toBe("issued");
-  });
-
   test("the agent's own call needs a team limit; a person's passes with none", async () => {
     const { agentId, teamId } = await agentOf();
     expect(await issue(agentId, { kind: "none" })).toEqual({
@@ -545,55 +504,6 @@ describe("a conversation call's reservation", () => {
 });
 
 describe("a conversation call's token running out", () => {
-  const expire = (callId: string) =>
-    db
-      .update(conversationCalls)
-      .set({ expiresAt: sql`clock_timestamp() - interval '1 second'` })
-      .where(eq(conversationCalls.id, callId as never));
-
-  test("an unused token's reservation is released, and the token refused", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    const call = await issued(agentId, person(userId));
-    await expire(call.callId);
-    expect(await store().releaseExpired({ limit: 10, dryRun: true })).toEqual({
-      released: 1,
-    });
-    expect((await callOf(call.callId))?.state).toBe("reserved");
-    expect(await store().releaseExpired({ limit: 10, dryRun: false })).toEqual({
-      released: 1,
-    });
-    expect((await callOf(call.callId))?.state).toBe("released");
-    expect((await reservationOf(call.callId))?.state).toBe("released");
-    expect(await accountOf(userId)).toMatchObject({
-      reservedTokens: 0,
-      spentTokens: 0,
-    });
-    expect((await grant(call.token, crypto.randomUUID())).outcome).toBe(
-      "invalid_token",
-    );
-    expect(await store().releaseExpired({ limit: 10, dryRun: false })).toEqual({
-      released: 0,
-    });
-  });
-
-  test("a call in flight past its token is not released, refuses a regrant, and still settles", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    const call = await issued(agentId, person(userId));
-    const exchange = crypto.randomUUID();
-    await grant(call.token, exchange);
-    await expire(call.callId);
-    expect(await store().releaseExpired({ limit: 10, dryRun: false })).toEqual({
-      released: 0,
-    });
-    expect(await accountOf(userId)).toMatchObject({
-      reservedTokens: RESERVE.tokens,
-    });
-    expect((await grant(call.token, exchange)).outcome).toBe("invalid_token");
-    expect((await settle(call.callId, exchange)).outcome).toBe("settled");
-  });
-
   test("a call in flight past the lease with no report is unknown and still held; a late report settles it", async () => {
     const { agentId } = await agentOf();
     const userId = crypto.randomUUID();
@@ -652,50 +562,530 @@ describe("a conversation call's token running out", () => {
       spentTokens: reservationTokens(USED),
     });
   });
-
-  test("a token not used in time is refused even before the release", async () => {
-    const { agentId } = await agentOf();
-    const call = await issued(agentId, person(crypto.randomUUID()));
-    await expire(call.callId);
-    expect((await grant(call.token, crypto.randomUUID())).outcome).toBe(
-      "invalid_token",
-    );
-  });
 });
 
-test("no use goes missing: the calls' settled sum is the account's spend", async () => {
-  const { agentId } = await agentOf();
-  const userId = crypto.randomUUID();
-  const used = [10, 20, 30].map((outputTokens) => ({ ...USED, outputTokens }));
-  for (const usage of used) {
-    const call = await issued(agentId, person(userId));
-    const exchange = crypto.randomUUID();
-    await grant(call.token, exchange);
-    await settle(call.callId, exchange, usage);
-  }
-  // One released, one still in flight: neither spends.
-  await issued(agentId, person(userId));
-  const flying = await issued(agentId, person(userId));
-  await grant(flying.token, crypto.randomUUID());
-  await db
-    .update(conversationCalls)
-    .set({ expiresAt: sql`clock_timestamp() - interval '1 second'` })
-    .where(eq(conversationCalls.state, "reserved"));
-  await store().releaseExpired({ limit: 10, dryRun: false });
+describe("the account after any order of issues, grants, reports, give-ups and sweeps", () => {
+  // What a call holds and each report charges, written out: micro-USD at
+  // the ledger's scale, and tokens. 256 tokens of claude-haiku-4-5 hold
+  // 4,352 tokens.
+  const HOLD = { micros: 56_832, tokens: 4_352 };
+  const USES = {
+    a: { usage: USED, costUsd: 0.0021, micros: 2_100, tokens: 940 },
+    b: {
+      usage: { ...USED, outputTokens: 200 },
+      costUsd: 0.0035,
+      micros: 3_500,
+      tokens: 1_100,
+    },
+  } as const;
+  type Use = keyof typeof USES;
+  type Class = "m1" | "m2" | "summary";
+  type Command =
+    | { op: "issue"; cls: Class }
+    | { op: "grant" | "giveUp" | "expire" | "stale"; n: number; pick?: true }
+    | { op: "report"; n: number; use: Use; pick?: true }
+    | { op: "releaseExpired" | "markUnknown" | "sweep" }
+    | { op: "again" };
+  type Amount = { micros: number; tokens: number };
+  type Final = { spent: Amount; held: Amount };
 
-  const [sums] = await db
-    .select({
-      cost: sql<string>`sum(${conversationCalls.costUsd})`,
-      tokens: sql<string>`sum(${conversationCalls.tokens})`,
-    })
-    .from(conversationCalls);
-  const account = await accountOf(userId);
-  expect(Number(sums?.cost)).toBeCloseTo(account?.spentCostUsd ?? -1, 6);
-  expect(Number(sums?.tokens)).toBe(account?.spentTokens ?? -1);
-  expect(account?.spentTokens).toBe(
-    used.reduce((total, usage) => total + reservationTokens(usage), 0),
+  // The reference model: each call this run issued, by its order.
+  type Call = {
+    cls: Class;
+    state: "reserved" | "in_flight" | "released" | "timed_out" | "settled";
+    expired: boolean;
+    stale: boolean;
+    unknown: boolean;
+    use: Use | null;
+  };
+  function modelOf(limit: number | null) {
+    const calls = new Map<number, Call>();
+    // The issues that got a call, by the request: again, it is the same key.
+    const issuedBy = new WeakSet<Command>();
+    const all = () => [...calls.values()];
+    // Counted by the call limits: an unexpired token, or a call in flight.
+    const placed = (c: Call) =>
+      (c.state === "reserved" && !c.expired) || c.state === "in_flight";
+    const holds = (c: Call) =>
+      c.state === "reserved" ||
+      c.state === "in_flight" ||
+      c.state === "timed_out";
+    const spent = (): Amount =>
+      all().reduce(
+        (sum, c) =>
+          c.use === null
+            ? sum
+            : {
+                micros: sum.micros + USES[c.use].micros,
+                tokens: sum.tokens + USES[c.use].tokens,
+              },
+        { micros: 0, tokens: 0 },
+      );
+    const held = (): Amount => {
+      const n = all().filter(holds).length;
+      return { micros: n * HOLD.micros, tokens: n * HOLD.tokens };
+    };
+    const where = (pick: (c: Call) => boolean) =>
+      [...calls].filter(([, c]) => pick(c));
+    function step(command: Exclude<Command, { op: "again" }>): unknown {
+      switch (command.op) {
+        case "issue": {
+          if (issuedBy.has(command)) return { outcome: "already_issued" };
+          const inProgress = all().filter(placed);
+          if (command.cls === "m1" && inProgress.some((c) => c.cls === "m1")) {
+            return { outcome: "concurrency_limited", limit: "channel" };
+          }
+          // One person's calls: four at once.
+          if (inProgress.length >= 4) {
+            return { outcome: "concurrency_limited", limit: "requester" };
+          }
+          const sum = spent().tokens + held().tokens + HOLD.tokens;
+          if (limit !== null && sum >= limit) return { outcome: "refused" };
+          issuedBy.add(command);
+          calls.set(calls.size, {
+            cls: command.cls,
+            state: "reserved",
+            expired: false,
+            stale: false,
+            unknown: false,
+            use: null,
+          });
+          return { outcome: "issued" };
+        }
+        case "releaseExpired": {
+          const due = where((c) => c.state === "reserved" && c.expired);
+          for (const [, c] of due) c.state = "released";
+          return { released: due.length };
+        }
+        case "markUnknown": {
+          const due = where(
+            (c) => c.state === "in_flight" && c.stale && !c.unknown,
+          );
+          for (const [, c] of due) c.unknown = true;
+          return { unknown: due.length };
+        }
+        case "sweep": {
+          const due = where((c) => c.state === "in_flight" && c.stale);
+          for (const [, c] of due)
+            Object.assign(c, { state: "timed_out", unknown: true });
+          return { timedOut: due.map(([n]) => n) };
+        }
+      }
+      const c = calls.get(command.n) as Call;
+      switch (command.op) {
+        case "grant":
+          if (
+            c.expired ||
+            !(c.state === "reserved" || c.state === "in_flight")
+          ) {
+            return "invalid_token";
+          }
+          if (c.state === "reserved")
+            Object.assign(c, { state: "in_flight", stale: false });
+          return "ok";
+        case "report":
+          if (c.state === "settled") {
+            return c.use === command.use ? "already_settled" : "conflict";
+          }
+          // Never bound to the exchange it names.
+          if (c.state === "reserved" || c.state === "released")
+            return "conflict";
+          Object.assign(c, {
+            state: "settled",
+            use: command.use,
+            unknown: false,
+          });
+          return "settled";
+        case "giveUp":
+          if (c.state === "in_flight") {
+            Object.assign(c, { state: "timed_out", unknown: true });
+            return "timed_out";
+          }
+          if (c.state !== "reserved") return "ended";
+          c.state = "released";
+          return "released";
+        case "expire":
+          c.expired = true;
+          return undefined;
+        case "stale":
+          if (c.state === "in_flight") c.stale = true;
+          return undefined;
+      }
+    }
+    return { calls, spent, held, step };
+  }
+
+  // A generated command picks its call among those the run issued (see
+  // targetOf); an example names it.
+  const n = fc.integer({ min: 0, max: 7 });
+  const pick = fc.constant(true as const);
+  const issue_: fc.Arbitrary<Command> = fc.record({
+    op: fc.constant("issue" as const),
+    cls: fc.constantFrom<Class>("m1", "m1", "m2", "summary"),
+  });
+  const command: fc.Arbitrary<Command> = fc.oneof(
+    { weight: 4, arbitrary: issue_ },
+    {
+      weight: 4,
+      arbitrary: fc.record({ op: fc.constant("grant" as const), n, pick }),
+    },
+    {
+      weight: 3,
+      arbitrary: fc.record({ op: fc.constant("giveUp" as const), n, pick }),
+    },
+    {
+      weight: 3,
+      arbitrary: fc.record({
+        op: fc.constant("report" as const),
+        n,
+        use: fc.constantFrom<Use>("a", "a", "b"),
+        pick,
+      }),
+    },
+    {
+      weight: 2,
+      arbitrary: fc.record({
+        op: fc.constantFrom("expire" as const, "stale" as const),
+        n,
+        pick,
+      }),
+    },
+    {
+      weight: 3,
+      arbitrary: fc.record({
+        op: fc.constantFrom(
+          "releaseExpired" as const,
+          "markUnknown" as const,
+          "sweep" as const,
+        ),
+      }),
+    },
+    { weight: 3, arbitrary: fc.constant({ op: "again" as const }) },
   );
-  expect(account?.reservedTokens).toBe(RESERVE.tokens);
+  // A few issues first, so the rest has calls to act on, and an M1 last,
+  // which no ended call may keep out; 12 at most.
+  const commands = fc
+    .array(issue_, { minLength: 1, maxLength: 4 })
+    .chain((first) =>
+      fc
+        .array(command, { minLength: 5, maxLength: 11 - first.length })
+        .map((rest): Command[] => [
+          ...first,
+          ...rest,
+          { op: "issue", cls: "m1" },
+        ]),
+    );
+
+  test("the account's spend is its settled calls' sum, an ended call holds no place, and a report again changes nothing", async () => {
+    const examples: [number | null, Command[], Final | undefined][] = [
+      [
+        10_000,
+        [
+          { op: "issue", cls: "m1" },
+          { op: "issue", cls: "m1" },
+          { op: "grant", n: 0 },
+          // Given up in flight: its place is free, its reserve still held.
+          { op: "giveUp", n: 0 },
+          { op: "issue", cls: "m1" },
+          { op: "report", n: 0, use: "a" },
+          { op: "again" },
+          { op: "issue", cls: "m2" },
+          // 940 spent, 8,704 held and 4,352 more pass 10,000: refused.
+          { op: "issue", cls: "m2" },
+          { op: "expire", n: 1 },
+          { op: "grant", n: 1 },
+          { op: "releaseExpired" },
+          { op: "issue", cls: "m2" },
+        ],
+        {
+          spent: { micros: 2_100, tokens: 940 },
+          held: { micros: 113_664, tokens: 8_704 },
+        },
+      ],
+      [
+        null,
+        [
+          { op: "issue", cls: "summary" },
+          { op: "grant", n: 0 },
+          { op: "stale", n: 0 },
+          { op: "markUnknown" },
+          { op: "issue", cls: "m2" },
+          { op: "issue", cls: "m2" },
+          { op: "issue", cls: "m1" },
+          // Four in progress, one of unknown end among them.
+          { op: "issue", cls: "m2" },
+          { op: "sweep" },
+          { op: "issue", cls: "m2" },
+          { op: "report", n: 0, use: "b" },
+          { op: "grant", n: 3 },
+        ],
+        {
+          spent: { micros: 3_500, tokens: 1_100 },
+          held: { micros: 227_328, tokens: 17_408 },
+        },
+      ],
+    ];
+    await assertProperty(
+      fc.asyncProperty(
+        fc.constantFrom<number | null>(null, null, 10_000, 14_000),
+        commands,
+        fc.constant<Final | undefined>(undefined),
+        async (limit, commands, final) => {
+          // What earlier runs left stale or expired is swept now, so this
+          // run's passes count only its own.
+          await store().timeOutStale({ limit: 100, dryRun: false });
+          await store().releaseExpired({ limit: 100, dryRun: false });
+          await store().markUnknown({ limit: 100, dryRun: false });
+          const { agentId } = await agentOf();
+          const userId = crypto.randomUUID();
+          if (limit !== null) {
+            await saveBudgetLimit(
+              db,
+              WORKSPACE,
+              { kind: "user", userId },
+              { costUsd: null, tokens: limit },
+            );
+          }
+          const issuedCalls: {
+            callId: string;
+            token: string;
+            exchange: string;
+          }[] = [];
+          const model = modelOf(limit);
+          const callOfIndex = (index: number) =>
+            issuedCalls[index] as (typeof issuedCalls)[number];
+          const ofCall = (callId: string) =>
+            eq(conversationCalls.id, callId as never);
+          const keys = new WeakMap<Command, ReturnType<typeof keyOf>>();
+
+          async function run(c: Exclude<Command, { op: "again" }>) {
+            switch (c.op) {
+              case "issue": {
+                const callKey = keys.get(c) ?? keyOf(c.cls);
+                keys.set(c, callKey);
+                const result = await issue(
+                  agentId,
+                  person(userId),
+                  CONNECTION,
+                  {
+                    callClass: c.cls,
+                    callKey,
+                  },
+                );
+                if (result.outcome === "issued") {
+                  issuedCalls.push({
+                    callId: result.callId,
+                    token: result.token,
+                    exchange: crypto.randomUUID(),
+                  });
+                  return { outcome: result.outcome };
+                }
+                return result.outcome === "concurrency_limited"
+                  ? { outcome: result.outcome, limit: result.limit }
+                  : { outcome: result.outcome };
+              }
+              case "releaseExpired":
+                return store().releaseExpired({ limit: 10, dryRun: false });
+              case "markUnknown":
+                return store().markUnknown({ limit: 10, dryRun: false });
+              case "sweep": {
+                const swept = await store().timeOutStale({
+                  limit: 10,
+                  dryRun: false,
+                });
+                return {
+                  timedOut: swept.timedOut
+                    .map((row) =>
+                      issuedCalls.findIndex(
+                        (call) => call.callId === row.callId,
+                      ),
+                    )
+                    .sort(),
+                };
+              }
+            }
+            const call = callOfIndex(c.n);
+            switch (c.op) {
+              case "grant":
+                return (await grant(call.token, call.exchange)).outcome;
+              case "report":
+                return (
+                  await store().settleAtomic({
+                    callId: call.callId as never,
+                    exchangeId: call.exchange,
+                    usage: USES[c.use].usage,
+                    priceFor: () => ({
+                      costUsd: USES[c.use].costUsd,
+                      pricedBy: "table",
+                    }),
+                  })
+                ).outcome;
+              case "giveUp":
+                return (
+                  await store().giveUpAtomic({ callId: call.callId as never })
+                ).outcome;
+              case "expire":
+                await db
+                  .update(conversationCalls)
+                  .set({
+                    expiresAt: sql`clock_timestamp() - interval '1 second'`,
+                  })
+                  .where(ofCall(call.callId));
+                return undefined;
+              case "stale":
+                await db
+                  .update(conversationCalls)
+                  .set({
+                    startedAt: sql`clock_timestamp() - interval '400 seconds'`,
+                  })
+                  .where(
+                    and(
+                      ofCall(call.callId),
+                      eq(conversationCalls.state, "in_flight"),
+                    ),
+                  );
+                return undefined;
+            }
+          }
+
+          // The account, the agent's calls and their reservations, as amounts.
+          async function amounts() {
+            const account = await accountOf(userId);
+            const rows = await db
+              .select()
+              .from(conversationCalls)
+              .where(eq(conversationCalls.agentId, agentId));
+            const ids = rows.map((row) => row.id as string);
+            const reservations =
+              ids.length === 0
+                ? []
+                : await db
+                    .select()
+                    .from(budgetReservations)
+                    .where(inArray(budgetReservations.callId, ids));
+            const micros = (usd: number | null | undefined) =>
+              Math.round((usd ?? 0) * 1e6);
+            const sum = <T>(
+              list: T[],
+              pick: (row: T) => [number | null, number | null],
+            ) =>
+              list.reduce(
+                (total, row) => {
+                  const [usd, tokens] = pick(row);
+                  return {
+                    micros: total.micros + micros(usd),
+                    tokens: total.tokens + (tokens ?? 0),
+                  };
+                },
+                { micros: 0, tokens: 0 },
+              );
+            const reservationOf = (callId: string) =>
+              reservations.find((row) => row.callId === callId);
+            return {
+              spent: {
+                micros: micros(account?.spentCostUsd),
+                tokens: account?.spentTokens ?? 0,
+              },
+              held: {
+                micros: micros(account?.reservedCostUsd),
+                tokens: account?.reservedTokens ?? 0,
+              },
+              callsSum: sum(rows, (row) => [row.costUsd, row.tokens]),
+              settledSum: sum(
+                reservations.filter((row) => row.state === "settled"),
+                (row) => [row.settledCostUsd, row.settledTokens],
+              ),
+              reservedSum: sum(
+                reservations.filter((row) => row.state === "reserved"),
+                (row) => [row.costUsd, row.tokens],
+              ),
+              calls: Object.fromEntries(
+                rows.map((row) => [
+                  issuedCalls.findIndex((call) => call.callId === row.id),
+                  [
+                    row.state,
+                    reservationOf(row.id)?.state,
+                    row.unknownAt !== null,
+                    reservationOf(row.id)?.unknownAt !== null,
+                  ],
+                ]),
+              ),
+            };
+          }
+
+          // A picking command's even n picks among the calls it can act
+          // on, if any; an odd one among all.
+          const fits: Record<string, (call: Call) => boolean> = {
+            grant: (call) => call.state === "reserved",
+            report: (call) =>
+              call.state !== "reserved" && call.state !== "released",
+            giveUp: (call) => call.state === "in_flight",
+            stale: (call) => call.state === "in_flight",
+            expire: (call) => call.state === "reserved",
+          };
+          function targetOf(op: string, k: number): number {
+            const all = [...model.calls.keys()];
+            const fit = all.filter((i) =>
+              fits[op]?.(model.calls.get(i) as Call),
+            );
+            const from = k % 2 === 0 && fit.length > 0 ? fit : all;
+            return from[Math.floor(k / 2) % from.length] as number;
+          }
+
+          let last: Exclude<Command, { op: "again" }> | undefined;
+          for (const next of commands) {
+            const picked = next.op === "again" ? last : next;
+            if (picked === undefined) continue;
+            if ("n" in picked && model.calls.size === 0) continue;
+            if ("n" in picked && !picked.pick && !model.calls.has(picked.n)) {
+              continue;
+            }
+            let c = picked;
+            if ("n" in picked && picked.pick) {
+              const { pick: _pick, ...named } = picked;
+              c = { ...named, n: targetOf(picked.op, picked.n) };
+            }
+            const before = next.op === "again" ? await amounts() : null;
+            const want = model.step(c);
+            const got: unknown = await run(c);
+            expect({ c, got }).toEqual({ c, got: want });
+            const now = await amounts();
+            // (a) no use goes missing: the account's spend is the calls'
+            // settled sum, on the calls and on their reservations
+            expect(now.spent).toEqual(model.spent());
+            expect(now.callsSum).toEqual(now.spent);
+            expect(now.settledSum).toEqual(now.spent);
+            // (b) what it holds is the reserves of calls not ended, a
+            // timed-out one of unknown end included
+            expect(now.held).toEqual(model.held());
+            expect(now.reservedSum).toEqual(now.held);
+            expect(now.calls).toEqual(
+              Object.fromEntries(
+                [...model.calls].map(([index, call]) => [
+                  index,
+                  [
+                    call.state,
+                    call.state === "released" || call.state === "settled"
+                      ? call.state
+                      : "reserved",
+                    call.unknown,
+                    call.unknown,
+                  ],
+                ]),
+              ),
+            );
+            // (c) the same call again changes no amount
+            if (before !== null) expect(now).toEqual(before);
+            last = c;
+          }
+          if (final !== undefined) {
+            expect({ spent: model.spent(), held: model.held() }).toEqual(final);
+          }
+        },
+      ),
+      { runs: 30, examples },
+    );
+  }, 15_000);
 });
 
 describe("what a conversation call is for", () => {
@@ -717,23 +1107,6 @@ describe("what a conversation call is for", () => {
       releaseId: "release-1",
       callKey,
       attempt: 1,
-    });
-  });
-
-  test("the same key and attempt twice: one call, held once", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    const callKey = keyOf();
-    const first = await issued(agentId, person(userId), { callKey });
-    expect(
-      await issue(agentId, person(userId), CONNECTION, { callKey }),
-    ).toEqual({ outcome: "already_issued" });
-    expect(
-      (await db.select().from(conversationCalls)).map((row) => row.id),
-    ).toEqual([first.callId]);
-    expect(await db.select().from(budgetReservations)).toHaveLength(1);
-    expect(await accountOf(userId)).toMatchObject({
-      reservedTokens: RESERVE.tokens,
     });
   });
 
@@ -1026,23 +1399,6 @@ describe("a conversation call's concurrency limits", () => {
     });
   });
 
-  test("a summary in progress does not hold a channel's first M1", async () => {
-    const { agentId } = await agentOf();
-    await issued(agentId, person(crypto.randomUUID()), {
-      callClass: "summary",
-    });
-    await issued(agentId, person(crypto.randomUUID()), { callClass: "m1" });
-    expect(
-      await issue(agentId, person(crypto.randomUUID()), CONNECTION, {
-        callClass: "m1",
-      }),
-    ).toMatchObject({
-      outcome: "concurrency_limited",
-      limit: "channel",
-      inProgress: 1,
-    });
-  });
-
   test("an expired token holds no place; one of unknown end holds it until settled", async () => {
     const { agentId } = await agentOf();
     const calls = [];
@@ -1102,85 +1458,6 @@ describe("a conversation call that ended with no report", () => {
         startedAt: sql`clock_timestamp() - make_interval(secs => ${seconds})`,
       })
       .where(eq(conversationCalls.id, callId as never));
-
-  test("an M1 its caller gave up on in flight is timed out: the channel's next M1 is issued, and a late report settles it once", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    const first = await issued(agentId, person(userId), { callClass: "m1" });
-    const exchange = crypto.randomUUID();
-    expect((await grant(first.token, exchange)).outcome).toBe("ok");
-    expect(
-      await issue(agentId, person(crypto.randomUUID()), CONNECTION, {
-        callClass: "m1",
-      }),
-    ).toMatchObject({ outcome: "concurrency_limited", limit: "channel" });
-
-    expect(await store().giveUpAtomic({ callId: first.callId })).toEqual({
-      outcome: "timed_out",
-    });
-    expect(await callOf(first.callId)).toMatchObject({
-      state: "timed_out",
-      endedAt: expect.any(Date),
-      unknownAt: expect.any(Date),
-    });
-    // Held as of unknown end: what it used is not known yet.
-    expect(await reservationOf(first.callId)).toMatchObject({
-      state: "reserved",
-      unknownAt: expect.any(Date),
-    });
-    expect(await accountOf(userId)).toMatchObject({
-      reservedTokens: RESERVE.tokens,
-      spentTokens: 0,
-    });
-    await issued(agentId, person(crypto.randomUUID()), { callClass: "m1" });
-    // Never in flight again: the proxy's regrant is refused.
-    expect((await grant(first.token, exchange)).outcome).toBe("invalid_token");
-
-    expect((await settle(first.callId, exchange)).outcome).toBe("settled");
-    expect(await callOf(first.callId)).toMatchObject({
-      state: "settled",
-      unknownAt: null,
-    });
-    expect(await reservationOf(first.callId)).toMatchObject({
-      state: "settled",
-      unknownAt: null,
-    });
-    expect(await accountOf(userId)).toMatchObject({
-      reservedTokens: 0,
-      spentTokens: reservationTokens(USED),
-    });
-    expect((await settle(first.callId, exchange)).outcome).toBe(
-      "already_settled",
-    );
-    expect(await accountOf(userId)).toMatchObject({
-      reservedTokens: 0,
-      spentTokens: reservationTokens(USED),
-    });
-    // Given up after its report: left as it is.
-    expect(await store().giveUpAtomic({ callId: first.callId })).toEqual({
-      outcome: "ended",
-    });
-    expect((await callOf(first.callId))?.state).toBe("settled");
-  });
-
-  test("a call no grant bound yet, given up, is released and its token refused", async () => {
-    const { agentId } = await agentOf();
-    const userId = crypto.randomUUID();
-    const call = await issued(agentId, person(userId), { callClass: "m1" });
-    expect(await store().giveUpAtomic({ callId: call.callId })).toEqual({
-      outcome: "released",
-    });
-    expect((await callOf(call.callId))?.state).toBe("released");
-    expect((await reservationOf(call.callId))?.state).toBe("released");
-    expect(await accountOf(userId)).toMatchObject({ reservedTokens: 0 });
-    expect((await grant(call.token, crypto.randomUUID())).outcome).toBe(
-      "invalid_token",
-    );
-    await issued(agentId, person(crypto.randomUUID()), { callClass: "m1" });
-    expect(await store().giveUpAtomic({ callId: call.callId })).toEqual({
-      outcome: "ended",
-    });
-  });
 
   test("the sweep times out calls of no turn in flight past the lease, the oldest first and at most its limit; a dry run writes nothing", async () => {
     const { agentId } = await agentOf();
@@ -1245,32 +1522,6 @@ describe("a conversation call that ended with no report", () => {
         .outcome,
     ).toBe("already_settled");
     expect((await callOf(older.callId))?.state).toBe("settled");
-  });
-
-  test("the sweep leaves a call settled since it was listed, and times out one already marked unknown", async () => {
-    const { agentId } = await agentOf();
-    const reported = await issued(agentId, person(crypto.randomUUID()));
-    const marked = await issued(agentId, person(crypto.randomUUID()));
-    const exchange = crypto.randomUUID();
-    await grant(reported.token, exchange);
-    await grant(marked.token, crypto.randomUUID());
-    await backdate(reported.callId, 400);
-    await backdate(marked.callId, 400);
-    // An older image's reconciler marks it unknown and leaves it in flight.
-    expect(
-      (await store().markUnknown({ limit: 10, dryRun: false })).unknown,
-    ).toBe(2);
-    await settle(reported.callId, exchange);
-    expect(
-      (await store().timeOutStale({ limit: 10, dryRun: false })).timedOut.map(
-        (call) => call.callId,
-      ),
-    ).toEqual([marked.callId]);
-    expect((await callOf(reported.callId))?.state).toBe("settled");
-    expect(await callOf(marked.callId)).toMatchObject({
-      state: "timed_out",
-      unknownAt: expect.any(Date),
-    });
   });
 
   test("a turn's call in flight past the lease is not swept: it streams as long as its turn runs", async () => {

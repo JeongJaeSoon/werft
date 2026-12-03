@@ -21,6 +21,8 @@ export type SlackNoticeRecord = {
   onceKey: string;
   /** The language it is written in whoever reads it; absent, the reader's. */
   locale?: UserLocale;
+  /** Said in the thread instead when Slack will not show it to them alone. */
+  threadIfRefused?: true;
 };
 
 /** A line everyone in the thread sees, once per `onceKey`. */

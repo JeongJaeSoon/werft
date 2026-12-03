@@ -1,8 +1,8 @@
 import {
-  AGENT_WORKSPACE_MCP_SERVERS_MAX,
   type AgentWorkspaceMcpServerList,
   type PutAgentWorkspaceMcpServersRequest,
   type PutAgentWorkspaceMcpServersResponse,
+  WORKSPACE_MCP_SERVERS_MAX,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -42,13 +42,14 @@ const listOf = (
           },
     tool_count: row.toolCount,
   })),
-  limit: AGENT_WORKSPACE_MCP_SERVERS_MAX,
+  limit: WORKSPACE_MCP_SERVERS_MAX,
 });
 
 /**
- * Which of the workspace's MCP servers an agent's sessions may call. Saved
- * apart from the card, so it makes no release; turning one off reaches
- * running sessions, turning one on only the next session. Whoever manages
+ * Which of the workspace's MCP servers an agent's sessions may call: all of
+ * them unless an agent admin turned one off. Saved apart from the card, so it
+ * makes no release; turning one off reaches running sessions, turning one on
+ * (or adding a server) only the next session. Whoever manages
  * the agent reads it; it is saved from a signed-in console session.
  */
 export function createAgentWorkspaceMcpService(deps: {

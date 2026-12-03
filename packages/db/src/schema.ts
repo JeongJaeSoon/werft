@@ -119,6 +119,7 @@ import {
   MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
+  MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   MEMORY_PATH_MAX_DEPTH,
   MEMORY_SCAN_STATUS_VALUES,
   MEMORY_SCOPE_VALUES,
@@ -1127,8 +1128,9 @@ export const githubWorkspaceSettings = pgTable("github_workspace_settings", {
   // The repositories agent sessions may reach. Null allows none. `revision`
   // covers it.
   repositoryCeiling: jsonb("repository_ceiling").$type<unknown>(),
-  // How pull request bodies are laid out. Null reads as the defaults. Its
-  // own revision keeps a save here from conflicting with one of the ceiling.
+  // contract: no code reads or writes `pull_request` or
+  // `pull_request_revision` since the release after v0.6.6, their last user.
+  // A later release drops them.
   pullRequest: jsonb("pull_request").$type<unknown>(),
   pullRequestRevision: integer("pull_request_revision").notNull().default(0),
   oauthClientSecretSet: boolean("oauth_client_secret_set")
@@ -3691,6 +3693,10 @@ export const attempts = pgTable(
     // The session's model when this attempt claimed it. The attempt runs it
     // to the end, so a model move takes effect at the next claim.
     model: text(),
+    // When this attempt was handed its agent's memory folder to lay out, an
+    // empty one too. Null for an attempt handed none: its turns hand nothing
+    // in.
+    memoryMountedAt: timestamp("memory_mounted_at", { withTimezone: true }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),
@@ -4977,9 +4983,12 @@ export const workspaceMcpServers = pgTable(
   ],
 );
 
-// The workspace servers an agent turned on; at most 8 per agent, which the
-// writer holds under the agent's lock. Both keys carry the workspace, so a
-// row cannot pair an agent with another workspace's server.
+// The workspace servers an agent admin left on for an agent, which is what a
+// control-host from before default-on reads a row as. Nothing reads them to
+// decide what an agent uses: that is every server of its workspace but those
+// in agentWorkspaceMcpServersOff. `enabled` is no longer read or written
+// false; off pairs written there moved out. Both keys carry the workspace, so
+// a row cannot pair an agent with another workspace's server.
 export const agentWorkspaceMcpServers = pgTable(
   "agent_workspace_mcp_servers",
   {
@@ -4991,6 +5000,7 @@ export const agentWorkspaceMcpServers = pgTable(
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    enabled: boolean().notNull().default(true),
   },
   (table) => [
     primaryKey({ columns: [table.agentId, table.serverId] }),
@@ -5005,6 +5015,37 @@ export const agentWorkspaceMcpServers = pgTable(
       foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
     }).onDelete("cascade"),
     index("agent_workspace_mcp_servers_server_idx").on(table.serverId),
+  ],
+);
+
+// A workspace server an agent admin turned off for an agent. Kept apart from
+// agentWorkspaceMcpServers, whose rows an older control-host takes for
+// servers the agent has on: there an off pair would turn the server on.
+export const agentWorkspaceMcpServersOff = pgTable(
+  "agent_workspace_mcp_servers_off",
+  {
+    agentId: uuid("agent_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    /** No foreign key: the row outlives the account. */
+    turnedOffByUserId: uuid("turned_off_by_user_id"),
+    turnedOffAt: timestamp("turned_off_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.serverId] }),
+    foreignKey({
+      name: "agent_workspace_mcp_servers_off_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "agent_workspace_mcp_servers_off_server_fk",
+      columns: [table.workspaceId, table.serverId],
+      foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
+    }).onDelete("cascade"),
+    index("agent_workspace_mcp_servers_off_server_idx").on(table.serverId),
   ],
 );
 
@@ -5069,10 +5110,8 @@ export const workspaceMcpConnections = pgTable(
   ],
 );
 
-// How an agent's pull request bodies differ from the workspace's. Apart from
-// `agent_github_settings`: a row there makes the agent's sessions follow it
-// instead of their release, and saving a template must not do that. No row:
-// the workspace's values apply. `template` is never read back into a receipt.
+// contract: no code reads or writes this table since the release after
+// v0.6.6, its last user. A later release drops it.
 export const agentPullRequestSettings = pgTable(
   "agent_pull_request_settings",
   {
@@ -9282,7 +9321,10 @@ export const memoryWorkspaceSettings = pgTable(
 
 // A file of a turn's harvest that was not taken: its path, why, and a hash
 // of its body, never the body. The same body again only moves `last_at`.
-// The session and turn are a record, not a key.
+// The session and turn are a record, not a key. A harvest refused whole is
+// one row too, under the path that names no file and with the turn's refusal
+// as its reason. No body is named, so its hash is of the session and turn,
+// and the turn asked again only moves `last_at`.
 export const memoryHarvestRefusals = pgTable(
   "memory_harvest_refusals",
   {
@@ -9315,7 +9357,7 @@ export const memoryHarvestRefusals = pgTable(
     }).onDelete("cascade"),
     check(
       "memory_harvest_refusals_reason_check",
-      sql`${table.reason} IN (${sqlLiterals(MEMORY_HARVEST_REFUSAL_REASON_VALUES)})`,
+      sql`${table.reason} IN (${sqlLiterals([...MEMORY_HARVEST_REFUSAL_REASON_VALUES, ...MEMORY_HARVEST_TURN_REFUSAL_VALUES])})`,
     ),
     check(
       "memory_harvest_refusals_path_check",

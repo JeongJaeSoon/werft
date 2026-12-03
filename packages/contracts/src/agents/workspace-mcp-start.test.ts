@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { putAgentWorkspaceMcpServersRequestSchema } from "../api/workspace-mcp.ts";
+import {
+  putAgentWorkspaceMcpServersRequestSchema,
+  WORKSPACE_MCP_SERVERS_MAX,
+} from "../api/workspace-mcp.ts";
 import {
   runtimeConfigSchema,
   workerCapabilitiesSchema,
@@ -30,7 +33,7 @@ const claimServers = (count: number) =>
     access: { kind: "egress_token", token: "wet_mcp_test" },
   }));
 
-describe("more workspace servers than the API lets an agent have on", () => {
+describe("more workspace servers than a reader before the size guard takes", () => {
   const over = AGENT_WORKSPACE_MCP_SERVERS_MAX + 1;
 
   test("a session snapshot of them reads whole, up to the size guard", () => {
@@ -54,17 +57,17 @@ describe("more workspace servers than the API lets an agent have on", () => {
     expect(servers.parse(claimServers(over + 2))).toHaveLength(over + 2);
   });
 
-  test("saving them is still refused", () => {
+  test("an agent saves every server its workspace may hold, and no more", () => {
     const ids = (count: number) =>
       Array.from({ length: count }, (_, i) => id(i));
     expect(
       putAgentWorkspaceMcpServersRequestSchema.safeParse({
-        server_ids: ids(AGENT_WORKSPACE_MCP_SERVERS_MAX),
+        server_ids: ids(WORKSPACE_MCP_SERVERS_MAX),
       }).success,
     ).toBe(true);
     expect(
       putAgentWorkspaceMcpServersRequestSchema.safeParse({
-        server_ids: ids(over),
+        server_ids: ids(WORKSPACE_MCP_SERVERS_MAX + 1),
       }).success,
     ).toBe(false);
   });

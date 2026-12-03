@@ -17,10 +17,10 @@ import {
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
+import { workspaceMcpTurnedOff } from "../extensions/index.ts";
 import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
-  agentWorkspaceMcpServers,
   receipts,
   sessions,
   turns,
@@ -167,6 +167,11 @@ type SessionPlaceInput = {
   parentConversationId: string | null;
 };
 
+/** A session's, or none yet for one about to be made: no thread to read. */
+type SessionPlaceChannelsInput = Omit<SessionPlaceInput, "sessionId"> & {
+  sessionId: string | null;
+};
+
 /** A channel of a session's place, to ask Slack about. */
 export type SessionPlaceChannel = {
   workspaceId: string;
@@ -188,16 +193,23 @@ export type SessionPlaceParticipation = {
   ) => Promise<WorkspaceMcpSessionState["place"]>;
   channels: (
     db: Database,
-    input: SessionPlaceInput,
+    input: SessionPlaceChannelsInput,
   ) => Promise<SessionPlaceChannel[]>;
 };
 
-/** The channels of a session's place; none for a session with no agent. */
+/**
+ * The channels of a session's place; none for a session with no agent. A
+ * session about to be made under a conversation has its conversation's.
+ */
 export async function sessionPlaceChannelsOf(
   db: Database,
   participation: Pick<SessionPlaceParticipation, "channels">,
-  sessionId: string,
+  of: { sessionId: string } | { agentId: string; parentConversationId: string },
 ): Promise<SessionPlaceChannel[]> {
+  if (!("sessionId" in of)) {
+    return participation.channels(db, { sessionId: null, ...of });
+  }
+  const { sessionId } = of;
   const [session] = await db
     .select({
       releaseId: sessions.agentReleaseId,
@@ -254,19 +266,10 @@ export function createPostgresWorkspaceMcpEgressStore(
           url: workspaceMcpServers.url,
           network: workspaceMcpServers.network,
           tools: workspaceMcpServers.tools,
-          on: agentWorkspaceMcpServers.serverId,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
         .from(workspaceMcpServers)
-        .leftJoin(
-          agentWorkspaceMcpServers,
-          and(
-            eq(agentWorkspaceMcpServers.serverId, workspaceMcpServers.id),
-            eq(agentWorkspaceMcpServers.workspaceId, session.workspaceId),
-            eq(agentWorkspaceMcpServers.agentId, release.agentId),
-          ),
-        )
         .leftJoin(
           workspaceMcpConnections,
           and(
@@ -282,6 +285,10 @@ export function createPostgresWorkspaceMcpEgressStore(
           ),
         )
         .limit(1);
+      const turnedOff = await workspaceMcpTurnedOff(db, {
+        agentId: release.agentId,
+        serverId: started.id,
+      });
       const stored = new Set(
         (row?.tools ?? []).map((tool) => `mcp__${started.name}__${tool.name}`),
       );
@@ -306,7 +313,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           row !== undefined &&
           row.name === started.name &&
           (started.url === undefined || row.url === started.url) &&
-          row.on !== null,
+          !turnedOff,
         url: row?.url ?? null,
         network: row?.network ?? null,
         connection:

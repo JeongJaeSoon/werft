@@ -12,7 +12,8 @@
 //
 // Usage, after squashing to one commit and `git rebase origin/main` (take the
 // base side for conflicts under migrations/meta with
-// `git checkout --ours -- packages/db/migrations/meta`; never drop your .sql):
+// `git checkout origin/main -- packages/db/migrations/meta` and then
+// `git add -A packages/db/migrations/meta`; never drop your .sql):
 //   bun run --cwd packages/db db:restack [--base <ref>] [--keep-handwritten]
 //   bun run --cwd packages/db db:restack --check [--base <ref>]
 // --check changes nothing: exit 0 when the migration already follows the base's
@@ -42,14 +43,16 @@ let touched = false;
 function fail(message: string): never {
   if (touched) {
     touched = false;
+    // `restore`, not `checkout HEAD`: the base's snapshot is usually one HEAD
+    // does not have, and only `restore` takes it out of the index again.
     const restored = [
-      run(["checkout", "HEAD", "--", "migrations"]),
+      run(["restore", "--source=HEAD", "--staged", "--worktree", "migrations"]),
       run(["clean", "-fdq", "--", "migrations"]),
     ].every((result) => result.status === 0);
     message += restored
       ? "\n(packages/db/migrations is back as HEAD has it)"
       : "\n(could NOT restore packages/db/migrations; your SQL is still in HEAD:" +
-        ' run `cd "$(git rev-parse --show-toplevel)" && git checkout HEAD -- packages/db/migrations && git clean -fd packages/db/migrations`)';
+        ' run `cd "$(git rev-parse --show-toplevel)" && git restore --source=HEAD --staged --worktree packages/db/migrations && git clean -fd packages/db/migrations`)';
   }
   console.error(`db:restack: ${message}`);
   process.exit(1);

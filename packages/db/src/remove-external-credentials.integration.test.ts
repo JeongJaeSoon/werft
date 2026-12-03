@@ -20,7 +20,6 @@ import { Pool } from "pg";
 import { migrate } from "./migrate.ts";
 import * as schema from "./schema.ts";
 import {
-  attempts,
   providerConnections,
   pushRequests,
   receipts,
@@ -445,16 +444,11 @@ integration(
           other: await push(id, "sha256:another-repository"),
         };
         const attemptId = randomUUID();
-        await db.insert(attempts).values({
-          id: attemptId,
-          sessionId: await session(id),
-          executionId: `exec-${id}`,
-          leaseEpoch: 1,
-          executionGeneration: 1,
-          authRevision: 1,
-          state: "running",
-          leaseExpiresAt: new Date(Date.now() + 60_000),
-        });
+        // By name: the table has columns this schema does not have yet.
+        await pool.query(
+          "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, $3, 1, 1, 1, 'running', now() + interval '1 minute')",
+          [attemptId, await session(id), `exec-${id}`],
+        );
         for (const purpose of ["repository", "provider"]) {
           await db.insert(workerCredentials).values({
             tokenHash: randomBytes(32),

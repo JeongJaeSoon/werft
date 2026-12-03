@@ -275,6 +275,14 @@ export function buildSdkOptions(
     ...(config.skipWebFetchPreflight === true
       ? { skipWebFetchPreflight: true }
       : {}),
+    // Flag settings outrank a repository's own, so a project cannot move the
+    // folder; with the folder unnamed the engine would pick one of its own.
+    ...(config.memoryDirectory === undefined
+      ? {}
+      : {
+          autoMemoryEnabled: true,
+          autoMemoryDirectory: config.memoryDirectory,
+        }),
     ...modeSettings({
       cwd: config.cwd,
       permissionMode: config.permissionMode,

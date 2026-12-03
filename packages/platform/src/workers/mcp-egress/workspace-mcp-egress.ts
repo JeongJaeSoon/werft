@@ -108,7 +108,10 @@ export function createWorkspaceMcpEgress(deps: {
       // Whatever surface the turn came from, or none between turns: a channel
       // may have been shared since with no event to say so.
       await deps.observePlace
-        .observe(fenced.sessionId, { asked: [], staleOnly: true })
+        .observe(
+          { sessionId: fenced.sessionId },
+          { asked: [], staleOnly: true },
+        )
         .catch(() => undefined);
       read = await store.sessionState(of);
     }

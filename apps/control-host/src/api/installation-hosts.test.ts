@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DatabaseServerAddressesError } from "@werft-ai/db";
 import { OutboundRefusedError } from "@werft-ai/platform";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   connectionNetworkCheck,
   privateConnectionOutbound,
@@ -255,32 +256,6 @@ describe("createInstallationHosts", () => {
     expect(asked.sort()).toEqual(["api", "postgres"]);
   });
 
-  test("the interfaces are read on every call", async () => {
-    let addresses = ["172.20.0.3"];
-    const hosts = createInstallationHosts({
-      names: [],
-      interfaces: () => addresses,
-    });
-    expect(await hosts()).toEqual(["172.20.0.3"]);
-    addresses = ["172.20.0.9"];
-    expect(await hosts()).toEqual(["172.20.0.9"]);
-  });
-
-  test("a name that does not resolve leaves no list at all", async () => {
-    for (const answers of [
-      { postgres: ["172.20.0.2"] },
-      { postgres: ["172.20.0.2"], api: [] as string[] },
-      { postgres: ["172.20.0.2"], api: ["not-an-address"] },
-    ]) {
-      const hosts = createInstallationHosts({
-        names: ["postgres", "api"],
-        interfaces: () => [],
-        lookup: answering(answers),
-      });
-      expect(await hosts()).toBeNull();
-    }
-  });
-
   test("more hosts than the proxy reads leaves no list, never a shorter one", async () => {
     const many = (count: number) =>
       Array.from(
@@ -301,123 +276,6 @@ describe("createInstallationHosts", () => {
     expect(await over()).toBeNull();
     // Said, so the operator is told why the list is not there.
     expect(overflowed).toEqual([MAX_DENIED_HOSTS + 1]);
-  });
-
-  test("a name is asked on every call, and an address it moved off stays denied for five minutes", async () => {
-    let clock = 1_000_000;
-    let answer = ["172.20.0.3"];
-    const asked: string[] = [];
-    const hosts = createInstallationHosts({
-      names: ["api"],
-      interfaces: () => [],
-      lookup: async (host) => {
-        asked.push(host);
-        return answer.map((address) => ({ address, family: 4 }));
-      },
-      now: () => clock,
-    });
-    expect(await hosts()).toEqual(["api", "172.20.0.3"]);
-    answer = ["172.20.0.8"];
-    clock += 1;
-    // The replica that answered before is gone from the name's answer, and
-    // is still held off.
-    expect(await hosts()).toEqual(["api", "172.20.0.3", "172.20.0.8"]);
-    expect(asked).toHaveLength(2);
-    clock += 5 * 60_000 - 1;
-    expect(await hosts()).toEqual(["api", "172.20.0.8"]);
-    expect(asked).toHaveLength(3);
-  });
-
-  test("each call asks every name itself, and its list holds what any call has learnt", async () => {
-    const answers: Array<(addresses: string[] | Error) => void> = [];
-    const hosts = createInstallationHosts({
-      names: ["api"],
-      interfaces: () => [],
-      lookup: () =>
-        new Promise((resolve, reject) => {
-          answers.push((addresses) =>
-            addresses instanceof Error
-              ? reject(addresses)
-              : resolve(addresses.map((address) => ({ address, family: 4 }))),
-          );
-        }),
-    });
-    const first = hosts();
-    const second = hosts();
-    await Bun.sleep(1);
-    // Not one question shared: the second call's is asked after it was made.
-    expect(answers).toHaveLength(2);
-    // The later question answers first, with the address the name moved to.
-    answers[1]?.(["172.20.0.9"]);
-    expect(await second).toEqual(["api", "172.20.0.9"]);
-    // The earlier one answers late with the older address: it is added, and
-    // nothing the later one learnt is lost.
-    answers[0]?.(["172.20.0.8"]);
-    expect(await first).toEqual(["api", "172.20.0.9", "172.20.0.8"]);
-  });
-
-  test("a call waiting on a slow name is closed when a later question of another name fails", async () => {
-    let store: string[] | Error = ["172.20.0.5"];
-    const slow: Array<(addresses: string[]) => void> = [];
-    const hosts = createInstallationHosts({
-      names: ["store", "db"],
-      interfaces: () => [],
-      // A clock that reads the same all along: the order of the questions
-      // does not come from it.
-      now: () => 7,
-      lookup: (host) => {
-        if (host === "db") {
-          return new Promise((resolve) => {
-            slow.push((addresses) =>
-              resolve(addresses.map((address) => ({ address, family: 4 }))),
-            );
-          });
-        }
-        return store instanceof Error
-          ? Promise.reject(store)
-          : Promise.resolve(store.map((address) => ({ address, family: 4 })));
-      },
-    });
-    const first = hosts();
-    await Bun.sleep(1);
-    // The store moves and its name cannot be asked for a moment: the call
-    // that asked before does not go out on the address it left.
-    store = new Error("EAI_AGAIN");
-    const second = hosts();
-    await Bun.sleep(1);
-    for (const answer of slow) answer(["172.20.0.2"]);
-    expect(await second).toBeNull();
-    expect(await first).toBeNull();
-    // Asked again and answered, the list is whole, with both addresses.
-    store = ["172.20.0.6"];
-    const third = hosts();
-    await Bun.sleep(1);
-    slow.at(-1)?.(["172.20.0.2"]);
-    expect(await third).toEqual([
-      "store",
-      "db",
-      "172.20.0.5",
-      "172.20.0.6",
-      "172.20.0.2",
-    ]);
-  });
-
-  test("an address this process took while the names were asked is in the list", async () => {
-    let addresses = ["172.20.0.3"];
-    let answer: (() => void) | undefined;
-    const hosts = createInstallationHosts({
-      names: ["db"],
-      interfaces: () => addresses,
-      lookup: () =>
-        new Promise((resolve) => {
-          answer = () => resolve([{ address: "172.20.0.2", family: 4 }]);
-        }),
-    });
-    const list = hosts();
-    await Bun.sleep(1);
-    addresses = ["172.20.0.3", "10.9.0.3"];
-    answer?.();
-    expect(await list).toEqual(["db", "172.20.0.3", "10.9.0.3", "172.20.0.2"]);
   });
 
   test("a name configured relative and absolute is asked both ways, and both answers are held off", async () => {
@@ -594,25 +452,922 @@ describe("createInstallationHosts", () => {
     clock += 5 * 60_000;
     expect(await hosts()).toEqual(["egress-proxy"]);
   });
+});
 
-  test("a name that stops resolving leaves no list, whatever it answered before", async () => {
-    let clock = 0;
-    let fail = false;
+describe("createInstallationHosts, whatever order its reads are answered in", () => {
+  // Up to three calls at a time. Every read a call makes is answered when
+  // the schedule says, one at a time, so the calls interleave as it says;
+  // the clock moves only between rounds.
+  type Outcome = {
+    ok: boolean;
+    addrs: readonly string[] | null;
+    code: "ENOTFOUND" | "EAI_AGAIN";
+    check: boolean;
+    heard: readonly string[];
+    bulk: number;
+  };
+  type Step =
+    | { kind: "call"; watchThrows: boolean }
+    | { kind: "interfaces"; to: readonly string[] | null }
+    | { kind: "answer"; who: number; pick: number; outcome: Outcome };
+  type Round = { advance: number; steps: readonly Step[] };
+  type Config = "whole" | "no components" | "no reporting" | "no direct";
+  type Read = {
+    call: number;
+    at: number;
+    clock: number;
+    kind: "interfaces" | "lookup" | "report" | "direct" | "asked" | "heard";
+    name?: string;
+    asked?: number;
+    keys: readonly string[];
+    live?: boolean;
+    failed: boolean;
+  };
+  type Call = {
+    start: number;
+    end: number;
+    clock: number;
+    list?: readonly string[] | null;
+    rejected?: unknown;
+    told: (readonly string[])[];
+    looked: string[];
+  };
+
+  // What a read gives when the schedule leaves it to the end of its round.
+  const USUAL: Record<string, readonly string[]> = {
+    db: ["10.0.0.1"],
+    proxy: ["10.0.0.2"],
+    cache: ["10.0.0.3"],
+  };
+  const VALID = [
+    "10.0.0.1",
+    "10.0.0.2",
+    "10.0.0.3",
+    "10.0.0.4",
+    "fd00::5",
+    "FD00::5",
+    "FD00:0:0:0:0:0:0:5",
+  ];
+  // The model reads each spelling by this table, never by the product.
+  const SPELLED: Record<string, string> = {
+    "FD00::5": "fd00::5",
+    "FD00:0:0:0:0:0:0:5": "fd00::5",
+    "FD24:2469:0:0:0:0:0:5": "fd24:2469::5",
+  };
+  const canon = (keys: readonly string[]) =>
+    keys.map((key) => SPELLED[key] ?? key);
+  const bulk = (count: number) =>
+    Array.from({ length: count }, (_, i) => `10.99.${i >> 8}.${i & 255}`);
+
+  async function run(config: Config, rounds: readonly Round[]) {
+    let clock = 1_000_000;
+    let step = 0;
+    let current = -1;
+    let mine: readonly string[] | null = ["10.0.0.9"];
+    const reads: Read[] = [];
+    const calls: Call[] = [];
+    const pending: { owner: number; settle: (o: Outcome | null) => void }[] =
+      [];
+    const read = (r: Omit<Read, "call" | "at" | "clock">) =>
+      reads.push({ call: current, at: step, clock, ...r });
+    // A read left open until the schedule answers it: null is as usual.
+    const later = <T>(answer: (o: Outcome | null) => T) => {
+      const owner = current;
+      return new Promise<T>((resolve, reject) => {
+        pending.push({
+          owner,
+          settle: (o) => {
+            try {
+              resolve(answer(o));
+            } catch (error) {
+              reject(error);
+            }
+          },
+        });
+      });
+    };
     const hosts = createInstallationHosts({
-      names: ["api"],
-      interfaces: () => [],
-      lookup: async () => {
-        if (fail) throw new Error("EAI_AGAIN");
-        return [{ address: "172.20.0.3", family: 4 }];
+      names: ["db"],
+      components: config === "no components" ? null : ["proxy", "cache"],
+      reporting: config === "no reporting" ? null : ["proxy"],
+      interfaces: () => {
+        const failed = mine === null || mine.includes("junk");
+        read({ kind: "interfaces", keys: mine ?? [], failed });
+        if (mine === null) throw new Error("no interfaces");
+        return mine;
       },
+      lookup: (host) => {
+        calls[current]?.looked.push(host);
+        const asked = step;
+        return later((o) => {
+          const keys = o?.ok === false ? [] : (o?.addrs ?? USUAL[host] ?? []);
+          // The cache may be absent; db and the reporting proxy have to answer.
+          const failed =
+            o !== null &&
+            (o.ok
+              ? keys.includes("junk") || (keys.length === 0 && host !== "cache")
+              : host !== "cache" || o.code !== "ENOTFOUND");
+          read({
+            kind: "lookup",
+            name: host,
+            asked,
+            keys: canon(keys),
+            failed,
+          });
+          if (o !== null && !o.ok) {
+            throw Object.assign(new Error(o.code), { code: o.code });
+          }
+          return keys.map((address) => ({
+            address,
+            family: address.includes(":") ? 6 : 4,
+          }));
+        });
+      },
+      reported: () =>
+        later((o) => {
+          const row =
+            o === null
+              ? { addresses: ["10.0.0.2"], live: true }
+              : o.ok
+                ? { addresses: o.addrs ?? ["10.0.0.2"], live: o.check }
+                : null;
+          read({
+            kind: "report",
+            keys: canon(row?.addresses ?? []),
+            ...(row === null ? {} : { live: row.live }),
+            failed: row === null || row.addresses.includes("junk"),
+          });
+          return row === null ? null : [row];
+        }),
+      direct:
+        config === "no direct"
+          ? null
+          : [
+              proxyAddressesDirect({
+                host: "proxy",
+                ask: (at, heard) => {
+                  read({ kind: "asked", keys: at, failed: false });
+                  return later((o) => {
+                    heard?.(o?.heard ?? []);
+                    read({
+                      kind: "heard",
+                      keys: canon(o?.heard ?? []),
+                      failed: false,
+                    });
+                    const said =
+                      o === null ? [] : o.ok ? (o.addrs ?? []) : null;
+                    read({
+                      kind: "direct",
+                      keys: canon(said ?? []),
+                      failed: said === null || said.includes("junk"),
+                    });
+                    return said;
+                  });
+                },
+              }),
+              ({ last, known }) => {
+                let verdict = true;
+                last(() => verdict);
+                return later((o) => {
+                  known(o?.heard ?? []);
+                  read({
+                    kind: "heard",
+                    keys: canon(o?.heard ?? []),
+                    failed: false,
+                  });
+                  verdict = o?.check ?? true;
+                  const said =
+                    o === null
+                      ? []
+                      : o.ok
+                        ? [...(o.addrs ?? []), ...bulk(o.bulk)]
+                        : o.code === "EAI_AGAIN"
+                          ? undefined
+                          : null;
+                  read({
+                    kind: "direct",
+                    keys: canon(said ?? []),
+                    failed: !verdict || !said || said.includes("junk"),
+                  });
+                  if (said === undefined) throw new Error("refused");
+                  return said;
+                });
+              },
+            ],
       now: () => clock,
     });
-    expect(await hosts()).toEqual(["api", "172.20.0.3"]);
-    fail = true;
-    clock += 1;
-    expect(await hosts()).toBeNull();
-    fail = false;
-    expect(await hosts()).toEqual(["api", "172.20.0.3"]);
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    for (const { advance, steps } of rounds) {
+      clock += advance;
+      const started: number[] = [];
+      for (const s of steps) {
+        step += 1;
+        if (s.kind === "interfaces") mine = s.to;
+        else if (s.kind === "call" && started.length < 3) {
+          current = calls.length;
+          started.push(current);
+          const call: Call = {
+            start: step,
+            end: -1,
+            clock,
+            told: [],
+            looked: [],
+          };
+          calls.push(call);
+          hosts({
+            known: (keys) => {
+              call.told.push(keys);
+              if (s.watchThrows) throw new Error("watcher");
+            },
+          }).then(
+            (list) => {
+              call.list = list;
+              call.end = step;
+            },
+            (error) => {
+              call.rejected = error;
+              call.end = step;
+            },
+          );
+        } else if (s.kind === "answer" && started.length > 0) {
+          // The round's call `who` (-1 the latest), then its oldest open
+          // read, its newest or any.
+          const owner = started.at(s.who < 0 ? -1 : s.who % started.length);
+          const of = pending.filter((p) => p.owner === owner);
+          const next = of.at(s.pick < 0 ? -1 : s.pick % Math.max(of.length, 1));
+          if (next !== undefined) {
+            pending.splice(pending.indexOf(next), 1);
+            current = next.owner;
+            next.settle(s.outcome);
+          }
+        }
+        await flush();
+      }
+      while (pending.length > 0) {
+        step += 1;
+        const [next] = pending.splice(0, 1);
+        current = next?.owner ?? -1;
+        next?.settle(null);
+        await flush();
+      }
+    }
+    return { reads, calls };
+  }
+
+  // Without components only the wired name is asked.
+  const wired = (config: Config) =>
+    config === "no components" ? ["db"] : ["cache", "db", "proxy"];
+
+  /**
+   * The model, from what was read alone: a call's list is every wired name,
+   * every interface, report and direct answer it read, and every address a
+   * name answered any call with before it ended and under five minutes ago.
+   * A failed read of its own, a name question asked since it began that
+   * failed, a proxy answer since it began that no live report or interface
+   * of its own holds or that it did not ask, or more than 256 leave none.
+   */
+  function judged(
+    config: Config,
+    reads: readonly Read[],
+    call: Call,
+    id: number,
+  ) {
+    const own = reads.filter((r) => r.call === id);
+    const of = (kind: Read["kind"]) =>
+      own.filter((r) => r.kind === kind).flatMap((r) => r.keys);
+    const remembered = (r: Read) => call.clock - r.clock < 300_000;
+    const answered = reads.filter(
+      (r) => r.kind === "lookup" && !r.failed && r.at <= call.end,
+    );
+    const memory = answered.filter(remembered).flatMap((r) => r.keys);
+    const since = reads.filter(
+      (r) =>
+        r.kind === "lookup" && (r.asked ?? 0) >= call.start && r.at <= call.end,
+    );
+    const proxied = since
+      .filter((r) => r.name === "proxy" && !r.failed)
+      .flatMap((r) => r.keys);
+    const interfaces = of("interfaces");
+    const live = own
+      .filter((r) => r.kind === "report" && r.live === true)
+      .flatMap((r) => r.keys);
+    const list = new Set([
+      ...wired(config),
+      ...interfaces,
+      ...of("report"),
+      ...of("direct"),
+      ...memory,
+    ]);
+    const failed =
+      config !== "whole" ||
+      own.some((r) => r.failed) ||
+      since.some((r) => r.failed) ||
+      proxied.some((k) => !live.includes(k) && !interfaces.includes(k)) ||
+      proxied.some((k) => !of("asked").includes(k)) ||
+      list.size > 256;
+    // No list may also come of what was new to the call when it came: an
+    // address a call beside it was answered with, or a proxy answer its
+    // first read of the interfaces did not hold.
+    const held = new Set([
+      ...answered
+        .filter((r) => r.at < call.start && remembered(r))
+        .flatMap((r) => r.keys),
+      ...interfaces,
+      ...of("report"),
+      ...of("lookup"),
+    ]);
+    const first = own.find((r) => r.kind === "interfaces")?.keys ?? [];
+    const excused =
+      failed ||
+      answered.some(
+        (r) =>
+          r.call !== id &&
+          r.at > call.start &&
+          r.keys.some((k) => !held.has(k)),
+      ) ||
+      proxied.some((k) => !live.includes(k) && !first.includes(k));
+    const known = new Set([
+      ...wired(config),
+      ...own.flatMap((r) => r.keys).filter((k) => k !== "junk"),
+      ...since.filter((r) => !r.failed).flatMap((r) => r.keys),
+      ...memory,
+    ]);
+    return {
+      list: failed ? null : [...list].sort(),
+      excused,
+      known: [...known].sort(),
+    };
+  }
+
+  const outcome = fc.record({
+    ok: fc.oneof(
+      { weight: 20, arbitrary: fc.constant(true) },
+      { weight: 1, arbitrary: fc.constant(false) },
+    ),
+    addrs: fc.oneof(
+      { weight: 12, arbitrary: fc.constant(null) },
+      {
+        weight: 6,
+        arbitrary: fc.subarray(VALID, { minLength: 1, maxLength: 2 }),
+      },
+      { weight: 1, arbitrary: fc.subarray([...VALID, "junk"]) },
+    ),
+    code: fc.constantFrom("ENOTFOUND" as const, "EAI_AGAIN" as const),
+    check: fc.oneof(
+      { weight: 20, arbitrary: fc.constant(true) },
+      { weight: 1, arbitrary: fc.constant(false) },
+    ),
+    heard: fc.subarray(["10.0.0.7", "junk", "FD24:2469:0:0:0:0:0:5"]),
+    bulk: fc.oneof(
+      { weight: 3, arbitrary: fc.constant(0) },
+      { weight: 1, arbitrary: fc.integer({ min: 246, max: 252 }) },
+    ),
+  });
+  const calling = fc.record({
+    kind: fc.constant("call" as const),
+    watchThrows: fc.boolean(),
+  });
+  const step: fc.Arbitrary<Step> = fc.oneof(
+    { weight: 1, arbitrary: calling },
+    {
+      weight: 1,
+      arbitrary: fc.record({
+        kind: fc.constant("interfaces" as const),
+        to: fc.oneof(
+          { weight: 16, arbitrary: fc.subarray(["10.0.0.9", "10.0.0.4"]) },
+          { weight: 1, arbitrary: fc.constant(["10.0.0.9", "junk"]) },
+          { weight: 1, arbitrary: fc.constant(null) },
+        ),
+      }),
+    },
+    {
+      weight: 10,
+      arbitrary: fc.record({
+        kind: fc.constant("answer" as const),
+        who: fc.oneof(fc.constant(-1), fc.nat(2)),
+        pick: fc.oneof(fc.constant(0), fc.constant(-1), fc.nat(5)),
+        outcome,
+      }),
+    },
+  );
+  const config = fc.oneof(
+    { weight: 12, arbitrary: fc.constant<Config>("whole") },
+    {
+      weight: 1,
+      arbitrary: fc.constantFrom<Config>(
+        "no components",
+        "no reporting",
+        "no direct",
+      ),
+    },
+  );
+  const rounds = fc.array(
+    fc.record({
+      advance: fc.constantFrom(0, 1, 239_999, 240_000, 299_999, 300_000),
+      steps: fc
+        .tuple(calling, fc.array(step, { maxLength: 40, size: "max" }))
+        .map(([first, rest]) => [first, ...rest]),
+    }),
+    { minLength: 1, maxLength: 3 },
+  );
+  // Written-out scenes first. A call's reads open in this order: the
+  // proxy, the cache and db asked, the report, then the proxies' ask and
+  // the other direct ask; \`to(who, outcome, pick)\` answers the round's call
+  // \`who\` at its open read \`pick\`, the oldest by default.
+  type Expected = (string[] | null | number)[] | undefined;
+  const usual: Outcome = {
+    ok: true,
+    addrs: null,
+    code: "ENOTFOUND",
+    check: true,
+    heard: [],
+    bulk: 0,
+  };
+  const says = (...addrs: string[]): Outcome => ({ ...usual, addrs });
+  const fails = (code: Outcome["code"]): Outcome => ({
+    ...usual,
+    ok: false,
+    code,
+  });
+  const CALL: Step = { kind: "call", watchThrows: false };
+  const to = (who: number, outcome = usual, pick = 0): Step => ({
+    kind: "answer",
+    who,
+    pick,
+    outcome,
+  });
+  const mine = (addresses: readonly string[] | null): Step => ({
+    kind: "interfaces",
+    to: addresses,
+  });
+  const round = (steps: Step[], advance = 0): Round => ({ advance, steps });
+  // The round's first call, left waiting on its direct asks.
+  const waiting = [CALL, to(0), to(0), to(0), to(0)];
+  const AS_USUAL = [
+    "10.0.0.1",
+    "10.0.0.2",
+    "10.0.0.3",
+    "10.0.0.9",
+    "cache",
+    "db",
+    "proxy",
+  ];
+  const WITH_4 = [
+    "10.0.0.1",
+    "10.0.0.2",
+    "10.0.0.3",
+    "10.0.0.4",
+    "10.0.0.9",
+    "cache",
+    "db",
+    "proxy",
+  ];
+  const MOVED = [
+    "10.0.0.2",
+    "10.0.0.3",
+    "10.0.0.4",
+    "10.0.0.9",
+    "cache",
+    "db",
+    "proxy",
+  ];
+  const LISTS: [Config, Round[], Expected][] = [
+    // The interfaces are read on every call; one taken while the names
+    // were asked is in the list.
+    [
+      "whole",
+      [
+        round([CALL]),
+        round([mine(["10.0.0.4"]), CALL]),
+        round([mine(["10.0.0.9"]), CALL, mine(["10.0.0.9", "10.0.0.4"])]),
+      ],
+      [
+        AS_USUAL,
+        [
+          "10.0.0.1",
+          "10.0.0.2",
+          "10.0.0.3",
+          "10.0.0.4",
+          "cache",
+          "db",
+          "proxy",
+        ],
+        WITH_4,
+      ],
+    ],
+    // db not found, answering nothing or what is no address; the proxy not
+    // found; the cache not answering. The cache not found is absent.
+    [
+      "whole",
+      [
+        round([CALL, to(0, fails("ENOTFOUND"), 2)]),
+        round([CALL, to(0, says(), 2)]),
+        round([CALL, to(0, says("10.0.0.1", "junk"), 2)]),
+        round([CALL, to(0, fails("ENOTFOUND"), 0)]),
+        round([CALL, to(0, fails("EAI_AGAIN"), 1)]),
+        round([CALL, to(0, fails("ENOTFOUND"), 1)]),
+      ],
+      [null, null, null, null, null, AS_USUAL],
+    ],
+    // The later call is answered first, with where db moved to; the earlier
+    // one, answered late with where it was, holds both.
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          CALL,
+          to(1),
+          to(1),
+          to(1, says("10.0.0.4")),
+          to(1),
+          to(1),
+          to(1),
+        ]),
+      ],
+      [WITH_4, MOVED],
+    ],
+    // A call waiting on db is closed when a later question of the proxy
+    // fails; asked again, all answer.
+    [
+      "whole",
+      [
+        round([CALL, to(0), to(0), CALL, to(1, fails("EAI_AGAIN"))]),
+        round([CALL]),
+      ],
+      [null, null, AS_USUAL],
+    ],
+    // db stops answering: no list, whatever it answered. Where it moved off
+    // is held until five minutes less a millisecond, and let go at five.
+    [
+      "whole",
+      [
+        round([CALL, to(0), to(0), to(0, says("10.0.0.4"))]),
+        round([CALL, to(0, fails("EAI_AGAIN"), 2)], 1),
+        round([CALL], 299_998),
+        round([CALL], 1),
+      ],
+      [MOVED, null, WITH_4, AS_USUAL],
+    ],
+    // While a call waits on its direct asks, db answers the call beside it
+    // with an address it had not: the call that waited has no list, the
+    // one beside and the next have the address.
+    [
+      "whole",
+      [
+        round([
+          ...waiting,
+          CALL,
+          to(1),
+          to(1),
+          to(1, says("10.0.0.4")),
+          to(1),
+          to(1),
+          to(1),
+        ]),
+        round([CALL]),
+      ],
+      [null, WITH_4, WITH_4],
+    ],
+    // ... db stops answering the call beside: no list for either.
+    [
+      "whole",
+      [round([...waiting, CALL, to(1, fails("EAI_AGAIN"), 2)])],
+      [null, null],
+    ],
+    // ... the proxy answers the call beside with an address no report
+    // holds: no list for either.
+    [
+      "whole",
+      [round([...waiting, CALL, to(1, says("10.0.0.4"))])],
+      [null, null],
+    ],
+    // ... with one every report holds, which the waiting call did not ask:
+    // no list for it; the call that asked it has its list.
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          to(0),
+          to(0),
+          to(0),
+          to(0, says("10.0.0.2", "10.0.0.4")),
+          CALL,
+          to(1, says("10.0.0.4")),
+          to(1),
+          to(1),
+          to(1, says("10.0.0.2", "10.0.0.4")),
+          to(1),
+          to(1),
+        ]),
+      ],
+      [null, WITH_4],
+    ],
+    // What a direct ask heard is never in the list.
+    [
+      "whole",
+      [round([...waiting, to(0, { ...usual, heard: ["10.0.0.7"] }), to(0)])],
+      [AS_USUAL],
+    ],
+    // ... nothing new: both have the list.
+    [
+      "whole",
+      [round([...waiting, CALL, to(1), to(1), to(1), to(1), to(1), to(1)])],
+      [AS_USUAL, AS_USUAL],
+    ],
+    // ... this process takes an address: it is in the waiting call's list;
+    // interfaces that cannot be read, or hold what is no address, at that
+    // last read leave none.
+    [
+      "whole",
+      [
+        round([...waiting, mine(["10.0.0.9", "10.0.0.4"])]),
+        round([mine(["10.0.0.9"]), ...waiting, mine(null)]),
+        round([mine(["10.0.0.9"]), ...waiting, mine(["10.0.0.9", "junk"])]),
+      ],
+      [WITH_4, null, null],
+    ],
+    // The proxy covered only by a stopped process's report; the proxies
+    // not saying; the other direct ask unable to tell, throwing, or failing
+    // its check at the end.
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          to(0),
+          to(0),
+          to(0),
+          to(0, { ...says("10.0.0.2"), check: false }),
+        ]),
+        round([...waiting, to(0, fails("ENOTFOUND"))]),
+        round([...waiting, to(0), to(0, fails("ENOTFOUND"))]),
+        round([...waiting, to(0), to(0, fails("EAI_AGAIN"))]),
+        round([...waiting, to(0), to(0, { ...usual, check: false })]),
+      ],
+      [null, null, null, null, null],
+    ],
+    // As many as the proxy reads is a list; one more is none.
+    [
+      "whole",
+      [
+        round([...waiting, to(0), to(0, { ...usual, bulk: 249 })]),
+        round([...waiting, to(0), to(0, { ...usual, bulk: 250 })]),
+      ],
+      [256, null],
+    ],
+    ["no components", [round([CALL])], [null]],
+    ["no reporting", [round([CALL])], [null]],
+    ["no direct", [round([CALL])], [null]],
+  ];
+  const EXCUSES = LISTS.map(([config, rounds]): [Config, Round[]] => [
+    config,
+    rounds,
+  ]);
+  const KNOWN: [Config, Round[], Expected][] = [
+    // Whatever stops the list, every name and all that was read and
+    // answered is told: what a direct ask heard beside not telling, a
+    // direct ask that throws, reports or interfaces that cannot be read, a
+    // component that does not answer, nothing configured.
+    [
+      "whole",
+      [
+        round([
+          ...waiting,
+          to(0),
+          to(0, { ...fails("ENOTFOUND"), heard: ["10.0.0.7", "junk"] }),
+        ]),
+      ],
+      [
+        [
+          "10.0.0.1",
+          "10.0.0.2",
+          "10.0.0.3",
+          "10.0.0.7",
+          "10.0.0.9",
+          "cache",
+          "db",
+          "proxy",
+        ],
+      ],
+    ],
+    [
+      "whole",
+      [round([...waiting, to(0), to(0, fails("EAI_AGAIN"))])],
+      [AS_USUAL],
+    ],
+    [
+      "whole",
+      [round([CALL, to(0), to(0), to(0), to(0, fails("ENOTFOUND"))])],
+      [AS_USUAL],
+    ],
+    [
+      "whole",
+      [round([mine(null), CALL])],
+      [["10.0.0.1", "10.0.0.2", "10.0.0.3", "cache", "db", "proxy"]],
+    ],
+    [
+      "whole",
+      [round([CALL, to(0), to(0, fails("EAI_AGAIN"))])],
+      [["10.0.0.1", "10.0.0.2", "10.0.0.9", "cache", "db", "proxy"]],
+    ],
+    ["no components", [round([CALL])], [["10.0.0.1", "10.0.0.9", "db"]]],
+    ["no reporting", [round([CALL])], [AS_USUAL]],
+    ["no direct", [round([CALL])], [AS_USUAL]],
+    // A list tells nothing. db not found is known by what it answered
+    // within the five minutes, and not after.
+    [
+      "whole",
+      [
+        round([CALL, to(0), to(0), to(0, says("10.0.0.4"))]),
+        round([CALL, to(0, fails("ENOTFOUND"), 2)], 240_000),
+        round([CALL, to(0, fails("ENOTFOUND"), 2)], 120_000),
+      ],
+      [
+        null,
+        MOVED,
+        ["10.0.0.2", "10.0.0.3", "10.0.0.9", "cache", "db", "proxy"],
+      ],
+    ],
+    // Past what is no address: a report's, db's answer, a direct answer.
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          to(0),
+          to(0),
+          to(0),
+          to(0, says("10.0.0.4", "junk", "fd00::5")),
+        ]),
+      ],
+      [
+        [
+          "10.0.0.1",
+          "10.0.0.2",
+          "10.0.0.3",
+          "10.0.0.4",
+          "10.0.0.9",
+          "cache",
+          "db",
+          "fd00::5",
+          "proxy",
+        ],
+      ],
+    ],
+    [
+      "whole",
+      [round([CALL, to(0), to(0), to(0, says("10.0.0.4", "junk"))])],
+      [MOVED],
+    ],
+    [
+      "whole",
+      [round([...waiting, to(0), to(0, says("junk", "10.0.0.4"))])],
+      [WITH_4],
+    ],
+    // A stopped process's report; the interfaces' second read alone; the
+    // first read when the second cannot be had.
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          to(0),
+          to(0),
+          to(0),
+          to(0, { ...says("10.0.0.4"), check: false }),
+        ]),
+      ],
+      [WITH_4],
+    ],
+    [
+      "whole",
+      [
+        round([
+          CALL,
+          to(0),
+          to(0),
+          to(0),
+          mine(["10.0.0.4"]),
+          to(0),
+          mine(["10.0.0.9"]),
+          to(0),
+          to(0, fails("ENOTFOUND")),
+        ]),
+      ],
+      [WITH_4],
+    ],
+    [
+      "whole",
+      [round([CALL, to(0), to(0), to(0), mine(null), to(0)])],
+      [AS_USUAL],
+    ],
+    // The last read of the interfaces past what is no address.
+    ["whole", [round([...waiting, mine(["junk", "10.0.0.4"])])], [WITH_4]],
+    // A watcher that throws decides nothing.
+    [
+      "whole",
+      [
+        round([
+          { kind: "call", watchThrows: true },
+          to(0, fails("ENOTFOUND"), 2),
+        ]),
+        round([CALL]),
+      ],
+      [["10.0.0.2", "10.0.0.3", "10.0.0.9", "cache", "db", "proxy"], null],
+    ],
+    // Past what the proxy reads, all of it is known.
+    [
+      "whole",
+      [round([...waiting, to(0), to(0, { ...usual, bulk: 250 })])],
+      [257],
+    ],
+  ];
+  const sortedOrNull = (list: readonly string[] | null | undefined) =>
+    list === null || list === undefined ? null : [...list].sort();
+
+  test("a list holds every name, what each call read since it began and the names' answers of five minutes, and nothing more; a failed read leaves none", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        config,
+        rounds,
+        fc.constant<Expected>(undefined),
+        async (config, rounds, expected) => {
+          const { reads, calls } = await run(config, rounds);
+          if (expected !== undefined) {
+            expect(
+              calls.map(({ list }, i) =>
+                typeof expected[i] === "number"
+                  ? (list?.length ?? null)
+                  : sortedOrNull(list),
+              ),
+            ).toEqual(expected);
+          }
+          for (const [id, call] of calls.entries()) {
+            const model = judged(config, reads, call, id);
+            expect([id, call.end >= 0, call.rejected]).toEqual([
+              id,
+              true,
+              undefined,
+            ]);
+            expect([id, [...call.looked].sort()]).toEqual([id, wired(config)]);
+            if (call.list !== null) {
+              expect([id, sortedOrNull(call.list)]).toEqual([id, model.list]);
+            }
+          }
+        },
+      ),
+      { runs: 300, examples: LISTS },
+    );
+  });
+
+  test("no list comes only of a failed read or an answer new to the call", async () => {
+    await assertProperty(
+      fc.asyncProperty(config, rounds, async (config, rounds) => {
+        const { reads, calls } = await run(config, rounds);
+        for (const [id, call] of calls.entries()) {
+          if (call.list !== null) continue;
+          expect([id, judged(config, reads, call, id).excused]).toEqual([
+            id,
+            true,
+          ]);
+        }
+      }),
+      { runs: 300, examples: EXCUSES },
+    );
+  });
+
+  test("a call that leaves no list tells once what it read, every name and every answer since it began; one with a list tells nothing", async () => {
+    await assertProperty(
+      fc.asyncProperty(
+        config,
+        rounds,
+        fc.constant<Expected>(undefined),
+        async (config, rounds, expected) => {
+          const { reads, calls } = await run(config, rounds);
+          if (expected !== undefined) {
+            expect(
+              calls.map(({ told: [keys] }, i) =>
+                keys === undefined
+                  ? null
+                  : typeof expected[i] === "number"
+                    ? keys.length
+                    : [...keys].sort(),
+              ),
+            ).toEqual(expected);
+          }
+          for (const [id, call] of calls.entries()) {
+            const told = call.told.map((keys) => [...keys].sort());
+            expect([id, told]).toEqual([
+              id,
+              call.list === null ? [judged(config, reads, call, id).known] : [],
+            ]);
+          }
+        },
+      ),
+      { runs: 300, examples: KNOWN },
+    );
   });
 });
 
@@ -2148,93 +2903,6 @@ describe("a component on a network its name does not answer for", () => {
           return (answer ?? []).map((address) => ({ address, family: 4 }));
         };
 
-      test("nothing new meanwhile, and the call that waited has its list", async () => {
-        const answers = fresh();
-        const { direct, waiting, release } = slowFirst();
-        const hosts = createInstallationHosts({
-          ...base,
-          lookup: lookupOf(answers),
-          direct,
-        });
-        const first = hosts();
-        await waiting;
-        expect(sorted(await hosts())).toEqual([...BASE, "10.244.46.5"].sort());
-        release();
-        expect(sorted(await first)).toEqual([...BASE, "10.244.46.5"].sort());
-      });
-
-      test("a name answers with an address it had not: the call that waited has no list, and the next has the address", async () => {
-        const answers = fresh();
-        const { direct, waiting, release } = slowFirst();
-        const hosts = createInstallationHosts({
-          ...base,
-          lookup: lookupOf(answers),
-          direct,
-        });
-        const first = hosts();
-        await waiting;
-        answers.postgres = ["172.30.0.15"];
-        expect(await hosts()).toContain("172.30.0.15");
-        release();
-        expect(await first).toBeNull();
-        expect(await hosts()).toContain("172.30.0.15");
-      });
-
-      test("a name does not answer: the call that waited has no list either", async () => {
-        const answers = fresh();
-        const { direct, waiting, release } = slowFirst();
-        const hosts = createInstallationHosts({
-          ...base,
-          lookup: lookupOf(answers),
-          direct,
-        });
-        const first = hosts();
-        await waiting;
-        answers.postgres = Object.assign(new Error("try again"), {
-          code: "EAI_AGAIN",
-        });
-        expect(await hosts()).toBeNull();
-        release();
-        expect(await first).toBeNull();
-        answers.postgres = ["172.30.0.5"];
-        expect(sorted(await hosts())).toEqual([...BASE, "10.244.46.5"].sort());
-      });
-
-      test("a reporting name answers with an address the list has but no live report holds: no list", async () => {
-        const answers = fresh();
-        const { direct, waiting, release } = slowFirst();
-        const hosts = createInstallationHosts({
-          ...base,
-          reported: async () => [
-            { addresses: ["172.30.0.6"], live: true },
-            { addresses: ["172.30.0.7"], live: false },
-          ],
-          lookup: lookupOf(answers),
-          direct,
-        });
-        const first = hosts();
-        await waiting;
-        answers["egress-proxy"] = ["172.30.0.7"];
-        expect(await hosts()).toBeNull();
-        release();
-        expect(await first).toBeNull();
-      });
-
-      test("this process's interfaces read as something that is no address, on that last read alone: no list", async () => {
-        let interfaces: () => string[] = () => ["172.30.0.10"];
-        const { direct, waiting, release } = slowFirst();
-        const hosts = createInstallationHosts({
-          ...base,
-          interfaces: () => interfaces(),
-          direct,
-        });
-        const first = hosts();
-        await waiting;
-        interfaces = () => ["172.30.0.10", "not an address"];
-        release();
-        expect(await first).toBeNull();
-      });
-
       test("this process takes an address and a reporting name answers a call beside this one with it: its own address needs no report, and the call that waited has its list", async () => {
         const answers = fresh();
         let interfaces = ["172.30.0.10"];
@@ -2259,35 +2927,6 @@ describe("a component on a network its name does not answer for", () => {
         expect(sorted(await first)).toEqual(
           [...BASE, "api", "10.244.46.5", "10.244.46.10"].sort(),
         );
-      });
-
-      test("this process takes an address: it is in the list of the call that waited; its interfaces cannot be read: no list", async () => {
-        for (const [after, expected] of [
-          [
-            () => ["172.30.0.10", "10.244.46.10"],
-            [...BASE, "10.244.46.5", "10.244.46.10"].sort(),
-          ],
-          [
-            () => {
-              throw new Error("no interfaces");
-            },
-            null,
-          ],
-        ] as const) {
-          let interfaces: () => string[] = () => ["172.30.0.10"];
-          const { direct, waiting, release } = slowFirst();
-          const hosts = createInstallationHosts({
-            ...base,
-            interfaces: () => interfaces(),
-            direct,
-          });
-          const first = hosts();
-          await waiting;
-          interfaces = after;
-          release();
-          const list = await first;
-          expect(list === null ? null : sorted(list)).toEqual(expected);
-        }
       });
     });
   });
@@ -2725,78 +3364,6 @@ describe("an address a proxy took since its last report", () => {
       lookup: async (host: string) => resolver(answers)(host),
     });
 
-    test("nothing changed meanwhile: both calls have the list", async () => {
-      const { first, second } = await waited({}, () => undefined);
-      expect(sorted(first)).toEqual(sorted(second));
-      expect(first).toContain("172.30.0.6");
-    });
-
-    test("a name that stopped answering meanwhile leaves the waiting call no list", async () => {
-      let down = false;
-      const lookup = resolver({
-        "egress-proxy": ["172.30.0.6"],
-        postgres: ["172.30.0.5"],
-      });
-      expect(
-        await waited(
-          {
-            lookup: async (host) => {
-              if (down && host === "postgres") {
-                throw Object.assign(new Error("timed out"), {
-                  code: "ETIMEOUT",
-                });
-              }
-              return lookup(host);
-            },
-          },
-          () => {
-            down = true;
-          },
-        ),
-      ).toEqual({ first: null, second: null });
-    });
-
-    test("a proxy the name answered with meanwhile was not asked: the waiting call has no list, and the one that asked it has", async () => {
-      // Both proxies report, so the name's new answer is a reported one:
-      // only that it was not asked is against the waiting call.
-      const { answers, lookup } = answering({
-        "egress-proxy": ["172.30.0.6"],
-        postgres: ["172.30.0.5"],
-        scheduler: ["172.30.0.12"],
-      });
-      const { first, second } = await waited({ ...SCHEDULED, lookup }, () => {
-        answers["egress-proxy"] = ["172.30.0.6", "172.30.0.7"];
-      });
-      expect(first).toBeNull();
-      expect(second).toContain("172.30.0.7");
-    });
-
-    test("an address a reporting name answered with meanwhile, in no report, leaves the waiting call no list", async () => {
-      const { answers, lookup } = answering({
-        "egress-proxy": ["172.30.0.6"],
-        postgres: ["172.30.0.5"],
-        scheduler: ["172.30.0.12"],
-      });
-      expect(
-        await waited({ ...SCHEDULED, lookup }, () => {
-          answers.scheduler = ["172.30.0.12", "172.30.0.13"];
-        }),
-      ).toEqual({ first: null, second: null });
-    });
-
-    test("an address another name first answered with meanwhile leaves the waiting call no list, and the call that saw it has it", async () => {
-      const { answers, lookup } = answering({
-        "egress-proxy": ["172.30.0.6"],
-        postgres: ["172.30.0.5"],
-      });
-      const { first, second } = await waited({ lookup }, () => {
-        answers.postgres = ["172.30.0.55"];
-      });
-      expect(first).toBeNull();
-      expect(second).toContain("172.30.0.5");
-      expect(second).toContain("172.30.0.55");
-    });
-
     test("an address this process took meanwhile is in the waiting call's list, and one a reporting name answers with is its own", async () => {
       let mine = ["172.30.0.10", "10.244.46.2"];
       const { first } = await waited({ interfaces: () => mine }, () => {
@@ -2954,22 +3521,6 @@ describe("an address a proxy took since its last report", () => {
       }
       // In the turn the proxies said in, and in every turn after it.
       expect(landedBeforeTheList).toBe(13);
-    });
-
-    test("interfaces that cannot be read after the wait leave no list", async () => {
-      let broken = false;
-      const { first } = await waited(
-        {
-          interfaces: () => {
-            if (broken) throw new Error("unreadable");
-            return ["172.30.0.10"];
-          },
-        },
-        () => {
-          broken = true;
-        },
-      );
-      expect(first).toBeNull();
     });
   });
 
@@ -3151,126 +3702,6 @@ describe("while the list cannot be told, what is known of it is held off", () =>
     },
   } as const;
 
-  test("a call that leaves no list tells what it knows: every wired name and what each answered; one that gives a list tells nothing", async () => {
-    for (const [why, without] of Object.entries(blind)) {
-      const told: (readonly string[])[] = [];
-      const hosts = createInstallationHosts({ ...base, ...without });
-      expect([why, await hosts({ known: (keys) => told.push(keys) })]).toEqual([
-        why,
-        null,
-      ]);
-      expect([why, told.length]).toEqual([why, 1]);
-      const keys = told[0] ?? [];
-      // With no components named, nothing says which they are.
-      const components =
-        "components" in without
-          ? []
-          : ["postgres", "172.30.0.5", "egress-proxy"];
-      for (const key of [
-        "db.example.net",
-        "93.184.216.40",
-        "vip.example.com",
-        "93.184.216.50",
-        ...components,
-      ]) {
-        expect([why, key, keys.includes(key)]).toEqual([why, key, true]);
-      }
-    }
-    const told: (readonly string[])[] = [];
-    expect(
-      await createInstallationHosts(base)({ known: (keys) => told.push(keys) }),
-    ).not.toBeNull();
-    expect(told).toEqual([]);
-  });
-
-  test("an address a name answered within the five minutes is known while the name does not answer", async () => {
-    let at = 0;
-    let down = false;
-    const hosts = createInstallationHosts({
-      ...base,
-      now: () => at,
-      lookup: async (host) => {
-        if (down && host === "vip.example.com") throw notFound();
-        return resolver(answers)(host);
-      },
-    });
-    expect(await hosts()).toContain("93.184.216.50");
-    down = true;
-    at = 4 * 60_000;
-    let keys: readonly string[] = [];
-    const known = (told: readonly string[]) => {
-      keys = told;
-    };
-    expect(await hosts({ known })).toBeNull();
-    expect(keys).toContain("vip.example.com");
-    expect(keys).toContain("93.184.216.50");
-    at = 6 * 60_000;
-    expect(await hosts({ known })).toBeNull();
-    expect(keys).toContain("vip.example.com");
-    expect(keys).not.toContain("93.184.216.50");
-  });
-
-  test("what a direct ask gave is known beside one that cannot tell; the list is judged as before", async () => {
-    let keys: readonly string[] = [];
-    const known = (told: readonly string[]) => {
-      keys = told;
-    };
-    let asked = 0;
-    const hosts = createInstallationHosts({
-      ...base,
-      // The one that cannot tell first: the list stops there, before what
-      // the other gave is weighed.
-      direct: [
-        async () => {
-          asked += 1;
-          return null;
-        },
-        async () => ["10.244.46.5", "FD24:2469:0:0:0:0:0:5"],
-      ],
-    });
-    expect(await hosts({ known })).toBeNull();
-    expect(asked).toBe(1);
-    expect(keys).toContain("10.244.46.5");
-    expect(keys).toContain("fd24:2469::5");
-    // What the call read before the direct asks: this process's interfaces.
-    expect(keys).toContain("172.30.0.10");
-    // Past what the proxy reads is no list either, and all of it is known.
-    const many = Array.from(
-      { length: MAX_DENIED_HOSTS },
-      (_, index) => `10.99.${Math.floor(index / 250)}.${(index % 250) + 1}`,
-    );
-    expect(
-      await createInstallationHosts({
-        ...base,
-        direct: [async () => many],
-      })({ known }),
-    ).toBeNull();
-    expect(keys).toContain("10.99.0.1");
-    // The last of them, past what the proxy reads.
-    expect(keys).toContain("10.99.1.6");
-    expect(keys).toContain("vip.example.com");
-  });
-
-  test("whoever watches does not decide the list, and a name that does not answer is told once, not at every call", async () => {
-    const unanswered: string[] = [];
-    const hosts = createInstallationHosts({
-      ...base,
-      components: null,
-      lookup: resolver({ ...answers, "vip.example.com": notFound() }),
-      unanswered: (host) => unanswered.push(host),
-    });
-    for (let call = 0; call < 5; call += 1) {
-      expect(
-        await hosts({
-          known: () => {
-            throw new Error("watcher");
-          },
-        }),
-      ).toBeNull();
-    }
-    expect(unanswered).toEqual(["vip.example.com"]);
-  });
-
   test("registration and discovery refuse what is known, public or not; a private endpoint is still unknown and a public one waits under its own word", async () => {
     const judged = (endpoint: string, hosts: typeof base) =>
       connectionNetworkCheck(
@@ -3365,79 +3796,31 @@ describe("what a call reads on its way is known, though the list stops short of 
     return { hosts, keys };
   };
 
-  test("an address only a report of a process no longer reporting holds is known", async () => {
+  test("what one direct ask heard is known when it cannot tell the whole", async () => {
     const { hosts, keys } = await knownBy({
       ...base,
-      reported: async () => [{ addresses: ["93.184.216.78"], live: false }],
-      direct: [async () => null],
-    });
-    expect(hosts).toBeNull();
-    expect(keys).toContain("93.184.216.78");
-  });
-
-  test("a report's addresses are known up to and past one that is none", async () => {
-    const { hosts, keys } = await knownBy({
-      ...base,
-      reported: async () => [
-        { addresses: ["10.1.0.6", "not an address", "10.1.0.7"], live: true },
-        { addresses: ["10.1.0.8"], live: true },
+      direct: [
+        async ({ known }) => {
+          known(["10.244.46.5", "not an address", "FD24:2469:0:0:0:0:0:5"]);
+          return null;
+        },
       ],
     });
     expect(hosts).toBeNull();
-    for (const key of ["10.1.0.6", "10.1.0.7", "10.1.0.8", "172.30.0.10"]) {
-      expect([key, keys.includes(key)]).toEqual([key, true]);
-    }
-  });
-
-  test("this process's interfaces are known when the reports or a later read cannot be had, and where nothing is configured", async () => {
-    for (const [why, deps] of [
-      ["reports that cannot be read", { ...base, reported: async () => null }],
-      ["no components named", { ...base, components: null }],
-      ["nowhere to ask directly", { ...base, direct: null }],
-    ] as const) {
-      const { hosts, keys } = await knownBy(deps);
-      expect([why, hosts]).toEqual([why, null]);
-      expect([why, keys.includes("172.30.0.10")]).toEqual([why, true]);
-    }
-    // Read before the names are asked, and not after.
-    let reads = 0;
-    const { hosts, keys } = await knownBy({
-      ...base,
-      interfaces: () => {
-        reads += 1;
-        if (reads > 1) throw new Error("no interfaces");
-        return ["172.30.0.11"];
-      },
-    });
-    expect(hosts).toBeNull();
-    expect(keys).toContain("172.30.0.11");
-  });
-
-  test("a name's answer and the last read of the interfaces are known though something in them is no address", async () => {
-    const dns = await knownBy({
-      ...base,
-      lookup: async (host) =>
-        host === "vip.example.com"
-          ? [
-              { address: "93.184.216.50", family: 4 },
-              { address: "not an address", family: 4 },
-            ]
-          : lookup(host),
-    });
-    expect(dns.hosts).toBeNull();
-    expect(dns.keys).toContain("93.184.216.50");
-    let reads = 0;
-    const last = await knownBy({
-      ...base,
-      interfaces: () => {
-        reads += 1;
-        return reads < 3
-          ? ["127.0.0.1", "172.30.0.10"]
-          : ["not an address", "172.30.0.12"];
-      },
-    });
-    expect([reads, last.hosts]).toEqual([3, null]);
-    expect(last.keys).toContain("172.30.0.12");
+    expect(keys).toContain("10.244.46.5");
+    expect(keys).toContain("fd24:2469::5");
+    // The list is judged without what was heard.
+    expect(
+      await createInstallationHosts({
+        ...base,
+        direct: [
+          async ({ known }) => {
+            known(["10.244.46.9"]);
+            return ["10.244.46.5"];
+          },
+        ],
+      })(),
+    ).not.toContain("10.244.46.9");
   });
 
   test("what a call read of the names' memory stays known though the memory lets it go before the call ends", async () => {
@@ -3486,56 +3869,6 @@ describe("what a call reads on its way is known, though the list stops short of 
     for (const key of ["93.184.216.50", "93.184.216.51", "93.184.216.52"]) {
       expect([key, keys.includes(key)]).toEqual([key, true]);
     }
-  });
-
-  test("a direct answer is known past an entry in it that is no address", async () => {
-    const { hosts, keys } = await knownBy({
-      ...base,
-      direct: [async () => ["not an address", "93.184.216.77"]],
-    });
-    expect(hosts).toBeNull();
-    expect(keys).toContain("93.184.216.77");
-  });
-
-  test("an address only the second read of the interfaces held is known", async () => {
-    let reads = 0;
-    const { hosts, keys } = await knownBy({
-      ...base,
-      interfaces: () => {
-        reads += 1;
-        return reads === 2 ? ["172.30.0.13"] : ["127.0.0.1", "172.30.0.10"];
-      },
-      direct: [async () => null],
-    });
-    expect(hosts).toBeNull();
-    expect(keys).toContain("172.30.0.13");
-  });
-
-  test("what one direct ask heard is known when it cannot tell the whole", async () => {
-    const { hosts, keys } = await knownBy({
-      ...base,
-      direct: [
-        async ({ known }) => {
-          known(["10.244.46.5", "not an address", "FD24:2469:0:0:0:0:0:5"]);
-          return null;
-        },
-      ],
-    });
-    expect(hosts).toBeNull();
-    expect(keys).toContain("10.244.46.5");
-    expect(keys).toContain("fd24:2469::5");
-    // The list is judged without what was heard.
-    expect(
-      await createInstallationHosts({
-        ...base,
-        direct: [
-          async ({ known }) => {
-            known(["10.244.46.9"]);
-            return ["10.244.46.5"];
-          },
-        ],
-      })(),
-    ).not.toContain("10.244.46.9");
   });
 
   test("an address only the first ask of a check knew is refused when the second gives no list", async () => {

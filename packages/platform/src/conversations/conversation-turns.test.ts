@@ -117,6 +117,41 @@ describe("conversation turns over the memory queue", () => {
     expect(h.at().getTime()).toBe(before);
   });
 
+  test("a turn is handed out with its agent's memory folder as it stands then; with memory off, or a folder that cannot be read, without one", async () => {
+    const taken = async (
+      memory: NonNullable<
+        Parameters<typeof createConversationRuntimeTurns>[0]["memory"]
+      >,
+    ) => {
+      const turns = createConversationRuntimeTurns({
+        queue: createMemoryConversationTurnQueue(),
+        memory,
+        now: () => START,
+      });
+      const turn = queued();
+      await turns.queue.enqueue(turn, entryAt(START));
+      const out = await turns.nextTurn({ runtimeId: runtimeA, waitMs: 0 });
+      if (out === null) throw new Error("not taken");
+      return { turn, out };
+    };
+    const asked: unknown[] = [];
+    const on = await taken(async (scope) => {
+      asked.push(scope);
+      return [{ path: "MEMORY.md", body: "- kept\n", revision: 3 } as never];
+    });
+    // The folder of the turn's own workspace and agent, path and body only.
+    expect(asked).toEqual([on.turn.scope]);
+    expect(on.out.memory).toEqual({
+      files: [{ path: "MEMORY.md", body: "- kept\n" }],
+    });
+    expect((await taken(async () => null)).out).not.toHaveProperty("memory");
+    const unread = await taken(async () => {
+      throw new Error("the database is away");
+    });
+    expect(unread.out.turn_id).toBe(unread.turn.turn_id);
+    expect(unread.out).not.toHaveProperty("memory");
+  });
+
   test("a turn is handed out through the topic session check, which learns how it ended", async () => {
     const ended: unknown[] = [];
     const h = harness({

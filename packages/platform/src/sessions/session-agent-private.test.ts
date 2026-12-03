@@ -82,6 +82,7 @@ function setup(options: {
         }),
   };
   const service = createSessionService({
+    place: { observe: async () => {} },
     authorization,
     catalog: testCatalog({ repositories: {} }),
     controls: {} as never,

@@ -58,7 +58,6 @@ export const baseline: Baseline = {
     "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
     "packages/db/src/access-control/member-teams.ts -> limits/budget-accounts.ts",
     "packages/db/src/access-control/slack-settings.ts -> sessions/installation-settings.ts",
-    "packages/db/src/action/pull-request-settings.ts -> agents/agents.ts",
     "packages/db/src/action/push-requests.ts -> access-control/action-notices.ts",
     "packages/db/src/action/push-requests.ts -> github/github-settings.ts",
     "packages/db/src/agents/agent-summaries.ts -> access-control/administers.ts",

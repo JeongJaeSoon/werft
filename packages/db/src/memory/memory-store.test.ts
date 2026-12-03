@@ -65,8 +65,12 @@ describe("an agent's memory folder in the database", () => {
     await client.close();
   });
 
-  /** A new agent with memory on and one session of its release. */
-  async function agentWithSession(access = "read_write") {
+  /**
+   * A new agent with memory on and one session of its release, whose one
+   * attempt was handed the agent's folder, empty as it is, unless `handed`
+   * is false: an older worker's attempt.
+   */
+  async function agentWithSession(access = "read_write", handed = true) {
     const releaseId = await makeFixtureRelease(db, { workspaceId });
     const { rows } = await client.query<{ agent_id: string }>(
       "SELECT agent_id FROM agent_releases WHERE id = $1",
@@ -100,24 +104,37 @@ describe("an agent's memory folder in the database", () => {
       ],
     );
     let sequence = 0;
-    /** The session's next turn, judged `judged`; its reference. */
+    const attemptId = `att_${randomUUID()}` as AttemptId;
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+      [attemptId, sessionId],
+    );
+    if (handed) await memory.recordMount(attemptId, []);
+    /**
+     * The session's next turn, judged `judged` and handed to the session's
+     * one attempt; its reference. `handedOut` marks it started, as a turn a
+     * worker was given is.
+     */
     const turn = async (
       judged: string | null = "read_write",
       sources: unknown = { direct: [PLACE], inherited: [] },
+      handedOut = false,
     ) => {
       sequence += 1;
       await client.query(
-        "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources) VALUES ($1, $2, 'hi', 'completed', $3, $4)",
+        "INSERT INTO turns (session_id, sequence, message, status, memory_access, sources, attempt_id, started_at) VALUES ($1, $2, 'hi', 'completed', $3, $4, $5, CASE WHEN $6 THEN now() END)",
         [
           sessionId,
           sequence,
           judged,
           sources === null ? null : JSON.stringify(sources),
+          attemptId,
+          handedOut,
         ],
       );
-      return { agentId, sessionId, turn: sequence };
+      return { agentId, sessionId, attemptId, turn: sequence };
     };
-    return { agentId, sessionId, turn };
+    return { agentId, sessionId, attemptId, turn };
   }
 
   const put = (
@@ -186,7 +203,16 @@ describe("an agent's memory folder in the database", () => {
     ]);
   });
 
-  test("a turn not judged read-write, memory off, another agent's session or no such turn is refused whole and writes nothing", async () => {
+  /** The lines an agent's refused harvests left, a turn's whole refusal among them. */
+  const refusalLines = async (agentId: string) =>
+    (
+      await client.query<{ path: string; reason: string; turn_id: string }>(
+        "SELECT path, reason, turn_id::text AS turn_id FROM memory_harvest_refusals WHERE agent_id = $1 ORDER BY turn_id, path",
+        [agentId],
+      )
+    ).rows;
+
+  test("a turn not judged read-write, memory off, another agent's session or no such turn is refused whole: no file is written, and each refused turn leaves one line, under its session's agent", async () => {
     const one = await agentWithSession();
     const other = await agentWithSession();
     const file = [put("a.md", "a note\n")];
@@ -200,6 +226,12 @@ describe("an agent's memory folder in the database", () => {
     expect(
       await memory.harvest({ ...writable, agentId: other.agentId }, file),
     ).toEqual({ refused: "other_agent" });
+    expect(await refusalLines(one.agentId)).toEqual([
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "1" },
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "2" },
+      { path: "(turn)", reason: "other_agent", turn_id: "3" },
+    ]);
+    // A turn the session does not have is no turn to leave a line for.
     expect(await memory.harvest({ ...writable, turn: 99 }, file)).toEqual({
       refused: "no_turn",
     });
@@ -229,6 +261,214 @@ describe("an agent's memory folder in the database", () => {
       [one.agentId],
     );
     expect(rows).toEqual([]);
+    // The third turn was refused four times: its one line says the last why.
+    expect(await refusalLines(one.agentId)).toEqual([
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "1" },
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "2" },
+      { path: "(turn)", reason: "memory_off", turn_id: "3" },
+    ]);
+    expect(await refusalLines(other.agentId)).toEqual([]);
+  });
+
+  test("a harvest refused whole is recorded once for its turn, under the turn's reason and the path that names no file, however many requests it is refused over", async () => {
+    const older = await agentWithSession("read_write", false);
+    const turn = await older.turn();
+    expect(
+      await memory.harvest(turn, [put("first-request.md", "- one\n")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(
+      await memory.harvest(turn, [put("second-request.md", "- two\n")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    const { rows } = await client.query<{
+      path: string;
+      reason: string;
+      session_id: string;
+      turn_id: string;
+      body_sha256: string;
+    }>(
+      "SELECT path, reason, session_id, turn_id::text AS turn_id, body_sha256 FROM memory_harvest_refusals WHERE agent_id = $1",
+      [older.agentId],
+    );
+    expect(rows.map(({ body_sha256: _, ...line }) => line)).toEqual([
+      {
+        path: "(turn)",
+        reason: "memory_not_mounted",
+        session_id: older.sessionId,
+        turn_id: "1",
+      },
+    ]);
+    expect(rows[0]?.body_sha256).toMatch(/^[0-9a-f]{64}$/);
+    // The reason is still one of the known ones, a file's or a turn's.
+    expect(
+      await client
+        .query(
+          "INSERT INTO memory_harvest_refusals (workspace_id, agent_id, path, body_sha256, reason) VALUES ($1, $2, '(turn)', $3, 'because')",
+          [workspaceId, older.agentId, "0".repeat(64)],
+        )
+        .then(
+          () => "accepted",
+          (error: { constraint?: string }) => error.constraint,
+        ),
+    ).toBe("memory_harvest_refusals_reason_check");
+    // The session's next refused turn is a line of its own.
+    expect(
+      await memory.harvest(await older.turn(), [put("third.md", "- three\n")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(await refusalLines(older.agentId)).toEqual([
+      { path: "(turn)", reason: "memory_not_mounted", turn_id: "1" },
+      { path: "(turn)", reason: "memory_not_mounted", turn_id: "2" },
+    ]);
+    expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("only the attempt a turn was handed to hands it in, and only for the last turn its session handed out; anything else writes no file and leaves the turn's one line", async () => {
+    const one = await agentWithSession();
+    const file = [put("a.md", "a note\n")];
+    const first = await one.turn(undefined, undefined, true);
+    expect(
+      await memory.harvest(
+        { ...first, attemptId: `att_${randomUUID()}` as AttemptId },
+        file,
+      ),
+    ).toEqual({ refused: "no_turn" });
+    // A later turn that is only queued has not taken the first one's place.
+    await one.turn("read_only");
+    expect("files" in (await memory.harvest(first, [put("b.md", "b\n")]))).toBe(
+      true,
+    );
+    // Handed out, it has: the earlier turn's name carries nothing any more.
+    const later = await one.turn("read_only", undefined, true);
+    expect(await memory.harvest(first, file)).toEqual({ refused: "no_turn" });
+    expect(await memory.harvest(later, file)).toEqual({
+      refused: "turn_not_read_write",
+    });
+    expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
+      "b.md",
+    ]);
+    expect(await refusalLines(one.agentId)).toEqual([
+      { path: "(turn)", reason: "no_turn", turn_id: "1" },
+      { path: "(turn)", reason: "turn_not_read_write", turn_id: "3" },
+    ]);
+  });
+
+  test("a file handed in without its body is recorded as not taken, by the hash and the reason it was named with, beside the files that are taken", async () => {
+    const one = await agentWithSession();
+    const unread = (
+      path: string,
+      digit: string,
+      reason: "size" | "file_count" | "folder_size",
+    ) => ({ path, bytes: 10, bodySha256: digit.repeat(64), reason });
+    const refusals = async () =>
+      (
+        await client.query<{
+          path: string;
+          reason: string;
+          body_sha256: string;
+        }>(
+          "SELECT path, reason, body_sha256 FROM memory_harvest_refusals WHERE agent_id = $1 ORDER BY path",
+          [one.agentId],
+        )
+      ).rows;
+
+    expect(
+      await memory.harvest(
+        await one.turn(),
+        [put("kept.md", "kept\n")],
+        [
+          unread("huge.md", "a", "size"),
+          unread("n1.md", "b", "file_count"),
+          unread("n2.md", "c", "folder_size"),
+        ],
+      ),
+    ).toMatchObject({
+      files: [
+        { path: "kept.md", outcome: "accepted" },
+        { path: "huge.md", outcome: "refused", reason: "size" },
+        { path: "n1.md", outcome: "refused", reason: "file_count" },
+        { path: "n2.md", outcome: "refused", reason: "folder_size" },
+      ],
+    });
+    expect(await refusals()).toEqual([
+      { path: "huge.md", reason: "size", body_sha256: "a".repeat(64) },
+      { path: "n1.md", reason: "file_count", body_sha256: "b".repeat(64) },
+      { path: "n2.md", reason: "folder_size", body_sha256: "c".repeat(64) },
+    ]);
+    // A turn that may not write records nothing either.
+    expect(
+      await memory.harvest(
+        await one.turn("read_only"),
+        [],
+        [unread("late.md", "f", "size")],
+      ),
+    ).toEqual({ refused: "turn_not_read_write" });
+    expect((await refusals()).map((row) => row.path)).not.toContain("late.md");
+    expect((await folder(one.agentId)).map((kept) => kept.path)).toEqual([
+      "kept.md",
+    ]);
+  });
+
+  test("a file named without its body whose record the database will not take costs only its own line: the files handed in with it are kept, and the next line is written", async () => {
+    const { agentId, turn } = await agentWithSession();
+    await client.exec(`
+      CREATE FUNCTION refuse_unread_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = 'unread.md' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_unread_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_unread_record();`);
+    try {
+      expect(
+        await memory.harvest(
+          await turn(),
+          [put("a.md", "- one\n")],
+          [
+            {
+              path: "unread.md",
+              bytes: 10,
+              bodySha256: "1".repeat(64),
+              reason: "size",
+            },
+            {
+              path: "bad%ED%A0%80name.md",
+              bytes: 4,
+              bodySha256: "2".repeat(64),
+              reason: "path",
+            },
+          ],
+        ),
+      ).toEqual({
+        files: [
+          { path: "a.md", outcome: "accepted", revision: 1, body: null },
+          { path: "unread.md", outcome: "refused", reason: "size" },
+          { path: "bad%ED%A0%80name.md", outcome: "refused", reason: "path" },
+        ],
+      });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_unread_record ON memory_harvest_refusals; DROP FUNCTION refuse_unread_record();",
+      );
+    }
+    expect((await folder(agentId)).map((file) => file.path)).toEqual(["a.md"]);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "bad%ED%A0%80name.md", reason: "path", turn_id: "1" },
+    ]);
+  });
+
+  test("two refused paths that differ only in a control character keep a line each, the character written out", async () => {
+    const { agentId, turn } = await agentWithSession();
+    const named = (code: number) =>
+      put(`ctl${String.fromCharCode(code)}name.md`, "- same body\n");
+    const result = await memory.harvest(await turn(), [named(1), named(2)]);
+    expect(
+      "files" in result
+        ? result.files.map((file) => file.outcome === "refused" && file.reason)
+        : result,
+    ).toEqual(["path", "path"]);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "ctl%01name.md", reason: "path", turn_id: "1" },
+      { path: "ctl%02name.md", reason: "path", turn_id: "1" },
+    ]);
   });
 
   test("a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body", async () => {
@@ -269,6 +509,91 @@ describe("an agent's memory folder in the database", () => {
       [agentId],
     );
     expect(stored.rows).toEqual([]);
+  });
+
+  test("a path that ends in a lone surrogate keeps its refusal line, the surrogate as U+FFFD", async () => {
+    const ref = await (await agentWithSession()).turn();
+    const high = String.fromCharCode(0xd83d);
+    const low = String.fromCharCode(0xde00);
+    const replaced = String.fromCodePoint(0xfffd);
+    const result = await memory.harvest(ref, [
+      { path: `notes${high}`, body: "- one\n", baseRevision: null },
+      { path: `${low}${low}`, body: "- two\n", baseRevision: null },
+      { path: `a${high}.md`, body: "- three\n", baseRevision: null },
+    ]);
+    // Refused for its path, each with a line of its own: none lost to an
+    // insert the database would not take.
+    expect(
+      "files" in result
+        ? result.files.map((file) => file.outcome === "refused" && file.reason)
+        : result,
+    ).toEqual(["path", "path", "path"]);
+    const { rows } = await client.query<{ path: string; reason: string }>(
+      "SELECT path, reason FROM memory_harvest_refusals WHERE agent_id = $1",
+      [ref.agentId],
+    );
+    expect(rows.map((row) => `${row.reason} ${row.path}`).sort()).toEqual(
+      [
+        `path notes${replaced}`,
+        `path ${replaced}${replaced}`,
+        `path a${replaced}.md`,
+      ].sort(),
+    );
+  });
+
+  test("an attempt's folder is its session's agent's, as far as the agent's setting and the workspace ceiling open it", async () => {
+    const on = await agentWithSession("read_write");
+    await memory.harvest(await on.turn(), [put("a.md", "a note\n")]);
+    const attemptId = `att_${randomUUID()}` as AttemptId;
+    await client.query(
+      "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+      [attemptId, on.sessionId],
+    );
+    expect(await memory.sessionMounts(on.sessionId)).toBe(true);
+    expect(
+      (await memory.mountFolder(on.sessionId, attemptId)).map((f) => f.path),
+    ).toEqual(["a.md"]);
+    const mounts = () =>
+      client.query<{ path: string }>(
+        "SELECT path FROM memory_mounts WHERE attempt_id = $1",
+        [attemptId],
+      );
+    expect((await mounts()).rows).toEqual([{ path: "a.md" }]);
+
+    const off = await agentWithSession("off");
+    expect(await memory.sessionMounts(off.sessionId)).toBe(false);
+    expect(await memory.mountFolder(off.sessionId, attemptId)).toEqual([]);
+    expect(await memory.sessionMounts(randomUUID() as SessionId)).toBe(false);
+  });
+
+  test("a conversation turn reads the folder and never writes it, whatever the agent's setting; off stays off", async () => {
+    const access = async (setting: string) => {
+      const { agentId } = await agentWithSession(setting);
+      return createPostgresMemoryStore(db).conversationAccess(
+        workspaceId,
+        agentId,
+      );
+    };
+    expect(await access("read_write")).toBe("read_only");
+    expect(await access("read_only")).toBe("read_only");
+    expect(await access("off")).toBe("off");
+    expect(
+      await createPostgresMemoryStore(db).conversationAccess(
+        workspaceId,
+        randomUUID() as AgentId,
+      ),
+    ).toBe("off");
+    const on = await agentWithSession("read_write");
+    await memory.harvest(await on.turn(), [put("a.md", "a note\n")]);
+    expect(
+      (await memory.conversationFolder(workspaceId, on.agentId))?.map(
+        (file) => file.path,
+      ),
+    ).toEqual(["a.md"]);
+    const off = await agentWithSession("off");
+    expect(
+      await memory.conversationFolder(workspaceId, off.agentId),
+    ).toBeNull();
   });
 
   test("an instruction pattern holds a file out of the folder until a person lets it in", async () => {
@@ -363,6 +688,121 @@ describe("an agent's memory folder in the database", () => {
     );
     expect(rows[0]?.n).toBe(3);
     expect(rows[0]?.billing).not.toBeNull();
+  });
+
+  describe("a topic file two sessions changed", () => {
+    const base = "# Deploys\nFreeze is Friday.\nOwner is ops.\n";
+    const thursday = "# Deploys\nFreeze is Thursday.\nOwner is ops.\n";
+    const platform = "# Deploys\nFreeze is Friday.\nOwner is platform.\n";
+    const wednesday = "# Deploys\nFreeze is Wednesday.\nOwner is ops.\n";
+    const taken = (revision: number, body: string | null = null) => ({
+      files: [
+        { path: "deploys.md", outcome: "accepted" as const, revision, body },
+      ],
+    });
+    const bodyNow = async (agentId: AgentId) =>
+      (await folder(agentId))[0]?.body;
+
+    test("different lines changed by each both stay, whichever session lands first", async () => {
+      for (const [first, second, merged] of [
+        [
+          thursday,
+          platform,
+          "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
+        ],
+        [
+          platform,
+          thursday,
+          "# Deploys\nOwner is platform.\nFreeze is Thursday.\n",
+        ],
+      ] as const) {
+        const { agentId, turn } = await agentWithSession();
+        await memory.harvest(await turn(), [put("deploys.md", base)]);
+        // Its base is the folder's revision still: stored as it was handed in.
+        expect(
+          await memory.harvest(await turn(), [put("deploys.md", first, 1)]),
+        ).toEqual(taken(2));
+        // The other session's copy was laid out from revision 1 too.
+        expect(
+          await memory.harvest(await turn(), [put("deploys.md", second, 1)]),
+        ).toEqual(taken(3, merged));
+        expect(await bodyNow(agentId)).toBe(merged);
+      }
+    });
+
+    test("one line changed differently by both keeps both versions, names the later session's, and every revision stays", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]);
+      const merged =
+        "# Deploys\nFreeze is Thursday.\nOwner is ops.\nFreeze is Wednesday.\n";
+      expect(
+        await memory.harvest(await turn(), [put("deploys.md", wednesday, 1)]),
+      ).toEqual({
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted",
+            revision: 3,
+            body: merged,
+            unmerged: ["Freeze is Wednesday."],
+          },
+        ],
+      });
+      expect(await bodyNow(agentId)).toBe(merged);
+      const { rows } = await client.query<{ revision: number; body: string }>(
+        "SELECT r.revision, r.body FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY r.revision",
+        [agentId],
+      );
+      expect(rows).toEqual([
+        { revision: 1, body: base },
+        { revision: 2, body: thursday },
+        { revision: 3, body: merged },
+      ]);
+    });
+
+    test("a merge that would pass a file's size is refused, and the folder keeps the other session's file", async () => {
+      const { agentId, turn } = await agentWithSession();
+      const lines = (name: string) =>
+        Array.from(
+          { length: 500 },
+          (_, at) => `${name} line ${at}, ${"x".repeat(24)}\n`,
+        ).join("");
+      await memory.harvest(await turn(), [put("deploys.md", "# Deploys\n")]);
+      const theirs = `# Deploys\n${lines("theirs")}`;
+      await memory.harvest(await turn(), [put("deploys.md", theirs, 1)]);
+      // Either session's file is within the limit; the two together are not.
+      expect(
+        await memory.harvest(await turn(), [
+          put("deploys.md", `# Deploys\n${lines("mine")}`, 1),
+        ]),
+      ).toEqual({
+        files: [{ path: "deploys.md", outcome: "refused", reason: "size" }],
+      });
+      expect(await bodyNow(agentId)).toBe(theirs);
+    });
+
+    test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      // The other session changed the file, then took it out.
+      await memory.harvest(await turn(), [put("deploys.md", platform, 1)]);
+      await memory.harvest(await turn(), [put("deploys.md", null, 2)]);
+      expect(
+        await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]),
+      ).toEqual(taken(3));
+      expect(await bodyNow(agentId)).toBe(thursday);
+
+      const other = await agentWithSession();
+      await memory.harvest(await other.turn(), [
+        put("deploys.md", "Theirs.\n"),
+      ]);
+      expect(
+        await memory.harvest(await other.turn(), [
+          put("deploys.md", "Mine.\n"),
+        ]),
+      ).toEqual(taken(2, "Theirs.\nMine.\n"));
+    });
   });
 
   test("a turn whose sources overflowed or hold a deleted Slack message writes nothing", async () => {
@@ -464,7 +904,7 @@ describe("an agent's memory folder in the database", () => {
       [agentId],
     );
     expect(rows).toEqual([
-      { path: "bad.md", reason: "path" },
+      { path: "bad%00.md", reason: "path" },
       { path: "note.md", reason: "check_failed" },
     ]);
   });
@@ -508,6 +948,29 @@ describe("an agent's memory folder in the database", () => {
       [agentId],
     );
     expect(rows).toEqual([{ path: "boom.md", reason: "check_failed" }]);
+  });
+
+  test("a turn whose whole refusal the database will not record is refused all the same, with no line", async () => {
+    const older = await agentWithSession("read_write", false);
+    await client.exec(`
+      CREATE FUNCTION refuse_turn_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = '(turn)' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_turn_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_turn_record();`);
+    try {
+      expect(
+        await memory.harvest(await older.turn(), [put("a.md", "- one\n")]),
+      ).toEqual({ refused: "memory_not_mounted" });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_turn_record ON memory_harvest_refusals; DROP FUNCTION refuse_turn_record();",
+      );
+    }
+    expect(await refusalLines(older.agentId)).toEqual([]);
+    expect(await folder(older.agentId)).toEqual([]);
   });
 
   test("a file whose refusal the database will not record either is refused, and the files after it are kept", async () => {
@@ -633,6 +1096,54 @@ describe("an agent's memory folder in the database", () => {
       outcome: "refused",
       reason: "folder_size",
     });
+  });
+
+  test("an attempt handed an empty folder is marked as handed it, with no file row, and its turn's first file is kept; an attempt handed none is refused whole though its turn was judged read-write", async () => {
+    const mountOf = async (attemptId: AttemptId) => {
+      const { rows } = await client.query<{ handed: boolean; files: number }>(
+        "SELECT a.memory_mounted_at IS NOT NULL AS handed, (SELECT count(*)::int FROM memory_mounts m WHERE m.attempt_id = a.id) AS files FROM attempts a WHERE a.id = $1",
+        [attemptId],
+      );
+      return rows;
+    };
+    const first = await agentWithSession();
+    expect(await mountOf(first.attemptId)).toEqual([
+      { handed: true, files: 0 },
+    ]);
+    expect(
+      await memory.harvest(await first.turn(), [put("first.md", "- first\n")]),
+    ).toEqual({
+      files: [
+        { path: "first.md", outcome: "accepted", revision: 1, body: null },
+      ],
+    });
+
+    const older = await agentWithSession("read_write", false);
+    expect(await mountOf(older.attemptId)).toEqual([
+      { handed: false, files: 0 },
+    ]);
+    expect(
+      await memory.harvest(await older.turn("read_write"), [
+        put("older.md", "- older\n"),
+      ]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("an attempt handed its folder again keeps the time it was first handed it", async () => {
+    const { attemptId } = await agentWithSession();
+    const at = async () =>
+      (
+        await client.query<{ at: string }>(
+          "SELECT memory_mounted_at::text AS at FROM attempts WHERE id = $1",
+          [attemptId],
+        )
+      ).rows[0]?.at;
+    const first = await at();
+    expect(first).toMatch(/^\d{4}-/);
+    await new Promise((done) => setTimeout(done, 5));
+    await memory.recordMount(attemptId, []);
+    expect(await at()).toBe(first as string);
   });
 
   test("a mount records which revision of each file an attempt got", async () => {

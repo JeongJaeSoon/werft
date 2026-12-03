@@ -35,6 +35,7 @@ import {
   sessionUrl,
   slackAgentSender,
   slackAiLabelSuffix,
+  slackGuardSource,
   slackInstructionFallbackText,
   slackOutboxAiLabel,
   slackOutboxGuard,
@@ -49,6 +50,12 @@ import {
 
 /** The longest Retry-After the outbox honours before asking again. */
 export const SLACK_RETRY_AFTER_MAX_MS = 5 * 60_000;
+
+/** Slack's answers that an ephemeral will not reach its person on a retry. */
+const EPHEMERAL_UNREACHABLE: ReadonlySet<string> = new Set([
+  "user_not_in_channel",
+  "user_not_found",
+]);
 
 export function slackOutboxSettleFor(
   attempts: number,
@@ -407,7 +414,12 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     const emptied = (text: string) => changed && isBlank(text);
     const empty =
       SLACK_OUTBOX_MESSAGES[row.body.locale ?? DEFAULT_USER_LOCALE].emptyReply;
-    const kept = row.body.blocks === undefined ? guard(row.body.text) : "";
+    // Cut before the guard: past what a post's blocks can show, nothing more
+    // can be shown, and the guard's time grows with what it reads.
+    const kept =
+      row.body.blocks === undefined
+        ? guard(slackGuardSource(row.body.text))
+        : "";
     const claim =
       row.body.blocks !== undefined
         ? row
@@ -487,10 +499,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
     // Whether the call Slack answered was chat.update: its rate limit is
     // the install's, a post's the channel's.
     let edited = false;
-    const send = () => {
+    const send = async () => {
       const progress = postedAs?.progress;
       if (claim.kind === "notice" && claim.slackUserId !== null) {
-        return postEphemeral(
+        const alone = await postEphemeral(
           botToken,
           going,
           claim.slackUserId,
@@ -498,6 +510,15 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
           guard,
           label,
         );
+        // Refused for good, or its person is one Slack shows no ephemeral
+        // to: the line goes to the thread, where it can still be read.
+        const settled = slackOutboxSettleFor(attempts, alone);
+        return claim.body.thread_if_refused === true &&
+          (settled.status === "failed" ||
+            (settled.status === "pending" &&
+              EPHEMERAL_UNREACHABLE.has(settled.errorCode)))
+          ? postMessage(botToken, going, text, iconUrl, guard, postedAs, label)
+          : alone;
       }
       if (postedAs !== null && progress?.ts != null) {
         edited = true;

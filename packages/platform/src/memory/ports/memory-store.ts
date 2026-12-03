@@ -1,6 +1,7 @@
 import type {
   AgentId,
   AttemptId,
+  MemoryAccess,
   MemoryDocumentId,
   MemoryHarvestRefusalReason,
   SessionId,
@@ -19,11 +20,28 @@ export type MemoryFile = {
   body: string;
 };
 
-/** The turn whose end handed files in; its row says what it may do. */
+/**
+ * The turn whose end handed files in, and the attempt that asks: the turn's
+ * row says what it may do, and only the attempt it was handed to, for the
+ * last turn its session handed out, is heard.
+ */
 export type MemoryTurnRef = {
   agentId: AgentId;
   sessionId: SessionId;
+  attemptId: AttemptId;
   turn: number;
+};
+
+/**
+ * A file handed in by path, size and hash, never its body, for the record of
+ * what was not taken and why: too large for a request, or one of a turn that
+ * changed more than the folder holds.
+ */
+export type MemoryUnreadFile = {
+  path: string;
+  bytes: number;
+  bodySha256: string;
+  reason: MemoryHarvestRefusalReason;
 };
 
 /**
@@ -43,8 +61,13 @@ export type MemoryHarvestFileResult =
       path: string;
       outcome: "accepted";
       revision: number;
-      /** The merged index file, when it differs from the body handed in. */
+      /** The merged file, when it differs from the body handed in. */
       body: string | null;
+      /**
+       * The lines the session wrote in the place of lines another session
+       * changed too. Both sessions' lines are in the file; absent for none.
+       */
+      unmerged?: string[];
     }
   | { path: string; outcome: "quarantined"; revision: number }
   | { path: string; outcome: "deleted" }
@@ -84,18 +107,35 @@ export type MemoryActionResult =
         | MemoryHarvestRefusalReason;
     };
 
+/** Whose folder a session's attempts mount, and how far the settings open it. */
+export type MemorySessionAgent = {
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  /** The agent's setting under the workspace ceiling. */
+  access: MemoryAccess;
+};
+
 export interface MemoryStore {
   folder(workspaceId: WorkspaceId, agentId: AgentId): Promise<MemoryFile[]>;
+  /** Null for a session with no agent or workspace: it has no folder. */
+  sessionAgent(sessionId: SessionId): Promise<MemorySessionAgent | null>;
+  /** How the agent's folder reaches a conversation turn of it: never to write. */
+  conversationAccess(
+    workspaceId: WorkspaceId,
+    agentId: AgentId,
+  ): Promise<MemoryAccess>;
   /** The plain variable values the turn's session handed the engine. */
   turnVariableValues(turn: MemoryTurnRef): Promise<string[]>;
   /**
    * Writes what a turn handed in, in one transaction, after reading the
-   * turn's row again. `variableValues` recheck a merged index file.
+   * turn's row again. `variableValues` recheck a merged index file, and
+   * each of `unread` is recorded as refused.
    */
   harvest(
     turn: MemoryTurnRef,
     files: readonly CheckedMemoryFile[],
     variableValues: readonly string[],
+    unread: readonly MemoryUnreadFile[],
   ): Promise<MemoryHarvestResult>;
   /** Which revision of each file an attempt's folder was mounted with. */
   recordMount(

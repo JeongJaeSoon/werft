@@ -198,6 +198,7 @@ beforeAll(async () => {
   });
   const sessions = startingInWorkspace(
     createSessionService({
+      place: { observe: async () => {} },
       authorization: createAuthorizationPolicy(),
       inputs: createPostgresSessionUnitOfWork(db),
       controls: createPostgresSessionControl(db),
@@ -212,6 +213,7 @@ beforeAll(async () => {
       releases: sessionReleases(db, CATALOG),
     }),
     createSessionService({
+      place: { observe: async () => {} },
       authorization: allowingPolicy,
       inputs: createPostgresSessionUnitOfWork(db),
       controls: createPostgresSessionControl(db),

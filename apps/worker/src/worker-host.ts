@@ -6,6 +6,9 @@ import type {
   CheckpointRef,
   ClaimPrincipal,
   ControlIntent,
+  MemoryAccess,
+  MemoryFilesRequest,
+  MemoryHarvestRequest,
   NextInputResponse,
   ParkDeclinedRequest,
   PermissionGrant,
@@ -71,6 +74,7 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
+import { harvestsTurn, type MemoryHarvested } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   type ApprovalCheckpointer,
@@ -142,6 +146,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
    * Absent for a session that is not billed, whose engine runs with no budget.
    */
   maxBudgetUsd?: number;
+  /** Where the agent's memory folder was laid out; absent, the engine keeps none. */
+  memoryDirectory?: string;
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
@@ -240,6 +246,22 @@ export type WorkerHostOptions = {
     claim: BootstrapClaimResponse,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  /**
+   * The agent's memory folder, on a claim that carries `agent_memory`.
+   * `mount` lays it out before the engine starts and answers the directory
+   * the engine keeps its memory in; `turnStarts` opens it to a turn that may
+   * write it; `harvest` hands in what such a turn changed and leaves the
+   * folder as the server took it; `turnEnded` puts it back as it last stood,
+   * whatever the turn left. Absent, no engine keeps memory.
+   */
+  memory?: {
+    mount(scope: MemoryFilesRequest): Promise<string>;
+    turnStarts(access: MemoryAccess | undefined): void;
+    harvest(
+      scope: Omit<MemoryHarvestRequest, "files" | "unread">,
+    ): Promise<MemoryHarvested>;
+    turnEnded(): void;
+  };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
     claim: BootstrapClaimResponse,
@@ -384,6 +406,9 @@ function parkReadinessOf(run: AgentRun): ParkReadiness {
 const TELEMETRY_SHUTDOWN_MS = 1_500;
 const CLAIM_RETRY_MS = 1_000;
 const GATEWAY_RETRY_MS = 500;
+// How long a turn's memory harvest is waited for. The turn is finalized by
+// then; past this the folder is put back and the next input is asked for.
+const MEMORY_HARVEST_BUDGET_MS = 30_000;
 // A session asks for few; the oldest goes first, and is only asked again.
 const SESSION_ALLOWS_HELD = 100;
 /**
@@ -562,6 +587,8 @@ export class WorkerHost {
   private scopeValue: WorkerScope | undefined;
   private claimValue: BootstrapClaimResponse | undefined;
   private turnCoAuthorWritten = false;
+  /** Where the claim's memory folder was laid out; undefined when none was. */
+  private memoryDirectory: string | undefined;
   private checkpointRevision: number | null = null;
   private owed: OwedCheckpoint | undefined;
   private lastFinalizedTurnId: string | undefined;
@@ -613,6 +640,8 @@ export class WorkerHost {
   private pauseControl: string | undefined;
   /** Said before the first input after a restore that left paths out. */
   private unrestoredLine: string | undefined;
+  /** Said before the next input after a harvest that left lines unmerged. */
+  private unmergedLine: string | undefined;
   /**
    * The pause whose release may have committed unseen: one is out, or one
    * went unanswered and nothing has said since whether it landed.
@@ -873,6 +902,9 @@ export class WorkerHost {
         if (plan !== undefined && this.stopping === undefined) {
           await this.publishExtensions(claim);
         }
+        if (plan !== undefined && this.stopping === undefined) {
+          await this.mountMemory(claim);
+        }
         if (plan !== undefined) this.startAttachments();
         if (plan !== undefined && this.stopping === undefined) {
           // A convenience file: the engine's prompt carries the same text.
@@ -914,6 +946,9 @@ export class WorkerHost {
             ...(claim.remaining_budget_usd === null
               ? {}
               : { maxBudgetUsd: claim.remaining_budget_usd }),
+            ...(this.memoryDirectory === undefined
+              ? {}
+              : { memoryDirectory: this.memoryDirectory }),
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
@@ -971,6 +1006,25 @@ export class WorkerHost {
    * runs without it, so an error here fails the start and its reason is the
    * release's.
    */
+  /**
+   * Lays the agent's memory folder out when the claim names one. A folder
+   * that cannot be fetched or laid out is left out, and the engine's memory
+   * stays off: the session runs without what it remembered, not at all less.
+   */
+  private async mountMemory(claim: BootstrapClaimResponse): Promise<void> {
+    const memory = this.options.memory;
+    if (claim.agent_memory !== true || memory === undefined) return;
+    try {
+      this.memoryDirectory = await this.untilStopped(
+        memory.mount({ ...this.scope, turn_id: null }),
+      );
+    } catch (error) {
+      this.logger.warn("worker.memory.not_mounted", {
+        reason: describe(error),
+      });
+    }
+  }
+
   private async publishExtensions(
     claim: BootstrapClaimResponse,
   ): Promise<void> {
@@ -2051,6 +2105,7 @@ export class WorkerHost {
       co_author?: { name: string; email: string } | null | undefined;
       trace_context?: string | undefined;
       content_mode?: "full" | "metadata" | undefined;
+      memory_access?: MemoryAccess | undefined;
     },
   ): Promise<void> {
     // Delivered while the engine was already gone, or to an attempt whose
@@ -2133,14 +2188,27 @@ export class WorkerHost {
     let unwatch: (() => void) | undefined;
     let settledAs: Settlement | undefined;
     try {
+      // An input that says nothing of it comes from an older control host:
+      // the folder stays closed.
+      if (this.memoryDirectory !== undefined) {
+        try {
+          this.options.memory?.turnStarts(input.memory_access);
+        } catch (error) {
+          // The turn runs all the same: what it leaves in the folder is put
+          // back at its end, and handed in only if it might write.
+          this.logger.warn("worker.memory.not_opened", {
+            turn_id: input.turn_id,
+            reason: describe(error),
+          });
+        }
+      }
       unwatch = await this.armQuota(run, turn);
-      const line = this.unrestoredLine;
-      this.unrestoredLine = undefined;
-      await this.deliver(
-        run,
-        turn,
-        line === undefined ? input.message : `${line}\n\n${input.message}`,
+      const lines = [this.unrestoredLine, this.unmergedLine].filter(
+        (line) => line !== undefined,
       );
+      this.unrestoredLine = undefined;
+      this.unmergedLine = undefined;
+      await this.deliver(run, turn, [...lines, input.message].join("\n\n"));
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
       const settlement = await Promise.race([
@@ -2169,6 +2237,7 @@ export class WorkerHost {
     } finally {
       unwatch?.();
       clearTurnTimers(turn);
+      await this.settleMemory(turn.turnId, input.memory_access);
       // After the checkpoint and the finalize, so `werft.checkpoint` is inside
       // the root; sending starts at once and waits for nobody.
       turn.spans.end({
@@ -2177,6 +2246,71 @@ export class WorkerHost {
         usage: settledAs?.usage,
       });
       this.tracing?.flush();
+    }
+  }
+
+  /**
+   * After the finalize, so that only a turn the control host took as this
+   * attempt's hands anything in, and a harvest that fails or hangs changes
+   * nothing of the turn's outcome. A turn that may not write the folder,
+   * ended some other way, or whose harvest was not answered, leaves the
+   * folder as it last stood: what it wrote is not carried into a later
+   * turn, which would hand it in as its own.
+   */
+  private async settleMemory(
+    turnId: string,
+    access: MemoryAccess | undefined,
+  ): Promise<void> {
+    const memory = this.options.memory;
+    if (this.memoryDirectory === undefined || memory === undefined) return;
+    const finalized = this.turns.at(-1);
+    if (
+      access === "read_write" &&
+      finalized?.turnId === turnId &&
+      harvestsTurn(finalized) &&
+      !this.ownerLost
+    ) {
+      const deadline =
+        performance.now() +
+        (this.options.timeouts.memoryHarvestMs ?? MEMORY_HARVEST_BUDGET_MS);
+      const asking = this.withRetry(
+        () => memory.harvest({ ...this.scope, turn_id: turnId }),
+        () => this.stopping !== undefined || performance.now() >= deadline,
+      );
+      try {
+        const harvested = await this.untilAbandonedBy(asking, deadline);
+        if (harvested !== undefined) {
+          const { notice, ...counts } = harvested;
+          // Only this attempt's next turn is told: an attempt that ends
+          // first hands the merged folder to the one after it, untold.
+          this.unmergedLine = notice;
+          this.logger.info("worker.memory.harvested", {
+            turn_id: turnId,
+            ...counts,
+            unmerged: notice !== undefined,
+          });
+          return;
+        }
+        // Still out: whatever it comes to, the folder no longer waits on it.
+        asking.catch(() => {});
+        this.logger.warn("worker.memory.not_harvested", {
+          turn_id: turnId,
+          reason: "No answer within the harvest's budget",
+        });
+      } catch (error) {
+        this.logger.warn("worker.memory.not_harvested", {
+          turn_id: turnId,
+          reason: describe(error),
+        });
+      }
+    }
+    try {
+      memory.turnEnded();
+    } catch (error) {
+      this.logger.warn("worker.memory.not_restored", {
+        turn_id: turnId,
+        reason: describe(error),
+      });
     }
   }
 

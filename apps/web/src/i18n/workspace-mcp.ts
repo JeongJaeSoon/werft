@@ -3,7 +3,7 @@ export const workspaceMcpKo = {
     "에이전트가 부르는 원격 MCP 서버입니다. 어드민이 등록하고 인증합니다.",
   "workspaceMcp.title": "워크스페이스 서버",
   "workspaceMcp.description":
-    "어드민이 등록하고 인증한 서버입니다. 서버를 켠 에이전트는 이 연결 하나로 부르고, token은 에이전트에게 보이지 않습니다.",
+    "어드민이 등록하고 인증한 서버입니다. 모든 에이전트가 기본으로 이 연결 하나로 부르고, token은 에이전트에게 보이지 않습니다.",
   "workspaceMcp.add": "서버 등록",
   "workspaceMcp.empty": "등록한 서버가 없습니다.",
   "workspaceMcp.readOnly":
@@ -55,7 +55,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.disconnectFor": "{name} 연결 끊기",
   "workspaceMcp.disconnectTitle": "{name} 연결 끊기",
   "workspaceMcp.disconnectConsequence":
-    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 이 서버를 켠 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
+    "저장한 token을 지우고 인가 서버에 철회를 요청합니다. 이 서버를 쓰는 에이전트의 다음 호출은 거절됩니다. 다시 쓰려면 다시 연결하세요.",
   "workspaceMcp.disconnected": "{name}의 연결을 끊었습니다.",
   "workspaceMcp.disconnectedNotRevoked":
     "{name}의 연결을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
@@ -84,11 +84,13 @@ export const workspaceMcpKo = {
   "workspaceMcp.deleteFor": "{name} 삭제",
   "workspaceMcp.deleteTitle": "{name} 삭제",
   "workspaceMcp.deleteConsequence":
-    "서버와 연결, 저장한 비밀 값을 모두 지우고 인가 서버에 token 철회를 요청합니다. 이 서버를 켠 에이전트에서도 빠집니다. 되돌릴 수 없습니다.",
+    "서버와 연결, 저장한 비밀 값을 모두 지우고 인가 서버에 token 철회를 요청합니다. 모든 에이전트에서도 빠집니다. 되돌릴 수 없습니다.",
   "workspaceMcp.deleted": "{name}을(를) 삭제했습니다.",
   "workspaceMcp.register.title": "원격 MCP 서버 등록",
   "workspaceMcp.register.description":
     "URL을 넣고 탐색하면 서버가 요구하는 인증을 보여 줍니다. 등록한 URL은 바꿀 수 없습니다.",
+  "workspaceMcp.identityNotice":
+    "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
   "workspaceMcp.register.url": "서버 URL",
   "workspaceMcp.register.urlHint":
     "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 운영자가 사설 목록에 둔 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
@@ -201,15 +203,13 @@ export const workspaceMcpKo = {
   "workspaceMcp.callback.back": "MCP 서버로 돌아가기",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
-    "켠 서버는 다음에 시작하는 세션부터 쓸 수 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절됩니다. {limit}개까지 켤 수 있습니다.",
+    "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 다음에 시작하는 세션부터 씁니다.",
   "agentWorkspaceMcp.empty":
     "워크스페이스에 등록한 서버가 없습니다. 어드민이 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
   "agentWorkspaceMcp.actingAs": "{name}의 외부 계정으로 동작",
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
   "agentWorkspaceMcp.needsReauth": "다시 연결해야 도구가 보입니다.",
-  "agentWorkspaceMcp.limitReached":
-    "{limit}개를 모두 켰습니다. 다른 서버를 끄면 켤 수 있습니다.",
   "agentWorkspaceMcp.denyHint":
     "켠 서버의 도구 하나를 막으려면 릴리스 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
@@ -222,7 +222,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Remote MCP servers agents call, registered and signed in to by the workspace's admins.",
   "workspaceMcp.title": "Workspace servers",
   "workspaceMcp.description":
-    "Servers an admin registered and signed in to. Agents that turn one on call it through this one connection and never see its token.",
+    "Servers an admin registered and signed in to. Every agent calls it through this one connection by default and never see its token.",
   "workspaceMcp.add": "Register server",
   "workspaceMcp.empty": "No servers registered.",
   "workspaceMcp.readOnly":
@@ -274,7 +274,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectFor": "Disconnect {name}",
   "workspaceMcp.disconnectTitle": "Disconnect {name}",
   "workspaceMcp.disconnectConsequence":
-    "Deletes the stored tokens and asks the authorization server to revoke them. Agents with this server on are refused at their next call. Connect again to use it.",
+    "Deletes the stored tokens and asks the authorization server to revoke them. Agents using this server are refused at their next call. Connect again to use it.",
   "workspaceMcp.disconnected": "Disconnected {name}.",
   "workspaceMcp.disconnectedNotRevoked":
     "Disconnected {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
@@ -302,11 +302,13 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.deleteFor": "Delete {name}",
   "workspaceMcp.deleteTitle": "Delete {name}",
   "workspaceMcp.deleteConsequence":
-    "Deletes the server, its connection and every stored secret, and asks the authorization server to revoke the token. Agents that have it on lose it. This cannot be undone.",
+    "Deletes the server, its connection and every stored secret, and asks the authorization server to revoke the token. Every agent loses it. This cannot be undone.",
   "workspaceMcp.deleted": "Deleted {name}.",
   "workspaceMcp.register.title": "Register a remote MCP server",
   "workspaceMcp.register.description":
     "Enter the URL and discover what the server asks for. A registered URL cannot be changed.",
+  "workspaceMcp.identityNotice":
+    "Every agent reads and writes with this connection's identity (its account's permissions). Connect only an account whose data every workspace member may see.",
   "workspaceMcp.register.url": "Server URL",
   "workspaceMcp.register.urlHint":
     "An https address must be a host name, not an IP address, and every address it resolves to must be public. The only exception is a host name the operator put on the private allowlist, which may use http and private addresses.",
@@ -420,7 +422,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.callback.back": "Back to MCP servers",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
-    "A server turned on is there from the next session that starts; one turned off is refused even to a running session at its next request. Up to {limit} can be on.",
+    "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there from the next session that starts.",
   "agentWorkspaceMcp.empty":
     "The workspace has no servers. An admin registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
@@ -428,8 +430,6 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.notConnected": "No tools are shown until it is connected.",
   "agentWorkspaceMcp.needsReauth":
     "Its tools are shown again once reconnected.",
-  "agentWorkspaceMcp.limitReached":
-    "All {limit} are on. Turn one off to turn on another.",
   "agentWorkspaceMcp.denyHint":
     "To block one tool of a server, put mcp__server__tool in the release's deny; to block the whole server, mcp__server__*.",
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
@@ -442,7 +442,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントが呼ぶリモート MCP サーバーです。アドミンが登録して認証します。",
   "workspaceMcp.title": "ワークスペースのサーバー",
   "workspaceMcp.description":
-    "アドミンが登録して認証したサーバーです。サーバーをオンにしたエージェントはこの接続ひとつで呼び、token はエージェントに見えません。",
+    "アドミンが登録して認証したサーバーです。すべてのエージェントが既定でこの接続ひとつで呼び、token はエージェントに見えません。",
   "workspaceMcp.add": "サーバーを登録",
   "workspaceMcp.empty": "登録したサーバーはありません。",
   "workspaceMcp.readOnly":
@@ -494,7 +494,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.disconnectFor": "{name} の接続を切る",
   "workspaceMcp.disconnectTitle": "{name} の接続を切る",
   "workspaceMcp.disconnectConsequence":
-    "保存した token を削除し、認可サーバーに失効を依頼します。このサーバーをオンにしたエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
+    "保存した token を削除し、認可サーバーに失効を依頼します。このサーバーを使うエージェントの次の呼び出しは拒否されます。使うには再接続してください。",
   "workspaceMcp.disconnected": "{name} の接続を切りました。",
   "workspaceMcp.disconnectedNotRevoked":
     "{name} の接続を切りました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
@@ -524,11 +524,13 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.deleteFor": "{name} を削除",
   "workspaceMcp.deleteTitle": "{name} を削除",
   "workspaceMcp.deleteConsequence":
-    "サーバーと接続、保存した秘密の値をすべて削除し、認可サーバーに token の失効を依頼します。オンにしたエージェントからも外れます。元に戻せません。",
+    "サーバーと接続、保存した秘密の値をすべて削除し、認可サーバーに token の失効を依頼します。すべてのエージェントからも外れます。元に戻せません。",
   "workspaceMcp.deleted": "{name} を削除しました。",
   "workspaceMcp.register.title": "リモート MCP サーバーを登録",
   "workspaceMcp.register.description":
     "URL を入れて探索すると、サーバーが求める認証を表示します。登録した URL は変更できません。",
+  "workspaceMcp.identityNotice":
+    "この接続の身元（アカウントの権限）で、すべてのエージェントが読み書きします。ワークスペースのメンバー全員が見てよい情報に届くアカウントだけを接続してください。",
   "workspaceMcp.register.url": "サーバー URL",
   "workspaceMcp.register.urlHint":
     "https のアドレスは IP アドレスではなくホスト名で、解決されるアドレスがすべて公開アドレスである必要があります。例外は運用者がプライベート許可リストに入れたホスト名だけで、このホストは http とプライベートアドレスを使えます。",
@@ -643,15 +645,13 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.callback.back": "MCP サーバーに戻る",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
-    "オンにしたサーバーは次に始まるセッションから使えます。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否されます。{limit} 個までオンにできます。",
+    "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは次に始まるセッションから使えます。",
   "agentWorkspaceMcp.empty":
     "ワークスペースに登録したサーバーはありません。アドミンが設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",
   "agentWorkspaceMcp.actingAs": "{name} の外部アカウントで動作",
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
   "agentWorkspaceMcp.needsReauth": "再接続するとツールが表示されます。",
-  "agentWorkspaceMcp.limitReached":
-    "{limit} 個すべてがオンです。別のサーバーをオフにするとオンにできます。",
   "agentWorkspaceMcp.denyHint":
     "オンにしたサーバーのツールをひとつ止めるにはリリースの deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",

@@ -138,6 +138,14 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 `v0.6.6`으로 올리는 설치는 여기에 [앞선 worker의 checkpoint를 직전 이미지로만 이어 가는 릴리스](#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)부터 [앱이 superuser가 아닌 role로 DB에 붙는 릴리스](#앱이-superuser가-아닌-role로-db에-붙는-릴리스)까지의 절을 더해 따르고, 그 밖의 할 일은 변경 기록의 `v0.6.6` 절에서 읽는다. control-host를 먼저 올리고 worker를 나중에 올린다. 앞선 api에 새 worker가 붙으면 모델이 NUL이나 짝 없는 surrogate를 낸 turn에서 worker의 사건 보고(`append-events`)가 500으로 거절되어 그 세션이 `recovery_required`가 된다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 된다. 이 릴리스부터 api도 다른 상주 서비스처럼 `restart: unless-stopped`라 OOM이나 crash 뒤 다시 뜬다. api를 일부러 멈춰 두려면 `docker compose stop api`로 멈춘다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 불러 compose 파일과 이미지를 함께 되돌린다. migration `0424_skill_path_sources_removed`와 `0429_skill_optional_mode_removed`가 지운 지정은 돌아오지 않고, 앞선 control-host의 경로 등록과 선택 지정 쓰기는 실패한다. 꼭 데이터까지 되돌려야 하면 업그레이드 전 백업으로 DB를 복원한다. `v0.6.6`에서 만든 release(Claude Agent SDK 0.3.334 고정)의 세션은 `v0.6.5`로 되돌리면 `Session needs runtime version 0.3.334`를 남기고 `recovery_required`가 될 수 있다.
 
+### 워크스페이스 MCP 서버를 기본으로 켜는 릴리스
+
+이 릴리스부터 워크스페이스 MCP 서버를 그 워크스페이스의 모든 에이전트가 기본으로 쓰고, 에이전트 관리자가 에이전트 상세 **접근** 탭에서 끈 서버만 빠진다. 끈 쌍은 표 `agent_workspace_mcp_servers_off`에 두고, 앞선 판이 읽는 표 `agent_workspace_mcp_servers`에는 관리자가 켜 둔 서버의 행만 둔다. 앞선 control-host는 그 표의 행을 켬으로 읽으므로, 어느 판이 읽어도 끈 서버는 꺼진 채다.
+
+- migration `0437_workspace_mcp_default_on`이 관리자가 끈 쌍(`set_agent_workspace_mcp` 영수증의 `before`에 있고 `after`에 없는 서버)을 찾고, `0439_workspace_mcp_off_apart`가 그 쌍을 `agent_workspace_mcp_servers_off`로 옮긴다. 켜 둔 서버의 행은 그대로다. 에이전트·옮길 쌍·남길 행이 각각 100,000개일 때 `0439`는 0.2초 걸렸다. 그동안 `agent_workspace_mcp_servers`에는 행 쓰기 잠금(`RowExclusiveLock`)만 잡아 읽기를 막지 않고, `agents`와 `workspace_mcp_servers`의 쓰기는 기다린다(`ShareRowExclusiveLock`).
+- **올리는 순서와 무관하다.** migrate가 끝난 뒤 앱 컨테이너가 새 이미지로 바뀌기 전의 틈에도 앞선 control-host는 끈 서버를 꺼진 채로 읽는다. 행이 없는 서버(이 판에서는 기본으로 켜지는 서버)도 그 틈에는 꺼진 것으로 읽는다. 그 틈에 앞선 콘솔로 서버 선택을 저장해도 끈 쌍은 지워지지 않아, 끈 서버는 새 이미지에서도 꺼진 채다. 그 틈에 앞선 콘솔에서 다시 켠 서버는 새 이미지에서 꺼진 채로 남으니 접근 탭에서 다시 켠다.
+- **되돌리기.** 앞선 release로 되돌리면 앞선 control-host는 `agent_workspace_mcp_servers`의 행만 켬으로 읽는다. 끈 서버는 꺼진 채다. 이 판에서 행 없이 기본으로 켜져 있던 서버는 꺼지고, 이 판의 접근 탭에서 저장한 에이전트는 켜 둔 서버의 행이 있어 그 서버가 켜진 채다. 되돌린 뒤 필요한 서버는 앞선 콘솔에서 켠다. `agent_workspace_mcp_servers_off`는 남고 앞선 판은 읽지 않는다. 다시 올리면 그 표의 끈 쌍이 다시 적용되어, 되돌린 동안 앞선 콘솔에서 켠 서버도 끈 쌍이 남아 있으면 꺼진 채다.
+
 ### 앞선 worker의 checkpoint를 직전 이미지로만 이어 가는 릴리스
 
 이 릴리스(`v0.6.6`)의 worker는 Claude Agent SDK 0.3.334(엔진 2.1.334)를 싣는다. `v0.6.5` worker(0.3.319)가 남긴 checkpoint는 새 worker가 복원하지 않고(`INCOMPATIBLE_CHECKPOINT`), `v0.6.5` worker 이미지가 직전 이미지로 남아 있는 동안에만 그 이미지로 이어 간다([Compose 전용 checkpoint 검사](#compose-전용-checkpoint-검사)).

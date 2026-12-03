@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ConversationTopicId } from "@werft-ai/contracts";
+import { openMemoryFolder } from "../memory-folder.ts";
 
 /** Where one topic's engine runs: nothing in it is shared with another topic. */
 export type TopicDirectory = {
@@ -36,7 +37,7 @@ export class TopicDirectories {
   /** Removes what an earlier process left: no topic outlives the process that held it. */
   async reset(): Promise<void> {
     for (const name of await readdir(this.root)) {
-      await rm(join(this.root, name), { force: true, recursive: true });
+      await this.remove(join(this.root, name));
     }
   }
 
@@ -56,6 +57,12 @@ export class TopicDirectories {
   }
 
   async drop(topicId: ConversationTopicId): Promise<void> {
-    await rm(this.pathOf(topicId), { force: true, recursive: true });
+    await this.remove(this.pathOf(topicId));
+  }
+
+  private async remove(root: string): Promise<void> {
+    // A memory folder is laid out closed to writes, which nothing removes.
+    openMemoryFolder(join(root, "home"));
+    await rm(root, { force: true, recursive: true });
   }
 }

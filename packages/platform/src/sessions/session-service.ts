@@ -92,7 +92,10 @@ import type {
   RecoveryDecisionResult,
   SessionControl,
 } from "./ports/session-control.ts";
-import type { SessionPlaceObserver } from "./ports/session-place-observer.ts";
+import type {
+  SessionPlaceObserver,
+  SessionPlaceOf,
+} from "./ports/session-place-observer.ts";
 import type { SessionViewer } from "./ports/session-share-store.ts";
 import type {
   AcceptSessionTask,
@@ -386,8 +389,9 @@ export function createSessionService(deps: {
   // Throws InstallationConfigUnavailableError while a limit cannot be read.
   limits: Setting<SessionLimits>;
   // Asks Slack again about the channels a session's answers land in, before
-  // a turn is queued on it. Absent, the MCP egress alone asks.
-  place?: SessionPlaceObserver;
+  // a turn is queued on it. Required, so a host that leaves it out does not
+  // build: the MCP egress alone would ask only once a word grew old.
+  place: SessionPlaceObserver;
   now?: () => Date;
 }) {
   const { authorization, inputs, controls, reader, catalog } = deps;
@@ -423,11 +427,11 @@ export function createSessionService(deps: {
   // Slack not answering unconfirms the channel, which refuses the turn's MCP
   // calls; it refuses no input.
   async function observePlace(
-    sessionId: string,
+    of: SessionPlaceOf,
     asked: readonly string[] = [],
   ): Promise<void> {
     await deps.place
-      ?.observe(sessionId, { asked, staleOnly: false })
+      .observe(of, { asked, staleOnly: false })
       .catch(() => undefined);
   }
 
@@ -960,6 +964,8 @@ export function createSessionService(deps: {
         origin?: SessionInputOrigin;
         traceContext?: string;
         task?: AcceptSessionTask;
+        /** As `appendMessage`'s: channels already asked about as it came. */
+        placeObserved?: readonly string[];
       },
     ): Promise<CreateSessionResponse> {
       if (
@@ -1179,6 +1185,17 @@ export function createSessionService(deps: {
               ],
             })
           : null;
+      // A session made under a conversation answers in its channel, which
+      // may have been shared since with no event to say so.
+      if (input.parentConversationId !== undefined) {
+        await observePlace(
+          {
+            agentId: release.agent_id,
+            parentConversationId: input.parentConversationId,
+          },
+          input.placeObserved,
+        );
+      }
       const result = await inputs.acceptInputAtomic({
         principal: actor,
         idempotencyKey: input.idempotencyKey,
@@ -1339,7 +1356,7 @@ export function createSessionService(deps: {
         },
       );
       if (agentPrivate === null) {
-        await observePlace(sessionId, input.placeObserved);
+        await observePlace({ sessionId }, input.placeObserved);
       }
       const result = await inputs.appendInputAtomic({
         principal: actor,
@@ -1388,7 +1405,7 @@ export function createSessionService(deps: {
           throw error;
         },
       );
-      if (agentPrivate === null) await observePlace(sessionId);
+      if (agentPrivate === null) await observePlace({ sessionId });
       const result = await inputs.appendInputAtomic({
         principal: actor,
         sessionId,
@@ -1425,7 +1442,7 @@ export function createSessionService(deps: {
         id: sessionId,
       });
       const turnId = String(input.turnId);
-      await observePlace(sessionId);
+      await observePlace({ sessionId });
       const result = await controls.decideRecoveryAtomic({
         principal: actor,
         sessionId,
@@ -1462,7 +1479,7 @@ export function createSessionService(deps: {
       },
     ): Promise<PostSessionMessageResponse | null> {
       const body = { message: input.message, mode: "enqueue" as const };
-      await observePlace(sessionId);
+      await observePlace({ sessionId });
       const result = await inputs.appendInputAtomic({
         principal: {
           ownerId,
@@ -1702,6 +1719,10 @@ export function createSessionService(deps: {
         resource,
         input.justification,
       );
+      // A fresh start queues the turn the session gave up again.
+      if (input.body.decision === "start_fresh") {
+        await observePlace({ sessionId });
+      }
       const result = await controls.decideRecoveryAtomic({
         principal: actor,
         sessionId,
@@ -1722,7 +1743,7 @@ export function createSessionService(deps: {
         kind: "session",
         id: sessionId,
       });
-      await observePlace(sessionId);
+      await observePlace({ sessionId });
       const result = await controls.resumeAtomic({
         principal: actor,
         sessionId,

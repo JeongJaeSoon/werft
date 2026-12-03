@@ -565,7 +565,11 @@ export function createPostgresCallerLimitGate(
       if (limit === null) return null;
       const reach = await startReach(db, {
         releaseId: input.releaseId,
-        workspaceMcpStart: await captureWorkspaceMcpStart(db, input.releaseId),
+        workspaceMcpStart: await captureWorkspaceMcpStart(
+          db,
+          input.releaseId,
+          limit.mcp_servers,
+        ),
         githubPolicySource: input.githubPolicySource,
         repositoryIds: input.repositoryIds,
       });

@@ -119,8 +119,8 @@ function egress(
       ? {}
       : {
           observePlace: {
-            observe: async (sessionId, input) => {
-              observations.push({ sessionId, ...input });
+            observe: async (of, input) => {
+              observations.push({ ...of, ...input });
             },
           },
         }),

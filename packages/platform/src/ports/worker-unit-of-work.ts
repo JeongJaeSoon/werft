@@ -4,6 +4,7 @@ import type {
   CheckpointBlockReason,
   CheckpointRef,
   FinalizeRequest,
+  MemoryAccess,
   ModelCutCause,
   PauseBlockedReason,
   PermissionGrant,
@@ -355,6 +356,11 @@ export type DeliveredInput = {
   actorId: string | null;
   /** The traceparent of the request that queued the turn; null when untraced. */
   traceContext: string | null;
+  /**
+   * How the agent's memory folder reaches the turn, as its row says. A turn
+   * an older API handed out has none: nobody judged its place, so it is `off`.
+   */
+  memoryAccess: MemoryAccess;
 };
 export type NextInputResult =
   | {
