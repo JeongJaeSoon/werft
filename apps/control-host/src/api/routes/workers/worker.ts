@@ -27,19 +27,25 @@ function bearerToken(value: string | undefined): string | null {
 
 const NUL = String.fromCharCode(0);
 const REPLACEMENT = String.fromCharCode(0xfffd);
-const withoutNul = (text: string) => text.replaceAll(NUL, REPLACEMENT);
+// Under the u flag a pair is one code point, so only an unpaired surrogate matches.
+const UNPAIRED_SURROGATE = /\p{Surrogate}/gu;
+const storableText = (text: string) =>
+  text.replace(UNPAIRED_SURROGATE, REPLACEMENT).replaceAll(NUL, REPLACEMENT);
 
-// PostgreSQL holds a NUL in neither text nor jsonb, and a model can put one in
-// anything a worker reports: stored as sent, the write fails and the turn with
-// it. Every string and key of a worker's body gets the replacement character.
+// PostgreSQL holds a NUL in neither text nor jsonb, jsonb refuses an unpaired
+// surrogate, and a model can put either in anything a worker reports: stored as
+// sent, the write fails and the turn with it. Every string and key of a worker's
+// body gets the replacement character instead.
 function storable(_key: string, value: unknown): unknown {
-  if (typeof value === "string") return withoutNul(value);
+  if (typeof value === "string") return storableText(value);
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     return value;
   }
   const entries = Object.entries(value);
-  return entries.some(([key]) => key.includes(NUL))
-    ? Object.fromEntries(entries.map(([key, held]) => [withoutNul(key), held]))
+  return entries.some(([key]) => storableText(key) !== key)
+    ? Object.fromEntries(
+        entries.map(([key, held]) => [storableText(key), held]),
+      )
     : value;
 }
 

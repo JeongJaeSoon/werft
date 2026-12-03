@@ -652,6 +652,107 @@ describe("/internal/worker", () => {
     expect(session?.admissionState).toBe("active");
   });
 
+  test("an unpaired surrogate a worker reports is stored as U+FFFD, and a pair as sent", async () => {
+    const high = String.fromCharCode(0xd800);
+    const low = String.fromCharCode(0xdfff);
+    const mark = String.fromCharCode(0xfffd);
+    const pair = String.fromCodePoint(0x1f600);
+    const seeded = await seedSession();
+    const { binding } = await claimed(seeded.session_id);
+    const token = binding.session_credential;
+    const next = await post("next-input", token, {
+      ...scope(binding),
+      wait_ms: 0,
+    });
+    expect(next.status).toBe(200);
+    const turn = scope(binding, "1");
+    const appended = await post("append-events", token, {
+      ...turn,
+      batch_key: "surrogate",
+      events: [
+        {
+          event: "assistant",
+          data: {
+            type: "assistant",
+            message: {
+              text: `said${high}`,
+              [`na${low}me`]: `kept ${pair}`,
+            },
+          },
+          source_sequence: 1,
+          occurred_at: clock.toISOString(),
+        },
+      ],
+    });
+    expect(appended.status).toBe(200);
+    const asked = await post("register-pending", token, {
+      ...turn,
+      request_id: "req_surrogate",
+      input_hash: "a".repeat(64),
+      request: {
+        kind: "question",
+        questions: [
+          {
+            question_id: "q0",
+            prompt: `${low}asked`,
+            options: [{ option_id: "q0o0", label: `off${high}ered` }],
+            multi_select: false,
+            allow_free_text: true,
+          },
+        ],
+      },
+      announce: { tool_use_id: "tu_2", tool: "AskUserQuestion" },
+    });
+    expect(asked.status).toBe(200);
+    const finalized = await post("finalize", token, {
+      ...turn,
+      finalize_key: "fin-surrogate",
+      final_source_sequence: 1,
+      terminal: {
+        status: "completed",
+        reason: null,
+        result: { text: `end${low}ed ${pair}` },
+        usage: null,
+      },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: "s3://b/m.json",
+        manifest_sha256: "f".repeat(64),
+      },
+    });
+    expect(finalized.status).toBe(200);
+
+    const stored = JSON.stringify([
+      await db
+        .select()
+        .from(events)
+        .where(eq(events.sessionId, seeded.session_id)),
+      await db
+        .select()
+        .from(pendingRequests)
+        .where(eq(pendingRequests.sessionId, seeded.session_id)),
+      await db
+        .select()
+        .from(turns)
+        .where(eq(turns.sessionId, seeded.session_id)),
+    ]);
+    for (const text of [
+      `said${mark}`,
+      `na${mark}me`,
+      `kept ${pair}`,
+      `${mark}asked`,
+      `off${mark}ered`,
+      `end${mark}ed ${pair}`,
+    ]) {
+      expect(stored).toContain(text);
+    }
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, seeded.session_id));
+    expect(session?.admissionState).toBe("active");
+  });
+
   test("append-events without batch_key is stored, and its resend is a replay", async () => {
     const { binding } = await claimed((await seedSession()).session_id);
     const batch = {
