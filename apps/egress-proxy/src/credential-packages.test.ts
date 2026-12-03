@@ -423,7 +423,7 @@ describe("the packages route", () => {
     ).toBe("93.184.215.22 is this proxy's own");
   });
 
-  test("a redirect to an unlisted host is refused and not dialled", async () => {
+  test("a redirect to an unlisted host is refused by the redirect list, says so, and is not dialled", async () => {
     const elsewhere = upstream(() => new Response("should not be read"));
     const registry = upstream(
       () =>
@@ -433,13 +433,28 @@ describe("the packages route", () => {
         }),
     );
     const auth = authorizer(`http://registry.test:${registry.port}`);
-    const { server } = proxy(auth.url, registry.port);
+    const { server, logged } = proxy(auth.url, registry.port);
     const response = await fetch(
       `http://127.0.0.1:${server.port}/packages/rubygems/gems/rake.gem`,
       { headers: { authorization: `Bearer ${PACKAGES_TOKEN}` } },
     );
     expect(response.status).toBe(502);
+    expect(await response.text()).toBe(
+      "upstream redirected to a host the packages route does not follow\n",
+    );
     expect(response.headers.get("location")).toBeNull();
+    expect(
+      logged
+        .map((entry) => JSON.parse(entry))
+        .find(
+          (entry) =>
+            entry.message === "Credential route denied" &&
+            entry.fields?.redirect === true,
+        )?.fields,
+    ).toMatchObject({
+      host: "cdn.test",
+      reason: "destination is not allowlisted",
+    });
     expect(elsewhere.seen).toHaveLength(0);
   });
 

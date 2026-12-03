@@ -273,6 +273,9 @@
         "@opentelemetry/resources": "2.12.0",
         "@opentelemetry/sdk-trace": "2.12.0",
       },
+      "devDependencies": {
+        "@werft-ai/testkit": "workspace:*",
+      },
     },
     "packages/platform": {
       "name": "@werft-ai/platform",
@@ -350,6 +353,9 @@
     "packages/system": {
       "name": "@werft-ai/system",
       "version": "0.0.0",
+      "devDependencies": {
+        "@werft-ai/testkit": "workspace:*",
+      },
     },
     "packages/testkit": {
       "name": "@werft-ai/testkit",

@@ -46,6 +46,15 @@ describe("an added internal registry address", () => {
     expect(filesAddingInternalRoute(diff, matcher)).toEqual(["Gemfile.lock"]);
   });
 
+  test("the route's host written in capitals is the same route", () => {
+    const diff = diffOf("package-lock.json", [
+      '+      "resolved": "http://EGRESS-PROXY:3129/packages/npm/left-pad/-/left-pad-1.3.0.tgz",',
+    ]);
+    expect(filesAddingInternalRoute(diff, matcher)).toEqual([
+      "package-lock.json",
+    ]);
+  });
+
   test("with no origin known, the route path on any host is taken for one", () => {
     const wide = internalRouteMatcher([]);
     const diff = diffOf("docs/registry.md", [

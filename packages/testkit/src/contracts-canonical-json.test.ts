@@ -40,8 +40,11 @@ function rebuilt(input: unknown, order: (keys: string[]) => string[]): unknown {
 }
 
 describe("canonical JSON", () => {
-  // Sorting is by code unit, so no locale reaches the text.
-  test("writes keys in code unit order whatever order they came in, and reads back to the same text", () => {
+  // Sorting is by code unit, so no locale reaches the text. A key that reads
+  // as an array index ("9", "10") still comes first, in numeric order: an
+  // object keeps its keys that way, JSON.stringify writes them so, and the
+  // hashes and digests stored so far were made so.
+  test("writes array-index keys first in numeric order and the rest in code unit order, whatever order they came in, and reads back to the same text", () => {
     assertProperty(
       fc.property(value, (input) => {
         const text = canonicalJson(input);

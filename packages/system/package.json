@@ -8,5 +8,8 @@
   "exports": "./src/index.ts",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@werft-ai/testkit": "workspace:*"
   }
 }

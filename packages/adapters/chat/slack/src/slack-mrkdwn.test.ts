@@ -392,6 +392,13 @@ describe("markdownToSlackMrkdwn", () => {
     );
   });
 
+  test("a header cut at its limit inside a code span keeps the span's text", () => {
+    const codeHeader = `|a|${"x".repeat(38)}\`code\`|\n|-|-|\n${"|x|y|\n".repeat(100)}`;
+    expect(markdownToSlackMrkdwn(codeHeader)).toContain(
+      `*x* — ${"x".repeat(38)}co: y`,
+    );
+  });
+
   test("any input converts in linear time, within a fixed multiple of its size, and leaks no placeholder", () => {
     const runs = fc
       .array(
@@ -423,8 +430,13 @@ describe("markdownToSlackMrkdwn", () => {
           .map(([piece, times]) => piece.repeat(times)),
         { minLength: 1, maxLength: 5 },
       )
-      .map((parts) => parts.join(""));
-    // A header cell repeats into every row of a row list.
+      .map((parts): [string, number] => {
+        const markdown = parts.join("");
+        return [markdown, markdown.length * 25];
+      });
+    // A header cell repeats into every row of a row list, cut to 40
+    // characters, so a table grows by at most that much a cell past twice its
+    // source.
     const table = fc
       .tuple(
         fc.integer({ min: 0, max: 10_000 }),
@@ -438,56 +450,91 @@ describe("markdownToSlackMrkdwn", () => {
           : "H".repeat(header);
         const cells = (cell: string) =>
           `|${cell}|`.concat(`${cell}|`.repeat(columns - 1));
-        return `|a|${name}|${"b|".repeat(columns - 2)}\n${cells("-")}\n${`${cells("x")}\n`.repeat(rows)}`;
+        const markdown = `|a|${name}|${"b|".repeat(columns - 2)}\n${cells("-")}\n${`${cells("x")}\n`.repeat(rows)}`;
+        return [markdown, markdown.length * 2 + (rows + 1) * columns * 40] as [
+          string,
+          number,
+        ];
       });
     const spaces = " ".repeat(50_000);
+    const times = (multiple: number, markdown: string): [string, number] => [
+      markdown,
+      markdown.length * multiple,
+    ];
     const placeholder = new RegExp(
       `[${String.fromCharCode(0xe000)}-${String.fromCharCode(0xe003)}]`,
     );
 
     assertProperty(
-      fc.property(fc.oneof(runs, table), (markdown) => {
+      fc.property(fc.oneof(runs, table), ([markdown, limit]) => {
         const started = performance.now();
         const converted = markdownToSlackMrkdwn(markdown);
         expect(performance.now() - started).toBeLessThan(1_000);
-        expect(converted.length).toBeLessThanOrEqual(markdown.length * 25);
+        expect(converted.length).toBeLessThan(limit);
         expect(converted).not.toMatch(placeholder);
       }),
       {
         runs: 20,
         examples: [
           [
-            [
-              "**a ".repeat(25_000),
-              "~~a ".repeat(25_000),
-              `# a${spaces}x`,
-              "| a |",
-              `|-${spaces}x`,
-              "a|b",
-              `${spaces}|x`,
-              "``x```".repeat(10_000),
-              "~~~x\n".repeat(10_000),
-              `${"~~~x\n".repeat(10_000)}\`\`\`\nx\n\`\`\`\n~~~`,
-              Array.from(
-                { length: 250 },
-                (_, i) => `${"~".repeat(252 - i)}x`,
-              ).join("\n"),
-              "a\n".repeat(31_250),
-              Array(16_000).fill("h").join("|"),
-              Array(16_000).fill("-").join("|"),
-              ...Array(16_000).fill("|"),
-            ].join("\n"),
+            times(
+              25,
+              [
+                "**a ".repeat(25_000),
+                "~~a ".repeat(25_000),
+                `# a${spaces}x`,
+                "| a |",
+                `|-${spaces}x`,
+                "a|b",
+                `${spaces}|x`,
+                "``x```".repeat(10_000),
+                "~~~x\n".repeat(10_000),
+                `${"~~~x\n".repeat(10_000)}\`\`\`\nx\n\`\`\`\n~~~`,
+                Array.from(
+                  { length: 250 },
+                  (_, i) => `${"~".repeat(252 - i)}x`,
+                ).join("\n"),
+                "a\n".repeat(31_250),
+                Array(16_000).fill("h").join("|"),
+                Array(16_000).fill("-").join("|"),
+                ...Array(16_000).fill("|"),
+              ].join("\n"),
+            ),
           ],
-          [`\`${"https://a.test/".repeat(40_000)} \`이고`],
+          [times(25, `\`${"https://a.test/".repeat(40_000)} \`이고`)],
           // Openers with no close below must not each search to the end.
-          ["~~~x\n".repeat(30_000)],
+          [times(25, "~~~x\n".repeat(30_000))],
+          // Tables as they were bounded before they became a property.
           [
-            `| h | b |\n|---|---|\n| ${"x".repeat(10_000)} | b |\n${"| a | b |\n".repeat(8_000)}`,
+            times(
+              2,
+              `| h | b |\n|---|---|\n| ${"x".repeat(10_000)} | b |\n${"| a | b |\n".repeat(8_000)}`,
+            ),
           ],
           [
-            `|${"h|".repeat(2_000)}\n|${"-|".repeat(2_000)}\n${"|x|\n".repeat(2_000)}`,
+            times(
+              1,
+              `|h|\n|-|\n${"|".repeat(1_000)}\n${"|x|\n".repeat(24_000)}`,
+            ),
           ],
-          [`|a|\`${"H".repeat(10_000)}\`|\n|-|-|\n${"|x|y|\n".repeat(100)}`],
+          [
+            times(
+              1,
+              `|${"h|".repeat(2_000)}\n|${"-|".repeat(2_000)}\n${"|x|\n".repeat(2_000)}`,
+            ),
+          ],
+          [
+            [
+              `|a|${"H".repeat(10_000)}|\n|-|-|\n${"|x|y|\n".repeat(1_000)}`,
+              100_000,
+            ],
+          ],
+          [
+            [
+              `|a|\`${"H".repeat(10_000)}\`|\n|-|-|\n${"|x|y|\n".repeat(100)}`,
+              100_000,
+            ],
+          ],
         ],
       },
     );

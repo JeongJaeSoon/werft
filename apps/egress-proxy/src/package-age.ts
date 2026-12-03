@@ -20,12 +20,16 @@ export const MAX_PACKUMENT_BYTES = 64 * 1024 * 1024;
 /** What an npm registry path reads, as far as the wait is concerned. */
 export type NpmRead =
   | { kind: "packument"; name: string }
+  // One version's document, asked by version or by dist-tag; the version
+  // it is comes in its answer.
+  | { kind: "manifest"; name: string }
   | { kind: "tarball"; name: string; version: string };
 
 // A package name with an optional scope; no segment starts with `.`, `_`
 // or `-`, which is how `/-/...` registry endpoints are told apart.
 const NAME = String.raw`(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*`;
-const PACKUMENT_PATH = new RegExp(`^/(${NAME})$`, "i");
+const PACKUMENT_PATH = new RegExp(`^/(${NAME})/?$`, "i");
+const MANIFEST_PATH = new RegExp(`^/(${NAME})/([^/-][^/]*)$`, "i");
 const TARBALL_PATH = new RegExp(`^/(${NAME})/-/([^/]+)\\.tgz$`, "i");
 
 /** The read an npm registry path is, or null for any other endpoint. */
@@ -40,6 +44,8 @@ export function npmReadOf(path: string): NpmRead | null {
   const packument = PACKUMENT_PATH.exec(decoded);
   if (packument !== null)
     return { kind: "packument", name: packument[1] ?? "" };
+  const manifest = MANIFEST_PATH.exec(decoded);
+  if (manifest !== null) return { kind: "manifest", name: manifest[1] ?? "" };
   const tarball = TARBALL_PATH.exec(decoded);
   if (tarball === null) return null;
   const name = tarball[1] ?? "";
@@ -56,13 +62,13 @@ export function packumentPathOf(name: string): string {
 }
 
 /**
- * A package document's request as the wait needs it: the full document,
- * since the abbreviated one npm asks for has no release times, and never a
- * revalidation, since a version that came of age since changes the answer
- * while the registry's does not.
+ * A listing's request as the wait needs it: the whole document, never a
+ * range of it or a revalidation, since a version that came of age since
+ * changes the answer while the registry's does not; for npm the full
+ * document, since the abbreviated one it asks for has no release times.
  */
-export function askWholePackument(headers: Headers): void {
-  headers.set("accept", "application/json");
+export function askWholeDocument(registry: string, headers: Headers): void {
+  if (registry === "npm") headers.set("accept", "application/json");
   headers.delete("if-none-match");
   headers.delete("if-modified-since");
   headers.delete("range");
@@ -194,21 +200,25 @@ export function etagOf(body: Uint8Array): string {
 }
 
 /**
- * Publish times seen in package documents, kept to answer a download
- * without fetching its document again. A version's publish time never
+ * Publish times seen in listings, by registry, kept to answer a download
+ * without fetching its listing again. A version's publish time never
  * changes, so nothing here goes stale; the oldest entries go first.
  */
 export class ReleaseTimes {
   readonly #times = new Map<string, number>();
   constructor(readonly limit = 100_000) {}
 
-  get(name: string, version: string): number | undefined {
-    return this.#times.get(`${name}@${version}`);
+  get(registry: string, name: string, version: string): number | undefined {
+    return this.#times.get(`${registry}:${name}@${version}`);
   }
 
-  remember(name: string, times: ReadonlyMap<string, number>): void {
+  remember(
+    registry: string,
+    name: string,
+    times: ReadonlyMap<string, number>,
+  ): void {
     for (const [version, at] of times) {
-      const key = `${name}@${version}`;
+      const key = `${registry}:${name}@${version}`;
       this.#times.delete(key);
       this.#times.set(key, at);
     }
@@ -233,15 +243,24 @@ export function oldEnoughByDate(
   return Number.isFinite(at) && at <= cutoff;
 }
 
-/** The refusal a download of a young release gets, in the shape npm prints. */
+/**
+ * The refusal a download of a young release gets: a JSON `error`, which npm
+ * appends to the line it prints, and plain text elsewhere, which Go prints
+ * as the server's response.
+ */
 export function heldReply(
   name: string,
   version: string,
   publishedAt: number,
   days: number,
+  registry = "npm",
 ): Response {
   const from = new Date(publishedAt + days * DAY_MS).toISOString();
   const error = `${name}@${version} was published ${new Date(publishedAt).toISOString()}; this installation takes a release once it is ${days} days old (from ${from})`;
-  // npm appends a JSON body's `error` to the line it prints.
-  return Response.json({ error }, { status: 403 });
+  return registry === "npm"
+    ? Response.json({ error }, { status: 403 })
+    : new Response(`${error}\n`, {
+        status: 403,
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      });
 }

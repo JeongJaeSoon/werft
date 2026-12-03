@@ -1,0 +1,240 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { startCredentialProxy } from "./credential.ts";
+import { createProxyLogger } from "./logger.ts";
+import type { PackageHold } from "./package-hold-report.ts";
+
+const ROUTE_KEY = "r".repeat(40);
+const AUTHORIZER_KEY = "authorizer-test-bearer";
+const DAY = 86_400_000;
+const ago = (days: number) => new Date(Date.now() - days * DAY);
+
+type Seen = { path: string; headers: Record<string, string> };
+
+describe("the packages route's wait on new releases: RubyGems and Go", () => {
+  const servers: Array<{ stop(force?: boolean): void }> = [];
+  afterEach(() => {
+    for (const server of servers.splice(0)) server.stop(true);
+  });
+
+  // rack 1.0.0 a month old and 2.0.0 two days old; on Go,
+  // example.com/Azure/mod v1.0.0 a month old and v1.1.0 two days old.
+  function registry(): { port: number; seen: Seen[] } {
+    const seen: Seen[] = [];
+    const [month, twoDays, today] = [ago(30), ago(2), ago(0)];
+    const info = (version: string, at: Date) =>
+      Response.json({ Version: version, Time: at.toISOString() });
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        const path = new URL(request.url).pathname;
+        seen.push({ path, headers: Object.fromEntries(request.headers) });
+        const file = {
+          headers: { "last-modified": today.toUTCString() },
+        };
+        switch (path) {
+          case "/info/rack":
+            return new Response(
+              `---\n1.0.0 |checksum:aa,created_at:${month.toISOString()}\n2.0.0 |checksum:bb,created_at:${twoDays.toISOString()}\n`,
+              {
+                headers: {
+                  etag: '"upstream"',
+                  "repr-digest": 'sha-256="upstream"',
+                  "accept-ranges": "bytes",
+                },
+              },
+            );
+          case "/example.com/!azure/mod/@v/list":
+            return new Response("v1.0.0\nv1.1.0\n");
+          case "/example.com/!azure/mod/@v/v1.0.0.info":
+            return info("v1.0.0", month);
+          case "/example.com/!azure/mod/@v/v1.1.0.info":
+          case "/example.com/!azure/mod/@latest":
+            return info("v1.1.0", twoDays);
+          default:
+            return new Response("file", file);
+        }
+      },
+    });
+    servers.push(server);
+    return { port: server.port ?? 0, seen };
+  }
+
+  function authorizer(registryUrl: string): string {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        if (
+          request.headers.get("authorization") !== `Bearer ${AUTHORIZER_KEY}`
+        ) {
+          return new Response("no", { status: 401 });
+        }
+        const body = (await request.json()) as Record<string, unknown>;
+        return body.token === ROUTE_KEY && body.purpose === "packages"
+          ? Response.json({
+              session_id: "sess-age",
+              attempt_id: "att-age",
+              upstream: { url: registryUrl, headers: [] },
+              min_release_age_days: 7,
+            })
+          : new Response("no", { status: 401 });
+      },
+    });
+    servers.push(server);
+    return `http://127.0.0.1:${server.port}`;
+  }
+
+  function proxy(registryPort: number): {
+    get: (path: string, headers?: Record<string, string>) => Promise<Response>;
+    logged: Array<{ message: string; fields: Record<string, unknown> }>;
+    held: PackageHold[];
+  } {
+    const logged: Array<{ message: string; fields: Record<string, unknown> }> =
+      [];
+    const held: PackageHold[] = [];
+    const server = startCredentialProxy({
+      authorizer: {
+        url: authorizer(`http://registry.test:${registryPort}`),
+        token: AUTHORIZER_KEY,
+      },
+      hostname: "127.0.0.1",
+      logger: createProxyLogger("info", (line) =>
+        logged.push(JSON.parse(line)),
+      ),
+      policy: {
+        allow: [],
+        allowPrivate: [{ host: "registry.test", port: registryPort }],
+      },
+      port: 0,
+      resolve: async (host) => (host === "registry.test" ? ["127.0.0.1"] : []),
+      reportPackageHold: (hold) => held.push(hold),
+    });
+    servers.push(server);
+    return {
+      get: (path, headers = {}) =>
+        fetch(`http://127.0.0.1:${server.port}/packages${path}`, {
+          headers: { authorization: `Bearer ${ROUTE_KEY}`, ...headers },
+        }),
+      logged,
+      held,
+    };
+  }
+
+  const holdOf = (registry: string, name: string, version: string) => ({
+    token: ROUTE_KEY,
+    attemptId: "att-age",
+    registry,
+    package: name,
+    version,
+    publishedAt: expect.any(String),
+    minReleaseAgeDays: 7,
+  });
+
+  test("a RubyGems /info leaves out a young line, asked whole, with the digest Bundler checks", async () => {
+    const gems = registry();
+    const { get, logged } = proxy(gems.port);
+    const response = await get("/rubygems/info/rack", {
+      range: "bytes=40-",
+      "if-none-match": '"upstream"',
+    });
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toStartWith("---\n1.0.0 |checksum:aa,created_at:");
+    expect(body).not.toContain("2.0.0");
+    const digest = `sha-256="${createHash("sha256").update(body).digest("base64")}"`;
+    expect(response.headers.get("repr-digest")).toBe(digest);
+    expect(response.headers.get("digest")).toBe(digest);
+    expect(response.headers.get("etag")).toMatch(/^"werft-/);
+    expect(response.headers.get("accept-ranges")).toBeNull();
+    expect(gems.seen[0]?.headers.range).toBeUndefined();
+    expect(gems.seen[0]?.headers["if-none-match"]).toBeUndefined();
+    expect(
+      logged.find(
+        (line) => line.message === "Credential route releases withheld",
+      )?.fields,
+    ).toMatchObject({
+      registry: "rubygems",
+      package: "rack",
+      versions: ["2.0.0"],
+    });
+  });
+
+  test("a .gem of a young release is refused with its reason, its time read from /info", async () => {
+    const gems = registry();
+    const { get, held } = proxy(gems.port);
+    const response = await get("/rubygems/gems/rack-2.0.0.gem");
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain(
+      "this installation takes a release once it is 7 days old",
+    );
+    expect(held).toEqual([holdOf("rubygems", "rack", "2.0.0")]);
+    expect(gems.seen.map((seen) => seen.path)).toEqual([
+      "/gems/rack-2.0.0.gem",
+      "/info/rack",
+    ]);
+    const old = await get("/rubygems/downloads/rack-1.0.0.gem");
+    expect(old.status).toBe(200);
+    expect(await old.text()).toBe("file");
+  });
+
+  test("a Go list leaves out a young version, its times read from .info", async () => {
+    const go = registry();
+    const { get } = proxy(go.port);
+    const response = await get("/go/example.com/!azure/mod/@v/list");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("v1.0.0\n");
+    expect(go.seen.map((seen) => seen.path).sort()).toEqual([
+      "/example.com/!azure/mod/@v/list",
+      "/example.com/!azure/mod/@v/v1.0.0.info",
+      "/example.com/!azure/mod/@v/v1.1.0.info",
+    ]);
+  });
+
+  test("a Go .info or @latest of a young release is refused in plain text Go prints; an old one is relayed", async () => {
+    const go = registry();
+    const { get, held } = proxy(go.port);
+    for (const path of ["@v/v1.1.0.info", "@latest"]) {
+      const response = await get(`/go/example.com/!azure/mod/${path}`);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("content-type")).toStartWith("text/plain");
+      expect(await response.text()).toStartWith(
+        "example.com/Azure/mod@v1.1.0 was published ",
+      );
+    }
+    expect(held).toEqual([
+      holdOf("go", "example.com/Azure/mod", "v1.1.0"),
+      holdOf("go", "example.com/Azure/mod", "v1.1.0"),
+    ]);
+    const old = await get("/go/example.com/!azure/mod/@v/v1.0.0.info");
+    expect(old.status).toBe(200);
+    expect(((await old.json()) as { Version: string }).Version).toBe("v1.0.0");
+  });
+
+  test("a Go .zip or .mod of a young release is refused; an old one passes", async () => {
+    const go = registry();
+    const { get, held } = proxy(go.port);
+    for (const ext of ["zip", "mod"]) {
+      const response = await get(`/go/example.com/!azure/mod/@v/v1.1.0.${ext}`);
+      expect(response.status).toBe(403);
+      await response.body?.cancel();
+    }
+    expect(held).toHaveLength(2);
+    // The second asked no .info: the first one's time was kept.
+    expect(
+      go.seen.filter((seen) => seen.path.endsWith("v1.1.0.info")),
+    ).toHaveLength(1);
+    const old = await get("/go/example.com/!azure/mod/@v/v1.0.0.zip");
+    expect(old.status).toBe(200);
+    expect(await old.text()).toBe("file");
+  });
+
+  test("the go checksum database is not filtered", async () => {
+    const go = registry();
+    const { get } = proxy(go.port);
+    const response = await get("/gosum/lookup/example.com/!azure/mod@v1.1.0");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("file");
+  });
+});

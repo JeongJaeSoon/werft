@@ -27,3 +27,10 @@ test("the Korean notice calls a checkpoint what the console calls it", () => {
   expect(text).toContain("그 전 체크포인트");
   expect(text).not.toContain("checkpoint");
 });
+
+test("the Japanese notice calls a checkpoint what the console calls it", () => {
+  const text = checkpointFallbackNoticeText("ja", "helper");
+  expect(text).toContain("最後のチェックポイント");
+  expect(text).toContain("その前のチェックポイント");
+  expect(text).not.toContain("checkpoint");
+});

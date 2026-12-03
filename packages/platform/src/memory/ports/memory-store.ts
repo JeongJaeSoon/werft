@@ -1,0 +1,121 @@
+import type {
+  AgentId,
+  AttemptId,
+  MemoryDocumentId,
+  MemoryHarvestRefusalReason,
+  SessionId,
+  WorkspaceId,
+} from "@werft-ai/contracts";
+import type { Principal } from "../../access-control/index.ts";
+import type { MemoryHarvestRefusal } from "../document-machine.ts";
+import type { MemoryFileVerdict } from "../harvest-checks.ts";
+
+/** A file of the folder as a session gets it: its current, clean revision. */
+export type MemoryFile = {
+  documentId: MemoryDocumentId;
+  path: string;
+  revision: number;
+  bodySha256: string;
+  body: string;
+};
+
+/** The turn whose end handed files in; its row says what it may do. */
+export type MemoryTurnRef = {
+  agentId: AgentId;
+  sessionId: SessionId;
+  turn: number;
+};
+
+/**
+ * A file a turn changed: the revision its copy came from (null for a new
+ * file), and its new body, or null when the session deleted it. The verdict
+ * is the content checks' on that body; null for a deletion.
+ */
+export type CheckedMemoryFile = {
+  path: string;
+  baseRevision: number | null;
+  body: string | null;
+  verdict: MemoryFileVerdict | null;
+};
+
+export type MemoryHarvestFileResult =
+  | {
+      path: string;
+      outcome: "accepted";
+      revision: number;
+      /** The merged index file, when it differs from the body handed in. */
+      body: string | null;
+    }
+  | { path: string; outcome: "quarantined"; revision: number }
+  | { path: string; outcome: "deleted" }
+  | { path: string; outcome: "unchanged" }
+  | { path: string; outcome: "refused"; reason: MemoryHarvestRefusalReason };
+
+export type MemoryHarvestResult =
+  | { refused: MemoryHarvestRefusal }
+  | { files: MemoryHarvestFileResult[] };
+
+/** One revision of a file, read for a person's action on it. */
+export type MemoryRevisionRead = {
+  path: string;
+  body: string;
+  scanStatus: string;
+};
+
+export type MemoryFileAction = {
+  principal: Principal;
+  workspaceId: WorkspaceId;
+  agentId: AgentId;
+  documentId: MemoryDocumentId;
+};
+
+export type MemoryActionResult =
+  | { outcome: "done"; receiptId: string }
+  | { outcome: "not_found" }
+  | {
+      outcome: "refused";
+      reason:
+        | "not_allowed"
+        | "not_clean"
+        | "not_quarantined"
+        | "older_than_current"
+        | "file_count"
+        | "folder_size"
+        | MemoryHarvestRefusalReason;
+    };
+
+export interface MemoryStore {
+  folder(workspaceId: WorkspaceId, agentId: AgentId): Promise<MemoryFile[]>;
+  /** The plain variable values the turn's session handed the engine. */
+  turnVariableValues(turn: MemoryTurnRef): Promise<string[]>;
+  /**
+   * Writes what a turn handed in, in one transaction, after reading the
+   * turn's row again. `variableValues` recheck a merged index file.
+   */
+  harvest(
+    turn: MemoryTurnRef,
+    files: readonly CheckedMemoryFile[],
+    variableValues: readonly string[],
+  ): Promise<MemoryHarvestResult>;
+  /** Which revision of each file an attempt's folder was mounted with. */
+  recordMount(
+    attemptId: AttemptId,
+    files: readonly MemoryFile[],
+  ): Promise<void>;
+  revision(
+    workspaceId: WorkspaceId,
+    agentId: AgentId,
+    documentId: MemoryDocumentId,
+    revision: number,
+  ): Promise<MemoryRevisionRead | null>;
+  /** Writes revision `revision`'s body as the file's next revision. */
+  revertFile(
+    input: MemoryFileAction & { revision: number },
+  ): Promise<MemoryActionResult>;
+  /** Makes a held revision the file's current one. */
+  releaseFile(
+    input: MemoryFileAction & { revision: number },
+  ): Promise<MemoryActionResult>;
+  /** Deletes the file and every revision of it; the receipt keeps a hash. */
+  purgeFile(input: MemoryFileAction): Promise<MemoryActionResult>;
+}
