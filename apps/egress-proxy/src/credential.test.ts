@@ -3019,7 +3019,9 @@ describe("startCredentialProxy", () => {
           },
       )
       .filter((record) => record.message === "Credential route packages off")
-      .map(({ level, fields }) => ({ level, ...fields }));
+      .map(
+        ({ level, fields }): Record<string, unknown> => ({ level, ...fields }),
+      );
     expect(logged).toEqual([
       {
         level: "info",
