@@ -56,7 +56,7 @@ afterEach(async () => {
 });
 
 /** A gateway whose sessions' Slack place is `place`; the real one by default. */
-function gatewayAt(place?: "internal" | "external" | "unconfirmed") {
+function gatewayAt(place?: "internal" | "external" | "unconfirmed" | "stale") {
   return place === undefined
     ? testWorkerGateway(db, CATALOG)
     : testWorkerGateway(db, CATALOG, {
@@ -205,7 +205,7 @@ describe("the memory access a turn is handed out with", () => {
     const narrower: [
       string,
       (worker: Awaited<ReturnType<typeof memberSession>>) => Promise<unknown>,
-      ("external" | "unconfirmed")?,
+      ("external" | "unconfirmed" | "stale")?,
     ][] = [
       [
         "shared with some people",
@@ -249,6 +249,11 @@ describe("the memory access a turn is handed out with", () => {
       ["a Slack kind not kept", (w) => askedBy(w.sessionId, slackAsk())],
       ["a channel shared outside", async () => {}, "external"],
       ["a channel never told", async () => {}, "unconfirmed"],
+      ["a channel told too long ago", async () => {}, "stale"],
+      [
+        "a Slack person of another organization",
+        (w) => askedBy(w.sessionId, slackAsk("external")),
+      ],
     ];
     for (const [what, narrow, place] of narrower) {
       const gateway = gatewayAt(place);
@@ -285,7 +290,7 @@ describe("the memory access a turn is handed out with", () => {
   });
 });
 
-function slackAsk(kind?: "member" | "guest") {
+function slackAsk(kind?: "member" | "guest" | "external") {
   return {
     kind: "user",
     auth: {

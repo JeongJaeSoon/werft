@@ -17,8 +17,11 @@ export type MemoryTurnPlace = {
   requesterKind: RequesterKind | "unknown";
   /** The widest kind among the turn's Slack authors; null for no Slack person. */
   slackUserKind: SlackUserKind | "unknown" | null;
-  /** Whether another organization shares a Slack channel the session is in. */
-  slackPlace: "internal" | "external" | "unconfirmed";
+  /**
+   * Whether another organization shares a Slack channel the session is in;
+   * `stale` when it was told it does not too long ago to go by.
+   */
+  slackPlace: "internal" | "external" | "unconfirmed" | "stale";
   preview: boolean;
   conversation: boolean;
   /** An earlier turn of the session was handed out below read-write, or before turns were judged. */

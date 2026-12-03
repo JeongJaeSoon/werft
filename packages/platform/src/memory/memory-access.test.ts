@@ -15,7 +15,7 @@ const DOMAINS = {
   scope: [...SESSION_SHARE_SCOPE_VALUES, "unknown"],
   requesterKind: [...REQUESTER_KIND_VALUES, "unknown"],
   slackUserKind: [...SLACK_USER_KIND_VALUES, "unknown", null],
-  slackPlace: ["internal", "external", "unconfirmed"],
+  slackPlace: ["internal", "external", "unconfirmed", "stale"],
   preview: [false, true],
   conversation: [false, true],
   earlierBelowReadWrite: [false, true],
@@ -75,8 +75,8 @@ const cells = [...everyPlace()].map((place) => [place] as [MemoryTurnPlace]);
 
 describe("the memory access a turn is handed", () => {
   test("every cell of the place table judges as the table says", () => {
-    // 3 x 3 x 6 x 5 x 5 x 3 x 2 x 2 x 2: the whole table, not a sample.
-    if (cells.length !== 32_400) throw new Error(`${cells.length} cells`);
+    // 3 x 3 x 6 x 5 x 5 x 4 x 2 x 2 x 2: the whole table, not a sample.
+    if (cells.length !== 43_200) throw new Error(`${cells.length} cells`);
     assertProperty(
       fc.property(
         placeArb,

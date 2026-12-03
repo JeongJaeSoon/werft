@@ -52,7 +52,7 @@ export async function memoryAccessAtHandOut(
     session: typeof sessions.$inferSelect;
     turn: typeof turns.$inferSelect;
   },
-  participation: SessionPlaceParticipation,
+  participation: Pick<SessionPlaceParticipation, "place">,
 ): Promise<MemoryAccess> {
   const { session, turn } = input;
   if (session.workspaceId === null || session.agentReleaseId === null) {

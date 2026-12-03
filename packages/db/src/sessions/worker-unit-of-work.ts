@@ -2467,7 +2467,7 @@ function authorizeEgressLocked(
 /** The surface's part a worker's side of a session reads sources through. */
 export type WorkerSources = InputSources &
   ContinuationSources &
-  SessionPlaceParticipation;
+  Pick<SessionPlaceParticipation, "place">;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
