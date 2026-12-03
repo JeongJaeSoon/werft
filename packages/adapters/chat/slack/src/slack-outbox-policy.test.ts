@@ -4,7 +4,12 @@ import type {
   SurfaceOutboxSettle,
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
-import { createRowDelivery, slackOutboxSettleFor } from "./outbox-delivery.ts";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import {
+  createRowDelivery,
+  SLACK_RETRY_AFTER_MAX_MS,
+  slackOutboxSettleFor,
+} from "./outbox-delivery.ts";
 import {
   createSlackBotApi,
   type SlackBotSender,
@@ -16,6 +21,7 @@ import {
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
+import { SLACK_PERMANENT_SEND_ERRORS } from "./slack-send-result.ts";
 
 const TABLE_REPLY = [
   "저장소는 2개입니다.",
@@ -53,59 +59,210 @@ const claim = (over: Partial<SurfaceOutboxClaim> = {}): SurfaceOutboxClaim => ({
 });
 
 describe("slackOutboxSettleFor", () => {
-  test.each([
-    ["3", 3_000],
-    ["300", 300_000],
-    ["86400", 300_000],
-    [null, 1_000],
-    ["0", 1_000],
-    ["-3", 1_000],
-    ["1e3", 1_000],
-    ["1.5", 1_000],
-  ])(
-    "a 429 with Retry-After %p waits %p ms even without a body",
-    (header, ms) => {
-      expect(
-        slackOutboxSettleFor(
-          1,
-          response({ httpStatus: 429, retryAfterHeader: header, body: null }),
-        ),
-      ).toEqual({ status: "pending", errorCode: "ratelimited", retryInMs: ms });
-    },
+  // Retry-After is read as today: whole seconds only, anything else waits
+  // 1 s (an HTTP date too), capped unless the row is a progress update.
+  const retryAfterHeader = fc.oneof(
+    fc.constant(null),
+    fc.nat({ max: 100_000 }).map(String),
+    fc.nat({ max: 600 }).map((seconds) => ` ${seconds} `),
+    fc.constantFrom(
+      "",
+      "0",
+      "-3",
+      "1e3",
+      "1.5",
+      "0x10",
+      "9".repeat(20),
+      "Wed, 21 Oct 2026 07:28:00 GMT",
+    ),
+    fc.string({ maxLength: 8 }),
   );
+  const rateLimited = fc.oneof(
+    fc.record({
+      httpStatus: fc.constant(429),
+      body: fc.constantFrom(
+        null,
+        { ok: false, error: "ratelimited" },
+        { ok: false, error: "internal_error" },
+        { ok: true, ts: "200.000200" },
+      ),
+    }),
+    fc.record({
+      httpStatus: fc.integer({ min: 200, max: 599 }),
+      body: fc.constant({ ok: false, error: "ratelimited" }),
+    }),
+  );
+  const limitedExample = (
+    attempts: number,
+    progress: boolean,
+    httpStatus: number,
+    header: string | null,
+  ): [
+    number,
+    boolean,
+    { httpStatus: number; body: unknown },
+    string | null,
+  ] => [
+    attempts,
+    progress,
+    {
+      httpStatus,
+      body: httpStatus === 429 ? null : { ok: false, error: "ratelimited" },
+    },
+    header,
+  ];
 
-  test.each([429, 200])(
-    "rate limit at HTTP %p never fails the row, however many attempts came before",
-    (httpStatus) => {
-      const limited = response({
-        httpStatus,
-        retryAfterHeader: "7",
-        body: { ok: false, error: "ratelimited" },
-      });
-      for (const attempts of [1, 9, 10, 11, 100]) {
-        for (const progress of [false, true]) {
-          expect(slackOutboxSettleFor(attempts, limited, progress)).toEqual({
+  test("a rate limit never fails the row, however many attempts came before, and waits its whole-second Retry-After within the cap", () => {
+    assertProperty(
+      fc.property(
+        fc.integer({ min: 1, max: 1_000_000 }),
+        fc.boolean(),
+        rateLimited,
+        retryAfterHeader,
+        (attempts, progress, limited, header) => {
+          const trimmed = header?.trim() ?? "";
+          const asked = /^\d+$/.test(trimmed) ? Number(trimmed) * 1000 : 0;
+          const wait = asked > 0 && Number.isSafeInteger(asked) ? asked : 1_000;
+          expect(
+            slackOutboxSettleFor(
+              attempts,
+              response({ ...limited, retryAfterHeader: header }),
+              progress,
+            ),
+          ).toEqual({
             status: "pending",
             errorCode: "ratelimited",
-            retryInMs: 7_000,
+            retryInMs: progress
+              ? wait
+              : Math.min(wait, SLACK_RETRY_AFTER_MAX_MS),
           });
-        }
-      }
-    },
+        },
+      ),
+      {
+        examples: [
+          limitedExample(1, false, 429, "3"),
+          limitedExample(1, false, 429, "300"),
+          limitedExample(1, false, 429, "86400"),
+          limitedExample(1, false, 429, null),
+          limitedExample(1, false, 429, "0"),
+          limitedExample(1, false, 429, "-3"),
+          limitedExample(1, false, 429, "1e3"),
+          limitedExample(1, false, 429, "1.5"),
+          limitedExample(10, false, 200, "7"),
+          limitedExample(11, true, 429, "7"),
+          limitedExample(100, false, 200, "7"),
+        ],
+      },
+    );
+  });
+
+  const transientError = fc.oneof(
+    fc.constantFrom("internal_error", "fatal_error", "request_timeout"),
+    fc
+      .string({ minLength: 1, maxLength: 12 })
+      .filter(
+        (error) =>
+          error !== "ratelimited" && !SLACK_PERMANENT_SEND_ERRORS.has(error),
+      ),
   );
 
-  test.each([
-    [1, 30_000],
-    [2, 60_000],
-    [3, 120_000],
-    [4, 240_000],
-  ])("transient attempt %p waits %p ms", (attempts, retryInMs) => {
-    expect(
-      slackOutboxSettleFor(
-        attempts,
-        response({ body: { ok: false, error: "internal_error" } }),
+  test("a transient failure waits 30 s, then twice as long each time, and the fifth gives up; a permanent one gives up at once", () => {
+    assertProperty(
+      fc.property(
+        transientError,
+        fc.constantFrom(...SLACK_PERMANENT_SEND_ERRORS),
+        fc.integer({ min: 5, max: 1_000_000 }),
+        (error, permanent, late) => {
+          const failing = response({ body: { ok: false, error } });
+          const waits = [1, 2, 3, 4].map((attempts) =>
+            slackOutboxSettleFor(attempts, failing),
+          );
+          expect(waits).toEqual(
+            [30_000, 60_000, 120_000, 240_000].map((retryInMs) => ({
+              status: "pending",
+              errorCode: error,
+              retryInMs,
+            })),
+          );
+          for (const attempts of [5, late])
+            expect(slackOutboxSettleFor(attempts, failing)).toEqual({
+              status: "failed",
+              errorCode: error,
+            });
+          for (const attempts of [1, late])
+            expect(
+              slackOutboxSettleFor(
+                attempts,
+                response({ body: { ok: false, error: permanent } }),
+              ),
+            ).toEqual({ status: "failed", errorCode: permanent });
+        },
       ),
-    ).toEqual({ status: "pending", errorCode: "internal_error", retryInMs });
+      {
+        examples: [["internal_error", "not_in_channel", 5]],
+      },
+    );
+  });
+
+  test("an answer that could not be read is uncertain at 2xx and 5xx whatever the attempt; any other status follows ordinary retry policy", () => {
+    assertProperty(
+      fc.property(
+        fc.oneof(
+          fc.constantFrom(
+            199,
+            200,
+            204,
+            299,
+            300,
+            400,
+            429,
+            499,
+            500,
+            503,
+            599,
+          ),
+          fc.integer({ min: 100, max: 599 }),
+        ),
+        fc.integer({ min: 1, max: 1_000 }),
+        (httpStatus, attempts) => {
+          const settled = slackOutboxSettleFor(
+            attempts,
+            response({ httpStatus, retryAfterHeader: "3", body: null }),
+          );
+          if ((httpStatus >= 200 && httpStatus < 300) || httpStatus >= 500)
+            expect(settled).toEqual({
+              status: "uncertain",
+              errorCode: "unreadable_answer",
+            });
+          else if (httpStatus === 429)
+            expect(settled).toEqual({
+              status: "pending",
+              errorCode: "ratelimited",
+              retryInMs: 3_000,
+            });
+          else
+            expect(settled).toEqual(
+              attempts < 5
+                ? {
+                    status: "pending",
+                    errorCode: `http_${httpStatus}`,
+                    retryInMs: Math.min(300_000, 30_000 * 2 ** (attempts - 1)),
+                  }
+                : { status: "failed", errorCode: `http_${httpStatus}` },
+            );
+        },
+      ),
+      {
+        examples: [
+          [200, 10],
+          [204, 10],
+          [299, 10],
+          [500, 10],
+          [503, 10],
+          [400, 1],
+        ],
+      },
+    );
   });
 
   test("the fifth transient failure gives up; a permanent failure gives up immediately", () => {
@@ -129,21 +286,6 @@ describe("slackOutboxSettleFor", () => {
       status: "sent",
       slackTs: "200.000200",
     });
-  });
-
-  test.each([200, 204, 299, 500, 503])(
-    "unreadable HTTP %p is uncertain even at the attempt cap",
-    (httpStatus) => {
-      expect(
-        slackOutboxSettleFor(10, response({ httpStatus, body: null })),
-      ).toEqual({ status: "uncertain", errorCode: "unreadable_answer" });
-    },
-  );
-
-  test("an unreadable 4xx follows ordinary retry policy", () => {
-    expect(
-      slackOutboxSettleFor(1, response({ httpStatus: 400, body: null })),
-    ).toEqual({ status: "pending", errorCode: "http_400", retryInMs: 30_000 });
   });
 });
 
