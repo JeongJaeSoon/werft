@@ -540,6 +540,7 @@ integration("tool call audit end to end", () => {
       });
       await workers.finalize(worker.principal, {
         ...worker.scope,
+        turn_id: "1",
         finalize_key: `${worker.scope.attempt_id}:1`,
         final_source_sequence: 0,
         terminal: {
