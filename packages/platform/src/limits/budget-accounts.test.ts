@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   admitsBudgetReserve,
   assertBudgetAmount,
@@ -309,46 +310,140 @@ describe("admitsBudgetReserve", () => {
       );
     }
   });
-  // Decision 31 at 80% and 100%: an account at each use, then a reserve of
-  // 0.5% of its limit. Before, every root kind ran to 100%; now root kind
-  // none stops at 80%, and slack_bot runs to 100% as a key does.
+  // Decision 31 at 80% and 100%. Before, every root kind ran to 100%; now
+  // root kind none stops at 80%, and slack_bot runs to 100% as a key does.
   describe("the 80% and 100% marks", () => {
     const roots = ["user", "key", "slack_bot", "none"] as const;
-    // use (%) → admitted, for each of roots in order. Before, the none
-    // column read as the others: true, true, true, false.
-    const table: [number, boolean[]][] = [
-      [79, [true, true, true, true]],
-      [80, [true, true, true, false]],
-      [99, [true, true, true, false]],
-      [100, [false, false, false, false]],
-    ];
-    const cases = [
-      ["cost", { costUsd: 200, tokens: null }],
-      ["tokens", { costUsd: null, tokens: 200_000 }],
-    ] as const;
-    for (const [unit, limit] of cases) {
-      for (const [use, after] of table) {
-        test(`${unit} limit, ${use}% used`, () => {
-          const share = (percent: number) => ({
-            costUsd: ((limit.costUsd ?? 0) * percent) / 100,
-            tokens: ((limit.tokens ?? 0) * percent) / 100,
-          });
-          expect(
-            roots.map((rootKind) =>
-              admitsBudgetReserve({
-                rootKind,
-                limit,
-                held: {
-                  spent: share(use - 10),
-                  reserved: share(10),
-                },
-                reserve: share(0.5),
+
+    // P6: spent, held and the reserve are summed exactly, in micro-USD and
+    // tokens, so a sum on a mark is on it however its parts add up in floats
+    // (0.7 + 0.1 + 0.1 < 0.9) and past 2^53 tokens.
+    test("a reserve is refused once spent, held and it reach the root kind's mark, and admitted below it, however the amounts split", () => {
+      const MAX = BigInt(Number.MAX_SAFE_INTEGER);
+      const clamp = (value: bigint, low: bigint, high: bigint) =>
+        value < low ? low : value > high ? high : value;
+      const atLeast0 = (value: bigint) => (value < 0n ? 0n : value);
+      /** A total near a mark, or anywhere to 120%, as three parts of it. */
+      const used = (limits: fc.Arbitrary<number>) =>
+        limits.chain((limit) =>
+          fc.record({
+            limit: fc.constant(limit),
+            parts: fc
+              .tuple(
+                fc.oneof(
+                  fc
+                    .tuple(
+                      fc.constantFrom(80n, 100n),
+                      fc.constantFrom(-1n, 0n, 1n),
+                    )
+                    .map(([mark, off]) =>
+                      // The least total that reaches the mark, and one either side.
+                      atLeast0((BigInt(limit) * mark + 99n) / 100n + off),
+                    ),
+                  fc
+                    .integer({ min: 0, max: 120 })
+                    .map((percent) => (BigInt(limit) * BigInt(percent)) / 100n),
+                ),
+                fc.double({ min: 0, max: 1, noNaN: true }),
+                fc.double({ min: 0, max: 1, noNaN: true }),
+              )
+              .map(([total, p, q]): [bigint, bigint, bigint] => {
+                // Each part a safe integer, however large the total.
+                const part = (of: bigint, share: number) =>
+                  (of * BigInt(Math.round(share * 1_000_000))) / 1_000_000n;
+                const a = clamp(
+                  part(total, p),
+                  atLeast0(total - 2n * MAX),
+                  MAX,
+                );
+                const b = clamp(
+                  part(total - a, q),
+                  atLeast0(total - a - MAX),
+                  MAX,
+                );
+                return [a, b, total - a - b];
               }),
+          }),
+        );
+      type Used = { limit: number; parts: [bigint, bigint, bigint] };
+      const none: Used | null = null;
+      // Micro-USD to $1,000, and tokens to the largest safe integer.
+      const cost = fc.oneof(
+        fc.integer({ min: 1, max: 1_000_000_000 }),
+        fc.constantFrom(900_000, 200_000_000),
+      );
+      const tokens = fc.oneof(
+        fc.integer({ min: 1, max: Number.MAX_SAFE_INTEGER }),
+        fc.constantFrom(200_000, Number.MAX_SAFE_INTEGER),
+      );
+
+      assertProperty(
+        fc.property(
+          fc.option(used(cost), { nil: null }),
+          fc.option(used(tokens), { nil: null }),
+          (micros: Used | null, counted: Used | null) => {
+            if (micros === null && counted === null) return;
+            const amount = (index: number) => ({
+              costUsd: Number(micros?.parts[index] ?? 0n) / 1_000_000,
+              tokens: Number(counted?.parts[index] ?? 0n),
+            });
+            const limit = {
+              costUsd: micros === null ? null : micros.limit / 1_000_000,
+              tokens: counted?.limit ?? null,
+            };
+            const reached = (by: Used | null, mark: bigint) =>
+              by !== null &&
+              (by.parts[0] + by.parts[1] + by.parts[2]) * 100n >=
+                BigInt(by.limit) * mark;
+            for (const rootKind of roots) {
+              const mark = rootKind === "none" ? 80n : 100n;
+              expect([
+                rootKind,
+                admitsBudgetReserve({
+                  rootKind,
+                  limit,
+                  held: { spent: amount(0), reserved: amount(1) },
+                  reserve: amount(2),
+                }),
+              ]).toEqual([
+                rootKind,
+                !(reached(micros, mark) || reached(counted, mark)),
+              ]);
+            }
+          },
+        ),
+        {
+          runs: 500,
+          // A use of 79, 80, 99 and 100% of a $200 or 200,000-token limit,
+          // the reserve 0.5% of it; a float sum just under its limit; and
+          // a token sum past 2^53.
+          examples: [
+            ...[79n, 80n, 99n, 100n].flatMap(
+              (use): [Used | null, Used | null][] => {
+                const at = (limit: number): Used => ({
+                  limit,
+                  parts: [
+                    (BigInt(limit) * (use - 10n)) / 100n,
+                    BigInt(limit) / 10n,
+                    BigInt(limit) / 200n,
+                  ],
+                });
+                return [
+                  [at(200_000_000), none],
+                  [none, at(200_000)],
+                ];
+              },
             ),
-          ).toEqual(after);
-        });
-      }
-    }
+            [{ limit: 900_000, parts: [700_000n, 100_000n, 100_000n] }, none],
+            [
+              none,
+              { limit: Number.MAX_SAFE_INTEGER, parts: [MAX - 1n, 0n, 1n] },
+            ],
+            [none, { limit: Number.MAX_SAFE_INTEGER, parts: [MAX, MAX, 0n] }],
+          ],
+        },
+      );
+    });
     test("without a limit there is no 80% mark", () => {
       const held = {
         spent: { costUsd: 1_000_000, tokens: 1_000_000 },
