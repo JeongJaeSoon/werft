@@ -30,6 +30,8 @@ Install published images pinned by digest on one Linux server and check `/readyz
 
 There are two ways to install. The default is the bundle attached to the GitHub Release of a `v*` release (`werft-test-ops-<tag>.tar.gz`), with no checkout and no host Bun. A repository checkout works for every published tag (`main-<12>`, `v<version>`). Either way, the Compose files and `scripts/test-ops.sh` are read from the downloaded directory, and no image is built. The bundle refuses `upgrade`, `backup`, `reseed`, and `restore-drill`. Run those from a repository checked out at the release's `source_commit`, with the same env file and state directory.
 
+The bundle does not hold `compose.fake-model.yml` or `compose.mock-slack.yml`. Both live only in the repository's `infra/`, so use a checkout to try the installation with a fake model or a mock Slack. This page does not cover installing Docker Engine and Compose: install a version at least as new as the table above from the [Docker documentation](https://docs.docker.com/engine/install/) first. A host installed from the bundle needs a checkout and Bun when you upgrade it ([Upgrade a single server](/run-server/self-hosting/upgrade-compose#1-대상-입력과-백업)).
+
 - Prepare the [XFS disk](/run-server/self-hosting/prepare-xfs) and [checkpoint bucket](/run-server/self-hosting/prepare-checkpoint-bucket) first.
 - Choose an [access path](/run-server/self-hosting/access) before remote bootstrap.
 - Use a separate project, installation id, secret file, and state directory for every installation.
@@ -159,6 +161,8 @@ If a host port is already in use, pass it in a port argument of `init-config` or
 `preflight` refuses a port out of range, two services on the same port, and a malformed URL. To change a port after installing, edit the env file and apply the same release again with `scripts/test-ops.sh start`. Change the port in the tunnel and in `curl` too. Changing `TEST_OPS_LOCALSTACK_PORT` recreates the LocalStack container and loses every object, so `preflight` refuses a value other than the running port. Take a backup with `scripts/test-ops.sh backup --stop`, edit the env file, then call `reseed` with that backup.
 
 If the env file is somewhere other than `/etc/werft/test-ops.env`, pass its path in `TEST_OPS_ENV_FILE` every time you call the script.
+
+The script calls compose through `env -i`, which drops the environment variables you gave the shell and uses only the env file's values. What it passes on is `PATH` and `HOME`, `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_CERT_PATH` and `DOCKER_TLS_VERIFY` when set, and the release's images (`API_IMAGE`, `WORKER_IMAGE`, `EGRESS_PROXY_IMAGE` and the worker runtime values). So a value such as `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` that you `export` or put before the command does not apply. Write it in the env file and apply the same release again with `scripts/test-ops.sh start`.
 
 Add model keys through console model connections after installation, so leave `ANTHROPIC_API_KEY` empty. On the `v0.1.0` tag, however, compose requires it and `preflight` exits 1 when it is empty, so put the model key (or a placeholder you will replace later in the console) in the env file. Back up `PLATFORM_SECRET_KEY` securely and separately: losing it prevents reading stored credentials.
 

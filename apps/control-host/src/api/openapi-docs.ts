@@ -261,8 +261,10 @@ export const ERROR_CODE_WHEN: Partial<Record<ApiErrorCode, When>> = {
     "The session has no repository, or no committed checkpoint, to push.",
   PUSH_REQUEST_OPEN:
     "The session already has an open push request (`requested`, `approved` or `pushing`) to the same repository and branch; the refusal receipt's `result.push_request_id` names it.",
-  PUSH_REQUEST_DECIDED: "The push request was already approved or rejected.",
-  PUSH_REQUEST_RESOLVED: "The push request was already approved or rejected.",
+  PUSH_REQUEST_DECIDED:
+    "The name `PUSH_REQUEST_RESOLVED` had before it was renamed; it appears in receipts written before.",
+  PUSH_REQUEST_RESOLVED:
+    "The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).",
   CHECKPOINT_MOVED:
     "The commit or checkpoint named no longer matches what the push request pinned.",
   CATALOG_MISMATCH:
