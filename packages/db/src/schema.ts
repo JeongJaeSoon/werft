@@ -5027,7 +5027,10 @@ export const agentWorkspaceMcpServersOff = pgTable(
     agentId: uuid("agent_id").notNull(),
     workspaceId: uuid("workspace_id").notNull(),
     serverId: uuid("server_id").notNull(),
-    /** No foreign key: the row outlives the account. */
+    /**
+     * No foreign key: the row outlives the account. Null when a migration or
+     * a save by an earlier control-host turned it off.
+     */
     turnedOffByUserId: uuid("turned_off_by_user_id"),
     turnedOffAt: timestamp("turned_off_at", { withTimezone: true })
       .notNull()

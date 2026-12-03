@@ -2437,6 +2437,13 @@
       "when": 1796332785403,
       "tag": "0440_memory_whole_turn_refusals",
       "breakpoints": true
+    },
+    {
+      "idx": 442,
+      "version": "7",
+      "when": 1796334254572,
+      "tag": "0442_agent_workspace_mcp_receipt_word",
+      "breakpoints": true
     }
   ]
 }
