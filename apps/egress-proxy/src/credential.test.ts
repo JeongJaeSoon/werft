@@ -1188,6 +1188,12 @@ describe("startCredentialProxy", () => {
       ...(tls === undefined ? {} : { tls }),
       async fetch(request) {
         const body = await request.text();
+        // A usage report is the authorizer's, never a call upstream: one here
+        // is an earlier test's proxy still retrying its report to a stopped
+        // authorizer whose port this server got since. A refusal ends it.
+        if (new URL(request.url).pathname === "/usage") {
+          return new Response("not an authorizer", { status: 404 });
+        }
         seen.push({
           url: request.url,
           headers: Object.fromEntries(request.headers),
