@@ -784,7 +784,7 @@
       {
         "text": {
           "emoji": false,
-          "text": "Auto mode's reason: Classifier unavailable",
+          "text": "Auto mode's classifier was unavailable, so it gave no verdict",
           "type": "plain_text"
         },
         "type": "section"

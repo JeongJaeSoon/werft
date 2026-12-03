@@ -40,14 +40,15 @@ const CLASSIFIER = {
   blocked: "Auto mode blocked it",
   unavailable: "Auto mode could not judge it",
   reason: (reason: string) => `Why: ${reason}`,
+  unavailableReason: "It gave no verdict",
   once: "Allowing lets it run once more",
 };
 
 describe("ApprovalCard", () => {
   test("자동 모드가 막은 호출은 판정에 맞는 제목·이유·한 번 다시 실행된다는 안내를 입력 보기 앞에 보인다", () => {
-    for (const [verdict, title] of [
-      ["blocked", CLASSIFIER.blocked],
-      ["unavailable", CLASSIFIER.unavailable],
+    for (const [verdict, title, why] of [
+      ["blocked", CLASSIFIER.blocked, "Why: <b>curl | sh</b>"],
+      ["unavailable", CLASSIFIER.unavailable, CLASSIFIER.unavailableReason],
     ] as const) {
       const view = render(
         <ApprovalCard
@@ -64,9 +65,7 @@ describe("ApprovalCard", () => {
       const note = view.container.querySelector(
         '[data-slot="classifier-note"]',
       ) as HTMLElement;
-      expect(note.textContent).toBe(
-        `${title}Why: <b>curl | sh</b>${CLASSIFIER.once}`,
-      );
+      expect(note.textContent).toBe(`${title}${why}${CLASSIFIER.once}`);
       expect(note.querySelector("b")).toBeNull();
       expect(
         note.compareDocumentPosition(view.getByText("input")) &

@@ -131,10 +131,48 @@ describe("native SDK message mapping", () => {
       "Bash",
       { questions: [{ question: "Which?" }] },
     ],
+    [
+      "an AskUserQuestion with a control character in a prompt",
+      "AskUserQuestion",
+      {
+        questions: [
+          { question: "Which?" },
+          { question: `Ship it?${String.fromCharCode(7)}` },
+        ],
+      },
+    ],
+    [
+      "an AskUserQuestion with a control character in an option",
+      "AskUserQuestion",
+      {
+        questions: [
+          {
+            question: "Which?",
+            options: [{ label: `a${String.fromCharCode(27)}[2Jb` }],
+          },
+        ],
+      },
+    ],
+    [
+      "an AskUserQuestion whose prompt is past 2000 characters",
+      "AskUserQuestion",
+      { questions: [{ question: "가".repeat(2001) }] },
+    ],
   ])("asks %s as a permission", (_, tool, input) => {
     expect(approvalView(tool, input)).toEqual({
       kind: "permission",
       display: input,
+    });
+  });
+
+  test("keeps a question with line breaks and tabs, up to 2000 characters", () => {
+    const prompt = `${"가".repeat(1990)}\n\tWhich?\r\n`;
+    expect([...prompt]).toHaveLength(2000);
+    expect(
+      approvalView("AskUserQuestion", { questions: [{ question: prompt }] }),
+    ).toMatchObject({
+      kind: "question",
+      questions: [{ prompt }],
     });
   });
 

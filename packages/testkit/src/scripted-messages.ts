@@ -39,6 +39,8 @@ export type GateStep = {
   holdMs?: number;
   input: Record<string, unknown>;
   tool: string;
+  /** What auto mode's check says of this call (FakeReply.verdicts). */
+  verdict?: "flagged" | "not_flagged" | "unavailable";
 };
 
 export type GateSpec = {
@@ -319,16 +321,19 @@ export function replyFor(
   if (plan === null) return textReply(fallback);
   const { spec, step } = plan;
   const next = spec.steps[step];
-  const scripted =
+  const toolUseId =
     next === undefined
+      ? undefined
+      : unusedId(`toolu_gate_${spec.id}_${step}`, toolUseIdsIn(messages));
+  const scripted =
+    next === undefined || toolUseId === undefined
       ? textReply(finalOf(spec, [request.body.system, messages]))
-      : toolReply(
-          next.tool,
-          next.input,
-          unusedId(`toolu_gate_${spec.id}_${step}`, toolUseIdsIn(messages)),
-        );
+      : toolReply(next.tool, next.input, toolUseId);
   const reply = {
     ...scripted,
+    ...(next?.verdict === undefined || toolUseId === undefined
+      ? {}
+      : { verdicts: { [toolUseId]: next.verdict } }),
     ...(spec.usage === undefined ? {} : { usage: spec.usage }),
     ...(next?.holdMs === undefined ? {} : { holdMs: next.holdMs }),
   };
