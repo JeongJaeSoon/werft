@@ -21,11 +21,20 @@ import {
   workspaceMcpServerSchema,
   workspaceSettingsSchema,
 } from "@werft-ai/contracts";
-import type { z } from "zod";
 
 import { assertProperty, fc } from "./property.ts";
 
 type Path = readonly string[];
+
+/** The part of a zod schema this test uses; testkit does not depend on zod. */
+type Schema = {
+  parse(value: unknown): unknown;
+  safeParse(
+    value: unknown,
+  ):
+    | { success: true; data: unknown }
+    | { success: false; error: { issues: unknown[] } };
+};
 
 /**
  * One place a build reads what another build wrote: a stored row, a snapshot,
@@ -33,7 +42,7 @@ type Path = readonly string[];
  */
 type ReadSchema = {
   name: string;
-  read: z.ZodType;
+  read: Schema;
   /** A value this build writes; every array on a path holds at least one item. */
   row: unknown;
   /**
@@ -55,7 +64,7 @@ type ReadSchema = {
     empty: boolean;
   }[];
   /** The write side, which refuses what the read takes. */
-  write?: z.ZodType;
+  write?: Schema;
 };
 
 const AT = "2026-09-22T01:00:00.000Z";
@@ -292,13 +301,13 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
 ];
 
 /** The keys a schema knows for the objects at `path`, through every wrapper. */
-function keysAt(schema: z.ZodType, path: Path): Set<string> {
+function keysAt(schema: Schema, path: Path): Set<string> {
   const keys = new Set<string>();
-  const visit = (node: z.ZodType, rest: Path): void => {
+  const visit = (node: Schema, rest: Path): void => {
     const def = (node as unknown as { _zod: { def: Record<string, unknown> } })
       ._zod.def;
     const inner = (...nodes: unknown[]) => {
-      for (const next of nodes) visit(next as z.ZodType, rest);
+      for (const next of nodes) visit(next as Schema, rest);
     };
     // A wrapper's own schema sits at the same path.
     const wrapped: Record<string, () => void> = {
@@ -317,7 +326,7 @@ function keysAt(schema: z.ZodType, path: Path): Set<string> {
     wrapped[def.type as string]?.();
     switch (def.type) {
       case "object": {
-        const shape = def.shape as Record<string, z.ZodType>;
+        const shape = def.shape as Record<string, Schema>;
         const [head, ...tail] = rest;
         if (head === undefined)
           for (const key of Object.keys(shape)) keys.add(key);
@@ -326,7 +335,7 @@ function keysAt(schema: z.ZodType, path: Path): Set<string> {
         return;
       }
       case "array":
-        if (rest[0] === "*") visit(def.element as z.ZodType, rest.slice(1));
+        if (rest[0] === "*") visit(def.element as Schema, rest.slice(1));
         return;
     }
   };
