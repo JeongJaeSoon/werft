@@ -7,9 +7,16 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
-import { sessionPinColumns } from "../testing/spec-pins.ts";
-import { recordPackageHold } from "./package-holds.ts";
+import {
+  agentReleases,
+  agents,
+  attempts,
+  receipts,
+  sessions,
+  workerCredentials,
+} from "../schema.ts";
+import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
+import { recordPackageHold, sessionPackagesEnabled } from "./package-holds.ts";
 
 let client: PGlite;
 let db: Database;
@@ -136,5 +143,64 @@ describe("recordPackageHold", () => {
       outcome: "invalid_token",
     });
     expect(await db.select().from(receipts)).toEqual([]);
+  });
+});
+
+describe("sessionPackagesEnabled", () => {
+  test("reads the switch of the session's agent as it stands; a session with no agent, or no session, is off", async () => {
+    await seed({ token: "switch-token" });
+    expect(await sessionPackagesEnabled(db, SESSION)).toBe(false);
+    const releaseId = await makeFixtureRelease(db);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: releaseId })
+      .where(eq(sessions.id, SESSION));
+    // A new agent starts with them off.
+    expect(await sessionPackagesEnabled(db, SESSION)).toBe(false);
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    await db
+      .update(agents)
+      .set({ packagesEnabled: true })
+      .where(eq(agents.id, release?.agentId ?? ""));
+    expect(await sessionPackagesEnabled(db, SESSION)).toBe(true);
+    expect(
+      await sessionPackagesEnabled(db, "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"),
+    ).toBe(false);
+  });
+
+  test("an agent deleted or made inactive with the switch on has it off for its sessions; an active one keeps it", async () => {
+    await seed({ token: "pkgs-agent-state" });
+    const releaseId = await makeFixtureRelease(db);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: releaseId })
+      .where(eq(sessions.id, SESSION));
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    const deletedAt = new Date("2026-12-01T00:00:00Z");
+    const seen: Record<string, boolean> = {};
+    for (const [name, state] of [
+      ["active", { status: "active", deletedAt: null, deletedBy: null }],
+      ["paused", { status: "paused", deletedAt: null, deletedBy: null }],
+      ["archived", { status: "archived", deletedAt: null, deletedBy: null }],
+      ["deleted", { status: "archived", deletedAt, deletedBy: USER }],
+    ] as const) {
+      await db
+        .update(agents)
+        .set({ packagesEnabled: true, ...state })
+        .where(eq(agents.id, release?.agentId ?? ""));
+      seen[name] = await sessionPackagesEnabled(db, SESSION);
+    }
+    expect(seen).toEqual({
+      active: true,
+      paused: false,
+      archived: false,
+      deleted: false,
+    });
   });
 });

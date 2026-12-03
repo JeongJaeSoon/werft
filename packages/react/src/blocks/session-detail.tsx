@@ -238,23 +238,17 @@ export function SessionDetail({
     );
   }
   const waiting = pending.data ? (
-    // Titled for screen readers: once the last request is answered and its
-    // notice goes, the keyboard lands on this title.
-    <section aria-labelledby={WAITING_ID} className="flex flex-col">
-      <h2 id={WAITING_ID} ref={waitingTitle} tabIndex={-1} className="sr-only">
-        {t("session.pending")}
-      </h2>
-      <PendingAnswers
-        sessionId={id}
-        items={pending.data.items}
-        answerable={pending.data.answerable}
-        status={detail.status}
-        continueIn={detail.channel === "slack" ? "thread" : "session"}
-        showEmpty={false}
-        unavailable={unavailable}
-        refusal={refusal}
-      />
-    </section>
+    <PendingAnswers
+      sessionId={id}
+      items={pending.data.items}
+      answerable={pending.data.answerable}
+      status={detail.status}
+      continueIn={detail.channel === "slack" ? "thread" : "session"}
+      showEmpty={false}
+      unavailable={unavailable}
+      refusal={refusal}
+      title={{ id: WAITING_ID, ref: waitingTitle, text: t("session.pending") }}
+    />
   ) : pending.error ? (
     renderError(pending.error, () => void pending.refetch())
   ) : null;

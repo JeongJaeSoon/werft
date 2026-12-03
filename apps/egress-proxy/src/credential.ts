@@ -19,6 +19,7 @@ import {
   MAX_PACKUMENT_BYTES,
   oldEnoughByDate,
   packagePathOf,
+  packageRefusal,
   packumentPathOf,
   ReleaseTimes,
   releaseTimesOf,
@@ -182,6 +183,8 @@ const REFUSAL_EXCERPT_CHARS = 512;
 const BUDGET_EXCEEDED = "BUDGET_EXCEEDED";
 // The authorizer's reason_code for a call of a turn a person stopped.
 const TURN_STOPPED = "turn_stopped";
+// The authorizer's reason_code for a public registry the agent has off.
+const PACKAGES_OFF = "packages_off";
 /**
  * The Messages API's own request limit (32 MB), with the upstream left to
  * judge the last few bytes. Held whole, so it is also this route's share of
@@ -1436,6 +1439,8 @@ export type Authorized =
       budgetExceeded?: true;
       // A person stopped the turn the call is for: an answer, not a fault.
       turnStopped?: true;
+      // The session's agent has the public package registries off.
+      packagesOff?: true;
       receiptId?: string;
     }
   /**
@@ -1516,13 +1521,13 @@ function isUndecided(body: unknown): boolean {
   return code === "BACKEND_UNAVAILABLE" && retryable === true;
 }
 
-function isTurnStoppedRefusal(body: unknown): boolean {
+function hasReasonCode(body: unknown, reasonCode: string): boolean {
   if (typeof body !== "object" || body === null) return false;
   const { details } = body as { details?: unknown };
   return (
     typeof details === "object" &&
     details !== null &&
-    (details as { reason_code?: unknown }).reason_code === TURN_STOPPED
+    (details as { reason_code?: unknown }).reason_code === reasonCode
   );
 }
 
@@ -1767,8 +1772,11 @@ export function startCredentialProxy(
       if (isBudgetRefusal(refusal)) {
         return { kind: "refused", status, budgetExceeded: true };
       }
-      if (status === 403 && isTurnStoppedRefusal(refusal)) {
+      if (status === 403 && hasReasonCode(refusal, TURN_STOPPED)) {
         return { kind: "refused", status, turnStopped: true };
+      }
+      if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
+        return { kind: "refused", status, packagesOff: true };
       }
       const receiptId = receiptOf(refusal);
       return receiptId === null
@@ -3718,6 +3726,12 @@ export function startCredentialProxy(
           }
           if (authorized.turnStopped) {
             return turnStoppedReply(route.purpose);
+          }
+          if (authorized.packagesOff) {
+            return packageRefusal(
+              `${PACKAGES_OFF}: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings`,
+              route.registry,
+            );
           }
           return reply(
             authorized.status,

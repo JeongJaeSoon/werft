@@ -80,7 +80,7 @@ status의 적용 release·서비스 health·ready를 확인한다. 기존 세션
 
 덮어쓴 CSS 이름도 변경 기록의 운영자 작업과 대조해 새 이름으로 바꾼다. 옛 지표·CSS 이름의 별칭이 있다고 가정하지 않는다.
 
-업그레이드 뒤 열려 있던 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 앞선 버전의 화면 그대로다. web과 API는 같이 올린다. `v0.6.5`까지의 web이 새 API에서 마지막 확인 결과가 `access_lost`·`access_changed`이거나 push로 시작한 저장소를 읽으면 skill 저장소 화면(목록과 상세)이 오류 화면이 된다. 스킬 라이브러리 화면의 목록 이야기가 아니다.
+업그레이드 뒤 열려 있던 콘솔 탭은 새로 고친다. 새로 고치기 전의 탭은 앞선 버전의 화면 그대로다. web과 API는 같이 올린다. `v0.6.5`까지의 web이 새 API에서 마지막 확인 결과가 `access_lost`·`access_changed`이거나 push로 시작한 저장소를 읽으면 skill 저장소 화면(목록과 상세)이 오류 화면이 된다. 스킬 라이브러리 화면의 목록 이야기가 아니다. `v0.6.4` 이하에서 연 탭은 구성원 편집을 누르면 대화상자가 아니라 화면 전체가 오류 화면이 된다. 새로 고치면 돌아오고 데이터는 바뀌지 않는다.
 
 ## 자주 막히는 곳
 
@@ -136,21 +136,42 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 `v0.6.5`의 migration `0417_merge_owner_into_admin`이 owner를 모두 admin으로 바꾼다. 이 DB에 `v0.6.4` 이하의 control-host를 붙이면 그 control-host는 옛 owner를 admin으로 읽어, 옛 owner만 하던 일을 거절한다. 설치 설정 쓰기(`installation.settings.manage`)가 403인 것이 그 예이고, 거절되는 동작은 변경 기록의 `v0.6.5` 절 표에 있다.
 
+`v0.6.6`으로 올리는 설치는 여기에 [앞선 worker의 checkpoint를 직전 이미지로만 이어 가는 릴리스](#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)부터 [앱이 superuser가 아닌 role로 DB에 붙는 릴리스](#앱이-superuser가-아닌-role로-db에-붙는-릴리스)까지의 절을 더해 따르고, 그 밖의 할 일은 변경 기록의 `v0.6.6` 절에서 읽는다. control-host를 먼저 올리고 worker를 나중에 올린다. 앞선 api에 새 worker가 붙으면 모델이 NUL이나 짝 없는 surrogate를 낸 turn에서 worker의 사건 보고(`append-events`)가 500으로 거절되어 그 세션이 `recovery_required`가 된다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 된다. 이 릴리스부터 api도 다른 상주 서비스처럼 `restart: unless-stopped`라 OOM이나 crash 뒤 다시 뜬다. api를 일부러 멈춰 두려면 `docker compose stop api`로 멈춘다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 불러 compose 파일과 이미지를 함께 되돌린다. migration `0424_skill_path_sources_removed`와 `0429_skill_optional_mode_removed`가 지운 지정은 돌아오지 않고, 앞선 control-host의 경로 등록과 선택 지정 쓰기는 실패한다. 꼭 데이터까지 되돌려야 하면 업그레이드 전 백업으로 DB를 복원한다. `v0.6.6`에서 만든 release(Claude Agent SDK 0.3.334 고정)의 세션은 `v0.6.5`로 되돌리면 `Session needs runtime version 0.3.334`를 남기고 `recovery_required`가 될 수 있다.
+
+### 앞선 worker의 checkpoint를 직전 이미지로만 이어 가는 릴리스
+
+이 릴리스(`v0.6.6`)의 worker는 Claude Agent SDK 0.3.334(엔진 2.1.334)를 싣는다. `v0.6.5` worker(0.3.319)가 남긴 checkpoint는 새 worker가 복원하지 않고(`INCOMPATIBLE_CHECKPOINT`), `v0.6.5` worker 이미지가 직전 이미지로 남아 있는 동안에만 그 이미지로 이어 간다([Compose 전용 checkpoint 검사](#compose-전용-checkpoint-검사)).
+
+- **checkpoint를 남긴 세션(일시 정지된 세션 포함)이 있으면 `scripts/test-ops.sh upgrade`로 올린다.** upgrade는 바꾸기 전 worker 이미지를 상태 디렉터리의 `previous-worker` 파일에 남기고 scheduler에 `WORKER_IMAGE_PREVIOUS`로 넘긴다. compose 파일과 이미지만 바꿔 끼우면 직전 이미지가 없어, 그 세션은 재개할 때 `recovery_required`(`incompatible_checkpoint`)가 된다.
+- 이미 그렇게 멈춘 세션은 `v0.6.5` worker 이미지를 직전 이미지 설정에 다시 넣고 `retry_restore`로 다시 시도한다.
+- 지원 창은 한 릴리스다. 다음에 worker 이미지를 바꾸는 upgrade에서는 `v0.6.5` checkpoint에 남은 세션이 다시 영향 목록에 오르니, 그 전에 이어 가거나 닫는다.
+- 0.3.319로 만든 release는 다시 release하지 않아도 새 세션을 받고, 새 세션은 띄운 worker 이미지의 엔진으로 돈다([runtime 버전의 공통 준비](#runtime-버전의-공통-준비)). 엔진이 바뀌어 달라지는 동작은 변경 기록의 `v0.6.6` 절에 있다.
+
+### 공개 패키지 레지스트리를 에이전트마다 끄고 켜는 릴리스
+
+이 릴리스(`v0.6.6`)부터 세션이 공개 npm·RubyGems·Go 레지스트리에서 받는 것을 에이전트마다 끄고 켠다. 에이전트 상세 **접근** 탭의 **패키지 레지스트리**(`PATCH /v1/agents/{id}`의 `packages_enabled`)다. 꺼진 에이전트의 세션은 그 요청이 `403`(`packages_off`)으로 거절된다. 켜진 에이전트도 나온 지 7일이 안 된 판은 받지 않는다(API의 `PACKAGES_MIN_RELEASE_AGE_DAYS`, 기본 `7`).
+
+- migration `0436_agent_packages_enabled`는 기존 에이전트를 켜진 채로 두고, 그 뒤에 만드는 에이전트를 꺼진 채로 만든다. 새 에이전트가 패키지를 받아야 하면 그 에이전트의 관리자가 켠다.
+- 삭제되거나 멈춘(paused) 에이전트의 세션은 스위치가 켜져 있어도 꺼진 것으로 본다. 에이전트 없이 시작된 옛 세션도 꺼짐이다.
+- 끄면 도는 세션도 다음 요청부터 거절된다. 끄기 전에 시작한 다운로드는 끝까지 받는다.
+- **평소 순서대로 올린다.** migrate가 끝난 뒤 앱 컨테이너가 새 이미지로 바뀌기 전의 틈과 앞선 release로 되돌린 동안에는 스위치가 효과가 없다. 그동안은 모든 에이전트가 켜진 것과 같아, 그 틈에 앞선 API로 만든 에이전트(값은 꺼짐)의 세션도 받는다. 앱이 바뀌면 저장된 값대로 거절한다.
+
 ### Slack 채널 공유를 turn마다 다시 묻는 릴리스
 
 이 릴리스부터 Slack 채널에 이어진 세션은 turn을 받을 때마다 그 채널이 다른 조직과 공유됐는지 Slack에 다시 묻는다. Slack 글뿐 아니라 웹 메시지, API key, 이어 가기, push 결정 뒤의 turn도 같다. 워크스페이스 MCP 서버를 부르는 egress도 '공유 아님'이라는 답이 5분보다 오래됐으면 다시 물은 뒤에만 부른다. turn 사이의 호출도 같다. Slack이 답하지 않으면(429 포함) 그 채널은 다음 답을 들을 때까지 `mcp_place_unconfirmed`로 거절되고, 그 turn의 답 아래에 까닭이 한 줄 붙는다.
 
 - migration은 없다.
-- **Slack 역할(`slack` 서비스)을 API 역할보다 먼저, 또는 함께 올린다.** Compose에서는 둘 다 control-host 이미지라 [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)의 2단계에서 함께 바뀐다. 이전 Slack 역할이 남아 있으면 그 역할이 받은 Slack 글은 받을 때 공유를 다시 묻지 않는다. 그래서 `channel_shared` 이벤트 없이 공유된 채널에서 워크스페이스 MCP 서버가 불릴 수 있다. 새 API의 egress가 5분 넘은 답을 다시 묻기 때문에, 그 틈은 마지막 답 뒤 최대 5분이다.
+- **Slack 역할(`slack` 서비스)을 API 역할보다 먼저, 또는 함께 올린다.** Compose에서는 둘 다 control-host 이미지라 [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)의 2단계에서 함께 바뀐다. 이전 Slack 역할이 남아 있으면 그 역할이 받은 Slack 글은 받을 때 공유를 다시 묻지 않는다. 그래서 `channel_shared` 이벤트 없이 공유된 채널에서 워크스페이스 MCP 서버가 불릴 수 있다. 새 API의 egress가 5분 넘은 답을 다시 묻기 때문에, 그 틈은 마지막 답 뒤 최대 5분이다. 앞선 Slack 역할은 한 turn에 묶인 글 가운데 조용히 둔 글의 글쓴이와 Slack이 종류를 알려 주지 않은 글쓴이를 외부 사용자로 세지 않으므로, 그 역할이 남은 동안에는 그런 글쓴이가 묶인 turn에서도 워크스페이스 MCP 서버가 불릴 수 있다.
+- **올린 뒤에도 마지막 '공유 아님' 답 뒤 최대 5분은 열려 있을 수 있다.** `channel_shared` 이벤트 없이 공유된 채널에서 turn 안의 MCP 호출은 '공유 아님' 답이 5분보다 오래됐을 때 egress가 다시 물은 뒤에야 거절된다. 공유가 풀린 채널은 Slack 글이면 곧바로, 웹·API 입력이면 '공유됨' 답 뒤 최대 5분이 지나 다시 열린다.
 - `conversations.info`는 Slack Tier 3로 앱·워크스페이스마다 분당 약 50회까지다. 허용된 Slack 글 하나에 1회, Slack 채널에 이어진 세션의 웹·API 입력 하나에 그 채널 수만큼 부른다. turn 없이 MCP를 부르는 세션은 5분에 한 번 더 부른다. 워크스페이스 전체에서 분당 약 50건을 넘으면 Slack이 429로 답하고, 그동안 그 채널의 MCP 호출은 거절된다.
 
 ### 앱 role이 감사 행을 지우지 못하는 릴리스
 
 이 릴리스부터 Compose 설치의 앱 role `werft_app`은 감사 표 셋(`receipts`, `authz_decisions`, `tool_call_audits`)의 행을 지우지 못한다([앱이 DB에 붙는 role](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). 보존 기간이 지난 행은 이 릴리스의 migration이 만드는 함수 둘이 지운다. Kubernetes(chart) 설치에는 바뀌는 권한이 없다.
 
-- **평소 순서대로 올린다.** 앞선 control-host 이미지를 둔 중간 release에서는 `receipts`의 `DELETE`만 거두어지고, `authz_decisions`와 `tool_call_audits`의 `DELETE`는 남는다. 앞선 reconciler가 그 행을 직접 지우기 때문이다. control-host를 올리면 migrate가 함수를 만들고 두 표의 `DELETE`도 거둔다.
+- **평소 순서대로 올린다.** 앞선 control-host 이미지를 둔 중간 release에서는 `receipts`의 `DELETE`만 거두어지고, `authz_decisions`와 `tool_call_audits`의 `DELETE`는 남는다. 앞선 reconciler가 그 행을 직접 지우기 때문이다. control-host를 올리면 migrate가 함수를 만들고 두 표의 `DELETE`도 거둔다. 그 migrate가 끝난 뒤 앱 컨테이너가 새 이미지로 바뀌기 전까지는 앞선 reconciler의 pass가 권한 거절로 실패한다(`Reconciler pass failed`, postgres 로그 `permission denied for table authz_decisions`). pass 하나가 아니라 그 틈이 이어지는 동안 pass마다(10초) 실패하고, 3번 연속이면 reconciler가 다시 시작한다. 앱이 바뀌면 그친다.
 - **`werft_app`에 저장해 둔 설정은 옮긴다.** migrate는 이 릴리스부터 돌 때마다 role에 저장된 설정(`ALTER ROLE werft_app SET …`)과 연결 수 제한을 기본값으로 되돌린다. 필요한 값은 DB의 설정(`ALTER DATABASE … SET`)이나 서버 설정에 둔다.
-- **되돌리기.** 앞선 release로 되돌리면 그 release의 migrate가 `DELETE` 권한을 다시 준다. 함수는 남지만 불리지 않는다.
+- **되돌리기.** 앞선 release 파일로 `upgrade`를 다시 불러 compose 파일과 이미지를 함께 되돌린다. 앞선 release로 되돌리면 앱은 다시 superuser로 붙어 보존 기간이 지난 행을 직접 지운다. role과 함수는 남지만 앞선 release는 쓰지 않는다. 새 compose 파일을 둔 채 control-host 이미지만 앞선 것으로 바꾸면 그 compose 파일의 migrate가 권한을 그대로 거두어, 앞선 reconciler가 pass마다 권한 거절로 실패하고 재시작을 되풀이한다.
 
 ### untracked 파일을 내용 주소로 나눠 올리는 릴리스
 

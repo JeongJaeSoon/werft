@@ -76,7 +76,7 @@ if [ "${CLUSTER_PROVIDER:-kind}" = orbstack ]; then
   [ -n "$ns" ] || created=1
 else
   clusters="$(kind get clusters)"
-  printf '%s\n' "$clusters" | grep -qx "$CLUSTER_NAME" || created=1
+  grep -qx "$CLUSTER_NAME" <<<"$clusters" || created=1
 fi
 forward=""
 auth="$STATE_DIR/smoke-auth-header"
@@ -85,7 +85,7 @@ finish() {
   [ -z "$forward" ] || kill "$forward" 2>/dev/null || true
   rm -f "$auth" "$auth.approve"
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
-    echo "== k8s-smoke: state after the failure" >&2
+    echo "== k8s-smoke: state after the failure (step ${current:-none}, exit ${status})" >&2
     k get deploy,pods,pvc,networkpolicy -o wide >&2 || true
     k get pods -l app.kubernetes.io/component=worker --show-labels >&2 || true
     for app in scheduler api egress-proxy; do
@@ -204,7 +204,11 @@ sid="$(echo "$created_session" | jq -r .session_id)"
 pod=""
 turn=""
 for _ in $(seq 1 600); do
-  [ -n "$pod" ] || pod="$(k get pods -l "${workers},werft.session-id=${sid}" -o name 2>/dev/null | head -n 1)"
+  if [ -z "$pod" ]; then
+    # Cut here, not with head: under pipefail its early exit fails kubectl.
+    pod="$(k get pods -l "${workers},werft.session-id=${sid}" -o name 2>/dev/null)"
+    pod="${pod%%$'\n'*}"
+  fi
   if [ -n "$pod" ] && [ -z "${pod_listing:-}" ]; then
     # Gone again before it was read: look for the next one.
     pod_listing="$(k get "$pod" -o wide --show-labels 2>/dev/null)" &&
@@ -272,8 +276,7 @@ pass
 # admits workers alone), so the network itself is up.
 step egress
 cluster_ip() { kubectl -n "$1" get svc "$2" -o jsonpath='{.spec.clusterIP}'; }
-proxy_svc="$(k get svc -l app.kubernetes.io/component=egress-proxy -o name | head -n 1)"
-proxy="$(cluster_ip "$NAMESPACE" "${proxy_svc#service/}")"
+proxy="$(cluster_ip "$NAMESPACE" "${fullname}-egress-proxy")"
 api="$(cluster_ip "$NAMESPACE" "${fullname}-api")"
 authorizer="$(cluster_ip "$NAMESPACE" "${fullname}-api-authorizer")"
 internal="$(cluster_ip "$NAMESPACE" "${fullname}-api-internal")"

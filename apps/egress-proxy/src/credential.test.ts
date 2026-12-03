@@ -1188,6 +1188,12 @@ describe("startCredentialProxy", () => {
       ...(tls === undefined ? {} : { tls }),
       async fetch(request) {
         const body = await request.text();
+        // A usage report is the authorizer's, never a call upstream: one here
+        // is an earlier test's proxy still retrying its report to a stopped
+        // authorizer whose port this server got since. A refusal ends it.
+        if (new URL(request.url).pathname === "/usage") {
+          return new Response("not an authorizer", { status: 404 });
+        }
         seen.push({
           url: request.url,
           headers: Object.fromEntries(request.headers),
@@ -2895,6 +2901,39 @@ describe("startCredentialProxy", () => {
     expect(body.type).toBe("error");
     expect(body.error.type).toBe("permission_error");
     expect(body.error.message).toStartWith("turn_stopped:");
+    expect(up.seen).toEqual([]);
+  });
+
+  test("a public registry the session's agent has off is refused with packages_off in the body npm or go prints, and sent nowhere", async () => {
+    const up = upstream(() => new Response("ok"));
+    const off = proxy(
+      authorizer(() =>
+        Response.json(
+          {
+            code: "FORBIDDEN",
+            message:
+              "The public package registries are off for this session's agent",
+            details: { reason_code: "packages_off" },
+          },
+          { status: 403 },
+        ),
+      ).url,
+      up.port,
+    );
+    const refused = await fetch(
+      `http://127.0.0.1:${off.port}/packages/npm/left-pad`,
+      { headers: { authorization: "Bearer wek_test" } },
+    );
+    expect(refused.status).toBe(403);
+    const body = (await refused.json()) as { error: string };
+    expect(body.error).toStartWith("packages_off:");
+    const go = await fetch(
+      `http://127.0.0.1:${off.port}/packages/go/github.com/aws/smithy-go/@v/list`,
+      { headers: { authorization: "Bearer wek_test" } },
+    );
+    expect(go.status).toBe(403);
+    expect(go.headers.get("content-type")).toStartWith("text/plain");
+    expect(await go.text()).toStartWith("packages_off:");
     expect(up.seen).toEqual([]);
   });
 

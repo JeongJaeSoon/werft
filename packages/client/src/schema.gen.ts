@@ -6507,6 +6507,7 @@ export interface components {
             name?: string;
             description?: string | null;
             auto_model_migration?: boolean;
+            packages_enabled?: boolean;
             card?: {
                 role?: string;
                 instructions?: string;
@@ -11256,6 +11257,7 @@ export interface components {
                 active_release_id: string | null;
                 activation_revision: number;
                 auto_model_migration: boolean;
+                packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
                     /** Format: date-time */
@@ -11616,6 +11618,7 @@ export interface components {
                 active_release_id: string | null;
                 activation_revision: number;
                 auto_model_migration: boolean;
+                packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
                     /** Format: date-time */
@@ -11884,6 +11887,7 @@ export interface components {
                 active_release_id: string | null;
                 activation_revision: number;
                 auto_model_migration: boolean;
+                packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
                     /** Format: date-time */
@@ -12510,6 +12514,7 @@ export interface components {
                 active_release_id: string | null;
                 activation_revision: number;
                 auto_model_migration: boolean;
+                packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
                     /** Format: date-time */
@@ -12542,6 +12547,7 @@ export interface components {
                 active_release_id: string | null;
                 activation_revision: number;
                 auto_model_migration: boolean;
+                packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
                     /** Format: date-time */
@@ -12574,6 +12580,7 @@ export interface components {
                     active_release_id: string | null;
                     activation_revision: number;
                     auto_model_migration: boolean;
+                    packages_enabled: boolean;
                     model_migration_failure: {
                         reason: string;
                         /** Format: date-time */
@@ -12609,6 +12616,7 @@ export interface components {
                 active_release_id: string | null;
                 activation_revision: number;
                 auto_model_migration: boolean;
+                packages_enabled: boolean;
                 model_migration_failure: {
                     reason: string;
                     /** Format: date-time */
@@ -35121,6 +35129,7 @@ export interface operations {
                      *           "active_release_id": null,
                      *           "activation_revision": -1,
                      *           "auto_model_migration": true,
+                     *           "packages_enabled": false,
                      *           "model_migration_failure": null,
                      *           "ownerless": false,
                      *           "ownerless_since": null,
@@ -50074,6 +50083,7 @@ export interface operations {
                      *         "active_release_id": null,
                      *         "activation_revision": -1,
                      *         "auto_model_migration": true,
+                     *         "packages_enabled": false,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
                      *         "ownerless_since": null,
@@ -50925,6 +50935,7 @@ export interface operations {
                      *             "active_release_id": null,
                      *             "activation_revision": -1,
                      *             "auto_model_migration": true,
+                     *             "packages_enabled": false,
                      *             "model_migration_failure": null,
                      *             "ownerless": true,
                      *             "ownerless_since": "2026-11-30T09:00:00Z",
@@ -51034,6 +51045,7 @@ export interface operations {
                      *         "active_release_id": null,
                      *         "activation_revision": -1,
                      *         "auto_model_migration": true,
+                     *         "packages_enabled": false,
                      *         "model_migration_failure": null,
                      *         "ownerless": false,
                      *         "ownerless_since": null,

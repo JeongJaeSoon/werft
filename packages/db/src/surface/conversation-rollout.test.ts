@@ -199,7 +199,9 @@ async function rolloutReceipts() {
 // docs/architecture/state-machines.md, 4. rollout 스위치: every cell of the
 // value held × the value asked × who asks, each on an agent of its own in one
 // database. A stored approval and a revoked install vary across the cells and
-// are asked about by none of them.
+// are asked about by none of them. The approval row turns apart from the
+// caller, so each caller meets none, a revoked and a live one, and an admin
+// asks off → shadow with none.
 describe("the conversation switch", () => {
   const VALUES = ["off", "shadow", "on"] as const;
   type Value = (typeof VALUES)[number];
@@ -236,7 +238,14 @@ describe("the conversation switch", () => {
           const name = `${from} → ${to} by ${caller}`;
           await newAgent(`A0CELL${cell}`);
           await forceRollout(from);
-          if (cell % 3 > 0) await storedApproval(cell % 3 === 1);
+          // 0 none, 1 revoked, 2 live.
+          const approval =
+            (VALUES.indexOf(from) +
+              VALUES.indexOf(to) +
+              CALLERS.indexOf(caller) +
+              2) %
+            3;
+          if (approval > 0) await storedApproval(approval === 1);
           // Turns first: a message not held drops its topic while it is empty.
           const turns = {
             queued: await slackTurn("queued"),

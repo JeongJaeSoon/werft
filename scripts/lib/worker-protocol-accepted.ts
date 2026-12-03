@@ -16,23 +16,6 @@ export const ACCEPTED: readonly {
   proof: string;
 }[] = [
   {
-    problem: 'error $.error.code: the receiver refuses "LAST_ADMIN"',
-    why: "Only PATCH /v1/members/{user_id} and POST /v1/members/{user_id}/disable answer it (409), public /v1 routes for a signed-in admin; no worker route answers it and a worker never calls those.",
-    proof: "apps/control-host/src/api/routes/access-control/members.test.ts",
-  },
-  {
-    problem:
-      '/bootstrap-claim response $.runtime_config.extensions[].name: the receiver requires pattern "^[a-z0-9][a-z0-9-]{0,63}$"; the sender\'s is "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"',
-    why: "A name with a colon is a repository skill's `<source>:<name>`, pinned only by a session that a worker claims after announcing `qualified_extension_names`, which a baseline worker cannot send; the claim refuses any other worker before anything is bound or rotated. A restore config carries the same session's pins.",
-    proof: "packages/db/src/env-variables.integration.test.ts",
-  },
-  {
-    problem:
-      '/bootstrap-claim response $.restore_runtime_configs[].extensions[].name: the receiver requires pattern "^[a-z0-9][a-z0-9-]{0,63}$"; the sender\'s is "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"',
-    why: "A name with a colon is a repository skill's `<source>:<name>`, pinned only by a session that a worker claims after announcing `qualified_extension_names`, which a baseline worker cannot send; the claim refuses any other worker before anything is bound or rotated. A restore config carries the same session's pins.",
-    proof: "packages/db/src/env-variables.integration.test.ts",
-  },
-  {
     problem:
       "/bootstrap-claim response $.runtime_config.extensions[].plugin_name: the receiver refuses this key (additionalProperties: false)",
     why: "A `plugin_name` is handed only to a worker that announced `renamed_extension_plugins`, which a baseline worker cannot send; a claim that would carry one refuses any other worker (503, retryable) before anything is bound or rotated. A restore config carries the same session's pins.",

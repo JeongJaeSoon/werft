@@ -2402,6 +2402,13 @@
       "when": 1796283121070,
       "tag": "0435_audit_retention_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 436,
+      "version": "7",
+      "when": 1796288300654,
+      "tag": "0436_agent_packages_enabled",
+      "breakpoints": true
     }
   ]
 }

@@ -4052,8 +4052,53 @@ describe("session runtime", () => {
       session: { ...detail, status: "idle", current_turn_id: null },
       items: [],
     }));
-    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement === document.body).toBe(false);
     expect(document.activeElement?.textContent).toBe("답변 대기 요청");
+    const title = document.activeElement as HTMLElement;
+    // A window losing focus: the keyboard is still on the title.
+    act(() => {
+      title.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(title.isConnected).toBe(true);
+    // Once the keyboard moves on, an empty list has no title left.
+    act(() => title.blur());
+    expect(waitingTitleShown()).toEqual(NO_TITLE);
+  });
+
+  // Booleans: a failing matcher that is handed a DOM node serialises the page.
+  const waitingTitleShown = () => ({
+    heading: screen.queryByRole("heading", { name: "답변 대기 요청" }) !== null,
+    region: screen.queryByRole("region", { name: "답변 대기 요청" }) !== null,
+    text: screen.queryByText("답변 대기 요청") !== null,
+  });
+  const NO_TITLE = { heading: false, region: false, text: false };
+
+  test("the waiting requests' title leaves with the last of them", async () => {
+    let open: ListPendingRequestsResponse["items"] = [
+      { ...pending.items[0], expires_at: LATER },
+    ] as ListPendingRequestsResponse["items"];
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: open }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    await screen.findByRole("article", { name: "권한 요청: Bash" });
+    expect(waitingTitleShown()).toEqual({
+      heading: true,
+      region: true,
+      text: true,
+    });
+    // Expired or answered elsewhere: the server lists it no more.
+    open = [];
+    act(() => stream.emit("ev_1", "status", { phase: "idle" }));
+    // The stream batches its refetches; let the reads land.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    expect(
+      screen.queryByRole("article", { name: "권한 요청: Bash" }) === null,
+    ).toBe(true);
+    expect(waitingTitleShown()).toEqual(NO_TITLE);
   });
 
   test("the sent notice leaves when a new request arrives, which takes the keyboard", async () => {

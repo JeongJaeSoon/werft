@@ -110,6 +110,7 @@ function record(): AgentRecord {
       active_release_id: active.id,
       activation_revision: 3,
       auto_model_migration: true,
+      packages_enabled: false,
       model_migration_failure: null,
       ownerless: false,
       ownerless_since: null,

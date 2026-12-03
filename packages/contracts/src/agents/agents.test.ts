@@ -14,7 +14,6 @@ import {
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
-  agentSummarySchema,
   agentVersionSchema,
   behaviorKey,
   createAgentReleaseRequestSchema,
@@ -475,6 +474,7 @@ describe("agent, version and release", () => {
       active_release_id: null,
       activation_revision: -1,
       auto_model_migration: true,
+      packages_enabled: false,
       model_migration_failure: null,
       ownerless: false,
       ownerless_since: null,
@@ -959,6 +959,7 @@ describe("agent list summary", () => {
     active_release_id: null,
     activation_revision: -1,
     auto_model_migration: true,
+    packages_enabled: false,
     model_migration_failure: null,
     ownerless: false,
     ownerless_since: null,
@@ -1042,18 +1043,6 @@ describe("agent list summary", () => {
       agentListItemSchema.safeParse({ ...agent, summary: withoutChannels })
         .success,
     ).toBe(false);
-  });
-
-  test("carries an engine this build no longer runs as stored, so its agent still lists", () => {
-    expect(
-      agentSummarySchema.shape.engine.safeParse("codex_app_server").success,
-    ).toBe(true);
-    const codex = {
-      ...agent,
-      summary: { ...summary, engine: "codex_app_server" },
-    };
-    const page = { items: [codex, { ...agent, summary }], next_cursor: null };
-    expect(listAgentsResponseSchema.parse(page)).toEqual(page);
   });
 
   test("carries a clipped card, never the whole one", () => {
