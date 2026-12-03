@@ -1101,15 +1101,15 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 ## 4. rollout 스위치
 
-에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 owner·admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. API 키로는 바꾸지 못한다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다. receipt에는 `before`·`after`·`by`와 함께 취소한 대화 턴 수(`cancelled_turns`)와 보고 방식을 적어 둔 링크 수(`report_modes_kept`)가 실리고, `on`에서 내려온 변경의 `reason`은 `rollout_lowered`, 그 밖은 null이다. 순서는 `off`→`shadow`→`on`이고, `on`은 `shadow`에서만 간다.
+에이전트의 `conversation_rollout`(`off`, `shadow`, `on`)이다. 바꾸는 길은 웹의 `POST /v1/agents/{id}/slack/notice/rollout`(워크스페이스 admin, 웹 세션)과 운영자 명령 `slack-notice.ts set-rollout` 두 가지이고, 둘 다 `setConversationRollout`(`packages/db/src/surface/conversation-rollout.ts`)을 지난다. API 키로는 바꾸지 못한다. 바뀔 때마다 같은 transaction에서 `set_conversation_rollout` receipt를 하나 쓴다. receipt에는 `before`·`after`·`by`와 함께 취소한 대화 턴 수(`cancelled_turns`)와 보고 방식을 적어 둔 링크 수(`report_modes_kept`)가 실리고, `on`에서 내려온 변경의 `reason`은 `rollout_lowered`, 그 밖은 null이다. 순서는 `off`→`shadow`→`on`이고, `on`은 `shadow`에서만 간다.
 
 ### 전이 표
 
-이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 3 × 바랄 값 3 × 누가 3: admin(웹), 운영자 CLI, admin이 아닌 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says…" 하나가 DB 하나에서 칸마다 새 에이전트로 모두 돈다. 칸마다 응답, 스위치 값, receipt, 버퍼, 턴 넷(큐에 든 것, 아직 안 든 것, leased, 운영자의 것), 보고 방식 여섯 링크를 표에서 계산한 값과 견주고, 실패하면 메시지가 `off → on by admin`처럼 칸 이름으로 시작한다. 고지 승인 줄(없음, 철회, 살아 있음)과 Slack 설치 철회는 칸마다 바뀌어 들고, 어느 칸의 결과도 바꾸지 않는다.
+이 표와 아래 "막을 전이" 표의 모든 칸(지금 값 3 × 바랄 값 3 × 누가 3: admin(웹), 운영자 CLI, admin이 아닌 구성원)은 `packages/db/src/surface/conversation-rollout.test.ts`의 "each value held, value asked and caller goes as the table says…" 하나가 DB 하나에서 칸마다 새 에이전트로 모두 돈다. 칸마다 응답, 스위치 값, receipt, 버퍼, 턴 넷(큐에 든 것, 아직 안 든 것, leased, 운영자의 것), 보고 방식 여섯 링크를 표에서 계산한 값과 견주고, 실패하면 메시지가 `off → on by admin`처럼 칸 이름으로 시작한다. 고지 승인 줄(없음, 철회, 살아 있음)은 누가와 따로 바뀌어 들어(누가마다 세 가지를 모두 만나고, `off → shadow by admin`은 줄 없음) Slack 설치 철회와 함께 어느 칸의 결과도 바꾸지 않는다.
 
 | 지금 상태 | 다음 상태 | 조건과 하는 일 | 누가 일으키나 | 시험(`packages/db/src/surface/conversation-rollout.test.ts`) |
 | --- | --- | --- | --- | --- |
-| `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | owner·admin(웹), 운영자 CLI | "each value held, value asked and caller goes as the table says…"의 칸 `off → shadow by admin`, `off → shadow by operator_cli` |
+| `off` | `shadow` | 없음. 고지 승인도 살아 있는 Slack 설치도 묻지 않는다 | admin(웹), 운영자 CLI | "each value held, value asked and caller goes as the table says…"의 칸 `off → shadow by admin`, `off → shadow by operator_cli` |
 | `shadow` | `off` | 없음. 그 에이전트가 판단하려고 쥔 글을 모두 지운다. 판단 기록과 채널 요약은 남는다. 보고 방식과 대화 턴은 건드리지 않는다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → off by …` |
 | `shadow` | `on` | 없음. 버퍼는 그대로 둔다. 기본값을 따르던 열린 링크에 `per_step`을 적는다(아래 "보고 방식") | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `shadow → on by …` |
 | `on` | `shadow`, `off` | 없음. 시작하지 않은 Slack 대화 턴을 `rollout_lowered`로 취소하고 그 턴의 스레드(thread ts가 있는 것)마다 outbox에 한 줄을 넣으며(아래 "내릴 때"), 기본값을 따르던 열린 링크에 `progress`를 적는다. `off`로 갈 때는 버퍼도 지운다 | 같음 | "each value held, value asked and caller goes as the table says…"의 칸 `on → shadow by …`, `on → off by …` |
@@ -1119,8 +1119,8 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 | 전이 | 거절 | 시험 |
 | --- | --- | --- |
-| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "each value held, value asked and caller goes as the table says…"의 칸 `off → on by admin`, `off → on by operator_cli`, `on → on by …` |
-| 워크스페이스 owner·admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "each value held, value asked and caller goes as the table says…"의 칸 `… by member` 9개, `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
+| `off` → `on` | 400 `BAD_REQUEST`, `rollout_on_requires_shadow`(CLI는 exit 4). 아무것도 바꾸지 않고 receipt도 쓰지 않는다 | "each value held, value asked and caller goes as the table says…"의 칸 `off → on by admin`, `off → on by operator_cli` |
+| 워크스페이스 admin이 아닌 사람의 변경 | 에이전트 설정을 읽을 수 있으면 403 `workspace_admin_required`(에이전트 admin도), 읽을 수 없으면 그 앞의 설정 읽기가 404로 거절한다(관리 팀 밖의 구성원에게는 비공개 에이전트도 없는 에이전트와 같다). API 키는 바꾸지 못한다: 설정을 읽을 수 있는 키는 403 `web_session_required`, 에이전트 키처럼 설정 읽기부터 막힌 키는 그 앞의 403 `role` | "each value held, value asked and caller goes as the table says…"의 칸 `… by member` 9개, `apps/control-host/src/api/slack-notice-service.integration.test.ts`의 "the agent's admin may not change the switch, another workspace's agent is not found, and an API key is refused" |
 
 `rollout_on_unavailable`은 계약에 deprecated로 남지만 더는 보내지 않는다. 스위치를 `off`로 저절로 내리는 전이는 없다.
 
