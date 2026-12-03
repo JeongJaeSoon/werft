@@ -516,6 +516,7 @@ describe("PendingRequestRegistry", () => {
           werft_mcp: true,
           session_allow_check: true,
           repository_instructions: true,
+          agent_memory: true,
         });
       }
     });

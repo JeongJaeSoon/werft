@@ -140,6 +140,32 @@ describe("runtime profiles", () => {
     ).toThrow("model");
   });
 
+  test("a config that names the memory folder leaves the variable that disables the engine's memory out", () => {
+    const host = { PATH: "/bin" };
+    expect(
+      runtimeEnvironment(baseConfig, host).CLAUDE_CODE_DISABLE_AUTO_MEMORY,
+    ).toBe("1");
+    expect(
+      runtimeEnvironment(
+        { ...baseConfig, memoryDirectory: "/tenant/home/.memory" },
+        host,
+      ),
+    ).not.toHaveProperty("CLAUDE_CODE_DISABLE_AUTO_MEMORY");
+    // A user variable cannot stand in for it either way: the name is reserved.
+    for (const memoryDirectory of [undefined, "/tenant/home/.memory"]) {
+      expect(() =>
+        runtimeEnvironment(
+          {
+            ...baseConfig,
+            ...(memoryDirectory === undefined ? {} : { memoryDirectory }),
+            userEnvironment: { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "0" },
+          },
+          host,
+        ),
+      ).toThrow("reserved name");
+    }
+  });
+
   test("builds a minimal direct API environment without copying the host", () => {
     const environment = runtimeEnvironment(baseConfig, {
       PATH: "/bin",

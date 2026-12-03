@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.4",
-  "commit": "c251f1deab3f10b21aa14112c89b2fe18d8fe76f",
+  "release": "v0.6.5",
+  "commit": "d6cc0ff7557df3e97deefc2f40dc738098b3934f",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -51,6 +51,10 @@
                   "const": true
                 },
                 "workspace_mcp_wide": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "qualified_extension_names": {
                   "type": "boolean",
                   "const": true
                 },
@@ -629,7 +633,7 @@
                     "properties": {
                       "name": {
                         "type": "string",
-                        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                        "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"
                       },
                       "digest": {
                         "type": "string",
@@ -1217,7 +1221,7 @@
                       "properties": {
                         "name": {
                           "type": "string",
-                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+                          "pattern": "^(?:[a-z0-9][a-z0-9-]{0,62}:)?[a-z0-9][a-z0-9-]{0,63}$"
                         },
                         "digest": {
                           "type": "string",
@@ -3464,6 +3468,103 @@
         "opaque": []
       }
     },
+    "/allow-check": {
+      "request": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attempt_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lease_epoch": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "execution_generation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "auth_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "allow": {
+              "type": "string",
+              "enum": ["session", "grant"]
+            },
+            "request_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tool_call_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "input_hash": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          "required": [
+            "session_id",
+            "turn_id",
+            "attempt_id",
+            "lease_epoch",
+            "execution_generation",
+            "auth_revision",
+            "allow",
+            "request_id",
+            "tool_call_id",
+            "input_hash"
+          ],
+          "additionalProperties": false
+        },
+        "opaque": []
+      },
+      "response": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "caller_limited": {
+              "type": "object",
+              "properties": {
+                "dimension": {
+                  "type": "string",
+                  "enum": ["repository", "credential", "mcp_server", "tool"]
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              },
+              "required": ["dimension", "message"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["allowed"],
+          "additionalProperties": false
+        },
+        "opaque": []
+      }
+    },
     "/register-pending": {
       "request": {
         "schema": {
@@ -3662,6 +3763,10 @@
                 "capture_timed_out",
                 "verification_failed"
               ]
+            },
+            "timed_park": {
+              "type": "boolean",
+              "const": true
             }
           },
           "required": [
@@ -3792,6 +3897,10 @@
                   "const": true
                 },
                 "workspace_mcp_wide": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "qualified_extension_names": {
                   "type": "boolean",
                   "const": true
                 },
@@ -4174,7 +4283,7 @@
             },
             "reason": {
               "type": "string",
-              "enum": ["answer_applied", "checkpoint_unavailable"]
+              "enum": ["answer_applied", "checkpoint_unavailable", "not_now"]
             }
           },
           "required": [
@@ -4661,11 +4770,10 @@
                 "GITHUB_LINK_NOT_CONFIGURED",
                 "INVITE_EXPIRED",
                 "INVITE_USED",
-                "LAST_OWNER",
+                "LAST_ADMIN",
                 "LAST_AGENT_ADMIN",
                 "ADMIN_SUBJECT_INACTIVE",
                 "AGENT_NOT_OWNERLESS",
-                "OWNER_PROTECTED",
                 "SELF_PROTECTED",
                 "MEMBER_DISABLED",
                 "ACCOUNT_DISABLED",

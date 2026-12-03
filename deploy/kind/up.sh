@@ -132,7 +132,8 @@ if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
     --network bridge --name "$REGISTRY_NAME" "$REGISTRY_IMAGE" >/dev/null
 fi
 
-if ! kind get clusters | grep -qx "$CLUSTER_NAME"; then
+clusters="$(kind get clusters)"
+if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
   kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
     ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config - <<'EOF'
 kind: Cluster
@@ -240,7 +241,8 @@ values=(-f "$root/deploy/kind/values.yaml")
 # A published chart from before secrets.catalogEnv was removed hands the api
 # the Secret's keys listed there, ANTHROPIC_API_KEY by default, which this
 # Secret no longer holds: it names one the Secret holds and no api reads.
-if [ -n "${CHART_PACKAGE:-}" ] && helm show values "$CHART_PACKAGE" | grep -q '^  catalogEnv:'; then
+if [ -n "${CHART_PACKAGE:-}" ] && chart_values="$(helm show values "$CHART_PACKAGE")" &&
+  grep -q '^  catalogEnv:' <<<"$chart_values"; then
   values+=(--set-json 'secrets.catalogEnv=["E2E_OWNER_SECRET"]')
 fi
 
@@ -320,7 +322,7 @@ done
 
 # preview.sh runs this copy over older heads, whose chart has another name
 # and another default Secret, and may keep the chart in another directory.
-chart="$(dirname "$(printf '%s\n' "$root"/deploy/helm/*/Chart.yaml | head -n 1)")"
+chart="$(dirname "$(printf '%s\n' "$root"/deploy/helm/*/Chart.yaml | sed -n 1p)")"
 chart_name="$(sed -n 's/^name: //p' "$chart/Chart.yaml")"
 
 # Helm waits for the migrate hook, and the rollouts below for the rest.

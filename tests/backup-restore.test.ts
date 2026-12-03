@@ -256,6 +256,84 @@ describe("restore.sh on an older manifest v1", () => {
   );
 });
 
+describe("restore.sh after the restored migrate", () => {
+  /** A whole restore.sh run over fake docker and bun, ending in `migrate`. */
+  async function restoreWithMigrateLog(migrateLog: string) {
+    const fake = await mkdtemp(join(tmpdir(), "backup-restore-fake-"));
+    const applied = await checkoutMigrations();
+    let result: Awaited<ReturnType<typeof bash>> | undefined;
+    try {
+      await writeFile(join(fake, "migrate.log"), migrateLog);
+      await writeFile(
+        join(fake, "applied"),
+        applied.map((entry) => `${entry.hash} ${entry.when}\n`).join(""),
+      );
+      await writeFile(
+        join(fake, "docker"),
+        `#!/usr/bin/env bash
+case "$*" in
+  *" run --rm -T migrate") cat "${fake}/migrate.log" ;;
+  *__drizzle_migrations*) cat "${fake}/applied" ;;
+  *"SELECT count(*)"*) echo 0 ;;
+  *" port postgres 5432") echo 127.0.0.1:1 ;;
+esac
+`,
+        { mode: 0o755 },
+      );
+      await writeFile(
+        join(fake, "bun"),
+        `#!/usr/bin/env bash
+case "$*" in *" count") echo 0 ;; esac
+`,
+        { mode: 0o755 },
+      );
+      await withManifest(applied, async (dir) => {
+        await writeFile(join(dir, "db.sql"), "");
+        await bash(`source "${lib}"; write_checksums "${dir}"`, repoRoot);
+        result = await bash(
+          `PATH="${fake}:$PATH" scripts/restore.sh "${dir}" --into backup-restore-test --object-store env --bucket fresh`,
+          repoRoot,
+          Object.fromEntries(
+            ["REGION", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"].map((name) => [
+              `AWS_${name}`,
+              "unused",
+            ]),
+          ),
+        );
+      });
+    } finally {
+      await rm(fake, { force: true, recursive: true });
+    }
+    if (result === undefined) throw new Error("restore.sh did not run");
+    return result;
+  }
+
+  // The verdict line first and more behind it than a pipe holds: a reader that
+  // stops at its match would leave the writer with SIGPIPE every time.
+  const after = `${"x".repeat(64 * 1024)}\n`.repeat(19);
+
+  test("accepts a noop reported ahead of more output than a pipe holds", async () => {
+    const result = await restoreWithMigrateLog(
+      `{"event":"db.migrate.noop"}\n${after}`,
+    );
+    expect(result.stderr.slice(-500)).toContain(
+      "restore: migrate reports noop",
+    );
+    expect(result.exitCode).toBe(0);
+  }, 30_000);
+
+  test("stops when migrate reports no noop", async () => {
+    const result = await restoreWithMigrateLog(
+      `{"event":"db.migrate.applied"}\n`,
+    );
+    expect(result.stderr).toContain('{"event":"db.migrate.applied"}');
+    expect(result.stderr).toContain(
+      "migrate did not report noop on the restored database",
+    );
+    expect(result.exitCode).toBe(1);
+  }, 30_000);
+});
+
 describe("restore.sh preflight", () => {
   test("refuses a bundle whose files no longer match SHA256SUMS", async () => {
     await withManifest(await checkoutMigrations(), async (dir) => {

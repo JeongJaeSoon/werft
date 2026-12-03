@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { AUDIT_RETENTION_DEFAULT_DAYS } from "@werft-ai/contracts";
 import {
   createTempDatabase,
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Client, Pool } from "pg";
 import { ensureAppRole } from "./app-role.ts";
@@ -144,12 +145,101 @@ integration("the role the apps connect as, on a real server", () => {
     ["deleting a receipt", "DELETE FROM receipts"],
     ["deleting an authorization decision", "DELETE FROM authz_decisions"],
     ["deleting a tool call audit", "DELETE FROM tool_call_audits"],
+    ["rewriting what a receipt was for", "UPDATE receipts SET operation = 'x'"],
+    ["rewriting who asked for a receipt", "UPDATE receipts SET actor = NULL"],
+    ["redating a receipt", "UPDATE receipts SET created_at = now()"],
     [
       "writing the migration journal",
       'INSERT INTO "drizzle"."__drizzle_migrations" (hash, created_at) VALUES (\'x\', 1)',
     ],
   ])("%s is refused it", async (_what, statement) => {
     expect(await refusal(statement)).toBe(INSUFFICIENT_PRIVILEGE);
+  });
+
+  const settle = (db: Database, id: string) =>
+    db
+      .update(schema.receipts)
+      .set({
+        status: "failed",
+        result: sql`coalesce(${schema.receipts.result}, '{}'::jsonb) || ${JSON.stringify({ failure: "gone" })}::jsonb`,
+        error: { code: "BACKEND_UNAVAILABLE", message: "gone" },
+        updatedAt: new Date(),
+      })
+      .where(
+        and(eq(schema.receipts.id, id), eq(schema.receipts.status, "accepted")),
+      )
+      .returning({
+        status: schema.receipts.status,
+        result: schema.receipts.result,
+      });
+
+  test("it settles a receipt it wrote, as the apps do: what became of it, its result, its error and when", async () => {
+    await asApp(first, async (client) => {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const id = randomUUID();
+      await db.insert(schema.receipts).values({
+        id,
+        ownerId: "owner",
+        operation: "session.terminate",
+        targetRef: {},
+        result: { asked: true },
+      });
+      expect(await settle(db, id)).toEqual([
+        { status: "failed", result: { asked: true, failure: "gone" } },
+      ]);
+    });
+  });
+
+  test("a receipt written before the role existed, as under v0.6.5 whose apps connected as the superuser, is settled after the upgrade and keeps what it was", async () => {
+    const id = randomUUID();
+    const upgraded = await createTempDatabase({ prefix: "app_role_upgrade" });
+    const before = new Pool({ connectionString: upgraded.url, max: 1 });
+    try {
+      await before.query(
+        "INSERT INTO receipts (id, owner_id, operation, target_ref) VALUES ($1, 'owner', 'session.terminate', '{}')",
+        [id],
+      );
+      const client = await before.connect();
+      try {
+        await ensureAppRole(client, { role, password: first });
+      } finally {
+        client.release();
+      }
+      const url = new URL(upgraded.url);
+      url.username = role;
+      url.password = first;
+      const app = new Client({ connectionString: url.toString() });
+      await app.connect();
+      try {
+        const db = drizzle(app, { schema }) as unknown as Database;
+        expect(await settle(db, id)).toEqual([
+          { status: "failed", result: { failure: "gone" } },
+        ]);
+        const rewritten = await app
+          .query("UPDATE receipts SET operation = 'x' WHERE id = $1", [id])
+          .then(
+            () => null,
+            (error: { code?: string }) => error.code ?? String(error),
+          );
+        expect(rewritten).toBe(INSUFFICIENT_PRIVILEGE);
+      } finally {
+        await app.end();
+      }
+    } finally {
+      await before.end();
+      await upgraded.drop();
+    }
+  });
+
+  test("a role an earlier run left with UPDATE on every column of receipts is narrowed by the next run", async () => {
+    await migrating.query(`GRANT UPDATE ON receipts TO ${role}`);
+    expect(
+      await refusal("UPDATE receipts SET operation = operation"),
+    ).toBeNull();
+    await prepare(first);
+    expect(await refusal("UPDATE receipts SET operation = operation")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
   });
 
   test("an audit row past retention is deleted over its own connection, by the function, and a newer one stays", async () => {

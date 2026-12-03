@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import { TASK_CLOSING_DEFAULT, TASK_LIMITS_DEFAULT } from "@werft-ai/contracts";
+import {
+  ADMISSION_STATE_VALUES,
+  TASK_CLOSING_DEFAULT,
+  TASK_LIMITS_DEFAULT,
+} from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { and, eq, sql } from "drizzle-orm";
@@ -14,7 +18,9 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
   events,
+  idempotencyKeys,
   pendingRequests,
+  receipts,
   sessionOutcomes,
   sessions,
   turns,
@@ -24,6 +30,7 @@ import { slackSessionCloseParticipation } from "../surface/session-close-partici
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { taskClosePayloadHash } from "./close-control.ts";
 import { decideRecoveryAtomic as decideRecoveryWith } from "./recovery-control.ts";
 import { readSessionTask as readSessionTaskWith } from "./task-close.ts";
 
@@ -160,16 +167,8 @@ test.each([
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 
-/** A task's admission states; a close takes it from the first four alone. */
-const ADMISSIONS = [
-  "active",
-  "paused",
-  "stopped",
-  "recovery_required",
-  "pausing",
-  "stopping",
-  "resuming",
-] as const;
+/** Every admission state a session has; a close takes a task from four alone. */
+const ADMISSIONS = ADMISSION_STATE_VALUES;
 type Admission = (typeof ADMISSIONS)[number];
 const CLOSES_FROM: readonly Admission[] = [
   "active",
@@ -291,6 +290,70 @@ async function expectSystemAbandon(
   expect(until).toBeLessThanOrEqual(Date.now() + 1_000 + 14 * DAY);
 }
 
+/**
+ * The close receipts of session `sessionId`: none for one no close took;
+ * else the one its close left, succeeded with its result, keyed by its
+ * reason's hash and named by its session_closed record.
+ */
+async function expectCloseReceipt(
+  sessionId: string,
+  closed: {
+    reason: Parameters<typeof taskClosePayloadHash>[0];
+    cancelled: number;
+  } | null,
+) {
+  const found = await db
+    .select({
+      id: receipts.id,
+      status: receipts.status,
+      result: receipts.result,
+      hash: idempotencyKeys.payloadHash,
+    })
+    .from(receipts)
+    .leftJoin(idempotencyKeys, eq(idempotencyKeys.receiptId, receipts.id))
+    .where(
+      and(
+        eq(receipts.operation, "close"),
+        sql`${receipts.targetRef} ->> 'session_id' = ${sessionId}`,
+      ),
+    );
+  if (closed === null) {
+    expect(found).toEqual([]);
+    return;
+  }
+  expect(found.map(({ id: _, ...receipt }) => receipt)).toEqual([
+    {
+      status: "succeeded",
+      result: {
+        resulting_admission_state: "closed",
+        checkpoint_revision: RESTORE_POINT.checkpointRevision,
+        cancelled_turn_count: closed.cancelled,
+      },
+      hash: taskClosePayloadHash(closed.reason),
+    },
+  ]);
+  const named = (
+    await db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(and(eq(events.sessionId, sessionId), eq(events.type, "system")))
+  )
+    .map(
+      ({ payload }) =>
+        (payload as { close_receipt_id?: unknown }).close_receipt_id,
+    )
+    .filter((id) => id !== undefined);
+  expect(named).toEqual(found.map(({ id }) => id));
+}
+
+/** A status a session in `admission` has. */
+const statusIn = (admission: Admission) =>
+  admission === "recovery_required"
+    ? "failed"
+    : admission === "closed"
+      ? "stopped"
+      : "idle";
+
 let pullRequests = 0;
 
 // P12: what a task's pull requests close it with, against the rule written
@@ -352,7 +415,7 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
         taskClosing: { ...TASK_CLOSING_DEFAULT, eventRules: task.eventRules },
         taskInterpretation: task.kind === "task" ? INTERPRETATION : null,
         admissionState: task.admission,
-        status: recovery ? "failed" : "idle",
+        status: statusIn(task.admission),
         ...RESTORE_POINT,
       })
       .where(eq(sessions.id, sessionId));
@@ -405,6 +468,8 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
     t({ eventRules: false, prs: [pr("merged")] }),
     t({ admission: "pausing", prs: [pr("merged")] }),
     t({ admission: "resuming", prs: [pr("closed")] }),
+    t({ admission: "closing", prs: [pr("merged")] }),
+    t({ admission: "closed", prs: [pr("closed")] }),
     t({}),
     t({ kind: "standalone", prs: [pr("merged", 30 * HOUR)] }),
     t({ kind: "handed", handedAgo: 10 * HOUR, prs: [pr("merged", 20 * HOUR)] }),
@@ -435,9 +500,12 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
         const ids: string[] = [];
         for (const task of plan) ids.push(await eventedTask(task, anchor));
         const reasons = plan.map(reason);
-        const sweep = createPostgresTaskCloses(db);
         const closedFrom = Date.now();
-        const count = await sweep.closeOnPullRequests(100);
+        // Two passes at once, as two replicas' are: one of them closes each.
+        const counts = await Promise.all([
+          createPostgresTaskCloses(db).closeOnPullRequests(100),
+          createPostgresTaskCloses(db).closeOnPullRequests(100),
+        ]);
         const after: unknown[] = [];
         for (const id of ids) after.push(await taskOf(id));
         expect(after).toEqual(
@@ -448,9 +516,20 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
               : { admission: "closed", reason: closed };
           }),
         );
-        expect(count).toBe(reasons.filter((r) => r !== null).length);
+        expect(counts[0] + counts[1]).toBe(
+          reasons.filter((r) => r !== null).length,
+        );
         for (const [index, id] of ids.entries()) {
-          if (reasons[index] === null) continue;
+          const closed = reasons[index] ?? null;
+          // The first input's turn is still queued but on one left to a
+          // recovery decision, whose turn is unknown.
+          const cancelled =
+            plan[index]?.admission === "recovery_required" ? 0 : 1;
+          await expectCloseReceipt(
+            id,
+            closed === null ? null : { reason: closed, cancelled },
+          );
+          if (closed === null) continue;
           expect((await readSessionTask(db, id))?.closed_by).toBe(
             "pull_request_event",
           );
@@ -458,7 +537,9 @@ test("a pass closes by its pull requests, once, each task in a state a close tak
             await expectSystemAbandon(id, "pull_request_event", 1, closedFrom);
           }
         }
-        expect(await sweep.closeOnPullRequests(100)).toBe(0);
+        expect(
+          await createPostgresTaskCloses(db).closeOnPullRequests(100),
+        ).toBe(0);
       },
     ),
     { runs: 3, examples: [[example]] },
@@ -647,12 +728,21 @@ describe("a task's time rules", () => {
       ranAgo: number;
       later: { what: Later; ago: number } | null;
     };
-    // A second either side of the task's own due days, or any hour of 20 days.
+    // On the task's own due days, a millisecond or a second either side of
+    // them (the pass's clock stands still: frozenNow), or any hour of 20 days.
     const ago = fc.oneof(
-      fc.constantFrom(-1_000, 1_000).map((edge) => ({ edge })),
-      fc
-        .integer({ min: 0, max: 20 * 24 })
-        .map((hours) => ({ ms: hours * HOUR })),
+      {
+        weight: 2,
+        arbitrary: fc
+          .constantFrom(-1_000, -1, 0, 1, 1_000)
+          .map((edge) => ({ edge })),
+      },
+      {
+        weight: 1,
+        arbitrary: fc
+          .integer({ min: 0, max: 20 * 24 })
+          .map((hours) => ({ ms: hours * HOUR })),
+      },
     );
     const timed: fc.Arbitrary<Timed> = fc
       .record({
@@ -744,7 +834,7 @@ describe("a task's time rules", () => {
           taskClosing: task.closing,
           taskInterpretation: task.closing === null ? null : INTERPRETATION,
           admissionState: task.admission,
-          status: recovery ? "failed" : "idle",
+          status: statusIn(task.admission),
           ...RESTORE_POINT,
           createdAt: new Date(started - DAY),
           lastTurnAt: new Date(ended),
@@ -820,32 +910,24 @@ describe("a task's time rules", () => {
       return sessionId;
     }
 
-    /** Moves every time the rules read on by `ms`: the setup took none. */
-    async function moveOn(ids: string[], ms: number) {
-      const by = sql`interval '1 millisecond' * ${ms}`;
-      const these = sql.join(
-        ids.map((id) => sql`${id}::uuid`),
-        sql`, `,
+    /**
+     * Runs `then` with the database's now() standing at `at`: a now() on the
+     * search path ahead of pg_catalog's. clock_timestamp() still runs.
+     */
+    async function frozenNow(at: number, then: () => Promise<void>) {
+      const [path] = rowsOf<{ search_path: string }>(
+        await db.execute(sql`SHOW search_path`),
       );
-      await client.exec("SET session_replication_role = replica");
+      await client.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
+        CREATE OR REPLACE FUNCTION frozen_clock.now() RETURNS timestamptz
+          LANGUAGE sql STABLE
+          AS 'SELECT current_setting(''frozen_clock.at'')::timestamptz';
+        SET frozen_clock.at = '${new Date(at).toISOString()}';
+        SET search_path = ${path?.search_path}, frozen_clock, pg_catalog`);
       try {
-        await db.execute(sql`UPDATE sessions
-          SET created_at = created_at + ${by}, last_turn_at = last_turn_at + ${by}
-          WHERE id IN (${these})`);
-        await db.execute(sql`UPDATE turns
-          SET created_at = created_at + ${by}, started_at = started_at + ${by},
-            ended_at = ended_at + ${by}
-          WHERE session_id IN (${these})`);
-        await db.execute(sql`UPDATE pending_requests
-          SET answered_at = answered_at + ${by} WHERE session_id IN (${these})`);
-        await db.execute(
-          sql`UPDATE conversation_inputs SET received_at = received_at + ${by}`,
-        );
-        await db.execute(
-          sql`UPDATE slack_inbound_events SET received_at = received_at + ${by}`,
-        );
+        await then();
       } finally {
-        await client.exec("SET session_replication_role = origin");
+        await client.exec(`SET search_path = ${path?.search_path}`);
       }
     }
 
@@ -901,76 +983,95 @@ describe("a task's time rules", () => {
       t({ closing: QUIET_LATER, turns: 40, ranAgo: 5 * DAY + 1_000 }),
       t({ closing: QUIET_LATER, turns: 40, ranAgo: 5 * DAY - 1_000 }),
       t({ closing: null, admission: "recovery_required", ranAgo: 60 * DAY }),
+      t({ ranAgo: 14 * DAY }),
+      t({ ranAgo: 14 * DAY - 1 }),
+      t({ ranAgo: 14 * DAY + 1 }),
+      t({ turns: 40, ranAgo: 7 * DAY }),
+      t({ turns: 40, ranAgo: 7 * DAY - 1 }),
+      t({ admission: "recovery_required", turns: 40, ranAgo: 14 * DAY }),
+      t({ ranAgo: 15 * DAY, later: { what: "person", ago: 14 * DAY } }),
+      t({ ranAgo: 15 * DAY, later: { what: "answer", ago: 14 * DAY - 1 } }),
+      t({ admission: "closing", ranAgo: 30 * DAY }),
+      t({ admission: "closed", ranAgo: 30 * DAY }),
     ];
 
     await assertProperty(
       fc.asyncProperty(
-        fc.array(timed, { minLength: 30, maxLength: 30 }),
+        fc.array(timed, { minLength: 20, maxLength: 20 }),
         async (plan) => {
           // The tasks of a run before are no task any more.
           await db.execute(
             sql`UPDATE sessions SET task_closing = NULL WHERE task_closed_reason IS NULL`,
           );
-          let synced = Date.now();
+          const anchor = Date.now();
           const ids: string[] = [];
-          for (const task of plan) ids.push(await timedTask(task, synced));
-          const catchUp = async () => {
-            const now = Date.now();
-            await moveOn(ids, now - synced);
-            synced = now;
-          };
+          for (const task of plan) ids.push(await timedTask(task, anchor));
           const model = plan.map(rules);
 
-          await catchUp();
-          const estimates: unknown[] = [];
-          for (const id of ids) {
-            const task = await readSessionTask(db, id);
-            estimates.push(
-              task === null
-                ? null
-                : {
-                    limits_reached: task.limits_reached,
-                    last_activity_at: task.last_activity_at,
-                    estimated_close_at: task.estimated_close_at,
-                    estimated_close_rule: task.estimated_close_rule,
-                  },
+          await frozenNow(anchor, async () => {
+            const estimates: unknown[] = [];
+            for (const id of ids) {
+              const task = await readSessionTask(db, id);
+              estimates.push(
+                task === null
+                  ? null
+                  : {
+                      limits_reached: task.limits_reached,
+                      last_activity_at: task.last_activity_at,
+                      estimated_close_at: task.estimated_close_at,
+                      estimated_close_rule: task.estimated_close_rule,
+                    },
+              );
+            }
+            const iso = (ms: number) => new Date(ms).toISOString();
+            expect(estimates).toEqual(
+              plan.map((task, index) => {
+                const m = model[index];
+                if (task.closing === null || m === undefined) return null;
+                const at = anchor - m.lastAgo;
+                return {
+                  limits_reached: m.reached,
+                  last_activity_at: iso(at),
+                  estimated_close_at: m.closes ? iso(at + m.days * DAY) : null,
+                  estimated_close_rule: m.closes ? m.rule : null,
+                };
+              }),
             );
-          }
-          const iso = (ms: number) => new Date(ms).toISOString();
-          expect(estimates).toEqual(
-            plan.map((task, index) => {
-              const m = model[index];
-              if (task.closing === null || m === undefined) return null;
-              const at = synced - m.lastAgo;
-              return {
-                limits_reached: m.reached,
-                last_activity_at: iso(at),
-                estimated_close_at: m.closes ? iso(at + m.days * DAY) : null,
-                estimated_close_rule: m.closes ? m.rule : null,
-              };
-            }),
-          );
 
-          // A second either side of a due time is a second either side of
-          // the pass.
-          await catchUp();
-          const closedFrom = Date.now();
-          const sweep = createPostgresTaskCloses(db);
-          const count = await sweep.closeOnTimeRules(100);
-          const after: unknown[] = [];
-          for (const id of ids) after.push(await taskOf(id));
-          expect(after).toEqual(
-            plan.map((task, index) =>
-              model[index]?.due
-                ? { admission: "closed", reason: "abandoned" }
-                : { admission: task.admission, reason: null },
-            ),
-          );
-          expect(count).toBe(model.filter(({ due }) => due).length);
-          await sweep.closeOnTimeRules(100);
+            // Two passes at once, as two replicas' are: one of them closes
+            // each, and a pass after finds none.
+            const counts = await Promise.all([
+              createPostgresTaskCloses(db).closeOnTimeRules(100),
+              createPostgresTaskCloses(db).closeOnTimeRules(100),
+            ]);
+            const after: unknown[] = [];
+            for (const id of ids) after.push(await taskOf(id));
+            expect(after).toEqual(
+              plan.map((task, index) =>
+                model[index]?.due
+                  ? { admission: "closed", reason: "abandoned" }
+                  : { admission: task.admission, reason: null },
+              ),
+            );
+            expect(counts[0] + counts[1]).toBe(
+              model.filter(({ due }) => due).length,
+            );
+            expect(
+              await createPostgresTaskCloses(db).closeOnTimeRules(100),
+            ).toBe(0);
+          });
           for (const [index, id] of ids.entries()) {
             const task = plan[index];
-            if (!model[index]?.due || task === undefined) continue;
+            if (task === undefined) continue;
+            const due = model[index]?.due === true;
+            // Input queued behind a recovery decision is cancelled by it.
+            await expectCloseReceipt(
+              id,
+              due
+                ? { reason: "abandoned", cancelled: task.hold === null ? 0 : 1 }
+                : null,
+            );
+            if (!due) continue;
             expect(await readSessionTask(db, id)).toMatchObject({
               estimated_close_at: null,
               closed_reason: "abandoned",
@@ -988,12 +1089,7 @@ describe("a task's time rules", () => {
             );
             expect(closes).toHaveLength(1);
             if (task.admission === "recovery_required") {
-              await expectSystemAbandon(
-                id,
-                "idle_rule",
-                task.turns,
-                closedFrom,
-              );
+              await expectSystemAbandon(id, "idle_rule", task.turns, anchor);
             }
           }
         },

@@ -164,6 +164,27 @@ describe("HttpWorkerGatewayClient", () => {
     expect(recorded[1]?.body).toEqual({ ...scope, runtime });
   });
 
+  test("asks for the agent's memory folder on the route the API mounts, with the attempt's scope alone", async () => {
+    const file = {
+      path: "MEMORY.md",
+      revision: 2,
+      body_sha256: "a".repeat(64),
+      body: "- kept\n",
+    };
+    const { gateway, recorded } = client(() => ok({ files: [file] }));
+    expect(await gateway.memoryFiles(scope)).toEqual({ files: [file] });
+    expect(new URL(recorded[0]?.url ?? "").pathname).toBe(
+      "/internal/worker/memory-files",
+    );
+    expect(recorded[0]?.body).toEqual(scope);
+
+    // A file whose path would leave the folder is refused as it is read.
+    const leaving = client(() =>
+      ok({ files: [{ ...file, path: "../outside.md" }] }),
+    );
+    await expect(leaving.gateway.memoryFiles(scope)).rejects.toThrow();
+  });
+
   test("decodes an API error body into a typed decision", async () => {
     const { gateway } = client(() => apiError(409, "LEASE_EXPIRED"));
     const error = await gateway

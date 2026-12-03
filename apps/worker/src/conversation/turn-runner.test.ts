@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,6 +15,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
 import { EngineProcesses } from "../engine-processes.ts";
+import { openMemoryFolder } from "../memory-folder.ts";
 import { fakeConversationTools } from "../testing/fake-conversation-tools.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
 import { TopicDirectories } from "./topic-directories.ts";
@@ -213,6 +214,39 @@ const runnerOf = (module: RuntimeModule, limitMs?: number) => {
   });
 };
 const live = () => new AbortController().signal;
+
+describe("a conversation turn that carries the agent's memory folder", () => {
+  test("its new session starts with the folder laid out under the topic's home, closed to writes; a turn that carries none names none", async () => {
+    const carried = conversationRuntimeTurnSchema.parse({
+      ...turn,
+      memory: {
+        files: [
+          { path: "MEMORY.md", body: "- [Deploys](project_deploys.md)\n" },
+          { path: "project_deploys.md", body: "Tuesdays.\n" },
+        ],
+      },
+    });
+    const { module, seen } = scripted([said("ok"), ended()]);
+    const home = join(root, carried.scope.topic_id, "home");
+    try {
+      await runnerOf(module).run(carried, live());
+      const folder = join(home, ".memory");
+      expect(seen.start?.config.memoryDirectory).toBe(folder);
+      expect(await readFile(join(folder, "MEMORY.md"), "utf8")).toBe(
+        "- [Deploys](project_deploys.md)\n",
+      );
+      expect((await stat(folder)).mode & 0o777).toBe(0o555);
+      expect((await stat(join(folder, "MEMORY.md"))).mode & 0o777).toBe(0o444);
+    } finally {
+      // A closed folder is not removed as it stands.
+      openMemoryFolder(home);
+    }
+
+    const without = scripted([said("ok"), ended()]);
+    await runnerOf(without.module).run(turn, live());
+    expect(without.seen.start?.config).not.toHaveProperty("memoryDirectory");
+  });
+});
 
 describe("createConversationTurnRunner", () => {
   test("starts the engine in the topic's own directory with the four read tools and, for a turn the server gave none, reply and no_reply alone, every built-in one denied, the call limit and its session's key for the relay", async () => {

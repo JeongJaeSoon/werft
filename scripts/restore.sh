@@ -179,7 +179,7 @@ log "restore: $RESTORED_OBJECTS objects in $BUCKET, $(printf '%s\n' "$MANIFEST_K
 # the migrator must find nothing to do; anything else means the dump and the
 # journal disagree.
 MIGRATE_LOG="$(compose_restore "$INTO" run --rm -T migrate 2>&1 | tail -n 20)"
-printf '%s\n' "$MIGRATE_LOG" | grep -q 'db.migrate.noop' \
+grep -q 'db.migrate.noop' <<<"$MIGRATE_LOG" \
   || { printf '%s\n' "$MIGRATE_LOG" >&2; die "migrate did not report noop on the restored database"; }
 log "restore: migrate reports noop"
 

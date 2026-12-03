@@ -78,6 +78,7 @@ domains:
       - packages/adapters/chat/
       - packages/contracts/
       - packages/testkit/src/contracts-canonical-json.
+      - packages/testkit/src/contracts-read-compat.
       - packages/client/
       - packages/sdk/
       - examples/
@@ -185,6 +186,7 @@ domains:
       - tests/module-map.
       - tests/server-file-read.
       - tests/server-auth-wiring.
+      - tests/shell-early-close.
       - tests/no-owner-role.
       - tests/codex-purge-setting.
       - tests/message-keys.
@@ -218,6 +220,7 @@ domains:
       - tests/fetch-pinned.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.
+      - tests/kind-smoke.
       - tests/local-sh.
       - tests/pages-target.
       - tests/pages-workflow.

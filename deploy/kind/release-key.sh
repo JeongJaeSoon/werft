@@ -40,9 +40,18 @@ kind_release_key() {
 # SIGPIPE; under pipefail that read as no Pod, so no link, and the first login
 # can answer 401.
 kind_setup_link_token() {
-  local pods pod
+  local pods pod why
   # shellcheck disable=SC2016 # $name is the template's variable, not the shell's
   pods="$(kubectl -n "$NAMESPACE" get pod -l app.kubernetes.io/component=api -o go-template='{{range .items}}{{$name := .metadata.name}}{{if not .metadata.deletionTimestamp}}{{range .status.conditions}}{{if and (eq .type "Ready") (eq .status "True")}}{{$name}}{{"\n"}}{{end}}{{end}}{{end}}{{end}}')" || return 0
-  pod="$(grep -m 1 -E "^$1-api-[a-z0-9]+-[a-z0-9]+$" <<<"$pods")" || return 0
-  setup_link_token "$E2E_OWNER_EMAIL" kubectl -n "$NAMESPACE" exec "pod/$pod" -c api -- 2>/dev/null || true
+  pod="$(grep -m 1 -E "^$1-api-[a-z0-9]+-[a-z0-9]+$" <<<"$pods")" ||
+    { echo "no setup link: no Ready api Pod of $1" >&2; return 0; }
+  # Why a link was not issued is printed here or nowhere: the run fails only
+  # later, at a login answering 401. An existing owner is the expected refusal.
+  why="$(mktemp)"
+  if ! setup_link_token "$E2E_OWNER_EMAIL" kubectl -n "$NAMESPACE" exec "pod/$pod" -c api -- 2>"$why" &&
+    ! grep -q 'A live owner exists' "$why"; then
+    echo "no setup link from pod/$pod:" >&2
+    cat "$why" >&2
+  fi
+  rm -f "$why"
 }

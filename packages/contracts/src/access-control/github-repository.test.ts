@@ -23,28 +23,6 @@ const page = {
   unavailable: null,
 };
 
-test("the agent's repository list takes a key its validator does not know, at every level", () => {
-  // What a validator written before this answer grew a key sees later.
-  const response = {
-    ...page,
-    from_the_future: 1,
-    repositories: page.repositories.map((row) => ({ ...row, later: true })),
-    all_repositories: [
-      {
-        github_repository_id: 5,
-        repository: "acme/widget",
-        full_name: "acme/widget",
-        private: false,
-        ref: repositoryRefOf("widget"),
-        later: true,
-      },
-    ],
-  };
-  expect(
-    listAgentGitHubRepositoriesResponseSchema.safeParse(response).success,
-  ).toBe(true);
-});
-
 test("the list still refuses a value of the wrong shape", () => {
   const bad = {
     ...page,

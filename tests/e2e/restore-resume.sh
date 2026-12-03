@@ -170,7 +170,7 @@ manifest() {
 session_image() {
   local id
   id="$(docker ps -q --filter "label=${label}" --filter "label=werft.session-id=$1" \
-    --filter "name=ap-worker-" | head -n1)"
+    --filter "name=ap-worker-" | sed -n 1p)"
   [ -n "$id" ] || return 1
   docker inspect -f '{{.Image}}' "$id"
 }
@@ -324,7 +324,7 @@ untracked='[.workspace.untracked[] | {path, sha256}] | sort_by(.path)'
 same "untracked files (source = resumed)" "$(field "$untracked" "$m_src")" "$(field "$untracked" "$m_new")"
 jq -e '.workspace.untracked | any(.path == "hello.txt")' "$m_src" >/dev/null \
   || fail "hello.txt is not in the source checkpoint"
-restored_line="$(grep 'worker.checkpoint.restored' "$out/worker-restored-events.log" | head -n1)"
+restored_line="$(grep -m1 'worker.checkpoint.restored' "$out/worker-restored-events.log")"
 [ -n "$restored_line" ] || fail "the restored worker logged no worker.checkpoint.restored"
 note "restored worker: ${restored_line#* }"
 grep -q "\"revision\":${revision}[,}]" <<<"$restored_line" || fail "the new worker restored another revision"

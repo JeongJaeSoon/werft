@@ -94,7 +94,7 @@ detect_retry() {
   [[ "$after" =~ ^[0-9a-f]{40}$ ]] || fail "'${after}' is not a commit"
   dup="$(headings "$after" | sort | uniq -d)"
   [ -z "$dup" ] || fail "CHANGELOG.md has more than one section for ${dup//$'\n'/, }"
-  top="$(headings "$after" | head -n 1)"
+  top="$(headings "$after" | sed -n 1p)"
   tag=""
   [ -n "$top" ] || return 0
   check_version "$top"

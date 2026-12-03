@@ -38,6 +38,7 @@ import {
   REGISTERED_SKILL_NAME_PATTERN,
   SKILL_NAME_PATTERN,
 } from "../api/skill-name.ts";
+import { memoryAccessSchema, memoryPathSchema } from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
@@ -201,6 +202,14 @@ export const workerCapabilitiesSchema = z
      * `repository_instructions` in place of the engine's `claude_md`.
      */
     repository_instructions: z.literal(true).optional(),
+    /**
+     * A claim may carry `agent_memory`: the worker then lays the agent's
+     * memory folder out from `/memory-files` before its engine starts, turns
+     * the engine's own memory on at that folder, and lets a turn write there
+     * only as its `memory_access` says. A worker without the key is handed
+     * no folder, and its engine's memory stays off.
+     */
+    agent_memory: z.literal(true).optional(),
   })
   .strict();
 
@@ -747,6 +756,11 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // Absent from an older API: the worker traces nothing. Top-level so an
   // older worker drops it.
   telemetry: claimTelemetrySchema.optional(),
+  // The session's agent has a memory folder for this attempt to lay out
+  // (`/memory-files`). Only for a worker that announced `agent_memory`, and
+  // absent while the agent's memory is off or from an older API: the engine's
+  // own memory then stays off. Top-level so an older worker drops it.
+  agent_memory: z.literal(true).optional(),
   session_credential: z.string().min(1),
   lease_expires_at: timestampSchema,
   lease_remaining_ms: leaseRemainingMsSchema,
@@ -884,6 +898,12 @@ export const nextInputResponseSchema = z.object({
       // installation's ceiling. Absent while tracing is off and from a
       // control host that predates it; the claim's `content_mode` stands.
       content_mode: traceContentModeSchema.optional(),
+      // How the agent's memory folder reaches this turn, as the server judged
+      // the turn's place when it first handed it out: the worker lets the
+      // engine write the folder only for `read_write`. `off` too for a turn
+      // an older API handed out, whose place nobody judged. Absent from a
+      // control host that predates it; the worker then keeps the folder closed.
+      memory_access: memoryAccessSchema.optional(),
     })
     .nullable(),
   lease_expires_at: timestampSchema,
@@ -1357,6 +1377,23 @@ export const repositoryPinsResponseSchema = z
   .object({ pins: z.array(repositoryPinSchema).max(REPOSITORY_PINS_MAX) })
   .strict();
 
+// One file of an agent's memory folder as an attempt mounts it: its path
+// under the folder, and the revision its body is.
+export const memoryFolderFileSchema = z.object({
+  path: memoryPathSchema,
+  revision: z.number().int().positive(),
+  body_sha256: sha256HexSchema,
+  body: z.string(),
+});
+// The agent's memory folder as it stands now, for the attempt to lay out
+// before its engine starts; the server keeps which revisions it handed over.
+// Empty while the agent's memory is off. Called only by a worker that
+// announced `agent_memory`, on a claim that carried it.
+export const memoryFilesRequestSchema = workerScopeSchema.strict();
+export const memoryFilesResponseSchema = z.object({
+  files: z.array(memoryFolderFileSchema),
+});
+
 // Whether a session allow still stands for one more call: the person who
 // gave it is judged again as they stand now. `grant_request_id` is the
 // request the allow answered; the rest names the call, for the record.
@@ -1757,6 +1794,8 @@ export type RepositoryPinsRequest = z.infer<typeof repositoryPinsRequestSchema>;
 export type RepositoryPinsResponse = z.infer<
   typeof repositoryPinsResponseSchema
 >;
+export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
+export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
 export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
 export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
 export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
@@ -1885,6 +1924,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/repository-pins": {
     request: repositoryPinsRequestSchema,
     response: repositoryPinsResponseSchema,
+  },
+  "/memory-files": {
+    request: memoryFilesRequestSchema,
+    response: memoryFilesResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

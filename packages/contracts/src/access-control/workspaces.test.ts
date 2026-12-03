@@ -87,6 +87,8 @@ describe("workspace", () => {
         max_per_session: 20,
       },
     });
+    // A row that never named a judge reads as the same defaults.
+    expect(storedWorkspaceSettingsSchema.parse({})).toEqual(workspace.settings);
     expect(
       workspaceSchema.safeParse({ ...workspace, slug: "Acme" }).success,
     ).toBe(false);
@@ -138,30 +140,6 @@ describe("workspace", () => {
     expect(days(3651)).toBe(false);
     expect(
       workspaceSettingsSchema.safeParse({ audit_retention_days: 29 }).success,
-    ).toBe(false);
-  });
-
-  test("a read leaves out a settings key it does not know, a write refuses it", () => {
-    const stored = {
-      kill_switch: true,
-      future_key: { on: true },
-      achievement_judge: { threshold: 0.5, future_nested: 1 },
-    };
-    const read = storedWorkspaceSettingsSchema.parse(stored);
-    expect(read.kill_switch).toBe(true);
-    expect(read.achievement_judge.threshold).toBe(0.5);
-    expect("future_key" in read).toBe(false);
-    expect("future_nested" in read.achievement_judge).toBe(false);
-    // A row that never named a judge still reads as the defaults.
-    expect(
-      storedWorkspaceSettingsSchema.shape.achievement_judge.parse(undefined),
-    ).toEqual(workspaceSettingsSchema.parse({}).achievement_judge);
-    expect(workspaceSettingsSchema.safeParse(stored).success).toBe(false);
-    expect(workspaceSettingsSchema.safeParse({ future_key: 1 }).success).toBe(
-      false,
-    );
-    expect(
-      achievementJudgeSettingsSchema.safeParse({ future_nested: 1 }).success,
     ).toBe(false);
   });
 
