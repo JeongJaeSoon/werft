@@ -1167,7 +1167,7 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 
 사건:
 
-- `harvest_clean`, `harvest_quarantined`, `harvest_delete`: read-write로 판정된 turn이 끝나며 바뀐 파일을 넘긴다(거두기). 검사에 깨끗하면 `harvest_clean`, 지시·숨은 글자 패턴이 있으면 `harvest_quarantined`, 엔진이 지운 파일이면 `harvest_delete`다. 경로·크기·비밀·변수 값·파일 수·폴더 크기로 거절한 파일은 사건이 아니다. 문서를 바꾸지 않고 `memory_harvest_refusals`에 (에이전트, 경로, 본문 hash)로 한 줄 남는다.
+- `harvest_clean`, `harvest_quarantined`, `harvest_delete`: turn이 끝나고 그 finalize가 받아들여진 뒤, worker가 그 turn이 바꾼 파일을 넘긴다(거두기, worker protocol의 `/memory-harvest`). 요청 하나의 본문 한도에 맞춰 여러 요청으로 나눠 넘기며, 요청마다 아래 "막을 전이"의 turn 판정을 다시 받는다. 검사에 깨끗하면 `harvest_clean`, 지시·숨은 글자 패턴이 있으면 `harvest_quarantined`, 엔진이 지운 파일이면 `harvest_delete`다. 경로·크기·비밀·변수 값·파일 수·폴더 크기로 거절한 파일은 사건이 아니다. 문서를 바꾸지 않고 `memory_harvest_refusals`에 (에이전트, 경로, 본문 hash)로 한 줄 남는다. worker가 본문 없이 경로·크기·hash만 넘긴 파일도 같은 줄로 남는다: 요청 하나에 담기지 않는 파일은 `size`, 한 turn이 파일 200개나 1 MiB보다 많이 쓴 경우 그 turn이 쓴 모든 파일은 `file_count`나 `folder_size`다.
 - `release`(격리 풀기), `revert`(되돌리기), `purge`(영구 삭제): 사람이 일으키고 같은 transaction에서 receipt를 쓴다. receipt에는 본문 없이 문서 id, revision, hash만 싣는다.
 - `source_deleted`: 파일의 출처 Slack 글이 지워졌다. 이 사건을 일으키는 코드는 아직 없다. 지금은 지워진 출처를 가진 turn의 거두기가 통째로 거절된다.
 
@@ -1190,7 +1190,8 @@ M1이 끼어들기(`speak`)로 판단한 글에, 아무도 부르지 않았는�
 | --- | --- | --- |
 | 코드 사건(거두기, 출처 삭제)이 보류 revision을 현재로 | 표에 그런 칸이 없다. 보류 revision은 사람의 `release`로만 현재가 된다 | "no code event makes a held revision current, and only a purge or a deleted source removes the file", "a held revision does not replace the current one" |
 | 영구 삭제한 파일을 사람이 되살림(`absent` → `release`·`revert`) | 거절. 영구 삭제는 revision까지 지운다 | "a purged file is not brought back by a person" |
-| 다른 에이전트의 세션, 기억이 꺼진 에이전트(워크스페이스 상한 포함), read-write로 판정되지 않은 turn, 없는 turn의 거두기 | turn 전체를 거절하고 아무것도 쓰지 않는다(`other_agent`, `memory_off`, `turn_not_read_write`, `no_turn`) | "every agent setting, ceiling, turn judgment and session agent", "a turn not judged read-write, memory off, another agent's session or no such turn is refused whole and writes nothing" |
+| 다른 에이전트의 세션, 기억이 꺼진 에이전트(워크스페이스 상한 포함), 넘기는 때의 에이전트 설정·워크스페이스 상한·turn 판정 중 가장 낮은 것이 read-write가 아닌 turn, 없는 turn의 거두기 | turn 전체를 거절하고 아무것도 쓰지 않는다(`other_agent`, `memory_off`, `turn_not_read_write`, `no_turn`). turn이 나간 뒤 설정이나 상한을 read-only로 낮추면 그 turn의 거두기도 거절된다 | "every agent setting, ceiling, turn judgment and session agent", "a read-write turn is closed by a setting or a ceiling that is read-only when it hands in, whatever it was judged", "a turn not judged read-write, memory off, another agent's session or no such turn is refused whole and writes nothing" |
+| 그 turn을 받은 attempt가 아닌 요청, 세션이 그 뒤 turn을 이미 내준 turn의 거두기 | turn 전체를 거절한다(`no_turn`). 앞 turn의 이름으로 뒤 turn이 쓴 것을 넘기지 못한다 | "only the attempt a turn was handed to hands it in, and only for the last turn its session handed out; anything else writes nothing" |
 | 출처가 넘친(256 초과) turn, 지워진 Slack 글을 출처로 가진 turn의 거두기 | turn 전체를 거절한다 | "a turn whose sources overflowed or hold a deleted Slack message writes nothing" |
 
 ### 지킬 성질
