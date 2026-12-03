@@ -516,7 +516,7 @@ describe("user variables from the claim", () => {
   });
 
   test("runtimeStart names the memory folder the host laid out, and none when there is none", () => {
-    const at = "/home/bun/.memory";
+    const at = "/home/worker/.memory";
     expect(
       runtimeStart(config, claude, { ...launch(), memoryDirectory: at }).config
         .memoryDirectory,
