@@ -1271,6 +1271,24 @@ describe("a version an earlier host left", () => {
     ).toBe(true);
   });
 
+  test("a lower version waiting again names the higher current version approving it replaces, and no baseline below it", async () => {
+    const ws = await switchedOn();
+    const one = await written(ws, "First.");
+    await autoApproved(one.id);
+    const two = await written(ws, "Second.", { commit: COMMIT_B });
+    await approve(ws, two.id);
+    expect(await ws.check("First.")).toMatchObject({
+      outcome: "already_registered",
+      bundle: { id: one.id, review: "pending", current: false },
+    });
+    expect((await ws.skill()).pendingVersion).toMatchObject({
+      versionId: one.id,
+      version: 1,
+      baseline: null,
+      current: { versionId: two.id, version: 2, commit: COMMIT_B },
+    });
+  });
+
   test("made current with a person but no gate's record, as an earlier host could: none is current, and the next check reads it again and puts it up for approval", async () => {
     const ws = await switchedOn();
     const one = await approve(ws, (await written(ws, "First.")).id);

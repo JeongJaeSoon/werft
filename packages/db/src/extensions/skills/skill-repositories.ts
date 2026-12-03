@@ -842,6 +842,7 @@ export function createPostgresSkillRepositoryStore(
         const gate = gateRecordOf(row.gate);
         const baselineId = checkBaseline(named, row.id)?.id ?? null;
         const baseline = named.find((one) => one.id === gate?.baselineId);
+        const current = named.find((one) => one.id === currentOf.get(name));
         const commitOf = (git: unknown) => {
           const commit = record(git).commit;
           return typeof commit === "string" ? commit : null;
@@ -858,6 +859,14 @@ export function createPostgresSkillRepositoryStore(
                   versionId: baseline.id,
                   version: baseline.version ?? 0,
                   commit: commitOf(baseline.git),
+                },
+          current:
+            current === undefined
+              ? null
+              : {
+                  versionId: current.id,
+                  version: current.version ?? 0,
+                  commit: commitOf(current.git),
                 },
           gate,
           refusal: approvalRefusal({
