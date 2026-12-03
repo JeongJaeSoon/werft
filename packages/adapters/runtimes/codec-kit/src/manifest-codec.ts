@@ -73,6 +73,7 @@ const workspaceArtifactSchema = objectRefSchema
   .extend({
     executable: z.literal(true).exactOptional(),
     path: z.string().min(1),
+    offset: z.number().int().positive().exactOptional(),
   })
   .strict()
   .refine(

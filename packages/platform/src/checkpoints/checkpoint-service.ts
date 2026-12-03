@@ -2,7 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type CheckpointRef, MAX_PROTECTED_COMMITS } from "@werft-ai/contracts";
+import {
+  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
+  type CheckpointRef,
+  MAX_PROTECTED_COMMITS,
+} from "@werft-ai/contracts";
 import type {
   AttributionMismatch,
   CheckpointBlockReason,
@@ -31,11 +35,14 @@ import {
   transcriptGenerationOf,
   transcriptParts,
   transcriptSizeProblem,
+  untrackedFiles,
   workspacePathsProblem,
 } from "@werft-ai/runtime-core";
+import { readSetting, type Setting } from "../limits/index.ts";
 import { createCooldown, createGate } from "./bundle-throttle.ts";
 import {
   chainOf,
+  checkpointWorkspaceBytes,
   engineOf,
   inBatches,
   keepSet,
@@ -260,6 +267,13 @@ export type CheckpointServiceDependencies = {
    */
   maxManifestBytes?: number;
   maxManifestObjects?: number;
+  /**
+   * What one checkpoint being finalized may pin of the workspace: its bundle
+   * chain and its untracked objects, one stored object counted once. Read at
+   * each finalize; a restore is not held to it, so lowering it never retires
+   * a checkpoint already committed.
+   */
+  maxCheckpointWorkspaceBytes?: Setting<number>;
   /** `TRANSCRIPT_LIMITS` unless a test sets smaller ones. */
   transcriptLimits?: TranscriptLimits;
   /**
@@ -484,7 +498,6 @@ export function bundleVerdictKey(
 
 type VerifiedRefs = {
   objects: ReadonlySet<string>;
-  untracked: ReadonlySet<string>;
 };
 
 /**
@@ -570,10 +583,9 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     pinned?: PinnedVersions;
     sessionId: string;
     /**
-     * Versions a previous commit already read and hashed, plus the exact
-     * path and executable bit of its untracked artifacts. A version never
-     * changes, so re-hashing it would only re-download inherited data; the
-     * artifact metadata is what permits that prior publish's ref here.
+     * Versions a previous commit already read and hashed. A version never
+     * changes, so re-hashing it would only re-download inherited data; being
+     * listed here is what permits that prior publish's ref here.
      */
     verified?: VerifiedRefs;
     /**
@@ -668,6 +680,8 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     if (input.confined === true) {
       const unbuilt = unbuiltChain(manifest, input.builtOn);
       if (unbuilt !== undefined) return rejected(unbuilt);
+      const over = await workspaceOverLimit(manifest);
+      if (over !== undefined) return rejected(over);
     }
     const bad = await badArtifact(
       manifest,
@@ -690,6 +704,19 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
       input.pinned?.note(checkpoint.manifest_ref, version, size);
     }
     return { status: "verified", manifest };
+  }
+
+  async function workspaceOverLimit(
+    manifest: CheckpointManifest,
+  ): Promise<string | undefined> {
+    const limit = await readSetting(
+      deps.maxCheckpointWorkspaceBytes ??
+        CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
+    );
+    const pinned = checkpointWorkspaceBytes(manifest.workspace);
+    return pinned > limit
+      ? `the checkpoint pins ${pinned} bytes of the workspace, over the ${limit} one checkpoint may`
+      : undefined;
   }
 
   async function validateManifest(
@@ -732,7 +759,7 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     manifest: CheckpointManifest,
     sessionId: string,
     manifestRef: string,
-    verified: VerifiedRefs = { objects: new Set(), untracked: new Set() },
+    verified: VerifiedRefs = { objects: new Set() },
     pinned?: PinnedVersions,
     confined = false,
     held = false,
@@ -803,22 +830,20 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
         `manifest output ${misplaced.path} is stored at ${misplaced.key}, not at a checkpoint directory's outputs/${misplaced.sha256}`,
       );
     }
+    // An untracked object or an output another publish uploaded only as the
+    // exact ref the pointer named, under whatever path this manifest gives
+    // it: the bytes are what was verified, and the path is checked below.
+    const inherited = (ref: ObjectRef) => {
+      const token = refToken(ref);
+      return (
+        outsidePublish(ref) &&
+        (token === undefined || !verified.objects.has(token))
+      );
+    };
     const stray = confined
       ? (transcriptRefs.find(outsidePublish) ??
-        untracked.find((ref) => {
-          const artifact = workspaceArtifactToken(ref);
-          return (
-            outsidePublish(ref) &&
-            (artifact === undefined || !verified.untracked.has(artifact))
-          );
-        }) ??
-        outputs.find((ref) => {
-          const token = refToken(ref);
-          return (
-            outsidePublish(ref) &&
-            (token === undefined || !verified.objects.has(token))
-          );
-        }))
+        untracked.find(inherited) ??
+        outputs.find(inherited))
       : undefined;
     if (stray !== undefined) {
       return refused(
@@ -855,8 +880,14 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
         );
       }
     }
+    const files = untrackedFiles(manifest.workspace.untracked);
+    if ("problem" in files) {
+      return refused(
+        `manifest restores untracked files unsafely: ${files.problem}`,
+      );
+    }
     const pathProblem = workspacePathsProblem(
-      manifest.workspace.untracked.map((artifact) => artifact.path),
+      files.files.map((file) => file.path),
     );
     if (pathProblem !== undefined) {
       return refused(
@@ -1450,10 +1481,9 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
    * for the record: any later candidate may name an old manifest as one of
    * its own objects and get it held without ever committing.
    *
-   * For an untracked artifact, the pointer vouches for its restore path and
-   * executable bit as well as its object ref. Only that exact tuple may be
-   * inherited by the next manifest; a renamed or chmodded file is a new
-   * artifact under the new publish.
+   * An untracked object or an output it names may be inherited by the next
+   * manifest under any path, as content stored once: the path and the
+   * executable bit are the new manifest's own and are checked as such.
    *
    * Such a pointer also vouches that those versions are still stored and
    * held, which is what lets finalize skip them without a request
@@ -1475,18 +1505,17 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
     reads = committedReads(sessionId),
   ): Promise<VerifiedRefs> {
     const objects = new Set<string>();
-    const untracked = new Set<string>();
     try {
       const pointer = await reads.pointer();
-      if (pointer === null) return { objects, untracked };
+      if (pointer === null) return { objects };
       if (parent !== undefined && pointer.revision !== parent) {
-        return { objects, untracked };
+        return { objects };
       }
       if (protection === "locked" && pointer.versionsHeld !== true) {
-        return { objects, untracked };
+        return { objects };
       }
       const manifest = await reads.manifest(pointer);
-      if (manifest === undefined) return { objects, untracked };
+      if (manifest === undefined) return { objects };
       for (const ref of [
         ...manifest.transcripts.root.parts,
         ...Object.values(manifest.transcripts.subagents).flatMap(
@@ -1496,20 +1525,17 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
         const token = refToken(ref);
         if (token !== undefined) objects.add(token);
       }
-      for (const ref of manifest.workspace.untracked) {
-        const token = refToken(ref);
-        if (token !== undefined) objects.add(token);
-        const artifact = workspaceArtifactToken(ref);
-        if (artifact !== undefined) untracked.add(artifact);
-      }
-      for (const ref of storedOutputs(manifest.outputs)) {
+      for (const ref of [
+        ...manifest.workspace.untracked,
+        ...storedOutputs(manifest.outputs),
+      ]) {
         const token = refToken(ref);
         if (token !== undefined) objects.add(token);
       }
     } catch {
-      return { objects: new Set(), untracked: new Set() };
+      return { objects: new Set() };
     }
-    return { objects, untracked };
+    return { objects };
   }
 
   /**
@@ -2593,13 +2619,6 @@ function refToken(ref: ObjectRef): string | undefined {
   return ref.version === undefined
     ? undefined
     : JSON.stringify([ref.key, ref.sha256, ref.version, ref.bytes]);
-}
-
-function workspaceArtifactToken(ref: WorkspaceArtifact): string | undefined {
-  const object = refToken(ref);
-  return object === undefined
-    ? undefined
-    : JSON.stringify([object, ref.path, ref.executable === true]);
 }
 
 function versionSuffix(version: string | undefined): string {

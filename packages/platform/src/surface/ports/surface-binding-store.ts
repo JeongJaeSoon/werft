@@ -451,6 +451,17 @@ export interface SurfaceBindingStore {
     at: Date,
   ): Promise<boolean>;
   /**
+   * Slack could not say, as of `at`, whether another organization shares the
+   * channel: an "internal" recorded before then is no longer taken as known,
+   * so the channel's place is unconfirmed until Slack answers again. A share
+   * recorded stays, and so does an answer newer than `at`.
+   */
+  unconfirmExternalShared(
+    agentId: string,
+    channelId: string,
+    at: Date,
+  ): Promise<void>;
+  /**
    * Records what Slack said about the bot's place in a live binding's
    * channel. Observed state, not a setting: no revision, no receipt.
    * With `expected`, only while the binding still holds it, so a slow
