@@ -15361,7 +15361,10 @@
               "revoke_slack_notice",
               "resolve_unknown_budget",
               "set_conversation_rollout",
-              "emergency_stop_surface_binding"
+              "emergency_stop_surface_binding",
+              "revert_memory_file",
+              "purge_memory_file",
+              "release_memory_file"
             ]
           },
           "target_ref": {

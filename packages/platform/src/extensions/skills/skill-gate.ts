@@ -1,9 +1,10 @@
+import { INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
 import {
   type CanonicalBundleFile,
   runsAsScript,
 } from "../bundles/bundle-validator.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
-import { INSTRUCTION_PATTERNS, nfkc, plainTextHosts } from "./skill-checks.ts";
+import { plainTextHosts } from "./skill-checks.ts";
 
 // The automatic gate a repository skill's new version must pass before it is
 // stored. Blocking rules read every file of the version: they decide whether

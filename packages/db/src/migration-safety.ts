@@ -41,6 +41,7 @@ export const GROWING_TABLES: readonly string[] = [
   "memory_candidates",
   "memory_derivations",
   "memory_documents",
+  "memory_harvest_refusals",
   "memory_index_lines",
   "memory_mounts",
   "memory_promotions",
@@ -99,6 +100,115 @@ function statementsOf(sql: string): string[] {
 const name = `"?([a-z_0-9]+)"?`;
 const qualified = String.raw`(?:"?public"?\.)?${name}`;
 
+/**
+ * Why a statement of a no-transaction migration fails when it runs a second
+ * time: such a migration that stops part way runs again from its first
+ * statement. `undone` holds the names a DROP ... IF EXISTS before it took
+ * away. A DO block and a data statement are not read.
+ */
+function rerunProblems(statement: string, undone: Set<string>): string[] {
+  for (const drop of statement.matchAll(
+    new RegExp(
+      `\\bDROP (?:CONSTRAINT|INDEX(?: CONCURRENTLY)?|TRIGGER) IF EXISTS ${qualified}`,
+      "gi",
+    ),
+  )) {
+    if (drop[1]) undone.add(drop[1]);
+  }
+  if (
+    /^(?:DO|INSERT|UPDATE|DELETE|SELECT|WITH|COMMENT|GRANT|REVOKE)\b/i.test(
+      statement,
+    )
+  ) {
+    return [];
+  }
+  const problems: string[] = [];
+  if (/^CREATE TABLE (?!IF NOT EXISTS)/i.test(statement)) {
+    problems.push("CREATE TABLE needs IF NOT EXISTS");
+  }
+  // A concurrent build has its own rule below: IF NOT EXISTS would keep an
+  // invalid index a failed build left, so only a drop first will do.
+  const index = statement.match(
+    new RegExp(`^CREATE (?:UNIQUE )?INDEX (IF NOT EXISTS )?${name}`, "i"),
+  );
+  if (
+    index?.[2] &&
+    !index[1] &&
+    !/^(?:on|concurrently)$/i.test(index[2]) &&
+    !undone.has(index[2])
+  ) {
+    problems.push(
+      `index ${index[2]} needs IF NOT EXISTS, or DROP INDEX IF EXISTS before it`,
+    );
+  }
+  if (/^CREATE (?:FUNCTION|VIEW)\b/i.test(statement)) {
+    problems.push("CREATE FUNCTION and CREATE VIEW need OR REPLACE");
+  }
+  const trigger = statement.match(
+    new RegExp(`^CREATE (?:CONSTRAINT )?TRIGGER ${name}`, "i"),
+  );
+  if (trigger?.[1] && !undone.has(trigger[1])) {
+    problems.push(
+      `trigger ${trigger[1]} needs DROP TRIGGER IF EXISTS before it`,
+    );
+  }
+  if (
+    /^CREATE (?:SEQUENCE|SCHEMA|EXTENSION) (?!IF NOT EXISTS)/i.test(statement)
+  ) {
+    problems.push("CREATE SEQUENCE, SCHEMA and EXTENSION need IF NOT EXISTS");
+  }
+  if (/^CREATE TYPE\b/i.test(statement)) {
+    problems.push(
+      "CREATE TYPE has no IF NOT EXISTS; create it in a DO block that checks pg_type",
+    );
+  }
+  if (/^ALTER TYPE\b.*\bADD VALUE (?!IF NOT EXISTS)/i.test(statement)) {
+    problems.push("ALTER TYPE ... ADD VALUE needs IF NOT EXISTS");
+  }
+  if (
+    /^DROP (?:TABLE|INDEX|TYPE|FUNCTION|TRIGGER|VIEW|SEQUENCE)\b(?! (?:CONCURRENTLY )?IF EXISTS)/i.test(
+      statement,
+    )
+  ) {
+    problems.push("DROP needs IF EXISTS");
+  }
+  if (/^ALTER TABLE\b/i.test(statement)) {
+    for (const add of statement.matchAll(
+      /\bADD (?:COLUMN )?(IF NOT EXISTS )?(?!(?:CONSTRAINT|FOREIGN|UNIQUE|PRIMARY|CHECK|EXCLUDE)\b)"?(\w+)/gi,
+    )) {
+      if (!add[1])
+        problems.push(`column ${add[2]} needs ADD COLUMN IF NOT EXISTS`);
+    }
+    for (const add of statement.matchAll(
+      new RegExp(`\\bADD CONSTRAINT ${name}`, "gi"),
+    )) {
+      if (add[1] && !undone.has(add[1])) {
+        problems.push(
+          `constraint ${add[1]} needs DROP CONSTRAINT IF EXISTS before it`,
+        );
+      }
+    }
+    if (
+      /\bADD (?:FOREIGN KEY|CHECK|UNIQUE|PRIMARY KEY|EXCLUDE)\b/i.test(
+        statement,
+      )
+    ) {
+      problems.push(
+        "a constraint needs a name, so a second run can drop it first",
+      );
+    }
+    if (/\bDROP (?:COLUMN |CONSTRAINT )(?!IF EXISTS)/i.test(statement)) {
+      problems.push("DROP COLUMN and DROP CONSTRAINT need IF EXISTS");
+    }
+    if (/\bRENAME\b/i.test(statement)) {
+      problems.push(
+        "a rename fails once done; do it in a DO block that checks the name",
+      );
+    }
+  }
+  return problems;
+}
+
 /** Every rule a migration after the baseline breaks; empty when all hold. */
 export function migrationSafetyProblems(
   folder: string,
@@ -118,6 +228,7 @@ export function migrationSafetyProblems(
     const created = new Set<string>();
     const dropped = new Set<string>();
     const addedNotValid = new Set<string>();
+    const undone = new Set<string>();
     const existingGrowing = (table: string) =>
       growing.has(table) && !created.has(table);
     for (const statement of statementsOf(raw)) {
@@ -128,6 +239,13 @@ export function migrationSafetyProblems(
         problems.push(
           `${file}: more than one statement between breakpoints; put "--> statement-breakpoint" after each`,
         );
+      }
+      if (outside) {
+        for (const problem of rerunProblems(bare, undone)) {
+          problems.push(
+            `${file}: ${problem} to run again after a failure part way`,
+          );
+        }
       }
       const createTable = statement.match(
         new RegExp(`^CREATE TABLE (?:IF NOT EXISTS )?${qualified}`, "i"),

@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { nfkc } from "../../text-checks.ts";
 import type { CanonicalBundleFile } from "../bundles/bundle-validator.ts";
-import { nfkc } from "./skill-checks.ts";
 import {
   gateSkillVersion,
   isSpdxExpression,

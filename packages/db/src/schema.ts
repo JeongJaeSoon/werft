@@ -118,6 +118,7 @@ import {
   MCP_RESERVED_SERVER_NAMES,
   MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_PATH_MAX_DEPTH,
   MEMORY_SCAN_STATUS_VALUES,
   MEMORY_SCOPE_VALUES,
@@ -9270,5 +9271,60 @@ export const memoryWorkspaceSettings = pgTable(
       "memory_workspace_settings_access_ceiling_check",
       sql`${table.accessCeiling} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
     ),
+  ],
+);
+
+// A file of a turn's harvest that was not taken: its path, why, and a hash
+// of its body, never the body. The same body again only moves `last_at`.
+// The session and turn are a record, not a key.
+export const memoryHarvestRefusals = pgTable(
+  "memory_harvest_refusals",
+  {
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    path: text().notNull(),
+    bodySha256: text("body_sha256").notNull(),
+    reason: text().notNull(),
+    sessionId: uuid("session_id"),
+    turnId: bigint("turn_id", { mode: "number" }),
+    firstAt: timestamp("first_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_harvest_refusals_pk",
+      columns: [table.agentId, table.path, table.bodySha256],
+    }),
+    foreignKey({
+      name: "memory_harvest_refusals_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "memory_harvest_refusals_session_fk",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("cascade"),
+    check(
+      "memory_harvest_refusals_reason_check",
+      sql`${table.reason} IN (${sqlLiterals(MEMORY_HARVEST_REFUSAL_REASON_VALUES)})`,
+    ),
+    check(
+      "memory_harvest_refusals_path_check",
+      sql`char_length(${table.path}) BETWEEN 1 AND ${sql.raw(String(MEMORY_TITLE_MAX_LENGTH))}`,
+    ),
+    check(
+      "memory_harvest_refusals_sha256_check",
+      sql`${table.bodySha256} ~ ${SHA256_HEX_SQL}`,
+    ),
+    // An agent's refusals, newest first.
+    index("memory_harvest_refusals_agent_last_at_idx").on(
+      table.agentId,
+      table.lastAt,
+    ),
+    // A session's delete finds its rows.
+    index("memory_harvest_refusals_session_idx").on(table.sessionId),
   ],
 );
