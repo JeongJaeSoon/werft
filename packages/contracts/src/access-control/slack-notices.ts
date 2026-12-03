@@ -200,6 +200,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Slack could not tell whether the place is shared, or who asked.
   workspaceToolsUnconfirmed:
     "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // Once per person and thread, as Slack's not telling who wrote a post
+  // ends its last try with no turn made.
+  authorUnconfirmed:
+    "Slack에서 보낸 사람을 확인하지 못해 이 메시지를 처리하지 못했어요. 잠시 뒤 다시 멘션해 주세요",
   // Once per request no one may answer where it was asked: in a private
   // channel no one in it may, elsewhere the agent has no one to.
   noApprover:
@@ -376,6 +380,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
+    authorUnconfirmed:
+      "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
       "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
     noApproverChannel:
@@ -534,6 +540,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
+    authorUnconfirmed:
+      "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:
       "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
     noApproverChannel:

@@ -118,6 +118,7 @@ integration("account recovery on PostgreSQL", () => {
           registerReceiptRoutes(
             router,
             createSessionService({
+              place: { observe: async () => {} },
               limits: {
                 queuedInputLimitPerSession: 1,
                 storageLimitBytes: 1,

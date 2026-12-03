@@ -1,6 +1,6 @@
 {
-  "id": "a7caf025-35cf-4d72-8c1e-01833fa82f9b",
-  "prevId": "cddf692f-0f21-4062-b2d9-544f895be70a",
+  "id": "0376c8c6-b33f-4fce-9dd9-e8a389009034",
+  "prevId": "a7caf025-35cf-4d72-8c1e-01833fa82f9b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2311,6 +2311,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "enabled": {
+          "name": "enabled",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         }
       },
       "indexes": {

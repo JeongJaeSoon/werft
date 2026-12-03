@@ -96,6 +96,7 @@ integration("turn trace context end to end", () => {
     });
     const sessions = startingInWorkspace(
       createSessionService({
+        place: { observe: async () => {} },
         authorization: createAuthorizationPolicy(),
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
@@ -110,6 +111,7 @@ integration("turn trace context end to end", () => {
         releases: sessionReleases(db, catalog),
       }),
       createSessionService({
+        place: { observe: async () => {} },
         authorization: allowingPolicy,
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),

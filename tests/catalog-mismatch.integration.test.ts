@@ -276,6 +276,7 @@ integration("a session whose pair left the catalog, end to end", () => {
   const serviceFor = (catalog: SessionCatalog) =>
     startingInWorkspace(
       createSessionService({
+        place: { observe: async () => {} },
         authorization: createAuthorizationPolicy(),
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
@@ -290,6 +291,7 @@ integration("a session whose pair left the catalog, end to end", () => {
         releases: sessionReleases(db, catalog),
       }),
       createSessionService({
+        place: { observe: async () => {} },
         authorization: allowingPolicy,
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),

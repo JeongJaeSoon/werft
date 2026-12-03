@@ -44,6 +44,7 @@ function service(stored: Receipt | null = receipt, identity = bound) {
     },
   ) as never;
   return createSessionService({
+    place: { observe: async () => {} },
     authorization,
     inputs: unreachable,
     controls: unreachable,

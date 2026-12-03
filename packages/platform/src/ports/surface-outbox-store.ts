@@ -157,6 +157,11 @@ export type SurfaceOutboxBody = {
   held_from_ts?: string;
   held_turns?: number;
   /**
+   * On a `notice`: a line its person must read either way, posted in the
+   * thread when Slack will not show it to them alone.
+   */
+  thread_if_refused?: true;
+  /**
    * On an `approval_dm`: whether its person was told as the requester or as
    * one of the agent's admins, which is checked again before it goes.
    */

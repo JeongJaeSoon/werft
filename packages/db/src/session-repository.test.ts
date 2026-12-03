@@ -56,6 +56,7 @@ afterEach(async () => {
 
 const service = (catalog: SessionCatalog = CATALOG) =>
   createSessionService({
+    place: { observe: async () => {} },
     authorization: createAuthorizationPolicy(),
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db),

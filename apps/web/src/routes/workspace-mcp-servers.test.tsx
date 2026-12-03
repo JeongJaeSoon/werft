@@ -159,6 +159,10 @@ describe("워크스페이스 MCP 서버", () => {
     renderAt(PAGE, routes([oauthServer({ connection: UNCONNECTED })]));
     const wiki = await rowOf("wiki");
     expect(wiki.textContent).toContain("연결 안 됨");
+    // Who connects decides what every agent reads and writes as.
+    expect(wiki.textContent).toContain(
+      "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다.",
+    );
     expect(
       within(wiki).queryByRole("region", { name: "이 계정으로 동작함" }) ===
         null,
@@ -246,6 +250,9 @@ describe("워크스페이스 MCP 서버", () => {
     const user = await setupUser();
     await user.click(await screen.findByRole("button", { name: "서버 등록" }));
     const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain(
+      "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다.",
+    );
     await user.type(
       within(dialog).getByLabelText("서버 URL"),
       "https://mcp.example.com/mcp",

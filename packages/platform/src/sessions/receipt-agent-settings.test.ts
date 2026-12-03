@@ -105,6 +105,7 @@ function service(
     },
   ) as never;
   return createSessionService({
+    place: { observe: async () => {} },
     authorization,
     inputs: unreachable,
     controls: unreachable,

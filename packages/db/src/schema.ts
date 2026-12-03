@@ -4978,8 +4978,9 @@ export const workspaceMcpServers = pgTable(
   ],
 );
 
-// The workspace servers an agent turned on; at most 8 per agent, which the
-// writer holds under the agent's lock. Both keys carry the workspace, so a
+// An agent's own word on a workspace server. No row: the agent uses the
+// server, as it uses every server of its workspace; `enabled` false: an
+// agent admin turned it off. Both keys carry the workspace, so a
 // row cannot pair an agent with another workspace's server.
 export const agentWorkspaceMcpServers = pgTable(
   "agent_workspace_mcp_servers",
@@ -4992,6 +4993,7 @@ export const agentWorkspaceMcpServers = pgTable(
     addedAt: timestamp("added_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    enabled: boolean().notNull().default(true),
   },
   (table) => [
     primaryKey({ columns: [table.agentId, table.serverId] }),
