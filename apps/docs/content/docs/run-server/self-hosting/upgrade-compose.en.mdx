@@ -128,6 +128,16 @@ An installation upgrading to `v0.6.4` follows the sections below from the releas
 An installation upgrading to `v0.6.5` follows, on top of these, the sections [Release that judges allows from parked turns again](#멈춘-턴의-허용을-다시-판정하는-릴리스) and [The release that puts a source in front of a repository skill's name](#저장소-스킬-이름에-출처를-붙이는-릴리스), and reads the other to-dos in the `v0.6.5` section of the changelog. Don't roll back below `v0.6.5`: an earlier build fails on the repository skills' new names. If you must roll back, restore the database from the backup taken before the upgrade.
 
 <a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
+<a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
+### Release that stores untracked files by content, in parts
+
+From this release a checkpoint stores uncommitted (untracked) files by their content. Content an earlier checkpoint already uploaded is not uploaded again, and a file over 256 MiB is uploaded in 256 MiB parts. The untracked limit changes from 256 MiB to 10 GiB per checkpoint. An admin sets it as **Checkpoint size** (`checkpoint_workspace_limit_bytes`) under **Settings > Workspace > Execution limits**. It counts the git bundle chain and the untracked files together, the same content once. A session over it stores no checkpoint; its worker keeps the session and goes on holding its slot, and the session's Slack thread is told once. The range is in [Execution limits set on the web](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도).
+
+- There is no migration. The value is one key in the `installation_config` table; unsaved, it is 10 GiB.
+- **Upgrade the control host first, and the workers in the same upgrade.** Following [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) does it. An earlier worker still refuses a checkpoint at 256 MiB of untracked files. A new worker on an earlier control host has its checkpoints that hold a large file in parts refused by that control host.
+- **A workspace quota below the limit is reached first.** Untracked files are in the session's workspace, so using 10 GiB needs `EXECUTION_WORKSPACE_QUOTA_MB` (Helm `worker.workspace.quotaMb`, default 4096) as large. A restore needs one part more (at most 256 MiB) while it writes ([worker workspaces](/run-server/self-hosting/reference/storage)).
+- A rolled-back build cannot read a checkpoint that holds a file over 256 MiB in parts, or that reuses the same content under another path, so its session cannot go on from that checkpoint.
+
 ### Release that judges allows from parked turns again
 
 From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used, and a parked turn whose requester the current caller limits refuse does not go on. The new worker judges the allow again; the new control-host judges the caller limits for the turn that carries a parked one on.
