@@ -768,17 +768,72 @@ describe("stack-cleanup stays out of product installs", () => {
     expect(compat).not.toMatch(/files\+?=\([^)]*compose\.cleanup/);
   });
 
+  const compatPart = (pattern: RegExp) => {
+    const found = pattern.exec(read("tests/compat/run.sh"))?.[0];
+    if (!found) throw new Error(`compat/run.sh lost ${pattern}`);
+    return found;
+  };
+
+  // A built fake-mcp shares the control-host Dockerfile (target `fake-mcp`);
+  // taken for that role, stage 4 would start the control-host image, an api, in
+  // its place. Releases up to v0.6.5 mount the checkout instead.
+  test.each([
+    [
+      "built",
+      { build: { dockerfile: "apps/control-host/Dockerfile" } },
+      "fake-build",
+      "    build:\n      context: /new\n",
+    ],
+    [
+      "mounted",
+      { volumes: [{ target: "/app" }] },
+      "fake",
+      "    volumes: !override\n      - /new:/app:ro\n",
+    ],
+  ])(
+    "compat keeps a %s fake-mcp out of the control-host role",
+    (_, fakeMcp, role, override) => {
+      const dir = mkdtempSync(join(tmpdir(), "compat-roles-"));
+      try {
+        const config = JSON.stringify({
+          services: {
+            api: { build: { dockerfile: "apps/control-host/Dockerfile" } },
+            "fake-mcp": fakeMcp,
+          },
+        });
+        const run = Bun.spawnSync([
+          "bash",
+          "-c",
+          [
+            "set -euo pipefail",
+            `docker() { echo '${config}'; }`,
+            'root=/new files=(-f infra/compose.yml) COMPAT_OLD_WORKER=old-worker out="$1"',
+            compatPart(/^roles\(\) \{\n[\s\S]*?^\}/m),
+            compatPart(/^overlay\(\) \{\n[\s\S]*?^\}/m),
+            'roles "$out"',
+            'overlay "$out" new-control-host new-proxy "$out/overlay.yml"',
+          ].join("\n"),
+          "bash",
+          dir,
+        ]);
+        expect(run.stderr.toString()).toBe("");
+        expect(run.stdout.toString()).toBe(
+          `control-host api\n${role} fake-mcp\n`,
+        );
+        expect(readFileSync(join(dir, "overlay.yml"), "utf8")).toBe(
+          `services:\n  api:\n    image: new-control-host\n    build: !reset null\n  fake-mcp:\n${override}`,
+        );
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
   // compat's own functions and stage 1 lines, with a `docker` that lists the
   // cleanup service only when its compose file is passed.
   test.each([true, false])(
     "the old overlay follows the old release's cleanup file (there: %p)",
     (there) => {
-      const compat = read("tests/compat/run.sh");
-      const part = (pattern: RegExp) => {
-        const found = pattern.exec(compat)?.[0];
-        if (!found) throw new Error(`compat/run.sh lost ${pattern}`);
-        return found;
-      };
       const old = mkdtempSync(join(tmpdir(), "compat-old-"));
       try {
         mkdirSync(join(old, "tests/e2e"), { recursive: true });
@@ -793,9 +848,9 @@ describe("stack-cleanup stays out of product installs", () => {
             'old="$1" out="$1" root="$1" files=(-f infra/compose.yml)',
             "COMPAT_OLD_CONTROL_HOST=old-control-host",
             "COMPAT_OLD_EGRESS_PROXY=old-proxy COMPAT_OLD_WORKER=old-worker",
-            part(/^roles\(\) \{\n[\s\S]*?^\}/m),
-            part(/^overlay\(\) \{\n[\s\S]*?^\}/m),
-            part(/^old_only=\(\)\n[\s\S]*?\$\{old_only\[@\]\+.*$/m),
+            compatPart(/^roles\(\) \{\n[\s\S]*?^\}/m),
+            compatPart(/^overlay\(\) \{\n[\s\S]*?^\}/m),
+            compatPart(/^old_only=\(\)\n[\s\S]*?\$\{old_only\[@\]\+.*$/m),
           ].join("\n"),
           "bash",
           old,
