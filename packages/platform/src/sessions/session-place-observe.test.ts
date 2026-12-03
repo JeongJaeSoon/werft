@@ -38,6 +38,8 @@ function setup(options: { deny?: boolean; failAsk?: boolean } = {}) {
   };
   const place: SessionPlaceObserver = {
     async observe(of, input) {
+      // Answers a tick later: a caller that does not wait for it queues first.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       steps.push({ observe: "sessionId" in of ? of.sessionId : of, ...input });
       if (options.failAsk) throw new Error("slack down");
     },
@@ -171,6 +173,15 @@ describe("a turn queued on a session asks Slack again about its channels first",
       body: { decision: "abandon" } as never,
     });
     expect(abandon.steps).toEqual([{ decided: "abandon" }]);
+  });
+
+  test("[Continue in a new context] on a Slack notice asks before the turn is queued again", async () => {
+    const { service, steps } = setup();
+    await service.startFreshTurn(caller("slack"), SESSION, { turnId: 3 });
+    expect(steps).toEqual([
+      { observe: SESSION, asked: [], staleOnly: false },
+      { decided: "start_fresh" },
+    ]);
   });
 
   test("a session made under a conversation, as a task the agent spawns, asks about the conversation's channel before its first turn is queued", async () => {
