@@ -45,9 +45,8 @@ function optionsOf(runtimeStart: RuntimeStart) {
 }
 
 describe("the engine's own memory", () => {
-  test.each(PERMISSION_MODE_VALUES)(
-    "in %s mode it is off by the engine's environment unless the start names the folder, and then its settings name that folder",
-    (mode) => {
+  for (const mode of PERMISSION_MODE_VALUES) {
+    test(`in ${mode} mode it is off by the engine's environment unless the start names the folder, and then its settings name that folder`, () => {
       const off = optionsOf(start(undefined, mode));
       expect(off.disabled).toBe("1");
       expect(off.settings).not.toHaveProperty("autoMemoryEnabled");
@@ -61,8 +60,8 @@ describe("the engine's own memory", () => {
         autoMemoryEnabled: true,
         autoMemoryDirectory: FOLDER,
       });
-    },
-  );
+    });
+  }
 
   test("is outside the checkpoint fingerprint: an agent's memory is turned on and off between starts", () => {
     for (const scheme of [1, 2]) {
