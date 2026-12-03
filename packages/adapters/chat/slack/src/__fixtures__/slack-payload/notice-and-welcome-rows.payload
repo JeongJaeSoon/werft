@@ -95,7 +95,8 @@
       "workStarted": "Started working on this",
       "workStopped": "This task is stopped. To continue, mention me or resume it on the web.",
       "workspaceToolsRequester": "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
-      "workspaceToolsSharedChannel": "This channel is shared with another organization, so tools connected to the workspace were not used"
+      "workspaceToolsSharedChannel": "This channel is shared with another organization, so tools connected to the workspace were not used",
+      "workspaceToolsUnconfirmed": "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used"
     },
     "ja": {
       "agentInactive": "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
@@ -192,7 +193,8 @@
       "workStarted": "作業を始めました",
       "workStopped": "この作業は停止しています。続けるには、私をメンションするか、Webで再開してください。",
       "workspaceToolsRequester": "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
-      "workspaceToolsSharedChannel": "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした"
+      "workspaceToolsSharedChannel": "このチャンネルは外部と共有されているため、ワークスペースに接続されたツールは使いませんでした",
+      "workspaceToolsUnconfirmed": "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした"
     },
     "ko": {
       "agentInactive": "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
@@ -250,7 +252,7 @@
       "progressUndecided": "복구 결정 없이 기한이 지나 작업을 닫았어요. 이어서 하려면 저를 멘션하세요.",
       "releaseUnavailable": "이 에이전트의 릴리스가 쓰는 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 쓸 수 있는 연결과 모델로 새 릴리스를 만들고 활성화해야 해요",
       "repositoryRequired": "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 새 릴리스를 만들고 활성화해야 해요",
-      "rolloutLowered": "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했습니다.",
+      "rolloutLowered": "이 에이전트가 지금 꺼져 있어 요청을 처리하지 못했어요.",
       "routeConnect": "작업에 이어서 맡기려면 웹 콘솔에서 Slack 계정을 연결해 주세요.",
       "routeFailed": "작업에 넘기지 못했어요.",
       "routeMirror": "원래 스레드에서 이어서 할게요 ↗",
@@ -289,7 +291,8 @@
       "workStarted": "작업을 시작했어요",
       "workStopped": "이 작업은 멈춰 있어요. 이어서 하려면 저를 멘션하거나 웹에서 다시 시작하세요.",
       "workspaceToolsRequester": "게스트나 다른 조직 사람이 함께한 요청이라 워크스페이스에 연결된 도구를 쓰지 않았어요",
-      "workspaceToolsSharedChannel": "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요"
+      "workspaceToolsSharedChannel": "이 채널은 외부와 공유되어 있어 워크스페이스에 연결된 도구를 쓰지 않았어요",
+      "workspaceToolsUnconfirmed": "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요"
     }
   },
   "notices": [

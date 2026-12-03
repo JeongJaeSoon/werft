@@ -64,7 +64,11 @@ import {
   unaskedTurnText,
 } from "@werft-ai/platform";
 import { z } from "zod";
-import { observeChannelSharing, type SlackAudience } from "./slack-audience.ts";
+import {
+  observeChannelSharing,
+  type SlackAudience,
+  type SlackChannelQuestion,
+} from "./slack-audience.ts";
 import {
   SlackApiError,
   type SlackBotApi,
@@ -337,7 +341,7 @@ type BatchPost = {
   requester: CarriedPost["requester"];
   /** Its inbox row; null for the claim's own. */
   inboundEventId: string | null;
-  /** Who its author is to the workspace; absent for a reply M1 kept quiet. */
+  /** Who its author is to the workspace, a reply M1 kept quiet's too. */
   kind?: SlackUserKind;
 };
 
@@ -508,12 +512,22 @@ export function createSlackSessionHandler(
 ): SlackInboundHandler {
   const newRequestId = deps.newRequestId ?? (() => crypto.randomUUID());
   // An input's channel, as `authorizeSlackInput` asks it of Slack.
+  const heardOf = (heard?: () => SlackChannelQuestion["heard"]) => {
+    const told = heard?.();
+    return told === undefined ? {} : { heard: told };
+  };
+  // `heard`: Slack's word this input already had, recorded, not asked again.
   const sharingOf =
-    (claim: SurfaceInboundClaim, channelId: string) =>
+    (
+      claim: SurfaceInboundClaim,
+      channelId: string,
+      heard?: () => SlackChannelQuestion["heard"],
+    ) =>
     async (agentId: string) =>
       observeChannelSharing(deps, {
         agentId,
         channelId,
+        ...heardOf(heard),
         botToken: await deps.botToken(claim.workspaceId, claim.slackAppId),
       });
 
@@ -894,10 +908,11 @@ export function createSlackSessionHandler(
           kind: "slack_user",
           id: post.slackUserId,
         };
-        let kind: SlackUserKind | undefined;
+        // Every author is read, one M1 kept quiet too: its words go with the
+        // turn, so a guest's or a stranger's makes the turn theirs.
+        const user = await deps.slack.userInfo(botToken, post.slackUserId);
+        const kind = slackUserKindOf(user, claim.teamId);
         if (post.route !== "quiet") {
-          const user = await deps.slack.userInfo(botToken, post.slackUserId);
-          kind = slackUserKindOf(user, claim.teamId);
           const decided = await authorizeSlackInput(deps, {
             event: {
               appId: claim.appId,
@@ -939,7 +954,7 @@ export function createSlackSessionHandler(
           role: requester.kind === "user" ? "request" : "context",
           requester,
           inboundEventId: post.inboundEventId,
-          ...(kind === undefined ? {} : { kind }),
+          kind,
           raw: post.raw,
         });
       }
@@ -2476,11 +2491,23 @@ export function createSlackSessionHandler(
     // A channel whose kind Slack now reports otherwise than the binding was set
     // for is not the place the binding allowed. `app_mention` carries no
     // `channel_type`: Slack is asked instead.
+    // Asked with the channel's sharing in one `conversations.info`, which
+    // the decision records instead of asking Slack again.
+    let heard: SlackChannelQuestion["heard"];
+    const kindNow = async () => {
+      if (deps.slack.channelPlace === undefined) {
+        return deps.slack.channelKind(botToken, event.channel);
+      }
+      const askedAt = new Date();
+      const place = await deps.slack.channelPlace(botToken, event.channel);
+      heard = { sharing: place.sharing, askedAt };
+      return place.kind;
+    };
     const eventKind =
       event.channel_type !== undefined
         ? CHANNEL_KIND_OF[event.channel_type]
         : binding !== null && binding.channelKind !== "dm"
-          ? await deps.slack.channelKind(botToken, event.channel)
+          ? await kindNow()
           : undefined;
     if (
       binding !== null &&
@@ -2661,7 +2688,7 @@ export function createSlackSessionHandler(
       resource,
       requestId,
       connectUrl: deps.connectUrl,
-      observeSharing: sharingOf(claim, event.channel),
+      observeSharing: sharingOf(claim, event.channel, () => heard),
     });
     if (decision.status === "dropped") {
       // Queued while the channel was in use, taken after the bot left: the
@@ -2935,6 +2962,8 @@ export function createSlackSessionHandler(
         await deps.sessions.appendMessage(caller, link.sessionId, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
           body: { message: sent.text, mode: "enqueue" },
+          // The decision asked Slack about this channel as the input came.
+          placeObserved: [event.channel],
           origin: messageOrigin(slackMessage, {
             topic: {
               topicId,

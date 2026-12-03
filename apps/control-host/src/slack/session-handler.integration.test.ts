@@ -868,6 +868,27 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(notices).toEqual([]);
   });
 
+  test("a mention asks Slack conversations.info once: the channel's kind and whether it is shared come in one answer, and the binding records it", async () => {
+    const fixture = await agentInSlack();
+    const { handle } = handler();
+    const before = slack.calls.length;
+    await deliver(fixture, mention("100.000100"));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    expect(
+      slack.calls
+        .slice(before)
+        .filter((call) => call.method === "conversations.info"),
+    ).toHaveLength(1);
+    const [binding] = await db
+      .select({
+        shared: surfaceBindings.externalShared,
+        at: surfaceBindings.externalSharedAt,
+      })
+      .from(surfaceBindings);
+    expect(binding?.shared).toBe(false);
+    expect(binding?.at).not.toBeNull();
+  });
+
   test("a turn's input has the bot's mention cut first, then Slack's escapes read once", async () => {
     const fixture = await agentInSlack();
     const { handle } = handler();
@@ -11591,6 +11612,61 @@ describe.each(ENGINES)(
         await due();
         await drain(handle);
         expect(await messagesOf(sessionId)).toHaveLength(2);
+      });
+
+      test("a quiet reply whose author is a guest by the time a member's request takes it makes the turn the guest's, for the workspace's MCP servers", async () => {
+        const LATER_GUEST = "U0LATERGUEST";
+        slack.users.set(LATER_GUEST, {});
+        try {
+          const { fixture, handle, sessionId } = await workThread("queued");
+          await deliver(
+            fixture,
+            message("100.000200", {
+              thread_ts: THREAD,
+              user: LATER_GUEST,
+              text: "the numbers are in the sheet",
+            }),
+          );
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          await deliver(
+            fixture,
+            message("100.000201", {
+              thread_ts: THREAD,
+              text: "now run the tests",
+            }),
+          );
+          await due();
+          expect(await drain(handle)).toMatchObject({ deferred: 1 });
+          slack.users.set(LATER_GUEST, { isRestricted: true });
+          let n = 0;
+          await runReplyJudgments({
+            store: createPostgresM1JudgmentStore(db),
+            judge: {
+              judge: async (subject) => {
+                const said = n++ === 0 ? judge("quiet") : judge("speak");
+                return said.judge(subject);
+              },
+            },
+            logger,
+            deadline: Number.POSITIVE_INFINITY,
+          });
+          await due();
+          expect(await drain(handle)).toMatchObject({ failed: 0 });
+          const kinds = await db
+            .select({ auth: turns.requesterAuth })
+            .from(turns)
+            .where(eq(turns.sessionId, sessionId))
+            .orderBy(turns.sequence);
+          expect(
+            kinds.map(
+              (row) =>
+                (row.auth as { slack_user_kind?: string } | null)
+                  ?.slack_user_kind,
+            ),
+          ).toEqual(["member", "guest"]);
+        } finally {
+          slack.users.delete(LATER_GUEST);
+        }
       });
 
       test("a reply that would lead the turn, deleted after it was read, is no lost context: the first is looked at again and goes with the next request (94S-2536)", async () => {

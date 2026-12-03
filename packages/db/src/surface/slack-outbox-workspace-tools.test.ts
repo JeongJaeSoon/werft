@@ -25,6 +25,14 @@ type Scene = {
   otherTurn?: boolean;
   /** The receipt is another workspace's. */
   otherOwner?: boolean;
+  /** The receipt names no turn: the worker met it as it started. */
+  noTurn?: boolean;
+  /** ...of another attempt than the turn's. */
+  otherAttempt?: boolean;
+  /** ...written after the turn ended. */
+  afterEnd?: boolean;
+  /** A second refusal of the turn, with this reason. */
+  alsoRefused?: string;
 };
 
 const member = { method: "slack_link", slack_user_kind: "member" };
@@ -47,6 +55,28 @@ const SCENES: Record<string, Scene> = {
   "unconfirmed only": {
     requesterAuth: member,
     refused: "mcp_place_unconfirmed",
+  },
+  "unconfirmed, then shared": {
+    requesterAuth: member,
+    refused: "mcp_place_unconfirmed",
+    alsoRefused: "mcp_place_external",
+  },
+  "a channel shared from the start, refused as the worker started": {
+    requesterAuth: member,
+    refused: "mcp_place_external",
+    noTurn: true,
+  },
+  "another attempt's refusal naming no turn": {
+    requesterAuth: member,
+    refused: "mcp_place_external",
+    noTurn: true,
+    otherAttempt: true,
+  },
+  "a refusal naming no turn after the turn ended": {
+    requesterAuth: member,
+    refused: "mcp_place_external",
+    noTurn: true,
+    afterEnd: true,
   },
   "another turn's refusal": {
     requesterAuth: member,
@@ -106,24 +136,29 @@ beforeAll(async () => {
         ${`C0B1:${ts}`}, 'C0B1', ${ts}, ${ts}, ${agentId}::uuid,
         ${`rel-${agentId}`}, now() - interval '1 hour')`);
     await db.execute(sql`
-      INSERT INTO turns (session_id, sequence, message, status,
+      INSERT INTO turns (session_id, sequence, message, status, attempt_id,
         delivery_started_at, ended_at, requester_auth, created_at)
-      VALUES (${sessionId}::uuid, 1, 'turn 1', 'completed', now(), now(),
-        ${JSON.stringify(scene.requesterAuth ?? null)}::jsonb,
+      VALUES (${sessionId}::uuid, 1, 'turn 1', 'completed', 'att-1', now(),
+        now(), ${JSON.stringify(scene.requesterAuth ?? null)}::jsonb,
         now() - interval '1 minute')`);
-    if (scene.refused !== undefined) {
+    for (const reason of [scene.refused, scene.alsoRefused]) {
+      if (reason === undefined) continue;
       await db.execute(sql`
         INSERT INTO receipts (id, owner_id, operation, target_ref, status,
-          result, error)
+          result, error, created_at)
         VALUES (gen_random_uuid(),
           ${scene.otherOwner ? OTHER_WORKSPACE : WORKSPACE}, 'call_mcp',
           ${JSON.stringify({
             session_id: sessionId,
-            turn_id: scene.otherTurn ? "2" : "1",
+            turn_id: scene.noTurn ? null : scene.otherTurn ? "2" : "1",
             request_id: null,
           })}::jsonb, 'failed',
-          ${JSON.stringify({ reason: scene.refused })}::jsonb,
-          '{"code":"CREDENTIAL_UNBOUND"}'::jsonb)`);
+          ${JSON.stringify({
+            reason,
+            attempt_id: scene.otherAttempt ? "att-0" : "att-1",
+          })}::jsonb,
+          '{"code":"CREDENTIAL_UNBOUND"}'::jsonb,
+          now() + ${scene.afterEnd ? "1 minute" : "-30 seconds"}::interval)`);
     }
   }
 }, 60_000);
@@ -145,7 +180,13 @@ test("a turn's answer says why it left the workspace's MCP servers unused: the p
     "a shared channel": ["shared_channel"],
     "a guest asked": ["requester"],
     "a push decision following a person of another organization": ["requester"],
-    "unconfirmed only": [null],
+    "unconfirmed only": ["unconfirmed"],
+    "unconfirmed, then shared": ["shared_channel"],
+    "a channel shared from the start, refused as the worker started": [
+      "shared_channel",
+    ],
+    "another attempt's refusal naming no turn": [null],
+    "a refusal naming no turn after the turn ended": [null],
     "another turn's refusal": [null],
     "another workspace's receipt": [null],
   });

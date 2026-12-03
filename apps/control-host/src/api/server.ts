@@ -68,6 +68,7 @@ import {
   createPostgresSessionAttributionStore,
   createPostgresSessionControl,
   createPostgresSessionOutcomes,
+  createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
   createPostgresSessionShareStore,
   createPostgresSessionTitleStore,
@@ -247,6 +248,7 @@ import {
   wireSlackConfig,
   wireSlackInteractions,
   wireSlackServices,
+  wireSlackSessionPlace,
   wireSlackThreadReader,
 } from "../wiring/slack-api.ts";
 import { createAccountLinkCookies } from "./account-link-cookie.ts";
@@ -831,6 +833,15 @@ const {
   outbox: createPostgresSlackOutboxStore(db),
   logger,
 });
+// Asked for every turn a session takes, from the web, a key or Slack, and
+// by its MCP calls once Slack's word on a channel has grown old.
+const sessionPlace = wireSlackSessionPlace({
+  apiUrl: slackApiUrlFrom(process.env),
+  appStore: slackAppStore,
+  secrets: slackSecretStore,
+  bindings: surfaceBindingStore,
+  channels: createPostgresSessionPlaceChannels(db),
+});
 const githubSettingsStore = createPostgresGitHubSettingsStore(db);
 const extensionDeps = extensionDepsFor(db);
 const agents = createAgentService({
@@ -873,6 +884,7 @@ const sessions = createSessionService({
   callerLimits: createPostgresCallerLimitGate(db, logger),
   launchable: (spec) => launchableKind(spec.runtime.kind),
   limits: installationConfig.sessionLimits,
+  place: sessionPlace,
 });
 const sessionOutputs = createSessionOutputService({
   sessions,
@@ -2073,6 +2085,7 @@ const workers = createWorkerGateway({
     credentialFor: workspaceMcp.credentialFor,
     operatorListed: (url) => workspaceMcpListed(workspaceMcpHosts, url),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
+    observePlace: sessionPlace,
   },
   privateUpstream: {
     deny: installationHosts,
