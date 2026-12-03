@@ -8,6 +8,7 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
+import { memoryPathSchema } from "../domain/memory.ts";
 import { TASK_INTERPRETATION_TEXT_MAX } from "../domain/task.ts";
 import {
   agentIdSchema,
@@ -206,6 +207,19 @@ export const conversationRuntimeTurnSchema = z
     decision_tools: z
       .array(conversationTurnDecisionSchema)
       .max(CONVERSATION_TURN_DECISION_VALUES.length)
+      .optional(),
+    /**
+     * The agent's memory folder as it stands when the turn is taken, for a
+     * new session of the topic to read; a conversation turn never writes it.
+     * Absent while the agent's memory is off.
+     */
+    memory: z
+      .object({
+        files: z.array(
+          z.object({ path: memoryPathSchema, body: z.string() }).strict(),
+        ),
+      })
+      .strict()
       .optional(),
   })
   .strict();

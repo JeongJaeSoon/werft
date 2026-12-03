@@ -1037,6 +1037,14 @@ export function createConversationRuntimeTurns(deps: {
   queue: ConversationTurnQueue;
   /** Checks a turn's topic session as a runtime takes it, and learns how it ended. */
   topicSessions?: Pick<TopicSessionChecks, "handOut" | "ended">;
+  /**
+   * The memory folder of a turn's agent as it stands now, for a new session
+   * of the topic to read; null while the agent's memory is off. Absent, no
+   * turn carries one.
+   */
+  memory?: (
+    scope: ConversationRuntimeTurn["scope"],
+  ) => Promise<readonly { path: string; body: string }[] | null>;
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** How often a waiting poll looks at the queue again. */
@@ -1138,8 +1146,20 @@ export function createConversationRuntimeTurns(deps: {
               deps.topicSessions === undefined
                 ? turn
                 : await deps.topicSessions.handOut(turn);
-            await deps.leased?.(handed);
-            return handed;
+            // A folder that cannot be read is left out: the turn is leased
+            // already, and runs without it rather than not at all.
+            const files = await deps.memory?.(handed.scope).catch(() => null);
+            const carried =
+              files == null
+                ? handed
+                : {
+                    ...handed,
+                    memory: {
+                      files: files.map(({ path, body }) => ({ path, body })),
+                    },
+                  };
+            await deps.leased?.(carried);
+            return carried;
           }
           const left = deadline - now().getTime();
           if (left <= 0 || input.stop?.aborted === true) return null;

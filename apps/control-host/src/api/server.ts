@@ -1,4 +1,8 @@
-import { EGRESS_TURN_STOPPED_REASON } from "@werft-ai/contracts";
+import {
+  type AgentId,
+  EGRESS_TURN_STOPPED_REASON,
+  type WorkspaceId,
+} from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
   agentDeleted,
@@ -55,6 +59,7 @@ import {
   createPostgresLoginSettingsStore,
   createPostgresMcpEgressStore,
   createPostgresMemberStore,
+  createPostgresMemoryStore,
   createPostgresMentionTurnStatuses,
   createPostgresPendingRequests,
   createPostgresPullRequestDrain,
@@ -173,6 +178,7 @@ import {
   createJudgmentReviewService,
   createLinkedAccountService,
   createMemberService,
+  createMemoryService,
   createModelMoveRunner,
   createOutcomeRefresher,
   createPendingRequestService,
@@ -2033,8 +2039,14 @@ const conversationTurnNotifier =
         logger,
       );
 void conversationTurnNotifier?.start();
+const agentMemory = createMemoryService(createPostgresMemoryStore(db));
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
+  memory: (scope) =>
+    agentMemory.conversationFolder(
+      scope.workspace_id as WorkspaceId,
+      scope.agent_id as AgentId,
+    ),
   ...(conversationTurnNotifier === undefined
     ? {}
     : { wakeup: conversationTurnNotifier }),
@@ -2093,6 +2105,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
+  memory: agentMemory,
   attribution: {
     store: sessionAttribution,
     ledger: commitAttributions,

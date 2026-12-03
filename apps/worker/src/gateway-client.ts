@@ -24,6 +24,9 @@ import {
   type InvalidateApprovalCheckpointRequest,
   type InvalidateApprovalCheckpointResponse,
   invalidateApprovalCheckpointResponseSchema,
+  type MemoryFilesRequest,
+  type MemoryFilesResponse,
+  memoryFilesResponseSchema,
   type NextInputRequest,
   type NextInputResponse,
   nextInputResponseSchema,
@@ -78,6 +81,7 @@ const REFUSABLE_CAPABILITIES = [
   "classifier_approval",
   "grant_policy",
   "repository_instructions",
+  "agent_memory",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.
@@ -257,6 +261,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
     request: RepositoryPinsRequest,
   ): Promise<RepositoryPinsResponse> {
     return this.post("/repository-pins", request, repositoryPinsResponseSchema);
+  }
+
+  memoryFiles(request: MemoryFilesRequest): Promise<MemoryFilesResponse> {
+    return this.post("/memory-files", request, memoryFilesResponseSchema);
   }
 
   allowCheck(request: AllowCheckRequest): Promise<AllowCheckResponse> {

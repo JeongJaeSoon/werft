@@ -182,6 +182,7 @@ export function runtimeEnvironment(
     | "gitEnvironment"
     | "home"
     | "maxOutputTokens"
+    | "memoryDirectory"
     | "profile"
     | "providerMaxRetries"
     | "tmpDir"
@@ -199,9 +200,13 @@ export function runtimeEnvironment(
       ? {}
       : assertUserEnvironment(config.userEnvironment)),
     ANTHROPIC_BASE_URL: normalizeEndpoint(config.profile.endpoint),
-    // Memory is the platform's, under its own scopes and audit; what the
-    // engine would keep sits beside the transcripts and travels with them.
-    CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+    // Off unless the platform names the folder it keeps (memoryDirectory):
+    // left to itself the engine keeps its memory beside the transcripts,
+    // where it travels with them. The variable outranks the settings, so it
+    // goes exactly when the settings name the folder.
+    ...(config.memoryDirectory === undefined
+      ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+      : {}),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CONFIG_DIR: config.claudeConfigDir,
     HOME: config.home,

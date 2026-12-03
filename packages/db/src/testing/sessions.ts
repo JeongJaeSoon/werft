@@ -1,5 +1,6 @@
 // Test fixtures only: sessions with their first input, for tests that drive
 // a worker gateway.
+import type { WorkerCapabilities } from "@werft-ai/contracts";
 import type { AcceptSessionInput, WorkerGateway } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import type { Database } from "../queries.ts";
@@ -59,13 +60,45 @@ export async function newPartitionedSession(
   return { sessionId, ownerId, partition };
 }
 
-/** A session with its first input, bound to a launch its worker claimed. */
+/**
+ * A session with its first input, bound to a launch its worker claimed.
+ * `claim.before` runs on the session before the claim, and
+ * `claim.capabilities` is what the worker announces with it.
+ */
 export async function claimedSession(
   db: Database,
   gateway: WorkerGateway,
   principal: AcceptSessionInput["principal"],
+  claim: SessionClaim = {},
 ): Promise<TestWorker & { sessionId: string }> {
+  const { claimed: _, ...worker } = await sessionClaim(
+    db,
+    gateway,
+    principal,
+    claim,
+  );
+  return worker;
+}
+
+type SessionClaim = {
+  capabilities?: WorkerCapabilities;
+  before?: (sessionId: string) => Promise<unknown>;
+};
+
+/** As `claimedSession`, with what the claim answered beside the worker. */
+export async function sessionClaim(
+  db: Database,
+  gateway: WorkerGateway,
+  principal: AcceptSessionInput["principal"],
+  claim: SessionClaim = {},
+): Promise<
+  TestWorker & {
+    sessionId: string;
+    claimed: Awaited<ReturnType<WorkerGateway["bootstrapClaim"]>>;
+  }
+> {
   const sessionId = await firstInput(db, principal);
+  await claim.before?.(sessionId);
   const { executionId, generation, nonce } = await launchSession(db, {
     sessionId,
   });
@@ -75,7 +108,10 @@ export async function claimedSession(
       execution_id: executionId,
       execution_generation: generation,
       credential: { kind: "launch_nonce", nonce },
+      ...(claim.capabilities === undefined
+        ? {}
+        : { capabilities: claim.capabilities }),
     },
   );
-  return { sessionId, ...workerOf(claimed, executionId) };
+  return { sessionId, claimed, ...workerOf(claimed, executionId) };
 }

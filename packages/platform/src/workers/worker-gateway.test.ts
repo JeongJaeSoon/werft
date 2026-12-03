@@ -139,6 +139,7 @@ const GO = (at: Date) => ({
   deliveryStartedAt: at,
   actorId: null,
   traceContext: null,
+  memoryAccess: "off" as const,
 });
 
 /**
@@ -226,6 +227,7 @@ describe("WorkerGateway", () => {
                   deliveryStartedAt: input.now,
                   actorId: null,
                   traceContext: TRACEPARENT,
+                  memoryAccess: "read_only",
                 }
               : null,
         };
@@ -238,6 +240,8 @@ describe("WorkerGateway", () => {
     expect(response.input?.turn_id).toBe("1");
     // The stored traceparent goes out as is; platform never parses it.
     expect(response.input?.trace_context).toBe(TRACEPARENT);
+    // What the turn's row says of the memory folder goes out with it.
+    expect(response.input?.memory_access).toBe("read_only");
     expect(slept).toEqual([100, 100]);
     expect(seen[0]?.fence).toEqual({
       sessionId: scope.session_id,
@@ -287,6 +291,7 @@ describe("WorkerGateway", () => {
                 deliveryStartedAt: input.now,
                 actorId,
                 traceContext: null,
+                memoryAccess: "off",
               },
             };
           },
@@ -351,6 +356,7 @@ describe("WorkerGateway", () => {
               deliveryStartedAt: input.now,
               actorId: "user-a",
               traceContext: null,
+              memoryAccess: "off",
             },
           };
         },

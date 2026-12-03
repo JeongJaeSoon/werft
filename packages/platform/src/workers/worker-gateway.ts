@@ -7,6 +7,7 @@ import type {
   AppendEventsRequest,
   AppendEventsResponse,
   ApprovalPlace,
+  AttemptId,
   AttemptState,
   BootstrapClaimRequest,
   BootstrapClaimResponse,
@@ -26,6 +27,8 @@ import type {
   InstallationHostsHeldReason,
   InvalidateApprovalCheckpointRequest,
   InvalidateApprovalCheckpointResponse,
+  MemoryFilesRequest,
+  MemoryFilesResponse,
   ModelCutCause,
   NextInputRequest,
   NextInputResponse,
@@ -50,6 +53,7 @@ import type {
   RuntimeConfig,
   SessionAllowRequest,
   SessionAllowResponse,
+  SessionId,
   TraceContentMode,
   WorkerCapabilities,
   WorkerEvent,
@@ -157,6 +161,7 @@ import {
   type SessionBudget,
   type Setting,
 } from "../limits/index.ts";
+import type { MemoryService } from "../memory/index.ts";
 import type {
   ClaimInput as ClaimInputOf,
   EgressBindings,
@@ -888,6 +893,9 @@ export function createWorkerGateway(deps: {
   // Absent, a worker fetches every attached repository at its branch tip,
   // and `/repository-pins` keeps nothing.
   repositoryPins?: RepositoryPinStore;
+  // Absent, no claim names a memory folder and `/memory-files` hands none:
+  // every engine's own memory stays off.
+  memory?: Pick<MemoryService, "sessionMounts" | "mountFolder">;
   // Absent or 0, the public registries are relayed as they answer; else
   // the proxy holds back releases younger than this many days.
   packagesMinReleaseAgeDays?: number;
@@ -2463,6 +2471,13 @@ export function createWorkerGateway(deps: {
             ),
           };
           const githubOwners = await githubOwnersOf(binding.ownerScope);
+          // Only for a worker that lays the folder out and keeps a turn that
+          // may not write it from doing so; any other runs with memory off.
+          const agentMemory =
+            request.capabilities?.agent_memory === true &&
+            (await deps.memory?.sessionMounts(
+              binding.sessionId as SessionId,
+            )) === true;
           const attribution = deps.attribution;
           const record =
             attribution === undefined
@@ -2577,12 +2592,38 @@ export function createWorkerGateway(deps: {
               : { git, git_strip: [...ENGINE_COAUTHOR_EMAILS] }),
             ...(gitAuthor === undefined ? {} : { git_author: gitAuthor }),
             ...(issued.length === 0 ? {} : { git_issued: issued }),
+            ...(agentMemory ? { agent_memory: true as const } : {}),
             ...(deps.telemetry === undefined
               ? {}
               : { telemetry: deps.telemetry.claim() }),
           };
         }
       }
+    },
+
+    // The agent's memory folder for the attempt to lay out. Fenced like
+    // every post-claim call: an attempt that no longer owns the session is
+    // told so, and no mount is kept for it.
+    async memoryFiles(
+      principal: WorkerPrincipal,
+      request: MemoryFilesRequest,
+    ): Promise<MemoryFilesResponse> {
+      const fence = requireScope(principal, request);
+      if (deps.memory === undefined) return { files: [] };
+      const state = await work.extensionsStateAtomic({ fence, now: now() });
+      if (state.outcome !== "ok") rejected(state);
+      const files = await deps.memory.mountFolder(
+        fence.sessionId as SessionId,
+        fence.attemptId as AttemptId,
+      );
+      return {
+        files: files.map((file) => ({
+          path: file.path,
+          revision: file.revision,
+          body_sha256: file.bodySha256,
+          body: file.body,
+        })),
+      };
     },
 
     async extensionBundle(
@@ -3216,6 +3257,7 @@ export function createWorkerGateway(deps: {
                       ...(contentMode === undefined
                         ? {}
                         : { content_mode: contentMode }),
+                      memory_access: result.input.memoryAccess,
                     }
                   : null,
                 lease_expires_at: result.leaseExpiresAt.toISOString(),
