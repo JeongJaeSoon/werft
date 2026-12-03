@@ -82,6 +82,7 @@ import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { SlackMark } from "./slack-mark.tsx";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
+import { SessionContextMeter } from "./turn-figures.tsx";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -484,6 +485,7 @@ export function SessionDetail({
           onListToggle={() => setStepsOpenFor(stepsOpen ? null : id)}
           usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         />
+        <SessionContextMeter turns={turns.data?.items} />
         {usage.data && counted ? (
           <CostPerOutcome usage={usage.data} outcomes={counted} />
         ) : null}
