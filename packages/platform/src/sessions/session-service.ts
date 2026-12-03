@@ -1118,7 +1118,8 @@ export function createSessionService(deps: {
       // What the card declares; the accept resolves them in its transaction.
       const envNames =
         (await deps.releases?.envNames?.(actor.ownerId, release.id)) ?? [];
-      const selection = input.body.extensions;
+      // `input.body.extensions` is accepted and ignored: a skill is on or off
+      // for the agent, the same for every session.
       let extensions: SessionExtension[] | undefined;
       let extensionPlugins: { name: string; plugin_name: string }[] = [];
       let extensionRefusal: SessionServiceError | null = null;
@@ -1126,7 +1127,6 @@ export function createSessionService(deps: {
         const resolved = await resolveSessionExtensions(deps.extensions, {
           workspaceId: actor.ownerId,
           agentId: release.agent_id,
-          ...(selection === undefined ? {} : { selection }),
           runtimeKind: runtime.kind,
           tools: release.effective_tools.tools,
         });
@@ -1145,12 +1145,6 @@ export function createSessionService(deps: {
         } else {
           extensionRefusal = extensionRefusalError(resolved.refusal);
         }
-      } else if (selection !== undefined) {
-        extensionRefusal = extensionRefusalError({
-          code: "feature_unsupported",
-          name: "",
-          message: "This server does not offer extension bundles",
-        });
       }
       const callerLimited =
         release && deps.callerLimits

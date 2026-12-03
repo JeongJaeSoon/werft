@@ -2369,10 +2369,10 @@
       "breakpoints": true
     },
     {
-      "idx": 430,
+      "idx": 429,
       "version": "7",
-      "when": 1796251245702,
-      "tag": "0430_agent_memory_folder",
+      "when": 1796252593977,
+      "tag": "0429_skill_optional_mode_removed",
       "breakpoints": true
     }
   ]
