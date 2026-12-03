@@ -89,4 +89,23 @@ describe("a public registry and the agent's switch", () => {
     ).toMatchObject({ session_id: "sess-age", min_release_age_days: 7 });
     expect(asked).toEqual(Array(5).fill("sess-age"));
   });
+
+  test("a regrant of an open download asks the switch too, and is refused once it is off", async () => {
+    let on = true;
+    const gw = gateway(7, async () => on);
+    const regrant = () =>
+      gw
+        .authorizePackagesEgress({
+          token: "wek",
+          registry: "npm",
+          regrant: true,
+        })
+        .catch((error: unknown) => error);
+    expect(await regrant()).toMatchObject({ session_id: "sess-age" });
+    on = false;
+    expect(await regrant()).toMatchObject({
+      status: 403,
+      reasonCode: "packages_off",
+    });
+  });
 });
