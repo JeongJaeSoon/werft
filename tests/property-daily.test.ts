@@ -1,0 +1,182 @@
+import { describe, expect, test } from "bun:test";
+import {
+  propertyFiles,
+  readBunLog,
+  replayCommand,
+  summarize,
+} from "../.github/scripts/property-daily.ts";
+
+// What bun test prints for a failed property, an ordinary assertion and a
+// timeout, with the stack frames left out.
+const LOG = [
+  "bun test v1.3.14 (0d9b296a)",
+  "",
+  "packages/db/src/a.test.ts:",
+  "(fail) the account > its spend is the sum [18303.19ms]",
+  "  ^ this test timed out after 15000ms.",
+  "",
+  "packages/adapters/b.test.ts:",
+  "error: Property failed after 39110 tests",
+  '{ seed: 12345, path: "39109:8:8:8", endOnFailure: true }',
+  'Counterexample: [{"kind":"reply"},"<!he[a@he"]',
+  "Shrunk 3 time(s)",
+  "",
+  "Hint: Enable verbose mode in order to have the list of all failing values encountered during the run",
+  "      at assert (node_modules/fast-check/lib/fast-check.js:2711:53)",
+  '(fail) closing the chains > lets through (no) mention "x" [976.53ms]',
+  "",
+  "packages/c.test.ts:",
+  "error: expect(received).toBe(expected)",
+  "(fail) plain > fails [1.00ms]",
+  "",
+  " 685 pass",
+  " 3 fail",
+  "Ran 689 tests across 25 files. [123.46s]",
+].join("\n");
+
+describe("readBunLog", () => {
+  test("reads a property failure, a timeout and a plain failure, each with its file", () => {
+    expect(readBunLog(LOG)).toEqual({
+      failures: [
+        {
+          file: "packages/db/src/a.test.ts",
+          label: "the account > its spend is the sum",
+          error: "this test timed out after 15000ms.",
+        },
+        {
+          file: "packages/adapters/b.test.ts",
+          label: 'closing the chains > lets through (no) mention "x"',
+          seed: "12345",
+          path: "39109:8:8:8",
+          counterexample: '[{"kind":"reply"},"<!he[a@he"]',
+        },
+        {
+          file: "packages/c.test.ts",
+          label: "plain > fails",
+          error: "error: expect(received).toBe(expected)",
+        },
+      ],
+      tests: 689,
+      files: 25,
+      seconds: 123.46,
+    });
+  });
+
+  test("a log with no failure has none", () => {
+    expect(
+      readBunLog(
+        "a.test.ts:\n 2 pass\n 0 fail\nRan 2 tests across 1 file. [5.00ms]",
+      ),
+    ).toEqual({ failures: [], tests: 2, files: 1, seconds: 0.005 });
+  });
+});
+
+describe("readBunLog on GitHub Actions (bun prints log groups and annotations)", () => {
+  const log = [
+    "::group::packages/adapters/b.test.ts:",
+    "(pass) closing the chains > the last pass finds nothing [1.00ms]",
+    "",
+    "::endgroup::",
+    "",
+    "::group::packages/adapters/c.test.ts:",
+    "error: Property failed after 25366 tests",
+    '{ seed: 1, path: "25365:8:8:8", endOnFailure: true }',
+    "Counterexample: [1]",
+    "Shrunk 3 time(s)",
+    "",
+    "::error::Counterexample: [1]",
+    "Shrunk 3 time(s)",
+    "(fail) closing the chains > lets through [1239.94ms]",
+    "",
+    "::endgroup::",
+    "",
+    "1 tests failed:",
+    "(fail) closing the chains > lets through [1239.94ms]",
+    "",
+    " 698 pass",
+    " 1 fail",
+    "Ran 699 tests across 25 files. [141.45s]",
+  ].join("\n");
+
+  test("reads each failure once, with its file, from the log groups", () => {
+    expect(readBunLog(log).failures).toEqual([
+      {
+        file: "packages/adapters/c.test.ts",
+        label: "closing the chains > lets through",
+        seed: "1",
+        path: "25365:8:8:8",
+        counterexample: "[1]",
+      },
+    ]);
+  });
+});
+
+describe("replayCommand", () => {
+  const failure = readBunLog(LOG).failures;
+
+  test("a property failure replays by its seed and path alone", () => {
+    expect(replayCommand(failure[1]!, "777")).toBe(
+      'PROPERTY_SEED=12345 PROPERTY_PATH=39109:8:8:8 bun test packages/adapters/b.test.ts -t "closing the chains lets through \\\\(no\\\\) mention \\"x\\""',
+    );
+  });
+
+  test("a failure with no path replays by the run's seed", () => {
+    expect(replayCommand(failure[2]!, "777")).toStartWith(
+      'PROPERTY_SEED=777 bun test packages/c.test.ts -t "plain fails"',
+    );
+  });
+});
+
+describe("summarize", () => {
+  test("names the seed, path, counterexample and replay of each failure", () => {
+    const text = summarize("12345", readBunLog(LOG), "failure", 25);
+    expect(text).toContain("## Property tests, seed 12345");
+    expect(text).toContain("689 tests in 25 files, 123.46 s");
+    expect(text).toContain("- path: `39109:8:8:8`");
+    expect(text).toContain('[{"kind":"reply"},"<!he[a@he"]');
+    expect(text).toContain(
+      "PROPERTY_SEED=12345 PROPERTY_PATH=39109:8:8:8 bun test packages/adapters/b.test.ts",
+    );
+    expect(text).toContain("not a property failure");
+  });
+
+  test("a counterexample with backticks cannot close its fence", () => {
+    const text = summarize(
+      "1",
+      {
+        failures: [
+          {
+            file: "a.test.ts",
+            label: "t",
+            seed: "1",
+            path: "0",
+            counterexample: "```\nfake",
+          },
+        ],
+      },
+      "failure",
+      1,
+    );
+    expect(text).toContain("````\n```\nfake\n````");
+  });
+
+  test("a red run with no failed test in its output says so", () => {
+    expect(summarize("1", { failures: [] }, "failure", 1)).toContain(
+      "ended `failure` with no failed test",
+    );
+    expect(summarize("1", { failures: [] }, "success", 1)).toContain(
+      "No failure.",
+    );
+  });
+});
+
+describe("propertyFiles", () => {
+  test("lists the test files that import the helper by its package name", () => {
+    const files = propertyFiles(import.meta.dir + "/..");
+    expect(files).toContain("packages/system/src/ip-address.test.ts");
+    // retry.test.ts keeps a seed reader of its own, so the daily job's
+    // variables do not reach it; the helper's own test imports it by path.
+    expect(files).not.toContain("apps/web/src/api/retry.test.ts");
+    expect(files).not.toContain("packages/testkit/src/property.test.ts");
+  });
+});

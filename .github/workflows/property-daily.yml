@@ -1,0 +1,65 @@
+name: property daily
+
+# Pull request runs give every property test one fixed seed, so a commit always
+# gets the same verdict. Once a day this runs all of them on main with a random
+# seed and 20 times the runs, which is how a counterexample the fixed seed
+# never draws is found. It is no required check and holds no merge: a red run
+# is GitHub's own failure mail, and the job summary names the seed, the path,
+# the shrunk counterexample and the command that replays it.
+on:
+  schedule:
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Integer seed to run with. Empty picks a random one.'
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  property:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      PROPERTY_RUNS_MULTIPLIER: '20'
+      # A property that would run past this stops there and passes: the
+      # database properties have a 15 s timeout in their test files, which 20
+      # times the runs would exceed.
+      PROPERTY_TIME_LIMIT_MS: '8000'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/bun-setup
+      - run: scripts/bun-install.sh --frozen-lockfile
+      - name: Run every property test
+        id: run
+        # bash with pipefail: the default shell would let tee hide a red bun test.
+        shell: bash
+        env:
+          SEED_INPUT: ${{ inputs.seed }}
+        # --timeout is only the last stop: the time limit above ends a property
+        # first. An assignment, not process substitution, so a failed listing
+        # fails the step instead of handing `bun test` an empty list.
+        run: |
+          seed="${SEED_INPUT:-$(shuf -i 0-2147483647 -n 1)}"
+          if ! [[ "$seed" =~ ^-?[0-9]+$ ]]; then
+            echo "::error::The seed must be an integer"
+            exit 1
+          fi
+          echo "seed=$seed" >>"$GITHUB_OUTPUT"
+          files=$(bun .github/scripts/property-daily.ts files)
+          mapfile -t files <<<"$files"
+          PROPERTY_SEED="$seed" bun test --timeout=600000 "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/property.log"
+      - name: Job summary
+        if: ${{ !cancelled() && steps.run.outputs.seed != '' }}
+        shell: bash
+        env:
+          SEED: ${{ steps.run.outputs.seed }}
+          OUTCOME: ${{ steps.run.outcome }}
+        run: bun .github/scripts/property-daily.ts summary "$SEED" "$RUNNER_TEMP/property.log" "$OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY"
