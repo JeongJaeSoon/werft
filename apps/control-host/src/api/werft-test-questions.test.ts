@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { werftMcpToolNames } from "@werft-ai/platform";
+import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { installedWerftDocs } from "./werft-docs.ts";
-import { werftMcpParts } from "./werft-mcp.ts";
 import { WERFT_TEST_QUESTIONS } from "./werft-test-questions.ts";
 
 describe("the test questions about Werft", () => {
@@ -17,7 +17,8 @@ describe("the test questions about Werft", () => {
     // Listing the parts reads nothing: the stores are asked only on a call.
     const served = werftMcpToolNames(
       werftMcpParts({ version: "test" }, {
-        db: {},
+        statusStore: {},
+        responseLanguageOf: async () => null,
         authorization: {},
       } as never),
     );
