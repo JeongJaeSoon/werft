@@ -261,13 +261,17 @@ export function oldEnoughByDate(
  * it prints, and plain text for RubyGems and Go, which Go prints as the
  * server's response.
  */
-export function packageRefusal(error: string, registry = "npm"): Response {
+export function packageRefusal(
+  error: string,
+  registry = "npm",
+  status = 403,
+): Response {
   return registry === "rubygems" || registry === "go"
     ? new Response(`${error}\n`, {
-        status: 403,
+        status,
         headers: { "content-type": "text/plain; charset=utf-8" },
       })
-    : Response.json({ error }, { status: 403 });
+    : Response.json({ error }, { status });
 }
 
 /** The refusal a download of a young release gets. */

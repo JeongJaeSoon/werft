@@ -2937,6 +2937,114 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toEqual([]);
   });
 
+  test("a packages_off refusal says why as the authorizer's cause has it, also in a header Bun prints, gives RubyGems a 409 Bundler does not read as a bad token, and logs one info line", async () => {
+    const up = upstream(() => new Response("ok"));
+    const lines: string[] = [];
+    let details: Record<string, unknown> = {};
+    const off = proxy(
+      authorizer(() =>
+        Response.json(
+          {
+            code: "FORBIDDEN",
+            message:
+              "The public package registries are off for this session's agent",
+            details: { reason_code: "packages_off", ...details },
+          },
+          { status: 403 },
+        ),
+      ).url,
+      up.port,
+      { logger: createProxyLogger("info", (line) => lines.push(line)) },
+    );
+    const ask = (path: string) =>
+      fetch(`http://127.0.0.1:${off.port}/packages/${path}`, {
+        headers: { authorization: `Bearer ${WORKER_TOKEN}` },
+      });
+
+    details = {
+      agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
+      cause: "agent_deleted",
+    };
+    const npm = await ask("npm/left-pad");
+    expect(npm.status).toBe(403);
+    expect(npm.headers.get("x-werft-refusal")).toBe(
+      "packages_off: this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
+    );
+    expect(await npm.json()).toEqual({
+      error:
+        "packages_off: this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
+    });
+
+    details = { agent_id: null, cause: "no_agent" };
+    const gems = await ask("rubygems/info/rake");
+    expect(gems.status).toBe(409);
+    expect(gems.headers.get("content-type")).toStartWith("text/plain");
+    expect(await gems.text()).toBe(
+      "packages_off: this session has no agent, so no switch turns the public package registries on for it; start a session with an agent that has them on\n",
+    );
+
+    details = {
+      agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
+      cause: "agent_paused",
+    };
+    const go = await ask("go/github.com/aws/smithy-go/@v/list");
+    expect(go.status).toBe(403);
+    expect(await go.text()).toBe(
+      "packages_off: this session's agent is paused, and a paused agent's sessions do not reach the public package registries\n",
+    );
+
+    // An authorizer from before causes, and one whose details are not ours.
+    details = {};
+    const old = await ask("npm/left-pad");
+    expect(await old.json()).toEqual({
+      error:
+        "packages_off: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+    });
+    details = { agent_id: "not an id", cause: "toString" };
+    const odd = await ask("gosum/lookup/golang.org/x/net@v0.1.0");
+    expect(odd.status).toBe(403);
+    expect(await odd.json()).toEqual({
+      error:
+        "packages_off: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+    });
+
+    expect(up.seen).toEqual([]);
+    const logged = lines
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            level: string;
+            message: string;
+            fields: Record<string, unknown>;
+          },
+      )
+      .filter((record) => record.message === "Credential route packages off")
+      .map(({ level, fields }) => ({ level, ...fields }));
+    expect(logged).toEqual([
+      {
+        level: "info",
+        registry: "npm",
+        agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
+        cause: "agent_deleted",
+      },
+      {
+        level: "info",
+        registry: "rubygems",
+        agent_id: null,
+        cause: "no_agent",
+      },
+      {
+        level: "info",
+        registry: "go",
+        agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
+        cause: "agent_paused",
+      },
+      { level: "info", registry: "npm", agent_id: null, cause: null },
+      { level: "info", registry: "gosum", agent_id: null, cause: null },
+    ]);
+    expect(lines.join("\n")).not.toContain(WORKER_TOKEN);
+  });
+
   test("an open exchange whose turn is stopped is cut at the next regrant, recorded at info", async () => {
     let upstreamAborted = false;
     const up = upstream(
