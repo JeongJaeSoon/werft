@@ -136,9 +136,9 @@ export const sessionsKo = {
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
   "session.checkpointHeld.tooLarge":
-    "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+    "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀립니다. 커밋은 256 MiB까지만 저장되므로, 큰 파일을 커밋했다면 그 커밋도 되돌려야 합니다.",
   "session.checkpointHeld.failed":
-    "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 쓰며, 저장은 다시 시도합니다.",
+    "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -538,9 +538,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
   "session.checkpointHeld.tooLarge":
-    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Commit or delete large files to free it.",
+    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Delete large files or move them out of the workspace to free it. Commits are saved only up to 256 MiB, so a commit that added a large file has to be undone too.",
   "session.checkpointHeld.failed":
-    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run, and saving is tried again.",
+    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -943,9 +943,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
   "session.checkpointHeld.tooLarge":
-    "作業スペースがチェックポイントの保存上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルをコミットするか削除すると解放されます。",
+    "作業スペースがチェックポイントの保存上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルを削除するか作業スペースの外へ移すと解放されます。コミットは 256 MiB までしか保存されないため、大きなファイルをコミットした場合はそのコミットも取り消す必要があります。",
   "session.checkpointHeld.failed":
-    "作業スペースをチェックポイントに保存できませんでした。保存できるまで、このセッションは作業枠を使い続け、保存を再試行します。",
+    "作業スペースをチェックポイントに保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",

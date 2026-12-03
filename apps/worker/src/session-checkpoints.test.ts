@@ -1599,6 +1599,53 @@ describe("a publish that fails for a reason other than the mirror", () => {
     // The transcript mirror flushes on its own; no checkpoint object goes up.
     expect(keys.filter((key) => !key.includes("/transcripts/"))).toEqual([]);
   });
+
+  test.each([
+    [true, "workspace_too_large"],
+    [false, "publish_failed"],
+  ] as const)(
+    "a capture refused for size (%s) is reported as %s",
+    async (overLimit, reason) => {
+      const detail =
+        "the workspace bundle is over the 10 bytes the control plane verifies";
+      const h = harness({
+        captureWorkspace: async () => ({
+          status: "refused",
+          reason: detail,
+          ...(overLimit ? { overLimit: true as const } : {}),
+        }),
+        gateway: handing(),
+      });
+      const claim = await claimOf(h.gateway);
+      const plan = await h.port.restorePlan(
+        claim,
+        new AbortController().signal,
+      );
+      if (plan.mode !== "new" || plan.sessionStore === undefined) {
+        throw new Error("expected a fresh plan with a mirror");
+      }
+      await (plan.sessionStore as TranscriptMirror).append(root, [
+        { type: "user", uuid: "u1", message: "hi" },
+      ]);
+
+      const refusals: CaptureRefusal[] = [];
+      expect(
+        await h.port.capture(ready, {
+          scope: scopeOf(claim),
+          recheck: async () => ready,
+          refused: (refusal) => refusals.push(refusal),
+        }),
+      ).toBeNull();
+
+      expect(
+        h.gateway.checkpointRequests
+          .map((request) => request.preparation)
+          .filter((preparation) => preparation.status === "rejected")
+          .map((preparation) => preparation.reason),
+      ).toEqual([reason]);
+      expect(refusals).toEqual([{ reason, infrastructure: false }]);
+    },
+  );
 });
 
 describe("local branches in a checkpoint", () => {

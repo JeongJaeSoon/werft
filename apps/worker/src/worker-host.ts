@@ -475,7 +475,7 @@ function owedModeOf(
     case "publish_failed":
       return refusal.infrastructure ? "hold" : "deferred";
     // Kept on, so the session is not left to a recovery decision; a capture
-    // fits again once files are committed or removed.
+    // fits again once large files are removed (or a commit of one undone).
     case "workspace_too_large":
       return "deferred";
     default:

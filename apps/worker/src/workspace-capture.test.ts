@@ -752,6 +752,7 @@ exec "$REAL_GIT" "$@"`);
         status: "refused",
         reason:
           "the workspace bundle is over the 10 bytes the control plane verifies",
+        overLimit: true,
       });
     });
 
@@ -885,6 +886,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
       // An unchanged checkout stages nothing, whatever the limit.
       await writeFile(join(root, "a.txt"), "a\n");
@@ -897,6 +899,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -908,6 +911,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -926,6 +930,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -939,6 +944,7 @@ exit 91`);
       expect(await capture({ limits: { maxStagedBytes: 50 } })).toEqual({
         status: "refused",
         reason: "the tracked changes are over the 50 bytes a checkpoint stages",
+        overLimit: true,
       });
     });
 
@@ -948,6 +954,7 @@ exit 91`);
       expect(await capture({ limits: { maxFileBytes: 50 } })).toEqual({
         status: "refused",
         reason: "big.bin is 100 bytes, over the 50 a checkpoint restores",
+        overLimit: true,
       });
       expect((await capture({ limits: { maxFileBytes: 100 } })).status).toBe(
         "captured",
@@ -972,6 +979,7 @@ exit 91`);
         expect(await capture()).toEqual({
           status: "refused",
           reason: `the workspace bundle is over the ${DEFAULT_WORKSPACE_CAPTURE_LIMITS.maxBundleBytes} bytes the control plane verifies`,
+          overLimit: true,
         });
       } finally {
         restorePath();

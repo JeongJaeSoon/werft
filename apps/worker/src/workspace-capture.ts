@@ -82,7 +82,12 @@ export type WorkspaceCaptureResult =
   | {
       reason: string;
       status: "refused";
-      /** Set when the untracked files alone are over `maxUntrackedBytes`. */
+      /**
+       * Set when what the workspace holds is too large to pin: the untracked
+       * files over `maxUntrackedBytes`, the bundle over `maxBundleBytes`, or
+       * the tracked files over `maxFileBytes` or `maxStagedBytes`. Fixed by
+       * removing files, never by trying again.
+       */
       overLimit?: true;
     };
 
@@ -467,6 +472,11 @@ async function captureWorkspaceOnce(
     status: "refused",
     reason,
   });
+  const tooLarge = (reason: string): WorkspaceCaptureResult => ({
+    status: "refused",
+    reason,
+    overLimit: true,
+  });
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
   if (scratch === undefined) {
@@ -534,7 +544,11 @@ async function captureWorkspaceOnce(
       limits,
       signal,
     );
-    if (staged !== undefined) return refused(staged);
+    if (staged !== undefined) {
+      return staged.overLimit
+        ? tooLarge(staged.reason)
+        : refused(staged.reason);
+    }
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
@@ -830,7 +844,7 @@ async function captureWorkspaceOnce(
         limits.maxBundleBytes,
       );
       if (digest === undefined) {
-        return refused(
+        return tooLarge(
           `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
         );
       }
@@ -1161,7 +1175,7 @@ async function trackedSizes(
   root: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-): Promise<string | undefined> {
+): Promise<{ overLimit: boolean; reason: string } | undefined> {
   const listing = async (args: string[]) => {
     const listed = await git(["ls-files", "-z", ...args]);
     if (listed.code !== 0) {
@@ -1184,7 +1198,10 @@ async function trackedSizes(
   const modified =
     rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
   if (tracked === undefined || modified === undefined) {
-    return "a tracked file's name is not valid UTF-8";
+    return {
+      overLimit: false,
+      reason: "a tracked file's name is not valid UTF-8",
+    };
   }
   const changed = new Set(modified.split("\0"));
   let total = 0;
@@ -1197,12 +1214,18 @@ async function trackedSizes(
       continue;
     }
     if (found.size > limits.maxFileBytes) {
-      return `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`;
+      return {
+        overLimit: true,
+        reason: `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
+      };
     }
     if (!changed.has(path)) continue;
     total += found.size;
     if (total > limits.maxStagedBytes) {
-      return `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`;
+      return {
+        overLimit: true,
+        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
+      };
     }
   }
   return undefined;
