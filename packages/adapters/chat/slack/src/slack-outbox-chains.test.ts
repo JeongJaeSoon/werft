@@ -349,6 +349,9 @@ describe("closing the chains a guard pass leaves, in one read", () => {
     ["<#C08AW<#C08AW<#C0999999999>AY222>AY222> after", " after"],
     ["<!he<#C08AW<!here>AY222>re> after", "after"],
     ["see https://slack.com/archives/C<#C0999999999>08AWAY222 now", "see  now"],
+    // The mention goes while the reference still stands after it: read only
+    // once the reference is out, its word would stay against the "a".
+    ["@here@here<#C0999999999 <#C0999999999>>a", "a"],
   ])("%p is guarded to %p", (text, expected) => {
     expect(slackOutboxGuard(IN_SCOPE).guard(text)).toBe(expected);
   });
