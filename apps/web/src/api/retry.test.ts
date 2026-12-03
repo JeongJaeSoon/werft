@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { unwrap } from "@werft-ai/client";
+import fc from "fast-check";
 import { apiError, json, me } from "../test-support/fake-api.ts";
 import { createApiClient } from "./client.ts";
 import { READ_RETRY_DELAYS_MS, retriedByClient } from "./retry.ts";
@@ -33,30 +34,157 @@ const dropped = () => {
 };
 const ok = () => json(200, me());
 
+// The seed and replay of @werft-ai/testkit/property, which apps/web does not
+// depend on: PROPERTY_SEED and PROPERTY_PATH replay a printed failure.
+function propertyParameters<Ts>(examples: Ts[], runs: number) {
+  const seed = process.env.PROPERTY_SEED || "20261203";
+  const path = process.env.PROPERTY_PATH || undefined;
+  if (!/^-?\d+$/.test(seed) || !Number.isSafeInteger(Number(seed)))
+    throw new Error(`PROPERTY_SEED is not an integer: ${seed}`);
+  if (path !== undefined && !process.env.PROPERTY_SEED)
+    throw new Error(
+      "PROPERTY_PATH replays a failure only with its PROPERTY_SEED",
+    );
+  return {
+    seed: Number(seed),
+    ...(path === undefined ? {} : { path }),
+    examples,
+    numRuns: runs + examples.length,
+  };
+}
+
+const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] as const;
+type Method = (typeof METHODS)[number];
+type Answer =
+  | { kind: "gateway"; status: 502 | 503 | 504; retryAfter: boolean }
+  | { kind: "dropped" }
+  | { kind: "ok" }
+  | { kind: "status"; status: number };
+const gatewayAnswer = (status: 502 | 503 | 504): Answer => ({
+  kind: "gateway",
+  status,
+  retryAfter: false,
+});
+const answerArbitrary: fc.Arbitrary<Answer> = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      kind: fc.constant("gateway" as const),
+      status: fc.constantFrom(502 as const, 503 as const, 504 as const),
+      retryAfter: fc.oneof(
+        { weight: 3, arbitrary: fc.constant(false) },
+        { weight: 1, arbitrary: fc.constant(true) },
+      ),
+    }),
+  },
+  { weight: 3, arbitrary: fc.constant({ kind: "dropped" as const }) },
+  { weight: 1, arbitrary: fc.constant({ kind: "ok" as const }) },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("status" as const),
+      status: fc.constantFrom(400, 401, 403, 404, 409, 429, 500, 501, 505),
+    }),
+  },
+);
+
+function respond(answer: Answer, method: Method): () => Response {
+  switch (answer.kind) {
+    case "gateway":
+      return () =>
+        new Response("<html>Bad Gateway</html>", {
+          status: answer.status,
+          headers: {
+            "content-type": "text/html",
+            ...(answer.retryAfter ? { "retry-after": "60" } : {}),
+          },
+        });
+    case "dropped":
+      return dropped;
+    case "ok":
+      return method === "HEAD" ? () => new Response(null) : ok;
+    case "status":
+      return gateway(answer.status);
+  }
+}
+
+/** The asks the client makes, the server giving its last answer again. */
+function expectedAsks(method: Method, answers: Answer[]) {
+  const safe = method === "GET" || method === "HEAD";
+  let asks = 0;
+  let answer: Answer;
+  for (;;) {
+    answer = answers[Math.min(asks, answers.length - 1)] as Answer;
+    asks++;
+    const again =
+      answer.kind === "dropped" ||
+      (answer.kind === "gateway" && !answer.retryAfter);
+    if (!safe || !again || asks > DELAYS.length) break;
+  }
+  const outcome =
+    answer.kind === "ok"
+      ? { status: 200 }
+      : answer.kind === "dropped"
+        ? { status: 0, code: "NETWORK_ERROR" }
+        : {
+            status: answer.status,
+            code: answer.kind === "gateway" ? "BACKEND_UNAVAILABLE" : "UNKNOWN",
+          };
+  return { asks, outcome };
+}
+
 describe("asking again after a gateway failure", () => {
   test("the default waits are short and few", () => {
     expect(READ_RETRY_DELAYS_MS.length).toBeLessThanOrEqual(3);
     expect(READ_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0)).toBeLessThan(5_000);
   });
 
-  for (const status of [502, 503, 504])
-    test(`a GET answered ${status} is asked again until it succeeds`, async () => {
-      const { client, methods } = server(gateway(status), gateway(status), ok);
-      expect(await unwrap(client.GET("/v1/auth/me"))).toEqual(me());
-      expect(methods).toEqual(["GET", "GET", "GET"]);
-    });
-
-  test("a GET whose connection dropped is asked again", async () => {
-    const { client, methods } = server(dropped, ok);
-    expect(await unwrap(client.GET("/v1/auth/me"))).toEqual(me());
-    expect(methods).toEqual(["GET", "GET"]);
-  });
-
-  test("a HEAD is asked again", async () => {
-    const { client, methods } = server(gateway(502), () => new Response(null));
-    const { response } = await client.HEAD("/v1/auth/me" as never);
-    expect(response.status).toBe(200);
-    expect(methods).toEqual(["HEAD", "HEAD"]);
+  test("a GET or HEAD is asked again only after a gateway status without Retry-After or a dropped connection, once per wait; any other method is sent once", async () => {
+    const examples: [Method, Answer[]][] = [
+      ...([502, 503, 504] as const).map((status): [Method, Answer[]] => [
+        "GET",
+        [gatewayAnswer(status), gatewayAnswer(status), { kind: "ok" }],
+      ]),
+      ["GET", [{ kind: "dropped" }, { kind: "ok" }]],
+      ["HEAD", [gatewayAnswer(502), { kind: "ok" }]],
+      ...[500, 404, 429].map((status): [Method, Answer[]] => [
+        "GET",
+        [{ kind: "status", status }, { kind: "ok" }],
+      ]),
+      ...(["POST", "PUT", "PATCH", "DELETE"] as const).flatMap(
+        (method): [Method, Answer[]][] => [
+          [method, [gatewayAnswer(502), { kind: "ok" }]],
+          [method, [{ kind: "dropped" }, { kind: "ok" }]],
+        ],
+      ),
+    ];
+    await fc.assert(
+      fc.asyncProperty(
+        fc.constantFrom(...METHODS),
+        fc.array(answerArbitrary, { minLength: 1, maxLength: 6 }),
+        async (method, answers) => {
+          const { client, methods } = server(
+            ...answers.map((answer) => respond(answer, method)),
+          );
+          const outcome = await unwrap(
+            client.request(
+              method.toLowerCase() as "get",
+              "/v1/auth/me" as never,
+            ),
+          ).then(
+            () => ({ status: 200 }),
+            (error) => ({ status: error.status, code: error.code }),
+          );
+          const expected = expectedAsks(method, answers);
+          expect(methods).toEqual(Array(expected.asks).fill(method));
+          // A HEAD answer has no body to carry an error code.
+          if (method === "HEAD")
+            expect(outcome.status).toBe(expected.outcome.status);
+          else expect(outcome).toEqual(expected.outcome);
+        },
+      ),
+      propertyParameters(examples, 150),
+    );
   });
 
   test("a GET that keeps failing stops after the last wait and says the server is unavailable", async () => {
@@ -137,33 +265,6 @@ describe("asking again after a gateway failure", () => {
     const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
     expect(error).toMatchObject({ status: 503, code: "RATE_LIMITED" });
   });
-
-  for (const status of [500, 404, 429])
-    test(`a GET answered ${status} is not asked again`, async () => {
-      const { client, methods } = server(gateway(status), ok);
-      const error = await unwrap(client.GET("/v1/auth/me")).catch((e) => e);
-      expect(methods).toEqual(["GET"]);
-      expect(error).toMatchObject({ status });
-    });
-
-  for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const)
-    for (const [failure, answer] of [
-      ["a gateway status", gateway(502)],
-      ["a dropped connection", dropped],
-    ] as const)
-      test(`a ${method} after ${failure} is sent once`, async () => {
-        const { client, methods } = server(answer, ok);
-        const error = await unwrap(
-          client.request(
-            method.toLowerCase() as "post",
-            "/v1/auth/logout" as never,
-          ),
-        ).catch((e) => e);
-        expect(methods).toEqual([method]);
-        expect(error.code).toBe(
-          answer === dropped ? "NETWORK_ERROR" : "BACKEND_UNAVAILABLE",
-        );
-      });
 
   test("a read cancelled while waiting is not asked again", async () => {
     const methods: string[] = [];
