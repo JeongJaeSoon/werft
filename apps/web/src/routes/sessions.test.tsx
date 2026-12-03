@@ -2106,6 +2106,43 @@ describe("session detail", () => {
     );
   });
 
+  for (const [checkpoint_pending_reason, admission_state, words] of [
+    [
+      "workspace_too_large",
+      "active",
+      "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+    ],
+    [
+      "publish_failed",
+      "active",
+      "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 쓰며, 저장은 다시 시도합니다.",
+    ],
+    // Paused, the worker is gone: nothing is held.
+    ["workspace_too_large", "paused", null],
+  ] as const) {
+    test(`a ${admission_state} session with checkpoint_pending_reason ${checkpoint_pending_reason} ${words === null ? "says nothing of a held slot" : "says it keeps its slot"}`, async () => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, {
+            ...detail,
+            admission_state,
+            durability: { ...detail.durability, checkpoint_pending_reason },
+          }),
+      });
+      await screen.findByRole("heading", { level: 1 });
+      if (words === null) {
+        await waitFor(() =>
+          expect(
+            document.querySelector('[data-slot="session-checkpoint-held"]'),
+          ).toBeNull(),
+        );
+      } else {
+        expect(await screen.findByText(words)).toBeTruthy();
+      }
+    });
+  }
+
   test("a budget account's refusal says whose limit it is", async () => {
     const refused = {
       ...detail,
@@ -6426,6 +6463,58 @@ describe("session steps", () => {
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(list.hidden).toBe(true);
+  });
+
+  test("an ended step with its parts recorded says its time once, as their total", async () => {
+    const user = await setupUser();
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          current_turn_id: null,
+          pending_request_count: 0,
+          attention: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turn("1", "completed", {
+              ended_at: "2026-10-11T08:16:16.000Z",
+              timing: {
+                queued_ms: 1_000,
+                startup_ms: 2_000,
+                model_ms: 30_000,
+                tool_ms: 90_000,
+                approval_wait_ms: 0,
+                finishing_ms: 11_000,
+                total_ms: 134_000,
+              },
+            }),
+            // From before the parts were recorded.
+            turn("2", "completed", { ended_at: "2026-10-11T08:16:02.000Z" }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    const [recorded, older] = within(list).getAllByRole("listitem");
+    for (const [row, name] of [
+      [recorded, /1단계: 지시 1/],
+      [older, /2단계: 지시 2/],
+    ] as const) {
+      await user.click(
+        within(row as HTMLElement).getByRole("button", { name }),
+      );
+    }
+    expect(recorded?.textContent).toContain(
+      "총 2분 14초 · 가장 긴 단계: 도구 1분 30초",
+    );
+    expect(recorded?.textContent).not.toContain("걸린 시간");
+    expect(older?.textContent).toContain("걸린 시간 2분");
   });
 
   test("says the viewer's input is needed and takes the keyboard to the requests", async () => {

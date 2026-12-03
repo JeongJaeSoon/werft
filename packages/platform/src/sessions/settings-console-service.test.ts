@@ -1348,7 +1348,7 @@ describe("a new connection's network", () => {
     }
   });
 
-  test("hosts that cannot be told say why, where the database is what could not tell them; the reason code is the same", async () => {
+  test("hosts that cannot be told say why, where the database is what could not tell them; the reason code is the same, and only one with no such cause is to be tried again", async () => {
     for (const [cause, said] of [
       [undefined, "could not be told just now; nothing"],
       [
@@ -1366,18 +1366,26 @@ describe("a new connection's network", () => {
           ...(cause === undefined ? {} : { cause }),
         }),
       );
-      const failed = await refusal(
-        settings.createConnection(caller("admin"), {
+      const thrown = await settings
+        .createConnection(caller("admin"), {
           ...INSIDE,
           acknowledge_private: true,
-        }),
-      );
+        })
+        .catch((error: unknown) => error);
+      expect(thrown).toBeInstanceOf(SessionServiceError);
+      const failed = thrown as SessionServiceError;
       expect(failed.code).toBe("BACKEND_UNAVAILABLE");
       expect(failed.details).toEqual({
         reason_code: "installation_hosts_unavailable",
       });
-      expect(failed.message).toContain(
-        `.endpoint: this installation's own addresses ${said} was saved, try again`,
+      // To be tried again, in a second, only where nothing names a cause.
+      expect(
+        failed.message.endsWith(
+          `.endpoint: this installation's own addresses ${said} was saved${cause === undefined ? ", try again" : ""}`,
+        ),
+      ).toBe(true);
+      expect(failed.retry).toEqual(
+        cause === undefined ? { afterSeconds: 1 } : undefined,
       );
       expect(writes).toEqual([]);
     }

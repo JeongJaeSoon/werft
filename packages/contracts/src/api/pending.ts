@@ -41,6 +41,12 @@ const pendingRequestBase = {
     description:
       "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
   }),
+  // Absent from a server older than it: read it as `hold`, what an
+  // installation does unless an operator turned timed parks on.
+  on_expiry: z.enum(["carry_on", "hold"]).optional().meta({
+    description:
+      "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+  }),
   // Absent from a server older than it: read the list's `answerable`.
   answerable: z.boolean().optional().meta({
     description:

@@ -135,6 +135,10 @@ export const sessionsKo = {
     "에이전트가 쓰는 변수를 받을 수 없어 실행할 수 없습니다.",
   "session.blocked.sourceDeleted":
     "원본 Slack 메시지가 지워져 세션이 멈췄습니다.",
+  "session.checkpointHeld.tooLarge":
+    "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+  "session.checkpointHeld.failed":
+    "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 쓰며, 저장은 다시 시도합니다.",
   "session.progress.tools": "도구 호출 {count}",
   "session.progress.toolsAtLeast": "도구 호출 {count}+",
   "session.progress.time": "시간 {duration}",
@@ -168,6 +172,10 @@ export const sessionsKo = {
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
     "답이 없어 거절로 보고 작업을 이어서 진행합니다. 작업은 열려 있어 {continue}",
+  "session.pending.parkedHeld":
+    "답을 기다리며 일시 정지했습니다. {at}까지 답하면 이어 갑니다. 답이 없으면 누군가 다시 시작할 때까지 멈춰 있습니다.",
+  "session.pending.parkExpiredHeld":
+    "답이 없어 요청이 만료되었습니다. 세션은 누군가 다시 시작할 때까지 멈춰 있습니다.",
   "session.pending.continueThread": "같은 스레드에서 이어 말하면 이어 갑니다.",
   "session.pending.continueSession": "세션에서 이어 말하면 이어 갑니다.",
   "session.answer.input": "요청 내용 보기",
@@ -368,6 +376,10 @@ export const sessionsKo = {
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
+  "session.event.inputWaitParked":
+    "답을 기다리는 동안 작업을 멈췄습니다. 요청에 답하면 이어 갑니다.",
+  "session.event.inputWaitExpired":
+    "요청에 답이 없어 만료되었고, 거절로 처리했습니다.",
   "session.event.noApproverChannel":
     "이 요청을 승인할 수 있는 사람이 이 채널에 없어 진행하지 않았습니다. 에이전트 관리자가 이 채널에 참여하고 Slack 계정을 연결하게 해 주세요.",
   "session.event.init": "세션 시작",
@@ -525,6 +537,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "A variable the agent uses cannot be given to it, so it cannot run.",
   "session.blocked.sourceDeleted":
     "The Slack message it came from was deleted, so the session stopped.",
+  "session.checkpointHeld.tooLarge":
+    "The workspace is over the checkpoint storage limit, so it could not be saved. Until it is, this session keeps holding its place to run. Commit or delete large files to free it.",
+  "session.checkpointHeld.failed":
+    "The workspace could not be saved to a checkpoint. Until it is, this session keeps holding its place to run, and saving is tried again.",
   "session.progress.tools": "Tool calls {count}",
   "session.progress.toolsAtLeast": "Tool calls {count}+",
   "session.progress.time": "Time {duration}",
@@ -559,6 +575,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
     "Nobody answered, so it counts as declined and the task carries on. The task stays open, and {continue}",
+  "session.pending.parkedHeld":
+    "Paused while waiting for an answer. An answer by {at} carries it on; with none, it stays paused until someone resumes it.",
+  "session.pending.parkExpiredHeld":
+    "Nobody answered, so the request expired. The session stays paused until someone resumes it.",
   "session.pending.continueThread":
     "you can carry on by writing in the same thread.",
   "session.pending.continueSession":
@@ -764,6 +784,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Skipped the retired catalog MCP server {server}",
   "session.event.noApprover":
     "No one can approve this request, so it was not carried out. Please assign an admin to this agent.",
+  "session.event.inputWaitParked":
+    "Stopped the work while it waits for an answer. Answering the request carries it on.",
+  "session.event.inputWaitExpired":
+    "Nobody answered the request before it expired, so it counts as declined.",
   "session.event.noApproverChannel":
     "No one in this channel can approve this request, so it was not carried out. Ask an agent admin to join this channel and connect their Slack account.",
   "session.event.init": "Session started",
@@ -918,6 +942,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "エージェントが使う変数を渡せないため、実行できません。",
   "session.blocked.sourceDeleted":
     "元の Slack メッセージが削除されたため、セッションは停止しました。",
+  "session.checkpointHeld.tooLarge":
+    "作業スペースがチェックポイントの保存上限を超えたため、保存できませんでした。保存できるまで、このセッションは作業枠を使い続けます。大きなファイルをコミットするか削除すると解放されます。",
+  "session.checkpointHeld.failed":
+    "作業スペースをチェックポイントに保存できませんでした。保存できるまで、このセッションは作業枠を使い続け、保存を再試行します。",
   "session.progress.tools": "ツール呼び出し {count}",
   "session.progress.toolsAtLeast": "ツール呼び出し {count}+",
   "session.progress.time": "時間 {duration}",
@@ -951,6 +979,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
     "回答がなかったため拒否として扱い、作業を続けます。作業は開いたままなので{continue}",
+  "session.pending.parkedHeld":
+    "回答を待って一時停止しました。{at}までに回答があれば再開します。回答がなければ、誰かが再開するまで停止したままです。",
+  "session.pending.parkExpiredHeld":
+    "回答がなかったため、リクエストは期限切れになりました。誰かが再開するまでセッションは停止したままです。",
   "session.pending.continueThread": "同じスレッドで続けて話すと再開します。",
   "session.pending.continueSession": "セッションで続けて話すと再開します。",
   "session.answer.input": "リクエスト内容を表示",
@@ -1148,6 +1180,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.noApprover":
     "このリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者を指定してください。",
+  "session.event.inputWaitParked":
+    "回答を待つ間、作業を止めました。リクエストに回答すると再開します。",
+  "session.event.inputWaitExpired":
+    "リクエストに回答がないまま期限切れになったため、拒否として扱いました。",
   "session.event.noApproverChannel":
     "このチャンネルにはこのリクエストを承認できる人がいないため、実行しませんでした。エージェントの管理者にこのチャンネルへの参加とSlackアカウントの連携を依頼してください。",
   "session.event.init": "セッション開始",

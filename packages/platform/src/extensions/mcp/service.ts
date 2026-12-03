@@ -23,7 +23,10 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
-import { installationHostsUnknown } from "../../ports/installation-hosts.ts";
+import {
+  installationHostsRetry,
+  installationHostsUnknown,
+} from "../../ports/installation-hosts.ts";
 import { hashToken } from "../../token-hash.ts";
 import type {
   ManagerCheck,
@@ -296,10 +299,11 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
           judged.cause,
           judged.problem === "installation_hosts_pending",
         );
+        const retry = installationHostsRetry(judged.cause);
         throw new SessionServiceError(
           "BACKEND_UNAVAILABLE",
-          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved, try again`,
-          undefined,
+          `${unknown.charAt(0).toUpperCase()}${unknown.slice(1)}; nothing was sent or saved${retry === undefined ? "" : ", try again"}`,
+          retry,
           { reason_code: judged.problem },
         );
       }

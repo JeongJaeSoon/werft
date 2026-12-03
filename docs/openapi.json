@@ -9039,6 +9039,14 @@
                       "type": "string",
                       "minLength": 1
                     },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
                     "answerable": {
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
@@ -9179,6 +9187,14 @@
                       "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
                       "type": "string",
                       "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
                     },
                     "answerable": {
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
@@ -9346,6 +9362,14 @@
                           "type": "string",
                           "minLength": 1
                         },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
+                        },
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
@@ -9486,6 +9510,14 @@
                           "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
                           "type": "string",
                           "minLength": 1
+                        },
+                        "on_expiry": {
+                          "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.",
+                          "type": "string",
+                          "enum": [
+                            "carry_on",
+                            "hold"
+                          ]
                         },
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
@@ -15266,6 +15298,7 @@
               "delete_github_packages_token",
               "set_github_packages_allowlist",
               "fetch_github_package",
+              "fetch_package",
               "create_achievement_category",
               "update_achievement_category",
               "archive_achievement_category",
@@ -17616,6 +17649,7 @@
                   "description": "A decision's outcome, or a receipt's status."
                 },
                 "reason_code": {
+                  "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                   "type": [
                     "string",
                     "null"
@@ -17849,6 +17883,7 @@
                 "description": "A decision's outcome, or a receipt's status."
               },
               "reason_code": {
+                "description": "A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one.",
                 "type": [
                   "string",
                   "null"

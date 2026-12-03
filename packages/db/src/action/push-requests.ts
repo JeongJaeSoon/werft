@@ -405,6 +405,22 @@ async function insertRefusal(
 }
 
 // The receipts here carry their own actor; the scope only finds the key.
+type PushError = NonNullable<PushRequestSnapshot["push_error"]>;
+
+/** `push_error` as written since it names its refusal; an older row's is null. */
+function pushErrorOf(stored: unknown): PushError | null {
+  if (typeof stored !== "object" || stored === null) return null;
+  const { refusal, message, files } = stored as Record<string, unknown>;
+  if (typeof refusal !== "string" || typeof message !== "string") return null;
+  return {
+    refusal: refusal as PushError["refusal"],
+    message,
+    ...(Array.isArray(files)
+      ? { files: files.filter((name) => typeof name === "string") }
+      : {}),
+  };
+}
+
 function createScope(
   ownerId: string,
   sessionId: string,
@@ -801,6 +817,7 @@ export function createPostgresPushRequests(
             push_request_id: request?.id ?? null,
             push_state: (request?.state ??
               null) as PushRequestSnapshot["push_state"],
+            push_error: pushErrorOf(request?.pushError),
             repository_id: scope.repositoryId,
             target_branch: scope.targetBranch,
             pull_request_scheduled: request
@@ -987,6 +1004,9 @@ export function createPostgresPushRequests(
             ...(outcome.state === "failed" && outcome.mismatches !== undefined
               ? { mismatches: outcome.mismatches }
               : {}),
+            ...(outcome.state === "failed" && outcome.files !== undefined
+              ? { files: outcome.files }
+              : {}),
             policy_source: githubPolicySourceOf(session?.githubPolicySource),
             agent_settings_revision: row.approvalSettingsRevision,
           } satisfies PushReceiptResult,
@@ -998,7 +1018,17 @@ export function createPostgresPushRequests(
             state: outcome.state,
             finishedAt: sql`now()`,
             leaseExpiresAt: null,
-            pushError: error,
+            // What `get_push_request` reads back as `push_error`.
+            pushError:
+              outcome.state === "failed"
+                ? {
+                    ...error,
+                    refusal: outcome.refusal,
+                    ...(outcome.files === undefined
+                      ? {}
+                      : { files: outcome.files }),
+                  }
+                : null,
             pushReceiptId: receiptId,
             // A pull request intent turns the finished push into a due
             // stage in this same write: the row is locked, so an intent

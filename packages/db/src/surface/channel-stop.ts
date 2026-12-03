@@ -18,6 +18,7 @@ import {
   stoppableSessions,
   stopSessionsWork,
 } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockChannelKind } from "./channel-scope.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
@@ -291,4 +292,5 @@ export async function enqueueEmergencyStopNotice(
     JOIN slack_apps a ON a.app_id = i.app_id
     WHERE i.id = ${place.installationId}::uuid
     ON CONFLICT (dedupe_key) DO NOTHING`);
+  await wakeSlack(tx, "outbox");
 }

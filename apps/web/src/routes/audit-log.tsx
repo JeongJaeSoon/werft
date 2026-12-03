@@ -492,6 +492,9 @@ function AuditTable({
       </GridTableHeader>
       {rows.map((row, index) => {
         const grouped = continuesRequest(rows, index);
+        // A code with words of its own, said under the action so that the
+        // sentence wraps instead of widening the outcome column.
+        const moreRefusals = row.reason_code === "more_refusals";
         return (
           <GridTableRow
             key={`${row.kind}:${row.id}`}
@@ -527,6 +530,9 @@ function AuditTable({
                     ? `${row.target.kind} ${short(row.target.id)}`
                     : row.target.kind}
                 </Text>
+                {moreRefusals ? (
+                  <Text variant="meta">{t("auditLog.moreRefusals")}</Text>
+                ) : null}
               </RowLines>
             </GridTableCell>
             <GridTableCell cardLabel={column.outcome}>
@@ -535,7 +541,7 @@ function AuditTable({
                   {outcomeLabel(t, row.outcome)}
                 </StatusText>
                 {/* An allow's reason is always "ok"; only a refusal's says why. */}
-                {row.reason_code && row.outcome !== "allow" ? (
+                {row.reason_code && row.outcome !== "allow" && !moreRefusals ? (
                   <Text variant="meta">{row.reason_code}</Text>
                 ) : null}
               </RowLines>
