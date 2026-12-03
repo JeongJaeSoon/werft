@@ -16,6 +16,7 @@ import {
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_HARVEST_PATH_MAX_LENGTH,
   MEMORY_HARVEST_UNREAD_MAX_FILES,
+  MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_PATH_MAX_DEPTH,
   type MemoryAccess,
   type MemoryFilesRequest,
@@ -44,10 +45,14 @@ export type MemoryChange = {
   baseRevision: number | null;
   body: Buffer | null;
   /**
-   * Set for what stands in the folder and is no memory file a request could
-   * name: it is never handed in, only named for the server's record.
+   * Set for what stands in the folder and is never handed in, only named
+   * for the server's record: what is no memory file a request could name
+   * (`path`), the folder itself among them when it cannot be listed, and a
+   * file larger than the folder holds (`size`), which is not read: `bytes`
+   * is then its size, and the body none.
    */
-  refused?: "path";
+  refused?: "path" | "size";
+  bytes?: number;
 };
 
 type HarvestScope = Omit<MemoryHarvestRequest, "files" | "unread">;
@@ -128,9 +133,16 @@ export function harvestCalls(
       (empty + sized(file) + 1 > REQUEST_BODY_MAX_BYTES ? "size" : null);
     const unread = reason !== null && {
       path: change.path,
-      bytes: change.body?.length ?? 0,
+      bytes: change.bytes ?? change.body?.length ?? 0,
+      // A folder that could not be listed is the turn's one line, as the
+      // server's own refusal of a whole turn is: keyed by session and turn.
       body_sha256: createHash("sha256")
-        .update(change.body ?? "")
+        .update(
+          change.refused === "path" &&
+            change.path === MEMORY_HARVEST_WHOLE_TURN_PATH
+            ? `${scope.session_id}:${scope.turn_id}`
+            : (change.body ?? ""),
+        )
         .digest("hex"),
       reason,
     };
@@ -296,16 +308,26 @@ export class MemoryFolder {
    * UTF-8, a directory deeper than a memory file's path goes, and what
    * cannot be read are each named as refused, and the walk goes on: it
    * never steps into such a directory, so no path it names grows past what
-   * the system takes.
+   * the system takes. A file larger than the folder holds is named by its
+   * size and never read, whatever its size is. A folder that cannot be
+   * listed at all is named as the turn, and none of its files as deleted.
    */
   changes(): MemoryChange[] {
     const found = new Map<string, Buffer>();
-    const refused = new Map<string, Buffer>();
+    const refused = new Map<
+      string,
+      { body: Buffer; refused: "path" | "size"; bytes?: number }
+    >();
     // What could not be read: a file the folder had there is not known gone.
     const unread: string[] = [];
-    const refuse = (path: string, body = NOTHING) => {
+    const refuse = (path: string, body = NOTHING, large?: number) => {
       if (refused.size < MEMORY_HARVEST_UNREAD_MAX_FILES) {
-        refused.set(path.slice(0, MEMORY_HARVEST_PATH_MAX_LENGTH), body);
+        refused.set(
+          path.slice(0, MEMORY_HARVEST_PATH_MAX_LENGTH),
+          large === undefined
+            ? { body, refused: "path" }
+            : { body, refused: "size", bytes: large },
+        );
       }
     };
     // `depth` is how many segments the path of a file right in `directory` has.
@@ -315,7 +337,7 @@ export class MemoryFolder {
         names = readdirSync(directory, { encoding: "buffer" });
       } catch {
         unread.push(prefix);
-        if (prefix !== "") refuse(prefix);
+        refuse(prefix === "" ? MEMORY_HARVEST_WHOLE_TURN_PATH : prefix);
         return;
       }
       for (const listed of names) {
@@ -330,9 +352,14 @@ export class MemoryFolder {
               refuse(`${shown}/`);
             } else walk(path, `${shown}/`, depth + 1);
           } else if (info.isFile() && bytes.subarray(-MD.length).equals(MD)) {
-            const body = readFileSync(path);
-            if (name === null) refuse(shown, body);
-            else found.set(shown, body);
+            if (info.size > MEMORY_FOLDER_MAX_BYTES) {
+              unread.push(shown);
+              refuse(shown, NOTHING, info.size);
+            } else {
+              const body = readFileSync(path);
+              if (name === null) refuse(shown, body);
+              else found.set(shown, body);
+            }
           }
         } catch {
           unread.push(shown, `${shown}/`);
@@ -358,8 +385,8 @@ export class MemoryFolder {
         changes.push({ path, baseRevision: had.revision, body: null });
       }
     }
-    for (const [path, body] of refused) {
-      changes.push({ path, baseRevision: null, body, refused: "path" });
+    for (const [path, named] of refused) {
+      changes.push({ path, baseRevision: null, ...named });
     }
     return changes.sort((a, b) => (a.path < b.path ? -1 : 1));
   }

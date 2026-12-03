@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type AgentId,
@@ -16,6 +16,7 @@ import {
   type Principal,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -1064,6 +1065,77 @@ describe("an agent's memory folder in the database", () => {
     }
     expect(await refusalLines(older.agentId)).toEqual([]);
     expect(await folder(older.agentId)).toEqual([]);
+  });
+
+  test("a whole refusal the database will not record leaves the transaction it was asked in whole: the answer comes, and what follows it there runs", async () => {
+    const older = await agentWithSession("read_write", false);
+    const ref = await older.turn();
+    await client.exec(`
+      CREATE FUNCTION refuse_turn_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = '(turn)' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_turn_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_turn_record();`);
+    try {
+      // The store asked inside a caller's transaction, as a harvest among
+      // other writes would be: the insert that failed took only itself back.
+      const answered = await db.transaction(async (tx) => {
+        const within = createMemoryService(
+          createPostgresMemoryStore(tx as unknown as Database),
+        );
+        const answer = await within.harvest(ref, [put("a.md", "- one\n")]);
+        const after = (await tx.execute(sql`SELECT 1 AS still`)) as {
+          rows: unknown[];
+        };
+        return { answer, still: after.rows };
+      });
+      expect(answered).toEqual({
+        answer: { refused: "memory_not_mounted" },
+        still: [{ still: 1 }],
+      });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_turn_record ON memory_harvest_refusals; DROP FUNCTION refuse_turn_record();",
+      );
+    }
+    expect(await refusalLines(older.agentId)).toEqual([]);
+  });
+
+  test("a turn whose folder its worker could not list leaves the turn's one line, under the reason its worker gave, however often it is sent; the turn after it leaves its own", async () => {
+    const { agentId, sessionId, turn } = await agentWithSession();
+    const whole = (ref: { turn: number }) => [
+      {
+        path: "(turn)",
+        bytes: 0,
+        bodySha256: createHash("sha256")
+          .update(`${sessionId}:${ref.turn}`)
+          .digest("hex"),
+        reason: "path" as const,
+      },
+    ];
+    const answer = {
+      files: [
+        {
+          path: "(turn)",
+          outcome: "refused" as const,
+          reason: "path" as const,
+        },
+      ],
+    };
+    const first = await turn();
+    expect(await memory.harvest(first, [], whole(first))).toEqual(answer);
+    expect(await memory.harvest(first, [], whole(first))).toEqual(answer);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "(turn)", reason: "path", turn_id: "1" },
+    ]);
+    const second = await turn();
+    expect(await memory.harvest(second, [], whole(second))).toEqual(answer);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "(turn)", reason: "path", turn_id: "1" },
+      { path: "(turn)", reason: "path", turn_id: "2" },
+    ]);
   });
 
   test("a file whose refusal the database will not record either is refused, and the files after it are kept", async () => {
