@@ -15,6 +15,7 @@ import {
   type IdentityReader,
   type LinkedSubject,
   type SurfaceBindingRecord,
+  turnMemoryAccess,
 } from "@werft-ai/platform";
 import {
   authorizeSlackInput,
@@ -766,6 +767,30 @@ describe("the channel's sharing, told before a session's MCP calls are judged on
       ...member,
       actor: { ...member.actor, slackUserKind: "external" },
     } as typeof member);
+  });
+
+  test("a member's turn that bundles a guest's post or one whose author was not read gets the agent's memory read-only", async () => {
+    link("U0B", 1);
+    const member = slackCallerOf(await judge(input(slackUser("U0B"))), "req");
+    // Every other part of the place as open as it gets.
+    const memoryOf = (authors: Parameters<typeof slackBatchCallerOf>[1]) =>
+      turnMemoryAccess({
+        agentAccess: "read_write",
+        ceiling: "read_write",
+        scope: "workspace",
+        requesterKind: "user",
+        slackUserKind:
+          slackBatchCallerOf(member, authors).actor?.slackUserKind ?? "unknown",
+        slackPlace: "internal",
+        preview: false,
+        conversation: false,
+        earlierBelowReadWrite: false,
+      });
+    expect(memoryOf([])).toBe("read_write");
+    expect(memoryOf(["member", "member"])).toBe("read_write");
+    expect(memoryOf(["member", "guest"])).toBe("read_only");
+    expect(memoryOf(["member", undefined])).toBe("read_only");
+    expect(memoryOf([undefined])).toBe("read_only");
   });
 });
 
