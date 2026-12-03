@@ -255,14 +255,15 @@ describe("a session in more than one private channel", () => {
       fc.asyncProperty(
         fc.constantFrom<Who>("requester", "manager", "agentAdmin", "other"),
         fc.array(fc.constantFrom(...MEMBERSHIPS), {
-          minLength: 1,
+          minLength: 0,
           maxLength: 5,
         }),
         fc.array(fc.nat({ max: 99 }), { minLength: 5, maxLength: 5 }),
         fc.constant<[boolean, boolean] | undefined>(undefined),
         async (who, got, order, expected) => {
-          // The table names all but `other` in a private channel.
-          const named = who !== "other";
+          // The table names all but `other` in a private channel; with no
+          // channel to be in, nobody passes.
+          const named = who !== "other" && got.length > 0;
           const answered = named && got.every((m) => m === "member");
           const waited =
             named && got.every((m) => m === "member" || m === "unconfirmed");
@@ -282,6 +283,7 @@ describe("a session in more than one private channel", () => {
       ),
       {
         examples: [
+          example([], false, false),
           example(["member", "member"], true, true),
           example(["member", "not_member"], false, false),
           example(["member", "unknowable"], false, false),
