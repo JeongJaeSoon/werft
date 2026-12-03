@@ -727,9 +727,9 @@ describe("the worker's checkpoints against the control plane's service", () => {
     ).toEqual(
       Array(4).fill({
         status: "rejected",
-        reason: "publish_failed",
+        reason: "workspace_too_large",
         detail: expect.stringMatching(
-          /^workspace: the workspace bundle is over/,
+          /^the workspace bundle is over the 1 bytes the control plane verifies$/,
         ),
       }),
     );

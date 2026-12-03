@@ -88,8 +88,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // 1,135 bytes, 1,009 of them the turn's context and timing, so it moves
   // to 166, about 2 KiB over main, to leave room for the next session
   // screens and skill runs rather than raise it a few bytes at a time.
+  // The paths a restore left out, on the worker's ready and as the
+  // timeline's event, merged with main's changes, put ./forms 6 bytes over
+  // 162, so it moves to 163.
   "./schemas": 166 * 1024,
-  "./forms": 162 * 1024,
+  "./forms": 163 * 1024,
 };
 
 test("every entry has a budget", () => {
