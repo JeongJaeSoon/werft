@@ -26,6 +26,12 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   pending_request_park_after_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "300"],
   parked_request_ttl_sec: [0, 1.5, 7 * 24 * 60 * 60 + 1, "604800"],
   timed_park_enabled: ["true", 1, 0, null],
+  checkpoint_workspace_limit_bytes: [
+    256 * 1024 * 1024 - 1,
+    1024 ** 4 + 1,
+    1.5,
+    "10737418240",
+  ],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -45,6 +51,11 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   pending_request_park_after_sec: [1, 300, 7 * 24 * 60 * 60],
   parked_request_ttl_sec: [1, 7 * 24 * 60 * 60],
   timed_park_enabled: [true, false],
+  checkpoint_workspace_limit_bytes: [
+    256 * 1024 * 1024,
+    10 * 1024 ** 3,
+    1024 ** 4,
+  ],
 };
 
 test("each key holds the range its env variable held", () => {

@@ -64,8 +64,20 @@ export const ACCEPTED: readonly {
   },
   {
     problem:
+      "/checkpoint-request response $<1>: no branch of the receiver's union accepts the sender; the closest one refuses:",
+    why: "A blocked answer to a refused preparation repeats the reason the worker itself sent; a baseline worker never sends `workspace_too_large`, so it is never answered with it.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
       '/bootstrap-claim response $.runtime_config.project_settings<1>: the receiver requires "claude_md"; the sender may leave it out',
     why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      '  /checkpoint-request response $<1>.reason: the receiver refuses "workspace_too_large"',
+    why: "A blocked answer to a refused preparation repeats the reason the worker itself sent; a baseline worker never sends `workspace_too_large`, so it is never answered with it.",
     proof: "packages/platform/src/workers/worker-gateway.test.ts",
   },
   {

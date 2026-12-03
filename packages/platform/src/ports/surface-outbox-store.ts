@@ -324,6 +324,13 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   sessionLimit?: SessionRefusedLimit | null;
   /**
+   * Why the turn did not use the workspace's MCP servers, said under its
+   * answer: `shared_channel`, its place is shared with another organization;
+   * `requester`, a Slack guest or a person of another organization asked
+   * for it. Null or absent when none of its exchanges was refused so.
+   */
+  workspaceToolsSkipped?: "shared_channel" | "requester" | null;
+  /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.
    */
@@ -798,11 +805,16 @@ export interface SurfaceOutboxStore {
     entry: SurfaceOutboxEntry,
     whileHome?: { bindingId: string; releaseId: string },
   ): Promise<"enqueued" | "duplicate" | "not_home" | "link_closed">;
-  /** The language of the user that Slack account is linked to, if any. */
+  /**
+   * The language of the user that Slack account is linked to, if any; with
+   * `agentId`, for a reader with none, the one the agent's active release
+   * fixes, if it fixes one.
+   */
   readerLocale(reader: {
     workspaceId: string;
     teamId: string;
     slackUserId: string;
+    agentId?: string;
   }): Promise<UserLocale | null>;
   /**
    * The AI line of a notice redrawn after its post, outside the outbox: that

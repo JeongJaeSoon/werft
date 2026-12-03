@@ -65,6 +65,7 @@ export type NumberLimit = {
     | "tokens"
     | "queue"
     | "storage"
+    | "checkpoint"
     | "stopped"
     | "paused";
   /** What migrate carried the value in from; none for a key born here. */
@@ -140,6 +141,15 @@ export const NUMBER_LIMITS: readonly NumberLimit[] = [
     min: 1,
     aboveMin: false,
     max: Number.MAX_SAFE_INTEGER,
+    whole: true,
+  },
+  {
+    key: "checkpoint_workspace_limit_bytes",
+    name: "checkpoint",
+    env: undefined,
+    min: 268_435_456,
+    aboveMin: false,
+    max: 1_099_511_627_776,
     whole: true,
   },
   {
