@@ -38,7 +38,13 @@ import {
   REGISTERED_SKILL_NAME_PATTERN,
   SKILL_NAME_PATTERN,
 } from "../api/skill-name.ts";
-import { memoryAccessSchema, memoryPathSchema } from "../domain/memory.ts";
+import {
+  MEMORY_FOLDER_MAX_FILES,
+  MEMORY_HARVEST_REFUSAL_REASON_VALUES,
+  MEMORY_HARVEST_TURN_REFUSAL_VALUES,
+  memoryAccessSchema,
+  memoryPathSchema,
+} from "../domain/memory.ts";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "../shared/agent-card.ts";
 import { workspaceEnforceSchema } from "../shared/execution.ts";
 import {
@@ -1394,6 +1400,85 @@ export const memoryFilesResponseSchema = z.object({
   files: z.array(memoryFolderFileSchema),
 });
 
+/** How many files a turn hands in without their bodies, at most. */
+export const MEMORY_HARVEST_UNREAD_MAX_FILES = 1_000;
+/** The longest path a harvest names; a longer one is never handed in. */
+export const MEMORY_HARVEST_PATH_MAX_LENGTH = 1_024;
+// Any path, so that one outside the folder is refused and recorded by the
+// server rather than answered as a bad request.
+const memoryHarvestPathSchema = z
+  .string()
+  .min(1)
+  .max(MEMORY_HARVEST_PATH_MAX_LENGTH);
+// What a turn that ended changed in the agent's memory folder, handed in by
+// its worker after the turn's finalize was taken, in as many requests as the
+// request size makes it: for each file the revision its copy came from (null
+// for a new file) and its new body, or null when the session deleted it. The
+// server reads the turn's own row for whether it may write, never the
+// worker's word. `unread` names a file by path, size and hash without its
+// body, for the record of what was not taken: one too large for a request
+// (`size`), or every file of a turn that changed more than the folder holds
+// (`file_count`, `folder_size`).
+export const memoryHarvestRequestSchema = workerScopeSchema
+  .extend({
+    turn_id: turnIdSchema,
+    files: z
+      .array(
+        z
+          .object({
+            path: memoryHarvestPathSchema,
+            base_revision: z.number().int().positive().nullable(),
+            body: z.string().nullable(),
+          })
+          .strict(),
+      )
+      .max(MEMORY_FOLDER_MAX_FILES),
+    unread: z
+      .array(
+        z
+          .object({
+            path: memoryHarvestPathSchema,
+            bytes: z.number().int().nonnegative(),
+            body_sha256: sha256HexSchema,
+            reason: z.enum(["size", "file_count", "folder_size"]),
+          })
+          .strict(),
+      )
+      .max(MEMORY_HARVEST_UNREAD_MAX_FILES),
+  })
+  .strict();
+// Refused whole, or each file's outcome: taken as the folder's current
+// revision (`body` is the merged index file when it differs from what was
+// handed in), held for a person, deleted, already so, or refused. The worker
+// leaves its folder as the answer says.
+export const memoryHarvestResponseSchema = z.union([
+  z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
+  z.object({
+    files: z.array(
+      z.discriminatedUnion("outcome", [
+        z.object({
+          path: z.string(),
+          outcome: z.literal("accepted"),
+          revision: z.number().int().positive(),
+          body: z.string().nullable(),
+        }),
+        z.object({
+          path: z.string(),
+          outcome: z.literal("quarantined"),
+          revision: z.number().int().positive(),
+        }),
+        z.object({ path: z.string(), outcome: z.literal("deleted") }),
+        z.object({ path: z.string(), outcome: z.literal("unchanged") }),
+        z.object({
+          path: z.string(),
+          outcome: z.literal("refused"),
+          reason: z.enum(MEMORY_HARVEST_REFUSAL_REASON_VALUES),
+        }),
+      ]),
+    ),
+  }),
+]);
+
 // Whether a session allow still stands for one more call: the person who
 // gave it is judged again as they stand now. `grant_request_id` is the
 // request the allow answered; the rest names the call, for the record.
@@ -1796,6 +1881,8 @@ export type RepositoryPinsResponse = z.infer<
 >;
 export type MemoryFilesRequest = z.infer<typeof memoryFilesRequestSchema>;
 export type MemoryFilesResponse = z.infer<typeof memoryFilesResponseSchema>;
+export type MemoryHarvestRequest = z.infer<typeof memoryHarvestRequestSchema>;
+export type MemoryHarvestResponse = z.infer<typeof memoryHarvestResponseSchema>;
 export type SessionAllowRequest = z.infer<typeof sessionAllowRequestSchema>;
 export type SessionAllowResponse = z.infer<typeof sessionAllowResponseSchema>;
 export type AllowCheckRequest = z.infer<typeof allowCheckRequestSchema>;
@@ -1928,6 +2015,10 @@ export const WORKER_PROTOCOL_ROUTES = {
   "/memory-files": {
     request: memoryFilesRequestSchema,
     response: memoryFilesResponseSchema,
+  },
+  "/memory-harvest": {
+    request: memoryHarvestRequestSchema,
+    response: memoryHarvestResponseSchema,
   },
   "/restore-plan": {
     request: restorePlanRequestSchema,

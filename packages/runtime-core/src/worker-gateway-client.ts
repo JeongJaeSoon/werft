@@ -18,6 +18,8 @@ import type {
   InvalidateApprovalCheckpointResponse,
   MemoryFilesRequest,
   MemoryFilesResponse,
+  MemoryHarvestRequest,
+  MemoryHarvestResponse,
   NextInputRequest,
   NextInputResponse,
   ParkDeclinedRequest,
@@ -125,6 +127,12 @@ export interface WorkerGatewayClient {
    * `protectedCommits`: a worker without it runs the engine's memory off.
    */
   memoryFiles?(request: MemoryFilesRequest): Promise<MemoryFilesResponse>;
+  /**
+   * Hands in what a turn changed in the agent's memory folder, after that
+   * turn's finalize was taken. Optional, as `memoryFiles`: without it a
+   * worker keeps nothing a turn wrote there.
+   */
+  memoryHarvest?(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse>;
   /**
    * Whether an allow the worker holds (a session allow, or the grant a
    * parked allow left for this turn) still stands for this call, and whether

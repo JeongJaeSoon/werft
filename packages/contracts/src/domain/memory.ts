@@ -65,8 +65,25 @@ export const MEMORY_HARVEST_REFUSAL_REASON_VALUES = [
 export type MemoryHarvestRefusalReason =
   (typeof MEMORY_HARVEST_REFUSAL_REASON_VALUES)[number];
 
+/**
+ * Why a turn's harvest is refused whole, before any file of it is read: the
+ * session has no such turn of the attempt that asks, the session is another
+ * agent's, the agent's memory is off, or the turn may not write it.
+ */
+export const MEMORY_HARVEST_TURN_REFUSAL_VALUES = [
+  "no_turn",
+  "other_agent",
+  "memory_off",
+  "turn_not_read_write",
+] as const;
+export type MemoryHarvestTurnRefusal =
+  (typeof MEMORY_HARVEST_TURN_REFUSAL_VALUES)[number];
+
 export const MEMORY_TITLE_MAX_LENGTH = 200;
 export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
+/** The most an agent's memory folder holds, and so the most one turn hands in. */
+export const MEMORY_FOLDER_MAX_FILES = 200;
+export const MEMORY_FOLDER_MAX_BYTES = 1024 * 1024;
 
 /** Folders deep, the file included: `a/b/c.md` is the deepest path. */
 export const MEMORY_PATH_MAX_DEPTH = 3;

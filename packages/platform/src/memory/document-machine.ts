@@ -2,6 +2,7 @@ import {
   type AgentId,
   MEMORY_ACCESS_VALUES,
   type MemoryAccess,
+  type MemoryHarvestTurnRefusal,
 } from "@werft-ai/contracts";
 
 /** A file of an agent's memory folder; `absent` has no row (never made, or purged). */
@@ -100,11 +101,7 @@ export function memoryFileMove(
 }
 
 /** Why a turn's harvest is refused whole, before any file is read. */
-export type MemoryHarvestRefusal =
-  | "no_turn"
-  | "other_agent"
-  | "memory_off"
-  | "turn_not_read_write";
+export type MemoryHarvestRefusal = MemoryHarvestTurnRefusal;
 
 export const lowestMemoryAccess = (
   ...levels: readonly MemoryAccess[]
@@ -115,9 +112,10 @@ export const lowestMemoryAccess = (
 
 /**
  * Whether a turn may hand its changed files in: only for its own session's
- * agent, while that agent's memory is on under the workspace ceiling, and
- * only when the turn was judged read-write when it was handed out (a turn
- * nothing judged is not).
+ * agent, and only while the agent's setting, the workspace ceiling and the
+ * turn's own judgment all say read-write. The setting and the ceiling are
+ * read as they stand at the harvest: lowered after the turn was handed out,
+ * they close it too. A turn nothing judged may not.
  */
 export function memoryHarvestRefusal(input: {
   agentId: AgentId;
@@ -130,5 +128,11 @@ export function memoryHarvestRefusal(input: {
   if (lowestMemoryAccess(input.agentAccess, input.ceiling) === "off") {
     return "memory_off";
   }
-  return input.turnAccess === "read_write" ? null : "turn_not_read_write";
+  return lowestMemoryAccess(
+    input.agentAccess,
+    input.ceiling,
+    input.turnAccess ?? "off",
+  ) === "read_write"
+    ? null
+    : "turn_not_read_write";
 }
