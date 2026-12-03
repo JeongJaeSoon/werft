@@ -7,9 +7,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { WerftProvider } from "../provider.tsx";
 import {
   contextGauge,
+  formatSpan,
   formatTokenCount,
   SessionContextMeter,
   TurnFigures,
+  timingParts,
 } from "./turn-figures.tsx";
 
 function render(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
@@ -147,6 +149,84 @@ describe("one turn's figures", () => {
     // A part that took no time draws no segment, but is still listed.
     expect(html.match(/data-part="/g)).toHaveLength(5);
     expect(html).toContain("승인 대기 0초");
+  });
+
+  test("the parts read in seconds add up to the total read the same way", () => {
+    const timing = ([
+      queued_ms,
+      startup_ms,
+      model_ms,
+      tool_ms,
+      approval_wait_ms,
+      finishing_ms,
+    ]: number[]) => {
+      const parts = {
+        queued_ms: queued_ms ?? 0,
+        startup_ms: startup_ms ?? 0,
+        model_ms: model_ms ?? 0,
+        tool_ms: tool_ms ?? 0,
+        approval_wait_ms: approval_wait_ms ?? 0,
+        finishing_ms: finishing_ms ?? 0,
+      };
+      const total_ms = Object.values(parts).reduce((sum, ms) => sum + ms, 0);
+      return { ...parts, total_ms };
+    };
+    const cases = [
+      // Read down one by one, these parts came to 3 of a 4.777 s turn.
+      [[188, 3436, 579, 94, 0, 480], 5],
+      [[18, 0, 276, 57, 0, 591], 1],
+      [[254, 2984, 657, 86, 0, 314], 4],
+      [[250, 250, 0, 0, 0, 0], 1],
+      [[100, 399, 0, 0, 0, 0], 0],
+      [[20_300, 0, 39_300, 0, 0, 0], 60],
+      [[0, 0, 400, 0, 3_600_100, 0], 3601],
+    ] as const;
+    for (const [ms, seconds] of cases) {
+      const { parts, total } = timingParts(timing([...ms]));
+      expect(total.seconds).toBe(seconds);
+      expect(parts.reduce((sum, part) => sum + part.seconds, 0)).toBe(seconds);
+    }
+    expect(formatSpan(3601, "ko")).toBe("1시간 1초");
+
+    const html = render(
+      <TurnFigures
+        turn={turn({ timing: timing([188, 3436, 579, 94, 0, 480]) })}
+      />,
+    );
+    expect(html).toContain("총 5초 · 가장 긴 단계: 시작 3초");
+    for (const part of [
+      "대기 1초 미만",
+      "시작 3초",
+      "모델 1초",
+      "도구 1초 미만",
+      "승인 대기 0초",
+      "마무리 1초",
+    ]) {
+      expect(html).toContain(part);
+    }
+  });
+
+  test("a part counted below zero draws no bar and reads as none", () => {
+    const html = render(
+      <TurnFigures
+        turn={turn({
+          timing: {
+            queued_ms: 1_000,
+            startup_ms: 2_000,
+            model_ms: 3_000,
+            tool_ms: 0,
+            approval_wait_ms: 0,
+            finishing_ms: -500,
+            total_ms: 6_000,
+          },
+        })}
+      />,
+    );
+    expect(html.match(/data-part="/g)).toHaveLength(3);
+    expect(html).not.toContain('data-part="finishing_ms"');
+    expect(html).not.toContain("--part-share:-");
+    expect(html).toContain("마무리 0초");
+    expect(html).toContain("총 6초");
   });
 
   test("a turn from before they were recorded says so", () => {
