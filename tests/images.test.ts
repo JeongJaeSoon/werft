@@ -190,7 +190,7 @@ describe("app Dockerfiles", () => {
 
   test.each(installingApps)("%s installs from the frozen lockfile", (app) => {
     expect(basePins[app].source).toMatch(
-      /bun install --frozen-lockfile --production/,
+      /sh \/tmp\/bun-install\.sh --frozen-lockfile --production/,
     );
   });
 
