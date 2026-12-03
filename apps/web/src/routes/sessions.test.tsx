@@ -2106,6 +2106,43 @@ describe("session detail", () => {
     );
   });
 
+  for (const [checkpoint_pending_reason, admission_state, words] of [
+    [
+      "workspace_too_large",
+      "active",
+      "작업 공간이 체크포인트 저장본 상한을 넘어 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 씁니다. 큰 파일을 커밋하거나 지우면 풀립니다.",
+    ],
+    [
+      "publish_failed",
+      "active",
+      "작업 공간을 체크포인트에 저장하지 못했습니다. 저장할 때까지 이 세션이 작업 자리를 계속 쓰며, 저장은 다시 시도합니다.",
+    ],
+    // Paused, the worker is gone: nothing is held.
+    ["workspace_too_large", "paused", null],
+  ] as const) {
+    test(`a ${admission_state} session with checkpoint_pending_reason ${checkpoint_pending_reason} ${words === null ? "says nothing of a held slot" : "says it keeps its slot"}`, async () => {
+      renderAt(`/sessions/${SESSION_ID}`, {
+        ...detailRoutes,
+        [`GET /v1/sessions/${SESSION_ID}`]: () =>
+          json(200, {
+            ...detail,
+            admission_state,
+            durability: { ...detail.durability, checkpoint_pending_reason },
+          }),
+      });
+      await screen.findByRole("heading", { level: 1 });
+      if (words === null) {
+        await waitFor(() =>
+          expect(
+            document.querySelector('[data-slot="session-checkpoint-held"]'),
+          ).toBeNull(),
+        );
+      } else {
+        expect(await screen.findByText(words)).toBeTruthy();
+      }
+    });
+  }
+
   test("a budget account's refusal says whose limit it is", async () => {
     const refused = {
       ...detail,

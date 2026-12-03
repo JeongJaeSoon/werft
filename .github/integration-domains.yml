@@ -96,6 +96,7 @@ domains:
       - tests/checkpoint-pins.
       - tests/object-store-cli.
       - tests/object-store-route.
+      - tests/object-upload-budget.
       - tests/test-ops-bundle.
       - tests/test-ops.
       - tests/worker-checkpoint-publish.
