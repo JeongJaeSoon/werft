@@ -22,6 +22,7 @@ import {
   type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { SessionServiceError } from "../access-control/index.ts";
 import {
   type Caller,
@@ -954,6 +955,119 @@ describe("usage service", () => {
         token_count: max,
       });
     }
+  });
+
+  // P6: the rollup's sums are read past the largest safe integer, as
+  // provider_tokens stops there (#334): each breakdown token figure is its
+  // sum stopped at it, never past it and exact below it.
+  test("breakdown token figures are their sums stopped at the largest safe integer, however far the sums go", async () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const count = fc.oneof(
+      fc.nat(1_000_000),
+      fc.nat(1_000).map((under) => max - under),
+      fc
+        .double({ min: max, max: 4 * max, noNaN: true })
+        .map((past) => Math.floor(past)),
+    );
+    const notRead = async () => {
+      throw new Error("not read");
+    };
+    const breakdownOf = async (
+      figures: Awaited<
+        ReturnType<
+          Parameters<typeof createUsageService>[0]["reader"]["usageBreakdown"]
+        >
+      >["totals"],
+    ) =>
+      usageBreakdownResponseSchema.parse(
+        await createUsageService({
+          authorization: createAuthorizationPolicy(),
+          limits,
+          reader: {
+            installationUsage: notRead,
+            agentExists: async () => false,
+            sessionUsage: async () => null,
+            usageSummary: notRead,
+            unknownPriceUsage: notRead,
+            usageSummaryGroups: notRead,
+            usageSeries: notRead,
+            usageBreakdown: async () => ({
+              rows: [
+                {
+                  key: "claude-opus-5-5",
+                  label: "claude-opus-5-5",
+                  ...figures,
+                },
+              ],
+              totals: figures,
+            }),
+            usagePeople: notRead,
+            usageTools: notRead,
+            usageToolCalls: notRead,
+            usageToolDays: notRead,
+            usageOutcomes: notRead,
+            usageAchievements: notRead,
+          },
+        }).getUsageBreakdown(
+          user("admin"),
+          usageBreakdownQuerySchema.parse({
+            scope: "installation",
+            since: "2026-10-01",
+            by: "model",
+          }),
+        ),
+      );
+    await assertProperty(
+      fc.asyncProperty(
+        fc.record({
+          inputTokens: count,
+          outputTokens: count,
+          cacheReadInputTokens: count,
+          cacheCreationInputTokens: count,
+          unknown: count,
+        }),
+        async ({ unknown, ...tokens }) => {
+          const response = await breakdownOf({
+            sessionCount: 1,
+            ...tokens,
+            costUsd: "0.000000",
+            unknownPrice: { callCount: 1, tokens: unknown },
+          });
+          const stopped = (sum: number) => Math.min(sum, max);
+          for (const figures of [response.totals, response.rows[0]]) {
+            expect(figures).toMatchObject({
+              input_tokens: stopped(tokens.inputTokens),
+              output_tokens: stopped(tokens.outputTokens),
+              cache_read_input_tokens: stopped(tokens.cacheReadInputTokens),
+              cache_creation_input_tokens: stopped(
+                tokens.cacheCreationInputTokens,
+              ),
+              token_count: stopped(
+                tokens.inputTokens +
+                  tokens.outputTokens +
+                  tokens.cacheReadInputTokens +
+                  tokens.cacheCreationInputTokens,
+              ),
+              unknown_price: { call_count: 1, token_count: stopped(unknown) },
+            });
+          }
+        },
+      ),
+      {
+        runs: 100,
+        examples: [
+          [
+            {
+              inputTokens: max,
+              outputTokens: 1,
+              cacheReadInputTokens: 0,
+              cacheCreationInputTokens: 0,
+              unknown: max + 5,
+            },
+          ],
+        ],
+      },
+    );
   });
 
   test("a breakdown row of calls of unknown price whose known amount is 0 has no cost; a row with an amount keeps it", async () => {
