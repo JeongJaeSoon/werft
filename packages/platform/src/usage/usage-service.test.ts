@@ -969,6 +969,22 @@ describe("usage service", () => {
         .double({ min: max, max: 4 * max, noNaN: true })
         .map((past) => Math.floor(past)),
     );
+    // Four of these add up to less than the cap, which independent draws of
+    // `count` almost never do, and the sum has to be seen below it too.
+    const quarter = Math.floor(max / 4);
+    const share = fc.oneof(
+      fc.nat(1_000_000),
+      fc.nat(1_000).map((under) => quarter - under),
+      fc.integer({ min: 0, max: quarter }),
+    );
+    const figuresOf = (token: fc.Arbitrary<number>) =>
+      fc.record({
+        inputTokens: token,
+        outputTokens: token,
+        cacheReadInputTokens: token,
+        cacheCreationInputTokens: token,
+        unknown: count,
+      });
     const notRead = async () => {
       throw new Error("not read");
     };
@@ -1019,13 +1035,7 @@ describe("usage service", () => {
       );
     await assertProperty(
       fc.asyncProperty(
-        fc.record({
-          inputTokens: count,
-          outputTokens: count,
-          cacheReadInputTokens: count,
-          cacheCreationInputTokens: count,
-          unknown: count,
-        }),
+        fc.oneof(figuresOf(count), figuresOf(share)),
         async ({ unknown, ...tokens }) => {
           const response = await breakdownOf({
             sessionCount: 1,
