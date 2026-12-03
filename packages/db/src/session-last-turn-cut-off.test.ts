@@ -46,6 +46,7 @@ afterEach(async () => {
 
 const service = () =>
   createSessionService({
+    place: { observe: async () => {} },
     authorization: createAuthorizationPolicy(),
     inputs: createPostgresSessionUnitOfWork(db),
     controls: createPostgresSessionControl(db),

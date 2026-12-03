@@ -386,8 +386,9 @@ export function createSessionService(deps: {
   // Throws InstallationConfigUnavailableError while a limit cannot be read.
   limits: Setting<SessionLimits>;
   // Asks Slack again about the channels a session's answers land in, before
-  // a turn is queued on it. Absent, the MCP egress alone asks.
-  place?: SessionPlaceObserver;
+  // a turn is queued on it. Required, so a host that leaves it out does not
+  // build: the MCP egress alone would ask only once a word grew old.
+  place: SessionPlaceObserver;
   now?: () => Date;
 }) {
   const { authorization, inputs, controls, reader, catalog } = deps;
@@ -427,7 +428,7 @@ export function createSessionService(deps: {
     asked: readonly string[] = [],
   ): Promise<void> {
     await deps.place
-      ?.observe(sessionId, { asked, staleOnly: false })
+      .observe(sessionId, { asked, staleOnly: false })
       .catch(() => undefined);
   }
 

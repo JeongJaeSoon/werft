@@ -756,6 +756,7 @@ describe("going on from a lost turn through the session service", () => {
   function continuing() {
     const reached: string[] = [];
     const service = createSessionService({
+      place: { observe: async () => {} },
       authorization: policyFor(plain),
       catalog: testCatalog({ repositories: {} }),
       controls: {} as never,
@@ -819,6 +820,7 @@ describe("recovery decisions through the session service", () => {
     const justified: unknown[] = [];
     const policy = policyFor(plain);
     const service = createSessionService({
+      place: { observe: async () => {} },
       authorization: {
         authorize: (request, options) => {
           if (options?.record !== false) {
@@ -1002,6 +1004,7 @@ describe("starting an unknown turn fresh through the session service", () => {
   function startingFresh() {
     const reached: string[] = [];
     const service = createSessionService({
+      place: { observe: async () => {} },
       authorization: policyFor(plain),
       catalog: testCatalog({ repositories: {} }),
       controls: {

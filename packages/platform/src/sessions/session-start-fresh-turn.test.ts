@@ -38,6 +38,7 @@ function setup(result: RecoveryDecisionResult) {
     },
   };
   const service = createSessionService({
+    place: { observe: async () => {} },
     authorization,
     catalog: testCatalog({ repositories: {} }),
     controls: {

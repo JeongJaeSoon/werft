@@ -37,6 +37,7 @@ function setup(outcome: AppendMessageResult["outcome"] = "accepted") {
     },
   };
   const service = createSessionService({
+    place: { observe: async () => {} },
     authorization,
     catalog: testCatalog({ repositories: {} }),
     controls: {} as never,

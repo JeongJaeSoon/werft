@@ -88,6 +88,7 @@ integration("tool call audit end to end", () => {
     await allowRepositories(db, owner, ["sample-app"]);
     const service = (authorization: typeof allowingPolicy) =>
       createSessionService({
+        place: { observe: async () => {} },
         authorization,
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),

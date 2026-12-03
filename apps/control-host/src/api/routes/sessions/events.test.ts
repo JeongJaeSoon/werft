@@ -166,6 +166,7 @@ function harness(
   const store = given ?? new FakeStore();
   const wakeup = new FakeWakeup();
   const service = createSessionService({
+    place: { observe: async () => {} },
     limits: {
       queuedInputLimitPerSession: 1_000,
       storageLimitBytes: 1e15,
@@ -431,6 +432,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     for (let i = 1; i <= 5_000; i += 1) store.append(event(i));
     let valid = true;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -566,6 +568,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     const { store, wakeup } = harness();
     let valid = true;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -627,6 +630,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     const { store, wakeup } = harness();
     let scopes: Array<"sessions:read" | "sessions:write"> = ["sessions:read"];
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -699,6 +703,7 @@ describe("GET /v1/sessions/{id}/events", () => {
       fields?: Record<string, unknown>;
     }> = [];
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -792,6 +797,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     for (let i = 1; i <= 300; i += 1) store.append(event(i));
     let valid = true;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -862,6 +868,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     let valid = true;
     let releaseRead: (() => void) | undefined;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -938,6 +945,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     let valid = true;
     let releaseRead: (() => void) | undefined;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -1023,6 +1031,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     // one keepalive of the last check that answered.
     let lookups = 0;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,
@@ -1122,6 +1131,7 @@ describe("GET /v1/sessions/{id}/events", () => {
     const wakeup = new FakeWakeup();
     let lookups = 0;
     const service = createSessionService({
+      place: { observe: async () => {} },
       limits: {
         queuedInputLimitPerSession: 1_000,
         storageLimitBytes: 1e15,

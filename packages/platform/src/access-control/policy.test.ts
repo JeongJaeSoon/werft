@@ -45,6 +45,7 @@ const unreachable = new Proxy(
 
 function services(authorization: AuthorizationPolicy) {
   const sessions = createSessionService({
+    place: { observe: async () => {} },
     authorization,
     inputs: unreachable,
     controls: unreachable,
