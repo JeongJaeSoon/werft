@@ -348,9 +348,10 @@ import {
 import {
   componentHostNames,
   createInstallationHosts,
+  inspectedByDeployment,
   installationHostNames,
   proxyAddressesEndpoint,
-  reportingHostNames,
+  reportingHostComponents,
 } from "./installation-hosts.ts";
 import {
   createInstallationHostsHealth,
@@ -787,6 +788,7 @@ const checkpoints = createApiCheckpoints(
   db,
   checkpointStorage,
   checkpointGitMemoryBytes,
+  () => installationConfig.get("checkpoint_workspace_limit_bytes"),
 );
 const credentialBindings = createPostgresCredentialBindingStore(db);
 const slackGuests = createPostgresSlackGuestSetting(db);
@@ -1088,7 +1090,12 @@ if (componentHosts === null) {
 // The components whose processes report their own addresses. A name the
 // component list does not hold stops the start; with none named the API
 // starts, warns and opens nothing private.
-const reportingHosts = reportingHostNames(process.env, componentHosts);
+const reportingComponents = reportingHostComponents(
+  process.env,
+  componentHosts,
+);
+const reportingHosts =
+  reportingComponents === null ? null : [...reportingComponents.keys()];
 if (componentHosts !== null && reportingHosts === null) {
   logger.warn(
     "INSTALLATION_REPORTING_HOSTS is not set: nothing private is registered or granted; compose and the chart set it",
@@ -1257,6 +1264,18 @@ const askInstallationHosts = createInstallationHosts({
         ],
   reported: () =>
     reportedComponentAddresses(addressDb, COMPONENT_ADDRESS_TIMES),
+  // A name answers only with its own component's processes: a row a killed
+  // process of another component left covers nothing under this name.
+  ...(reportingComponents === null ? {} : { componentOf: reportingComponents }),
+  self: "api",
+  inspected: inspectedByDeployment(process.env),
+  uninspected: () => {
+    hostsHealth.noted("address_unreported");
+    logger.warn(
+      "No running scheduler reports the addresses of the containers that report none; nothing private is registered or granted until one does",
+      {},
+    );
+  },
   unreported: (host) => {
     hostsHealth.noted("address_unreported");
     logger.warn(
@@ -2151,6 +2170,8 @@ const workers = createWorkerGateway({
   options: {
     sessionBudget: installationConfig.sessionBudget,
     workspaceEnforce: () => installationConfig.get("workspace_enforce"),
+    checkpointWorkspaceLimitBytes: () =>
+      installationConfig.get("checkpoint_workspace_limit_bytes"),
     leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.

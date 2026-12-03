@@ -11,27 +11,30 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresWorkerUnitOfWork } from "./index.ts";
+import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  createPostgresWorkspaceMcpEgressStore,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import {
   agentReleases,
   agentVersions,
   agentWorkspaceMcpServers,
+  conversations,
   receipts,
   sessions,
+  turns,
   users,
   workspaceMcpConnections,
   workspaceMcpServers,
   workspaces,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import {
-  createPostgresWorkspaceMcpEgressStore,
-  sessionWorkspaceMcpOf,
-} from "./sessions/workspace-mcp-egress.ts";
+import { sessionWorkspaceMcpOf } from "./sessions/workspace-mcp-egress.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { fixtureTeam } from "./testing/fixture-team.ts";
 import { launchSession } from "./testing/launches.ts";
@@ -195,6 +198,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
     } = {},
   ) {
     const launch = options.again ?? (await launchSession(db, { sessionId }));
+    const attemptId = `att_${randomUUID()}`;
     const asked: Parameters<EgressIssue["bindingsOf"]>[0][] = [];
     const result = await createPostgresWorkerUnitOfWork(db).claimAtomic({
       ...(options.workspaceMcp === false
@@ -211,7 +215,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       nonceHash: hashWorkerToken(launch.nonce),
       executionId: launch.executionId,
       executionGeneration: launch.generation,
-      attemptId: `att_${randomUUID()}`,
+      attemptId,
       credentialHash: hashWorkerToken(`tok-${randomUUID()}`),
       credentialTtlMs: 60_000,
       egress: {
@@ -231,7 +235,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
       leaseTtlMs: 60_000,
       now: new Date(),
     });
-    return { result, asked, launch };
+    return { result, asked, launch, attemptId };
   }
 
   const entry = (
@@ -638,6 +642,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         sessionId,
         turnId: null,
         status: "failed" as const,
+        code: "CREDENTIAL_UNBOUND" as const,
         message: "The workspace MCP server needs to be connected again",
         actor: null,
         result: {
@@ -665,9 +670,98 @@ integration("workspace MCP servers in the claim and the egress", () => {
       });
     });
 
+    test("past the turn's cap, each new refusal is named by one summary receipt; one written before keeps its own", async () => {
+      const { sessionId, workspaceId, agentId, releaseId } = await setup();
+      const base = {
+        ownerId: workspaceId,
+        sessionId,
+        turnId: "1",
+        status: "failed" as const,
+        code: "FORBIDDEN" as const,
+        actor: null,
+      };
+      const named = (attempt: string) => ({
+        attempt_id: attempt,
+        agent_id: agentId,
+        release_id: releaseId,
+        server_id: "tracker",
+      });
+      const refusal = (attempt: string, tool: string) => ({
+        ...base,
+        id: randomUUID(),
+        message: "The workspace does not allow this MCP tool",
+        result: {
+          ...named(attempt),
+          reason: "tool_not_allowed" as const,
+          tool,
+        },
+      });
+      const capOf = (attempt: string, turnId = "1") => ({
+        limit: 50,
+        summary: {
+          ...base,
+          turnId,
+          id: randomUUID(),
+          message: "More MCP refusals in this turn",
+          result: { ...named(attempt), reason: "more_refusals" as const },
+        },
+      });
+      const cap = capOf("att_cap");
+      const refusals = Array.from({ length: 52 }, (_, i) =>
+        refusal("att_cap", `nope_${i}`),
+      );
+      const names: unknown[] = [];
+      for (const record of refusals) {
+        names.push(await store().recordRefusal(record, cap));
+      }
+      expect(names.slice(0, 50)).toEqual(
+        refusals.slice(0, 50).map((record) => record.id),
+      );
+      expect(names.slice(50)).toEqual([cap.summary.id, cap.summary.id]);
+      // A refusal asked again keeps the receipt it has.
+      const again = refusals[3];
+      if (again === undefined) throw new Error("no fourth refusal");
+      expect(await store().recordRefusal(again, cap)).toBe(again.id);
+      const rows = await db
+        .select()
+        .from(receipts)
+        .where(
+          inArray(receipts.id, [
+            ...refusals.map((record) => record.id),
+            cap.summary.id,
+          ]),
+        );
+      expect(rows).toHaveLength(51);
+      expect(rows.find((row) => row.id === cap.summary.id)).toMatchObject({
+        operation: "call_mcp",
+        status: "failed",
+        result: cap.summary.result,
+        error: { code: "FORBIDDEN" },
+      });
+      // Another turn of the attempt starts with none.
+      const next = { ...refusal("att_cap", "nope_0"), turnId: "2" };
+      expect(await store().recordRefusal(next, capOf("att_cap", "2"))).toBe(
+        next.id,
+      );
+
+      // Refusals racing at the cap: exactly the cap get their own receipt.
+      const racing = capOf("att_race");
+      for (let i = 0; i < 45; i++) {
+        await store().recordRefusal(refusal("att_race", `a_${i}`), racing);
+      }
+      const burst = Array.from({ length: 10 }, (_, i) =>
+        refusal("att_race", `b_${i}`),
+      );
+      const raced = await Promise.all(
+        burst.map((record) => store().recordRefusal(record, racing)),
+      );
+      expect(raced.filter((id) => id === racing.summary.id)).toHaveLength(5);
+    });
+
     test("a call is written as an accepted call_mcp receipt only while its connection is at the generation named", async () => {
       const { sessionId, workspaceId, agentId, releaseId, tracker } =
         await setup();
+      const { attemptId } = await claim(sessionId);
       const record = (generation: number) => ({
         id: randomUUID(),
         ownerId: workspaceId,
@@ -675,7 +769,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         turnId: null,
         actor: null,
         result: {
-          attempt_id: "att_x",
+          attempt_id: attemptId,
           agent_id: agentId,
           release_id: releaseId,
           server_id: "tracker",
@@ -685,7 +779,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         },
       });
       const sent = record(2);
-      expect(await store().recordCall(sent)).toBe(true);
+      expect(await store().recordCall(sent)).toBe("recorded");
       const [row] = await db
         .select()
         .from(receipts)
@@ -703,7 +797,7 @@ integration("workspace MCP servers in the claim and the egress", () => {
         .set({ generation: 3 })
         .where(eq(workspaceMcpConnections.serverId, tracker));
       const stale = record(2);
-      expect(await store().recordCall(stale)).toBe(false);
+      expect(await store().recordCall(stale)).toBe("reconnected");
       expect(
         await db.select().from(receipts).where(eq(receipts.id, stale.id)),
       ).toEqual([]);
@@ -712,7 +806,286 @@ integration("workspace MCP servers in the claim and the egress", () => {
         .update(workspaceMcpConnections)
         .set({ state: "none" })
         .where(eq(workspaceMcpConnections.serverId, tracker));
-      expect(await store().recordCall(record(3))).toBe(false);
+      expect(await store().recordCall(record(3))).toBe("reconnected");
+    });
+
+    test("a call of an attempt fenced out since it was judged writes nothing, whatever its connection", async () => {
+      const { sessionId, workspaceId, agentId, releaseId, tracker } =
+        await setup();
+      const { attemptId } = await claim(sessionId);
+      // What every fence does to the session: a new epoch.
+      await db
+        .update(sessions)
+        .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+        .where(eq(sessions.id, sessionId));
+      const sent = {
+        id: randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnId: null,
+        actor: null,
+        result: {
+          attempt_id: attemptId,
+          agent_id: agentId,
+          release_id: releaseId,
+          server_id: "tracker",
+          workspace_server_id: tracker,
+          connection_generation: 2,
+          tool: "search",
+        },
+      };
+      expect(await store().recordCall(sent)).toBe("fenced");
+      expect(
+        await db.select().from(receipts).where(eq(receipts.id, sent.id)),
+      ).toEqual([]);
+    });
+
+    describe("where the session's answers land, and who asked for the running turn", () => {
+      async function slackOf(workspaceId: string, agentId: string) {
+        const installationId = randomUUID();
+        await pool.query(
+          "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, 'T1')",
+          [installationId, workspaceId, `A${installationId.slice(0, 8)}`],
+        );
+        const binding = async (
+          kind: "public_channel" | "private_channel" | "dm",
+          channel: string | null,
+          sharing: { shared: boolean; at: Date | null },
+        ) => {
+          const id = randomUUID();
+          await pool.query(
+            `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
+             external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status,
+             external_shared, external_shared_at)
+           VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', '{}', 'full', 'ready', $7, $8)`,
+            [
+              id,
+              workspaceId,
+              agentId,
+              installationId,
+              channel,
+              kind,
+              sharing.shared,
+              sharing.at,
+            ],
+          );
+          return id;
+        };
+        let thread = 0;
+        const link = async (
+          sessionId: string,
+          releaseId: string,
+          bindingId: string,
+          channel: string,
+          revoked = false,
+        ) => {
+          thread += 1;
+          const ts = `${1000 + thread}.000100`;
+          // A session has one open link at a time; the earlier ones closed
+          // still count where its answers went.
+          await pool.query(
+            "UPDATE session_links SET closed_at = now(), closed_reason = 'completed' WHERE session_id = $1 AND closed_at IS NULL",
+            [sessionId],
+          );
+          await pool.query(
+            `INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id,
+             surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id,
+             release_id, revoked_at)
+           VALUES ($1, $2::uuid, $2::text, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11)`,
+            [
+              randomUUID(),
+              workspaceId,
+              sessionId,
+              installationId,
+              bindingId,
+              `${channel}:${ts}`,
+              channel,
+              ts,
+              agentId,
+              releaseId,
+              revoked ? new Date() : null,
+            ],
+          );
+        };
+        return { binding, link };
+      }
+      const told = { shared: false, at: new Date() };
+      const placeOf = async (sessionId: string) =>
+        (await stateOf(sessionId, "tracker"))?.place;
+
+      test("a web or API session is internal; a linked thread takes its channel's last word from Slack", async () => {
+        const { sessionId, workspaceId, agentId, releaseId } = await setup();
+        expect(await placeOf(sessionId)).toBe("internal");
+        const slack = await slackOf(workspaceId, agentId);
+        const internal = await slack.binding("public_channel", "C1", told);
+        await slack.link(sessionId, releaseId, internal, "C1");
+        expect(await placeOf(sessionId)).toBe("internal");
+        // A DM is internal though Slack is never asked of it.
+        const dm = await slack.binding("dm", null, { shared: false, at: null });
+        await slack.link(sessionId, releaseId, dm, "D1");
+        expect(await placeOf(sessionId)).toBe("internal");
+        // A channel never told is unconfirmed; one shared outward wins.
+        const untold = await slack.binding("private_channel", "G1", {
+          shared: false,
+          at: null,
+        });
+        await slack.link(sessionId, releaseId, untold, "G1");
+        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        const shared = await slack.binding("public_channel", "C2", {
+          shared: true,
+          at: new Date(),
+        });
+        await slack.link(sessionId, releaseId, shared, "C2");
+        expect(await placeOf(sessionId)).toBe("external");
+      });
+
+      test("a revoked link no longer counts, and a shared channel told unshared later is internal again", async () => {
+        const { sessionId, workspaceId, agentId, releaseId } = await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        const shared = await slack.binding("public_channel", "C3", {
+          shared: true,
+          at: new Date(),
+        });
+        await slack.link(sessionId, releaseId, shared, "C3", true);
+        expect(await placeOf(sessionId)).toBe("internal");
+        const later = await slack.binding("public_channel", "C4", {
+          shared: true,
+          at: new Date(),
+        });
+        await slack.link(sessionId, releaseId, later, "C4");
+        expect(await placeOf(sessionId)).toBe("external");
+        await pool.query(
+          "UPDATE surface_bindings SET external_shared = false, external_shared_at = now() WHERE id = $1",
+          [later],
+        );
+        expect(await placeOf(sessionId)).toBe("internal");
+      });
+
+      test("a channel told not shared is asked again: shared since with no event, or Slack not answering, it is no longer internal", async () => {
+        const { sessionId, workspaceId, agentId, releaseId } = await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        const bindings = createPostgresSurfaceBindingStore(db);
+        const at = (secondsAgo: number) =>
+          new Date(Date.now() - secondsAgo * 1000);
+        const channel = await slack.binding("public_channel", "C5", {
+          shared: false,
+          at: at(60),
+        });
+        await slack.link(sessionId, releaseId, channel, "C5");
+        expect(await placeOf(sessionId)).toBe("internal");
+        // An ask Slack did not answer: what was told before it is not known now.
+        await bindings.unconfirmExternalShared(agentId, "C5", at(50));
+        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        expect(
+          await bindings.recordExternalShared(agentId, "C5", false, at(40)),
+        ).toBe(true);
+        expect(await placeOf(sessionId)).toBe("internal");
+        // An answer newer than the ask that failed stays.
+        await bindings.unconfirmExternalShared(agentId, "C5", at(45));
+        expect(await placeOf(sessionId)).toBe("internal");
+        // The next input's ask finds it shared, no channel_shared having come.
+        expect(
+          await bindings.recordExternalShared(agentId, "C5", true, at(30)),
+        ).toBe(true);
+        expect(await placeOf(sessionId)).toBe("external");
+        // A failed ask never undoes a share.
+        await bindings.unconfirmExternalShared(agentId, "C5", at(0));
+        expect(await placeOf(sessionId)).toBe("external");
+      });
+
+      test("a parent conversation's channel counts through the agent's binding of it, and is unconfirmed without one", async () => {
+        const { sessionId, workspaceId, agentId } = await setup();
+        const slack = await slackOf(workspaceId, agentId);
+        await pool.query(
+          "INSERT INTO channel_contexts (id, workspace_id, team_id, channel_id) VALUES ($1, $2, 'T1', 'C9')",
+          [randomUUID(), workspaceId],
+        );
+        const conversationId = randomUUID();
+        await db.insert(conversations).values({
+          id: conversationId,
+          workspaceId,
+          agentId,
+          kind: "channel",
+          teamId: "T1",
+          channelId: "C9",
+        });
+        await db
+          .update(sessions)
+          .set({ parentConversationId: conversationId })
+          .where(eq(sessions.id, sessionId));
+        expect(await placeOf(sessionId)).toBe("unconfirmed");
+        await slack.binding("public_channel", "C9", {
+          shared: true,
+          at: new Date(),
+        });
+        expect(await placeOf(sessionId)).toBe("external");
+      });
+
+      test("the running turn's Slack requester is read as the turn kept it", async () => {
+        const { sessionId } = await setup();
+        const running = (auth: unknown) =>
+          db
+            .update(turns)
+            .set({
+              status: "running",
+              attemptId: "att_x",
+              startedAt: new Date(),
+              requesterAuth: auth,
+            })
+            .where(eq(turns.sessionId, sessionId));
+        const kindOf = async () =>
+          (await stateOf(sessionId, "tracker"))?.requesterSlackKind;
+        // Between turns there is no requester.
+        expect(await kindOf()).toBeNull();
+        const slackLink = {
+          method: "slack_link",
+          installation_id: randomUUID(),
+          linked_account_id: randomUUID(),
+          linked_account_revision: 1,
+        };
+        await running({ ...slackLink, slack_user_kind: "guest" });
+        expect(await kindOf()).toBe("guest");
+        await running({ ...slackLink, slack_user_kind: "member" });
+        expect(await kindOf()).toBe("member");
+        // A turn from before the kind was kept.
+        await running(slackLink);
+        expect(await kindOf()).toBe("unknown");
+        // A push decision answers for the turn it follows.
+        await running({
+          method: "push_decision",
+          push_request_id: randomUUID(),
+          decision: "approve",
+          root: {
+            requester_kind: "user",
+            requester_id: randomUUID(),
+            requester_auth: { ...slackLink, slack_user_kind: "guest" },
+            via: [],
+          },
+        });
+        expect(await kindOf()).toBe("guest");
+        // One that names no turn to follow, or a turn that kept no
+        // requester, is not known to be anyone's: refused, not allowed.
+        const push = {
+          method: "push_decision",
+          push_request_id: randomUUID(),
+          decision: "approve",
+        };
+        await running(push);
+        expect(await kindOf()).toBe("unknown");
+        await running({
+          ...push,
+          root: {
+            requester_kind: null,
+            requester_id: null,
+            requester_auth: null,
+            via: [],
+          },
+        });
+        expect(await kindOf()).toBe("unknown");
+        // A console login is no Slack person.
+        await running({ method: "web_session", web_session_id: randomUUID() });
+        expect(await kindOf()).toBeNull();
+      });
     });
   });
 });

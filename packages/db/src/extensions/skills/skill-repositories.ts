@@ -674,7 +674,7 @@ async function detachMovedSkill(
   tx: Database,
   workspaceId: string,
   name: string,
-): Promise<{ agentId: string; mode: "required" | "optional" }[]> {
+): Promise<{ agentId: string; mode: "required" }[]> {
   const removed = await tx
     .delete(extensionAttachments)
     .where(
@@ -682,7 +682,7 @@ async function detachMovedSkill(
         eq(extensionAttachments.workspaceId, workspaceId),
         eq(extensionAttachments.name, name),
         eq(extensionAttachments.scope, "agent"),
-        inArray(extensionAttachments.mode, ["required", "optional"]),
+        eq(extensionAttachments.mode, "required"),
       ),
     )
     .returning({
@@ -696,7 +696,7 @@ async function detachMovedSkill(
         : [
             {
               agentId: row.agentId,
-              mode: row.mode as "required" | "optional",
+              mode: "required" as const,
             },
           ],
     )
@@ -1515,7 +1515,7 @@ export function createPostgresSkillRepositoryStore(
           .where(eq(skillRepositorySkills.id, skill.id));
         // The skill moves here: its versions and name come along, the
         // directory it left stays off, and no agent is given it unasked.
-        let detached: { agentId: string; mode: "required" | "optional" }[] = [];
+        let detached: { agentId: string; mode: "required" }[] = [];
         if (moved && full !== null) {
           await tx
             .update(skillGitSources)
@@ -1566,12 +1566,7 @@ export function createPostgresSkillRepositoryStore(
                   // By mode, as lists of ids: a reader who may not use an
                   // agent has its id masked (RECEIPT_AGENT_REFS).
                   detached: {
-                    required: detached
-                      .filter((one) => one.mode === "required")
-                      .map((one) => one.agentId),
-                    optional: detached
-                      .filter((one) => one.mode === "optional")
-                      .map((one) => one.agentId),
+                    required: detached.map((one) => one.agentId),
                   },
                 }
               : {}),
@@ -1701,7 +1696,7 @@ export function createPostgresSkillRepositoryStore(
               eq(extensionAttachments.workspaceId, workspaceId),
               eq(extensionAttachments.scope, "agent"),
               inArray(extensionAttachments.name, names),
-              inArray(extensionAttachments.mode, ["required", "optional"]),
+              eq(extensionAttachments.mode, "required"),
             ),
           );
         const live = await unarchivedAgents(

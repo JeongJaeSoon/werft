@@ -8,8 +8,8 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
-import type { SourceKey, SourcePlace } from "../conversations/index.ts";
-import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
+import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
+import type { SourceKey, SourcePlace } from "../index.ts";
 
 /** Where a turn's conversation is, as its read tools see it. */
 export type ConversationToolPlace =

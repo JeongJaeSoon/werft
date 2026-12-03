@@ -15,6 +15,7 @@ import {
   sessionTime,
 } from "./session-steps.ts";
 import { type BlockText, useBlockText } from "./text.ts";
+import { TurnFigures } from "./turn-figures.tsx";
 
 const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   queued: "session.steps.state.queued",
@@ -226,6 +227,8 @@ type Blocked = {
   readonly text: string;
   /** The fix is in the agent's settings. */
   readonly agent: boolean;
+  /** The platform is getting the session going again: no fault to fix. */
+  readonly pending?: true;
 };
 
 /**
@@ -251,10 +254,12 @@ export function blockedReason(
     case "NO_WORKER_IMAGE":
       return { text: t("session.blocked.noWorkerImage"), agent: false };
     case "RESTORE_FAILED":
-      return {
-        text: `${t("session.blocked.restoreFailed")} ${decision(attention.retry_at)}`,
-        agent: false,
-      };
+      return attention.retry_at === null
+        ? {
+            text: `${t("session.blocked.restoreFailed")} ${decision(null)}`,
+            agent: false,
+          }
+        : { text: t("session.blocked.reopening"), agent: false, pending: true };
     case "STARTUP_FAILED":
       return {
         text: `${t("session.blocked.startupFailed")} ${decision(attention.retry_at)}`,
@@ -298,8 +303,14 @@ function BlockedNote({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-[var(--werft-space-1)]">
-      <Text variant="meta" className="m-0 text-destructive">
-        {lead ? `${lead} ` : null}
+      <Text
+        variant="meta"
+        className={cn(
+          "m-0",
+          blocked.pending ? "text-muted-foreground" : "text-destructive",
+        )}
+      >
+        {lead && !blocked.pending ? `${lead} ` : null}
         {blocked.text}
       </Text>
       {blocked.agent ? <AgentFix agent={agent} /> : null}
@@ -424,9 +435,12 @@ function StepRow({
       : turn.message;
   const started = turn.started_at ? Date.parse(turn.started_at) : null;
   const ended = turn.ended_at ? Date.parse(turn.ended_at) : null;
-  // A turn the session no longer runs has an end the turns read lacks.
+  // A turn the session no longer runs has an end the turns read lacks; an
+  // ended turn's recorded parts say its time below, to the second.
   const time =
-    started === null || (ended === null && state === "unknown")
+    started === null ||
+    (ended === null && state === "unknown") ||
+    (ended !== null && turn.timing?.total_ms != null)
       ? null
       : ended === null
         ? t("session.steps.since", {
@@ -517,6 +531,7 @@ function StepRow({
               .join(" · ")}
           </Text>
         ) : null}
+        <TurnFigures turn={turn} />
         {approvals.map((request) => (
           <Text
             key={request.request_id}

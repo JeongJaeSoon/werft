@@ -195,7 +195,7 @@ describe("the skill service", () => {
         service.deleteWorkspaceAttachment(api, "research"),
         service.putAgentAttachment(api, AGENT, "research", {
           version_id: id,
-          mode: "optional",
+          mode: "required",
         }),
         service.deleteAgentAttachment(api, AGENT, "research"),
       ]) {
@@ -376,7 +376,7 @@ describe("the skill service", () => {
       await refusal(
         service.putWorkspaceAttachment(web, "other", {
           version_id: version.id,
-          mode: "optional",
+          mode: "required",
         }),
       ),
     ).toBe("BAD_REQUEST:version_name_mismatch");
@@ -403,7 +403,7 @@ describe("the skill service", () => {
       (
         await service.putWorkspaceAttachment(web, "research", {
           follow: true,
-          mode: "optional",
+          mode: "required",
         })
       ).attachment?.version_id,
     ).toBe(version.id);
@@ -411,13 +411,13 @@ describe("the skill service", () => {
       await refusal(
         service.putWorkspaceAttachment(web, "missing", {
           follow: true,
-          mode: "optional",
+          mode: "required",
         }),
       ),
     ).toBe("NOT_FOUND:");
     attachments.push({
       scope: "workspace",
-      mode: "optional",
+      mode: "required",
       name: "research",
       follows: true,
       bundle: null,
@@ -470,13 +470,13 @@ describe("the skill service", () => {
     const { version } = await service.register(web, upload("research"));
     await service.putAgentAttachment(web, AGENT, "research", {
       version_id: version.id,
-      mode: "optional",
+      mode: "required",
     });
     expect(calls[0]).toMatchObject({
       scope: "agent",
       agentId: AGENT,
       kind: "attach",
-      mode: "optional",
+      mode: "required",
       managerRoles: ["admin"],
     });
     expect(
@@ -484,7 +484,7 @@ describe("the skill service", () => {
     ).toMatchObject({ attachment: null, receipt_id: null });
     attachments.push({
       scope: "agent",
-      mode: "optional",
+      mode: "required",
       name: "research",
       follows: false,
       bundle: rows[0] as ExtensionBundle,
@@ -580,7 +580,7 @@ describe("skills of a registered repository that are off or withdrawn", () => {
       const error = (await service
         .putAgentAttachment(web, AGENT, "research", {
           version_id: version.id,
-          mode: "optional",
+          mode: "required",
         })
         .catch((caught: unknown) => caught)) as {
         code?: string;
@@ -596,7 +596,7 @@ describe("skills of a registered repository that are off or withdrawn", () => {
       await refusal(
         service.putWorkspaceAttachment(web, "research", {
           follow: true,
-          mode: "optional",
+          mode: "required",
         }),
       ),
     ).toBe("BAD_REQUEST:repository_skill_workspace");

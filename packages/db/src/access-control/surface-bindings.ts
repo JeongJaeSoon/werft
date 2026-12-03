@@ -97,6 +97,7 @@ const columns = {
   membershipState: surfaceBindings.membership,
   membershipError: surfaceBindings.membershipError,
   muted: surfaceBindings.muted,
+  sharingObservedAt: surfaceBindings.externalSharedAt,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
   emergencyStopReason: surfaceBindings.emergencyStopReason,
@@ -811,6 +812,23 @@ export function createPostgresSurfaceBindingStore(
         }
         return written.length > 0;
       });
+    },
+
+    async unconfirmExternalShared(agentId, channelId, at) {
+      if (!UUID.test(agentId)) return;
+      await db
+        .update(surfaceBindings)
+        .set({ externalSharedAt: null })
+        .where(
+          and(
+            eq(surfaceBindings.agentId, agentId.toLowerCase()),
+            eq(surfaceBindings.surface, "slack"),
+            eq(surfaceBindings.externalSurfaceId, channelId),
+            isNull(surfaceBindings.revokedAt),
+            eq(surfaceBindings.externalShared, false),
+            lt(surfaceBindings.externalSharedAt, at),
+          ),
+        );
     },
 
     async setMembership(bindingId, membership, expected, leaveNoted) {

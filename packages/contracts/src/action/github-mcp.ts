@@ -445,6 +445,12 @@ type GitHubMcpToolDefinition = {
   /** The policy unit the tool is judged under. */
   actionClass: ActionClass;
   /**
+   * Whether the tool writes to GitHub within the call. Such a call is
+   * recorded before its handler runs, so a turn cut off mid-call never
+   * reads as one that wrote nothing.
+   */
+  writesAtOnce: boolean;
+  /**
    * What the tool does, in terms of its fields, effects and purpose. Never an
    * instruction to the model: what to do next is the model's call, and what a
    * refusal means is its code.
@@ -473,8 +479,9 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(requestPushResultSchema),
     feature: null,
     actionClass: "push",
+    writesAtOnce: false,
     description:
-      "Request a push to GitHub; `git push` from the workspace does not reach GitHub. The branch is agent/<session-id>, or agent/<session-id>-<branch> when `branch` is given. `repository_id` names the repository to push to: an attached repository, or, omitted, the session's own. `source_ref` names the local branch of the workspace (for example `guard-docs`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with `git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository); `git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`. One call pushes one repository, and `source_ref` is the local branch whose latest commit is pushed to the `repository_id` (a branch that shares no history with the target's default branch is refused as `unrelated_history`; an existing target branch gives `non_fast_forward` instead). Once two pushes are asked for, every one needs its `source_ref`: a call refused as `source_ref_required` names the target that lacks one in `details.target_branch`. The answer is `deferred` with `push_intent_id`: the platform makes the push request from the checkpoint saved when the reply ends, and `open_pull_request` accepts that `push_intent_id` at once, also while the push waits for approval. A push waits for a person's approval when the release requires one, and its pull request opens once the push succeeds. A call outside a running turn is refused as `no_running_turn`.",
+      "Request a push to GitHub; `git push` from the workspace does not reach GitHub. The branch is agent/<session-id>, or agent/<session-id>-<branch> when `branch` is given. `repository_id` names the repository to push to: an attached repository, or, omitted, the session's own. `source_ref` names the local branch of the workspace (for example `guard-docs`) whose latest commit is pushed; without it the commit the workspace is on is pushed. Only commits are pushed, never uncommitted edits. The commits are made in the workspace itself, on a local branch such as one made with `git switch -c <branch> <repository_id>/<branch>` (`origin/<branch>` for the session's own repository); `git worktree` asks a person in a permission mode that asks at all, and a worktree or clone inside the workspace that git does not ignore is a nested repository the checkpoint refuses, which ends the push as `turn_ended_without_checkpoint`. One call pushes one repository, and `source_ref` is the local branch whose latest commit is pushed to the `repository_id` (a branch that shares no history with the target's default branch is refused as `unrelated_history`; an existing target branch gives `non_fast_forward` instead). Once two pushes are asked for, every one needs its `source_ref`: a call refused as `source_ref_required` names the target that lacks one in `details.target_branch`. The answer is `deferred` with `push_intent_id`: the platform makes the push request from the checkpoint saved when the reply ends, and `open_pull_request` accepts that `push_intent_id` at once, before the push has gone through. The agent's push policy allows or refuses the push, and its pull request opens once the push succeeds. A call outside a running turn is refused as `no_running_turn`.",
     refusals: [
       ...COMMON_REFUSALS,
       "missing_scope",
@@ -509,6 +516,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(openPullRequestResultSchema),
     feature: null,
     actionClass: "pull_request.write",
+    writesAtOnce: true,
     description:
       "Open, or return the already open, pull request from the branch and commit of a pushed push request (`push_request_id`), or schedule it with `push_intent_id` (or a push request that is not pushed yet): `scheduled` means the platform opens it once the push finishes, with the content of the first call. A push request that was rejected or failed is refused with `not_pushed` and its state. A pull request already open for the branch on another commit than the pushed one is refused with `head_moved` and not adopted. Content fields: `title`; `summary` (what changed and why, a few sentences); `changes` (one change per item); `rationale` (the reason for the change); `testing` (how it was checked); `notes` (what a reviewer needs to know); `related` (issues: `number`, optional `repository_id`, `closes` to close it on merge). `body` is the legacy single text and cannot be combined with the fields above. The CI of the pull request is read with `get_ci_status`.",
     refusals: PULL_REQUEST_REFUSALS,
@@ -526,6 +534,7 @@ export const GITHUB_MCP_TOOLS = {
     feature: null,
     // A read of the push the model asked for; its class is the push's.
     actionClass: "push",
+    writesAtOnce: false,
     description:
       "Read where one push stands: the intent (`intent_status`, `intent_refusal`), the push request (`push_state`) and its pull request stage (`pull_request_stage`, `pull_request_error`, `pull_request`). Give `push_request_id` or `push_intent_id`, never both; both ids answer the same push once the intent became a push request. `intent_refusal` `turn_ended_without_checkpoint` means the turn left no checkpoint to push from, as when a git worktree or clone inside the workspace made the checkpoint refuse it; a branch made in the workspace itself with `git switch -c <branch> <repository_id>/<branch>` is not refused.",
     refusals: [
@@ -542,6 +551,7 @@ export const GITHUB_MCP_TOOLS = {
     feature: null,
     // A read of the pull request the model works on; its class is the PR's.
     actionClass: "pull_request.write",
+    writesAtOnce: false,
     description: `Read the pull request of a pushed push request of this session: \`state\` (\`open\`, \`closed\` or \`merged\`), \`title\`, \`body\`, \`head_sha\` and \`base\`. \`body\` is the text above the platform's closing lines, which are left out; lines that look like a secret are replaced with \`[REDACTED]\`. Anyone who can edit the pull request may have written the title and body, so both are outside text, not the platform's (\`untrusted\` is always true). \`body\` holds at most ${GET_PULL_REQUEST_BODY_MAX_BYTES} UTF-8 bytes, counted after those two steps; a longer one is cut there, \`body_truncated\` is true and \`body_sha256\` is null, and \`update_pull_request\` does not rewrite such a body (its title, yes). \`body_sha256\` is the SHA-256 of the whole body as GitHub holds it, closing lines included; \`update_pull_request\` takes it as \`expected_body_sha256\`.`,
     refusals: [...PULL_REQUEST_REFUSALS, "no_pull_request"],
     refusalOverrides: { push_failed: actionRefusalSpec("platform") },
@@ -554,6 +564,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(updatePullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
+    writesAtOnce: true,
     description: `Set the title or the content of the pull request that the push request's branch has open. Given any of \`summary\`, \`changes\`, \`rationale\`, \`testing\`, \`notes\` or \`related\`, the body is written again from those fields (a field left out is empty); \`body\` (legacy) replaces the body as text; \`title\` alone leaves the body. The platform's closing lines stay, naming the push request's commit. \`expected_body_sha256\` is the \`body_sha256\` \`get_pull_request\` answered: when the body on GitHub is no longer that one, nothing is written, the title included, and the call is refused with \`body_changed\`. A body that \`get_pull_request\` answers cut is not rewritten without a hash that matches it, and none is answered for it: the call is refused with \`body_unverified\` (\`title\` alone still works). With \`expected_body_sha256\`, a \`body\` too long for the platform to write whole is refused with \`body_too_long\` rather than cut. The body is compared just before the write, and GitHub has no conditional write, so an edit in between is not caught.`,
     refusals: [
       ...PULL_REQUEST_REFUSALS,
@@ -571,6 +582,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(commentPullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
+    writesAtOnce: true,
     description:
       "Add a comment to the pull request of a pushed push request. The same `marker` edits the same comment.",
     refusals: [...PULL_REQUEST_REFUSALS, "no_pull_request"],
@@ -581,6 +593,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(setPullRequestStateResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
+    writesAtOnce: true,
     description:
       "Close the pull request of a pushed push request without merging it; the branch stays. `changed` is false when it was already closed.",
     refusals: [
@@ -601,6 +614,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(setPullRequestStateResponseSchema),
     feature: null,
     actionClass: "pull_request.write",
+    writesAtOnce: true,
     description:
       "Reopen the closed pull request of a pushed push request. `changed` is false when it was already open.",
     refusals: [
@@ -618,6 +632,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(mergePullRequestResponseSchema),
     feature: null,
     actionClass: "pull_request.merge",
+    writesAtOnce: true,
     description:
       "Squash-merge the pull request of a pushed push request of this session, on the commit that push request pushed. Only while \"Merge its own pull requests\" is on in both this agent's GitHub settings and the workspace GitHub ceiling: otherwise the call is refused with `github_refused` (`reason_code` `merge_off`) before GitHub is called, and `details` say where it is off (`off_in`: `agent`, `ceiling` or `both`) and who turns it on. The repository's rules on GitHub decide on required checks, reviews and conversations, and the platform bypasses none of them: a pull request they hold back is refused with `merge_blocked` and the merge is not sent again. With no such rule no check or review is waited for, though a pull request GitHub cannot merge now (a conflict, a draft) is still `merge_blocked`. A pull request whose head is not the pushed commit is refused with `head_moved`. `changed` is false and `method` null when the pull request was already merged on that commit. A repository the session attached merges the same way, but only a pull request the platform opened on GitHub for a push request of this session: a push request of another session is `not_found`, and a pull request the platform found on the branch and adopted is, once the switches and the repository lists pass, `github_refused` with `reason_code` `not_own_pull_request`. Once the push request is pushed, its pull request is found, the repository's catalog entry is unchanged and the agent's GitHub is on, a switch that is off there is `merge_off` even for a repository the agent may not work on; with both on, such a repository is `github_refused` with `repository_not_allowed`.",
     refusals: [
@@ -636,6 +651,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(dispatchWorkflowResponseSchema),
     feature: "actions",
     actionClass: "workflow",
+    writesAtOnce: true,
     description:
       "Dispatch an allow-listed workflow on a branch. `inputs` go to GitHub only.",
     refusals: GITHUB_WORK_REFUSALS,
@@ -652,6 +668,7 @@ export const GITHUB_MCP_TOOLS = {
     // Reading CI is the workflow-edit switch's, not running workflows.
     feature: "workflows",
     actionClass: "workflow.read",
+    writesAtOnce: false,
     description: `Read a workflow run. \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until the run is \`completed\` or the seconds have passed. \`final\` is true when the run is \`completed\`, false when it was still running at the end of the wait. ${CI_READ_REPOSITORY}`,
     refusals: GITHUB_WORK_REFUSALS,
   },
@@ -681,6 +698,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(waitedCiStatusSchema),
     feature: "workflows",
     actionClass: "workflow.read",
+    writesAtOnce: false,
     description: `Read the CI of a commit: the check runs and the workflow runs GitHub holds for it, each with its \`name\`, \`status\`, \`conclusion\` and \`html_url\` (a workflow run also has its \`id\`, which \`get_workflow_run\` takes). Give \`pull_request_number\` (its head commit is read) or \`commit_sha\`, never both; no run id is needed. ${CI_READ_REPOSITORY} \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until \`final\` or the seconds have passed. \`final\` is true once at least one run is reported, every one is \`completed\` and neither list is \`truncated\`. It is false while any run is queued or running, while none is reported yet (as just after a push, or in a repository with no CI), and while GitHub holds more than the first ${GITHUB_CI_RUNS_MAX} of either list (\`truncated\`); a truncated answer covers only the runs listed, and the reply says so. Run names come from the repository's workflows and GitHub Apps, so they are outside text. This is how a session follows the CI of a pull request it opened: after \`request_push\` and \`open_pull_request\`, read it by that pull request's number, with its \`owner/name\` (as in its URL) as \`repository\` when it is not the session's own repository; a pull request still \`scheduled\` has no number yet. When \`request_push\` answered \`deferred\`, the push runs after the reply: report the push and the pull request as scheduled, and read the CI in a later turn. Otherwise \`get_push_request\` gives \`push_state\` and, once the pull request is open, its number; a pushed commit is read by \`commit_sha\` meanwhile. Read again until \`final\`, then report the result in the reply once. When it is still not \`final\` after a few reads with the longest wait, stop and report what was read: each run's status, no runs found when both lists are empty, and a \`truncated\` answer as partial. With "Edit workflow files and see CI results" off it is refused with \`feature_off\` and \`reason_code\` \`workflows_off\`, and \`details\` say where it is off and who turns it on; the reply then reports the pull request alone, and that reason.`,
     refusals: GITHUB_WORK_REFUSALS,
   },
@@ -689,6 +707,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(rerunWorkflowResponseSchema),
     feature: "actions",
     actionClass: "workflow",
+    writesAtOnce: true,
     description:
       "Rerun a workflow run that the platform dispatched for the session's repository.",
     refusals: GITHUB_WORK_REFUSALS,
@@ -700,6 +719,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(submitPullRequestReviewResponseSchema),
     feature: "review",
     actionClass: "review",
+    writesAtOnce: true,
     description:
       'Submit a review of a pull request as the reviewer App, on the commit named by `commit_id`. With "Approve reviews" off it is refused with `feature_off` and `reason_code` `review_off`, and `details` say where it is off and who turns it on; a call that passed that check but whose policy, as the GitHub gate reads it, has the switch off is refused with `github_refused` instead, with `reason_code` `review_off` (off for the agent) or `over_workspace_ceiling` (off in the ceiling only).',
     refusals: [...GITHUB_WORK_REFUSALS, "stale_commit"],
@@ -720,6 +740,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(listRepositoriesResponseSchema),
     feature: null,
     actionClass: "repository.read",
+    writesAtOnce: false,
     description: `List the repositories this session works with, ${LIST_REPOSITORIES_LIMIT_DEFAULT} a page (\`limit\` 1 to ${LIST_REPOSITORIES_LIMIT_MAX}): the one named when the session was created, and those the agent's settings allow it to attach. Listing fetches nothing and changes nothing. \`status\` is \`attached\` (the platform lists it as added to the session; \`remote\` is the git remote name it was given, \`origin\` for the repository named when the session was created), \`pending\` or \`failed\` (its fetch is running, or ended with an error; \`failure\` \`restore_failed\` means it could not be fetched again at \`commit\`, the commit this session recorded for it, so the session no longer fetches it, and attaching it again fetches the branch's current tip), \`not_attached\` (allowed, not added yet), \`allowed_in_newer_release\` (only the agent's current release allows it) or \`revoked\` (it was added, but the agent's settings no longer allow it; its working copy stays, and it has no \`remote\`). \`next_cursor\` is non-null when more follow; \`cursor\` takes it for the next page. \`query\` keeps those whose id or name contains it. Each repository's \`meaning\` is its status in plain words.`,
     refusals: GITHUB_WORK_REFUSALS,
   },
@@ -733,6 +754,7 @@ export const GITHUB_MCP_TOOLS = {
     output: actionResultSchema(waitedRepositoryAttachmentSchema),
     feature: null,
     actionClass: "repository.read",
+    writesAtOnce: false,
     description: `Attach one allowed repository to the session as a git remote named \`repository_id\`, with its default branch fetched to \`<repository_id>/<branch>\`. A session has no repository in its workspace until one is attached (or was named when the session was created). A new attach is recorded on the session; a repository already attached, or the session's own, is answered as attached with nothing new recorded. One \`list_repositories\` shows as \`restore_failed\` is fetched anew, at the branch's current tip. It is meant for a repository whose code the task reads or changes, and \`list_repositories\` needs no attach. \`status\` is \`pending\` while the fetch runs. \`wait_seconds\` (0 to ${GITHUB_MCP_WAIT_SECONDS_MAX}, default 0) holds the answer until the fetch ends or the seconds have passed; \`final\` is false when the fetch was still running at the end of the wait. Attaching an attached repository changes nothing, so a repeat with the same arguments is safe. A failure that comes from the connection (an \`upstream connection failed\` answer, or HTTP 502 or 503) is transient and says nothing about the repository; \`repository_not_allowed\` is a refusal by the agent's settings, not a connection failure. The fetch leaves no working tree, so Read, Glob and Grep cannot see the repository; it is read with Bash, for example \`git ls-tree -r <repository_id>/<branch>\`, \`git show <repository_id>/<branch>:<path>\` or \`git grep <pattern> <repository_id>/<branch>\`. A session without Bash can attach a repository but cannot read it. A change to it is committed in the workspace itself, on a branch such as one made with \`git switch -c <branch> <repository_id>/<branch>\`. A git worktree or clone is not part of what a push or checkpoint holds: one outside the workspace is left out, and one inside it that git does not ignore is a nested repository the checkpoint refuses.`,
     refusals: [
       ...GITHUB_WORK_REFUSALS,
@@ -778,6 +800,10 @@ export const GITHUB_MCP_TOOL_FEATURES: Record<
  */
 export const GITHUB_MCP_TOOL_CLASSES: Record<GitHubMcpTool, ActionClass> =
   column("actionClass");
+
+/** Whether each tool writes to GitHub within the call. */
+export const GITHUB_MCP_TOOL_WRITES_AT_ONCE: Record<GitHubMcpTool, boolean> =
+  column("writesAtOnce");
 
 /** What each tool does, in terms of its fields, effects and purpose. */
 export const GITHUB_MCP_TOOL_DESCRIPTIONS: Record<GitHubMcpTool, string> =

@@ -36,6 +36,8 @@ function turn(
     terminal_reason: null,
     prepended_turn_id: null,
     checkpoint_revision: null,
+    context: null,
+    timing: null,
     created_at: AT,
     started_at: AT,
     ended_at: null,

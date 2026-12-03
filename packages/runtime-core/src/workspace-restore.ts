@@ -161,12 +161,13 @@ const CONFINEMENT_ERRORS = new Set([
  * a refusal for anything that would leave the workspace or overwrite what is
  * there; throws for faults that are not about confinement (ENOSPC, EIO), so a
  * full disk is never reported as a bad checkpoint. `executable` sets the
- * owner's execute bit, the only one the manifest keeps.
+ * owner's execute bit, the only one the manifest keeps. `bytes` may arrive
+ * in chunks, for a file too large to hold.
  *
  * `fdDirectory` exists for tests that need procfs to be missing.
  */
 export async function writeWorkspaceFile(input: {
-  bytes: Uint8Array;
+  bytes: Uint8Array | AsyncIterable<Uint8Array>;
   executable?: boolean;
   path: string;
   workspaceRoot: string;
@@ -233,7 +234,8 @@ export async function writeWorkspaceFile(input: {
       );
     }
     try {
-      await file.writeFile(bytes);
+      if (bytes instanceof Uint8Array) await file.writeFile(bytes);
+      else for await (const chunk of bytes) await file.write(chunk);
     } catch (error) {
       await file.close().catch(() => undefined);
       throw error;
@@ -277,10 +279,66 @@ export async function readWorkspaceFile(input: {
   workspaceRoot: string;
   fdDirectory?: string;
 }): Promise<WorkspaceFileRead> {
-  const { maxBytes, path, workspaceRoot } = input;
+  const { maxBytes } = input;
+  const opened = await openWorkspaceFile(input);
+  if (opened.status === "refused") return opened;
+  const { file, size } = opened;
+  const refused = (reason: string): WorkspaceFileRead => ({
+    status: "refused",
+    reason: `untracked file ${JSON.stringify(input.path)} ${reason}`,
+  });
+  try {
+    if (size > maxBytes) {
+      return refused(`is ${size} bytes, over the ${maxBytes} left`);
+    }
+    // One byte past what fstat said, so a file that grew between the two is
+    // noticed instead of silently cut at its old length.
+    const buffer = new Uint8Array(size + 1);
+    let filled = 0;
+    while (filled < buffer.byteLength) {
+      const { bytesRead } = await file.read(
+        buffer,
+        filled,
+        buffer.byteLength - filled,
+      );
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    if (filled !== size) return refused("changed while it was read");
+    return {
+      status: "read",
+      bytes: buffer.subarray(0, filled),
+      executable: opened.executable,
+    };
+  } finally {
+    await file.close().catch(() => undefined);
+  }
+}
+
+export type WorkspaceFileOpen =
+  | {
+      /** The caller's to close. */
+      file: FileHandle;
+      executable: boolean;
+      size: number;
+      status: "opened";
+    }
+  | { reason: string; status: "refused" };
+
+/**
+ * Opens the regular file at `path` under `workspaceRoot` for reading, by the
+ * descriptor walk `readWorkspaceFile` uses, for a file too large to read
+ * whole: `size` is what fstat saw when it opened.
+ */
+export async function openWorkspaceFile(input: {
+  path: string;
+  workspaceRoot: string;
+  fdDirectory?: string;
+}): Promise<WorkspaceFileOpen> {
+  const { path, workspaceRoot } = input;
   const fdDirectory = input.fdDirectory ?? "/proc/self/fd";
   assertWorkspaceRoot(workspaceRoot);
-  const refused = (reason: string): WorkspaceFileRead => ({
+  const refused = (reason: string): WorkspaceFileOpen => ({
     status: "refused",
     reason: `untracked file ${JSON.stringify(path)} ${reason}`,
   });
@@ -317,33 +375,19 @@ export async function readWorkspaceFile(input: {
       if (!CONFINEMENT_ERRORS.has(code ?? "")) throw error;
       return refused(`is not a regular file (${code})`);
     }
+    let kept = false;
     try {
       const info = await file.stat();
       if (!info.isFile()) return refused("is not a regular file");
-      if (info.size > maxBytes) {
-        return refused(`is ${info.size} bytes, over the ${maxBytes} left`);
-      }
-      // One byte past what fstat said, so a file that grew between the two is
-      // noticed instead of silently cut at its old length.
-      const buffer = new Uint8Array(info.size + 1);
-      let filled = 0;
-      while (filled < buffer.byteLength) {
-        const { bytesRead } = await file.read(
-          buffer,
-          filled,
-          buffer.byteLength - filled,
-        );
-        if (bytesRead === 0) break;
-        filled += bytesRead;
-      }
-      if (filled !== info.size) return refused("changed while it was read");
+      kept = true;
       return {
-        status: "read",
-        bytes: buffer.subarray(0, filled),
+        status: "opened",
+        file,
+        size: info.size,
         executable: (info.mode & 0o111) !== 0,
       };
     } finally {
-      await file.close().catch(() => undefined);
+      if (!kept) await file.close().catch(() => undefined);
     }
   } finally {
     if (parent !== undefined) await closeDirectory(parent);

@@ -79,6 +79,33 @@ export function createSlackAudienceCache(): SlackAudienceCache {
   return { channels: new Map(), authors: new Map() };
 }
 
+/**
+ * Asks Slack whether another organization shares the channel, for the place
+ * a session's MCP calls are judged on: an answer is recorded on the binding;
+ * none unconfirms an "internal" told before the ask, since the channel may
+ * have been shared since with no event to say so.
+ */
+export async function observeChannelSharing(
+  deps: {
+    audience: Pick<SlackAudience, "channelSharing">;
+    bindings: Pick<SurfaceBindingStore, "unconfirmExternalShared">;
+  },
+  question: SlackChannelQuestion,
+): Promise<SlackChannelSharing | null> {
+  const askedAt = new Date();
+  const sharing = await deps.audience
+    .channelSharing(question)
+    .catch(() => null);
+  if (sharing === null) {
+    await deps.bindings.unconfirmExternalShared(
+      question.agentId,
+      question.channelId,
+      askedAt,
+    );
+  }
+  return sharing;
+}
+
 export function createSlackAudience(deps: {
   slack: Pick<SlackBotApi, "userInfo"> & SlackChannelSharingApi;
   bindings: Pick<SurfaceBindingStore, "recordExternalShared">;

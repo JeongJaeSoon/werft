@@ -120,6 +120,7 @@ import {
   runReplyJudgments,
   SecretKey,
   type SessionCatalog,
+  SessionServiceError,
   type SurfaceInboundClaim,
   type SurfaceInboundEventStore,
 } from "@werft-ai/platform";
@@ -489,6 +490,7 @@ function handler(
   environment: Record<string, string> = LIMITS,
   taskReplyWaitMs?: number,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
+  interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
 ) {
   const notices = createMemorySlackNoticeSink();
   // A pass reads the catalog before its first event (main); here each event
@@ -522,6 +524,7 @@ function handler(
         }),
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
+    ...(interrupts === undefined ? {} : { interrupts }),
   });
   return {
     notices: notices.notices,
@@ -840,6 +843,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       installation_id: installation?.id,
       linked_account_id: account?.id,
       linked_account_revision: account?.revision,
+      slack_user_kind: "member",
     };
     expect(
       await db
@@ -4522,6 +4526,13 @@ describe.each(ENGINES)(
       });
       return turn;
     };
+    const openedBy = async (turnId: ConversationTurnId) =>
+      (
+        await db
+          .select({ sessionId: schema.conversationTurnSessions.sessionId })
+          .from(schema.conversationTurnSessions)
+          .where(eq(schema.conversationTurnSessions.turnId, turnId))
+      ).map((row): string => row.sessionId);
     const taskOfTurn = async (turnId: ConversationTurnId) => {
       const [row] = await db
         .select({
@@ -4581,6 +4592,8 @@ describe.each(ENGINES)(
       const [link, ...moreLinks] = await links();
       expect(moreLinks).toEqual([]);
       expect(link?.sessionId).toBe(session?.id);
+      // The turn keeps the session it opened, so its cost reads with it.
+      expect(await openedBy(turn.turn_id)).toEqual([session?.id ?? ""]);
       // The same turn's effect again: one row, one session, one link.
       expect(await endings()).toMatchObject({ ended: 0, spawned: 0 });
       expect(
@@ -4599,6 +4612,7 @@ describe.each(ENGINES)(
       ).toBe("none");
       expect(await sessionsOf(fixture)).toHaveLength(1);
       expect(await links()).toHaveLength(1);
+      expect(await openedBy(turn.turn_id)).toEqual([session?.id ?? ""]);
       // The model's words are never posted: the session speaks for itself.
       await sendOutbox();
       expect(
@@ -4680,6 +4694,8 @@ describe.each(ENGINES)(
         effect: "refused",
         nonce: null,
       });
+      // A turn whose task was not made keeps no session.
+      expect(await openedBy(fourth.turn_id)).toEqual([]);
       await sendOutbox();
       expect(postsIn("100.000400").map((post) => post.text)).toEqual([
         `${SLACK_NOTICE_MESSAGES.en.taskLimitConversation}\n\nAI agent · Werft`,
@@ -4897,6 +4913,7 @@ describe.each(ENGINES)(
       }
       const [made] = await sessionsOf(fixture);
       expect(await taskOfTurn(turn.turn_id)).toMatchObject({ effect: null });
+      expect(await openedBy(turn.turn_id)).toEqual([]);
       await db.delete(linkedAccounts);
       expect(await endings(new Date(Date.now() + 61 * 60_000))).toMatchObject({
         spawned: 1,
@@ -4907,6 +4924,8 @@ describe.each(ENGINES)(
         effect: "opened",
         nonce: null,
       });
+      // The run that found the session made before the crash keeps it too.
+      expect(await openedBy(turn.turn_id)).toEqual([made?.id ?? ""]);
       await sendOutbox();
       // Rollout on, the task's thread picks no mode: its one progress
       // message (v1-b/P3), and nothing says the attach failed.
@@ -10231,6 +10250,127 @@ describe.each(ENGINES)("Slack stop requests on %s", (engine) => {
       },
     ]);
     expect(view.threadNotices).toEqual([]);
+  });
+
+  test("a stop the session refuses for good ends dropped at once, says so to the writer alone, and the thread's next post is taken", async () => {
+    const { fixture, view, session, post } = await workingThread();
+    // A running turn with no attempt is the legacy pod lifecycle's: it cannot
+    // be interrupted, and asking again will not change that.
+    await setTurn(session.id, 1, { attemptId: null });
+    await deliver(fixture, post(at(1), { text: "stop" }));
+    expect(await drain(view.handle)).toMatchObject({
+      dropped: 1,
+      retried: 0,
+      failed: 0,
+    });
+    expect((await inboxDrops()).at(-1)).toEqual({
+      status: "dropped",
+      dropReason: "stop_failed",
+    });
+    expect(view.notices).toMatchObject([
+      { reason: "stop_failed", notice: { message: "stopFailed" } },
+    ]);
+    expect(view.threadNotices).toEqual([]);
+    await deliver(fixture, post(at(2), { text: "then the docs" }));
+    expect(await drain(view.handle)).toMatchObject({
+      processed: 1,
+      retried: 0,
+    });
+    expect((await turnsOf(session.id)).map((turn) => turn.message).at(-1)).toBe(
+      "then the docs",
+    );
+  });
+
+  /** A stop view whose interrupt of the running turn throws `error`. */
+  const failingStops = (error: Error) =>
+    handler(undefined, logger, undefined, LIMITS, 0, undefined, {
+      interrupt: async () => {
+        throw error;
+      },
+    });
+
+  test.each([
+    "FORBIDDEN",
+    "NOT_FOUND",
+    "UNSUPPORTED_CAPABILITY",
+    "IDEMPOTENCY_CONFLICT",
+  ] as const)(
+    "a stop whose interrupt is refused with %s is not tried again: dropped, told once, and the next post is taken",
+    async (code) => {
+      const { fixture, session, post } = await workingThread();
+      const view = failingStops(new SessionServiceError(code, "refused"));
+      await deliver(fixture, post(at(1), { text: "stop" }));
+      expect(await drain(view.handle)).toMatchObject({
+        dropped: 1,
+        retried: 0,
+      });
+      expect(view.notices.map((notice) => notice.reason)).toEqual([
+        "stop_failed",
+      ]);
+      await deliver(fixture, post(at(2), { text: "then the docs" }));
+      expect(await drain(view.handle)).toMatchObject({ processed: 1 });
+      expect(
+        (await turnsOf(session.id)).map((turn) => turn.message).at(-1),
+      ).toBe("then the docs");
+    },
+  );
+
+  /** Ends the backoff of the rows waiting to be tried again. */
+  const dueNow = () =>
+    db
+      .update(slackInboundEvents)
+      .set({ nextAttemptAt: sql`now()` })
+      .where(eq(slackInboundEvents.status, "received"));
+
+  test.each<[string, Error]>([
+    ["RATE_LIMITED", new SessionServiceError("RATE_LIMITED", "busy")],
+    [
+      "BACKEND_UNAVAILABLE",
+      new SessionServiceError("BACKEND_UNAVAILABLE", "busy"),
+    ],
+    ["an unknown error", new Error("connection reset")],
+  ])(
+    "a stop whose interrupt fails with %s is tried again, says nothing until its last try, then tells the writer once",
+    async (_, error) => {
+      const { fixture, post } = await workingThread();
+      const view = failingStops(error);
+      const word = post(at(1), { text: "stop" });
+      const eventId = `EvStop${randomUUID()}`;
+      await deliver(fixture, word, { eventId });
+      for (let attempt = 1; attempt < SLACK_INBOUND_MAX_ATTEMPTS; attempt++) {
+        expect(await drain(view.handle)).toMatchObject({
+          retried: 1,
+          failed: 0,
+        });
+        expect(view.notices).toEqual([]);
+        await dueNow();
+      }
+      expect(await drain(view.handle)).toMatchObject({ failed: 1, dropped: 0 });
+      expect(view.notices).toMatchObject([
+        {
+          slackUserId: PERSON,
+          reason: "stop_failed",
+          notice: { message: "stopGaveUp" },
+        },
+      ]);
+      expect(view.threadNotices).toEqual([]);
+      expect(await deliver(fixture, word, { eventId })).toBe("duplicate");
+      expect(await drain(view.handle)).toMatchObject({ claimed: 0 });
+      expect(view.notices).toHaveLength(1);
+    },
+  );
+
+  test("a second stop word the session refuses in the same thread is told too", async () => {
+    const { fixture, post } = await workingThread();
+    const view = failingStops(new SessionServiceError("FORBIDDEN", "refused"));
+    for (const seconds of [1, 2]) {
+      await deliver(fixture, post(at(seconds), { text: "stop" }));
+      expect(await drain(view.handle)).toMatchObject({ dropped: 1 });
+    }
+    expect(view.notices.map((notice) => notice.notice.message)).toEqual([
+      "stopFailed",
+      "stopFailed",
+    ]);
   });
 
   test("a stop word the member may not use, refused as input by the storage limit, ends dropped and says nothing more", async () => {

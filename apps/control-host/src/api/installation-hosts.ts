@@ -1,5 +1,6 @@
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
+import { INSPECTED_COMPONENT, REPORTING_COMPONENTS } from "@werft-ai/db";
 import { connectionHost } from "@werft-ai/db/pool";
 import { resolveEveryTime } from "@werft-ai/system";
 import type { Lookup } from "./oidc/provider-http.ts";
@@ -150,21 +151,66 @@ export function reportingHostNames(
   env: Record<string, string | undefined>,
   components: readonly string[] | null,
 ): string[] | null {
+  const hosts = reportingHostComponents(env, components);
+  return hosts === null ? null : [...hosts.keys()];
+}
+
+/**
+ * Those names, each with the component whose processes it answers with:
+ * `name=component` as the deployment renders it (the chart's headless
+ * Services), or the name alone where the two are one (compose's services).
+ * An address a name answers with is covered only by a process of that
+ * component still reporting. Throws, as `reportingHostNames` does, on a
+ * name the components do not hold, and on a component that reports no
+ * addresses: a name nothing could ever cover.
+ */
+export function reportingHostComponents(
+  env: Record<string, string | undefined>,
+  components: readonly string[] | null,
+): ReadonlyMap<string, string> | null {
   const known = new Set(
     (components ?? []).map((entry) => entry.replace(/\?$/, "")),
   );
-  const names = new Set<string>();
+  const reports: ReadonlySet<string> = new Set(REPORTING_COMPONENTS);
+  const names = new Map<string, string>();
   for (const entry of (env.INSTALLATION_REPORTING_HOSTS ?? "").split(",")) {
-    const host = entry.trim().toLowerCase();
-    if (host === "") continue;
+    const [host = "", component = host, ...more] = entry
+      .trim()
+      .toLowerCase()
+      .split("=");
+    if (host === "" && more.length === 0 && component === "") continue;
     if (!known.has(host)) {
       throw new Error(
         "INSTALLATION_REPORTING_HOSTS names a host INSTALLATION_COMPONENT_HOSTS does not",
       );
     }
-    names.add(host);
+    if (more.length > 0 || !reports.has(component)) {
+      // Says which entry, what is taken and how to write it: an installation
+      // that renamed its services meets this at its first start on this build.
+      throw new Error(
+        `INSTALLATION_REPORTING_HOSTS names a component that reports no addresses: "${entry.trim()}". A component is one of ${REPORTING_COMPONENTS.join(", ")}; a host of another name is written name=component, as in proxy=egress-proxy`,
+      );
+    }
+    names.set(host, component);
   }
-  return names.size === 0 ? null : [...names];
+  return names.size === 0 ? null : names;
+}
+
+/**
+ * Whether the deployment has a scheduler read the addresses of the
+ * containers that report none and report them in their place, as it renders
+ * it and never from the operator's values: compose names those services to
+ * the scheduler and to the API alike in `INSTALLATION_INSPECTED_SERVICES`.
+ * Set, the API waits on that report as it does on a component's own. Unset
+ * or empty, nothing is read for them and nothing waited on (the chart,
+ * where a Pod has one address and its name answers with it).
+ */
+export function inspectedByDeployment(
+  env: Record<string, string | undefined>,
+): boolean {
+  return (env.INSTALLATION_INSPECTED_SERVICES ?? "")
+    .split(",")
+    .some((entry) => entry.trim() !== "");
 }
 
 /**
@@ -292,10 +338,39 @@ export function createInstallationHosts(deps: {
    * still reporting; null when unreadable.
    */
   reported?: () => Promise<
-    readonly { addresses: readonly string[]; live: boolean }[] | null
+    | readonly {
+        addresses: readonly string[];
+        live: boolean;
+        /** The component the process is of; needed with `componentOf`. */
+        component?: string;
+      }[]
+    | null
   >;
+  /**
+   * The component each name in `reporting` answers with (see
+   * `reportingHostComponents`). An address such a name answers with is then
+   * covered only by a process of that component still reporting, or by this
+   * process where the component is `self`: a row left by a process of
+   * another component that ended without saying so stands for nothing that
+   * answers at its address under this name. A name it does not hold, or a
+   * row that names no component, covers nothing. Left out, any process
+   * still reporting covers any name.
+   */
+  componentOf?: ReadonlyMap<string, string>;
+  /** The component this process is of. `api` when left out. */
+  self?: string;
   /** Told once each time a name answers with an address no report holds. */
   unreported?: (host: string) => void;
+  /**
+   * Whether the deployment has a process that reports the addresses of
+   * the containers that report none (see `inspectedByDeployment`). While no
+   * row of it is a running process's, what those containers hold is not
+   * known, and there is no list. Its rows only ever add to the list: they
+   * stand for no process at any address, so they cover no name's answer.
+   */
+  inspected?: boolean;
+  /** Told once each time no running process reports those addresses. */
+  uninspected?: () => void;
   /**
    * Asked at the end of every call that has a list so far, before its
    * length is weighed. Each gives addresses, or null when it cannot tell;
@@ -401,6 +476,7 @@ export function createInstallationHosts(deps: {
   // Questions are told apart by the order they were asked in, not by the
   // clock, which may read the same for two of them.
   let questions = 0;
+  let uninspected = false;
 
   /**
    * Which question `name` answered, or null when it did not. `heard` is
@@ -521,6 +597,10 @@ export function createInstallationHosts(deps: {
     // This process's, and those of the processes still reporting: what a
     // name in `reporting` may answer with.
     const held = new Set<string>();
+    // The same apart, for a name that answers with one component: this
+    // process's alone, and the still reporting processes' by component.
+    const mine = new Set<string>();
+    const heldBy = new Map<string, Set<string>>();
     // Read again: an address this process took while the names were asked.
     const after = own();
     note(after);
@@ -530,15 +610,33 @@ export function createInstallationHosts(deps: {
       if (key === null) return null;
       hosts.add(key);
       held.add(key);
+      mine.add(key);
     }
-    for (const { addresses, live } of reported) {
+    for (const { addresses, live, component } of reported) {
       for (const address of addresses) {
         const key = answerKey(address);
         if (key === null) return null;
         hosts.add(key);
-        if (live) held.add(key);
+        // What was read of another's containers is no process at them.
+        if (!live || component === INSPECTED_COMPONENT) continue;
+        held.add(key);
+        if (component === undefined) continue;
+        const of = heldBy.get(component) ?? new Set<string>();
+        of.add(key);
+        heldBy.set(component, of);
       }
     }
+    // Whether `address`, one `name` answered with, is a process's that the
+    // name may answer with.
+    const covered = (name: string, address: string): boolean => {
+      if (deps.componentOf === undefined) return held.has(address);
+      const component = deps.componentOf.get(name);
+      if (component === undefined) return false;
+      return (
+        (component === (deps.self ?? "api") && mine.has(address)) ||
+        heldBy.get(component)?.has(address) === true
+      );
+    };
     const at = now();
     for (const [index, { name }] of wired.entries()) {
       const mine = asked[index];
@@ -565,7 +663,8 @@ export function createInstallationHosts(deps: {
         // answer says another's replicas are gone.
         const missing = state.answers.some(
           ({ question, keys }) =>
-            question >= first && keys.some((address) => !held.has(address)),
+            question >= first &&
+            keys.some((address) => !covered(name, address)),
         );
         if (missing && !state.unreported) deps.unreported?.(name);
         state.unreported = missing;
@@ -574,6 +673,14 @@ export function createInstallationHosts(deps: {
       return any;
     };
     if (unreported()) return null;
+    const blind =
+      deps.inspected === true &&
+      !reported.some(
+        ({ component, live }) => live && component === INSPECTED_COMPONENT,
+      );
+    if (blind && !uninspected) deps.uninspected?.();
+    uninspected = blind;
+    if (blind) return null;
     const asks = deps.direct ?? [];
     if (asks.length === 0) {
       return capped(hosts);
@@ -619,6 +726,7 @@ export function createInstallationHosts(deps: {
       if (key === null) return null;
       hosts.add(key);
       held.add(key);
+      mine.add(key);
     }
     const later = now();
     for (const [index, { name }] of wired.entries()) {

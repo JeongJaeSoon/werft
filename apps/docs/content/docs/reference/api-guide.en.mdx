@@ -25,12 +25,12 @@ scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
 export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
-# push 요청의 receipt는 세션을 연 key가 아닌 두 번째 key로 읽는다.
+# The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
 AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
-# 권한 요청과 질문에는 key가 답하지 못한다. 세션을 연 사람(데모 owner)이 웹에 로그인한 cookie로 답한다.
+# A key cannot answer a permission request or a question. The person who opened the session (the demo owner) answers with the cookie of a web login.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
   sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
@@ -109,7 +109,7 @@ SID=$(echo "$created" | jq -r .session_id)
 
 The optional field `title` gives the session a name. If you pass one, runs of whitespace and line breaks are collapsed to one space, the ends are trimmed, and the result is stored as is. After that, an empty title or one longer than 80 characters (grapheme clusters: an emoji or a combining sequence counts as 1) is a 400. If you omit it, the title is derived from the first `message` by the same rule, without calling a model. If the collapsed text is 80 characters or fewer it is used as is; otherwise the first 79 characters are kept, trailing whitespace is removed and `…` is appended. The same message always gives the same title. A whitespace-only message gives `title: null`. Sessions that existed before this field are not backfilled and read as `null`; screens then show the session id.
 
-`title` appears in the items of `GET /v1/sessions` and in the detail of `GET /v1/sessions/{id}`. To rename, send `{"title": "..."}` to `PATCH /v1/sessions/{id}` (`updateSession`). No Idempotency-Key is needed, the value is normalized and stored by the same rule, and the response is 200 with the detail body. The session `revision` does not rise and no receipt is left. When the title really changes, one `status` event goes out on SSE and the new title is in `data.data.title` (`phase` is the session status at that moment). The same title produces no event. Those who may rename are the creator (the key, for a session a key created), the manager of that agent, and admins. Because the response is the detail body, the key needs both `sessions:write` and `sessions:read`. Someone who can only view through sharing gets 403 (`reason_code: role`), and someone who cannot see the session gets 404.
+`title` appears in the items of `GET /v1/sessions` and in the detail of `GET /v1/sessions/{id}`. To rename, send `{"title": "..."}` to `PATCH /v1/sessions/{id}` (`updateSession`). No Idempotency-Key is needed, the value is normalized and stored by the same rule, and the response is 200 with the detail body. The session `revision` does not rise and no receipt is left. When the title really changes, one `status` event goes out on SSE and the new title is in `data.data.title` (`phase` is the session status at that moment). The same title produces no event. Those who may rename are the creator, the manager of that agent, and admins. A session that records its creator's user id is judged by that user id, and one that does not by the key that created it. When a key calls, the user id compared is that of the person who issued the key. Because the response is the detail body, the key needs both `sessions:write` and `sessions:read`. Someone who can only view through sharing gets 403 (`reason_code: role`), and someone who cannot see the session gets 404.
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
@@ -204,6 +204,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
 - What the engine says on its own after the background work ends arrives as events of that turn: the event's `turn_id` is that turn and `data.after_turn` is `true`. To read only what was said by the end of the turn, look at the events without `after_turn`.
 - When the worker of a session with no new messages reaches its idle timeout and background work is still alive, it waits five more minutes, then stops that work, waits for the engine to answer that (one minute at most), takes the checkpoint and exits. A `system` event (`subtype: "background_tasks_stopped"`, `commands`) arrives once on SSE. `commands` holds the command names of the stopped processes, without their arguments. The next turn's engine input also starts with one line saying so. If you still need that work, ask for it to be started again in your next message.
 - If the worker is told to stop meanwhile (a deploy, a node drain), during those five minutes or before them, it does not wait: it stops the background work at once, takes the checkpoint the same way and exits. If that checkpoint cannot be taken, the session waits on a recovery decision.
+- If the checkpoint cannot be taken when the idle timeout is reached (the workspace is over what a checkpoint stores, say), the worker does not exit and stays with the session. The next message goes to that worker and carries on, with no 409. The worker tries the checkpoint again each time the idle timeout is reached and exits once one is taken. Until then it keeps holding one worker slot.
 - If publishing a checkpoint fails on a temporary error of the object store or the control plane (`publish_failed`), the worker retries the same turn's checkpoint. Meanwhile the next message stays in the queue, and it starts as soon as a retry succeeds. Two minutes after the first failure no new retry starts (one already running finishes), and the next message starts with `publish_failed` still shown.
 
 ## 5. Watching progress over SSE and reconnecting with Last-Event-ID

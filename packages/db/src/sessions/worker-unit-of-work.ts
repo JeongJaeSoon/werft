@@ -122,6 +122,8 @@ import {
   recordEnvRefusal,
 } from "../access-control/env-variables.ts";
 import {
+  enqueueCheckpointFallbackNotices,
+  enqueueCheckpointStorageLimitNotices,
   enqueueSessionModelMoveNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -243,6 +245,7 @@ import {
   RESUME_LAUNCH_LIMIT,
   resumeLaunchesSpent,
 } from "./resume-control.ts";
+import { wakeScheduler } from "./scheduler-wake.ts";
 import {
   notBefore,
   recordEvent,
@@ -3874,6 +3877,12 @@ export function createPostgresWorkerUnitOfWork(
               ...(input.terminal.cost_usd == null
                 ? {}
                 : { cost_usd: input.terminal.cost_usd }),
+              ...(input.terminal.context == null
+                ? {}
+                : { context: input.terminal.context }),
+              ...(input.terminal.phases_ms === undefined
+                ? {}
+                : { phases_ms: input.terminal.phases_ms }),
             },
           })
           .where(
@@ -4176,6 +4185,17 @@ export function createPostgresWorkerUnitOfWork(
               now: input.now,
             });
           }
+          if (
+            pendingReason !== input.pendingReason &&
+            input.pendingReason === "workspace_too_large" &&
+            input.workspaceLimitBytes !== undefined
+          ) {
+            await enqueueCheckpointStorageLimitNotices(tx, {
+              sessionId: fence.sessionId,
+              pointerRevision: fenced.session.checkpointRevision ?? -1,
+              limitBytes: input.workspaceLimitBytes,
+            });
+          }
           expectFenced(
             await tx
               .update(sessions)
@@ -4287,6 +4307,11 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: null,
           now: input.now,
         });
+        await enqueueCheckpointFallbackNotices(tx, {
+          sessionId: fence.sessionId,
+          pointerRevision: input.pointerRevision,
+          restoredRevision: base,
+        });
         return { outcome: "ok" };
       });
     },
@@ -4364,6 +4389,9 @@ export function createPostgresWorkerUnitOfWork(
           "session",
         );
         await tx.delete(workers).where(eq(workers.podId, attempt.executionId));
+        // The scheduler reclaims the execution and its slot once it sees the
+        // worker gone, which follows this release closely.
+        await wakeScheduler(tx, "released");
         if (pause !== undefined) {
           // The pause's stop intent, after the epoch discard above: the
           // scheduler removes the execution, and confirmExecutionGone settles

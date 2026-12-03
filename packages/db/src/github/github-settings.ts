@@ -501,6 +501,7 @@ export function createPostgresGitHubGateStore(
         result: input.result,
         error: input.error,
         actor: input.actor,
+        requestId: input.requestId ?? null,
       });
       return id;
     },
@@ -517,6 +518,7 @@ export function createPostgresGitHubGateStore(
           result: input.result,
           error: null,
           actor: input.actor,
+          requestId: input.requestId ?? null,
         });
         if (input.run !== null) {
           await tx.insert(githubWorkflowDispatches).values({
@@ -545,6 +547,7 @@ export function createPostgresGitHubGateStore(
           result: input.result,
           error: null,
           actor: input.actor,
+          requestId: input.requestId ?? null,
         });
         const now = new Date();
         const inserted = await tx

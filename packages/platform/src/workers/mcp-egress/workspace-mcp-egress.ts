@@ -1,9 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { type EgressUpstream, mcpToolPermitted } from "../../catalog/index.ts";
-import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
+import type { EgressUpstream } from "../../catalog/index.ts";
+import {
+  decideMcpCall,
+  MCP_TOOL_METHODS,
+  WorkspaceMcpRemoteError,
+} from "../../extensions/index.ts";
 import type {
   WorkspaceMcpEgressStore,
   WorkspaceMcpRefusalReason,
+  WorkspaceMcpRefusalRecord,
 } from "../ports/workspace-mcp-egress.ts";
 import {
   PRIVATE_UPSTREAM_REFUSALS,
@@ -18,8 +23,8 @@ import {
   forbidden,
   type McpEgressDecision,
   type McpEgressRequest,
-  mcpMethodRouted,
   recordAndRefuse,
+  refuseMcpCall,
   uuidV5,
 } from "./mcp-egress.ts";
 
@@ -47,6 +52,10 @@ const REFUSAL_MESSAGES: Record<WorkspaceMcpRefusalReason, string> = {
     "The workspace MCP server has no credential to call it with",
   egress_proxy_outdated:
     "The egress proxy is older than the API and cannot reach this server; upgrade the proxy",
+  mcp_place_external:
+    "Workspace MCP servers are not called where another organization or a guest takes part: a channel shared with another organization, or a turn a Slack guest asked for",
+  mcp_place_unconfirmed:
+    "Workspace MCP servers are not called until Slack says whether the session's channel is shared with another organization, or who asked for the turn",
   address_not_allowed:
     "The workspace MCP server now resolves to one of the installation's own addresses, or to one it may not reach; a workspace admin has to check where its name points",
 };
@@ -106,10 +115,11 @@ export function createWorkspaceMcpEgress(deps: {
           status,
         ]),
       );
-      return recordAndRefuse(
+      return recordAndRefuse<WorkspaceMcpRefusalRecord["result"]>(
         store,
         {
           id: receiptId,
+          code: "CREDENTIAL_UNBOUND",
           ownerId: state.ownerId,
           sessionId: fenced.sessionId,
           turnId: state.turnId,
@@ -130,6 +140,21 @@ export function createWorkspaceMcpEgress(deps: {
       );
     };
 
+    // Before anything of the server is read: no exchange at all where another
+    // organization or a guest takes part, or where that is not known.
+    if (
+      state.place === "external" ||
+      state.requesterSlackKind === "guest" ||
+      state.requesterSlackKind === "external"
+    ) {
+      return refuse("mcp_place_external");
+    }
+    if (
+      state.place === "unconfirmed" ||
+      state.requesterSlackKind === "unknown"
+    ) {
+      return refuse("mcp_place_unconfirmed");
+    }
     if (!state.available || state.url === null || state.connection === null) {
       return refuse("workspace_server_unavailable");
     }
@@ -140,16 +165,26 @@ export function createWorkspaceMcpEgress(deps: {
       return refuse("credential_unavailable");
     }
     const { method, tool } = request.rpc;
-    if (method !== null && !mcpMethodRouted(method)) {
-      return forbidden(`JSON-RPC method ${method} is not routed`);
-    }
-    if (method === "tools/call") {
-      if (
-        tool === null ||
-        !mcpToolPermitted(state.tools, request.server, tool)
-      ) {
-        return forbidden("The workspace does not allow this MCP tool");
-      }
+    const verdict = decideMcpCall({
+      server: request.server,
+      rpc: request.rpc,
+      rule: { methods: MCP_TOOL_METHODS, tools: state.tools },
+    });
+    if (verdict !== "allowed") {
+      return refuseMcpCall(
+        store,
+        state,
+        fenced,
+        request,
+        {
+          reason: verdict,
+          message:
+            verdict === "method_not_routed"
+              ? `JSON-RPC method ${method} is not routed`
+              : "The workspace does not allow this MCP tool",
+        },
+        deps,
+      );
     }
     const at = new URL(state.url);
     const listed = deps.operatorListed?.(state.url) ?? null;
@@ -278,9 +313,18 @@ export function createWorkspaceMcpEgress(deps: {
           tool,
         },
       });
+      // Fenced out since the token was judged: nothing was recorded, and
+      // nothing goes upstream, as for a token whose attempt lost its session.
+      if (recorded === "fenced") {
+        return forbidden(
+          "The attempt this token belongs to no longer owns its session",
+        );
+      }
       // Reconnected since the state was read: the credential may be the
       // new connection's, which the receipt would not name.
-      if (!recorded) return refuse("credential_unavailable");
+      if (recorded === "reconnected") {
+        return refuse("credential_unavailable");
+      }
     }
     return {
       kind: "granted",

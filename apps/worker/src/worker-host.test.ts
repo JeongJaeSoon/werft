@@ -4423,10 +4423,11 @@ describe("WorkerHost checkpoint publishing", () => {
 
   test("a manifest the gateway refuses is dropped, and the turn is recorded without it", async () => {
     const warnings: string[] = [];
+    let refusing = true;
     const gateway = new FakeWorkerGateway({
       checkpoints: {
         commit: async () => {
-          throw refused();
+          if (refusing) throw refused();
         },
         requestCheckpoint: async () => ({
           status: "blocked",
@@ -4449,8 +4450,14 @@ describe("WorkerHost checkpoint publishing", () => {
     });
     gateway.enqueue("a turn whose manifest is refused");
 
-    const summary = await host.runLoop();
+    const loop = host.runLoop();
+    // The idle exit's try is refused too, so the worker stays on; the next
+    // idle timeout's try lands and lets it go.
+    while (!warnings.includes("worker.idle.stop_blocked")) await Bun.sleep(2);
+    refusing = false;
+    const summary = await loop;
 
+    expect(summary.outcome).toBe("idle");
     expect(summary.turns).toEqual([
       { turnId: "1", status: "completed", reason: null },
     ]);
@@ -4458,7 +4465,7 @@ describe("WorkerHost checkpoint publishing", () => {
     expect(gateway.calls.filter((call) => call === "finalize").length).toBe(2);
     expect(warnings).toContain("worker.checkpoint.failed");
     // The session shows the turn went without its checkpoint, and so does
-    // the one try the idle exit makes to commit it outside the turn.
+    // the try the idle exit made to commit it outside the turn.
     expect(recorded).toEqual([
       {
         detail: "Checkpoint manifest rejected: bundle digest mismatch",
@@ -4470,6 +4477,7 @@ describe("WorkerHost checkpoint publishing", () => {
       },
     ]);
     expect(gateway.checkpointCommits.map((call) => call.turn_id)).toEqual([
+      "1",
       "1",
     ]);
   });
@@ -4940,5 +4948,121 @@ describe("frameTurn", () => {
     ],
   ] as const)("%s", (_, inputs, current, expected) => {
     expect(frameTurn(inputs, current)).toEqual(expected);
+  });
+});
+
+describe("WorkerHost turn context and phases", () => {
+  function ownCall(
+    usage: Record<string, number>,
+    parent: string | null = null,
+  ): EngineMessage {
+    return {
+      type: "assistant",
+      message: {
+        role: "assistant",
+        model: "claude-test",
+        content: [{ type: "text", text: "working" }],
+        usage,
+      },
+      parent_tool_use_id: parent,
+      session_id: "fake-session",
+    };
+  }
+
+  test("finalizes a turn with what its last own call left in the context and the parts of its time", async () => {
+    const { gateway, host } = harness([
+      { type: "await-input" },
+      {
+        type: "emit",
+        message: ownCall({
+          input_tokens: 10,
+          cache_read_input_tokens: 1_000,
+          cache_creation_input_tokens: 200,
+          output_tokens: 50,
+        }),
+      },
+      {
+        type: "emit",
+        message: ownCall({ input_tokens: 90_000, output_tokens: 10 }, "t9"),
+      },
+      {
+        type: "emit",
+        message: {
+          ...resultMessage(uuidForTurn(1)),
+          modelUsage: { "claude-test": { contextWindow: 200_000 } },
+        },
+      },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("one message");
+
+    await host.runLoop();
+
+    const terminal = gateway.finalized[0]?.terminal;
+    expect(terminal?.context).toEqual({
+      tokens: 1_260,
+      window: 200_000,
+      model: "claude-test",
+      compacted_from_tokens: null,
+      compaction: null,
+    });
+    const phases = terminal?.phases_ms;
+    if (phases === undefined) throw new Error("no phases reported");
+    expect(phases.run).toBe(
+      phases.model + phases.tool + phases.approval_wait + phases.wrap_up,
+    );
+  });
+
+  test("a turn whose engine made no call of its own finalizes with no context, its phases still reported", async () => {
+    const { gateway, host } = harness([
+      { type: "await-input" },
+      { type: "emit", message: resultMessage(uuidForTurn(1)) },
+      { type: "await-input" },
+    ]);
+    gateway.enqueue("one message");
+
+    await host.runLoop();
+
+    expect(gateway.finalized[0]?.terminal.context).toBeNull();
+    expect(gateway.finalized[0]?.terminal.phases_ms).toEqual({
+      run: expect.any(Number),
+      model: expect.any(Number),
+      tool: expect.any(Number),
+      approval_wait: expect.any(Number),
+      wrap_up: expect.any(Number),
+    });
+  });
+
+  test("a finalize sent again carries the phases the first try did", async () => {
+    class FlakyFinalize extends FakeWorkerGateway {
+      readonly tries: FinalizeRequest[] = [];
+      override async finalize(
+        request: FinalizeRequest,
+      ): Promise<FinalizeResponse> {
+        this.tries.push(structuredClone(request));
+        if (this.tries.length === 1) {
+          throw new WorkerGatewayRequestError(503, null, "unavailable", true);
+        }
+        return super.finalize(request);
+      }
+    }
+    const gateway = new FlakyFinalize();
+    const { host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(uuidForTurn(1)) },
+        { type: "await-input" },
+      ],
+      {
+        gateway,
+        sleep: () => new Promise((resolve) => setTimeout(resolve, 20)),
+      },
+    );
+    gateway.enqueue("one message");
+
+    await host.runLoop();
+
+    expect(gateway.tries).toHaveLength(2);
+    expect(gateway.tries[1]?.terminal).toEqual(gateway.tries[0]?.terminal);
   });
 });

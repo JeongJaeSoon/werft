@@ -1,7 +1,9 @@
 import { isApiError } from "@werft-ai/client";
 import type {
+  ListSessionOutcomesResponse,
   PendingRequest,
   SessionDetail as SessionDetailData,
+  SessionOutcome,
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
@@ -41,6 +43,7 @@ import {
   OPERATIONS_MESSAGES,
   SessionStatusLabel,
   StatusLabel,
+  sessionRepositoriesOf,
   shortSessionId,
 } from "../components/index.ts";
 import { useFollowEnd } from "../components/session/follow-end.ts";
@@ -55,6 +58,7 @@ import {
   useRetryFailedReadsOnStatus,
   useSession,
   useSessionEvents,
+  useSessionOutcomes,
   useSessionShare,
   useSessionTurns,
   useSessionUsage,
@@ -70,6 +74,7 @@ import {
 } from "./session-actions.tsx";
 import { SessionChat } from "./session-chat.tsx";
 import {
+  blockedReason,
   SessionInputNeeded,
   SessionProgress,
   SessionStepList,
@@ -78,6 +83,7 @@ import { readSessionSteps, readsDisagree } from "./session-steps.ts";
 import { SlackMark } from "./slack-mark.tsx";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { type BlockText, useBlockText } from "./text.ts";
+import { SessionContextMeter } from "./turn-figures.tsx";
 
 export interface SessionDetailProps extends SessionActionProps {
   readonly id: string;
@@ -178,6 +184,11 @@ export function SessionDetail({
   const detail = lostAccess ? undefined : session.data;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
+  // A session with no repository opens no pull request: nothing to read.
+  const withRepository =
+    detail !== undefined && sessionRepositoriesOf(detail).length > 0;
+  const outcomes = useSessionOutcomes(id, withRepository);
+  const counted = withRepository ? outcomes.data : NO_OUTCOMES;
   const pending = usePendingRequests(id, readable);
   const events = useSessionEvents(id, readable);
   const turns = useSessionTurns(id, readable);
@@ -262,6 +273,9 @@ export function SessionDetail({
       ? last.turn_id
       : null;
   const cutOff = lostTurnId !== null && detail.status === "idle";
+  // While the platform opens the work again the stored status still reads as
+  // rest, so the head says what the line under it says.
+  const reopening = blockedReason(t, detail.attention)?.pending === true;
   // Abandon settles the earliest first, as the server does. Until the turns
   // are read, nobody knows whether one is unknown, so nothing is offered.
   const unknownTurnId =
@@ -425,11 +439,13 @@ export function SessionDetail({
             )}
             <span className="flex items-center gap-2 font-normal text-body">
               <SessionStatusLabel
-                status={cutOff ? "failed" : detail.status}
+                status={cutOff && !reopening ? "failed" : detail.status}
                 label={
-                  cutOff
-                    ? t("session.status.ownershipLost")
-                    : t(`sessions.status.${detail.status}`)
+                  reopening
+                    ? t("session.status.reopening")
+                    : cutOff
+                      ? t("session.status.ownershipLost")
+                      : t(`sessions.status.${detail.status}`)
                 }
                 capacityWait={detail}
                 capacityWaitLabel={t("sessions.capacityWait")}
@@ -475,6 +491,10 @@ export function SessionDetail({
           onListToggle={() => setStepsOpenFor(stepsOpen ? null : id)}
           usage={usage.data ? <UsageFigures usage={usage.data} /> : null}
         />
+        <SessionContextMeter turns={turns.data?.items} />
+        {usage.data && counted ? (
+          <CostPerOutcome usage={usage.data} outcomes={counted} />
+        ) : null}
         <SessionInputNeeded requests={mine} onShow={showRequests} />
         {steps && steps.steps.length > 0 ? (
           <SessionStepList
@@ -892,6 +912,58 @@ function UsageFigures({ usage }: { readonly usage: SessionUsageResponse }) {
       {t("session.info.tokens")}{" "}
       {new Intl.NumberFormat(locale).format(usage.token_count)}
     </span>
+  );
+}
+
+const NO_OUTCOMES: ListSessionOutcomesResponse = { items: [] };
+
+// The state each kind of outcome counts in.
+const COUNTED_OUTCOMES: Partial<Record<SessionOutcome["type"], string>> = {
+  github_pull_request: "merged",
+};
+
+/**
+ * What the session cost, with the conversation turn that opened it, against
+ * what it got merged: the same sum the usage outcomes divide.
+ */
+function CostPerOutcome({
+  usage,
+  outcomes,
+}: {
+  readonly usage: SessionUsageResponse;
+  readonly outcomes: ListSessionOutcomesResponse;
+}) {
+  const { t, locale } = useBlockText();
+  const { usd } = OPERATIONS_MESSAGES[locale].format;
+  const opening = usage.opening_turn;
+  const work = usage.cost.amount_usd;
+  const cost = usd(Number(work) + Number(opening?.cost_usd ?? 0));
+  const count = outcomes.items.filter(
+    (outcome) => COUNTED_OUTCOMES[outcome.type] === outcome.state,
+  ).length;
+  return (
+    <Text as="p" variant="meta" className="flex flex-col">
+      <span className="tabular-nums">
+        {count === 1
+          ? t("session.costOutcome.one", { cost })
+          : count > 0
+            ? t("session.costOutcome", { cost, count })
+            : t("session.costOutcome.none", { cost })}
+      </span>
+      {opening ? (
+        <span className="text-caption text-muted-foreground tabular-nums">
+          {t("session.costOutcome.parts", {
+            work: usd(work),
+            talk: usd(opening.cost_usd),
+          })}
+        </span>
+      ) : null}
+      {usage.cost.complete && (opening?.complete ?? true) ? null : (
+        <span className="text-caption text-muted-foreground">
+          {t("session.costOutcome.notFinal")}
+        </span>
+      )}
+    </Text>
   );
 }
 

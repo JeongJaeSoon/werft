@@ -1,34 +1,86 @@
 import {
+  requesterAuthSchema,
+  type SlackUserKind,
   type WorkspaceMcpStart,
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
   deniedMcpTools,
+  type McpCallRefusalRecord,
+  type McpRefusalCap,
   type SessionWorkspaceMcp,
   visibleMcpTools,
+  type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
   type WorkspaceMcpRefusalRecord,
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import {
-  creatorOf,
-  recordMcpRefusal,
-  releaseMcpOf,
-  runningTurnId,
-} from "../github/index.ts";
+import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentWorkspaceMcpServers,
   receipts,
   sessions,
+  turns,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
+import { holdAttemptFence } from "./fence.ts";
 
 const SUBJECT = "workspace";
+
+/**
+ * Who a turn's Slack requester is to the workspace: its own credential's,
+ * or for a push decision the requester of the turn it follows. Null when the
+ * requester is no Slack person; `unknown` when the turn did not keep it,
+ * and for a push decision that names no turn's requester to follow.
+ */
+export function requesterSlackKindOf(
+  value: unknown,
+): SlackUserKind | "unknown" | null {
+  const parsed = requesterAuthSchema.safeParse(value);
+  const method = (value as { method?: unknown } | null)?.method;
+  if (!parsed.success) return method === "slack_link" ? "unknown" : null;
+  if (parsed.data.method === "push_decision") {
+    const root = parsed.data.root?.requester_auth;
+    return root === undefined || root === null
+      ? "unknown"
+      : requesterSlackKindOf(root);
+  }
+  return parsed.data.method === "slack_link"
+    ? (parsed.data.slack_user_kind ?? "unknown")
+    : null;
+}
+
+/** The turn the attempt is running: its public id and its requester's kind. */
+async function runningTurnOf(
+  db: Database,
+  input: { sessionId: string; attemptId: string },
+): Promise<{
+  turnId: string | null;
+  requesterSlackKind: SlackUserKind | "unknown" | null;
+}> {
+  const [turn] = await db
+    .select({ sequence: turns.sequence, auth: turns.requesterAuth })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, input.sessionId),
+        eq(turns.attemptId, input.attemptId),
+        eq(turns.status, "running"),
+      ),
+    )
+    .limit(1);
+  return turn === undefined
+    ? { turnId: null, requesterSlackKind: null }
+    : {
+        turnId: String(turn.sequence),
+        requesterSlackKind: requesterSlackKindOf(turn.auth),
+      };
+}
 
 /** A stored snapshot this image cannot read names no server. */
 function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
@@ -109,8 +161,24 @@ export async function sessionWorkspaceMcpOf(
   });
 }
 
+/**
+ * Where a session's answers land, read by the Slack side: the threads it is
+ * linked to and the channel of its parent conversation.
+ */
+export type SessionPlaceParticipation = {
+  place: (
+    db: Database,
+    input: {
+      sessionId: string;
+      agentId: string;
+      parentConversationId: string | null;
+    },
+  ) => Promise<WorkspaceMcpSessionState["place"]>;
+};
+
 export function createPostgresWorkspaceMcpEgressStore(
   db: Database,
+  participation: SessionPlaceParticipation,
 ): WorkspaceMcpEgressStore {
   return {
     async sessionState(input): Promise<WorkspaceMcpSessionState | null> {
@@ -122,6 +190,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           createdByUserId: sessions.createdByUserId,
           createdByApiKeyId: sessions.createdByApiKeyId,
           workspaceMcpStart: sessions.workspaceMcpStart,
+          parentConversationId: sessions.parentConversationId,
         })
         .from(sessions)
         .where(eq(sessions.id, input.sessionId))
@@ -181,7 +250,12 @@ export function createPostgresWorkspaceMcpEgressStore(
         started.tools.filter((tool) => stored.has(tool)),
         release.deny,
       );
-      const turnId = await runningTurnId(db, input);
+      const { turnId, requesterSlackKind } = await runningTurnOf(db, input);
+      const place = await participation.place(db, {
+        sessionId: input.sessionId,
+        agentId: release.agentId,
+        parentConversationId: session.parentConversationId,
+      });
       return {
         ownerId: session.ownerId,
         workspaceId: session.workspaceId,
@@ -204,15 +278,28 @@ export function createPostgresWorkspaceMcpEgressStore(
               },
         tools,
         turnId,
+        place,
+        requesterSlackKind,
         actor: creatorOf(session, release.agentId),
       };
     },
 
-    recordRefusal: (record: WorkspaceMcpRefusalRecord) =>
-      recordMcpRefusal(db, record),
+    recordRefusal: (
+      record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+      cap?: McpRefusalCap,
+    ) => recordMcpRefusal(db, record, cap),
 
-    async recordCall(record: WorkspaceMcpCallRecord): Promise<boolean> {
+    async recordCall(
+      record: WorkspaceMcpCallRecord,
+    ): Promise<WorkspaceMcpCallOutcome> {
       return await db.transaction(async (tx) => {
+        // The session and attempt rows first, in a fence's order: an epoch
+        // bump waits for the receipt, and a call after it records nothing.
+        const rejected = await holdAttemptFence(tx, {
+          sessionId: record.sessionId,
+          attemptId: record.result.attempt_id,
+        });
+        if (rejected) return "fenced";
         // Held until the receipt is in: a reconnect waits, so the
         // generation named is the one whose credential was read.
         const [connection] = await tx
@@ -233,7 +320,7 @@ export function createPostgresWorkspaceMcpEgressStore(
             ),
           )
           .for("share");
-        if (connection === undefined) return false;
+        if (connection === undefined) return "reconnected";
         await tx.insert(receipts).values({
           id: record.id,
           ownerId: record.ownerId,
@@ -247,7 +334,7 @@ export function createPostgresWorkspaceMcpEgressStore(
           result: record.result,
           actor: record.actor,
         });
-        return true;
+        return "recorded";
       });
     },
   };

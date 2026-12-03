@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./migrate": "./src/migrate.ts",
     "./pool": "./src/pool.ts",
+    "./scheduler-wake": "./src/sessions/scheduler-wake.ts",
     "./testing/checkpoints": "./src/testing/checkpoints.ts",
     "./testing/decision-model": "./src/testing/decision-model.ts",
     "./testing/empty-admin-team": "./src/testing/empty-admin-team.ts",

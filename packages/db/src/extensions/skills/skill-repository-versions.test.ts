@@ -367,7 +367,7 @@ async function agentOf(ws: Checked) {
   if (!agent) throw new Error("no fixture agent");
   const attach = async (
     bundleId: string,
-    mode: "required" | "optional" | "forbidden",
+    mode: "required" | "forbidden",
     follow = false,
   ) =>
     (
@@ -928,9 +928,9 @@ describe("a version a check writes", () => {
     const ws = await switchedOn();
     const first = await written(ws, "First.");
     const agent = await agentOf(ws);
-    expect(await agent.attach(first.id, "optional")).toBe("not_approved");
+    expect(await agent.attach(first.id, "required")).toBe("not_approved");
     await approve(ws, first.id);
-    expect(await agent.attach(first.id, "optional")).toBe("recorded");
+    expect(await agent.attach(first.id, "required")).toBe("recorded");
     const availability = async () =>
       (await agent.listed()).map((row) => [row.name, row.availability]);
     expect(await availability()).toEqual([["skills:pdf", "ok"]]);
@@ -1252,7 +1252,7 @@ describe("a version an earlier host left", () => {
     await approve(ws, two.id);
     // No longer current, it is not given to a new attachment.
     const other = await agentOf(ws);
-    expect(await other.attach(one.id, "optional")).toBe("not_approved");
+    expect(await other.attach(one.id, "required")).toBe("not_approved");
     expect(await ws.check("First.")).toMatchObject({
       outcome: "already_registered",
       bundle: { id: one.id, review: "pending", current: false },
@@ -1894,7 +1894,7 @@ describe("a skill moved to another directory of its repository", () => {
         path: "skills/pdf-moved",
         name: "skills:pdf",
         moved_from: { skill_id: ws.skillId, path: "skills/pdf" },
-        detached: { required: [ws.agentId], optional: [] },
+        detached: { required: [ws.agentId] },
       },
     });
 
@@ -2100,7 +2100,7 @@ describe("an agent's repository skill once its directory leaves the listing or a
 });
 
 describe("who uses a repository's skills", () => {
-  test("agents with it required or optional, and sessions not ended that started with any of its versions, each once", async () => {
+  test("agents with it required, and sessions not ended that started with any of its versions, each once", async () => {
     const ws = await switchedOn();
     const one = await ws.check("First.");
     const two = await ws.check("Second.", { commit: COMMIT_B });

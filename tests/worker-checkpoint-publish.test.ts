@@ -681,16 +681,27 @@ describe("the worker's checkpoints against the control plane's service", () => {
     const recorded = recorder();
 
     // Any real workspace is over a one-byte bundle, as a large one is over
-    // the default.
-    const summary = await workerOn({
+    // the default. The idle timeout keeps a worker whose turn no checkpoint
+    // covers, so the run is drained once it has said so.
+    let blocked = 0;
+    const host: WorkerHost = workerOn({
       bucket,
       gateway,
       generation: 1,
       home,
       limits: { ...DEFAULT_WORKSPACE_CAPTURE_LIMITS, maxBundleBytes: 1 },
-      logger: recorded.logger,
+      logger: {
+        ...recorded.logger,
+        warn: (event, fields) => {
+          recorded.logger.warn(event, fields);
+          if (event !== "worker.idle.stop_blocked") return;
+          blocked += 1;
+          host.drain("received SIGTERM");
+        },
+      },
       workspace,
-    }).runLoop();
+    });
+    const summary = await host.runLoop();
 
     expect(summary.turns).toEqual([
       { turnId: "1", status: "completed", reason: null },
@@ -698,9 +709,12 @@ describe("the worker's checkpoints against the control plane's service", () => {
     expect(gateway.finalized[0]?.checkpoint).toBeNull();
     expect(pointers.pointer()).toBeNull();
     // The approval-wait capture, the turn's end, and the turn's checkpoint
-    // tried once more before the idle exit.
+    // tried once more at the idle timeout, which keeps the worker, and once
+    // more before the drain's pause.
+    expect(blocked).toBe(1);
     expect(recorded.failures).toEqual([
       expect.objectContaining({ stage: "workspace", point: "approval_wait" }),
+      expect.objectContaining({ stage: "workspace", point: "turn_end" }),
       expect.objectContaining({ stage: "workspace", point: "turn_end" }),
       expect.objectContaining({ stage: "workspace", point: "turn_end" }),
     ]);
@@ -711,7 +725,7 @@ describe("the worker's checkpoints against the control plane's service", () => {
         .map((request) => request.preparation)
         .filter((preparation) => preparation.status === "rejected"),
     ).toEqual(
-      Array(3).fill({
+      Array(4).fill({
         status: "rejected",
         reason: "publish_failed",
         detail: expect.stringMatching(

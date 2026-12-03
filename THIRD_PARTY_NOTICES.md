@@ -21,13 +21,14 @@
 
 - **라이선스.** 각 패키지의 저작권 표시와 라이선스 조건은 이미지 안 `/usr/share/doc/<패키지>/copyright`에 있다. GPL·LGPL·Apache-2.0처럼 여러 패키지가 쓰는 라이선스는 이 파일이 전문 대신 `/usr/share/common-licenses/`의 사본을 가리킨다. images.yml이 빌드한 이미지마다 설치된 모든 패키지에 copyright 파일이 있는지 확인한다.
 - **대응 소스.** 이미지마다 `/app/DEBIAN_SOURCES.md`가 설치된 모든 Debian 패키지의 source package 이름과 정확한 버전, 그 소스가 보관된 https://snapshot.debian.org/ 주소를 적는다. GPL·LGPL 패키지도 모두 여기에 들어 있다. 이 목록은 빌드할 때 그 이미지의 dpkg 데이터베이스에서 만든다(`bun scripts/third-party-notices.ts --debian-sources`). images.yml은 빌드한 이미지마다 목록이 실제 설치 상태와 같은지 확인하고, 게시할 때 snapshot.debian.org가 각 소스를 실제로 갖고 있는지 확인한다. 없다고 답한 소스가 있으면 게시하지 않는다. 답을 받지 못한 소스는 main 게시에서 경고로 남고, 릴리스(tag)에서는 게시를 막는다. `apt-get upgrade` 때문에 빌드마다 버전이 달라질 수 있어, 목록은 저장소가 아니라 이미지에 둔다.
-- **Dockerfile이 추가로 설치하는 Debian 패키지.** control-host는 ca-certificates(MPL-2.0·GPL-2.0+)·git(GPL-2.0)·tini(MIT), worker는 ca-certificates·git·tini·xfsprogs(GPL-2.0·LGPL-2.1)와 스킬 스크립트용 python3-pypdf(BSD-3-Clause)·python3-reportlab(BSD-3-Clause 계열 ReportLab 라이선스)·poppler-utils(GPL-2.0·GPL-3.0)·python3-openpyxl(MIT)·python3-docx(MIT), 아래 PyPI wheel이 기대는 python3-charset-normalizer·python3-cryptography·python3-lxml·python3-xlsxwriter·python3-typing-extensions다. 이들이 끌어오는 의존 패키지도 위 copyright 파일과 대응 소스 목록에 들어 있다. egress-proxy는 추가 패키지가 없다.
+- **Dockerfile이 추가로 설치하는 Debian 패키지.** control-host는 ca-certificates(MPL-2.0·GPL-2.0+)·git(GPL-2.0)·tini(MIT), worker는 ca-certificates·git·tini·xfsprogs(GPL-2.0·LGPL-2.1)와 스킬 스크립트용 python3(PSF-2.0)·poppler-utils(GPL-2.0·GPL-3.0)·gpg(GPL-3.0+, poppler가 요구하는 것을 gnupg 묶음 대신 지정)다. 이들이 끌어오는 의존 패키지도 위 copyright 파일과 대응 소스 목록에 들어 있다. egress-proxy는 추가 패키지가 없다.
 
 ### PyPI wheel (worker, `/usr/local/lib/python3.13/dist-packages`)
 
-- **무엇.** 스킬 스크립트가 쓰지만 Debian에 없거나 필요한 판이 없는 Python 패키지다: pdfplumber 0.11.11(MIT), pdfminer.six 20260107(MIT), Pillow 13.0.0(MIT-CMU), pypdfium2 5.15.2(BSD-3-Clause·Apache-2.0), python-pptx 1.0.2(MIT). 판과 wheel의 sha256은 `apps/worker/python-requirements.txt`에 고정했고, 빌드할 때 PyPI의 그 wheel을 고치지 않고 넣는다.
-- **라이선스.** 각 패키지의 저작권 표시와 라이선스 전문은 이미지 안 `/usr/local/lib/python3.13/dist-packages/<패키지>-<판>.dist-info/`에 있다. pypdfium2 wheel은 PDFium(BSD-3-Clause)과 그것이 링크한 라이브러리를 담고, 그 라이선스도 같은 곳에 있다. Pillow wheel이 담은 라이브러리(`pillow.libs`)의 라이선스는 Pillow의 dist-info에 있다.
-- **대응 소스.** 각 패키지의 같은 판 소스 배포본이 https://pypi.org/project/<패키지>/<판>/ 에 있다.
+- **무엇.** 스킬 스크립트가 import하는 Python 패키지와 그 의존이다. 모두 PyPI의 wheel이고 Debian에서 받지 않는다: pdfplumber 0.11.11(MIT), pdfminer.six 20260107(MIT), pypdf 7.2.0(BSD-3-Clause), pypdfium2 5.15.2(BSD-3-Clause·Apache-2.0), reportlab 5.1.3(BSD-3-Clause 계열 ReportLab 라이선스), pdf2image 1.17.1(MIT), Pillow 13.0.0(MIT-CMU), openpyxl 3.1.5(MIT), et-xmlfile 2.0.0(MIT·PSF-2.0), XlsxWriter 3.3.5(BSD-2-Clause), python-docx 1.2.0(MIT), python-pptx 1.0.2(MIT), lxml 6.2.1(BSD-3-Clause), defusedxml 0.7.1(PSF-2.0), cryptography 51.0.0(Apache-2.0 또는 BSD-3-Clause), cffi 2.1.1(MIT-0), pycparser 3.12(BSD-3-Clause), charset-normalizer 3.5.3(MIT), typing-extensions 4.16.0(PSF-2.0). 판과 wheel의 sha256은 `apps/worker/python-requirements.txt`에 고정했고, 빌드할 때 PyPI의 그 wheel을 넣는다. 고치는 것은 하나다: reportlab wheel의 Monotype·Adobe Type 1 글꼴 파일은 지운다.
+- **라이선스.** 각 패키지의 저작권 표시와 라이선스 전문은 이미지 안 `/usr/local/lib/python3.13/dist-packages/<패키지>-<판>.dist-info/`에 있다.
+- **wheel에 함께 든 것.** pypdfium2는 PDFium(BSD-3-Clause)과 그것이 링크한 라이브러리를, Pillow는 `pillow.libs`의 라이브러리를 담고, 그 라이선스는 각 dist-info에 있다. lxml은 zlib·libiconv·libxml2·libxslt·libexslt를 정적으로 링크하며 문구는 lxml dist-info의 `licenses/LICENSES.txt`에 있다. libiconv는 LGPL-2.1이고 전문은 `/usr/share/common-licenses/LGPL-2.1`에 있다. lxml을 고친 libiconv로 다시 링크하려면 같은 판의 lxml 소스 배포본을 그 라이브러리로 빌드한다. cryptography는 OpenSSL(Apache-2.0)과 Rust crate를 정적으로 링크하며 crate 목록은 dist-info의 `sboms/`에 있다. cffi가 링크한 libffi(MIT)의 문구는 `/usr/share/doc/libffi8/copyright`에 있다. reportlab의 `reportlab/fonts/`에는 Bitstream Vera(`bitstream-vera-license.txt`), DarkGarden(GPL-2.0+와 글꼴 예외, `DarkGarden-copying.txt`, 원본 `DarkGarden.sfd`), callig15(파일 안의 문구), Noto Sans Khmer 일부인 `hb-test.ttf`(OFL-1.1, `/usr/share/common-licenses/OFL-1.1`)가 있다.
+- **대응 소스.** 각 패키지의 같은 판 소스 배포본이 https://pypi.org/project/<패키지>/<판>/ 에 있다. lxml wheel에 든 libiconv의 소스는 https://ftp.gnu.org/pub/gnu/libiconv/ 에 있다.
 
 ### Git LFS 3.8.1 (worker, `/usr/local/bin/git-lfs`)
 
@@ -49,17 +50,17 @@
 
 ### Claude Code 실행 파일 (worker)
 
-- **권리와 조건.** `@anthropic-ai/claude-agent-sdk@0.3.319`과 그 플랫폼 빌드가 싣는 `claude` 실행 파일은 오픈소스가 아니다. © Anthropic PBC. All rights reserved. 이용 조건은 Anthropic Commercial Terms of Service(https://www.anthropic.com/legal/commercial-terms)와 Claude Code 법률 고지(https://code.claude.com/docs/en/legal-and-compliance)를 따른다.
+- **권리와 조건.** `@anthropic-ai/claude-agent-sdk@0.3.334`과 그 플랫폼 빌드가 싣는 `claude` 실행 파일은 오픈소스가 아니다. © Anthropic PBC. All rights reserved. 이용 조건은 Anthropic Commercial Terms of Service(https://www.anthropic.com/legal/commercial-terms)와 Claude Code 법률 고지(https://code.claude.com/docs/en/legal-and-compliance)를 따른다.
 - **싣는 방식.** Anthropic이 npm에 게시한 실행 파일을 수정하지 않고 그대로 싣는다. musl 빌드만 이미지에서 뺀다.
-- **내장 런타임.** 이 실행 파일은 Bun 1.4.4 런타임을 내장한다. 따라서 JavaScriptCore(LGPL-2.1)도 정적으로 링크되어 있다. images.yml이 worker 이미지(linux/amd64, linux/arm64)마다 실행 파일 안의 `Bun v<버전>` 표시로 이 버전을 확인한다.
+- **내장 런타임.** 이 실행 파일은 Bun 1.4.6 런타임을 내장한다. 따라서 JavaScriptCore(LGPL-2.1)도 정적으로 링크되어 있다. images.yml이 worker 이미지(linux/amd64, linux/arm64)마다 실행 파일 안의 `Bun v<버전>` 표시로 이 버전을 확인한다.
 
 ## 배포 조건이 붙은 구성요소
 
 허용 목록(MIT·Apache-2.0·BSD 계열·ISC 등) 밖의 라이선스다. 각각 스크립트의 `REVIEWED`에 검토 사유가 있다.
 
-- `@anthropic-ai/claude-agent-sdk@0.3.319` (SEE LICENSE IN README.md): Anthropic 독점 소프트웨어다(패키지 LICENSE.md: © Anthropic PBC. All rights reserved). Anthropic Commercial Terms와 Claude Code를 제품에 싣는 조건을 따른다(위 "Claude Code 실행 파일" 절). worker 이미지에만 들어간다.
-- `@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.319` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
-- `@anthropic-ai/claude-agent-sdk-linux-x64@0.3.319` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
+- `@anthropic-ai/claude-agent-sdk@0.3.334` (SEE LICENSE IN README.md): Anthropic 독점 소프트웨어다(패키지 LICENSE.md: © Anthropic PBC. All rights reserved). Anthropic Commercial Terms와 Claude Code를 제품에 싣는 조건을 따른다(위 "Claude Code 실행 파일" 절). worker 이미지에만 들어간다.
+- `@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.334` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
+- `@anthropic-ai/claude-agent-sdk-linux-x64@0.3.334` (SEE LICENSE IN LICENSE.md): 위 SDK가 싣는 플랫폼별 Claude Code 실행 파일이고, 조건도 같다. 수정하지 않고 그대로 싣는다. musl 빌드는 worker Dockerfile이 지운다.
 
 Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "NOTICE 전문"에 옮긴다.
 
@@ -67,9 +68,9 @@ Apache-2.0 패키지가 NOTICE 파일을 싣고 있으면 그 전문을 아래 "
 
 | 패키지 | 버전 | 라이선스 | 이미지 |
 |---|---|---|---|
-| @anthropic-ai/claude-agent-sdk | 0.3.319 | SEE LICENSE IN README.md | worker |
-| @anthropic-ai/claude-agent-sdk-linux-arm64 | 0.3.319 | SEE LICENSE IN LICENSE.md | worker |
-| @anthropic-ai/claude-agent-sdk-linux-x64 | 0.3.319 | SEE LICENSE IN LICENSE.md | worker |
+| @anthropic-ai/claude-agent-sdk | 0.3.334 | SEE LICENSE IN README.md | worker |
+| @anthropic-ai/claude-agent-sdk-linux-arm64 | 0.3.334 | SEE LICENSE IN LICENSE.md | worker |
+| @anthropic-ai/claude-agent-sdk-linux-x64 | 0.3.334 | SEE LICENSE IN LICENSE.md | worker |
 | @anthropic-ai/sdk | 0.125.0 | MIT | worker |
 | @asteasolutions/zod-to-openapi | 9.1.0 | MIT | control-host |
 | @aws-sdk/checksums | 3.1001.0 | Apache-2.0 | control-host, worker |

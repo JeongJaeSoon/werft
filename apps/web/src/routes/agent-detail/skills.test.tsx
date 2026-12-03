@@ -54,7 +54,7 @@ function attached(
   return {
     name,
     scope: "agent",
-    mode: "optional",
+    mode: "required",
     follows: false,
     availability: "ok",
     version: version(name, n),

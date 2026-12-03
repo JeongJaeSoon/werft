@@ -111,6 +111,11 @@ export type SurfaceBindingRecord = {
   /** Null until Slack was asked; always null on the DM binding. */
   membership: SurfaceMembership | null;
   muted: boolean;
+  /**
+   * When Slack last said whether another organization shares the channel;
+   * null until it was asked. Absent where a store does not read it.
+   */
+  sharingObservedAt?: Date | null;
   /** The emergency stop the channel is under; null when there is none. */
   emergencyStop?: SurfaceEmergencyStop | null;
   revision: number;
@@ -445,6 +450,17 @@ export interface SurfaceBindingStore {
     shared: boolean,
     at: Date,
   ): Promise<boolean>;
+  /**
+   * Slack could not say, as of `at`, whether another organization shares the
+   * channel: an "internal" recorded before then is no longer taken as known,
+   * so the channel's place is unconfirmed until Slack answers again. A share
+   * recorded stays, and so does an answer newer than `at`.
+   */
+  unconfirmExternalShared(
+    agentId: string,
+    channelId: string,
+    at: Date,
+  ): Promise<void>;
   /**
    * Records what Slack said about the bot's place in a live binding's
    * channel. Observed state, not a setting: no revision, no receipt.

@@ -389,7 +389,7 @@ integration("extension bundles on PostgreSQL", () => {
         bundle_id: bundle.id,
         digest: bundle.digest,
         scope: "agent",
-        ...(operation === "attach_extension" ? { mode: "optional" } : {}),
+        ...(operation === "attach_extension" ? { mode: "required" } : {}),
       });
     }
     const stranger = randomUUID();
@@ -466,14 +466,14 @@ integration("extension bundles on PostgreSQL", () => {
       agentId,
       kind: "attach",
     });
-    expect(await listed(agentId)).toEqual([["agent", "optional", v2.id]]);
+    expect(await listed(agentId)).toEqual([["agent", "required", v2.id]]);
     await service.recordAttachment({
       principal: owner,
       bundleId: v1.id,
       agentId,
       kind: "detach",
     });
-    expect(await listed(agentId)).toEqual([["agent", "optional", v2.id]]);
+    expect(await listed(agentId)).toEqual([["agent", "required", v2.id]]);
     await service.recordAttachment({
       principal: owner,
       bundleId: v1.id,
@@ -482,7 +482,7 @@ integration("extension bundles on PostgreSQL", () => {
       kind: "attach",
     });
     expect(await listed(agentId)).toEqual([
-      ["agent", "optional", v2.id],
+      ["agent", "required", v2.id],
       ["workspace", "forbidden", v1.id],
     ]);
     expect(await listed(otherAgent)).toEqual([
@@ -602,7 +602,7 @@ integration("extension bundles on PostgreSQL", () => {
       agentId: null,
       bundleId: v1.id,
       name: v1.name,
-      mode: "optional",
+      mode: "required",
       createdBy: userId,
       ...over,
     });
@@ -624,9 +624,11 @@ integration("extension bundles on PostgreSQL", () => {
     expect(await refusal(insert(row({ scope: "workspace", agentId })))).toBe(
       "extension_attachments_scope_check",
     );
-    expect(await refusal(insert(row({ mode: "always" })))).toBe(
-      "extension_attachments_mode_check",
-    );
+    for (const mode of ["always", "optional"]) {
+      expect(await refusal(insert(row({ mode })))).toBe(
+        "extension_attachments_mode_check",
+      );
+    }
     expect(
       await refusal(
         insert(
@@ -945,7 +947,7 @@ integration("extension bundles on PostgreSQL", () => {
       const workspaceId = await workspace();
       const owner = await person(workspaceId, "admin");
       const pending = bundleOf(await registerSkill(service, owner, "research"));
-      const attach = (mode: "required" | "optional" | "forbidden") =>
+      const attach = (mode: "required" | "forbidden") =>
         service.recordAttachment({
           principal: owner,
           bundleId: pending.id,
@@ -954,7 +956,6 @@ integration("extension bundles on PostgreSQL", () => {
           kind: "attach",
         });
       expect((await attach("required")).outcome).toBe("not_approved");
-      expect((await attach("optional")).outcome).toBe("not_approved");
       expect((await attach("forbidden")).outcome).toBe("recorded");
       expect(
         (
@@ -1068,7 +1069,7 @@ integration("extension bundles on PostgreSQL", () => {
             bundleId: gone.id,
             scope: "agent",
             agentId,
-            mode: "optional",
+            mode: "required",
             kind: "attach",
           })
         ).outcome,
@@ -1437,7 +1438,7 @@ integration("extension bundles on PostgreSQL", () => {
       const pending = bundleOf(await registerSkill(service, owner, "research"));
       const follow = (
         kind: "attach" | "detach",
-        mode: "required" | "optional" | "forbidden" = "required",
+        mode: "required" | "forbidden" = "required",
       ) =>
         store.recordAttachment({
           receiptId: randomUUID(),

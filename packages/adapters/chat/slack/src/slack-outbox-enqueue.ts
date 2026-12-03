@@ -152,7 +152,8 @@ export function slackThreadNoticeDedupeKey(onceKey: string): string {
 
 /**
  * Refusal notices become ephemeral outbox rows, one per onceKey, in the
- * language of the user the reader's Slack account is linked to.
+ * language of the user the reader's Slack account is linked to, else the
+ * one the agent's card fixes, as the thread's lines are.
  */
 export function createOutboxSlackNoticeSink(
   outbox: Pick<SurfaceOutboxStore, "enqueue" | "readerLocale">,
@@ -165,6 +166,7 @@ export function createOutboxSlackNoticeSink(
           workspaceId: notice.workspaceId,
           teamId: notice.teamId,
           slackUserId: notice.slackUserId,
+          agentId: notice.agentId,
         })) ??
         DEFAULT_USER_LOCALE;
       const { message: _message, count: _count, ...link } = notice.notice;
@@ -529,6 +531,15 @@ export async function enqueueSlackTurnAnswers(deps: {
                 : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
                   ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
                   : SLACK_NOTICE_MESSAGES[locale].failed;
+    // Said once, under the turn's own answer in the thread.
+    const skipped =
+      turn.workspaceToolsSkipped == null || card !== null || alone !== null
+        ? null
+        : SLACK_NOTICE_MESSAGES[locale][
+            turn.workspaceToolsSkipped === "requester"
+              ? "workspaceToolsRequester"
+              : "workspaceToolsSharedChannel"
+          ];
     await deps.outbox.enqueue({
       workspaceId: turn.workspaceId,
       agentId: turn.agentId,
@@ -546,7 +557,7 @@ export async function enqueueSlackTurnAnswers(deps: {
       sessionId: turn.sessionId,
       sessionLinkId: turn.sessionLinkId,
       body: {
-        text,
+        text: skipped === null ? text : `${text}\n\n${skipped}`,
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),

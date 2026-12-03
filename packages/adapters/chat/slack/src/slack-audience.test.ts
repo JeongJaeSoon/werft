@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackChannelSharing, SlackUser } from "@werft-ai/contracts";
-import { createSlackAudience } from "./slack-audience.ts";
+import {
+  createSlackAudience,
+  observeChannelSharing,
+} from "./slack-audience.ts";
 import { SlackApiError } from "./slack-config-api.ts";
 
 const TEAM = "T0ACME";
@@ -186,5 +189,51 @@ describe("createSlackAudience", () => {
     await audience.channelSharing(question);
     await audience.channelSharing(question);
     expect(calls).toHaveLength(3);
+  });
+});
+
+describe("observeChannelSharing, for the place a session's MCP calls are judged on", () => {
+  const observing = (sharing: () => Promise<SlackChannelSharing>) => {
+    const { audience, calls, recorded } = audienceWith(sharing);
+    const unconfirmed: string[] = [];
+    const observe = (botToken: string | null = question.botToken) =>
+      observeChannelSharing(
+        {
+          audience,
+          bindings: {
+            unconfirmExternalShared: async (_agent, channelId) => {
+              unconfirmed.push(channelId);
+            },
+          },
+        },
+        { ...question, botToken },
+      );
+    return { observe, calls, recorded, unconfirmed };
+  };
+
+  test("a channel not shared is asked every time, so a share with no event is found by the next ask", async () => {
+    let sharing: SlackChannelSharing = "internal";
+    const { observe, calls, recorded, unconfirmed } = observing(
+      async () => sharing,
+    );
+    expect(await observe()).toBe("internal");
+    sharing = "external";
+    expect(await observe()).toBe("external");
+    expect(calls).toEqual([
+      "conversations.info C0OPS",
+      "conversations.info C0OPS",
+    ]);
+    expect(recorded.map(([, shared]) => shared)).toEqual([false, true]);
+    expect(unconfirmed).toEqual([]);
+  });
+
+  test("Slack not answering, or no bot token to ask with, unconfirms the channel", async () => {
+    const { observe, recorded, unconfirmed } = observing(async () => {
+      throw new SlackApiError("conversations.info", "timeout", false);
+    });
+    expect(await observe()).toBeNull();
+    expect(await observe(null)).toBeNull();
+    expect(recorded).toEqual([]);
+    expect(unconfirmed).toEqual(["C0OPS", "C0OPS"]);
   });
 });

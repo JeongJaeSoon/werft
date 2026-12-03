@@ -90,6 +90,11 @@ export interface RuntimeModule {
   imageFingerprint(): string;
   /** Where this engine's transcripts are mirrored to and restored from. */
   openTranscriptStore(options: TranscriptStoreOptions): TranscriptStore;
+  /**
+   * The directory under the engine's state directory it writes its
+   * transcripts to, which the host may move onto the workspace volume.
+   */
+  transcriptsDirectory(stateDir: string): string;
 }
 
 export class UnsupportedRuntime extends Error {

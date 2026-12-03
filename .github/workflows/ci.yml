@@ -582,8 +582,8 @@ jobs:
   # the oldest check suite of the commit, whichever workflow owns it, and the
   # merge gate stops counting it once that workflow runs again on the commit.
   # Where a gate does not run it gives up the name: a skipped check of a
-  # required name would pass for it. `e2e-gate` also reports a manual run of
-  # e2e alone, because no single shard can answer for the others.
+  # required name would pass for it. Each gate also reports a manual run of
+  # its suite alone, because no single shard or guide can answer for the others.
   e2e-gate:
     name: ${{ contains(fromJSON('["all","e2e"]'), github.event.inputs.only || 'all') && 'e2e' || 'e2e (gate)' }}
     needs: [changes, e2e]
@@ -616,11 +616,11 @@ jobs:
           exit 1
 
   quickstart-gate:
-    name: ${{ (github.event.inputs.only || 'all') == 'all' && 'quickstart' || 'quickstart (gate)' }}
+    name: ${{ contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all') && 'quickstart' || 'quickstart (gate)' }}
     needs: [changes, quickstart]
     if: >-
       always()
-      && (github.event.inputs.only || 'all') == 'all'
+      && contains(fromJSON('["all","quickstart"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -959,12 +959,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Execute both guides as written, with the CI mirror compose overlay.
+  # Execute both guides as written, with the CI mirror compose overlay, each
+  # on a runner and stack of its own so they run side by side.
   # Only a plan that reaches the guides starts it; like e2e, the required
-  # `quickstart` check is `quickstart-gate`'s verdict on this job's result,
-  # and a manual run of this job alone carries the name itself.
+  # `quickstart` check is `quickstart-gate`'s verdict on this job's result.
   quickstart:
-    name: ${{ github.event.inputs.only == 'quickstart' && 'quickstart' || 'quickstart (guides)' }}
+    name: quickstart (${{ matrix.guide }})
     needs: changes
     if: >-
       !cancelled()
@@ -980,8 +980,18 @@ jobs:
     # only shortens waits.
     env:
       SCHEDULER_INTERVAL_SEC: "1"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - guide: docs/quickstart.md
+            path: docs/quickstart.md
+            out: quickstart
+          - guide: reference/api-guide.mdx
+            path: apps/docs/content/docs/reference/api-guide.mdx
+            out: api-guide
     steps:
-      # Under the required name, a plan that failed must fail the job, not skip it.
+      # A manual run with no guide to run must fail the gate, not skip past it.
       - if: github.event.inputs.only == 'quickstart'
         name: Plan of a manual run
         env:
@@ -991,22 +1001,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/image-cache
       - id: guide
-        name: docs/quickstart.md
+        name: ${{ matrix.guide }}
         env:
           COMPOSE_FILE: compose.yaml:tests/e2e/compose.ci-mirror.yml:tests/e2e/compose.ci-cache.yml
-          QUICKSTART_OUT: ${{ runner.temp }}/quickstart
-        run: tests/e2e/quickstart.sh
-      - id: api-guide
-        name: reference/api-guide.mdx
-        env:
-          COMPOSE_FILE: compose.yaml:tests/e2e/compose.ci-mirror.yml:tests/e2e/compose.ci-cache.yml
-          QUICKSTART_OUT: ${{ runner.temp }}/api-guide
-        run: tests/e2e/quickstart.sh apps/docs/content/docs/reference/api-guide.mdx
+          QUICKSTART_OUT: ${{ runner.temp }}/${{ matrix.out }}
+          GUIDE: ${{ matrix.path }}
+        run: tests/e2e/quickstart.sh "$GUIDE"
       # On the containerd image store (.github/actions/image-cache) an image
       # built on the daemon carries a RepoDigest as well, which the check
       # below reads as a pull. The guides build only the compose project's
       # werft-* images and pull none by that name; `scripts/local.sh down`
       # keeps them, so they go before the check.
+      # docs/quickstart.md ends by starting the stack again (its section on
+      # a reboot), and no later guide on this runner deletes it.
+      - if: '!cancelled()'
+        name: Delete the stack a guide left running
+        env:
+          COMPOSE_FILE: compose.yaml:tests/e2e/compose.ci-mirror.yml:tests/e2e/compose.ci-cache.yml
+        run: |
+          if [ -n "$(docker ps -aq --filter label=com.docker.compose.project=werft)" ]; then
+            scripts/local.sh down
+          fi
       - if: '!cancelled()'
         name: Remove the images the guides built
         run: |
@@ -1020,10 +1035,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: quickstart-record
-          path: |
-            ${{ runner.temp }}/quickstart
-            ${{ runner.temp }}/api-guide
+          name: quickstart-record-${{ matrix.out }}
+          path: ${{ runner.temp }}/${{ matrix.out }}
           if-no-files-found: ignore
           retention-days: 14
 
@@ -1157,10 +1170,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/bun-setup
-        with:
-          cache-scope: agent-sdk-compat
-          restore-cache: "true"
-          save-cache: "true"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13"

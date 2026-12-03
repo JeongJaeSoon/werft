@@ -5,15 +5,15 @@ import {
   conversationCallKeySchema,
 } from "@werft-ai/contracts";
 import { z } from "zod";
-import type {
-  ChannelSummaryLine,
-  ChannelSummaryPlace,
-  ChannelSummaryWriteResult,
-} from "../ports/channel-summary-store.ts";
 import type { SummaryFoldContexts } from "./context-assembler.ts";
 import type { ConversationCallExecutor } from "./conversation-call-executor.ts";
 import { dataBlock, type M1Release } from "./m1-judge.ts";
 import type { M1Place } from "./m1-judgments.ts";
+import type {
+  ChannelSummaryLine,
+  ChannelSummaryPlace,
+  ChannelSummaryWriteResult,
+} from "./ports/channel-summary-store.ts";
 
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 

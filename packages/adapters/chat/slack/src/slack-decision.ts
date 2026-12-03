@@ -7,6 +7,7 @@ import {
   type SlackNotice,
   type SlackSurfaceAction,
   type SlackUser,
+  type SlackUserKind,
   type SurfaceCeiling,
   slackNoticeFor,
   slackUserKindOf,
@@ -52,6 +53,14 @@ export type SlackInput = {
   requestId: string;
   /** The web page where a person links their Slack account. */
   connectUrl: string;
+  /**
+   * Asks Slack whether another organization shares the channel and records
+   * the answer on its binding. Called for every allowed input in a channel,
+   * told before or not: a share whose channel_shared event never came is
+   * found by the next input, before the session's MCP calls are judged on
+   * it. A failure leaves the channel unconfirmed.
+   */
+  observeSharing?: (agentId: string) => Promise<unknown>;
   /**
    * Refused before the policy for this reason: the request is judged as
    * nothing, and the deny is kept and told as the policy's would be.
@@ -105,6 +114,10 @@ export function slackCallerOf(
       ...(link === undefined
         ? {}
         : { linkedAccount: { id: link.id, revision: link.revision } }),
+      ...(link === undefined ||
+      decision.subject.surface.slack_user_kind === undefined
+        ? {}
+        : { slackUserKind: decision.subject.surface.slack_user_kind }),
       // A bot is recorded as itself, acting as the agent that allows it.
       ...(bot === undefined
         ? {}
@@ -113,6 +126,37 @@ export function slackCallerOf(
     subject: decision.subject,
     requestId,
   };
+}
+
+const KIND_REACH: Record<SlackUserKind, number> = {
+  member: 0,
+  guest: 1,
+  external: 2,
+};
+
+/**
+ * The caller of a turn several Slack posts make together, `authors` the kind
+ * of each post's author as far as it was read: a guest or a person of another
+ * organization among them makes the turn theirs, so their words never reach
+ * the workspace's MCP servers under a member's turn.
+ */
+export function slackBatchCallerOf(
+  caller: Caller,
+  authors: readonly (SlackUserKind | undefined)[],
+): Caller {
+  const { actor } = caller;
+  const own = actor?.slackUserKind;
+  if (actor === undefined || own === undefined) return caller;
+  const widest = authors.reduce<SlackUserKind>(
+    (kind, author) =>
+      author !== undefined && KIND_REACH[author] > KIND_REACH[kind]
+        ? author
+        : kind,
+    own,
+  );
+  return widest === own
+    ? caller
+    : { ...caller, actor: { ...actor, slackUserKind: widest } };
 }
 
 /**
@@ -246,6 +290,9 @@ export async function authorizeSlackInput(
     input.refuse === undefined || refuse === undefined
       ? await deps.authorization.authorize(request)
       : await refuse(request, input.refuse);
+  if (decision.outcome === "allow" && binding !== null && !input.channel.dm) {
+    await input.observeSharing?.(agentId).catch(() => undefined);
+  }
   return {
     status: "decided",
     workspaceId,

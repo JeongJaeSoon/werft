@@ -1691,7 +1691,7 @@ export interface paths {
         };
         /**
          * Estimated cost of a session and whether every turn reported it
-         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. It changes nothing.
+         * @description Reads the session's estimated provider cost and token count over its lifetime, its cost and token limits, and its queued input against the per-session limit. The cost is the platform's estimate from the model calls it saw, not a bill, and it is the cost of the calls whose price is known. A call whose requested or answering model neither the platform's price tables nor its LiteLLM snapshot names, or that falls outside the entry of a model a table names (a prompt longer than its rates cover), has no amount: it adds nothing to the cost, and the cost limit does not count it. `unknown_price` gives those calls' count and their tokens; while its `call_count` is above 0 the cost is that of the other calls alone, and what the session cost in all is unknown. On a connection that bills (`billing` other than `none`) a provider call naming a model of unknown price is refused before it is sent. A call can still be marked as of unknown price when it settles (its answer named such a model, or its prompt ran past what the requested model's rates cover); from then on the session's next calls are refused too, with `attention.session_limit: unknown_price_tokens` (`attention` shows a reached cost or token limit, or an earlier budget account refusal, first). `cost.complete: false` means a turn is still open or ended without reporting, so the true total is unknown; do not read it as zero. `budget_exceeded: true` means either limit is reached: no new turn is dispatched, but input is still accepted and queued. `opening_turn` is the conversation turn (a Slack mention or DM) that opened the session: its calls' cost, apart from `cost` and the session's limits, as `GET /v1/usage/outcomes` adds it to the session's outcomes; `complete` is false while one of those calls is not settled. It is null for a session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened). It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -3417,7 +3417,7 @@ export interface paths {
         get?: never;
         /**
          * Switch a repository's skill on or off
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required or optional for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. On: the skill becomes one agents can be given: its current version if it has one, otherwise a version an admin approved over a check's pass, either an earlier one the repository goes back to or a waiting or new one that passes and is then approved. The call takes a new grant for the switch, then reads the listing again and checks this one skill: `check` says whether that ended (`checked`), waits behind a running check (`queued`) or was taken over (`lease_lost`), and the skill's `status` and `last_check` hold the result: `on` with a current version, `awaiting_approval` with none current and a version waiting for approval, `failed` with neither, `checking` before the first check has written. After a listing that reads (`listed`), every skill switched on is checked at that commit: its files are read, the checker an upload meets and then the automatic gate judge them, away from the API's event loop, and only content that passes is stored, as the skill's next version, waiting for an admin's approval (`pending_version`); the version the skill had stays current until then. The gate refuses a file that is neither UTF-8 text nor one of nine media types (`file_type`), tag characters and bidi overrides or isolates (`hidden_override`), and what gitleaks' default rules match (`secret`, by rule and path, never the value); the rest it reports (`warnings`, `notices`). Refused content is not stored, the version the skill had stays current, and the skill's `last_check` says why: `blocked`, `rejected` (the checker's `issues`), `source_missing`, `github_unavailable`, `gate_unavailable` (the gate or the scan gave no answer, which is never a pass), `withheld` (the content is a version a manager rejected or archived), `baseline_changed` (another version was approved or rejected while the gate ran) or `name_conflict`. Content that is an earlier version a person approved over a check's pass becomes its current version again; other earlier content waits for approval again once the check passes it, unless a manager rejected or archived it. A repository whose owning account is no longer the one that registered it is not read at all (`last_sync.result` `owner_changed`): its skills keep the versions they have and take no update until it is removed and registered again. Each check asks GitHub, before any of the repository's data, whether it still reads as its `access` says. Read through `installation`, an installation of its App must still cover it, unsuspended and granted contents; else nothing is read (`access_lost`), the versions its skills have stay in use, and a version waiting cannot be approved (`repository_unreadable`). The App installed again on it moves the repository and its skills' source rows to the new installation under a new `generation`, and the check goes on with it. Read as `public`, an installation of its App that covers it now stops the check before anything is read (`access_changed`), as that installation's token would read the repository even once it turned private: an admin reads it with the installation (`POST /v1/workspace/skill-repositories/{id}/access`). A repository that follows a branch or a tag is also checked about once a day. A check that fails leaves the switch on: the daily check and a check asked for try again. Refused with 400 `skill_listing_refused` (the listing's `issues`), `skill_missing` (the directory is gone from the repository) or `repository_removed`, and with 409 `ALREADY_EXISTS` `skill_name_conflict` when another skill of the workspace holds the name (`details.name_owner`): an upload, a GitHub skill added on its own, a directory of another repository, or a directory of this one not gone from it; and, when the one holding it is gone and switching this one on would move the skill here, when this directory is the source of a skill of another name. A name belongs to the first skill to have a version, so two directories of one name can both be switched on, and the later one to pass is switched off again (`name_conflict`). A directory gone from the repository lets go of its name: switching on another directory of the same repository under that name moves the skill there with its versions, switches the one it left off, and takes the skill from the agents it was required for (`detached_agents`, present only when there were any, and the receipt's `detached` beside `moved_from`); a forbidding attachment stays. Moved back, the name stays until the directory it came back to is switched on. A directory with no version yet whose `SKILL.md` is found to name another skill is switched off too: switch it on again under the name it shows. Off: the skill is hidden. A new session leaves it out, even where an agent requires it, and a session that runs keeps the version it started with; its versions and the agents' attachments stay, and a check that was reading it writes nothing. Switching it on again takes up where it was. A repository's skill takes no auto-approval, revert or sync setting of its own (its versions are approved through the review endpoint): those calls answer 400 `repository_skill`, and a workspace-wide attachment `repository_skill_workspace`. A manager can still reject its current version, and a rejected version stays out whatever the repository holds. Writes a `set_skill_repository_switch` receipt (`action` `on` or `off`) with the repository, the directory and its name and, on, the commit and the licenses; a switch already in that state answers `receipt_id: null` and checks nothing. A check that runs for longer than the request's 30 seconds answers 503 and goes on, as a listing does. One sent with an `If-Match` the repository's `generation` has moved past is 412 `VERSION_MISMATCH` and changes nothing, even a switch already in that state; so is turning on a directory a listing renamed after the call read it: read the listing again. An `Idempotency-Key` is not read.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3549,7 +3549,7 @@ export interface paths {
         get?: never;
         /**
          * Name the skill version every agent of the workspace gets
-         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required` or `optional`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. Writes an `attach_extension` receipt.
+         * @description Admins signed in to the console as a person; an API key is refused with 403 `reason_code` `web_session_required`. `version_id` must be a version of `name` (400 `version_name_mismatch`), approved (`version_not_approved`) and not archived (`version_archived`); `mode: forbidden` takes any version that is not archived, approved or not, since it only keeps the name out. `follow: true` (with `required`) instead follows the skill's current version: each new session takes the version current when it starts, so approving a higher version or reverting moves what the next session gets and never a running one. Replaces what the scope named before. A session takes it when it starts. A skill of a registered skill repository is refused in every mode (400 `repository_skill_workspace`): it is attached to an agent only. A skill is on (`required`) or kept out (`forbidden`): `mode: optional` was removed and is 400 `skill_mode_removed`, whose message says to send `required`. Writes an `attach_extension` receipt.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3599,7 +3599,7 @@ export interface paths {
         get?: never;
         /**
          * Name the skill version the agent gets
-         * @description The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 `reason_code` `web_session_required`. The version rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.
+         * @description The agent's managers (admins, the agent's own admins, members of its admin teams and its managing team's lead) signed in to the console; an API key is refused with 403 `reason_code` `web_session_required`. The version and mode rules are the workspace scope's. A skill of a registered skill repository whose switch is off or whose repository was removed is refused (400 `skill_unavailable`, with its `availability`) unless the mode is `forbidden`. Writes an `attach_extension` receipt on the agent.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5406,7 +5406,7 @@ export interface paths {
          * What the sessions created in a period cost and the pull requests they made
          * @description The sessions `GET /v1/usage/summary` would count for the same `scope`, `since`, `until` and `agent_id`, read by the same callers (403 and 404 alike), with the pull requests they opened (`GET /v1/sessions/{id}/outcomes`). Outcomes are counted per session before the sessions are summed, so a session's cost adds once however many pull requests it opened, and a session without one still adds its cost: `session_count` and `cost_usd` are the summary's.
          *
-         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `cost_per_merged_pr_usd` is every session's cost over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
+         *     `pr_count`, `merged_pr_count` and `closed_pr_count` count the pull requests by their state as last read; `sessions_with_pr` and `sessions_with_merged_pr` count sessions. `conversation_cost_usd` is the calls of the conversation turns (a Slack mention or DM) that opened these sessions, each turn once however many sessions it opened, apart from `cost_usd`; `conversation_cost_complete` is false while one of those calls is not settled. A session no turn opened (one started from the web or the API, or opened before turns recorded the sessions they opened) adds none. A turn's calls count in the period of the session it opened, whenever they were made. `cost_per_merged_pr_usd` is every session's cost plus `conversation_cost_usd`, over `merged_pr_count` (null with none merged), since the sessions without one were spent to get them too; `cost_of_merged_sessions_usd` is only the sessions with a merged pull request. The period cuts on when each session was created, so a pull request merged after the period still counts in it, and reading the same period later can show more merged. An `unmetered` session costs 0; read `token_count` alongside.
          *
          *     `group_by=agent` adds `groups`, the same figures per agent, largest cost first; `id` and `name` are null for sessions without an agent. It is refused with `scope=agent`. It changes nothing.
          *
@@ -5434,7 +5434,7 @@ export interface paths {
          *
          *     `achievement_count` counts the achievements in force whose review state is `auto` or `confirmed`; `needs_review_count` and `rejected_count` count the others. `cost_per_achievement_usd` is every session's cost, those without an achievement included, over `achievement_count` (null with none). `judge_cost_usd`, `judge_calls` and `judgment_count` are the judge's spend on the same sessions, apart from the sessions' cost; `judgment_count` counts the judgments that called the judge.
          *
-         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is left out of `recent`, since a conversation's achievement carries its session's title and link; the counts still include it. The period cuts on when each session was created. It changes nothing.
+         *     `type_id` and `category_id` narrow the achievements, never the sessions, their cost or the judge's cost. `by_category`, `by_type` and `by_rule` list the rows with an achievement counted or waiting for review, a category or type under its current name and a rule family once, under its latest version's category, title and `version` and with every version's achievements; `by_agent` lists every agent with a session in the period; `recent` the latest 20 achievements in force, rejected ones included. Every `recent` row carries its rule, type (`type_key`, `type_name`), evidence kind, judge, review state, agent (`agent_id`, `agent_name`, null for a session made without one), its session's cost (`session_cost_usd`) and its session's achievements in force under the same filters (`session_achievement_count`). An achievement of a session the caller may not read (one in another owner, one not shared with the caller, or a `workspace`-scoped session of an agent whose managing team the caller is outside) is a row with `hidden: true` and no `session_id`, `session_title` or `title`, since those can name the session; its `link` is there only when it is a GitHub pull request or one of its reviews, as the pull request's address `https://github.com/<owner>/<repo>/pull/<n>`, and absent otherwise. Hidden rows count toward the 20; the counts include them too. Rows the caller may read have `hidden: false` and the fields as before. The period cuts on when each session was created. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -5488,7 +5488,7 @@ export interface paths {
          *
          *     `token_count` is the four token columns' sum; the 1-hour cache writes are inside `cache_creation_input_tokens`. `totals` is the summary of the same period: its `session_count`, `token_count` and `cost_usd` equal it.
          *
-         *     `unknown_price` on each row and on `totals` counts the calls of unknown price (no price could be applied to the call) and their tokens, which `token_count` holds and `cost_usd` does not. A row with such calls and a known amount of 0 has `cost_usd` null: no amount is known, and 0 would read as free. Summing the rows, a null adds 0. `totals.cost_usd` is never null.
+         *     `unknown_price` on each row and on `totals` is `{ call_count, token_count }`: the calls of unknown price (no price could be applied to the call) and their tokens, which `token_count` holds and `cost_usd` does not. A row with no such call carries `{ call_count: 0, token_count: 0 }`. A row with such calls and a known amount of 0 has `cost_usd` null: no amount is known, and 0 would read as free. Summing the rows, a null adds 0. `totals.cost_usd` is never null.
          *
          *     - `by=agent`: each session counts once under its agent (`key` is the agent id, `label` its name), so the rows add up to `totals` in every column. Sessions without an agent are the row whose `key` and `label` are null.
          *     - `by=model`: a session counts under every model it called, so the rows' `session_count` may add up to more than the totals'. A session's cost its metered calls do not explain, such as an engine's turn totals from before proxy metering, is the row whose `key` and `label` are null, with no tokens.
@@ -5639,7 +5639,7 @@ export interface components {
             repository_id?: string;
             /** @description Catalog repositories besides the session's own that it may fetch, push to and open pull requests on. Each one has to be listed in the agent release's GitHub settings (`github.repositories`), inside the workspace ceiling, and other than the session's repository; otherwise 403 `GITHUB_REFUSED` with `repository_not_allowed`, as is any list sent for an agent with no GitHub settings. A session started without a repository works on these alone, and names one in each push request. Omitted, the same as `[]`: the session starts with none besides its own, and its agent attaches others the release lists with the built-in MCP tool `attach_repository` when it needs them. */
             attached_repository_ids?: string[];
-            /** @description Turns extension bundles on or off for this session, by the bundle ids the workspace registered. Only a bundle its agent or workspace left `optional` can be named; a `required` one is always on and a `forbidden` one cannot be turned on, else `UNSUPPORTED_CAPABILITY` with `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `not_optional`, `bundle_not_found`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create, and is left out (`optional`) or refused with `no_current_version` (`required`) while the skill has none. An `optional` bundle not named in `enable` stays off. The resolved list is fixed at create and returned as `extensions`. */
+            /** @description Accepted and ignored: a skill is on or off for the agent, and every session of the agent, from the web, Slack or the API, gets the same skills. The session runs with the bundles its workspace and agent require, unless one is forbidden; a required one that cannot be given refuses the create with `UNSUPPORTED_CAPABILITY`, `details.reason_code` naming why (`required_removed`, `required_replaced`, `forbidden_revived`, `bundle_not_approved`, `no_current_version`, `skill_name_collision`, `feature_unsupported`) and `details.bundle` the bundle name. An attachment that follows a skill's current version uses the version current at create. The resolved list is fixed at create and returned as `extensions`. */
             extensions?: {
                 enable?: string[];
                 disable?: string[];
@@ -6216,6 +6216,7 @@ export interface components {
             pending_request_park_after_sec?: number;
             parked_request_ttl_sec?: number;
             timed_park_enabled?: boolean;
+            checkpoint_workspace_limit_bytes?: number;
         };
         CloseLostCheckpointNoticesRequest: {
             ids: string[];
@@ -6739,7 +6740,7 @@ export interface components {
                 name: string;
                 digest: string;
                 /**
-                 * @description The scope that put the bundle on the session: `workspace` or `agent` required it, or the session's own request turned an `optional` one on.
+                 * @description The scope that put the bundle on the session: `workspace` or `agent` required it. `session` is only on a session created while a session's own request could turn an `optional` bundle on.
                  * @enum {string}
                  */
                 scope: "workspace" | "agent" | "session";
@@ -6890,7 +6891,7 @@ export interface components {
                 name: string;
                 digest: string;
                 /**
-                 * @description The scope that put the bundle on the session: `workspace` or `agent` required it, or the session's own request turned an `optional` one on.
+                 * @description The scope that put the bundle on the session: `workspace` or `agent` required it. `session` is only on a session created while a session's own request could turn an `optional` bundle on.
                  * @enum {string}
                  */
                 scope: "workspace" | "agent" | "session";
@@ -7049,7 +7050,7 @@ export interface components {
                 name: string;
                 digest: string;
                 /**
-                 * @description The scope that put the bundle on the session: `workspace` or `agent` required it, or the session's own request turned an `optional` one on.
+                 * @description The scope that put the bundle on the session: `workspace` or `agent` required it. `session` is only on a session created while a session's own request could turn an `optional` bundle on.
                  * @enum {string}
                  */
                 scope: "workspace" | "agent" | "session";
@@ -7288,6 +7289,47 @@ export interface components {
             created_at: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+             * @default null
+             */
+            context: {
+                /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                tokens: number;
+                /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                window: number | null;
+                /** @description The model that made that last call; null when unknown. */
+                model: string | null;
+                /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                compacted_from_tokens: number | null;
+                /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                compaction: {
+                    /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                    threshold_tokens: number | null;
+                    /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                    max_tokens: number;
+                } | null;
+            } | null;
+            /**
+             * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+             * @default null
+             */
+            timing: {
+                /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                queued_ms: number;
+                /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                startup_ms: number;
+                /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                model_ms: number | null;
+                /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                tool_ms: number | null;
+                /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                approval_wait_ms: number | null;
+                /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                finishing_ms: number | null;
+                /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                total_ms: number | null;
+            } | null;
         };
         TurnDetail: {
             turn_id: string;
@@ -7345,6 +7387,47 @@ export interface components {
             created_at: string;
             started_at: string | null;
             ended_at: string | null;
+            /**
+             * @description How much of the model's context the session held when the turn ended. Null while it runs, for a turn whose worker did not report it (one from before it was recorded, or from an older worker), and from a server before the field.
+             * @default null
+             */
+            context: {
+                /** @description Tokens of the last call the agent itself made in the turn, prompt and answer together: what the next turn sends the model again, before its own input. A subagent's calls are not counted. */
+                tokens: number;
+                /** @description The model's context window as the engine reported it at the end of the turn; null when it did not say. */
+                window: number | null;
+                /** @description The model that made that last call; null when unknown. */
+                model: string | null;
+                /** @description Set when the engine summarized the conversation's earlier part during the turn to make room: the tokens it held just before the last such summary. Null when it did not. */
+                compacted_from_tokens: number | null;
+                /** @description Where the engine summarizes the conversation's earlier part on its own, as it said at the end of the turn. Null when it does not summarize on its own, or did not say. */
+                compaction: {
+                    /** @description The context size at which the engine summarizes on its own; null when it did not name one. */
+                    threshold_tokens: number | null;
+                    /** @description The window the engine fills: the model's, or a smaller auto-compact window when one applies. */
+                    max_tokens: number;
+                } | null;
+            } | null;
+            /**
+             * @description Where the turn's time went, in parts that do not overlap. Null until a worker took the turn. `model_ms`, `tool_ms`, `approval_wait_ms` and `finishing_ms` are null while it runs and for a turn whose worker did not report them; `queued_ms` and `startup_ms` come from the control plane's own clock and are always there.
+             * @default null
+             */
+            timing: {
+                /** @description From the turn's creation until it waited on no one but its worker: until the worker it ran on was launched when it waited for one, else until the worker took it. */
+                queued_ms: number;
+                /** @description From the launch of the worker the turn waited for until that worker took it: the container, its claim and the checkpoint restore. 0 when a worker already running took it. */
+                startup_ms: number;
+                /** @description Time in the worker with no tool call open and no answer awaited: the model's calls and the engine's own work. */
+                model_ms: number | null;
+                /** @description Time in the worker with a tool call open, a subagent's included, and no person's answer awaited. */
+                tool_ms: number | null;
+                /** @description Time in the worker awaiting a person's answer to a permission request or question. */
+                approval_wait_ms: number | null;
+                /** @description From the engine's result until the turn was recorded ended: the checkpoint and the control plane's finalize. */
+                finishing_ms: number | null;
+                /** @description From the turn's creation until it ended; null while it has not. The parts above add up to it when all are known. */
+                total_ms: number | null;
+            } | null;
             result: unknown | null;
             usage: unknown | null;
             attempts: {
@@ -9681,6 +9764,12 @@ export interface components {
                 saved: boolean;
                 blocked: boolean;
             };
+            checkpoint_workspace_limit_bytes: {
+                value: number;
+                default: number;
+                saved: boolean;
+                blocked: boolean;
+            };
             session_archive: {
                 available: boolean;
                 reason: ("object_store_disabled" | "unversioned") | null;
@@ -9782,6 +9871,12 @@ export interface components {
             timed_park_enabled: {
                 value: boolean;
                 default: boolean;
+                saved: boolean;
+                blocked: boolean;
+            };
+            checkpoint_workspace_limit_bytes: {
+                value: number;
+                default: number;
                 saved: boolean;
                 blocked: boolean;
             };
@@ -10777,6 +10872,8 @@ export interface components {
             closed_pr_count: number;
             cost_of_merged_sessions_usd: string;
             cost_per_merged_pr_usd: string | null;
+            conversation_cost_usd: string;
+            conversation_cost_complete: boolean;
             /** @enum {string} */
             scope: "installation" | "me" | "agent";
             period: {
@@ -10799,6 +10896,8 @@ export interface components {
                 closed_pr_count: number;
                 cost_of_merged_sessions_usd: string;
                 cost_per_merged_pr_usd: string | null;
+                conversation_cost_usd: string;
+                conversation_cost_complete: boolean;
                 id: string | null;
                 name: string | null;
             }[];
@@ -10869,25 +10968,56 @@ export interface components {
                 achievement_count: number;
                 cost_per_achievement_usd: string | null;
             }[];
-            recent: {
+            recent: ({
                 /** Format: uuid */
                 id: string;
                 /** Format: date-time */
                 created_at: string;
-                session_id: string | null;
-                session_title: string | null;
                 /** Format: uuid */
                 rule_id: string;
                 rule_title: string;
-                title: string | null;
-                link: string | null;
                 /** @enum {string} */
                 evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
                 /** @enum {string} */
                 judge: "always" | "luna";
                 /** @enum {string} */
                 review_state: "auto" | "needs_review" | "confirmed" | "rejected";
-            }[];
+                type_key: string;
+                type_name: string;
+                agent_id: string | null;
+                agent_name: string | null;
+                session_cost_usd: string;
+                session_achievement_count: number;
+                /** @constant */
+                hidden: false;
+                session_id: string | null;
+                session_title: string | null;
+                title: string | null;
+                link: string | null;
+            } | {
+                /** Format: uuid */
+                id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: uuid */
+                rule_id: string;
+                rule_title: string;
+                /** @enum {string} */
+                evidence_kind: "github_pull_request" | "github_review" | "out_file" | "conversation";
+                /** @enum {string} */
+                judge: "always" | "luna";
+                /** @enum {string} */
+                review_state: "auto" | "needs_review" | "confirmed" | "rejected";
+                type_key: string;
+                type_name: string;
+                agent_id: string | null;
+                agent_name: string | null;
+                session_cost_usd: string;
+                session_achievement_count: number;
+                /** @constant */
+                hidden: true;
+                link?: string;
+            })[];
         };
         UsageSeriesResponse: {
             period: {
@@ -11066,6 +11196,10 @@ export interface components {
             budget_exceeded: boolean;
             queued_input_count: number;
             queued_input_limit: number;
+            opening_turn: {
+                cost_usd: string;
+                complete: boolean;
+            } | null;
         };
         ListSessionOutputsResponse: {
             /** Format: uuid */
@@ -12832,7 +12966,7 @@ export interface components {
                     version_id: string | null;
                     follows: boolean;
                     /** @enum {string} */
-                    mode: "required" | "optional" | "forbidden";
+                    mode: "required" | "forbidden";
                 } | null;
             }[];
         };
@@ -14517,14 +14651,14 @@ export interface components {
             }[];
             /** @description Null when the switch already was in that state. */
             receipt_id: string | null;
-            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
+            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
             check: ("checked" | "queued" | "lease_lost") | null;
-            /** @description Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent and whether it had the skill required or optional. A forbidding attachment stays. Give it to them again to have them use it. */
+            /** @description Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent that had the skill required. A forbidding attachment stays. Give it to them again to have them use it. */
             detached_agents?: {
                 /** Format: uuid */
                 agent_id: string;
                 /** @enum {string} */
-                mode: "required" | "optional";
+                mode: "required";
             }[];
         };
         /** @description Who uses the repository's skills now: what removing it, or switching a skill off, takes from them. */
@@ -14796,7 +14930,7 @@ export interface components {
             /** Format: uuid */
             version_id: string;
             /** @enum {string} */
-            mode: "required" | "optional" | "forbidden";
+            mode: "required" | "forbidden";
         } | {
             /**
              * @description Follow the skill's current version: each new session takes the one current when it starts.
@@ -14804,7 +14938,7 @@ export interface components {
              */
             follow: true;
             /** @enum {string} */
-            mode: "required" | "optional";
+            mode: "required";
         };
         SkillAttachmentResponse: {
             name: string;
@@ -14817,7 +14951,7 @@ export interface components {
                 version_id: string | null;
                 follows: boolean;
                 /** @enum {string} */
-                mode: "required" | "optional" | "forbidden";
+                mode: "required" | "forbidden";
             } | null;
             /** @description Null when nothing was attached to take back. */
             receipt_id: string | null;
@@ -14828,7 +14962,7 @@ export interface components {
                 /** @enum {string} */
                 scope: "workspace" | "agent";
                 /** @enum {string} */
-                mode: "required" | "optional" | "forbidden";
+                mode: "required" | "forbidden";
                 follows: boolean;
                 /** @description The version named; for a following attachment the current version, null while there is none. */
                 version: {
@@ -24811,6 +24945,12 @@ export interface operations {
                      *         "saved": false,
                      *         "blocked": false
                      *       },
+                     *       "checkpoint_workspace_limit_bytes": {
+                     *         "value": 10737418240,
+                     *         "default": 10737418240,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
                      *       "judgment_buffer_limit_per_channel": {
                      *         "value": 100,
                      *         "default": 100,
@@ -24993,6 +25133,12 @@ export interface operations {
                      *       "workspace_paused_ttl_sec": {
                      *         "value": 86400,
                      *         "default": 86400,
+                     *         "saved": false,
+                     *         "blocked": false
+                     *       },
+                     *       "checkpoint_workspace_limit_bytes": {
+                     *         "value": 10737418240,
+                     *         "default": 10737418240,
                      *         "saved": false,
                      *         "blocked": false
                      *       },
@@ -27713,7 +27859,11 @@ export interface operations {
                      *       },
                      *       "budget_exceeded": false,
                      *       "queued_input_count": 1,
-                     *       "queued_input_limit": 20
+                     *       "queued_input_limit": 20,
+                     *       "opening_turn": {
+                     *         "cost_usd": "0.0124",
+                     *         "complete": true
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["SessionUsageResponse"];
@@ -29805,7 +29955,7 @@ export interface operations {
             };
             /**
              * @description - `PUSH_NOT_PUSHED`: The push request has not been pushed (`state` is not `pushed`); a pull request opens only from a pushed branch.
-             *     - `PUSH_REQUEST_RESOLVED`: The push request was already approved or rejected.
+             *     - `PUSH_REQUEST_RESOLVED`: The push request has already ended or been replaced, so the call has nothing left to act on. `error.details.refusal` says which: `already_resolved`, `superseded` (a later push request to the same target exists), `intent_ended` (the push intent ended before it became a request) or `head_moved` (the branch's open pull request holds another commit).
              *     - `CATALOG_MISMATCH`: The catalog no longer allows what the request depends on: the session's connection, model or repository, or the repository entry a push request pinned. Here: the catalog entry for the repository changed after the push request pinned it.
              *     - `GITHUB_REFUSED`: The platform refused the GitHub work before asking GitHub, or GitHub refused the token it asked for. `error.details.reason_code` says why and `error.details.receipt_id` names the receipt of the refusal. A refusal the workspace or the agent's release decided (`github_disabled`, `repository_not_allowed`, `feature_off`, `actions_off` (running workflows directly is off), `review_off` (approving reviews is off for the agent), `workflow_not_allowed`, `agent_ref_refused`, `run_ref_unprovable`) is 403; one an owner fixes outside the release (`over_workspace_ceiling`, `app_required`, `app_permission_missing`, `github_host_unsupported`, `no_reviewer_app`, `github_settings_unsupported`) is 409. `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both; `error.details.off_in` says which) is 409 too, and is answered before GitHub is called.
              */
@@ -41393,7 +41543,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
-                 *       "mode": "optional"
+                 *       "mode": "required"
                  *     }
                  */
                 "application/json": components["schemas"]["PutSkillAttachmentRequest"];
@@ -41415,7 +41565,7 @@ export interface operations {
                      *       "attachment": {
                      *         "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",
                      *         "follows": false,
-                     *         "mode": "optional"
+                     *         "mode": "required"
                      *       },
                      *       "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
                      *     }
@@ -55076,7 +55226,9 @@ export interface operations {
                      *       "merged_pr_count": 2,
                      *       "closed_pr_count": 1,
                      *       "cost_of_merged_sessions_usd": "1.380000",
-                     *       "cost_per_merged_pr_usd": "2.060000"
+                     *       "cost_per_merged_pr_usd": "2.110000",
+                     *       "conversation_cost_usd": "0.100000",
+                     *       "conversation_cost_complete": true
                      *     }
                      */
                     "application/json": components["schemas"]["UsageOutcomesResponse"];
@@ -55262,7 +55414,31 @@ export interface operations {
                      *           "link": "https://github.com/acme/shop/pull/412",
                      *           "evidence_kind": "github_pull_request",
                      *           "judge": "luna",
-                     *           "review_state": "auto"
+                     *           "review_state": "auto",
+                     *           "type_key": "pull_request",
+                     *           "type_name": "GitHub PR",
+                     *           "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+                     *           "agent_name": "backend-fixer",
+                     *           "session_cost_usd": "0.840000",
+                     *           "session_achievement_count": 1,
+                     *           "hidden": false
+                     *         },
+                     *         {
+                     *           "id": "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f",
+                     *           "created_at": "2026-10-29T16:40:00.000Z",
+                     *           "rule_id": "2f3e4d5c-6b7a-4980-8b1c-2d3e4f5a6b7c",
+                     *           "rule_title": "Merged pull request",
+                     *           "link": "https://github.com/acme/shop/pull/409",
+                     *           "evidence_kind": "github_review",
+                     *           "judge": "luna",
+                     *           "review_state": "auto",
+                     *           "type_key": "pull_request",
+                     *           "type_name": "GitHub PR",
+                     *           "agent_id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+                     *           "agent_name": "backend-fixer",
+                     *           "session_cost_usd": "0.510000",
+                     *           "session_achievement_count": 1,
+                     *           "hidden": true
                      *         }
                      *       ]
                      *     }

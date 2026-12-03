@@ -116,7 +116,9 @@ import {
   type M1Decision,
   type M1SummaryOutcome,
   MCP_RESERVED_SERVER_NAMES,
+  MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_PATH_MAX_DEPTH,
   MEMORY_SCAN_STATUS_VALUES,
   MEMORY_SCOPE_VALUES,
   MEMORY_STATE_VALUES,
@@ -145,6 +147,7 @@ import {
   SESSION_SCOPE_VALUES,
   SESSION_SHARE_SCOPE_VALUES,
   SESSION_STATUS_VALUES,
+  type SessionId,
   type SessionLinkReportMode,
   type SessionOutcome,
   type SessionOutcomeCheckError,
@@ -2177,6 +2180,10 @@ export const turns = pgTable(
     // What the turn came from (`StoredSourceSet`): Slack places and input
     // ids, never text. Null for none and before 0324.
     sources: jsonb().$type<StoredSourceSet>(),
+    // How the agent's memory folder reaches this turn (`MEMORY_ACCESS_VALUES`),
+    // judged once when the turn is handed out; harvesting reads this, never
+    // the worker's word. Null when nothing judged it.
+    memoryAccess: text("memory_access"),
     // The turn right before, which its worker's lost lease cut off, as the
     // first delivery of this turn judged it: its input went in front of this
     // turn's, or, with a skip reason, was left out. A redelivery reads it
@@ -2185,6 +2192,10 @@ export const turns = pgTable(
     prependSkipReason: text("prepend_skip_reason").$type<PrependSkipReason>(),
   },
   (table) => [
+    check(
+      "turns_memory_access_check",
+      sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
+    ),
     // Which turns a delete mark's place is in, direct or inherited.
     index("turns_sources_idx")
       .using("gin", table.sources.op("jsonb_path_ops"))
@@ -4562,7 +4573,8 @@ export const egressDenials = pgTable(
 // away. Held off every upstream registered as on the internal network
 // (apps/control-host/src/api/installation-hosts.ts). `stopped_at` is set
 // by a process on its way out: its addresses stay held off, and the row no
-// longer stands for whatever answers at them.
+// longer stands for whatever answers at them. `inspected` is no process's
+// own: what the scheduler read of the containers that report nothing.
 export const installationComponentAddresses = pgTable(
   "installation_component_addresses",
   {
@@ -4577,7 +4589,7 @@ export const installationComponentAddresses = pgTable(
   (table) => [
     check(
       "installation_component_addresses_component_check",
-      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack')`,
+      sql`${table.component} IN ('api', 'egress-proxy', 'scheduler', 'reconciler', 'slack', 'inspected')`,
     ),
   ],
 );
@@ -4706,6 +4718,11 @@ export const agents = pgTable(
     /** Read at every GitHub token request, so turning it off is immediate. */
     githubEnabled: boolean("github_enabled").notNull().default(true),
     autoModelMigration: boolean("auto_model_migration").notNull().default(true),
+    /**
+     * `MEMORY_ACCESS_VALUES`: whether the agent's memory folder is mounted and
+     * harvested. On the row like `name`, so a change mints no version.
+     */
+    memoryAccess: text("memory_access").notNull().default("off"),
     /** Its leads administer the agent. An agent is never without one. */
     managingTeamId: uuid("managing_team_id").notNull(),
     /**
@@ -4784,6 +4801,10 @@ export const agents = pgTable(
     check(
       "agents_status_check",
       sql`${table.status} IN (${sql.raw(sqlList(AGENT_STATUS_VALUES))})`,
+    ),
+    check(
+      "agents_memory_access_check",
+      sql`${table.memoryAccess} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
     ),
     check(
       "agents_conversation_rollout_check",
@@ -4878,54 +4899,6 @@ export const agentGitHubSettings = pgTable(
     check(
       "agent_github_settings_push_attached_check",
       sql`${table.pushAttached} IS NULL OR ${table.pushAttached} IN ('allow','ask','deny')`,
-    ),
-  ],
-);
-
-// The remote MCP server an agent calls and the credential names it needs,
-// read at every use and in no version: access, not behavior, so a change
-// makes no release. No row: the agent's sessions follow their release's
-// card and pins. `updated_by` is set only by a person's save; a row copied
-// from a release leaves it null and does not narrow that release's sessions.
-export const agentMcpSettings = pgTable(
-  "agent_mcp_settings",
-  {
-    agentId: uuid("agent_id").primaryKey(),
-    workspaceId: uuid("workspace_id").notNull(),
-    // The catalog id of the one server, or null for none.
-    server: text(),
-    // Full `mcp__<server>__<tool>` names the agent may call.
-    allowedTools: jsonb("allowed_tools").$type<string[]>().notNull(),
-    // Names only; the grant is `credential_bindings`.
-    credentialRefs: jsonb("credential_refs").$type<string[]>().notNull(),
-    revision: integer().notNull().default(1),
-    /** No foreign key: the row outlives the account. */
-    updatedBy: uuid("updated_by"),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    foreignKey({
-      name: "agent_mcp_settings_agent_fk",
-      columns: [table.workspaceId, table.agentId],
-      foreignColumns: [agents.workspaceId, agents.id],
-    }),
-    check(
-      "agent_mcp_settings_allowed_tools_check",
-      // Strings of at most 128 characters that name a tool of the row's
-      // server, and none without one. `strict` keeps a nested array from
-      // being unwrapped and passing as its elements.
-      sql`jsonb_typeof(${table.allowedTools}) = 'array' AND NOT jsonb_path_exists(${table.allowedTools}, 'strict $[*] ? (@.type() != "string")') AND (${table.server} IS NOT NULL OR jsonb_array_length(${table.allowedTools}) = 0) AND (${table.server} IS NULL OR NOT jsonb_path_exists(${table.allowedTools}, 'strict $[*] ? (!(@ starts with $p) || @ == $p || @ like_regex "^.{129,}$")', jsonb_build_object('p', 'mcp__' || ${table.server} || '__')))`,
-    ),
-    check(
-      "agent_mcp_settings_credential_refs_check",
-      // Uniqueness is the writer's: a CHECK cannot compare elements.
-      sql`jsonb_typeof(${table.credentialRefs}) = 'array' AND jsonb_array_length(${table.credentialRefs}) <= 32 AND NOT jsonb_path_exists(${table.credentialRefs}, 'strict $[*] ? (@.type() != "string")') AND NOT jsonb_path_exists(${table.credentialRefs}, 'strict $[*] ? (!(@ like_regex "^[a-z0-9][a-z0-9._:/-]{0,127}$"))')`,
-    ),
-    check(
-      "agent_mcp_settings_server_check",
-      sql`${table.server} IS NULL OR ${table.server} ~ '^[a-z0-9](?:[a-z0-9-]|_(?!_)){0,31}$'`,
     ),
   ],
 );
@@ -6296,6 +6269,38 @@ export const conversationTurnPermits = pgTable(
       "conversation_turn_permits_refused_by_check",
       sql`${table.refusedBy} IN (${sql.raw(sqlList(CONVERSATION_CALL_REFUSED_BY_VALUES))})`,
     ),
+  ],
+);
+
+/**
+ * The task sessions a conversation turn opened, so a session's cost can be
+ * read with the cost of the turn that opened it. Written with the turn's
+ * `opened` effect, in its transaction. A session is opened by one turn at
+ * most; a turn may open more. Goes with either side: a purged session or a
+ * deleted turn leaves nothing to tie.
+ */
+export const conversationTurnSessions = pgTable(
+  "conversation_turn_sessions",
+  {
+    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    sessionId: uuid("session_id").$type<SessionId>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.turnId, table.sessionId] }),
+    uniqueIndex("conversation_turn_sessions_session_uniq").on(table.sessionId),
+    foreignKey({
+      name: "conversation_turn_sessions_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "conversation_turn_sessions_session_fk",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("cascade"),
   ],
 );
 
@@ -8123,7 +8128,7 @@ export const extensionAttachments = pgTable(
     ),
     check(
       "extension_attachments_mode_check",
-      sql`${table.mode} IN ('required', 'optional', 'forbidden')`,
+      sql`${table.mode} IN ('required', 'forbidden')`,
     ),
     check(
       "extension_attachments_follows_check",
@@ -8728,46 +8733,6 @@ export const providerConnections = pgTable(
 );
 
 /**
- * Remote MCP servers an agent card may name. `url`, `credential_ref` and the
- * credential go into a session's MCP binding or its route, so they never
- * change; only the workspaces allowed to use one may.
- */
-export const mcpServers = pgTable(
-  "mcp_servers",
-  {
-    id: text().primaryKey(),
-    url: text().notNull(),
-    credentialRef: text("credential_ref").notNull(),
-    auth: jsonb().$type<Record<string, unknown>>().notNull(),
-    credentialSource: text("credential_source")
-      .$type<SettingsCredentialSource>()
-      .notNull(),
-    carriedAuth: jsonb("carried_auth").$type<Record<string, unknown>>(),
-    // By slug, as the catalog matches them: an import may run before the
-    // workspace exists, and a slug never changes.
-    workspaces: jsonb().$type<string[]>().notNull(),
-    origin: text().$type<SettingsOrigin>().notNull(),
-    disabledAt: timestamp("disabled_at", { withTimezone: true }),
-    disabledBy: uuid("disabled_by").references(() => users.id),
-    createdBy: uuid("created_by").references(() => users.id),
-    createdAt: timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-  },
-  (table) => [
-    check(
-      "mcp_servers_credential_source_check",
-      sql`${table.credentialSource} = 'stored' AND COALESCE(${table.auth} ? 'stored' AND NOT ${table.auth} ?| array['value_env', 'secret_id'], false)`,
-    ),
-    check(
-      "mcp_servers_origin_check",
-      sql`${table.origin} IN ('import', 'console')`,
-    ),
-    check("mcp_servers_github_reserved_check", sql`${table.id} <> 'github'`),
-  ],
-);
-
-/**
  * The installation catalog MCP servers as their rows were deleted: no
  * value, only what an old release's checkpoint fingerprint and credential
  * names need (design correction 2). Read to restore and to leave out a
@@ -8884,9 +8849,10 @@ export const sessionCommitAttributions = pgTable(
 
 const SHA256_HEX_SQL = sql.raw(`'^[0-9a-f]{64}$'`);
 
-// Agent memory. A document lives in one scope and fills
-// that scope's key only; widening a scope is a new document plus a
-// promotion, never an update of this row. Nothing reads or writes these yet.
+// Agent memory: a document is one file of an agent's memory folder
+// (`scope = 'agent'`, `path`), its revisions the file's history. The other
+// scopes, the lineage columns and the candidate tables below are from an
+// earlier design and are not written.
 export const memoryDocuments = pgTable(
   "memory_documents",
   {
@@ -8901,6 +8867,8 @@ export const memoryDocuments = pgTable(
     sessionOwnerId: text("session_owner_id"),
     subjectUserId: uuid("subject_user_id").references(() => users.id),
     agentId: uuid("agent_id"),
+    // Relative to the agent's memory folder (`memoryPathSchema`).
+    path: text(),
     state: text().notNull(),
     currentRevision: integer("current_revision"),
     // Every document this one derives from through `memory_derivations`,
@@ -8964,6 +8932,13 @@ export const memoryDocuments = pgTable(
       sql`${table.state} <> 'active' OR ${table.currentRevision} IS NOT NULL`,
     ),
     check(
+      "memory_documents_path_check",
+      sql`(${table.path} IS NULL) = (${table.scope} <> 'agent') AND (${table.path} IS NULL OR (char_length(${table.path}) <= ${sql.raw(String(MEMORY_TITLE_MAX_LENGTH))} AND ${table.path} ~ ${sql.raw(`'^[^/\\\\]+(/[^/\\\\]+){0,${MEMORY_PATH_MAX_DEPTH - 1}}$'`)} AND ${table.path} ~ '\\.md$' AND ${table.path} !~ '(^|/)\\.\\.?(/|$)'))`,
+    ),
+    uniqueIndex("memory_documents_agent_path_uniq")
+      .on(table.workspaceId, table.agentId, table.path)
+      .where(sql`${table.path} IS NOT NULL`),
+    check(
       "memory_documents_arrays_check",
       sql`${oneDimensional(table.ancestorIds)} AND ${oneDimensional(table.personalSubjects)} AND NOT (${table.id} = ANY(${table.ancestorIds}))`,
     ),
@@ -8989,6 +8964,17 @@ export const memoryRevisions = pgTable(
     // Null when a model wrote it from a session run.
     authorUserId: uuid("author_user_id").references(() => users.id),
     authorSessionId: uuid("author_session_id"),
+    // The turn whose harvest wrote it. A record, not a key, like the session.
+    authorTurnId: bigint("author_turn_id", { mode: "number" }),
+    // Written by Werft itself, as when a deleted source takes lines out of
+    // the index file; it then names no person, session or turn.
+    authorSystem: boolean("author_system").notNull().default(false),
+    // What the content came from (`StoredSourceSet`): the writing turn's
+    // sources and the file's earlier ones, or, for a revert, the reverted-to
+    // revision's. Null for none.
+    sources: jsonb().$type<StoredSourceSet>(),
+    // The earlier revision of this file a person reverted to.
+    revertedTo: integer("reverted_to"),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
@@ -9018,8 +9004,21 @@ export const memoryRevisions = pgTable(
     ),
     check(
       "memory_revisions_author_check",
-      sql`${table.authorUserId} IS NOT NULL OR ${table.authorSessionId} IS NOT NULL`,
+      sql`CASE WHEN ${table.authorSystem} THEN ${table.authorUserId} IS NULL AND ${table.authorSessionId} IS NULL AND ${table.authorTurnId} IS NULL ELSE (${table.authorUserId} IS NOT NULL OR ${table.authorSessionId} IS NOT NULL) AND (${table.authorTurnId} IS NULL OR ${table.authorSessionId} IS NOT NULL) END`,
     ),
+    foreignKey({
+      name: "memory_revisions_reverted_to_fk",
+      columns: [table.documentId, table.revertedTo],
+      foreignColumns: [table.documentId, table.revision],
+    }),
+    check(
+      "memory_revisions_reverted_to_check",
+      sql`${table.revertedTo} < ${table.revision}`,
+    ),
+    // Which revisions a delete mark's place is in.
+    index("memory_revisions_sources_idx")
+      .using("gin", table.sources.op("jsonb_path_ops"))
+      .where(sql`${table.sources} IS NOT NULL`),
   ],
 );
 
@@ -9195,5 +9194,81 @@ export const memoryPromotions = pgTable(
       sql`${table.releasedBodySha256} ~ ${SHA256_HEX_SQL} AND (${table.sourceBodySha256} IS NULL OR ${table.sourceBodySha256} ~ ${SHA256_HEX_SQL})`,
     ),
     index("memory_promotions_target_idx").on(table.targetDocumentId),
+  ],
+);
+
+// Which revision of each file an attempt's memory folder was mounted with.
+// The file columns are a record, not a key: a mount outlives its file, so a
+// later turn of the attempt can be told which paths to drop.
+export const memoryMounts = pgTable(
+  "memory_mounts",
+  {
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull(),
+    revision: integer().notNull(),
+    path: text().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_mounts_pk",
+      columns: [table.attemptId, table.documentId],
+    }),
+    index("memory_mounts_document_idx").on(table.documentId),
+  ],
+);
+
+// The sources behind each line of an agent's index file, by the line's hash:
+// a deleted source takes its lines out without taking the whole index.
+export const memoryIndexLines = pgTable(
+  "memory_index_lines",
+  {
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => memoryDocuments.id, { onDelete: "cascade" }),
+    lineSha256: text("line_sha256").notNull(),
+    sources: jsonb().$type<StoredSourceSet>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_index_lines_pk",
+      columns: [table.documentId, table.lineSha256],
+    }),
+    check(
+      "memory_index_lines_sha256_check",
+      sql`${table.lineSha256} ~ ${SHA256_HEX_SQL}`,
+    ),
+    index("memory_index_lines_sources_idx").using(
+      "gin",
+      table.sources.op("jsonb_path_ops"),
+    ),
+  ],
+);
+
+// A workspace's ceiling on its agents' memory access. No row reads as
+// `read_write`, so each agent's own setting decides.
+export const memoryWorkspaceSettings = pgTable(
+  "memory_workspace_settings",
+  {
+    workspaceId: uuid("workspace_id")
+      .primaryKey()
+      .references(() => workspaces.id),
+    accessCeiling: text("access_ceiling").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      "memory_workspace_settings_access_ceiling_check",
+      sql`${table.accessCeiling} IN (${sqlLiterals(MEMORY_ACCESS_VALUES)})`,
+    ),
   ],
 );

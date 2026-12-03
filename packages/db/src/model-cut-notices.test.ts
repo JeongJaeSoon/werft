@@ -18,6 +18,7 @@ import {
   agentAdmins,
   agentReleases,
   attempts,
+  checkpoints,
   events,
   linkedAccounts,
   memberships,
@@ -32,7 +33,10 @@ import {
   workspaces,
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
-import { moveSessionsToSuccessors } from "./sessions/worker-unit-of-work.ts";
+import {
+  CHECKPOINT_RESTORE_FALLBACK,
+  moveSessionsToSuccessors,
+} from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import {
   releaseSpecColumns,
@@ -518,6 +522,265 @@ describe("a session held as runtime_retired", () => {
       .from(sessions)
       .where(eq(sessions.id, w.sessionId));
     expect(session?.reason).toBe("runtime_retired");
+    expect(await w.outbox()).toEqual([]);
+  });
+});
+
+describe("a restore that falls back to an earlier checkpoint", () => {
+  /** A worker bound to the session, as a claim leaves it. */
+  const bind = async (sessionId: string, attemptId: string) => {
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: 1, executionGeneration: 1, authRevision: 1 })
+      .where(eq(sessions.id, sessionId));
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId,
+      executionId: `exec-${attemptId}`,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "running",
+      leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+    });
+    return {
+      sessionId,
+      attemptId,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+    };
+  };
+  const restoreBase = (
+    fence: Awaited<ReturnType<typeof bind>>,
+    fallback: number | null,
+    pointer = 1,
+  ) =>
+    createPostgresWorkerUnitOfWork(db).recordRestoreBaseAtomic({
+      fence,
+      now: NOW,
+      pointerRevision: pointer,
+      fallback:
+        fallback === null
+          ? null
+          : {
+              revision: fallback,
+              skipped: [
+                { revision: pointer, reason: "manifest object is missing" },
+              ],
+            },
+    });
+  const fallbacks = (sessionId: string) =>
+    db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.sessionId, sessionId))
+      .then((rows) =>
+        rows
+          .map(({ payload }) => payload as Record<string, unknown>)
+          .filter(({ subtype }) => subtype === CHECKPOINT_RESTORE_FALLBACK),
+      );
+
+  test("tells its thread, in the language of whoever started it, with the fallback on the timeline", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ja" });
+    await w.startSession(creator);
+    const link = await w.thread(creator);
+
+    expect(await restoreBase(await bind(w.sessionId, "att-1"), 0)).toEqual({
+      outcome: "ok",
+    });
+
+    expect(await fallbacks(w.sessionId)).toEqual([
+      expect.objectContaining({ pointer_revision: 1, restored_revision: 0 }),
+    ]);
+    const rows = await w.outbox();
+    expect(posts(rows)).toEqual([
+      {
+        kind: "model_notice",
+        channelId: CHANNEL,
+        threadTs: THREAD,
+        sessionLinkId: link,
+        slackUserId: null,
+      },
+    ]);
+    expect(rows[0]?.body.text).toContain("その前の checkpoint から続けます");
+    expect(rows[0]?.body.locale).toBe("ja");
+  });
+
+  test("another attempt falling back the same way records it again and tells nothing new", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    await restoreBase(await bind(w.sessionId, "att-1"), 0);
+    await restoreBase(await bind(w.sessionId, "att-2"), 0);
+
+    expect(await fallbacks(w.sessionId)).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(1);
+  });
+
+  test("a different step back in the same session tells its thread again", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+    await restoreBase(await bind(w.sessionId, "att-1"), 0);
+    // What saving a later checkpoint leaves: the pointer on it, no fallback.
+    await db
+      .update(sessions)
+      .set({
+        checkpointRevision: 2,
+        checkpointFallbackRevision: null,
+        checkpointRestoreAttemptId: null,
+      })
+      .where(eq(sessions.id, w.sessionId));
+
+    // The same earlier checkpoint from a later pointer, then from that
+    // pointer to a different one.
+    expect(await restoreBase(await bind(w.sessionId, "att-2"), 0, 2)).toEqual({
+      outcome: "ok",
+    });
+    expect(await restoreBase(await bind(w.sessionId, "att-3"), 1, 2)).toEqual({
+      outcome: "ok",
+    });
+
+    expect(await fallbacks(w.sessionId)).toHaveLength(3);
+    expect(await w.outbox()).toHaveLength(3);
+  });
+
+  test("a restore of the latest checkpoint itself tells nobody", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+
+    expect(await restoreBase(await bind(w.sessionId, "att-1"), null)).toEqual({
+      outcome: "ok",
+    });
+
+    expect(await fallbacks(w.sessionId)).toEqual([]);
+    expect(await w.outbox()).toEqual([]);
+  });
+
+  test("a session with no thread keeps the fallback on its timeline only", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+
+    await restoreBase(await bind(w.sessionId, "att-1"), 0);
+
+    expect(await fallbacks(w.sessionId)).toHaveLength(1);
+    expect(await w.outbox()).toEqual([]);
+  });
+});
+
+describe("a workspace over what one checkpoint may pin", () => {
+  const TEN_GB = 10 * 1024 ** 3;
+  /** A worker bound to the session, as a claim leaves it. */
+  const bind = async (sessionId: string, attemptId: string) => {
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: 1, executionGeneration: 1, authRevision: 1 })
+      .where(eq(sessions.id, sessionId));
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId,
+      executionId: `exec-${attemptId}`,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "running",
+      leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+    });
+    return {
+      sessionId,
+      attemptId,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+    };
+  };
+  /** The checkpoint row the session's pointer names. */
+  const checkpointAt = (sessionId: string, revision: number) =>
+    db.insert(checkpoints).values({
+      sessionId,
+      revision,
+      manifestRef: `sessions/${sessionId}/checkpoints/${revision}/manifest.json`,
+      manifestSha256: "a".repeat(64),
+      turnId: null,
+    });
+  const over = (fence: Awaited<ReturnType<typeof bind>>) =>
+    createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence,
+      now: NOW,
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: TEN_GB,
+    });
+
+  test("tells its thread once, in the language of whoever started it, however many captures find it over", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    const link = await w.thread(creator);
+    const fence = await bind(w.sessionId, "att-1");
+
+    await over(fence);
+    await over(fence);
+
+    const rows = await w.outbox();
+    expect(posts(rows)).toEqual([
+      {
+        kind: "model_notice",
+        channelId: CHANNEL,
+        threadTs: THREAD,
+        sessionLinkId: link,
+        slackUserId: null,
+      },
+    ]);
+    expect(rows[0]?.body.text).toContain(
+      "저장본이 10GB를 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 커밋하거나 지우면 풀려요.",
+    );
+    expect(
+      (await db.select().from(sessions).where(eq(sessions.id, w.sessionId)))[0]
+        ?.checkpointPendingReason,
+    ).toBe("workspace_too_large");
+  });
+
+  test("another attempt over it on the same checkpoint tells nothing new; over it again after a later checkpoint tells again", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await over(await bind(w.sessionId, "att-1"));
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: null })
+      .where(eq(sessions.id, w.sessionId));
+    await over(await bind(w.sessionId, "att-2"));
+    expect(await w.outbox()).toHaveLength(1);
+
+    await checkpointAt(w.sessionId, 2);
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: null, checkpointRevision: 2 })
+      .where(eq(sessions.id, w.sessionId));
+    await over(await bind(w.sessionId, "att-3"));
+    expect(await w.outbox()).toHaveLength(2);
+  });
+
+  test("a session with no thread records the reason and writes no row", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+
+    await over(await bind(w.sessionId, "att-1"));
+
     expect(await w.outbox()).toEqual([]);
   });
 });

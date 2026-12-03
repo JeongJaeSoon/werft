@@ -1,5 +1,10 @@
-import type { ReceiptActor } from "@werft-ai/contracts";
-import type { RefusalRecord } from "./mcp-egress.ts";
+import type { ReceiptActor, SlackUserKind } from "@werft-ai/contracts";
+import type {
+  McpCallRefusalRecord,
+  McpRefusalCap,
+  RefusalReceiptId,
+  RefusalRecord,
+} from "./mcp-egress.ts";
 
 /**
  * Why a workspace MCP server's exchange was refused. Every one is a
@@ -18,7 +23,13 @@ export type WorkspaceMcpRefusalReason =
   | "address_not_allowed"
   // The egress proxy is from before the `allow` mark, so it would hold the
   // server's host to its allowlists, and the host is on neither.
-  | "egress_proxy_outdated";
+  | "egress_proxy_outdated"
+  // Another organization shares a channel the session answers in, or the
+  // running turn's requester is a Slack guest.
+  | "mcp_place_external"
+  // Slack never said whether a channel the session answers in is shared, or
+  // the running turn did not keep who its Slack requester is.
+  | "mcp_place_unconfirmed";
 
 /** What a workspace server's route is judged on, read fresh per exchange. */
 export type WorkspaceMcpSessionState = {
@@ -52,6 +63,17 @@ export type WorkspaceMcpSessionState = {
   tools: readonly string[];
   /** The turn the attempt is running, by its public id; null between turns. */
   turnId: string | null;
+  /**
+   * Where the session's answers land in Slack; `internal` for a session
+   * with no Slack place.
+   */
+  place: "internal" | "external" | "unconfirmed";
+  /**
+   * Who the running turn's Slack requester is to the workspace; `unknown`
+   * for a turn that did not keep it, null when no turn runs or its requester
+   * is no Slack person.
+   */
+  requesterSlackKind: SlackUserKind | "unknown" | null;
   actor: ReceiptActor | null;
 };
 
@@ -98,12 +120,20 @@ export interface WorkspaceMcpEgressStore {
     attemptId: string;
     server: string;
   }): Promise<WorkspaceMcpSessionState | null>;
-  /** In its own transaction; the same id twice is one receipt. */
-  recordRefusal(record: WorkspaceMcpRefusalRecord): Promise<void>;
+  /** As `McpEgressStore.recordRefusal`. */
+  recordRefusal(
+    record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+    cap?: McpRefusalCap,
+  ): Promise<RefusalReceiptId>;
   /**
    * An `accepted` receipt for a tool call sent upstream, written only while
-   * the connection is still active at the generation named; false, with
-   * nothing written, when it moved.
+   * the call's attempt still holds its fence and lease, judged under the
+   * session and attempt row locks a fence takes, and while the connection is
+   * still active at the generation named. Nothing is written otherwise:
+   * `fenced` when the attempt was fenced out, `reconnected` when the
+   * connection moved.
    */
-  recordCall(record: WorkspaceMcpCallRecord): Promise<boolean>;
+  recordCall(record: WorkspaceMcpCallRecord): Promise<WorkspaceMcpCallOutcome>;
 }
+
+export type WorkspaceMcpCallOutcome = "recorded" | "fenced" | "reconnected";
