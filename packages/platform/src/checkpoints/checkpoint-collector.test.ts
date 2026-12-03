@@ -903,28 +903,56 @@ describe("against a finalize in flight", () => {
     ).toBe(false);
   });
 
-  test("finalize refuses another publish's untracked file when its executable bit differs", async () => {
+  test("an untracked object shared by checkpoints under other paths stays while a kept one names it", async () => {
     const part = await transcriptPart(0);
     const revision0 = await commit(0, "attempt-a", [part]);
-    const inherited = revision0.manifest.workspace.untracked[0];
-    if (inherited === undefined) throw new Error("untracked file missing");
-    const stray = await publish(1, "attempt-a", [part], (manifest) => ({
-      ...manifest,
-      workspace: {
-        ...manifest.workspace,
-        untracked: [{ ...inherited, executable: true }],
-      },
-    }));
+    const shared = revision0.manifest.workspace.untracked[0];
+    if (shared === undefined) throw new Error("untracked file missing");
+    const finalized = async (
+      published: Awaited<ReturnType<typeof publish>>,
+      revision: number,
+    ) =>
+      expect(
+        await finalizeCheckpoint(service(), session.commit, {
+          checkpoint: published.checkpoint,
+          fence: fenceOf("attempt-a"),
+          now: new Date(),
+          sessionId,
+          turnId: null,
+        }),
+      ).toEqual({ outcome: "committed", revision });
+    // The same content under two paths, one of them executable: one object.
+    await finalized(
+      await publish(1, "attempt-a", [part], (manifest) => ({
+        ...manifest,
+        workspace: {
+          ...manifest.workspace,
+          untracked: [shared, { ...shared, path: "copy.sh", executable: true }],
+        },
+      })),
+      1,
+    );
+    await finalized(
+      await publish(2, "attempt-a", [part], (manifest) => ({
+        ...manifest,
+        workspace: { ...manifest.workspace, untracked: [] },
+      })),
+      2,
+    );
 
-    expect(
-      await service().verifyAttemptManifest({
-        checkpoint: stray.checkpoint,
-        fence: fenceOf("attempt-a"),
-      }),
-    ).toEqual({
-      status: "rejected",
-      reason: expect.stringMatching(/not under this publish's/),
+    await collector({ maxRestoreFallbacks: 1 }).collectSession(sessionId, {
+      dryRun: false,
     });
+    // Revision 0 is collected, but revision 1 still names its object.
+    expect(
+      await present(revision0.versions[0] as { key: string; version: string }),
+    ).toBe(false);
+    expect(await present(versionOf(shared))).toBe(true);
+
+    await collector({ maxRestoreFallbacks: 0 }).collectSession(sessionId, {
+      dryRun: false,
+    });
+    expect(await present(versionOf(shared))).toBe(false);
   });
 
   test("finalize refuses a transcript part stored in a checkpoint directory", async () => {

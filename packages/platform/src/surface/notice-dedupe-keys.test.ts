@@ -4,6 +4,7 @@ import {
   intentNoticeDedupeKey,
 } from "./action-notice.ts";
 import { checkpointFallbackDedupeKey } from "./checkpoint-fallback-notice.ts";
+import { checkpointStorageLimitDedupeKey } from "./checkpoint-storage-limit-notice.ts";
 import { modelCutDedupeKey } from "./model-cut-notice.ts";
 import { sessionModelMoveDedupeKey } from "./model-move-notice.ts";
 import { runtimeRetiredDedupeKey } from "./runtime-retired-notice.ts";
@@ -21,6 +22,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     runtimeRetiredDedupeKey("w-1", "s-1", 7, "l-1"),
     workerImageReplacedDedupeKey("w-1", "s-1", 2, "l-1"),
     checkpointFallbackDedupeKey("w-1", "s-1", 3, 1, "l-1"),
+    checkpointStorageLimitDedupeKey("w-1", "s-1", 3, "l-1"),
   ]).toEqual([
     "action:p-1:opened",
     "action:p-1:pushed",
@@ -30,5 +32,6 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "runtime-retired:w-1:s-1:7:l-1",
     "worker-image-replaced:w-1:s-1:2:l-1",
     "checkpoint-fallback:w-1:s-1:3:1:l-1",
+    "checkpoint-storage-limit:w-1:s-1:3:l-1",
   ]);
 });

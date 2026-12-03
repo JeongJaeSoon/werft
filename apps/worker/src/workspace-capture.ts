@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
-import { lstat, open, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  type FileHandle,
+  lstat,
+  open,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
+import { CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT } from "@werft-ai/contracts";
 import {
   CHECKPOINT_BRANCH_PREFIX,
   CHECKPOINT_HEAD_REF,
@@ -12,7 +20,8 @@ import {
   DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   gitBundleOffersFrom,
   MAX_CHECKPOINT_SOURCES,
-  readWorkspaceFile,
+  openWorkspaceFile,
+  UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
 
@@ -54,12 +63,28 @@ export type WorkspaceCapture = {
   headCommit: string;
   /** Local branches kept so a push can name them, newest commit first. */
   sources: Array<{ commit: string; name: string }>;
-  untracked: Array<{ bytes: Uint8Array; executable: boolean; path: string }>;
+  /**
+   * Hashed, never held: a file is read again, from the workspace, when its
+   * parts are uploaded. Each part is at most `partBytes`, in file order.
+   */
+  untracked: UntrackedCapture[];
+};
+
+export type UntrackedCapture = {
+  bytes: number;
+  executable: boolean;
+  parts: Array<{ bytes: number; offset: number; sha256: string }>;
+  path: string;
 };
 
 export type WorkspaceCaptureResult =
   | { capture: WorkspaceCapture; status: "captured" }
-  | { reason: string; status: "refused" };
+  | {
+      reason: string;
+      status: "refused";
+      /** Set when the untracked files alone are over `maxUntrackedBytes`. */
+      overLimit?: true;
+    };
 
 type WorkspaceMarker =
   | { digest: string; status: "marked" }
@@ -86,24 +111,38 @@ export type WorkspaceCaptureLimits = {
    * that disk is spent.
    */
   maxStagedBytes: number;
+  /**
+   * Distinct untracked bytes, one stored part counted once. The caller
+   * passes what the checkpoint has left; past it the capture stops reading.
+   */
   maxUntrackedBytes: number;
   maxUntrackedFiles: number;
+  /** `UNTRACKED_PART_BYTES`; smaller only in tests. */
+  partBytes: number;
 };
 
 /**
- * Deliberately minimal: the whole history rides every checkpoint and the
- * untracked files are held in memory to be uploaded. Revisit when sessions
- * approach these (makes bundles incremental). The bundle limit is
- * the control plane's, which it verifies within its time budgets.
+ * The bundle limit is the control plane's, which it verifies within its time
+ * budgets. The untracked files are hashed and streamed, never held, so their
+ * bound is the installation's `checkpoint_workspace_limit_bytes`, which the
+ * publisher applies.
  */
 export const DEFAULT_WORKSPACE_CAPTURE_LIMITS: WorkspaceCaptureLimits = {
   maxBundleBytes: DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES,
   maxFileBytes: 512 * 1024 * 1024,
   maxIndexBytes: 256 * 1024 * 1024,
   maxStagedBytes: 512 * 1024 * 1024,
-  maxUntrackedBytes: 256 * 1024 * 1024,
+  maxUntrackedBytes: CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   maxUntrackedFiles: 10_000,
+  partBytes: UNTRACKED_PART_BYTES,
 };
+
+/**
+ * A new file at least this large in a session without a repository travels
+ * as an untracked file rather than in the bundle, whose limit is far below
+ * what a checkpoint may hold.
+ */
+export const LARGE_NEW_FILE_BYTES = 8 * 1024 * 1024;
 
 /**
  * The bundles a capture may build on: the chain of the checkpoint
@@ -283,7 +322,8 @@ type WorkspaceCaptureInput = {
    * For a session without a repository: first marks every new file in the
    * workspace's own index intent-to-add, the one change a capture makes, so
    * the files ride the bundle — symlinks included, which the untracked
-   * path refuses — rather than travel as untracked files.
+   * path refuses — rather than travel as untracked files. A regular file of
+   * `LARGE_NEW_FILE_BYTES` or more is left unmarked and travels untracked.
    */
   markNewFiles?: boolean;
   /**
@@ -371,11 +411,13 @@ async function markNewFiles(
     return `new files cannot be listed: ${lastLine({ ...listed, stdout: "" })}`;
   }
   if (listed.stdout.byteLength === 0) return undefined;
+  const pathspec = await withoutLargeFiles(root, listed.stdout);
+  if (pathspec.byteLength === 0) return undefined;
   const scratch = await workerScratch(root, "mark");
   if (scratch === undefined) return undefined;
   try {
     const paths = join(scratch, "paths");
-    await writeFile(paths, listed.stdout);
+    await writeFile(paths, pathspec);
     const marked = await runGit(
       [
         "--literal-pathspecs",
@@ -392,6 +434,28 @@ async function markNewFiles(
   } finally {
     await rm(scratch, { force: true, recursive: true });
   }
+}
+
+/**
+ * The NUL-separated `listed` without the regular files of
+ * `LARGE_NEW_FILE_BYTES` or more. Only sizes are read, by lstat: what is
+ * left out is read later through the capture's confined open. A list that
+ * does not decode is passed on whole, for the capture to refuse.
+ */
+async function withoutLargeFiles(
+  root: string,
+  listed: Uint8Array,
+): Promise<Uint8Array> {
+  const names = namesOf(listed);
+  if (names === undefined) return listed;
+  const kept: string[] = [];
+  for (const name of names.split("\0")) {
+    if (name === "") continue;
+    const info = await lstat(join(root, name)).catch(() => null);
+    if (info?.isFile() === true && info.size >= LARGE_NEW_FILE_BYTES) continue;
+    kept.push(name);
+  }
+  return new TextEncoder().encode(kept.map((name) => `${name}\0`).join(""));
 }
 
 async function captureWorkspaceOnce(
@@ -777,20 +841,59 @@ async function captureWorkspaceOnce(
       };
     }
 
-    const untracked: WorkspaceCapture["untracked"] = [];
-    let left = limits.maxUntrackedBytes;
+    const untracked: UntrackedCapture[] = [];
+    const counted = new Set<string>();
+    const sizes = new Set<number>();
+    let total = 0;
     for (const path of paths.sort()) {
-      const read = await readWorkspaceFile({
-        maxBytes: left,
+      const opened = await openWorkspaceFile({
         path,
         workspaceRoot: root,
         ...(input.fdDirectory === undefined
           ? {}
           : { fdDirectory: input.fdDirectory }),
       });
-      if (read.status === "refused") return refused(read.reason);
-      left -= read.bytes.byteLength;
-      untracked.push({ bytes: read.bytes, executable: read.executable, path });
+      if (opened.status === "refused") return refused(opened.reason);
+      const over = () => ({
+        status: "refused" as const,
+        reason: `the untracked files are over the ${limits.maxUntrackedBytes} bytes this checkpoint has left`,
+        overLimit: true as const,
+      });
+      try {
+        // Only a file of a size seen before can be stored bytes already
+        // counted; any other is refused unread.
+        if (
+          total + opened.size > limits.maxUntrackedBytes &&
+          !sizes.has(opened.size)
+        ) {
+          return over();
+        }
+        sizes.add(opened.size);
+        const parts = await hashParts(
+          opened.file,
+          opened.size,
+          limits.partBytes,
+        );
+        if (parts === undefined) {
+          return refused(
+            `untracked file ${JSON.stringify(path)} changed while it was read`,
+          );
+        }
+        for (const part of parts) {
+          if (counted.has(part.sha256)) continue;
+          counted.add(part.sha256);
+          total += part.bytes;
+        }
+        if (total > limits.maxUntrackedBytes) return over();
+        untracked.push({
+          bytes: opened.size,
+          executable: opened.executable,
+          parts,
+          path,
+        });
+      } finally {
+        await opened.file.close().catch(() => undefined);
+      }
     }
     return {
       status: "captured",
@@ -1216,6 +1319,39 @@ async function lineEndingProblem(
  * may be another file entirely; and a leading U+FEFF is part of the name
  * (`\ufeff.env` is not `.env`), not a byte-order mark to drop.
  */
+const HASH_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * The sha256 of each `partBytes` slice of a file `size` bytes long, or
+ * undefined when it did not end at `size`. An empty file is one empty part.
+ */
+async function hashParts(
+  file: FileHandle,
+  size: number,
+  partBytes: number,
+): Promise<UntrackedCapture["parts"] | undefined> {
+  const parts: UntrackedCapture["parts"] = [];
+  const buffer = new Uint8Array(Math.min(HASH_CHUNK_BYTES, partBytes) + 1);
+  let position = 0;
+  do {
+    const bytes = Math.min(partBytes, size - position);
+    const hash = createHash("sha256");
+    let filled = 0;
+    while (filled < bytes) {
+      const want = Math.min(buffer.byteLength - 1, bytes - filled);
+      const { bytesRead } = await file.read(buffer, 0, want, position + filled);
+      if (bytesRead === 0) return undefined;
+      hash.update(buffer.subarray(0, bytesRead));
+      filled += bytesRead;
+    }
+    parts.push({ bytes, offset: position, sha256: hash.digest("hex") });
+    position += bytes;
+  } while (position < size);
+  // One byte past what fstat said, so a file that grew is not cut short.
+  const { bytesRead } = await file.read(buffer, 0, 1, size);
+  return bytesRead === 0 ? parts : undefined;
+}
+
 function namesOf(listed: Uint8Array): string | undefined {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(

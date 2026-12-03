@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SLACK_NOTICE_MESSAGES } from "@werft-ai/contracts";
 import type {
   SurfaceOutboxEntry,
   SurfaceOutboxStore,
@@ -105,6 +106,39 @@ describeSlackNoticeSinkContract("the outbox notice sink", () => {
           slackUserId: row.slackUserId ?? "",
         })),
   };
+});
+
+test("a refusal to a reader of no Werft language, a person of another organization, is in the language the agent's card fixes", async () => {
+  const asked: unknown[] = [];
+  const rows: SurfaceOutboxEntry[] = [];
+  const sink = createOutboxSlackNoticeSink({
+    async enqueue(entry) {
+      rows.push(entry);
+      return "enqueued";
+    },
+    async readerLocale(reader) {
+      asked.push(reader);
+      return reader.agentId === "agent-1" ? "ja" : null;
+    },
+  });
+  await sink.record({
+    ...notice("U0OUTSIDER"),
+    channelId: "D0DM",
+    threadTs: "",
+    reason: "external_user",
+    notice: { message: "membersOnly" },
+  });
+  expect(asked).toEqual([
+    {
+      workspaceId: "ws-1",
+      teamId: "T0ACME",
+      slackUserId: "U0OUTSIDER",
+      agentId: "agent-1",
+    },
+  ]);
+  expect(rows.map((row) => row.body.text)).toEqual([
+    SLACK_NOTICE_MESSAGES.ja.membersOnly,
+  ]);
 });
 
 describeSlackNoticeSinkContract("the in-memory notice sink", () => {

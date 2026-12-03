@@ -25,6 +25,11 @@ export const JUDGMENT_BUFFER_LIMIT_PER_CHANNEL = 100;
 /** Ten years: past any session a person comes back to. */
 export const WORKSPACE_TTL_SEC_MAX = 3650 * 24 * 60 * 60;
 
+export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT = 10 * 1024 ** 3;
+/** The bundle limit a checkpoint always had room for. */
+export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MIN = 256 * 1024 * 1024;
+export const CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX = 1024 ** 4;
+
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
@@ -130,6 +135,20 @@ export const INSTALLATION_CONFIG = {
     env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
+  },
+  /**
+   * What one checkpoint may pin of a session's workspace: its git bundles
+   * and its untracked files, a file stored once counted once. Ignored files
+   * are never stored. Past it the worker keeps the session (it is not
+   * stopped for idling) and tells its thread once. Read at each claim.
+   */
+  checkpoint_workspace_limit_bytes: {
+    schema: z
+      .number()
+      .int()
+      .min(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MIN)
+      .max(CHECKPOINT_WORKSPACE_LIMIT_BYTES_MAX),
+    default: CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   },
   /** Held unmentioned Slack messages per agent and channel; the oldest go past it. */
   judgment_buffer_limit_per_channel: {
@@ -244,6 +263,9 @@ export const installationConfigEntriesSchema = z
     ),
     parked_request_ttl_sec: entrySchema(rule("parked_request_ttl_sec")),
     timed_park_enabled: entrySchema(rule("timed_park_enabled")),
+    checkpoint_workspace_limit_bytes: entrySchema(
+      rule("checkpoint_workspace_limit_bytes"),
+    ),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -276,6 +298,9 @@ export const updateInstallationConfigRequestSchema = z
     ).optional(),
     parked_request_ttl_sec: rule("parked_request_ttl_sec").optional(),
     timed_park_enabled: rule("timed_park_enabled").optional(),
+    checkpoint_workspace_limit_bytes: rule(
+      "checkpoint_workspace_limit_bytes",
+    ).optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 

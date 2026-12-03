@@ -60,6 +60,7 @@ const CHECKPOINT_REASONS: Record<CheckpointBlockReason, CheckpointReasonKind> =
     transcript_part_too_large: "exhausted",
     transcript_too_large: "exhausted",
     turn_in_flight: "ordinary",
+    workspace_too_large: "advisory",
   };
 
 // Which reason a session keeps when another is reported over it.
