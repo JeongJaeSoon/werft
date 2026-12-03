@@ -11,7 +11,7 @@ API로 세션을 만들고 쓰는 사람.
 | [Quickstart](quickstart.md) | 로컬 스택을 띄우고 curl로 세션 한 바퀴 |
 | [API 유즈케이스 가이드](https://jeongjaesoon.github.io/werft/ko/reference/api-guide/) | 유즈케이스별 API 호출 |
 | [SDK 설치](https://jeongjaesoon.github.io/werft/ko/getting-started/install/) | 서버·스크립트에서 API key로 세션을 다루는 `@werft-ai/sdk` |
-| [API 참조 페이지](api/index.html) | 배포 서버가 `GET /docs`로 서빙하는 읽기 전용 참조의 저장소 생성물. 페이지가 부르는 스크립트는 [api/scalar.js](api/scalar.js)다 |
+| [API 참조 페이지](api/index.html) | 배포 서버의 `GET /docs`가 바탕으로 쓰는 읽기 전용 참조의 저장소 생성물. 사양은 담지 않고 URL로 읽는다(Pages에서는 옆에 놓이는 `openapi.json`, `GET /docs`에서는 `/v1/openapi.json`). 그래서 저장소의 파일을 바로 열면 사양이 보이지 않는다. 페이지가 부르는 스크립트는 [api/scalar.js](api/scalar.js)다 |
 | [OpenAPI 사양](openapi.json) | 서버가 `GET /v1/openapi.json`으로 내주는 사양의 저장소 생성물 |
 
 ## 기여자
