@@ -120,6 +120,7 @@ function server(
         intent_refusal: null,
         push_request_id: ID,
         push_state: "pushed" as const,
+        push_error: null,
         repository_id: "app",
         target_branch: "agent/s",
         pull_request_scheduled: false,

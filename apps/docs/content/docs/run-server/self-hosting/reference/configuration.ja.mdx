@@ -70,6 +70,12 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `github-rubygems` route の upstream |
 
+公開 registry の新しいバージョンを何日待ってからセッションに渡すかは、API の次の値で決めます。`0` なら待ちません。0〜3650 の整数でなければ API は起動しません。今は npm に適用され、動作は[分離の説明](/run-server/self-hosting/explanation/isolation)にあります。
+
+| 変数 | 既定値 | 意味 |
+|---|---|---|
+| `PACKAGES_MIN_RELEASE_AGE_DAYS` | `7` | 公開からこの日数に満たないバージョンは一覧から外れ、取得を拒否されます |
+
 <a id="웹에서-정하는-실행-한도" />
 ## Web で決める実行の上限
 
@@ -181,7 +187,7 @@ egress-proxy と API の authorizer listener は次の値を読みます。一�
 | `INSTALLATION_INSPECTED_SERVICES` | コード：なし。Compose：`postgres,migrate,worker,conversation-runtime,maintenance,localstack`、chart：なし | 個別 key なし | API と scheduler が読みます。デプロイが決める値で、運用者は変えません（chart は `extraEnv`・`config.limits` で渡すとレンダーを拒否します）。自分のアドレスを自分では知らせない Compose サービスの名前です。scheduler は `INSTALLATION_INSPECTED_PROJECT` の Compose project に属するコンテナのうち、これらのサービスのものだけを Docker から 1 秒ごとに読み、そのコンテナがどのネットワークで持つアドレスもすべて代わりに知らせます。同じ project にある運用者のサーバー（プライベートの MCP・モデルサーバー）は読みません。知らせたアドレスはすべて、内部ネットワークとして登録した接続で閉じます（400 `address_not_allowed`）。実行中のコンテナにネットワークを接続すると（`docker network connect`）、次の読み取りと知らせが届くまで（1 秒あまり）そのアドレスは一覧にありません。この値がある API はその知らせを待ちます。実行中の scheduler が 45 秒以内に知らせたものがなければ（scheduler が止まっている、Docker や DB に届かない、この知らせがない前のイメージ）、インストールのアドレス一覧ができず、その一覧に頼るものはすべて閉じます（原因 `address_unreported`。閉じる範囲は上の `INSTALLATION_PROXY_ADDRESSES_URL` と同じです）。そのため API と scheduler は一緒に上げます。この値があるのに `INSTALLATION_INSPECTED_PROJECT` が空であるか、`EXECUTION_BACKEND` が `local_docker` でなければ、scheduler は起動しません。 |
 | `INSTALLATION_INSPECTED_PROJECT` | コード：なし。Compose：Compose project の名前（`COMPOSE_PROJECT_NAME`）、chart：なし | 個別 key なし | scheduler だけが読みます。デプロイが決める値で、運用者は変えません。scheduler が属する Compose project の名前です。scheduler は Docker の `com.docker.compose.project` label がこの値であるコンテナだけを読むので、同じ Docker daemon の別の project は読みません。 |
 
-compose の三つのポートと二つの内部 URL は、`infra/compose.core.yml` 冒頭の `x-egress-ports` 一箇所で定めます。proxy の `EGRESS_PROXY_PORT`・`EGRESS_CREDENTIAL_PORT`・`EGRESS_AUTHORIZER_URL`、api の `EGRESS_AUTHORIZER_PORT`、scheduler の `EXECUTION_EGRESS_PROXY_URL`・`EXECUTION_EGRESS_CREDENTIAL_PORT` はすべてその anchor を使います。ポート変更時は同じ block の listener と URL の対を同時に変更します。
+compose の三つのポートと二つの内部 URL は、`infra/compose.core.yml` 冒頭の `x-egress-ports` 一箇所で定めます。proxy の `EGRESS_PROXY_PORT`・`EGRESS_CREDENTIAL_PORT`・`EGRESS_AUTHORIZER_URL`、api の `EGRESS_AUTHORIZER_PORT`、scheduler と api の `EXECUTION_EGRESS_PROXY_URL`・`EXECUTION_EGRESS_CREDENTIAL_PORT` はすべてその anchor を使います。api はこの二つから worker が受け取る credential route の場所を作り、それを追加する push を拒否します。そのため api と scheduler の値は同じでなければなりません。Helm chart も両方に同じ値を渡します。api に値がなければ host に関係なく `/packages/<route>/` のパスで探し、起動ログに警告を残します。ポート変更時は同じ block の listener と URL の対を同時に変更します。
 
 API コンテナのメモリは checkpoint bundle 検証によって決まります。検証は同時に二つまで動き、各検証では git fetch と index-pack がそれぞれ `CHECKPOINT_GIT_MEMORY_MB` のアドレス空間上限の下で同時に動きます。両値は一緒に変更します。上限だけを上げると OOM killer が終了対象を決めることになります。計算は `infra/compose.core.yml` の api サービスのコメントにあります。
 
