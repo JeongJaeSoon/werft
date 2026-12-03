@@ -1,8 +1,15 @@
+import type {
+  AgentId,
+  AttemptId,
+  SessionId,
+  WorkspaceId,
+} from "@werft-ai/contracts";
 import { maskSecrets } from "../text-checks.ts";
 import { checkMemoryFile } from "./harvest-checks.ts";
 import type {
   CheckedMemoryFile,
   MemoryActionResult,
+  MemoryFile,
   MemoryFileAction,
   MemoryStore,
   MemoryTurnRef,
@@ -41,11 +48,46 @@ export function createMemoryService(store: MemoryStore) {
     return null;
   }
 
+  async function folder(
+    workspaceId: WorkspaceId,
+    agentId: AgentId,
+  ): Promise<MemoryFile[]> {
+    const files = await store.folder(workspaceId, agentId);
+    // Secret shapes found after a body was taken are masked on the way out.
+    return files.map((file) => ({ ...file, body: maskSecrets(file.body) }));
+  }
+
   return {
-    async folder(...args: Parameters<MemoryStore["folder"]>) {
-      const files = await store.folder(...args);
-      // Secret shapes found after a body was taken are masked on the way out.
-      return files.map((file) => ({ ...file, body: maskSecrets(file.body) }));
+    folder,
+
+    /** Whether an attempt of the session lays a folder out: its agent's memory is on. */
+    async sessionMounts(sessionId: SessionId): Promise<boolean> {
+      const agent = await store.sessionAgent(sessionId);
+      return agent !== null && agent.access !== "off";
+    },
+
+    /**
+     * The folder an attempt of the session lays out, with the revisions
+     * handed over kept as its mount; empty while the agent's memory is off.
+     */
+    async mountFolder(
+      sessionId: SessionId,
+      attemptId: AttemptId,
+    ): Promise<MemoryFile[]> {
+      const agent = await store.sessionAgent(sessionId);
+      if (agent === null || agent.access === "off") return [];
+      const files = await folder(agent.workspaceId, agent.agentId);
+      await store.recordMount(attemptId, files);
+      return files;
+    },
+
+    /** The folder a conversation turn of the agent reads; null while its memory is off. */
+    async conversationFolder(
+      workspaceId: WorkspaceId,
+      agentId: AgentId,
+    ): Promise<MemoryFile[] | null> {
+      const access = await store.conversationAccess(workspaceId, agentId);
+      return access === "off" ? null : folder(workspaceId, agentId);
     },
 
     async harvest(turn: MemoryTurnRef, files: readonly MemoryHandedFile[]) {

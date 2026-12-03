@@ -12,6 +12,7 @@ import {
   bodyBytes,
   type CheckedMemoryFile,
   checkMemoryFile,
+  lowestMemoryAccess,
   MEMORY_FOLDER_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_INDEX_PATH,
@@ -31,6 +32,7 @@ import {
   type StoredSourceSet,
   sourceSetOf,
   storedSourceSet,
+  turnMemoryAccess,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { plainEnvOf } from "../access-control/index.ts";
@@ -45,9 +47,10 @@ import {
   memoryRevisions,
   memoryWorkspaceSettings,
 } from "../schema.ts";
-import { memoryTurnOf } from "../sessions/index.ts";
+import { memorySessionOf, memoryTurnOf } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { memoryCeilingOf } from "./ceiling.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -139,14 +142,20 @@ async function revisionBody(
   return row?.body ?? null;
 }
 
+const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
+
 /**
  * The path a refusal row keeps: without control characters (PostgreSQL text
- * cannot hold a NUL), cut to the path limit in code points.
+ * cannot hold a NUL), cut to the path limit in code points. A lone surrogate
+ * has no UTF-8 form, so it is kept as U+FFFD: sent as it is, the row would
+ * lose its end or be refused whole.
  */
 function refusalPath(path: string): string {
-  const kept = [...path].filter((char) => {
+  const kept = [...path].flatMap((char) => {
     const code = char.codePointAt(0) ?? 0;
-    return code > 0x1f && (code < 0x7f || code > 0x9f);
+    // Iterated by code point, so a surrogate left on its own is a lone one.
+    if (code >= 0xd800 && code <= 0xdfff) return [REPLACEMENT_CHARACTER];
+    return code > 0x1f && (code < 0x7f || code > 0x9f) ? [char] : [];
   });
   return kept.slice(0, MEMORY_TITLE_MAX_LENGTH).join("") || "(empty)";
 }
@@ -523,6 +532,42 @@ export function createPostgresMemoryStore(db: Database): MemoryStore {
 
     harvest: (turn, files, variableValues) =>
       db.transaction((tx) => harvestIn(tx, turn, files, variableValues)),
+
+    async sessionAgent(sessionId) {
+      const row = await memorySessionOf(db, sessionId);
+      return (
+        row && {
+          workspaceId: row.workspaceId as WorkspaceId,
+          agentId: row.agentId as AgentId,
+          access: lowestMemoryAccess(row.agentAccess, row.ceiling),
+        }
+      );
+    },
+
+    async conversationAccess(workspaceId, agentId) {
+      const [row] = rowsOf<{
+        agent_access: MemoryAccess | null;
+        ceiling: MemoryAccess;
+      }>(
+        await db.execute(sql`
+          SELECT ${agentMemoryAccessOf(agentId)} AS agent_access,
+            ${memoryCeilingOf(workspaceId)} AS ceiling`),
+      );
+      if (!row || row.agent_access === null) return "off";
+      // Judged as any turn is, with nothing of the place closing it but
+      // that it is a conversation turn.
+      return turnMemoryAccess({
+        agentAccess: row.agent_access,
+        ceiling: row.ceiling,
+        scope: "workspace",
+        requesterKind: "user",
+        slackUserKind: null,
+        slackPlace: "internal",
+        preview: false,
+        conversation: true,
+        earlierBelowReadWrite: false,
+      });
+    },
 
     async recordMount(attemptId: AttemptId, files) {
       if (files.length === 0) return;

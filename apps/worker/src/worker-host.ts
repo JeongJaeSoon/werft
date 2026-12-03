@@ -6,6 +6,8 @@ import type {
   CheckpointRef,
   ClaimPrincipal,
   ControlIntent,
+  MemoryAccess,
+  MemoryFilesRequest,
   NextInputResponse,
   ParkDeclinedRequest,
   PermissionGrant,
@@ -142,6 +144,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
    * Absent for a session that is not billed, whose engine runs with no budget.
    */
   maxBudgetUsd?: number;
+  /** Where the agent's memory folder was laid out; absent, the engine keeps none. */
+  memoryDirectory?: string;
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;
@@ -240,6 +244,18 @@ export type WorkerHostOptions = {
     claim: BootstrapClaimResponse,
     signal: AbortSignal,
   ) => Promise<unknown>;
+  /**
+   * The agent's memory folder, on a claim that carries `agent_memory`.
+   * `mount` lays it out before the engine starts and answers the directory
+   * the engine keeps its memory in; `turnStarts` opens it to a turn that may
+   * write it, and `turnEnded` puts it back after one that may not. Absent,
+   * no engine keeps memory.
+   */
+  memory?: {
+    mount(scope: MemoryFilesRequest): Promise<string>;
+    turnStarts(access: MemoryAccess | undefined): void;
+    turnEnded(): void;
+  };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
     claim: BootstrapClaimResponse,
@@ -562,6 +578,8 @@ export class WorkerHost {
   private scopeValue: WorkerScope | undefined;
   private claimValue: BootstrapClaimResponse | undefined;
   private turnCoAuthorWritten = false;
+  /** Where the claim's memory folder was laid out; undefined when none was. */
+  private memoryDirectory: string | undefined;
   private checkpointRevision: number | null = null;
   private owed: OwedCheckpoint | undefined;
   private lastFinalizedTurnId: string | undefined;
@@ -873,6 +891,9 @@ export class WorkerHost {
         if (plan !== undefined && this.stopping === undefined) {
           await this.publishExtensions(claim);
         }
+        if (plan !== undefined && this.stopping === undefined) {
+          await this.mountMemory(claim);
+        }
         if (plan !== undefined) this.startAttachments();
         if (plan !== undefined && this.stopping === undefined) {
           // A convenience file: the engine's prompt carries the same text.
@@ -914,6 +935,9 @@ export class WorkerHost {
             ...(claim.remaining_budget_usd === null
               ? {}
               : { maxBudgetUsd: claim.remaining_budget_usd }),
+            ...(this.memoryDirectory === undefined
+              ? {}
+              : { memoryDirectory: this.memoryDirectory }),
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
@@ -971,6 +995,25 @@ export class WorkerHost {
    * runs without it, so an error here fails the start and its reason is the
    * release's.
    */
+  /**
+   * Lays the agent's memory folder out when the claim names one. A folder
+   * that cannot be fetched or laid out is left out, and the engine's memory
+   * stays off: the session runs without what it remembered, not at all less.
+   */
+  private async mountMemory(claim: BootstrapClaimResponse): Promise<void> {
+    const memory = this.options.memory;
+    if (claim.agent_memory !== true || memory === undefined) return;
+    try {
+      this.memoryDirectory = await this.untilStopped(
+        memory.mount({ ...this.scope, turn_id: null }),
+      );
+    } catch (error) {
+      this.logger.warn("worker.memory.not_mounted", {
+        reason: describe(error),
+      });
+    }
+  }
+
   private async publishExtensions(
     claim: BootstrapClaimResponse,
   ): Promise<void> {
@@ -2051,6 +2094,7 @@ export class WorkerHost {
       co_author?: { name: string; email: string } | null | undefined;
       trace_context?: string | undefined;
       content_mode?: "full" | "metadata" | undefined;
+      memory_access?: MemoryAccess | undefined;
     },
   ): Promise<void> {
     // Delivered while the engine was already gone, or to an attempt whose
@@ -2133,6 +2177,11 @@ export class WorkerHost {
     let unwatch: (() => void) | undefined;
     let settledAs: Settlement | undefined;
     try {
+      // An input that says nothing of it comes from an older control host:
+      // the folder stays closed.
+      if (this.memoryDirectory !== undefined) {
+        this.options.memory?.turnStarts(input.memory_access);
+      }
       unwatch = await this.armQuota(run, turn);
       const line = this.unrestoredLine;
       this.unrestoredLine = undefined;
@@ -2169,6 +2218,7 @@ export class WorkerHost {
     } finally {
       unwatch?.();
       clearTurnTimers(turn);
+      this.settleMemory(turn.turnId);
       // After the checkpoint and the finalize, so `werft.checkpoint` is inside
       // the root; sending starts at once and waits for nobody.
       turn.spans.end({
@@ -2177,6 +2227,19 @@ export class WorkerHost {
         usage: settledAs?.usage,
       });
       this.tracing?.flush();
+    }
+  }
+
+  /** A folder that cannot be put back fails nothing: the turn has its outcome. */
+  private settleMemory(turnId: string): void {
+    if (this.memoryDirectory === undefined) return;
+    try {
+      this.options.memory?.turnEnded();
+    } catch (error) {
+      this.logger.warn("worker.memory.not_restored", {
+        turn_id: turnId,
+        reason: describe(error),
+      });
     }
   }
 

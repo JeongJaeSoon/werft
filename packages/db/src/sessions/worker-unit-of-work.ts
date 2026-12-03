@@ -11,6 +11,7 @@ import {
   KILL_RECEIPT_OPERATIONS,
   MODEL_NOT_ALLOWED_EVENT_CODE,
   type ModelCutCause,
+  memoryAccessSchema,
   type PendingRememberRule,
   type PermissionGrant,
   RESPONSE_LANGUAGE_VALUES,
@@ -3475,6 +3476,12 @@ export function createPostgresWorkerUnitOfWork(
             deliveryStartedAt,
             actorId: turn.actorId,
             traceContext: turn.traceContext,
+            // A turn an older API handed out was never judged: its place is
+            // not known, so the folder stays closed to it.
+            memoryAccess:
+              memoryAccess ??
+              memoryAccessSchema.nullable().parse(turn.memoryAccess) ??
+              "off",
           },
         };
       });

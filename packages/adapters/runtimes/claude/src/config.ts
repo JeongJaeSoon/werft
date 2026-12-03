@@ -161,6 +161,12 @@ export type ClaudeRuntimeConfig = DriverConfig & {
   maxOutputTokens?: number;
   /** The engine never compacts its conversation. Not part of the checkpoint fingerprint. */
   compactionOff?: true;
+  /**
+   * Turns the engine's own memory on, at this directory: its settings name
+   * it (`autoMemoryDirectory`) and its environment no longer disables it.
+   * Unset, the engine's memory is off. Not part of the checkpoint fingerprint.
+   */
+  memoryDirectory?: string;
   /** The engine's `TMPDIR`; unset is the host's. Not part of the checkpoint fingerprint. */
   tmpDir?: string;
   /**

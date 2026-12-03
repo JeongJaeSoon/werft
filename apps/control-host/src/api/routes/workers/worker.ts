@@ -143,6 +143,9 @@ export function registerWorkerRoutes(
   call("/repository-pins", (principal, body) =>
     gateway.repositoryPins(principal, body),
   );
+  call("/memory-files", (principal, body) =>
+    gateway.memoryFiles(principal, body),
+  );
   call("/restore-plan", (principal, body) =>
     gateway.restorePlan(principal, body),
   );
