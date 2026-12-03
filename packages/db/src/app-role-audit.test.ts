@@ -124,12 +124,63 @@ describe("audit rows and the role the apps connect as", () => {
     },
   );
 
-  test("a receipt is still its to settle", async () => {
+  test("a receipt is still its to settle: what became of it, its result, its error and when", async () => {
     const db = await prepared();
     await receipt(db);
     expect(
-      await refusal(db, "UPDATE receipts SET status = 'succeeded'"),
+      await refusal(
+        db,
+        `UPDATE receipts SET status = 'failed', result = coalesce(result, '{}') || '{"failure":"x"}', error = '{"code":"BACKEND_UNAVAILABLE"}', updated_at = now()`,
+      ),
     ).toBeNull();
+  });
+
+  test.each([
+    "id",
+    "owner_id",
+    "operation",
+    "target_ref",
+    "created_at",
+    "actor",
+    "request_id",
+  ])("the %s of a receipt is not its to change", async (column) => {
+    const db = await prepared();
+    await receipt(db);
+    expect(await refusal(db, `UPDATE receipts SET ${column} = ${column}`)).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
+  test("the columns of a receipt it may change are the settling four, whatever an earlier run or a hand left it", async () => {
+    const db = await database();
+    await db.query(`CREATE ROLE ${APP_ROLE}`);
+    await db.query(`GRANT UPDATE ON receipts TO ${APP_ROLE}`);
+    await db.query(
+      `GRANT UPDATE (operation, created_at) ON receipts TO ${APP_ROLE}`,
+    );
+    const updatable = async () =>
+      (
+        await db.query<{ name: string }>(
+          "SELECT attname::text AS name FROM pg_attribute WHERE attrelid = 'public.receipts'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege($1, attrelid, attnum, 'UPDATE') ORDER BY 1",
+          [APP_ROLE],
+        )
+      ).rows.map(({ name }) => name);
+    expect(await updatable()).toContain("operation");
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(await updatable()).toEqual([
+      "error",
+      "result",
+      "status",
+      "updated_at",
+    ]);
+    expect(
+      (
+        await db.query(
+          "SELECT has_table_privilege($1, 'public.receipts', 'UPDATE') AS whole",
+          [APP_ROLE],
+        )
+      ).rows[0],
+    ).toEqual({ whole: false });
   });
 
   test("the retention functions are its to run and no other role's", async () => {
@@ -225,6 +276,94 @@ describe("audit rows and the role the apps connect as", () => {
       expect(await expired("NULL")).toEqual([]);
       expect(await expired("2")).toEqual([oldest, older].sort());
       expect(await expired("2")).toEqual([old]);
+    },
+  );
+
+  // Rows dated from the clock the function reads, made by the statement that
+  // calls it: the function runs on the time that statement began, and a
+  // VOLATILE function sees what the statement wrote before the call.
+  const EXACT = {
+    authz_decisions: `INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id)
+      SELECT gen_random_uuid(), statement_timestamp() - make_interval(days => a.days) - a.past * interval '1 microsecond', 'owner', a.ws, '{"kind":"api"}', 'session.read', 'session', 'deny', 'role', 'v1', a.label
+      FROM (VALUES ($2::int, 0, $1::uuid, 'floor'), ($2, 1, $1, 'past floor'), ($3::int, 0, NULL, 'default'), ($3, 1, NULL, 'past default')) AS a(days, past, ws, label)
+      RETURNING id, request_id AS label`,
+    tool_call_audits: `INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version)
+      SELECT statement_timestamp() - make_interval(days => a.days) - a.past * interval '1 microsecond', a.ws, 'owner', gen_random_uuid(), 1, 'att_1', a.label, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1
+      FROM (VALUES ($2::int, 0, $1::uuid, 'floor'), ($2, 1, $1, 'past floor'), ($3::int, 0, NULL, 'default'), ($3, 1, NULL, 'past default')) AS a(days, past, ws, label)
+      RETURNING id, call_key AS label`,
+  } as const;
+
+  test.each([...AUDIT_TABLES])(
+    "the function of %s keeps a row exactly as old as the floor or the default and takes one a microsecond older",
+    async (table) => {
+      const db = await prepared();
+      const atFloor = await workspace(db, {
+        audit_retention_days: AUDIT_RETENTION_MIN_DAYS,
+      });
+      const { rows } = await asApps(db, () =>
+        db.query<{ label: string }>(
+          `WITH made AS (${EXACT[table]}), n AS (SELECT count(*)::int AS n FROM made)
+           SELECT made.label FROM n CROSS JOIN LATERAL ${table}_expire(n.n) AS gone(id) JOIN made ON made.id = gone.id ORDER BY 1`,
+          [atFloor, AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_DEFAULT_DAYS],
+        ),
+      );
+      expect(rows.map(({ label }) => label)).toEqual([
+        "past default",
+        "past floor",
+      ]);
+      expect(await count(db, `SELECT count(*)::int AS n FROM ${table}`)).toBe(
+        2,
+      );
+    },
+  );
+
+  test.each([...AUDIT_TABLES])(
+    "the function of %s reads its own tables and clock, whatever schema the caller puts first",
+    async (table) => {
+      const db = await prepared();
+      const long = await workspace(db, { audit_retention_days: 365 });
+      const expired = await row(
+        db,
+        table,
+        null,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
+      );
+      const young = await row(db, table, null, 24);
+      const kept = await row(
+        db,
+        table,
+        long,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
+      );
+      // Look-alikes a caller could put ahead: empty tables, and a clock a
+      // thousand days on.
+      await db.query("CREATE SCHEMA shadow");
+      for (const name of [table, "workspaces"])
+        await db.query(
+          `CREATE TABLE shadow.${name} (LIKE public.${name} INCLUDING ALL)`,
+        );
+      await db.query(
+        "CREATE FUNCTION shadow.statement_timestamp() RETURNS timestamptz LANGUAGE sql AS $$ SELECT pg_catalog.statement_timestamp() + interval '1000 days' $$",
+      );
+      await db.query(`GRANT USAGE ON SCHEMA shadow TO ${APP_ROLE}`);
+      const gone = await asApps(db, async () => {
+        await db.query("SET search_path = shadow, pg_catalog, public");
+        try {
+          return (
+            await db.query<{ id: string }>(
+              `SELECT id FROM public.${table}_expire(100) AS id`,
+            )
+          ).rows.map(({ id }) => id);
+        } finally {
+          await db.query("RESET search_path");
+        }
+      });
+      expect(gone).toEqual([expired]);
+      expect(
+        (await db.query<{ id: string }>(`SELECT id FROM public.${table}`)).rows
+          .map(({ id }) => id)
+          .sort(),
+      ).toEqual([young, kept].sort());
     },
   );
 
