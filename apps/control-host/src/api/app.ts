@@ -301,6 +301,8 @@ export async function parseJsonBody<T extends z.ZodType>(
   context: Context<ApiEnvironment>,
   schema: T,
   maxBytes = REQUEST_BODY_MAX_BYTES,
+  /** Applied to the parsed JSON before the schema reads it. */
+  reviver?: (key: string, value: unknown) => unknown,
 ): Promise<z.infer<T>> {
   // Measure the bytes actually received; Content-Length can be absent or lie.
   const raw = await context.req.arrayBuffer();
@@ -309,7 +311,7 @@ export async function parseJsonBody<T extends z.ZodType>(
   }
   let body: unknown;
   try {
-    body = JSON.parse(new TextDecoder().decode(raw));
+    body = JSON.parse(new TextDecoder().decode(raw), reviver);
   } catch {
     throw new ApiHttpError(400, "BAD_REQUEST", "Invalid JSON body");
   }

@@ -573,6 +573,7 @@ export function PendingAnswers({
   announceSent = true,
   status,
   continueIn = "session",
+  title,
 }: SessionActionProps & {
   readonly sessionId: string;
   readonly items: readonly PendingRequest[];
@@ -597,9 +598,20 @@ export function PendingAnswers({
    * session asked from Slack has, or else its session.
    */
   readonly continueIn?: "thread" | "session";
+  /**
+   * Makes the list a section under a title for screen readers. The title is
+   * there while a request is listed, an answer's line is not yet cleared, or
+   * the keyboard that line handed it is still on it.
+   */
+  readonly title?: {
+    readonly id: string;
+    readonly ref: Ref<HTMLHeadingElement>;
+    readonly text: string;
+  };
 }) {
   const { t, locale } = useBlockText();
   const summary = layout === "summary";
+  const [titleHeld, setTitleHeld] = useState(false);
   const Approval = layout === "card" ? ApprovalCard : ApprovalRow;
   const short = shortSessionId(sessionId);
   // A summary line always names its session, given a heading or not.
@@ -798,7 +810,7 @@ export function PendingAnswers({
       ? announceSent && !passed
       : !items.some((request) => request.request_id === outcome.requestId));
 
-  return (
+  const list = (
     <div
       ref={listRef}
       data-slot="pending-answers"
@@ -937,6 +949,36 @@ export function PendingAnswers({
         </ul>
       )}
     </div>
+  );
+  if (title === undefined) return list;
+  // `outcome`, not `shownHere`: the render in which a notice passes must still
+  // hold the title the effect hands the keyboard to.
+  const titled = items.length > 0 || outcome !== null || titleHeld;
+  return (
+    <section
+      aria-labelledby={titled ? title.id : undefined}
+      className="flex flex-col"
+    >
+      {titled ? (
+        <h2
+          id={title.id}
+          ref={title.ref}
+          tabIndex={-1}
+          className="sr-only"
+          onFocus={() => setTitleHeld(true)}
+          onBlur={(event) => {
+            // A window losing focus blurs a title the keyboard is still on.
+            const heading = event.currentTarget;
+            if (heading.ownerDocument.activeElement !== heading) {
+              setTitleHeld(false);
+            }
+          }}
+        >
+          {title.text}
+        </h2>
+      ) : null}
+      {list}
+    </section>
   );
 }
 

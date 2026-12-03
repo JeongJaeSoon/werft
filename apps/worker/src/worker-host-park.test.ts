@@ -165,6 +165,10 @@ describe("WorkerHost park", () => {
     ]);
     // Settling it would close the row the finalize parks.
     expect(gateway.settled).toEqual([]);
+    // Nobody judged the cut call, so the audit hears of no judgment.
+    expect(
+      gateway.batches.flatMap((batch) => batch.tool_decisions ?? []),
+    ).toEqual([]);
     expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
       "drain",
     ]);

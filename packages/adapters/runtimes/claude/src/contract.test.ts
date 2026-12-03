@@ -1267,6 +1267,16 @@ describe("the judgment a person's answer comes to", () => {
     ]);
   });
 
+  test("a call cut for a park is reported as no judgment: it never ran", async () => {
+    const { observed } = await answered("toolu_p", (r) => ({
+      localId: r.localId,
+      inputHash: r.inputHash,
+      kind: "cancelled",
+      reason: "park",
+    }));
+    expect(observed).toEqual([]);
+  });
+
   test("the observer gets the arguments as the events show them, never the raw secret", async () => {
     // Assembled at run time so no secret-shaped literal sits in the source.
     const secret = ["sk", "ant", "api03", "SYNTHETIC".repeat(5)].join("-");

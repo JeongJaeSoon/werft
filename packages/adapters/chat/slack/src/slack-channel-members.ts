@@ -58,6 +58,14 @@ const membershipOf = (read: MembershipRead): ChannelMembership =>
   read === "member" || read === "not_member" ? read : "unconfirmed";
 
 export type SlackChannelMembers = ChannelMemberCheckable & {
+  /**
+   * `rateLimited` is told the wait Slack named when its 429 is why the
+   * answer is `unconfirmed`.
+   */
+  membership(
+    input: ChannelMemberQuestion,
+    rateLimited?: (retryAfterSeconds: number) => void,
+  ): Promise<ChannelMembership>;
   answerMembership(input: ChannelMemberQuestion): Promise<AnswerMembership>;
   /**
    * membership for one Slack account rather than a Werft user: what a
@@ -193,17 +201,19 @@ export function createSlackChannelMembers(deps: {
 
   async function membershipRead(
     input: ChannelMemberQuestion,
+    rateLimited?: (retryAfterSeconds: number) => void,
   ): Promise<MembershipRead> {
     const subject = await subjectOf(input);
     return typeof subject === "string"
       ? subject
-      : slackMembershipRead({ ...input, ...subject });
+      : slackMembershipRead({ ...input, ...subject }, rateLimited);
   }
 
   async function membership(
     input: ChannelMemberQuestion,
+    rateLimited?: (retryAfterSeconds: number) => void,
   ): Promise<ChannelMembership> {
-    return membershipOf(await membershipRead(input));
+    return membershipOf(await membershipRead(input, rateLimited));
   }
 
   async function slackMembership(
@@ -214,6 +224,7 @@ export function createSlackChannelMembers(deps: {
 
   async function slackMembershipRead(
     input: SlackMemberQuestion,
+    rateLimited?: (retryAfterSeconds: number) => void,
   ): Promise<MembershipRead> {
     const of = (member: boolean): MembershipRead =>
       member ? "member" : "not_member";
@@ -244,6 +255,9 @@ export function createSlackChannelMembers(deps: {
       return of(list.has(input.slackUserId));
     } catch (error) {
       if (deps.storageUnavailable?.(error)) throw error;
+      if (error instanceof SlackRateLimitedError && error.retryAfterStated) {
+        rateLimited?.(error.retryAfterSeconds);
+      }
       const reason = unconfirmedOf(error);
       warnUnconfirmed(input, reason, error);
       return reason;
