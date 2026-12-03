@@ -61,8 +61,13 @@ export type MemoryHarvestFileResult =
       path: string;
       outcome: "accepted";
       revision: number;
-      /** The merged index file, when it differs from the body handed in. */
+      /** The merged file, when it differs from the body handed in. */
       body: string | null;
+      /**
+       * The lines the session wrote in the place of lines another session
+       * changed too. Both sessions' lines are in the file; absent for none.
+       */
+      unmerged?: string[];
     }
   | { path: string; outcome: "quarantined"; revision: number }
   | { path: string; outcome: "deleted" }

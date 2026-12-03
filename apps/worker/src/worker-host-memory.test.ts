@@ -38,6 +38,8 @@ function setup(
     /** How the engine ends each turn, by its input. */
     ends?: (message: string) => "done" | "error";
     memoryHarvestMs?: number;
+    /** What each harvest leaves for the next turn to be told. */
+    notice?: (turnId: string) => string | undefined;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -65,7 +67,13 @@ function setup(
       seen.push(`harvest ${scope.turn_id} finalized=${finalized}`);
       harvests.push(scope);
       await options.harvest?.();
-      return { changed: 1, taken: 1, unread: 0 };
+      const notice = options.notice?.(scope.turn_id);
+      return {
+        changed: 1,
+        taken: 1,
+        unread: 0,
+        ...(notice === undefined ? {} : { notice }),
+      };
     },
     turnEnded: () => {
       seen.push("turn ended");
@@ -342,5 +350,23 @@ describe("the agent's memory folder through the worker host", () => {
       "harvest 2 finalized=true",
     ]);
     expect(harvests).toHaveLength(1);
+  });
+
+  test("what a harvest could not merge starts the next turn's input, once; the turn after it is told nothing", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      notice: (turnId) =>
+        turnId === "1" ? "Both versions were kept." : undefined,
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_only" });
+    gateway.enqueue("three", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      "input Both versions were kept.\n\ntwo",
+      "input three",
+    ]);
   });
 });

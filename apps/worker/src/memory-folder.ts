@@ -304,12 +304,43 @@ export class MemoryFolder {
   }
 }
 
-/** What a harvest came to, for the worker's log: counts, never a path or a body. */
+/**
+ * What a harvest came to. The counts are for the worker's log, which never
+ * names a path or a body; `notice` is what the next turn's input starts
+ * with, when another session changed lines this one changed too.
+ */
 export type MemoryHarvested = {
   changed: number;
   taken: number;
   unread: number;
+  notice?: string;
 };
+
+const NOTICE_MAX_LINES = 20;
+const NOTICE_LINE_MAX_LENGTH = 200;
+
+/**
+ * The line a turn's input starts with after a harvest merged this session's
+ * file with another session's and both had changed the same lines: both
+ * versions are in the file, and nothing else tells the engine so.
+ */
+export function unmergedInputLine(
+  files: readonly { path: string; lines: readonly string[] }[],
+): string | undefined {
+  const named = files.flatMap((file) =>
+    file.lines.map(
+      (line) =>
+        `${file.path}: ${line.length > NOTICE_LINE_MAX_LENGTH ? `${line.slice(0, NOTICE_LINE_MAX_LENGTH)}...` : line}`,
+    ),
+  );
+  if (named.length === 0) return undefined;
+  const more = named.length - NOTICE_MAX_LINES;
+  return [
+    "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's stay where they were, and yours were added at the end of the file. Read these files again and settle the lines when a turn lets you write memory:",
+    ...named.slice(0, NOTICE_MAX_LINES).map((line) => `- ${line}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
 
 /**
  * The folder of the one session this worker runs, for its host: fetched and
@@ -383,7 +414,15 @@ export function sessionMemoryFolder(
       }
       open = undefined;
       held.taken(mine.changes, mine.answered);
+      const notice = unmergedInputLine(
+        mine.answered.flatMap((file) =>
+          file.outcome === "accepted" && file.unmerged !== undefined
+            ? [{ path: file.path, lines: file.unmerged }]
+            : [],
+        ),
+      );
       return {
+        ...(notice === undefined ? {} : { notice }),
         changed: mine.changes.length,
         taken: mine.answered.filter(
           (file) => file.outcome === "accepted" || file.outcome === "deleted",

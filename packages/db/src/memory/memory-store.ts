@@ -34,6 +34,7 @@ import {
   sourceSetOf,
   storedSourceSet,
   turnMemoryAccess,
+  unmergedLines,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { plainEnvOf } from "../access-control/index.ts";
@@ -292,19 +293,23 @@ async function harvestIn(
     let verdict =
       file.verdict ??
       checkMemoryFile({ path: file.path, body, variableValues });
+    let unmerged: string[] = [];
     if (
       verdict.kind !== "refused" &&
-      file.path === MEMORY_INDEX_PATH &&
       doc?.currentRevision != null &&
-      file.baseRevision !== doc.currentRevision
+      file.baseRevision !== doc.currentRevision &&
+      // A file another session deleted is written as this one left it.
+      (file.path === MEMORY_INDEX_PATH || state === "active")
     ) {
-      // Another session changed the index since this one's copy was mounted.
+      // Another session changed the file since this one's copy was mounted:
+      // neither one's lines are dropped for the other's.
       const current =
         (await revisionBody(db, doc.id, doc.currentRevision)) ?? "";
       const base =
         file.baseRevision === null
           ? ""
           : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
+      unmerged = unmergedLines({ current, base, mine: body });
       body = mergeIndexLines({ current, base, mine: body });
       verdict = checkMemoryFile({ path: file.path, body, variableValues });
     }
@@ -419,6 +424,7 @@ async function harvestIn(
             outcome: "accepted",
             revision,
             body: body === file.body ? null : body,
+            ...(unmerged.length > 0 ? { unmerged } : {}),
           }
         : { path: file.path, outcome: "quarantined", revision },
     };

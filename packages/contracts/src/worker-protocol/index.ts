@@ -1448,9 +1448,12 @@ export const memoryHarvestRequestSchema = workerScopeSchema
   })
   .strict();
 // Refused whole, or each file's outcome: taken as the folder's current
-// revision (`body` is the merged index file when it differs from what was
-// handed in), held for a person, deleted, already so, or refused. The worker
-// leaves its folder as the answer says.
+// revision, held for a person, deleted, already so, or refused. A file
+// another session changed since this one's copy was laid out is merged line
+// by line: `body` is the merged file when it differs from what was handed
+// in, and `unmerged` the lines this session wrote in the place of lines the
+// other changed too (both are in the file). The worker leaves its folder as
+// the answer says and tells its next turn of the unmerged lines.
 export const memoryHarvestResponseSchema = z.union([
   z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
   z.object({
@@ -1461,6 +1464,7 @@ export const memoryHarvestResponseSchema = z.union([
           outcome: z.literal("accepted"),
           revision: z.number().int().positive(),
           body: z.string().nullable(),
+          unmerged: z.array(z.string()).optional(),
         }),
         z.object({
           path: z.string(),
