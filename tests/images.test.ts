@@ -3266,6 +3266,17 @@ describe("the worker proxy address in compose", () => {
       ]);
     }
   });
+
+  // The docs and changelog tell a compose operator to set it in the shell.
+  test("the api takes the public registries' release wait from the shell, 7 days unless set", () => {
+    const services = servicesOf(CORE) as Record<
+      string,
+      { environment?: Record<string, unknown> }
+    >;
+    expect(services.api?.environment?.PACKAGES_MIN_RELEASE_AGE_DAYS).toBe(
+      "${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}",
+    );
+  });
 });
 
 describe("compose publishes nothing beyond loopback and runs pinned images", () => {
