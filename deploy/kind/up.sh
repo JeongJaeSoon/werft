@@ -132,7 +132,8 @@ if [ -z "$(docker ps -q --filter "name=^${REGISTRY_NAME}$")" ]; then
     --network bridge --name "$REGISTRY_NAME" "$REGISTRY_IMAGE" >/dev/null
 fi
 
-if ! kind get clusters | grep -qx "$CLUSTER_NAME"; then
+clusters="$(kind get clusters)"
+if ! grep -qx "$CLUSTER_NAME" <<<"$clusters"; then
   kind create cluster --name "$CLUSTER_NAME" --kubeconfig "$KUBECONFIG" \
     ${KIND_NODE_IMAGE:+--image "$KIND_NODE_IMAGE"} --config - <<'EOF'
 kind: Cluster
