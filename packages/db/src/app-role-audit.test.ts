@@ -15,6 +15,11 @@ import * as schema from "./schema.ts";
 const APP_PASSWORD = "app-role-audit-test";
 const INSUFFICIENT_PRIVILEGE = "42501";
 const AUDIT_TABLES = ["authz_decisions", "tool_call_audits"] as const;
+// An hour either side of a number of days, in hours: a row a day off would
+// not tell a function that keeps a day more from one that keeps what the API
+// states.
+const justPast = (days: number) => days * 24 + 1;
+const justWithin = (days: number) => days * 24 - 1;
 
 // The first database of a process pays for every migration.
 beforeAll(async () => {
@@ -69,18 +74,18 @@ const workspace = async (db: PGlite, settings: Record<string, unknown>) => {
 };
 const INSERT = {
   authz_decisions:
-    "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(days => $1::int), 'owner', $2, '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
+    "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(hours => $1::int), 'owner', $2, '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
   tool_call_audits:
-    "INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(days => $1::int), $2, 'owner', gen_random_uuid(), 1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+    "INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(hours => $1::int), $2, 'owner', gen_random_uuid(), 1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
 } as const;
 const row = async (
   db: PGlite,
   table: (typeof AUDIT_TABLES)[number],
   workspaceId: string | null,
-  ageDays: number,
+  ageHours: number,
 ) => {
   const made = await db.query<{ id: string }>(INSERT[table], [
-    ageDays,
+    ageHours,
     workspaceId,
   ]);
   return made.rows[0]?.id ?? "";
@@ -96,7 +101,7 @@ describe("audit rows and the role the apps connect as", () => {
     async (table) => {
       const db = await prepared();
       if (table === "receipts") await receipt(db);
-      else await row(db, table, null, AUDIT_RETENTION_DEFAULT_DAYS + 1);
+      else await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS));
       expect(await refusal(db, `DELETE FROM ${table}`)).toBe(
         INSUFFICIENT_PRIVILEGE,
       );
@@ -154,16 +159,16 @@ describe("audit rows and the role the apps connect as", () => {
       // Written past the API, which refuses a value under the floor.
       const underFloor = await workspace(db, { audit_retention_days: 1 });
       const gone = [
-        await row(db, table, atFloor, AUDIT_RETENTION_MIN_DAYS + 1),
-        await row(db, table, unset, AUDIT_RETENTION_DEFAULT_DAYS + 1),
-        await row(db, table, underFloor, AUDIT_RETENTION_MIN_DAYS + 1),
-        await row(db, table, null, AUDIT_RETENTION_DEFAULT_DAYS + 1),
+        await row(db, table, atFloor, justPast(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, unset, justPast(AUDIT_RETENTION_DEFAULT_DAYS)),
+        await row(db, table, underFloor, justPast(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS)),
       ];
       const kept = [
-        await row(db, table, atFloor, AUDIT_RETENTION_MIN_DAYS - 1),
-        await row(db, table, unset, AUDIT_RETENTION_DEFAULT_DAYS - 1),
-        await row(db, table, underFloor, AUDIT_RETENTION_MIN_DAYS - 1),
-        await row(db, table, null, AUDIT_RETENTION_DEFAULT_DAYS - 1),
+        await row(db, table, atFloor, justWithin(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, unset, justWithin(AUDIT_RETENTION_DEFAULT_DAYS)),
+        await row(db, table, underFloor, justWithin(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, null, justWithin(AUDIT_RETENTION_DEFAULT_DAYS)),
       ];
       const apps = drizzle(db, { schema }) as unknown as Database;
       const expire = (dryRun: boolean) =>
@@ -197,15 +202,20 @@ describe("audit rows and the role the apps connect as", () => {
         db,
         table,
         null,
-        AUDIT_RETENTION_DEFAULT_DAYS + 9,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS + 9),
       );
       const older = await row(
         db,
         table,
         null,
-        AUDIT_RETENTION_DEFAULT_DAYS + 5,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS + 5),
       );
-      const old = await row(db, table, null, AUDIT_RETENTION_DEFAULT_DAYS + 1);
+      const old = await row(
+        db,
+        table,
+        null,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
+      );
       const expired = (limit: string) =>
         asApps(db, () =>
           db.query<{ id: string }>(
