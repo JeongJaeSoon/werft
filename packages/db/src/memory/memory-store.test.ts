@@ -713,7 +713,7 @@ describe("an agent's memory folder in the database", () => {
         [
           platform,
           thursday,
-          "# Deploys\nOwner is platform.\nFreeze is Thursday.\n",
+          "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
         ],
       ] as const) {
         const { agentId, turn } = await agentWithSession();
@@ -735,7 +735,7 @@ describe("an agent's memory folder in the database", () => {
       await memory.harvest(await turn(), [put("deploys.md", base)]);
       await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]);
       const merged =
-        "# Deploys\nFreeze is Thursday.\nOwner is ops.\nFreeze is Wednesday.\n";
+        "# Deploys\nFreeze is Thursday.\nFreeze is Wednesday.\nOwner is ops.\n";
       expect(
         await memory.harvest(await turn(), [put("deploys.md", wednesday, 1)]),
       ).toEqual({
@@ -777,9 +777,102 @@ describe("an agent's memory folder in the database", () => {
           put("deploys.md", `# Deploys\n${lines("mine")}`, 1),
         ]),
       ).toEqual({
-        files: [{ path: "deploys.md", outcome: "refused", reason: "size" }],
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "refused",
+            reason: "size",
+            merged: true,
+          },
+        ],
       });
       expect(await bodyNow(agentId)).toBe(theirs);
+      // A file too large as it was handed in says nothing of a merge.
+      const large = `# Deploys\n${lines("mine")}${lines("more")}`;
+      expect(
+        await memory.harvest(await turn(), [put("deploys.md", large, 2)]),
+      ).toEqual({
+        files: [{ path: "deploys.md", outcome: "refused", reason: "size" }],
+      });
+    });
+
+    test("a line the other session added stays when this one took out a line that reads like it, and one of two such lines goes alone", async () => {
+      const { agentId, turn } = await agentWithSession();
+      const todo = "# Todo\n- TODO\n- call ops\n";
+      await memory.harvest(await turn(), [put("deploys.md", todo)]);
+      await memory.harvest(await turn(), [
+        put("deploys.md", "# Todo\n- TODO\n- call ops\n- TODO\n", 1),
+      ]);
+      // This session took its one `- TODO` out before the other added its own.
+      expect(
+        await memory.harvest(await turn(), [
+          put("deploys.md", "# Todo\n- call ops\n", 1),
+        ]),
+      ).toEqual(taken(3, "# Todo\n- call ops\n- TODO\n"));
+      expect(await bodyNow(agentId)).toBe("# Todo\n- call ops\n- TODO\n");
+    });
+
+    test("a hand-in sent again after its answer was lost is answered as it was: the same revision and unmerged lines, and nothing is written twice", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      // The other session took the line out; this one rewrote it.
+      await memory.harvest(await turn(), [
+        put("deploys.md", "# Deploys\nOwner is ops.\n", 1),
+      ]);
+      const mine = await turn();
+      const answer = {
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted" as const,
+            revision: 3,
+            body: null,
+            unmerged: ["Freeze is Thursday."],
+          },
+        ],
+      };
+      expect(
+        await memory.harvest(mine, [put("deploys.md", thursday, 1)]),
+      ).toEqual(answer);
+      expect(
+        await memory.harvest(mine, [put("deploys.md", thursday, 1)]),
+      ).toEqual(answer);
+
+      // One whose merged file differs from what was handed in comes back whole again.
+      await memory.harvest(await turn(), [
+        put(
+          "deploys.md",
+          "# Deploys\nFreeze is Thursday.\nOwner is platform.\n",
+          3,
+        ),
+      ]);
+      const later = await turn();
+      const merged =
+        "# Deploys\nFreeze is Thursday.\nOwner is platform.\nOwner is sre.\n";
+      const again = {
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted" as const,
+            revision: 5,
+            body: merged,
+            unmerged: ["Owner is sre."],
+          },
+        ],
+      };
+      const sre = "# Deploys\nFreeze is Thursday.\nOwner is sre.\n";
+      expect(await memory.harvest(later, [put("deploys.md", sre, 3)])).toEqual(
+        again,
+      );
+      expect(await memory.harvest(later, [put("deploys.md", sre, 3)])).toEqual(
+        again,
+      );
+      expect(await bodyNow(agentId)).toBe(merged);
+      const { rows } = await client.query<{ revision: number }>(
+        "SELECT r.revision FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY r.revision",
+        [agentId],
+      );
+      expect(rows.map((row) => row.revision)).toEqual([1, 2, 3, 4, 5]);
     });
 
     test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {

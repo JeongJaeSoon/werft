@@ -1,6 +1,6 @@
 {
-  "id": "4948f4c7-42d6-4933-ac42-5b2bac9040c1",
-  "prevId": "8de62d50-8701-4ae1-9f47-0de0713faec8",
+  "id": "b5b830f7-a256-4dd1-9046-a63a3a3bdd26",
+  "prevId": "4948f4c7-42d6-4933-ac42-5b2bac9040c1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13310,6 +13310,12 @@
         "reverted_to": {
           "name": "reverted_to",
           "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unmerged": {
+          "name": "unmerged",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

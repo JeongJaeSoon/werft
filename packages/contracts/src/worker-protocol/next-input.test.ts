@@ -161,12 +161,18 @@ describe("the memory folder on the wire", () => {
       { path: "c.md", outcome: "deleted" },
       { path: "d.md", outcome: "unchanged" },
       { path: "e.md", outcome: "refused", reason: "secret" },
+      { path: "g.md", outcome: "refused", reason: "size", merged: true },
     ];
     expect(memoryHarvestResponseSchema.parse({ files })).toEqual({ files });
     // A file's reason is never the whole turn's, nor the other way round.
     for (const mixed of [
       { refused: "secret" },
       { files: [{ path: "f.md", outcome: "refused", reason: "no_turn" }] },
+      {
+        files: [
+          { path: "g.md", outcome: "refused", reason: "size", merged: false },
+        ],
+      },
     ]) {
       expect(memoryHarvestResponseSchema.safeParse(mixed).success).toBe(false);
     }

@@ -708,7 +708,7 @@ describe("the agent's memory folder on a worker", () => {
       taken: 2,
       unread: 0,
       notice:
-        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's stay where they were, and yours were added at the end of the file. Read these files again and settle the lines when a turn lets you write memory:\n- deploys.md: Freeze is Wednesday.",
+        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:\n- deploys.md: Freeze is Wednesday.",
     });
     expect(readFileSync(join(path, "deploys.md"), "utf8")).toBe(merged);
   });
@@ -728,6 +728,65 @@ describe("the agent's memory folder on a worker", () => {
     expect(told?.[1]).toBe(`- a.md: ${"x".repeat(200)}...`);
     expect(told?.[2]).toBe("- notes/b.md: line 0");
     expect(told?.[21]).toBe("- and 2 more");
+  });
+
+  test("a line cut for a turn's input is cut between characters, never inside one", () => {
+    const face = String.fromCodePoint(0x1f600);
+    const told = unmergedInputLine([
+      { path: "a.md", lines: [`a${face.repeat(250)}`] },
+    ])?.split("\n");
+    expect(told?.[1]).toBe(`- a.md: a${face.repeat(199)}...`);
+    // Half a character would not come back from its bytes as it went in.
+    expect(Buffer.from(told?.[1] ?? "").toString()).toBe(told?.[1] ?? "");
+  });
+
+  test("a file refused only as merged with another session's change is named to the next turn with its reason, after the unmerged lines; one refused as it was handed in is not", async () => {
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: ["deploys.md", "notes.md", "plan.md"].map((path) => ({
+          path,
+          revision: 1,
+          body_sha256: "0".repeat(64),
+          body: "as it was\n",
+        })),
+      }),
+      memoryHarvest: async (request) => ({
+        files: request.files.map((file) =>
+          file.path === "plan.md"
+            ? {
+                path: file.path,
+                outcome: "accepted" as const,
+                revision: 2,
+                body: "Theirs.\nMine.\n",
+                unmerged: ["Mine."],
+              }
+            : {
+                path: file.path,
+                outcome: "refused" as const,
+                reason: "size" as const,
+                ...(file.path === "deploys.md"
+                  ? { merged: true as const }
+                  : {}),
+              },
+        ),
+      }),
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    for (const name of ["deploys.md", "notes.md", "plan.md"]) {
+      writeFileSync(join(path, name), "Mine.\n");
+    }
+    expect(await port.harvest(SCOPE as never)).toEqual({
+      changed: 3,
+      taken: 1,
+      unread: 0,
+      notice:
+        "Another session changed lines of your memory files that you changed too. Both versions were kept: the other session's line stays where it was, and yours comes right after it. Read these files again and settle the lines when a turn lets you write memory:\n- plan.md: Mine.\n\nYour last changes to these memory files were not kept: merged with another session's changes, each file was refused for the reason beside it. Your folder has them as they were before your last turn. Read them again before you change them:\n- deploys.md (size)",
+    });
+    expect(readFileSync(join(path, "deploys.md"), "utf8")).toBe("as it was\n");
+    expect(readFileSync(join(path, "plan.md"), "utf8")).toBe(
+      "Theirs.\nMine.\n",
+    );
   });
 
   describe("what is no memory file costs only itself", () => {
