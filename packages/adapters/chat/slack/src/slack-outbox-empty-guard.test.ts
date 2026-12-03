@@ -11,6 +11,7 @@ import {
   slackOutboxGuard,
 } from "./slack-outbox-render.ts";
 import {
+  type SlackPrompt,
   slackPromptMessage,
   slackQuestionView,
   slackSettledCard,
@@ -68,7 +69,9 @@ function wired() {
       postEphemeral: answer(
         "chat.postEphemeral",
       ) as SlackBotSender["postEphemeral"],
-      editMessage: answer("chat.update") as SlackBotSender["editMessage"],
+      editMessage: answer("chat.update") as NonNullable<
+        SlackBotSender["editMessage"]
+      >,
       userImage: async () => null,
     },
     botToken: async () => "bot",
@@ -245,7 +248,7 @@ const texts = (node: unknown): string[] => {
 };
 
 describe("a card text the guard empties by its cap", () => {
-  const QUESTION = {
+  const QUESTION: SlackPrompt = {
     kind: "question",
     sessionId: "s-1",
     requestId: "q",
@@ -262,7 +265,7 @@ describe("a card text the guard empties by its cap", () => {
       },
     ],
     expiresAt: "2026-11-03T00:00:00Z",
-  } as const;
+  };
 
   test("a card first drawn keeps a mark in each text and its fallback line", () => {
     const card = slackPromptMessage(QUESTION, {
