@@ -129,6 +129,14 @@ describe("an agent's memory folder in the database", () => {
     baseRevision,
   });
   const folder = (agentId: AgentId) => memory.folder(workspaceId, agentId);
+  /** A receipt's result keys: never a body or a path. */
+  async function receiptKeys(receiptId: string) {
+    const { rows } = await client.query<{ result: Record<string, unknown> }>(
+      "SELECT result FROM receipts WHERE id = $1",
+      [receiptId],
+    );
+    return Object.keys(rows[0]?.result ?? {}).sort();
+  }
   async function documentOf(agentId: string, path: string) {
     const { rows } = await client.query<{
       id: MemoryDocumentId;
@@ -279,6 +287,9 @@ describe("an agent's memory folder in the database", () => {
       revision: 1,
     });
     expect(released.outcome).toBe("done");
+    expect(
+      await receiptKeys(released.outcome === "done" ? released.receiptId : ""),
+    ).toEqual(["body_sha256", "document_id", "revision"]);
     expect((await folder(agentId)).map((file) => file.path)).toEqual([
       "held.md",
     ]);
@@ -404,6 +415,9 @@ describe("an agent's memory folder in the database", () => {
     });
     expect(reverted.outcome).toBe("done");
     expect(
+      await receiptKeys(reverted.outcome === "done" ? reverted.receiptId : ""),
+    ).toEqual(["body_sha256", "document_id", "reverted_to", "revision"]);
+    expect(
       (await folder(agentId)).map(({ revision, body }) => ({ revision, body })),
     ).toEqual([{ revision: 3, body: "- step one\n" }]);
     const { rows } = await client.query<{
@@ -423,6 +437,97 @@ describe("an agent's memory folder in the database", () => {
         revision: 1,
       }),
     ).toEqual({ outcome: "refused", reason: "not_allowed" });
+  });
+
+  test("a file the database cannot hold is refused alone, and the turn's other files are kept", async () => {
+    const { agentId, turn } = await agentWithSession();
+    const nul = String.fromCharCode(0);
+    expect(
+      await memory.harvest(await turn(), [
+        put("good.md", "- kept\n"),
+        put("note.md", `a${nul}note\n`),
+        put(`bad${nul}.md`, "- a note\n"),
+      ]),
+    ).toEqual({
+      files: [
+        { path: `bad${nul}.md`, outcome: "refused", reason: "path" },
+        { path: "good.md", outcome: "accepted", revision: 1, body: null },
+        { path: "note.md", outcome: "refused", reason: "check_failed" },
+      ],
+    });
+    expect((await folder(agentId)).map((file) => file.path)).toEqual([
+      "good.md",
+    ]);
+    const { rows } = await client.query<{ path: string; reason: string }>(
+      "SELECT path, reason FROM memory_harvest_refusals WHERE agent_id = $1 ORDER BY path",
+      [agentId],
+    );
+    expect(rows).toEqual([
+      { path: "bad.md", reason: "path" },
+      { path: "note.md", reason: "check_failed" },
+    ]);
+  });
+
+  test("a file another database rule refuses takes only its own savepoint with it", async () => {
+    const { agentId, turn } = await agentWithSession();
+    await client.exec(`
+      CREATE FUNCTION refuse_boom() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.title = 'boom.md' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_boom BEFORE INSERT ON memory_revisions
+        FOR EACH ROW EXECUTE FUNCTION refuse_boom();`);
+    try {
+      expect(
+        await memory.harvest(await turn(), [
+          put("a.md", "- one\n"),
+          put("boom.md", "- two\n"),
+          put("c.md", "- three\n"),
+        ]),
+      ).toEqual({
+        files: [
+          { path: "a.md", outcome: "accepted", revision: 1, body: null },
+          { path: "boom.md", outcome: "refused", reason: "check_failed" },
+          { path: "c.md", outcome: "accepted", revision: 1, body: null },
+        ],
+      });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_boom ON memory_revisions; DROP FUNCTION refuse_boom();",
+      );
+    }
+    expect((await folder(agentId)).map((file) => file.path)).toEqual([
+      "a.md",
+      "c.md",
+    ]);
+    expect(await documentOf(agentId, "boom.md")).toBeUndefined();
+    const { rows } = await client.query<{ path: string; reason: string }>(
+      "SELECT path, reason FROM memory_harvest_refusals WHERE agent_id = $1",
+      [agentId],
+    );
+    expect(rows).toEqual([{ path: "boom.md", reason: "check_failed" }]);
+  });
+
+  test("a harvest takes its sources' locks before the folder's", async () => {
+    const { turn } = await agentWithSession();
+    const queries: string[] = [];
+    const logged = drizzle(client, {
+      schema,
+      logger: { logQuery: (query) => queries.push(query) },
+    }) as unknown as Database;
+    await createMemoryService(createPostgresMemoryStore(logged)).harvest(
+      await turn(),
+      [put("order.md", "- a\n")],
+    );
+    const source = queries.findIndex((query) =>
+      query.includes("'slack_source_marks'"),
+    );
+    const folderLock = queries.findIndex((query) =>
+      query.includes("'memory_folder'"),
+    );
+    expect(source).toBeGreaterThan(-1);
+    expect(folderLock).toBeGreaterThan(source);
   });
 
   test("a purge takes the file and every revision, and its receipt keeps only a hash", async () => {

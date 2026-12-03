@@ -20,11 +20,15 @@ const encoder = new TextEncoder();
 
 export const bodyBytes = (body: string): number => encoder.encode(body).length;
 
+// PostgreSQL text cannot hold it, so a body with one is never stored.
+const NUL = String.fromCharCode(0);
+
 /**
  * What one file a session wrote to its agent's memory folder earns, checked
- * in this order: its path and size, a secret's shape, one of the session's
- * plain variable values, then instruction patterns and hidden text, which
- * hold the revision back rather than refuse it. A check that throws refuses.
+ * in this order: its path (hidden or control characters refuse it too), a NUL
+ * in its body, its size, a secret's shape, one of the session's plain
+ * variable values, then instruction patterns and hidden text, which hold the
+ * revision back rather than refuse it. A check that throws refuses.
  */
 export function checkMemoryFile(input: {
   path: string;
@@ -32,8 +36,14 @@ export function checkMemoryFile(input: {
   variableValues: readonly string[];
 }): MemoryFileVerdict {
   try {
-    if (!memoryPathSchema.safeParse(input.path).success) {
+    if (
+      !memoryPathSchema.safeParse(input.path).success ||
+      input.path.match(HIDDEN) !== null
+    ) {
       return { kind: "refused", reason: "path" };
+    }
+    if (input.body.includes(NUL)) {
+      return { kind: "refused", reason: "check_failed" };
     }
     const bytes = bodyBytes(input.body);
     if (bytes === 0 || bytes > MEMORY_BODY_MAX_BYTES) {
