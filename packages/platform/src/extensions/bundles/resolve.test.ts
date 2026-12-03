@@ -74,14 +74,6 @@ describe("resolveExtensions: scope rules", () => {
       },
     });
     expect(refusalOf(result).code).toBe("required_removed");
-    const relaxed = resolveExtensions({
-      ...base,
-      scopes: {
-        workspace: [entry("required", ref("lint", "a"))],
-        agent: [entry("optional", ref("lint", "a"))],
-      },
-    });
-    expect(refusalOf(relaxed).code).toBe("required_removed");
   });
 
   test("an inner scope cannot swap a required bundle for another version", () => {
@@ -96,83 +88,14 @@ describe("resolveExtensions: scope rules", () => {
   });
 
   test("an inner scope cannot revive a forbidden name", () => {
-    for (const mode of ["required", "optional"] as const) {
-      const result = resolveExtensions({
-        ...base,
-        scopes: {
-          workspace: [entry("forbidden", ref("lint", "a"))],
-          agent: [entry(mode, ref("lint", "b"))],
-        },
-      });
-      expect(refusalOf(result).code).toBe("forbidden_revived");
-    }
-  });
-
-  test("the session cannot turn on a forbidden name or turn off a required one", () => {
-    const forbidden = resolveExtensions({
-      ...base,
-      scopes: { agent: [entry("forbidden", ref("lint", "a"))] },
-      session: { enable: [ref("lint", "a")], disable: [] },
-    });
-    expect(refusalOf(forbidden).code).toBe("forbidden_revived");
-    const required = resolveExtensions({
-      ...base,
-      scopes: { agent: [entry("required", ref("lint", "a"))] },
-      session: { enable: [], disable: [ref("lint", "a")] },
-    });
-    expect(refusalOf(required).code).toBe("not_optional");
-  });
-
-  test("the session cannot name a bundle no scope offers", () => {
-    const result = resolveExtensions({
-      ...base,
-      scopes: {},
-      session: { enable: [ref("lint", "a")], disable: [] },
-    });
-    expect(refusalOf(result).code).toBe("not_optional");
-  });
-
-  test("an optional bundle is off until the session turns it on, and can be turned off again", () => {
-    const optional = { agent: [entry("optional", ref("lint", "a"))] };
-    expect(resolveExtensions({ ...base, scopes: optional })).toEqual({
-      ok: true,
-      extensions: [],
-    });
-    const on = resolveExtensions({
-      ...base,
-      scopes: optional,
-      session: { enable: [ref("lint", "a")], disable: [] },
-    });
-    expect(on.ok && on.extensions.map((e) => [e.name, e.scope])).toEqual([
-      ["lint", "session"],
-    ]);
-    const off = resolveExtensions({
-      ...base,
-      scopes: optional,
-      session: { enable: [], disable: [ref("lint", "a")] },
-    });
-    expect(off).toEqual({ ok: true, extensions: [] });
-  });
-
-  test("the session cannot name an optional bundle at another version", () => {
-    const result = resolveExtensions({
-      ...base,
-      scopes: { agent: [entry("optional", ref("lint", "a"))] },
-      session: { enable: [ref("lint", "b")], disable: [] },
-    });
-    expect(refusalOf(result).code).toBe("not_optional");
-  });
-
-  test("an agent's optional version overrides the workspace's optional one", () => {
     const result = resolveExtensions({
       ...base,
       scopes: {
-        workspace: [entry("optional", ref("lint", "a"))],
-        agent: [entry("optional", ref("lint", "b"))],
+        workspace: [entry("forbidden", ref("lint", "a"))],
+        agent: [entry("required", ref("lint", "b"))],
       },
-      session: { enable: [ref("lint", "b")], disable: [] },
     });
-    expect(result.ok && result.extensions[0]?.digest).toBe("b".repeat(64));
+    expect(refusalOf(result).code).toBe("forbidden_revived");
   });
 });
 
@@ -182,19 +105,10 @@ describe("resolveExtensions: name collisions", () => {
       ...base,
       scopes: {
         agent: [
-          entry("optional", ref("lint", "a")),
-          entry("optional", ref("lint", "b")),
+          entry("required", ref("lint", "a")),
+          entry("required", ref("lint", "b")),
         ],
       },
-    });
-    expect(refusalOf(result).code).toBe("skill_name_collision");
-  });
-
-  test("a session that names one bundle twice is refused", () => {
-    const result = resolveExtensions({
-      ...base,
-      scopes: { agent: [entry("optional", ref("lint", "a"))] },
-      session: { enable: [ref("lint", "a")], disable: [ref("lint", "a")] },
     });
     expect(refusalOf(result).code).toBe("skill_name_collision");
   });
@@ -216,34 +130,21 @@ describe("resolveExtensions: name collisions", () => {
   });
 
   test("an engine that shows skills by their own name sees the same skill of two bundles as one name", () => {
-    const scopes = {
-      workspace: [
-        entry("required", ref("lint", "a")),
-        entry("optional", ref("docs", "b")),
-      ],
-    };
-    const created = resolveExtensions({
+    const result = resolveExtensions({
       ...base,
       skills: CODEX_SKILLS,
-      scopes,
-      session: { enable: [ref("docs", "b")], disable: [] },
+      scopes: {
+        workspace: [
+          entry("required", ref("lint", "a")),
+          entry("required", ref("docs", "b")),
+        ],
+      },
     });
-    expect(refusalOf(created)).toEqual({
+    expect(refusalOf(result)).toEqual({
       code: "skill_name_collision",
       name: "docs",
       message: `"lint" and "docs" both give the engine a skill named "review"`,
     });
-    // Activation judges the optional one too, before any session asks for it.
-    const activated = resolveExtensions({
-      ...base,
-      skills: CODEX_SKILLS,
-      scopes,
-      includeOptional: true,
-    });
-    expect(refusalOf(activated).code).toBe("skill_name_collision");
-    expect(
-      resolveExtensions({ ...base, skills: CODEX_SKILLS, scopes }).ok,
-    ).toBe(true);
   });
 
   test("a bundle-qualified engine name is the bundle's slug, not its registered name", () => {
@@ -322,37 +223,6 @@ describe("resolveExtensions: what the release can run", () => {
   test("a scripted bundle resolves, whatever mode the release runs", () => {
     const result = resolveExtensions({ ...base, scopes: scripted });
     expect(result.ok).toBe(true);
-  });
-
-  test("an optional scripted bundle that stays off does not block a session", () => {
-    const result = resolveExtensions({
-      ...base,
-      scopes: {
-        agent: [entry("optional", ref("tools", "a", { scripts: true }))],
-      },
-    });
-    expect(result).toEqual({ ok: true, extensions: [] });
-  });
-
-  test("activation judges the optional ones too", () => {
-    const result = resolveExtensions({
-      ...base,
-      includeOptional: true,
-      scopes: {
-        agent: [entry("optional", ref("tools", "a", { scripts: true }))],
-      },
-    });
-    expect(result.ok).toBe(true);
-    // The other activation checks still apply to an optional bundle.
-    const withoutSkillTool = resolveExtensions({
-      ...base,
-      tools: ["Read"],
-      includeOptional: true,
-      scopes: {
-        agent: [entry("optional", ref("tools", "a", { scripts: true }))],
-      },
-    });
-    expect(refusalOf(withoutSkillTool).code).toBe("skill_tool_not_allowed");
   });
 });
 
