@@ -1195,15 +1195,23 @@ describe("a server on the internal network", () => {
         expect(refused.details).toEqual({
           reason_code: "installation_hosts_pending",
         });
-        expect(refused.message).toContain(
-          "and until they can a public address waits too, as it may be one of them; nothing was sent or saved, try again",
+        // Asked again in a second where nothing names a cause: a component
+        // starting says its addresses within that. A cause is a person's to
+        // fix, and the refusal does not say to try again.
+        expect(
+          refused.message.endsWith(
+            `and until they can a public address waits too, as it may be one of them; nothing was sent or saved${cause === undefined ? ", try again" : ""}`,
+          ),
+        ).toBe(true);
+        expect(refused.retry).toEqual(
+          cause === undefined ? { afterSeconds: 1 } : undefined,
         );
       }
       expect((await context.service.list(admin)).items).toEqual([]);
     }
   });
 
-  test("the refusal says why the addresses cannot be told, where the database is what could not tell them; the reason code is the same", async () => {
+  test("the refusal says why the addresses cannot be told, where the database is what could not tell them; the reason code is the same, and only one with no such cause is to be tried again", async () => {
     for (const [cause, said] of [
       [undefined, "could not be told just now; nothing"],
       [
@@ -1231,7 +1239,10 @@ describe("a server on the internal network", () => {
           reason_code: "installation_hosts_unavailable",
         });
         expect(refused.message).toBe(
-          `This installation's own addresses ${said} was sent or saved, try again`,
+          `This installation's own addresses ${said} was sent or saved${cause === undefined ? ", try again" : ""}`,
+        );
+        expect(refused.retry).toEqual(
+          cause === undefined ? { afterSeconds: 1 } : undefined,
         );
       }
       expect((await context.service.list(admin)).items).toEqual([]);

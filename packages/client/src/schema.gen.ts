@@ -7756,6 +7756,11 @@ export interface components {
                 park_at?: string | null;
                 /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                 group?: string;
+                /**
+                 * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.
+                 * @enum {string}
+                 */
+                on_expiry?: "carry_on" | "hold";
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /** @constant */
@@ -7791,6 +7796,11 @@ export interface components {
                 park_at?: string | null;
                 /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                 group?: string;
+                /**
+                 * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.
+                 * @enum {string}
+                 */
+                on_expiry?: "carry_on" | "hold";
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
                 /** @constant */
@@ -7834,6 +7844,11 @@ export interface components {
                     park_at?: string | null;
                     /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                     group?: string;
+                    /**
+                     * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.
+                     * @enum {string}
+                     */
+                    on_expiry?: "carry_on" | "hold";
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /** @constant */
@@ -7869,6 +7884,11 @@ export interface components {
                     park_at?: string | null;
                     /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
                     group?: string;
+                    /**
+                     * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused until a person resumes it. It can change before then, as timed parks are turned on or off or a person takes over the pause.
+                     * @enum {string}
+                     */
+                    on_expiry?: "carry_on" | "hold";
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
                     /** @constant */
@@ -9399,6 +9419,7 @@ export interface components {
                 };
                 /** @description A decision's outcome, or a receipt's status. */
                 outcome: string;
+                /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
                 reason_code: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
@@ -9453,6 +9474,7 @@ export interface components {
             };
             /** @description A decision's outcome, or a receipt's status. */
             outcome: string;
+            /** @description A decision's reason. Null on receipts (GET /v1/receipts/{id} has their error), except `more_refusals` on the one summary of a turn's MCP refusals past the cap: the later ones are not recorded one by one. */
             reason_code: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;
@@ -12959,6 +12981,8 @@ export interface components {
                     /** @description The skill's current version: what a following attachment uses in a new session. */
                     current: boolean;
                 }[];
+                /** @description The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived. */
+                attachable_version_ids: string[];
                 workspace_attachment: {
                     /** @description The version named; for a following attachment the current version, null while there is none. */
                     version_id: string | null;
@@ -13175,6 +13199,14 @@ export interface components {
                     commit: string | null;
                     /** @description The approved version its automatic check measured it from; null for a first version. */
                     baseline: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
                         /** Format: uuid */
                         version_id: string;
                         version: number;
@@ -13492,6 +13524,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -13798,6 +13838,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -13878,10 +13926,10 @@ export interface components {
                 has_scripts: boolean;
             }[];
             /**
-             * @description `queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything.
+             * @description `queued`: a check of the repository was running, and the process that runs it reads once more when it ends. Should that process stop first, or fail to start that read, the queued request may be lost; checks answer `queued` until its hold (5 minutes) has passed, and one made after that, or the daily pass, reads it. `lease_lost`: another process took the repository over before this check had written everything. `running`: the check took longer than an answer waits for (20 seconds); it goes on, and what it records shows under the repository's last check. Checks that arrived meanwhile run after the answer.
              * @enum {string}
              */
-            outcome: "checked" | "queued" | "lease_lost";
+            outcome: "checked" | "queued" | "lease_lost" | "running";
         };
         PutSkillRepositoryRefRequest: {
             ref: string;
@@ -14038,6 +14086,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -14119,8 +14175,8 @@ export interface components {
             }[];
             /** @description Null when the repository already followed that ref. */
             receipt_id: string | null;
-            /** @description The check this call ran at the new ref; null when the ref did not change. */
-            check: ("checked" | "queued" | "lease_lost") | null;
+            /** @description The check this call ran at the new ref; null when the ref did not change. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer. */
+            check: ("checked" | "queued" | "lease_lost" | "running") | null;
         };
         SetSkillRepositoryAccessRequest: {
             /**
@@ -14281,6 +14337,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -14362,8 +14426,8 @@ export interface components {
             }[];
             /** @description Null when the repository already was read with an installation. */
             receipt_id: string | null;
-            /** @description The check this call ran with the installation; null when nothing changed. */
-            check: ("checked" | "queued" | "lease_lost") | null;
+            /** @description The check this call ran with the installation; null when nothing changed. `running` when it took longer than an answer waits for; it goes on. Checks that arrived meanwhile run after the answer. */
+            check: ("checked" | "queued" | "lease_lost" | "running") | null;
         };
         PutSkillRepositorySkillSwitchRequest: {
             enabled: boolean;
@@ -14520,6 +14584,14 @@ export interface components {
                         /** @description The commit the version was read at. */
                         commit: string | null;
                     } | null;
+                    /** @description The version agents are given now, which approving this one replaces whatever the two numbers; null when there is none. */
+                    current: {
+                        /** Format: uuid */
+                        version_id: string;
+                        version: number;
+                        /** @description The commit the version was read at. */
+                        commit: string | null;
+                    } | null;
                     /** @description GitHub's comparison of the baseline's commit and this one; null when either is unknown or they are the same. */
                     compare_url: string | null;
                     /** @description When the automatic check passed it. */
@@ -14601,8 +14673,8 @@ export interface components {
             }[];
             /** @description Null when the switch already was in that state. */
             receipt_id: string | null;
-            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
-            check: ("checked" | "queued" | "lease_lost") | null;
+            /** @description The check turning the switch on ran; the skill's `last_check` holds its result. Checks that arrived for the repository meanwhile run after the answer. `queued` when another check held the repository; it runs this one after its own. `running` when it took longer than an answer waits for (20 seconds); it goes on, and `last_check` shows its result once it ends. Null when the call turned it off or changed nothing, and when the check failed after turning it on moved the skill and took it from agents: the move stands, `detached_agents` names them, and the daily check tries again. */
+            check: ("checked" | "queued" | "lease_lost" | "running") | null;
             /** @description Present only when turning this directory on moved the skill here from a directory gone from the repository and took it from agents: each agent that had the skill required. A forbidding attachment stays. Give it to them again to have them use it. */
             detached_agents?: {
                 /** Format: uuid */
@@ -38570,6 +38642,9 @@ export interface operations {
                      *               "archived_at": null,
                      *               "current": true
                      *             }
+                     *           ],
+                     *           "attachable_version_ids": [
+                     *             "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20"
                      *           ],
                      *           "workspace_attachment": {
                      *             "version_id": "7c3e9a1f-2d4b-4e6a-8f0c-5b1d3e7a9c20",

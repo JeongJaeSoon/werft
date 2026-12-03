@@ -173,6 +173,7 @@ function harness(
       maxTotalBytes: number;
     };
     codec?: CheckpointCodec;
+    uploadBytesInFlight?: number;
   } = {},
 ) {
   const gateway = options.gateway ?? new FakeWorkerGateway();
@@ -222,6 +223,9 @@ function harness(
     ...(options.outputLimits === undefined
       ? {}
       : { outputLimits: options.outputLimits }),
+    ...(options.uploadBytesInFlight === undefined
+      ? {}
+      : { uploadBytesInFlight: options.uploadBytesInFlight }),
   });
   return { errors, gateway, infos, logger, objects, port, warnings };
 }
@@ -1313,6 +1317,131 @@ describe("a publish that fails for a reason other than the mirror", () => {
       "worker.checkpoint.report_failed",
     ]);
   });
+
+  test("an upload answered 503 is sent again after a backoff, and the checkpoint publishes", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    let busy = 2;
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle") && busy > 0) {
+        busy -= 1;
+        throw answered(503);
+      }
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).not.toBeNull();
+    expect(slept).toEqual([1_000, 2_000]);
+    expect(
+      h.warnings
+        .filter(({ event }) => event === "worker.checkpoint.upload_busy")
+        .map(({ fields }) => fields?.retry_in_ms),
+    ).toEqual([1_000, 2_000]);
+    expect(
+      h.gateway.checkpointRequests.filter(
+        (request) => request.preparation.status === "rejected",
+      ),
+    ).toEqual([]);
+  });
+
+  test("an upload answered 503 past its retries is recorded as publish_failed", async () => {
+    const slept: number[] = [];
+    const h = harness({
+      captureWorkspace: captured(),
+      gateway: handing(),
+      sleep: async (ms) => {
+        slept.push(ms);
+      },
+    });
+    const { claim, mirror } = await opened(h);
+    await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+    const putImmutable = h.objects.putImmutable.bind(h.objects);
+    h.objects.putImmutable = async (key, body, options) => {
+      if (key.endsWith(".bundle")) throw answered(503);
+      return putImmutable(key, body, options);
+    };
+
+    const ref = await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+    });
+
+    expect(ref).toBeNull();
+    expect(slept).toEqual([1_000, 2_000, 4_000, 8_000, 16_000]);
+    expect(
+      h.gateway.checkpointRequests
+        .map((request) => request.preparation)
+        .filter((preparation) => preparation.status === "rejected"),
+    ).toEqual([
+      {
+        status: "rejected",
+        reason: "publish_failed",
+        detail: expect.stringMatching(/^publish: /),
+      },
+    ]);
+  });
+
+  // The publisher reads untracked files back by descriptor, which needs procfs.
+  test.skipIf(!existsSync("/proc/self/fd"))(
+    "untracked parts go up with no more bytes at once than the upload budget",
+    async () => {
+      const sizes = [40, 40, 40, 30, 10];
+      const h = harness({
+        captureWorkspace: captured(
+          sizes.map((bytes, index) => ({
+            bytes: new Uint8Array(bytes).fill(index + 1),
+            executable: false,
+            path: `f${index}.bin`,
+          })),
+        ),
+        gateway: handing(),
+        uploadBytesInFlight: 64,
+      });
+      const { claim, mirror } = await opened(h);
+      await mirror.append(root, [{ type: "user", uuid: "u1", message: "hi" }]);
+      const putImmutable = h.objects.putImmutable.bind(h.objects);
+      let held = 0;
+      let peak = 0;
+      const sent: number[] = [];
+      h.objects.putImmutable = async (key, body, options) => {
+        if (!key.includes("/untracked/") || body instanceof Uint8Array) {
+          return putImmutable(key, body, options);
+        }
+        held += body.bytes;
+        peak = Math.max(peak, held);
+        sent.push(body.bytes);
+        try {
+          await Bun.sleep(5);
+          return await putImmutable(key, body, options);
+        } finally {
+          held -= body.bytes;
+        }
+      };
+
+      const ref = await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+      });
+
+      expect(ref).not.toBeNull();
+      expect(sent.sort((a, b) => a - b)).toEqual([10, 30, 40, 40, 40]);
+      expect(peak).toBeLessThanOrEqual(64);
+    },
+  );
 
   // The publisher reads untracked files back by descriptor, which needs procfs.
   test.skipIf(!existsSync("/proc/self/fd"))(

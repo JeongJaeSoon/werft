@@ -39,7 +39,7 @@ const approver = werft.withOptions({
 });
 ```
 
-에이전트 key는 자기 에이전트의 `agent_release_id`로 세션을 만든다. 에이전트 key에는 `sessions:read`, `sessions:write`, `sessions:control`, PR을 여는 key에는 `sessions:read`, `sessions:approve`가 필요하고, 세션의 공유 범위에 승인자가 들어 있어야 한다. 설정과 실제 출력은 [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)에 있다.
+에이전트 key는 자기 에이전트의 `agent_release_id`로 세션을 만든다. 에이전트 key에는 `sessions:read`, `sessions:write`, `sessions:control`이 필요하다. PR은 `sessions:approve`가 있는 key뿐 아니라 그 세션에 입력을 보낼 수 있는 key(`sessions:write`)도 열 수 있어, 세션을 만든 key도 그 세션의 PR을 열 수 있다. PR을 여는 key를 따로 두면 `sessions:read`, `sessions:approve`를 주고, 세션의 공유 범위에 승인자가 들어 있어야 한다. 설정과 실제 출력은 [push 샘플 README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)에 있다.
 
 ## 오류
 

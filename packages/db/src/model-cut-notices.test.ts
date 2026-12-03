@@ -11,6 +11,7 @@ import {
 import {
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
+  SLACK_WAKE_CHANNEL,
 } from "./index.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -604,7 +605,9 @@ describe("a restore that falls back to an earlier checkpoint", () => {
         slackUserId: null,
       },
     ]);
-    expect(rows[0]?.body.text).toContain("その前の checkpoint から続けます");
+    expect(rows[0]?.body.text).toContain(
+      "その前のチェックポイントから続けます",
+    );
     expect(rows[0]?.body.locale).toBe("ja");
   });
 
@@ -979,6 +982,26 @@ describe("enqueueSessionModelMoveNotices", () => {
     expect(await moved(move.to)).toBe(1);
     expect(await moved(move.to)).toBe(0);
     expect(await moved("claude-sonnet-5-2")).toBe(1);
+  });
+
+  test("a notice written wakes the Slack role to post it; a repeat writes nothing and wakes no one", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "en" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    const woken: string[] = [];
+    await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
+    for (let i = 0; i < 2; i += 1) {
+      await enqueueSessionModelMoveNotices(db, {
+        sessionId: w.sessionId,
+        ...move,
+      });
+    }
+    // PGlite hands notices over after the statement that committed them.
+    await client.query("SELECT 1");
+    expect(woken).toEqual(["outbox"]);
   });
 
   test("the claim's move writes the timeline event and the thread's notice together", async () => {

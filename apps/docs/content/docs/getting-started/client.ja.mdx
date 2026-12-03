@@ -39,7 +39,7 @@ const approver = werft.withOptions({
 });
 ```
 
-エージェントのキーは、自分のエージェントの `agent_release_id` でセッションを作る。エージェントのキーには `sessions:read`、`sessions:write`、`sessions:control` が、PR を開くキーには `sessions:read`、`sessions:approve` が必要で、セッションの共有範囲に承認者が入っていなければならない。設定と実際の出力は[push サンプルの README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) にある。
+エージェントのキーは、自分のエージェントの `agent_release_id` でセッションを作る。エージェントのキーには `sessions:read`、`sessions:write`、`sessions:control` が必要です。PR は `sessions:approve` を持つキーだけでなく、そのセッションに入力を送れるキー(`sessions:write`)でも開けるので、セッションを作ったキーもそのセッションの PR を開けます。PR を開くキーを分ける場合は `sessions:read`、`sessions:approve` を与え、セッションの共有範囲に承認者が入っている必要があります。設定と実際の出力は[push サンプルの README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md) にある。
 
 ## エラー
 

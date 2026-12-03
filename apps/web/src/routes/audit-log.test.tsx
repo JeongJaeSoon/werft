@@ -128,6 +128,30 @@ describe("설정 › 감사 기록", () => {
     expect(screen.getByText(/보존 기간 안의 기록만 보입니다/)).toBeTruthy();
   });
 
+  test("상한을 넘은 거절의 요약 줄은 이 뒤의 거절이 하나씩 남지 않았다고 말하고, 보통 거절 줄은 그대로다", async () => {
+    const refusal = (reason_code: string | null) =>
+      row({
+        kind: "receipt",
+        action: "call_mcp",
+        outcome: "failed",
+        reason_code,
+        surface: null,
+      });
+    renderAt(
+      PAGE,
+      routes(() => page([refusal("more_refusals"), refusal(null)])),
+    );
+    const grid = await table();
+    const [, summary, ordinary] = within(grid).getAllByRole("row");
+    const note = auditLogKo["auditLog.moreRefusals"];
+    expect(note).toContain("하나씩 기록하지 않았습니다");
+    expect(summary?.textContent).toContain(note);
+    expect(summary?.textContent).not.toContain("more_refusals");
+    expect(ordinary?.textContent).not.toContain("기록하지 않았습니다");
+    expect(ordinary?.textContent).toContain("call_mcp");
+    expect(ordinary?.textContent).toContain("실패");
+  });
+
   test("이 화면이 모르는 operation 이름도 원문 그대로 보인다", async () => {
     renderAt(
       PAGE,

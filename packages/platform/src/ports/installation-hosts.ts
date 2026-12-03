@@ -21,6 +21,18 @@ export function installationHostsUnknown(
     : told;
 }
 
+/**
+ * When asking again is worth it while the installation's hosts are not
+ * known: a second on where nothing names a cause, as a component that is
+ * starting or restarting says its addresses within about that. With a
+ * cause a person must act on, asking again changes nothing: undefined.
+ */
+export function installationHostsRetry(
+  cause: InstallationHostsCause | undefined,
+): { afterSeconds: number } | undefined {
+  return cause === undefined ? { afterSeconds: 1 } : undefined;
+}
+
 function unknownClause(cause: InstallationHostsCause | undefined): string {
   if (cause === "database_function_refused") {
     return "this installation's own addresses cannot be told: the database function that reads the database server's addresses was refused, as its owner may not read server files or this role may not run it";

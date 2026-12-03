@@ -19,6 +19,13 @@ export const DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES = 256 * 1024 * 1024;
  * budgets a bundle of the same size gets.
  */
 export const UNTRACKED_PART_BYTES = 256 * 1024 * 1024;
+/**
+ * Object bytes one worker sends at once. The egress proxy refuses a body
+ * that would take what it holds past its own budget (512 MiB, shared by
+ * every worker behind it and their transcript writes); half of it leaves
+ * them the rest. A part or bundle as large as this goes up alone.
+ */
+export const OBJECT_UPLOAD_BYTES_IN_FLIGHT = 256 * 1024 * 1024;
 // A reference is about 200 bytes of canonical JSON, so the object limit
 // is what binds first; both sit far above what a mirror of a long session
 // produces today (one part per flushed batch).

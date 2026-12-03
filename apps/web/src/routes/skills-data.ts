@@ -134,15 +134,18 @@ export const MODES = ["required", "forbidden"] as const satisfies AttachMode[];
 
 /**
  * The versions a scope can name, newest first. `forbidden` only keeps the
- * name out, so it takes any unarchived version; the other modes take
- * approved ones.
+ * name out, so it takes any unarchived version; the other modes take the
+ * ones the server says it hands out.
  */
 export const attachable = (skill: Skill, mode: AttachMode) =>
   skill.versions
     .filter(
       (item) =>
         item.archived_at === null &&
-        (mode === "forbidden" || item.review === "approved"),
+        (mode === "forbidden" ||
+          // An api from before the list answers without it.
+          (skill.attachable_version_ids?.includes(item.id) ??
+            item.review === "approved")),
     )
     .reverse();
 

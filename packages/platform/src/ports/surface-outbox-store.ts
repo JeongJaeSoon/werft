@@ -160,6 +160,15 @@ export type SurfaceOutboxBody = {
    * one of the agent's admins, which is checked again before it goes.
    */
   approver_as?: "requester" | "agent_admin";
+  /**
+   * On an `approval_dm` whose person's membership of the request's private
+   * channels the cached list could not say: the sender asks Slack before it
+   * goes and sends only to a member of every one.
+   */
+  member_of?: {
+    user_id: string;
+    channels: { agent_id: string; channel_id: string }[];
+  };
 };
 
 export type SurfaceOutboxEntry = {

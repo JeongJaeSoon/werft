@@ -1,3 +1,4 @@
 export * from "./fresh-lookup.ts";
 export * from "./git-process.ts";
 export * from "./ip-address.ts";
+export * from "./upstream-http.ts";

@@ -33,6 +33,7 @@ export const auditLogKo = {
   "auditLog.outcome.succeeded": "성공",
   "auditLog.outcome.failed": "실패",
   "auditLog.sameRequest": "같은 요청",
+  "auditLog.moreRefusals": "이 턴의 이후 거절은 하나씩 기록하지 않았습니다.",
   "auditLog.empty": "이 조건에 맞는 기록이 없습니다.",
   "auditLog.emptyHint": "기간을 넓히거나 다른 종류·사람을 고르세요.",
   "auditLog.export": "내보내기",
@@ -81,6 +82,8 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
   "auditLog.outcome.succeeded": "Succeeded",
   "auditLog.outcome.failed": "Failed",
   "auditLog.sameRequest": "Same request",
+  "auditLog.moreRefusals":
+    "Later refusals in this turn were not recorded one by one.",
   "auditLog.empty": "No records match.",
   "auditLog.emptyHint": "Widen the period or pick another kind or person.",
   "auditLog.export": "Export",
@@ -129,6 +132,8 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
   "auditLog.outcome.succeeded": "成功",
   "auditLog.outcome.failed": "失敗",
   "auditLog.sameRequest": "同じリクエスト",
+  "auditLog.moreRefusals":
+    "このターンの以降の拒否は、1件ずつ記録していません。",
   "auditLog.empty": "条件に合う記録がありません。",
   "auditLog.emptyHint": "期間を広げるか、別の種類・人を選んでください。",
   "auditLog.export": "エクスポート",

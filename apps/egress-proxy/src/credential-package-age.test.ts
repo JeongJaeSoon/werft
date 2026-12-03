@@ -31,7 +31,7 @@ describe("the packages route's wait on new releases", () => {
       fetch(request) {
         const path = new URL(request.url).pathname;
         seen.push({ path, headers: Object.fromEntries(request.headers) });
-        if (path === "/left-pad") {
+        if (path === "/left-pad" || path === "/left-pad/") {
           if (options.document !== undefined) {
             return new Response("gone", { status: options.document });
           }
@@ -68,6 +68,13 @@ describe("the packages route's wait on new releases", () => {
               },
             },
             { headers: { etag: '"upstream"', "cache-control": "max-age=300" } },
+          );
+        }
+        const asked = /^\/left-pad\/([^/-][^/]*)$/.exec(path)?.[1];
+        if (asked !== undefined) {
+          return Response.json(
+            { name: "left-pad", version: asked === "latest" ? "2.0.0" : asked },
+            { headers: { "last-modified": today.toUTCString() } },
           );
         }
         return new Response("tarball", {
@@ -176,6 +183,35 @@ describe("the packages route's wait on new releases", () => {
       versions: ["2.0.0"],
       session_id: "sess-age",
     });
+  });
+
+  test("a package document asked with a trailing slash leaves out a young release too", async () => {
+    const npm = registry();
+    const { get } = proxy(npm.port);
+    const response = await get("/left-pad/");
+    expect(response.status).toBe(200);
+    const doc = (await response.json()) as Record<string, unknown>;
+    expect(Object.keys(doc.versions as object)).toEqual(["1.0.0"]);
+    expect(doc["dist-tags"]).toEqual({ latest: "1.0.0" });
+  });
+
+  test("a version document of a young release, asked by version or by tag, is refused with its reason; an old one passes", async () => {
+    const npm = registry();
+    const { get, held } = proxy(npm.port);
+    for (const path of ["/left-pad/2.0.0", "/left-pad/latest"]) {
+      const response = await get(path);
+      expect(response.status).toBe(403);
+      const { error } = (await response.json()) as { error: string };
+      expect(error).toStartWith("left-pad@2.0.0 was published ");
+    }
+    expect(held.map((hold) => hold.version)).toEqual(["2.0.0", "2.0.0"]);
+    const old = await get("/left-pad/1.0.0");
+    expect(old.status).toBe(200);
+    expect(await old.json()).toEqual({ name: "left-pad", version: "1.0.0" });
+    // The release times came from the package document, asked once.
+    expect(npm.seen.filter((seen) => seen.path === "/left-pad")).toHaveLength(
+      1,
+    );
   });
 
   test("a revalidation with the filtered document's validator is answered 304", async () => {
