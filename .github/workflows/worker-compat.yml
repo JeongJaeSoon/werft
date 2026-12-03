@@ -80,7 +80,7 @@ jobs:
       - if: steps.plan.outputs.baseline_ref != ''
         uses: ./.github/actions/bun-setup
       - if: steps.plan.outputs.baseline_ref != ''
-        run: bun install --frozen-lockfile
+        run: scripts/bun-install.sh --frozen-lockfile
       - if: steps.plan.outputs.baseline_ref != ''
         name: The protocol baseline is the newest release's
         env:
@@ -117,9 +117,9 @@ jobs:
           path: old-release
           persist-credentials: false
       - uses: ./.github/actions/bun-setup
-      - run: bun install --frozen-lockfile
+      - run: scripts/bun-install.sh --frozen-lockfile
       - working-directory: old-release
-        run: bun install --frozen-lockfile
+        run: ../scripts/bun-install.sh --frozen-lockfile
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io

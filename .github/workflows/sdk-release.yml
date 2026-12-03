@@ -78,7 +78,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-auto.sh k8s-smoke
-      - run: bun install --frozen-lockfile
+      - run: scripts/bun-install.sh --frozen-lockfile
       - run: bun test packages/sdk examples
       - name: SDK_VERSION matches package.json
         run: |

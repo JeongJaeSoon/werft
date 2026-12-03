@@ -504,6 +504,8 @@ describe("Operator settings", () => {
       "RESTORE_GIT_HOST_PORT",
       "RESTORE_LOCALSTACK_PORT",
       "RESTORE_POSTGRES_PORT",
+      // Bun's own variable: scripts/bun-install.sh sets it for CI and image builds.
+      "BUN_CONFIG_HTTP_IDLE_TIMEOUT",
     ]);
     const missing = [...names]
       .filter((name) => !(name in NOT_SETTINGS) && !localOnly.has(name))
