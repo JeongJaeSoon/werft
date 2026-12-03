@@ -2416,6 +2416,13 @@
       "when": 1796299884099,
       "tag": "0437_workspace_mcp_default_on",
       "breakpoints": true
+    },
+    {
+      "idx": 438,
+      "version": "7",
+      "when": 1796327234852,
+      "tag": "0438_attempt_memory_mounted_at",
+      "breakpoints": true
     }
   ]
 }
