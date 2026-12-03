@@ -6,9 +6,13 @@ import type {
   SurfaceOutboxStore,
 } from "@werft-ai/platform";
 import { createFakeSlackWebApi } from "@werft-ai/testkit/fake-slack-api";
-import { createRowDelivery } from "./outbox-delivery.ts";
+import {
+  createRowDelivery,
+  SLACK_RETRY_AFTER_MAX_MS,
+} from "./outbox-delivery.ts";
 import { createSlackChannelMembers } from "./slack-channel-members.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
+import { slackInboundBackoffMs } from "./slack-inbox.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
 import { SLACK_SEND_MAX_ATTEMPTS } from "./slack-send-result.ts";
 
@@ -25,7 +29,13 @@ const ADMIN = "019a0000-0000-7000-8000-0000000000a1";
 const APP_ID = "A0MEMBERCHK";
 const CREDENTIAL = "test-bot-credential";
 
-function setup(options: { botToken?: boolean } = {}) {
+function setup(
+  options: {
+    botToken?: boolean;
+    /** Every conversations.members call is a 429 with this Retry-After. */
+    rateLimit?: { retryAfter: string | null };
+  } = {},
+) {
   const slack = createFakeSlackWebApi();
   slack.apps.set(APP_ID, {
     appId: APP_ID,
@@ -48,7 +58,16 @@ function setup(options: { botToken?: boolean } = {}) {
   const api = createSlackBotApi({
     apiUrl: "http://slack.test/api",
     fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
-      (await slack.handle(new Request(input, init))) ??
+      (options.rateLimit !== undefined &&
+      String(input).endsWith("/conversations.members")
+        ? new Response("", {
+            status: 429,
+            headers:
+              options.rateLimit.retryAfter === null
+                ? {}
+                : { "retry-after": options.rateLimit.retryAfter },
+          })
+        : await slack.handle(new Request(input, init))) ??
       new Response("not found", { status: 404 })) as typeof fetch,
   });
   // Nothing cached: the list a reconciler pass found cold.
@@ -213,6 +232,36 @@ describe("an approval wait's DM that carries its private channel", () => {
     );
     expect(last.posted).toEqual([]);
     expect(last.settlements).toEqual([
+      { status: "failed", errorCode: "member_unconfirmed" },
+    ]);
+  });
+
+  const afterLimit = async (retryAfter: string | null, attempts = 1) => {
+    const t = setup({ rateLimit: { retryAfter } });
+    const sent = await drain(t, dm({ channelOf: t.inside.id, attempts }));
+    expect(sent.posted).toEqual([]);
+    expect(sent.begun).toEqual([]);
+    return sent.settlements;
+  };
+  const waits = (retryInMs: number) => [
+    { status: "pending" as const, errorCode: "member_unconfirmed", retryInMs },
+  ];
+
+  test("a 429 waits the Retry-After Slack names, up to the outbox's limit", async () => {
+    expect(await afterLimit("2")).toEqual(waits(2_000));
+    expect(await afterLimit("2", 3)).toEqual(waits(2_000));
+    expect(await afterLimit("86400")).toEqual(waits(SLACK_RETRY_AFTER_MAX_MS));
+  });
+
+  test("a 429 with no readable Retry-After waits the fixed backoff", async () => {
+    for (const header of [null, "", "soon", "0", "-3", "1.5", "1e30"]) {
+      expect(await afterLimit(header)).toEqual(waits(slackInboundBackoffMs(1)));
+    }
+    expect(await afterLimit(null, 3)).toEqual(waits(slackInboundBackoffMs(3)));
+  });
+
+  test("a 429 on the last attempt gives up unsent, whatever it asks", async () => {
+    expect(await afterLimit("2", SLACK_SEND_MAX_ATTEMPTS)).toEqual([
       { status: "failed", errorCode: "member_unconfirmed" },
     ]);
   });

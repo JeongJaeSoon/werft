@@ -4054,6 +4054,48 @@ describe("session runtime", () => {
     }));
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.textContent).toBe("답변 대기 요청");
+    const title = document.activeElement as HTMLElement;
+    // A window losing focus: the keyboard is still on the title.
+    act(() => {
+      title.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(title.isConnected).toBe(true);
+    // Once the keyboard moves on, an empty list has no title left.
+    act(() => title.blur());
+    expect(waitingTitle()).toBeNull();
+    expect(screen.queryByRole("region", { name: "답변 대기 요청" })).toBeNull();
+  });
+
+  const waitingTitle = () =>
+    screen.queryByRole("heading", { name: "답변 대기 요청" });
+
+  test("the waiting requests' title leaves with the last of them", async () => {
+    let open: ListPendingRequestsResponse["items"] = [
+      { ...pending.items[0], expires_at: LATER },
+    ] as ListPendingRequestsResponse["items"];
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: open }),
+    });
+    await waitFor(() => expect(stream.requests).toHaveLength(1));
+    await act(async () => stream.open());
+    await screen.findByRole("article", { name: "권한 요청: Bash" });
+    expect(waitingTitle()).toBeTruthy();
+    expect(screen.getByRole("region", { name: "답변 대기 요청" })).toBeTruthy();
+    // Expired or answered elsewhere: the server lists it no more.
+    open = [];
+    act(() => stream.emit("ev_1", "status", { phase: "idle" }));
+    // The stream batches its refetches; let the reads land.
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 500)));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("article", { name: "권한 요청: Bash" }),
+      ).toBeNull(),
+    );
+    expect(waitingTitle()).toBeNull();
+    expect(screen.queryByRole("region", { name: "답변 대기 요청" })).toBeNull();
+    expect(screen.queryByText("답변 대기 요청")).toBeNull();
   });
 
   test("the sent notice leaves when a new request arrives, which takes the keyboard", async () => {
