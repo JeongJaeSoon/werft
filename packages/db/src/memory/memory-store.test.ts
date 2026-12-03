@@ -635,10 +635,12 @@ describe("an agent's memory folder in the database", () => {
     test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {
       const { agentId, turn } = await agentWithSession();
       await memory.harvest(await turn(), [put("deploys.md", base)]);
-      await memory.harvest(await turn(), [put("deploys.md", null, 1)]);
+      // The other session changed the file, then took it out.
+      await memory.harvest(await turn(), [put("deploys.md", platform, 1)]);
+      await memory.harvest(await turn(), [put("deploys.md", null, 2)]);
       expect(
         await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]),
-      ).toEqual(taken(2));
+      ).toEqual(taken(3));
       expect(await bodyNow(agentId)).toBe(thursday);
 
       const other = await agentWithSession();
