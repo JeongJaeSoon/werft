@@ -299,6 +299,7 @@ docker exec "$API_CONTAINER" bun run apps/control-host/src/api/budget-unknown.ts
 
 - **残るもの.** 最後に commit した checkpoint までです。どの turn まで含むかは、セッション詳細の `checkpoint_revision` と `durability.last_checkpointed_turn_id` で確認します。これが `durability.last_completed_turn_id` と同じなら、最後に完了した turn まで含みます。
 - **失うもの.** 最後の checkpoint の後の作業、`.gitignore`・`.git/info/exclude` に一致する追跡されていないファイル（ビルド結果、依存関係、ignore された `.env`）、作業ディレクトリの外の状態（tmpfs HOME の `git config --global` など）です。すでに追跡しているファイルは ignore 規則に一致しても checkpoint に入ります。残す必要のある成果物は ignore されないパス（例: `out/`）に書きます。
+- **知らせるもの.** 復元した checkpoint からこうして抜けたパスは、セッションの Slack スレッドと Web コンソールの会話に 1 行で知らせ、復元の後にエージェントが受け取る最初の入力の前にも同じ内容を英語で付けます。フォルダーは 1 つと数えます（例: `node_modules/`）。名前は checkpoint を保存するときに manifest の横の `ignored.json` に 20 個まで残し、残りと、英数字・`._@+-/` 以外の文字を含む名前は数だけを数えます。プラットフォームが書く `AGENTS.md`・`CLAUDE.md` は数えません。
 
 <a id="닫힌-세션의-workspace에서-파일-꺼내기" />
 ## 閉じたセッションの workspace からファイルを取り出す

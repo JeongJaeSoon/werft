@@ -7561,6 +7561,49 @@ describe.each(ENGINES)(
       await answerOnce(fixture, turn);
     });
 
+    const mentionKindsOf = async (fixture: Fixture) =>
+      (
+        await db
+          .select({ subject: schema.conversationTurns.slackSubject })
+          .from(schema.conversationTurns)
+          .where(eq(schema.conversationTurns.agentId, fixture.agentId))
+          .orderBy(schema.conversationTurns.createdAt)
+      ).map((row) => row.subject?.subject.surface?.slack_user_kind);
+
+    test("a released mention and reply by a guest are not taken with the first mention: its turn stays its member's for the workspace's MCP servers, and the guest's posts make none", async () => {
+      slack.users.set(SECOND, { isRestricted: true });
+      try {
+        const fixture = await releasedTogether();
+        for (let look = 0; look < 3; look += 1) {
+          await dueNow();
+          await drain(outboxHandler().handle);
+        }
+        expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+        expect((await leased()).input.text).toBe("check the build");
+        expect(await mentionKindsOf(fixture)).toEqual(["member", "member"]);
+        expect(await waitingEvents(fixture)).toEqual([]);
+      } finally {
+        slack.users.delete(SECOND);
+      }
+    });
+
+    test("a released mention and reply whose author Slack does not tell about are not taken with the first mention either: they wait to be asked about again on their own", async () => {
+      slack.users.set(SECOND, { unread: "user_not_found" });
+      try {
+        const fixture = await releasedTogether();
+        for (let look = 0; look < 3; look += 1) {
+          await dueNow();
+          await drain(outboxHandler().handle);
+        }
+        expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+        expect((await leased()).input.text).toBe("check the build");
+        expect(await mentionKindsOf(fixture)).toEqual(["member", "member"]);
+        expect(await waitingEvents(fixture)).toHaveLength(3);
+      } finally {
+        slack.users.delete(SECOND);
+      }
+    });
+
     test("a released mention Slack deleted before the link closed is not taken with the first: its own event ends it (94S-2536)", async () => {
       const fixture = await releasedTogether("admin", false, (fixture) =>
         schema

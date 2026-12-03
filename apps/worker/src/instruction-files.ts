@@ -15,6 +15,8 @@ import { runGit } from "./workspace.ts";
 
 const CANONICAL = "AGENTS.md";
 const LINK = "CLAUDE.md";
+/** Written into the workspace root and kept out of git by `.git/info/exclude`. */
+export const INSTRUCTION_FILE_NAMES: readonly string[] = [CANONICAL, LINK];
 // An exclude file carrying the pre-rename marker is not recognised: its
 // AGENTS.md is "kept" as foreign, and the exclude lines it came with still
 // keep both names out of captures.

@@ -6,6 +6,7 @@ export * from "./checkpoint-bundle.ts";
 export * from "./checkpoint-limits.ts";
 export type * from "./checkpoint-manifest.ts";
 export {
+  ignoredPathsKey,
   isImmutableObjectSource,
   MAX_TRANSCRIPT_BYTES,
   MAX_TRANSCRIPT_PART_BYTES,

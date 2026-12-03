@@ -8,12 +8,12 @@ import {
   startFakeAnthropicServer,
   textReply,
 } from "@werft-ai/testkit/fake-anthropic";
-import { OidcUnavailableError } from "./oidc/errors.ts";
+import { OidcUnavailableError } from "../../../oidc/errors.ts";
 import {
   createProviderRequest,
   type NetworkPolicy,
   type PinnedRequest,
-} from "./oidc/provider-http.ts";
+} from "../../../oidc/provider-http.ts";
 import {
   connectionEndpointProblem,
   connectionModelsOutbound,

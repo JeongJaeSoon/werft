@@ -2669,6 +2669,21 @@ describe("WorkerGateway", () => {
     expect(seen[0]?.restoredRevision).toBe(3);
     expect(seen[0]?.fence.attemptId).toBe(scope.attempt_id);
 
+    expect(seen[0]?.unrestoredPaths).toBeUndefined();
+    await instance.ready(principal, {
+      ...scope,
+      restored_revision: 3,
+      unrestored_paths: { paths: ["dist/"], count: 2 },
+    });
+    expect(seen[1]?.unrestoredPaths).toEqual({ paths: ["dist/"], count: 2 });
+    // A fresh start restored nothing, so nothing it names was left out.
+    await instance.ready(principal, {
+      ...scope,
+      restored_revision: null,
+      unrestored_paths: { paths: ["dist/"], count: 2 },
+    });
+    expect(seen[2]?.unrestoredPaths).toBeUndefined();
+
     answer = { outcome: "restore_mismatch" };
     await expect(
       instance.ready(principal, { ...scope, restored_revision: 3 }),

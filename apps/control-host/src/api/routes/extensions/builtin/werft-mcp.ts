@@ -1,21 +1,19 @@
 import {
-  createPostgresWerftStatusStore,
-  type Database,
-  sessionResponseLanguage,
-} from "@werft-ai/db";
-import {
   type AuthorizationPolicy,
   docsPart,
   guidePart,
   statusPart,
   type WerftMcpPart,
   type WerftMcpPartContext,
+  type WerftStatusStore,
 } from "@werft-ai/platform";
-import { installedWerftDocs } from "./werft-docs.ts";
+import { installedWerftDocs } from "../../../werft-docs.ts";
 
 /** What a part may read beyond the context. */
 export type WerftMcpPartDeps = {
-  db: Database;
+  statusStore: WerftStatusStore;
+  /** The response language the session's agent fixes, if it fixes one. */
+  responseLanguageOf: NonNullable<Parameters<typeof docsPart>[2]>;
   authorization: AuthorizationPolicy;
 };
 
@@ -30,13 +28,11 @@ export function werftMcpParts(
 ): WerftMcpPart[] {
   return [
     // The installed documentation: search, and the pages as resources.
-    docsPart(context, installedWerftDocs(), (sessionId) =>
-      sessionResponseLanguage(deps.db, sessionId),
-    ),
+    docsPart(context, installedWerftDocs(), deps.responseLanguageOf),
 
     // What this session's agent is connected to and may do.
     statusPart(context, {
-      store: createPostgresWerftStatusStore(deps.db),
+      store: deps.statusStore,
       authorization: deps.authorization,
     }),
 

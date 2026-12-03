@@ -9,7 +9,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT } from "@werft-ai/contracts";
+import {
+  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
+  MAX_UNRESTORED_PATHS,
+  UNRESTORED_PATH_PATTERN,
+} from "@werft-ai/contracts";
 import {
   CHECKPOINT_BRANCH_PREFIX,
   CHECKPOINT_HEAD_REF,
@@ -24,7 +28,7 @@ import {
   UNTRACKED_PART_BYTES,
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
-
+import { INSTRUCTION_FILE_NAMES } from "./instruction-files.ts";
 import {
   check,
   filterOverrides,
@@ -61,6 +65,13 @@ export type WorkspaceCapture = {
    * were left uncommitted and `gitCommit` is the platform's snapshot.
    */
   headCommit: string;
+  /**
+   * Paths .gitignore keeps out of the capture, a directory as one entry
+   * ending in `/`: `count` in all, `paths` the first of them in name
+   * order that may be shown. Werft's own instruction files are not among
+   * them, since every restore writes those again.
+   */
+  ignored: { count: number; paths: string[] };
   /** Local branches kept so a push can name them, newest commit first. */
   sources: Array<{ commit: string; name: string }>;
   /**
@@ -82,7 +93,12 @@ export type WorkspaceCaptureResult =
   | {
       reason: string;
       status: "refused";
-      /** Set when the untracked files alone are over `maxUntrackedBytes`. */
+      /**
+       * Set when what the workspace holds is too large to pin: the untracked
+       * files over `maxUntrackedBytes`, the bundle over `maxBundleBytes`, or
+       * the tracked files over `maxFileBytes` or `maxStagedBytes`. Fixed by
+       * removing files, never by trying again.
+       */
       overLimit?: true;
     };
 
@@ -467,6 +483,11 @@ async function captureWorkspaceOnce(
     status: "refused",
     reason,
   });
+  const tooLarge = (reason: string): WorkspaceCaptureResult => ({
+    status: "refused",
+    reason,
+    overLimit: true,
+  });
   const gitDirectory = join(root, ".git");
   const scratch = await workerScratch(root, "capture");
   if (scratch === undefined) {
@@ -534,7 +555,11 @@ async function captureWorkspaceOnce(
       limits,
       signal,
     );
-    if (staged !== undefined) return refused(staged);
+    if (staged !== undefined) {
+      return staged.overLimit
+        ? tooLarge(staged.reason)
+        : refused(staged.reason);
+    }
     await check(
       run(["init", "--quiet", "--bare", repository], {}),
       "init scratch",
@@ -660,6 +685,14 @@ async function captureWorkspaceOnce(
         `${paths.length} untracked files, over the ${limits.maxUntrackedFiles} a checkpoint carries`,
       );
     }
+
+    const ignored = await ignoredPaths((args) =>
+      runBytes(
+        args,
+        { GIT_DIR: gitDirectory, GIT_INDEX_FILE: index, GIT_WORK_TREE: root },
+        IGNORED_LISTING_BYTES,
+      ),
+    );
 
     const branch = await workspace(["symbolic-ref", "--quiet", "HEAD"]);
     const refs: Array<[string, string]> = [
@@ -830,7 +863,7 @@ async function captureWorkspaceOnce(
         limits.maxBundleBytes,
       );
       if (digest === undefined) {
-        return refused(
+        return tooLarge(
           `the workspace bundle is over the ${limits.maxBundleBytes} bytes the control plane verifies`,
         );
       }
@@ -901,6 +934,7 @@ async function captureWorkspaceOnce(
         bundle: { ...built, path: input.bundlePath },
         gitCommit,
         headCommit,
+        ignored,
         sources,
         untracked,
       },
@@ -1161,7 +1195,7 @@ async function trackedSizes(
   root: string,
   limits: WorkspaceCaptureLimits,
   signal: AbortSignal,
-): Promise<string | undefined> {
+): Promise<{ overLimit: boolean; reason: string } | undefined> {
   const listing = async (args: string[]) => {
     const listed = await git(["ls-files", "-z", ...args]);
     if (listed.code !== 0) {
@@ -1184,7 +1218,10 @@ async function trackedSizes(
   const modified =
     rules.byteLength > 0 ? tracked : namesOf(await listing(["--modified"]));
   if (tracked === undefined || modified === undefined) {
-    return "a tracked file's name is not valid UTF-8";
+    return {
+      overLimit: false,
+      reason: "a tracked file's name is not valid UTF-8",
+    };
   }
   const changed = new Set(modified.split("\0"));
   let total = 0;
@@ -1197,12 +1234,18 @@ async function trackedSizes(
       continue;
     }
     if (found.size > limits.maxFileBytes) {
-      return `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`;
+      return {
+        overLimit: true,
+        reason: `${path} is ${found.size} bytes, over the ${limits.maxFileBytes} a checkpoint restores`,
+      };
     }
     if (!changed.has(path)) continue;
     total += found.size;
     if (total > limits.maxStagedBytes) {
-      return `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`;
+      return {
+        overLimit: true,
+        reason: `the tracked changes are over the ${limits.maxStagedBytes} bytes a checkpoint stages`,
+      };
     }
   }
   return undefined;
@@ -1350,6 +1393,51 @@ async function hashParts(
   // One byte past what fstat said, so a file that grew is not cut short.
   const { bytesRead } = await file.read(buffer, 0, 1, size);
   return bytesRead === 0 ? parts : undefined;
+}
+
+/** Enough for the names a person reads; past it they are not listed. */
+const IGNORED_LISTING_BYTES = 1024 * 1024;
+/** Ignored, and written again by every restore: nothing to make again. */
+const WERFT_WRITTEN = new Set(INSTRUCTION_FILE_NAMES);
+
+/**
+ * What .gitignore keeps out of the capture, each ignored directory once
+ * (`--directory`), for the restore to name. Best effort: a listing past
+ * its bytes, or one git refuses, names nothing.
+ */
+async function ignoredPaths(
+  git: (
+    args: string[],
+  ) => Promise<{ code: number; stderr: string; stdout: Uint8Array }>,
+): Promise<WorkspaceCapture["ignored"]> {
+  const none = { count: 0, paths: [] };
+  let listed: { code: number; stdout: Uint8Array };
+  try {
+    listed = await git([
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--directory",
+    ]);
+  } catch (error) {
+    if (error instanceof GitOutputLimitError) return none;
+    throw error;
+  }
+  if (listed.code !== 0) return none;
+  const names = namesOf(listed.stdout);
+  if (names === undefined) return none;
+  const all = names
+    .split("\0")
+    .filter((path) => path !== "" && !WERFT_WRITTEN.has(path))
+    .sort();
+  return {
+    count: all.length,
+    paths: all
+      .filter((path) => UNRESTORED_PATH_PATTERN.test(path))
+      .slice(0, MAX_UNRESTORED_PATHS),
+  };
 }
 
 function namesOf(listed: Uint8Array): string | undefined {

@@ -21,14 +21,17 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 
 | 対象 | 権限 |
 |---|---|
-| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `public` の表 | `SELECT`, `INSERT`, `UPDATE`, `DELETE`。監査の表三つ（`receipts`、`authz_decisions`、`tool_call_audits`）には `DELETE` がありません |
 | `public` のsequence | `USAGE`, `SELECT`, `UPDATE` |
 | `public` の関数 | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
+| DB（`PUBLIC` が持つものそのまま） | `CONNECT`, `TEMP` |
 
 あとのmigrationが作る表とsequenceにも同じ権限が付きます。`public` schemaに誰でもオブジェクトを作れたDB（PostgreSQL 15より前に作ったDB）では、その権限を `PUBLIC` から取り消します。このroleでは、サーバーのファイルの読み取り（`pg_read_file`、`COPY` のファイル・プログラム）、roleの作成、表の作成・変更・削除、`TRUNCATE` が拒否されます。
 
-パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。
+監査の行はこのroleでは削除できません。`receipts` の行を削除する経路はありません。`authz_decisions` と `tool_call_audits` は、保存期間を過ぎた行だけを、migrationが作る関数（`authz_decisions_expire`、`tool_call_audits_expire`）が削除します。reconcilerがその関数を呼びます。関数はワークスペースの監査記録の保存期間（`audit_retention_days`、既定は90日）に従いますが、30日以内の行は削除しません。この30日は関数の中にあり、アプリは下げられません。そのため、アプリを通ってDBに届いたSQLも30日以内の監査の行は削除できません。30日より古い行は、ワークスペースの保存期間を下げたSQLがその関数で削除できます。アップグレードの途中、前のreleaseのcontrol-hostが動いている間は、二つの表の `DELETE` が残ります。そのreleaseは行を直接削除するからです。新しいreleaseのmigrateが関数を作ったあとから取り消します。
+
+パスワードは `POSTGRES_APP_PASSWORD` です。`POSTGRES_PASSWORD` と同じ値はmigrateが拒否します。アプリがその値を知っていればsuperuserで接続できるからです。migrateは動くたびにroleのパスワードをこの値に合わせ、SQLにはパスワードではなくSCRAM-SHA-256のverifierだけを載せます。roleに保存された設定（`ALTER ROLE … SET`。roleは自分の設定を自分で保存できます）と接続数の上限も、そのたびに既定値に戻します。
 
 `werft_app` がほかのroleのメンバーであれば（たとえば `pg_read_server_files`）、migrateはそのroleの名前を示して止まります。そのmembershipを取り消してから、もう一度起動します。バックアップは権限を含みません（`pg_dump --no-privileges`）。リストアが最後に動かすmigrateがroleと権限を作り直します。
 
@@ -37,7 +40,7 @@ PostgreSQL 16を使います。接続の飽和、遅いSQL、ロックの調査�
 1. `DATABASE_URL` のroleは、superuserではない専用のroleにし（`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`）、このインストールのDBだけを所有させます。superuserのアカウントはDBAだけが使い、Secretには入れません。
 2. そのroleに `pg_read_server_files` を与えません。インストールの外のDB（マネージドDBなど）では[DBサーバーのアドレスを読む関数](#db-서버의-주소를-읽는-함수)は呼ばれないので、与える理由がありません。関数が呼ばれる配置では、その節の二つ目の方法（DBAが関数の所有者をsuperuserに変える）を使います。一つ目の方法では、アプリが接続するroleがサーバーのファイルを読めるようになります。
 
-この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。サーバーのファイルの読み取りとroleの作成は拒否されます。
+この構成では、アプリが接続するroleは表の所有者なので、表を変更したり削除したりできます。監査の表の `DELETE` も残ります（表の所有者からは取り消せません）。保存期間を過ぎた行の削除は、Composeと同じ関数で行います。サーバーのファイルの読み取りとroleの作成は拒否されます。
 
 <a id="역할별-연결-수" />
 ## 役割ごとの接続数
