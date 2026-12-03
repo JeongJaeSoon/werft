@@ -244,7 +244,7 @@ test("a save here keeps off pairs apart and leaves rows only for the servers lef
       serverIds,
       userId: admin,
       principal: { ownerId: workspaceId } as Principal,
-      managerRoles: ["owner", "admin"],
+      managerRoles: ["admin"],
     });
   const pairs = async () => ({
     on: (
@@ -280,8 +280,6 @@ test("a save here keeps off pairs apart and leaves rows only for the servers lef
   expect(await start(release.a10)).toEqual([]);
   expect(await olderStart(release.a10)).toEqual([]);
   expect(
-    (await store.list(workspaceId, agent.a10))?.map(
-      (r) => `${r.name} ${r.on}`,
-    ),
+    (await store.list(workspaceId, agent.a10))?.map((r) => `${r.name} ${r.on}`),
   ).toEqual(["s1 false", "s2 false"]);
 });
