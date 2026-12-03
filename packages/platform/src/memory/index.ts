@@ -20,6 +20,7 @@ export {
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_INDEX_PATH,
 } from "./limits.ts";
+export { type MemoryTurnPlace, turnMemoryAccess } from "./memory-access.ts";
 export type {
   CheckedMemoryFile,
   MemoryActionResult,

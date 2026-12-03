@@ -1,13 +1,16 @@
 import { isIP } from "node:net";
 import type { OutboundHttp } from "@werft-ai/platform";
-import { entryHostPort, parseEgressAllowlist } from "./egress-allowlist.ts";
+import {
+  entryHostPort,
+  parseEgressAllowlist,
+} from "../../../egress-allowlist.ts";
 import {
   createProviderRequest,
   hostPortOf,
   type NetworkPolicy,
   type PinnedRequest,
-} from "./oidc/provider-http.ts";
-import { outboundUnder } from "./outbound-http.ts";
+} from "../../../oidc/provider-http.ts";
+import { outboundUnder } from "../../../outbound-http.ts";
 
 const entriesOf = (raw: string | undefined): string[] =>
   parseEgressAllowlist(raw).map(entryHostPort);

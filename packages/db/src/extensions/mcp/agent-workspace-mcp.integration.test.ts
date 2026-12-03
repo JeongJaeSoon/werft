@@ -18,13 +18,9 @@ import { Pool } from "pg";
 import {
   sessionReach,
   startReach,
-} from "./access-control/agent-caller-limits.ts";
-import { createDatabaseIdentityReader } from "./access-control/identity-reader.ts";
-import {
-  captureWorkspaceMcpStart,
-  createPostgresAgentWorkspaceMcpStore,
-} from "./extensions/mcp/agent-workspace-mcp.ts";
-import * as schema from "./schema.ts";
+} from "../../access-control/agent-caller-limits.ts";
+import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
+import * as schema from "../../schema.ts";
 import {
   agentReleases,
   agents,
@@ -37,14 +33,18 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
   workspaces,
-} from "./schema.ts";
-import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam } from "./testing/fixture-team.ts";
+} from "../../schema.ts";
+import { fixtureAgent } from "../../testing/fixture-agent.ts";
+import { fixtureTeam } from "../../testing/fixture-team.ts";
 import {
   releaseSpecColumns,
   sessionPinColumns,
   TEST_CONNECTION_ID,
-} from "./testing/spec-pins.ts";
+} from "../../testing/spec-pins.ts";
+import {
+  captureWorkspaceMcpStart,
+  createPostgresAgentWorkspaceMcpStore,
+} from "./agent-workspace-mcp.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 

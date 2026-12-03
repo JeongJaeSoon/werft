@@ -93,6 +93,15 @@ export const memoryPathSchema = z
         return code > 0x1f && (code < 0x7f || code > 0x9f);
       }),
     { message: "no control characters" },
+  )
+  // A lone surrogate has no UTF-8 form: the database could not keep the path.
+  .refine(
+    (path) =>
+      [...path].every((char) => {
+        const code = char.codePointAt(0) ?? 0;
+        return code < 0xd800 || code > 0xdfff;
+      }),
+    { message: "no lone surrogate" },
   );
 
 export type MemoryAccess = z.infer<typeof memoryAccessSchema>;

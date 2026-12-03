@@ -12,7 +12,7 @@ import {
   type RefusalOf,
   type UnrecordedAllow,
 } from "@werft-ai/platform";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, getTableName, inArray, isNull, sql } from "drizzle-orm";
 import { lockActorAccount } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -192,11 +192,24 @@ export function expireAuthzDecisions(
   return expireByAuditRetention(db, authzDecisions, input);
 }
 
+/**
+ * Rows of an audit table past their workspace's retention. They are deleted
+ * by the table's own function, a migration's: the role a Compose
+ * installation's apps connect as may not delete an audit row itself. That
+ * function decides what is expired by the same rule as the dry run here.
+ */
 export async function expireByAuditRetention(
   db: Database,
   table: typeof authzDecisions | typeof toolCallAudits,
   input: { limit: number; dryRun: boolean },
 ): Promise<number> {
+  if (!input.dryRun) {
+    const expire = sql.identifier(`${getTableName(table)}_expire`);
+    const deleted = await db.execute<{ id: string }>(
+      sql`SELECT id FROM ${expire}(${input.limit}::int) AS id`,
+    );
+    return rowsOf<{ id: string }>(deleted).length;
+  }
   const expired = sql`
     SELECT d.id FROM ${table} d
     LEFT JOIN ${workspaces} w ON w.id = d.workspace_id
@@ -211,10 +224,6 @@ export async function expireByAuditRetention(
     ))
     ORDER BY d.at
     LIMIT ${input.limit}`;
-  const result = await db.execute<{ id: string }>(
-    input.dryRun
-      ? expired
-      : sql`DELETE FROM ${table} WHERE id IN (${expired} FOR UPDATE OF d SKIP LOCKED) RETURNING id`,
-  );
+  const result = await db.execute<{ id: string }>(expired);
   return rowsOf<{ id: string }>(result).length;
 }

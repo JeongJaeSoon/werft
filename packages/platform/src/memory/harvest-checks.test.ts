@@ -68,6 +68,15 @@ describe("the checks on a harvested memory file", () => {
     });
   });
 
+  test("a path with a lone surrogate is refused as a path, before storage sees it", () => {
+    for (const code of [0xd800, 0xdc00]) {
+      expect(check("a note\n", `hi${String.fromCharCode(code)}.md`)).toEqual({
+        kind: "refused",
+        reason: "path",
+      });
+    }
+  });
+
   test("a file that breaks more than one rule is refused by the earlier check", () => {
     const region = "eu-central-7a";
     const over = "x".repeat(MEMORY_BODY_MAX_BYTES);

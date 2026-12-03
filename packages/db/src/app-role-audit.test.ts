@@ -1,0 +1,341 @@
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import type { PGlite } from "@electric-sql/pglite";
+import {
+  AUDIT_RETENTION_DEFAULT_DAYS,
+  AUDIT_RETENTION_MIN_DAYS,
+} from "@werft-ai/contracts";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { expireByAuditRetention } from "./access-control/index.ts";
+import { APP_ROLE, ensureAppRole } from "./app-role.ts";
+import type { Database } from "./queries.ts";
+import * as schema from "./schema.ts";
+
+const APP_PASSWORD = "app-role-audit-test";
+const INSUFFICIENT_PRIVILEGE = "42501";
+const AUDIT_TABLES = ["authz_decisions", "tool_call_audits"] as const;
+// An hour either side of a number of days, in hours: a row a day off would
+// not tell a function that keeps a day more from one that keeps what the API
+// states.
+const justPast = (days: number) => days * 24 + 1;
+const justWithin = (days: number) => days * 24 - 1;
+
+// The first database of a process pays for every migration.
+beforeAll(async () => {
+  const first = await migratedPGlite();
+  await first.close();
+}, 60_000);
+
+let open: PGlite[] = [];
+afterEach(async () => {
+  await Promise.all(open.map((db) => db.close()));
+  open = [];
+});
+const database = async () => {
+  const db = await migratedPGlite();
+  open.push(db);
+  return db;
+};
+const prepared = async () => {
+  const db = await database();
+  await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+  return db;
+};
+
+/** What the apps' role gets from `run`. */
+const asApps = async <T>(db: PGlite, run: () => Promise<T>): Promise<T> => {
+  await db.query(`SET ROLE ${APP_ROLE}`);
+  try {
+    return await run();
+  } finally {
+    await db.query("RESET ROLE");
+  }
+};
+/** The SQLSTATE a statement ends with when the apps' role runs it; null when it ran. */
+const refusal = (db: PGlite, statement: string) =>
+  asApps(db, () =>
+    db.query(statement).then(
+      () => null,
+      (error: { code?: string }) => error.code ?? String(error),
+    ),
+  );
+const count = async (db: PGlite, text: string, values: unknown[] = []) => {
+  const result = await db.query<{ n: number }>(text, values);
+  return result.rows[0]?.n;
+};
+
+const workspace = async (db: PGlite, settings: Record<string, unknown>) => {
+  const made = await db.query<{ id: string }>(
+    "INSERT INTO workspaces (id, slug, name, settings) VALUES (gen_random_uuid(), 'ws-' || gen_random_uuid()::text, 'Acme', $1) RETURNING id",
+    [JSON.stringify(settings)],
+  );
+  return made.rows[0]?.id ?? "";
+};
+const INSERT = {
+  authz_decisions:
+    "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(hours => $1::int), 'owner', $2, '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
+  tool_call_audits:
+    "INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(hours => $1::int), $2, 'owner', gen_random_uuid(), 1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+} as const;
+const row = async (
+  db: PGlite,
+  table: (typeof AUDIT_TABLES)[number],
+  workspaceId: string | null,
+  ageHours: number,
+) => {
+  const made = await db.query<{ id: string }>(INSERT[table], [
+    ageHours,
+    workspaceId,
+  ]);
+  return made.rows[0]?.id ?? "";
+};
+const receipt = (db: PGlite) =>
+  db.query(
+    "INSERT INTO receipts (id, owner_id, operation, target_ref) VALUES (gen_random_uuid(), 'owner', 'set_audit_retention', '{}')",
+  );
+
+describe("audit rows and the role the apps connect as", () => {
+  test.each([...AUDIT_TABLES, "receipts"] as const)(
+    "a row of %s is not its to delete, though it reads and writes there",
+    async (table) => {
+      const db = await prepared();
+      if (table === "receipts") await receipt(db);
+      else await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS));
+      expect(await refusal(db, `DELETE FROM ${table}`)).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+      expect(await count(db, `SELECT count(*)::int AS n FROM ${table}`)).toBe(
+        1,
+      );
+      expect(
+        (
+          await db.query(
+            "SELECT has_table_privilege($1, $2, 'SELECT') AS reads, has_table_privilege($1, $2, 'INSERT') AS writes, has_table_privilege($1, $2, 'DELETE') AS deletes, has_table_privilege($1, $2, 'TRUNCATE') AS truncates",
+            [APP_ROLE, `public.${table}`],
+          )
+        ).rows[0],
+      ).toEqual({
+        reads: true,
+        writes: true,
+        deletes: false,
+        truncates: false,
+      });
+    },
+  );
+
+  test("a receipt is still its to settle", async () => {
+    const db = await prepared();
+    await receipt(db);
+    expect(
+      await refusal(db, "UPDATE receipts SET status = 'succeeded'"),
+    ).toBeNull();
+  });
+
+  test("the retention functions are its to run and no other role's", async () => {
+    const db = await prepared();
+    await db.query("CREATE ROLE someone_else");
+    for (const table of AUDIT_TABLES) {
+      expect(
+        (
+          await db.query(
+            "SELECT has_function_privilege($1, $3, 'EXECUTE') AS apps, has_function_privilege($2, $3, 'EXECUTE') AS another",
+            [APP_ROLE, "someone_else", `public.${table}_expire(integer)`],
+          )
+        ).rows[0],
+        table,
+      ).toEqual({ apps: true, another: false });
+    }
+  });
+
+  test.each([...AUDIT_TABLES])(
+    "as that role, the rows of %s past their workspace's retention go by the function and the rest stay: the floor and the default are the ones the API states",
+    async (table) => {
+      const db = await prepared();
+      const atFloor = await workspace(db, {
+        audit_retention_days: AUDIT_RETENTION_MIN_DAYS,
+      });
+      const unset = await workspace(db, {});
+      // Written past the API, which refuses a value under the floor.
+      const underFloor = await workspace(db, { audit_retention_days: 1 });
+      const gone = [
+        await row(db, table, atFloor, justPast(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, unset, justPast(AUDIT_RETENTION_DEFAULT_DAYS)),
+        await row(db, table, underFloor, justPast(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS)),
+      ];
+      const kept = [
+        await row(db, table, atFloor, justWithin(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, unset, justWithin(AUDIT_RETENTION_DEFAULT_DAYS)),
+        await row(db, table, underFloor, justWithin(AUDIT_RETENTION_MIN_DAYS)),
+        await row(db, table, null, justWithin(AUDIT_RETENTION_DEFAULT_DAYS)),
+      ];
+      const apps = drizzle(db, { schema }) as unknown as Database;
+      const expire = (dryRun: boolean) =>
+        asApps(db, () =>
+          expireByAuditRetention(
+            apps,
+            table === "authz_decisions"
+              ? schema.authzDecisions
+              : schema.toolCallAudits,
+            { limit: 100, dryRun },
+          ),
+        );
+      const left = async () =>
+        (await db.query<{ id: string }>(`SELECT id FROM ${table}`)).rows
+          .map(({ id }) => id)
+          .sort();
+
+      expect(await expire(true)).toBe(gone.length);
+      expect(await left()).toEqual([...gone, ...kept].sort());
+      expect(await expire(false)).toBe(gone.length);
+      expect(await left()).toEqual([...kept].sort());
+      expect(await expire(false)).toBe(0);
+    },
+  );
+
+  test.each([...AUDIT_TABLES])(
+    "the function of %s deletes no more than it is asked for, oldest first, and nothing for no number",
+    async (table) => {
+      const db = await prepared();
+      const oldest = await row(
+        db,
+        table,
+        null,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS + 9),
+      );
+      const older = await row(
+        db,
+        table,
+        null,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS + 5),
+      );
+      const old = await row(
+        db,
+        table,
+        null,
+        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
+      );
+      const expired = (limit: string) =>
+        asApps(db, () =>
+          db.query<{ id: string }>(
+            `SELECT id FROM ${table}_expire(${limit}) AS id`,
+          ),
+        ).then(({ rows }) => rows.map(({ id }) => id).sort());
+      expect(await expired("NULL")).toEqual([]);
+      expect(await expired("2")).toEqual([oldest, older].sort());
+      expect(await expired("2")).toEqual([old]);
+    },
+  );
+
+  test("under the release before, whose migrations made no such function, a table stays its to delete until the function is there; a receipt never is", async () => {
+    const db = await database();
+    await db.query("DROP FUNCTION authz_decisions_expire(integer)");
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBeNull();
+    expect(await refusal(db, "DELETE FROM tool_call_audits")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
+  test("going back to that release gives the right back: its own run grants every table again", async () => {
+    const db = await prepared();
+    // What the file of the release before runs, and no more.
+    await db.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP_ROLE}`,
+    );
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBeNull();
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+});
+
+describe("what the role stored for itself", () => {
+  const settings = (db: PGlite) =>
+    count(
+      db,
+      "SELECT count(*)::int AS n FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = $1",
+      [APP_ROLE],
+    );
+
+  test("a setting it stored, for every database or for one, and a connection limit are put back by the next run", async () => {
+    const db = await prepared();
+    // A role may set its own defaults: every connection of the apps would
+    // then start read-only, or with a timeout no statement meets.
+    expect(
+      await refusal(
+        db,
+        `ALTER ROLE ${APP_ROLE} SET default_transaction_read_only = on`,
+      ),
+    ).toBeNull();
+    expect(
+      await refusal(
+        db,
+        `ALTER ROLE ${APP_ROLE} IN DATABASE "${(await db.query<{ name: string }>("SELECT current_database()::text AS name")).rows[0]?.name}" SET statement_timeout = '1ms'`,
+      ),
+    ).toBeNull();
+    await db.query(`ALTER ROLE ${APP_ROLE} CONNECTION LIMIT 1`);
+    expect(await settings(db)).toBe(2);
+
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(await settings(db)).toBe(0);
+    expect(
+      await count(
+        db,
+        "SELECT rolconnlimit AS n FROM pg_roles WHERE rolname = $1",
+        [APP_ROLE],
+      ),
+    ).toBe(-1);
+  });
+
+  test("another role's settings are left as they are", async () => {
+    const db = await prepared();
+    await db.query("CREATE ROLE someone_else");
+    await db.query("ALTER ROLE someone_else SET statement_timeout = '5s'");
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(
+      await count(
+        db,
+        "SELECT count(*)::int AS n FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = 'someone_else'",
+      ),
+    ).toBe(1);
+  });
+});
+
+describe("the file compose runs", () => {
+  const run = async (databaseUrl: string) => {
+    const child = Bun.spawn(["bun", join(import.meta.dir, "app-role.ts")], {
+      env: {
+        ...process.env,
+        DATABASE_URL: databaseUrl,
+        POSTGRES_APP_PASSWORD: APP_PASSWORD,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stderr).text(),
+    ]);
+    return { code, stderr };
+  };
+  // Port 1 of this host: nothing listens, and a connection is refused at once.
+  const NOWHERE = "postgresql://migrator@127.0.0.1:1/sessions";
+
+  test("a DATABASE_URL that carries a parameter is refused before any connection: pg would read it over the limits this run sets", async () => {
+    const refused = await run(`${NOWHERE}?options=-c%20statement_timeout%3D0`);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain("DATABASE_URL must carry no parameters");
+    expect(refused.stderr).not.toContain("ECONNREFUSED");
+    // The control: without the parameter the same run goes on to connect.
+    const connecting = await run(NOWHERE);
+    expect(connecting.code).not.toBe(0);
+    expect(connecting.stderr).not.toContain("must carry no parameters");
+    expect(connecting.stderr).toContain("ECONNREFUSED");
+  }, 30_000);
+});

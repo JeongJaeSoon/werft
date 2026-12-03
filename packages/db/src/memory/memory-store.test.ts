@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import type {
-  AgentId,
-  AttemptId,
-  MemoryDocumentId,
-  SessionId,
-  WorkspaceId,
+import {
+  type AgentId,
+  type AttemptId,
+  MEMORY_BODY_MAX_BYTES,
+  type MemoryDocumentId,
+  type SessionId,
+  type WorkspaceId,
 } from "@werft-ai/contracts";
 import {
   createMemoryService,
@@ -507,6 +508,41 @@ describe("an agent's memory folder in the database", () => {
       [agentId],
     );
     expect(rows).toEqual([{ path: "boom.md", reason: "check_failed" }]);
+  });
+
+  test("a file whose refusal the database will not record either is refused, and the files after it are kept", async () => {
+    const { agentId, turn } = await agentWithSession();
+    await client.exec(`
+      CREATE FUNCTION refuse_record() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.path = 'big.md' THEN RAISE EXCEPTION 'refused by a rule'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER refuse_record BEFORE INSERT ON memory_harvest_refusals
+        FOR EACH ROW EXECUTE FUNCTION refuse_record();`);
+    try {
+      expect(
+        await memory.harvest(await turn(), [
+          put("a.md", "- one\n"),
+          put("big.md", "x".repeat(MEMORY_BODY_MAX_BYTES + 1)),
+          put("c.md", "- three\n"),
+        ]),
+      ).toEqual({
+        files: [
+          { path: "a.md", outcome: "accepted", revision: 1, body: null },
+          { path: "big.md", outcome: "refused", reason: "check_failed" },
+          { path: "c.md", outcome: "accepted", revision: 1, body: null },
+        ],
+      });
+    } finally {
+      await client.exec(
+        "DROP TRIGGER refuse_record ON memory_harvest_refusals; DROP FUNCTION refuse_record();",
+      );
+    }
+    expect((await folder(agentId)).map((file) => file.path)).toEqual([
+      "a.md",
+      "c.md",
+    ]);
   });
 
   test("a harvest takes its sources' locks before the folder's", async () => {

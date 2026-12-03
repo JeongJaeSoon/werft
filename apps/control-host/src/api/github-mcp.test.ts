@@ -7,7 +7,9 @@ import {
   createPostgresGitHubMcpStore,
   createPostgresMcpEgressStore,
   createPostgresSessionUnitOfWork,
+  createPostgresWerftStatusStore,
   createPostgresWorkerUnitOfWork,
+  sessionResponseLanguage,
 } from "@werft-ai/db";
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
@@ -45,7 +47,7 @@ import {
   githubMcpGrantKeyOf,
   werftMcpGrantKeyOf,
 } from "./egress-authorizer.ts";
-import { werftMcpParts } from "./werft-mcp.ts";
+import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 
 const AUTHORIZER_BEARER = "authorizer-bearer-for-tests-0123456789abcdef";
 const GRANT_KEY = githubMcpGrantKeyOf({
@@ -109,7 +111,8 @@ beforeEach(async () => {
   werftParts = werftMcpParts(
     { version: WERFT_VERSION },
     {
-      db,
+      statusStore: createPostgresWerftStatusStore(db),
+      responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
       authorization: createAuthorizationPolicy({
         identity: schema.createDatabaseIdentityReader(db),
         agents: schema.createDatabaseAgentAuthority(db),

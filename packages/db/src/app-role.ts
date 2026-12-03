@@ -11,8 +11,9 @@ import { Client } from "pg";
  * owns the tables and, on Compose, is the server's superuser; this one can
  * read and write rows and nothing more, so a statement that reaches the
  * database through an app cannot read the server's files, make a role, or
- * change the schema. Run after every migrate: a table a migration added is
- * granted here, and the password is set to the one given.
+ * change the schema. Nor can it delete an audit row. Run after every
+ * migrate: a table a migration added is granted here, and the password, the
+ * connection limit and the role's stored settings are put back.
  */
 export class AppRoleError extends Error {
   override readonly name = "AppRoleError";
@@ -37,6 +38,15 @@ const ROLE_NAME = /^[a-z_][a-z0-9_]*$/;
 const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
 const SCRAM_ITERATIONS = 4096;
 const LOCK_KEY = "db:app-role";
+/**
+ * The audit tables, each with the function that deletes its rows past
+ * retention. A receipt is never deleted.
+ */
+const AUDIT_TABLES: readonly { table: string; expire: string | null }[] = [
+  { table: "receipts", expire: null },
+  { table: "authz_decisions", expire: "authz_decisions_expire(integer)" },
+  { table: "tool_call_audits", expire: "tool_call_audits_expire(integer)" },
+];
 
 /**
  * What PostgreSQL stores for a SCRAM-SHA-256 password. Made here so the
@@ -99,7 +109,7 @@ export async function ensureAppRole(
       );
     if (!found.exists) await db.query(`CREATE ROLE ${role}`);
     await db.query(
-      `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${scramVerifier(password)}'`,
+      `ALTER ROLE ${role} WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS CONNECTION LIMIT -1 PASSWORD '${scramVerifier(password)}'`,
     );
     // An attribute is reset above; a membership is the other way to more
     // than the grants below, and is left for whoever gave it to take back.
@@ -111,7 +121,31 @@ export async function ensureAppRole(
       throw new AppRoleError(
         `role ${role} is a member of ${(held.rows as { name: string }[]).map(({ name }) => name).join(", ")}; revoke that before the apps connect as it`,
       );
+    // A role may store settings for itself, and every connection the apps
+    // open would start with them.
+    await db.query(`ALTER ROLE ${role} RESET ALL`);
+    const stored = await db.query(
+      "SELECT d.datname::text AS database FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole JOIN pg_database d ON d.oid = s.setdatabase WHERE r.rolname = $1 ORDER BY 1",
+      [role],
+    );
+    for (const { database } of stored.rows as { database: string }[])
+      await db.query(
+        `ALTER ROLE ${role} IN DATABASE "${database.replaceAll('"', '""')}" RESET ALL`,
+      );
     for (const statement of grants(role)) await db.query(statement);
+    for (const { table, expire } of AUDIT_TABLES) {
+      // The release before deletes expired rows itself, and until its
+      // successor's migration has made the function the right stays: this
+      // file runs under that release's image too.
+      if (expire !== null) {
+        const made = await db.query(
+          "SELECT to_regprocedure($1) IS NOT NULL AS made",
+          [`public.${expire}`],
+        );
+        if (!(made.rows[0] as { made: boolean }).made) continue;
+      }
+      await db.query(`REVOKE DELETE ON public.${table} FROM ${role}`);
+    }
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});

@@ -38,6 +38,18 @@ describe("memoryPathSchema", () => {
     }
   });
 
+  test("refuses a lone surrogate, and keeps a character a surrogate pair spells", () => {
+    for (const code of [0xd800, 0xdbff, 0xdc00, 0xdfff]) {
+      expect(
+        memoryPathSchema.safeParse(`a${String.fromCharCode(code)}.md`).success,
+      ).toBe(false);
+    }
+    expect(
+      memoryPathSchema.safeParse(`a${String.fromCodePoint(0x1f600)}.md`)
+        .success,
+    ).toBe(true);
+  });
+
   test("refuses a control character, NUL included", () => {
     for (const code of [0x00, 0x0a, 0x1f, 0x7f, 0x85]) {
       expect(
