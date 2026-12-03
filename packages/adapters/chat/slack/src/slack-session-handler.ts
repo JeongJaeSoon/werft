@@ -2410,7 +2410,29 @@ export function createSlackSessionHandler(
     if (botToken === null) {
       throw new Error("The Slack app has no bot token stored");
     }
-    const user = await deps.slack.userInfo(botToken, event.user);
+    const user = await deps.slack
+      .userInfo(botToken, event.user)
+      .catch(async (error: unknown) => {
+        // Not told who wrote, to the last try: the post ends with no turn
+        // made, and its writer is told so once in the thread.
+        if (slackInboundLastTry(claim.attempts) && !fromBot) {
+          await deps.notices.record({
+            workspaceId: agent.workspaceId,
+            agentId: agent.agentId,
+            installationId: agent.installationId,
+            slackAppId: claim.slackAppId,
+            teamId: claim.teamId,
+            channelId: event.channel,
+            threadTs,
+            slackUserId: event.user,
+            reason: "author_unconfirmed",
+            notice: { message: "authorUnconfirmed" },
+            onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:author_unconfirmed`,
+            threadIfRefused: true,
+          });
+        }
+        throw error;
+      });
     // Slack still lists a deleted or deactivated bot: its mention is not
     // answered, as the console shows it gone.
     if (fromBot && (user.is_bot !== true || user.deleted === true)) {

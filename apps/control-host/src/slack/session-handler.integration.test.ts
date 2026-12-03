@@ -7587,7 +7587,34 @@ describe.each(ENGINES)(
       }
     });
 
-    test("a released mention and reply whose author Slack does not tell about are not taken with the first mention either: they wait to be asked about again on their own", async () => {
+    const toSecond = () =>
+      ephemerals().filter((posted) => posted.userId === SECOND);
+    const failedEvents = (fixture: Fixture) =>
+      db
+        .select({ id: slackInboundEvents.id })
+        .from(slackInboundEvents)
+        .where(
+          and(
+            eq(slackInboundEvents.agentId, fixture.agentId),
+            eq(slackInboundEvents.status, "failed"),
+          ),
+        );
+    // Every post of theirs tried until none waits: a thread's posts go one
+    // at a time, each to its last try.
+    const tryToTheEnd = async (fixture: Fixture) => {
+      for (
+        let look = 0;
+        look <= 3 * SLACK_INBOUND_MAX_ATTEMPTS &&
+        (await waitingEvents(fixture)).length > 0;
+        look += 1
+      ) {
+        await dueNow();
+        await drain(outboxHandler().handle);
+      }
+      expect(await waitingEvents(fixture)).toEqual([]);
+    };
+
+    test("a released mention and reply whose author Slack does not tell about are not taken with the first mention: they wait through their fourth try, end failed on the fifth, and their author is told once in the thread", async () => {
       slack.users.set(SECOND, { unread: "user_not_found" });
       try {
         const fixture = await releasedTogether();
@@ -7599,6 +7626,60 @@ describe.each(ENGINES)(
         expect((await leased()).input.text).toBe("check the build");
         expect(await mentionKindsOf(fixture)).toEqual(["member", "member"]);
         expect(await waitingEvents(fixture)).toHaveLength(3);
+        await sendOutbox();
+        expect(toSecond()).toEqual([]);
+        await tryToTheEnd(fixture);
+        // The mention's two events; the reply behind them is let go once
+        // they end.
+        expect(await failedEvents(fixture)).toHaveLength(2);
+        // Still closed: no turn of theirs.
+        expect(await mentionTurnsOf(fixture)).toHaveLength(2);
+        await sendOutbox();
+        expect(toSecond()).toMatchObject([
+          { userId: SECOND, threadTs: "100.000100" },
+        ]);
+        expect(toSecond()[0]?.text).toContain(
+          SLACK_NOTICE_MESSAGES.en.authorUnconfirmed,
+        );
+        // Another post of theirs in the thread fails the same way, untold.
+        await deliver(
+          fixture,
+          mention("100.000600", {
+            thread_ts: "100.000100",
+            user: SECOND,
+            text: `<@${BOT_USER}> and again`,
+          }),
+        );
+        await drain(outboxHandler().handle);
+        await tryToTheEnd(fixture);
+        expect(await failedEvents(fixture)).toHaveLength(3);
+        await sendOutbox();
+        expect(toSecond()).toHaveLength(1);
+      } finally {
+        slack.users.delete(SECOND);
+      }
+    });
+
+    test("the line to an author Slack does not tell about goes to the thread when Slack will not show it to them alone", async () => {
+      slack.users.set(SECOND, { unread: "user_not_found" });
+      try {
+        const fixture = await releasedTogether();
+        await tryToTheEnd(fixture);
+        const before = threadPosts().length;
+        slack.failures.set("chat.postEphemeral", "user_not_in_channel");
+        try {
+          await sendOutbox();
+        } finally {
+          slack.failures.delete("chat.postEphemeral");
+        }
+        expect(toSecond()).toEqual([]);
+        expect(
+          threadPosts()
+            .slice(before)
+            .filter((post) =>
+              post.text?.includes(SLACK_NOTICE_MESSAGES.en.authorUnconfirmed),
+            ),
+        ).toMatchObject([{ threadTs: "100.000100" }]);
       } finally {
         slack.users.delete(SECOND);
       }

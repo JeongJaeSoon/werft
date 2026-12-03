@@ -181,7 +181,12 @@ export function createOutboxSlackNoticeSink(
         slackUserId: notice.slackUserId,
         sessionId: null,
         sessionLinkId: null,
-        body: { text: slackNoticeText(locale, notice.notice), locale, ...link },
+        body: {
+          text: slackNoticeText(locale, notice.notice),
+          locale,
+          ...link,
+          ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
+        },
         dedupeKey: `notice:${notice.onceKey}`,
       });
     },
