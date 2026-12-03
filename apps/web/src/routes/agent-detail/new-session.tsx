@@ -5,7 +5,6 @@ import type {
   Agent,
   AgentDetail,
   AgentRelease,
-  AgentSkillList,
   ConnectionOption,
   CreateSessionResponse,
 } from "@werft-ai/contracts";
@@ -23,7 +22,6 @@ import { guidanceFor } from "@werft-ai/react/components";
 import {
   Button,
   buttonVariants,
-  Code,
   Dialog,
   DialogClose,
   DialogContent,
@@ -35,7 +33,6 @@ import {
   Field,
   FieldError,
   FieldLabel,
-  Switch,
   Text,
   Textarea,
 } from "@werft-ai/ui";
@@ -48,11 +45,8 @@ import { FormError } from "../../components/auth-page.tsx";
 import { runsModel } from "../../components/connection-options.tsx";
 import { releaseLine } from "../../components/release-id.tsx";
 import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
-import { agentSkillsQuery, versionLabel } from "../skills-data.ts";
 
 const utf8 = new TextEncoder();
-// The create request's `extensions.enable` limit.
-const ENABLE_MAX = 32;
 
 type AgentBlock = "archived" | "paused" | "noRelease";
 type ReleaseBlock = "connection";
@@ -127,8 +121,6 @@ export interface NewSessionStart {
   readonly line: ReactNode | undefined;
   /** The Release tab is where the reason is fixed. */
   readonly fixedOnReleaseTab: boolean;
-  /** The active release's engine takes no skills: none is offered. */
-  readonly skillsUnsupported: boolean;
 }
 
 export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
@@ -143,13 +135,11 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
   const stopped = consolePolicyBlock(detail.agent);
   const unreadable = unreadableActiveRelease(detail);
   const releaseId = unreadable === null ? (release?.id ?? null) : null;
-  const skillsUnsupported = takesNoSkills(release);
   const blocked = (reason: string | undefined) => ({
     releaseId,
     reason,
     line: reason,
     fixedOnReleaseTab: false,
-    skillsUnsupported,
   });
   // One reason at a time, in this order: the next shows once it is lifted.
   if (scopeReason !== undefined) return blocked(scopeReason);
@@ -166,7 +156,6 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
       reason: say(false),
       line: say(true),
       fixedOnReleaseTab: true,
-      skillsUnsupported,
     };
   }
   const refused = release
@@ -203,56 +192,11 @@ export function NewSessionReason({
 type CreateBody = {
   agent_release_id: string;
   message: string;
-  extensions?: { enable: string[] };
 };
 type Attempt = {
   readonly key: string;
   readonly body: CreateBody;
-  /** The names of the skills it turned on, as the dialog showed them. */
-  readonly skills: readonly string[];
 };
-type AgentSkill = AgentSkillList["items"][number];
-
-/**
- * The optional skills a session of this agent may turn on, by the scope that
- * decides each name: a workspace `required` or `forbidden` holds, otherwise
- * the agent's own attachment does. The server judges again at create.
- */
-export function optionalSkills(items: readonly AgentSkill[]): AgentSkill[] {
-  const holds = (item: AgentSkill | undefined) =>
-    item?.scope === "workspace" &&
-    (item.mode === "required" || item.mode === "forbidden");
-  // As the server does, a row a new session leaves out drops before the
-  // scopes are weighed: a repository skill switched off or withdrawn (a
-  // server from before says nothing), and an optional row no session could
-  // use (no version, or one not approved).
-  const usable = items.filter(
-    (item) =>
-      (item.mode === "forbidden" ||
-        (item.availability !== "hidden" &&
-          item.availability !== "withdrawn")) &&
-      (item.mode !== "optional" ||
-        (item.version !== null && item.version.review === "approved")),
-  );
-  // The list's order is not a precedence: decide per name over both scopes.
-  const deciding = new Map<string, AgentSkill>();
-  for (const item of usable) {
-    const other = deciding.get(item.name);
-    if (
-      other === undefined ||
-      holds(item) ||
-      (!holds(other) && item.scope === "agent")
-    ) {
-      deciding.set(item.name, item);
-    }
-  }
-  return [...deciding.values()].filter(
-    (item) =>
-      item.mode === "optional" &&
-      item.version !== null &&
-      item.version.review === "approved",
-  );
-}
 
 const refusedByServer = (error: ApiError) =>
   error.status >= 400 && error.status < 500;
@@ -262,8 +206,6 @@ const SKILL_REFUSALS = new Set([
   "required_removed",
   "required_replaced",
   "forbidden_revived",
-  "not_optional",
-  "bundle_not_found",
   "bundle_not_approved",
   "no_current_version",
   "skill_name_collision",
@@ -301,13 +243,11 @@ function unreadableReleaseOf(error: ApiError): string | null {
 }
 
 export function NewSessionButton({
-  agentId,
   start,
 }: {
-  readonly agentId: string;
   readonly start: NewSessionStart;
 }) {
-  const { releaseId, reason, line, skillsUnsupported } = start;
+  const { releaseId, reason, line } = start;
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const queryClient = useQueryClient();
@@ -316,30 +256,12 @@ export function NewSessionButton({
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [blank, setBlank] = useState(false);
-  // By skill name: a re-read that brings a newer approved version keeps the
-  // switch on, and its label shows the version that will be sent.
-  const [enabled, setEnabled] = useState<readonly string[]>([]);
-  // Read once the dialog opens; someone who may not read the agent's skills
-  // starts sessions without the choice, as before.
-  const skills = useQuery({
-    ...agentSkillsQuery(client, agentId, open),
-    select: (list) => optionalSkills(list.items),
-  });
-  // A failed re-read keeps the last answer, so switches already on still send.
-  const listed = skills.data ?? [];
-  const offered = skillsUnsupported ? [] : listed;
-  const enable = offered
-    .filter((item) => enabled.includes(item.name))
-    .flatMap((item) => (item.version ? [item.version.id] : []));
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
   // An answer that never came may still have made the session. Sending the
   // same key and the same body gets that session back; the release may have
   // changed by then, and the server hashes the whole body.
   const unanswered = useRef<Attempt | null>(null);
-  // Only a switch the person moved changes the choice: a skills read that
-  // failed or changed meanwhile must not turn a retry into a second session.
-  const choiceMoved = useRef(false);
   const create = useMutation<CreateSessionResponse, ApiError, Attempt>({
     mutationFn: ({ key, body }) =>
       unwrap(
@@ -366,22 +288,13 @@ export function NewSessionButton({
     },
     onError: (error) => {
       if (refusedByServer(error)) unanswered.current = null;
-      // The attachments changed since the dialog read them.
-      if (skillRefusalOf(error) !== null)
-        void queryClient.invalidateQueries({
-          queryKey: agentSkillsQuery(client, agentId).queryKey,
-        });
     },
   });
   const refusal = (error: ApiError): ReactNode => {
     const skill = skillRefusalOf(error);
     if (skill !== null)
       return skill.reason === "feature_unsupported"
-        ? // Judged by what was sent, not by a release read since: a skill
-          // this request did not turn on came from a required attachment,
-          // which no switch here turns off. A refusal naming no skill gets the
-          // general line.
-          skill.bundle === "" || create.variables?.skills.includes(skill.bundle)
+        ? skill.bundle === ""
           ? t("newSession.skillsUnsupported")
           : t("newSession.skillRequiredUnsupported", { name: skill.bundle })
         : skill.reason === "skill_tool_not_allowed"
@@ -398,15 +311,10 @@ export function NewSessionButton({
       ? (guidanceFor(error.code, locale) ?? t(key))
       : t(key);
   };
-  const chosen = enable.length > 0 ? { enable } : undefined;
   // The release is left out of the match on purpose: see `unanswered`.
   const sameAsUnanswered = () => {
     const sent = unanswered.current;
-    return sent?.body.message === message &&
-      (!choiceMoved.current ||
-        JSON.stringify(sent.body.extensions) === JSON.stringify(chosen))
-      ? sent
-      : null;
+    return sent?.body.message === message ? sent : null;
   };
   // The detail may be read again while the dialog is open and carry no release
   // for a new request: say why. An unanswered one still sends as it was.
@@ -431,18 +339,10 @@ export function NewSessionButton({
         ? null
         : {
             key: crypto.randomUUID(),
-            body: {
-              agent_release_id: releaseId,
-              message,
-              ...(chosen ? { extensions: chosen } : {}),
-            },
-            skills: offered
-              .filter((item) => enabled.includes(item.name))
-              .map((item) => item.name),
+            body: { agent_release_id: releaseId, message },
           });
     if (next === null) return;
     unanswered.current = next;
-    choiceMoved.current = false;
     create.mutate(next);
   };
   return (
@@ -457,8 +357,6 @@ export function NewSessionButton({
           {t("agent.newSession")}
         </ReasonButton>
       </DialogTrigger>
-      {/* Many optional skills would push the message and the buttons off
-          a short screen; the dialog scrolls instead, as teams.tsx's does. */}
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
           <DialogHeader>
@@ -492,64 +390,6 @@ export function NewSessionButton({
                   : null}
             </FieldError>
           </Field>
-          {skillsUnsupported && listed.length > 0 ? (
-            <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-              <legend className="mb-1 font-medium text-control">
-                {t("newSession.skills")}
-              </legend>
-              <Text variant="sub" data-skills="unsupported">
-                {t("newSession.skillsEngineUnsupported")}
-              </Text>
-            </fieldset>
-          ) : null}
-          {offered.length > 0 ? (
-            <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-              <legend className="mb-1 font-medium text-control">
-                {t("newSession.skills")}
-              </legend>
-              <Text variant="sub">
-                {enable.length >= ENABLE_MAX
-                  ? t("newSession.skillsLimit", { max: ENABLE_MAX })
-                  : t("newSession.skillsHint")}
-              </Text>
-              {offered.map((item) => {
-                const on = enabled.includes(item.name);
-                const switchId = `${fieldId}-skill-${item.name}`;
-                return (
-                  <Field key={item.name} orientation="horizontal">
-                    <Switch
-                      id={switchId}
-                      aria-label={t("newSession.skillToggle", {
-                        name: item.name,
-                      })}
-                      checked={on}
-                      disabled={
-                        create.isPending || (!on && enable.length >= ENABLE_MAX)
-                      }
-                      onCheckedChange={(next) => {
-                        choiceMoved.current = true;
-                        setEnabled((now) =>
-                          next
-                            ? [...now, item.name]
-                            : now.filter((other) => other !== item.name),
-                        );
-                      }}
-                    />
-                    {/* Clicking the name moves the switch too. */}
-                    <FieldLabel
-                      htmlFor={switchId}
-                      className="wrap-anywhere font-normal"
-                    >
-                      <Code size="inherit">{item.name}</Code>
-                      {item.version
-                        ? ` · ${versionLabel(t, item.version)}`
-                        : ""}
-                    </FieldLabel>
-                  </Field>
-                );
-              })}
-            </fieldset>
-          ) : null}
           {error ? <FormError>{error}</FormError> : null}
           <DialogFooter>
             <DialogClose asChild>
