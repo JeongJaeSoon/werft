@@ -38925,6 +38925,7 @@ export interface operations {
                      *             "result": "listed",
                      *             "issues": []
                      *           },
+                     *           "checking": false,
                      *           "discovery": "marketplace",
                      *           "plugins": [
                      *             {
@@ -39052,6 +39053,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39253,6 +39255,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39411,6 +39414,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39564,6 +39568,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -39778,6 +39783,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -40024,6 +40030,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {
@@ -40272,6 +40279,7 @@ export interface operations {
                      *           "result": "listed",
                      *           "issues": []
                      *         },
+                     *         "checking": false,
                      *         "discovery": "marketplace",
                      *         "plugins": [
                      *           {

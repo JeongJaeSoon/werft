@@ -1262,6 +1262,7 @@ const EXAMPLE_SKILL_REPOSITORY = {
     result: "listed",
     issues: [],
   },
+  checking: false,
   discovery: "marketplace",
   plugins: [
     {
