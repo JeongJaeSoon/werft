@@ -185,7 +185,7 @@ export function noteUndeliveredEvent(
   });
 }
 
-const QUESTION_TOOL = "AskUserQuestion";
+export const QUESTION_TOOL = "AskUserQuestion";
 
 /**
  * What people are shown of an approval request, redacted. Redaction keeps the

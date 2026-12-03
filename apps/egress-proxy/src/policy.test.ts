@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { classified, classOf } from "@werft-ai/testkit/addresses";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
-  classifyAddress,
+  type AddressClass,
   decideEgress,
   type EgressPolicy,
   NOT_ALLOWLISTED,
@@ -206,7 +207,7 @@ describe("decideEgress", () => {
     const METADATA_NAMES = new Set(["metadata.google.internal", "metadata"]);
     // Never dialled from either list; private and loopback only from the
     // private one.
-    const NEVER = new Set([
+    const NEVER = new Set<AddressClass>([
       "link_local",
       "metadata",
       "multicast",
@@ -242,41 +243,47 @@ describe("decideEgress", () => {
           port: listedEntry.port,
         }));
     };
+    // Each address with the class it has, written here or by the model in
+    // @werft-ai/testkit/addresses, never by the classifier under test: a
+    // refusal must name the class the address really has.
+    type Answered = [address: string, kind: AddressClass | null];
     const addresses = fc.oneof(
       {
         weight: 3,
-        arbitrary: fc.constantFrom(
-          "93.184.216.34",
-          "2606:4700::1111",
-          "10.0.0.5",
-          "fd12:3456::1",
-          "127.0.0.1",
-          "::1",
-          "169.254.169.254",
-          "fd00:ec2::254",
-          "::ffff:100.100.100.200",
-          "64:ff9b::a9fe:a9fe",
-          "fd12:3456::a9fe:a9fe",
-          "169.254.1.1",
-          "fe80::1%eth0",
-          "224.0.0.1",
-          "ff02::1",
-          "0.0.0.0",
-          "::",
-          "192.0.2.1",
-          "2002:0808:0808::1",
-          "fec0::1",
-          "010.0.0.1",
-          "not-an-address",
+        arbitrary: fc.constantFrom<Answered>(
+          ["93.184.216.34", "public"],
+          ["2606:4700::1111", "public"],
+          ["172.15.255.255", "public"],
+          ["10.0.0.5", "private"],
+          ["fd12:3456::1", "private"],
+          ["127.0.0.1", "loopback"],
+          ["::1", "loopback"],
+          ["169.254.169.254", "metadata"],
+          ["fd00:ec2::254", "metadata"],
+          ["::ffff:100.100.100.200", "metadata"],
+          ["64:ff9b::a9fe:a9fe", "metadata"],
+          ["fd12:3456::a9fe:a9fe", "metadata"],
+          ["169.254.1.1", "link_local"],
+          ["fe80::1%eth0", "link_local"],
+          ["224.0.0.1", "multicast"],
+          ["239.255.255.255", "multicast"],
+          ["ff02::1", "multicast"],
+          ["0.0.0.0", "unspecified"],
+          ["::", "unspecified"],
+          ["192.0.2.1", "reserved"],
+          ["2002:0808:0808::1", "reserved"],
+          ["fec0::1", "reserved"],
+          ["010.0.0.1", null],
+          ["2130706433", null],
+          ["0x7f000001", null],
+          ["not-an-address", null],
         ),
       },
       {
         weight: 1,
-        arbitrary: fc
-          .integer({ min: 0, max: 2 ** 32 - 1 })
-          .map((n) =>
-            [24, 16, 8, 0].map((shift) => (n >>> shift) & 255).join("."),
-          ),
+        arbitrary: classified.map(
+          (drawn): Answered => [drawn[0], classOf(drawn)],
+        ),
       },
     );
     // null: the name does not resolve.
@@ -291,11 +298,11 @@ describe("decideEgress", () => {
       allow: [],
       allowPrivate: [{ host: "metadata.test", port: 80 }],
     };
-    const onPrivate = (answer: string[]) =>
+    const onPrivate = (...answer: Answered[]) =>
       [privatePolicy, { host: "metadata.test", port: 80 }, answer] as [
         EgressPolicy,
         { host: string; port: number },
-        string[] | null,
+        Answered[] | null,
       ];
     const examples = [
       // Each cloud's documented metadata address.
@@ -314,18 +321,20 @@ describe("decideEgress", () => {
         "fd00:42::42",
         "fe80::a9fe:a9fe",
         "fd00:a9fe:a9fe::1",
-      ].map((address) => onPrivate([address])),
+      ].map((address) => onPrivate([address, "metadata"])),
       // A ULA carrying 169.254.169.254, and ones that only look like it.
-      ...[
-        "fd12:3456::a9fe:a9fe",
-        "fc00:a9fe:a9fe::",
-        "FD12:3456:0:0:0:0:A9FE:A9FE",
-        "fd12:3456::a9fe:a9fe%eth0",
-        "fd12:a9fe::1",
-        "fd12:a9fe:1:a9fe::1",
-        "fd12:3:a9:fea9:fe00::",
-        "2606:4700::a9fe:a9fe",
-      ].map((address) => onPrivate([address])),
+      ...(
+        [
+          ["fd12:3456::a9fe:a9fe", "metadata"],
+          ["fc00:a9fe:a9fe::", "metadata"],
+          ["FD12:3456:0:0:0:0:A9FE:A9FE", "metadata"],
+          ["fd12:3456::a9fe:a9fe%eth0", "metadata"],
+          ["fd12:a9fe::1", "private"],
+          ["fd12:a9fe:1:a9fe::1", "private"],
+          ["fd12:3:a9:fea9:fe00::", "private"],
+          ["2606:4700::a9fe:a9fe", "public"],
+        ] satisfies Answered[]
+      ).map((answered) => onPrivate(answered)),
       // Metadata in other spellings, behind a private address that passes.
       ...[
         "fd00:ec2::254%eth0",
@@ -333,7 +342,9 @@ describe("decideEgress", () => {
         "::ffff:6464:64c8",
         "64:ff9b::6464:64c8",
         "64:ff9b::a9fe:a9fe",
-      ].map((address) => onPrivate(["10.0.0.5", address])),
+      ].map((address) =>
+        onPrivate(["10.0.0.5", "private"], [address, "metadata"]),
+      ),
       // All of link-local.
       ...[
         "169.254.0.1",
@@ -342,11 +353,12 @@ describe("decideEgress", () => {
         "fe80::1%eth0",
         "febf:ffff::1",
         "::ffff:169.254.1.1",
-      ].map((address) => onPrivate([address])),
+      ].map((address) => onPrivate([address, "link_local"])),
     ];
 
     await assertProperty(
-      fc.asyncProperty(cases, async ([lists, destination, answer]) => {
+      fc.asyncProperty(cases, async ([lists, destination, answered]) => {
+        const answer = answered?.map(([address]) => address) ?? null;
         const decision = await decideEgress(
           lists,
           destination,
@@ -365,9 +377,7 @@ describe("decideEgress", () => {
           : on(lists.allowPrivate)
             ? "private"
             : null;
-        const classes = (answer ?? []).map((address) =>
-          classifyAddress(address),
-        );
+        const classes = (answered ?? []).map(([, kind]) => kind);
         const unfit = classes.findIndex(
           (kind) =>
             kind === null ||
@@ -410,10 +420,19 @@ describe("decideEgress", () => {
             failure: "unresolved",
           });
         } else {
-          // Refused for the first address that does not fit, wherever it sits.
-          expect(unfit).toBeGreaterThanOrEqual(0);
-          expect(decision.failure).toBe("denied");
-          expect(decision.reason.startsWith(`${answer[unfit]} is `)).toBe(true);
+          // Refused for the first address that does not fit, wherever it
+          // sits, and for what it is.
+          const [address, kind] = answered?.[unfit] ?? [];
+          expect(decision).toEqual({
+            allowed: false,
+            failure: "denied",
+            reason:
+              kind === null
+                ? `${address} is not an IP address`
+                : kind !== undefined && NEVER.has(kind)
+                  ? `${address} is ${kind}`
+                  : `${address} is ${kind}, not public`,
+          });
         }
       }),
       { examples: examples.map((example) => [example]) },

@@ -39,6 +39,11 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   // worker-host.ts holds a session allow and asks `/allow-check` before
   // each call it covers; the engine is never handed the rule.
   session_allow_check: true,
+  // The Claude adapter puts a call auto mode refused to a person when
+  // `runtime_config.classifier_approval` says so (composition.ts).
+  classifier_approval: true,
+  // takeGrant spends a grant only under the policy its `policy_digest` names.
+  grant_policy: true,
   // composition.ts reads the project settings switch by either name.
   repository_instructions: true,
 };

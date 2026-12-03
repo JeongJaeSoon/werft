@@ -129,6 +129,7 @@ export {
   PROVIDER_EXCHANGE_LEASE_MS,
   reconcileProviderExchanges,
 } from "./limits/provider-exchanges.ts";
+export * from "./memory/memory-store.ts";
 export * from "./migration-head.ts";
 export * from "./queries.ts";
 export * from "./scheduler/scheduler-store.ts";

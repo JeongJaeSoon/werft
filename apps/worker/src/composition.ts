@@ -294,6 +294,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.skip_web_fetch_preflight === true
         ? { skipWebFetchPreflight: true as const }
         : {}),
+      ...(launch.runtimeConfig.classifier_approval === true
+        ? { classifierApproval: true as const }
+        : {}),
       ...(maxBudgetUsd === undefined ? {} : { maxBudgetUsd }),
       ...(launch.gitEnvironment === undefined
         ? {}

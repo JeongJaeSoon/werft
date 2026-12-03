@@ -14,6 +14,12 @@ import type {
   RuntimeProcessObserver,
   ToolDecisionObserver,
 } from "@werft-ai/runtime-core";
+import {
+  allowedNote,
+  ClassifierGrants,
+  classifierOf,
+  heldAsk,
+} from "./classifier-grants.ts";
 import type { ClaudeRuntimeConfig } from "./config.ts";
 import type { DriverRun, RuntimeHooks } from "./driver.ts";
 import { engineAllowedTools, modeSettings } from "./engine-settings.ts";
@@ -115,6 +121,22 @@ const ADMISSION_GUARD_REFUSED =
 
 const SKILL_SET_UNCONFIRMED =
   "The engine's skills did not match the session's, so no tool runs in it. This is not a user decision.";
+
+const CLASSIFIER_REFUSAL_STANDS =
+  "Auto mode refused this call earlier in this turn and it was not allowed after that, so it was not run again. Do not retry it in this turn.";
+
+const CLASSIFIER_ALLOW_REASON =
+  "A person allowed this call once after auto mode refused it";
+
+// The longest a request may wait (pending_request_ttl_sec, 7 days), with room
+// for its registration.
+const CLASSIFIER_HOOK_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
+
+function recordOf(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
 
 /** The SDK driver `ClaudeAgentRuntime` wraps. */
 export class ClaudeSdkRuntime {
@@ -300,15 +322,72 @@ export function buildSdkOptions(
       },
     };
   };
-  const settleRefused: HookCallback = async (input) => {
-    if ("tool_use_id" in input) {
-      if (notes.delete(input.tool_use_id)) {
-        hooks.noteSettled?.(input.tool_use_id, false);
-      }
-      ledger.toolSettled(input.tool_use_id);
-      decisions.refusedByEngine(input.tool_use_id);
+  const grants = new ClassifierGrants();
+  // Calls a person allowed whose batch has not reached the model yet.
+  const untold = new Set<string>();
+  ledger.onResult(() => {
+    grants.turnEnded();
+    untold.clear();
+  });
+  const settleRefused: HookCallback = async (input, _toolUseId, { signal }) => {
+    if (!("tool_use_id" in input)) return {};
+    if (notes.delete(input.tool_use_id)) {
+      hooks.noteSettled?.(input.tool_use_id, false);
     }
-    return {};
+    ledger.toolSettled(input.tool_use_id);
+    decisions.refusedByEngine(input.tool_use_id);
+    if (
+      config.classifierApproval !== true ||
+      input.hook_event_name !== "PermissionDenied"
+    ) {
+      return {};
+    }
+    // The call a person's allow went to was refused anyway: that allow is
+    // spent, and the refusal stands without asking again.
+    if (grants.dropReserved(input.tool_use_id)) return {};
+    const tool = input.tool_name;
+    const toolInput = recordOf(input.tool_input);
+    const key = grants.keyOf(tool, toolInput, input.agent_id);
+    if (key === null || grants.wasRefused(key) || !permittedTools.has(tool)) {
+      return {};
+    }
+    // The engine holds the refusal until this returns, and the model hears
+    // of it only then.
+    const decision = await hooks.onPermission({
+      input: toolInput,
+      requestId: `permission-denied:${input.tool_use_id}`,
+      signal,
+      tool,
+      toolUseId: input.tool_use_id,
+      classifier: classifierOf(input.reason),
+    });
+    if (decision.behavior !== "allow" || decision.approval === undefined) {
+      grants.refuse(key);
+      return {};
+    }
+    grants.allow(key, decision.approval);
+    untold.add(input.tool_use_id);
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PermissionDenied" as const,
+        retry: true,
+      },
+    };
+  };
+  // The engine's retry note leaves the retry to whether the user asked for
+  // the call; the model hears from this that a person allowed it.
+  const tellAllowed: HookCallback = async (input) => {
+    if (input.hook_event_name !== "PostToolBatch") return {};
+    const allowed = input.tool_calls.filter((call) =>
+      untold.delete(call.tool_use_id),
+    );
+    if (allowed.length === 0) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PostToolBatch" as const,
+        additionalContext: allowedNote(allowed),
+      },
+    };
   };
   const append = systemPromptAppend(config) ?? "";
   return {
@@ -334,6 +413,23 @@ export function buildSdkOptions(
       if (!permittedTools.has(tool)) {
         return deny("Tool is outside the server allowlist", "not_permitted");
       }
+      // The call PreToolUse handed a person's allow to, after auto mode
+      // refused the same call.
+      const granted = grants.take(
+        options.toolUseID,
+        grants.keyOf(tool, toolInput, options.agentID),
+      );
+      if (granted !== undefined) {
+        decisions.decide({
+          toolUseId: options.toolUseID,
+          tool,
+          input: toolInput,
+          decision: "allow",
+          basis: "approval",
+          approval: granted,
+        });
+        return { behavior: "allow" as const, toolUseID: options.toolUseID };
+      }
       // Every permission prompt the engine raises goes to a person: what the
       // engine and its auto classifier did not let through is not judged here.
       const admission = ledger.permissionStarting(options.toolUseID);
@@ -355,6 +451,7 @@ export function buildSdkOptions(
           tool,
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
+          ...(heldAsk(options) ? { held: true as const } : {}),
         });
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {
@@ -432,6 +529,13 @@ export function buildSdkOptions(
                   .catch(() => null);
                 if (refusal !== null) return deny(refusal, "hook_deny");
               }
+              const grantKey =
+                config.classifierApproval === true
+                  ? grants.keyOf(toolName, toolInput, input.agent_id)
+                  : null;
+              if (grantKey !== null && grants.wasRefused(grantKey)) {
+                return deny(CLASSIFIER_REFUSAL_STANDS, "hook_deny");
+              }
               // A guard that lands while another is awaited is awaited too:
               // the call is admitted only past whichever the host holds now.
               let passed: ((id: string) => Promise<void>) | undefined;
@@ -448,6 +552,21 @@ export function buildSdkOptions(
               const admission = ledger.toolStarting(input.tool_use_id);
               if (!admission.allowed)
                 return deny(admission.message, "hook_deny");
+              // A person allowed this call once after auto mode refused it:
+              // asking sends it to canUseTool, which spends the allow, in
+              // place of the check that refused it. Rules still come first.
+              if (
+                grantKey !== null &&
+                grants.reserve(grantKey, input.tool_use_id)
+              ) {
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: "PreToolUse" as const,
+                    permissionDecision: "ask" as const,
+                    permissionDecisionReason: CLASSIFIER_ALLOW_REASON,
+                  },
+                };
+              }
               // A tool the platform's allow rule names is credited to it once
               // it ran; a same-name ask goes to canUseTool, which reports
               // the person's answer instead.
@@ -468,7 +587,19 @@ export function buildSdkOptions(
       ],
       PostToolUse: [{ hooks: [settle] }],
       PostToolUseFailure: [{ hooks: [settle] }],
-      PermissionDenied: [{ hooks: [settleRefused] }],
+      PermissionDenied: [
+        {
+          hooks: [settleRefused],
+          // Long enough for the longest wait an installation may set: the
+          // request's own expiry ends the wait, never this.
+          ...(config.classifierApproval === true
+            ? { timeout: CLASSIFIER_HOOK_TIMEOUT_SEC }
+            : {}),
+        },
+      ],
+      ...(config.classifierApproval === true
+        ? { PostToolBatch: [{ hooks: [tellAllowed] }] }
+        : {}),
     },
     ...(config.maxBudgetUsd === undefined
       ? {}

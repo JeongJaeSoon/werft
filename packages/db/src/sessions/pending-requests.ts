@@ -9,6 +9,7 @@ import {
   type PendingRememberRule,
   type PendingRequest,
   pendingQuestionSchema,
+  permissionClassifierSchema,
   presentPendingRequest,
   questionAnswerMismatch,
   sessionMessageSchema,
@@ -94,6 +95,8 @@ type StoredPayload =
       input: NonNullable<unknown> | null;
       /** The rules the run offered to keep for the session; never listed by the API. */
       remember_offer?: PendingRememberRule[];
+      /** Auto mode refused the call; listed as it is. */
+      classifier?: unknown;
     }
   | { kind: "question"; questions: PendingQuestion[] };
 
@@ -445,9 +448,19 @@ function publicPendingRequest(row: {
     park_at: row.parkAt?.toISOString() ?? null,
     group: String(row.turnSequence),
   };
-  return payload.kind === "permission"
-    ? { ...base, kind: "permission", tool: payload.tool, input: payload.input }
-    : { ...base, kind: "question", questions: payload.questions };
+  if (payload.kind !== "permission") {
+    return { ...base, kind: "question", questions: payload.questions };
+  }
+  const classifier = permissionClassifierSchema.safeParse(
+    payload.classifier,
+  ).data;
+  return {
+    ...base,
+    kind: "permission",
+    tool: payload.tool,
+    input: payload.input,
+    ...(classifier === undefined ? {} : { classifier }),
+  };
 }
 
 const NOTE_NOT_ACCEPTED =
@@ -461,6 +474,14 @@ function answerMismatch(
     return `A ${answer.kind} answer cannot settle a ${payload.kind} request`;
   }
   if (answer.kind === "permission") {
+    // Its allow is for one more call; nothing makes it last the session.
+    if (
+      answer.remember !== undefined &&
+      payload.kind === "permission" &&
+      payload.classifier !== undefined
+    ) {
+      return "A call auto mode refused is allowed once, never for the session";
+    }
     // Nothing offered, nothing to keep: the worker would drop it, and the
     // person would believe a rule exists that does not.
     if (
@@ -649,6 +670,7 @@ export function createPostgresPendingRequests(
         tool?: unknown;
         input?: unknown;
         questions?: unknown;
+        classifier?: unknown;
       };
       const answer = row.answer as {
         decision?: unknown;
@@ -696,12 +718,16 @@ export function createPostgresPendingRequests(
       };
       if (payload.kind === "permission" && typeof payload.tool === "string") {
         const input = payload.input ?? null;
+        const classifier = permissionClassifierSchema.safeParse(
+          payload.classifier,
+        ).data;
         return {
           ...base,
           kind: "permission",
           tool: payload.tool,
           input,
           context: await toolSummaryContext(db, sessionId, payload.tool, input),
+          ...(classifier === undefined ? {} : { classifier }),
         };
       }
       const questions = pendingQuestionSchema

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { INSTRUCTION_PATTERNS } from "../../text-checks.ts";
 import type { CanonicalBundleFile } from "../bundles/bundle-validator.ts";
 import {
   checkBaseline,
   checkSkillVersion,
-  INSTRUCTION_PATTERNS,
   LARGE_CHANGE_LINES,
   plainTextHostExtractor,
   plainTextHosts,
