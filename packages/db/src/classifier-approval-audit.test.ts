@@ -20,6 +20,7 @@ import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import {
   createPostgresPendingRequests,
   createPostgresWorkerUnitOfWork,
+  expireParkedGroups,
 } from "./index.ts";
 import * as schema from "./schema.ts";
 import {
@@ -31,7 +32,7 @@ import {
   turns,
 } from "./schema.ts";
 import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { testWorkerGateway } from "./testing/gateway.ts";
+import { testWorkerGateway, workerOf } from "./testing/gateway.ts";
 import { launchSession } from "./testing/launches.ts";
 import { claimedSession } from "./testing/sessions.ts";
 import { testSessionCatalog } from "./testing/spec-pins.ts";
@@ -39,7 +40,8 @@ import { testSessionCatalog } from "./testing/spec-pins.ts";
 /**
  * A call auto mode refused and a person allowed once: the run makes the same
  * call again under a new id, and no grant row stands for it. The audit grounds
- * that one call in the request; anything else stays unverified.
+ * that one call in the request; anything else stays unverified. Also what the
+ * trail holds of a call a park cut, whatever the person then answered.
  */
 
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -91,7 +93,14 @@ type Running = Awaited<ReturnType<typeof running>>;
 
 async function running() {
   const owner = testCaller(crypto.randomUUID());
-  const worker = await claimedSession(db, gateway, owner);
+  return delivered(owner, await claimedSession(db, gateway, owner));
+}
+
+// The worker's next input taken: the turn it now runs.
+async function delivered(
+  owner: ReturnType<typeof testCaller>,
+  worker: Awaited<ReturnType<typeof claimedSession>>,
+) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   const scope: WorkerScope & { turn_id: string } = {
@@ -111,104 +120,104 @@ async function running() {
   return { ...worker, owner, scope, turnRowId: turn.id, sequence: 0 };
 }
 
-describe("the call a person let through after auto mode refused it", () => {
-  async function ask(
-    run: Running,
-    options: {
-      classifier?: boolean;
-      answer?: "allow" | "deny";
-      attemptId?: string;
-      expired?: boolean;
-    } = {},
-  ): Promise<string> {
-    const requestId = `req_${crypto.randomUUID()}`;
-    await db.insert(pendingRequests).values({
-      requestId,
-      sessionId: run.sessionId,
-      turnId: run.turnRowId,
-      attemptId: options.attemptId ?? run.scope.attempt_id,
+async function ask(
+  run: Running,
+  options: {
+    classifier?: boolean;
+    answer?: "allow" | "deny";
+    attemptId?: string;
+    expired?: boolean;
+  } = {},
+): Promise<string> {
+  const requestId = `req_${crypto.randomUUID()}`;
+  await db.insert(pendingRequests).values({
+    requestId,
+    sessionId: run.sessionId,
+    turnId: run.turnRowId,
+    attemptId: options.attemptId ?? run.scope.attempt_id,
+    kind: "permission",
+    payload: {
       kind: "permission",
-      payload: {
-        kind: "permission",
-        tool: "Bash",
-        input: { command: "ls ~/.ssh" },
-        ...(options.classifier === false ? {} : { classifier: REFUSED }),
-      },
-      inputHash: CALL_HASH,
-      expiresAt: new Date(Date.now() + (options.expired ? -1_000 : 600_000)),
       tool: "Bash",
-      toolUseId: "toolu_refused",
-      ...(options.answer === undefined
-        ? {}
-        : {
-            answer: { decision: options.answer },
-            answeredAt: new Date(),
-            resolvedAt: new Date(),
-            answeredBy: { kind: "user", user_id: crypto.randomUUID() },
-            answerSurface: "web",
-            answerDecisionId: crypto.randomUUID(),
-          }),
-    });
-    return requestId;
-  }
-
-  const again = (
-    requestId: string,
-    toolUseId = "toolu_again",
-    overrides: Partial<ToolDecisionReport> = {},
-  ): ToolDecisionReport => ({
-    call_key: `t:${toolUseId}`,
-    tool_name: "Bash",
-    tool_use_id: toolUseId,
-    input_sha256: INPUT_SHA,
-    input_bytes: 21,
-    decision: "allow",
-    basis: "approval",
-    pending_request_id: requestId,
-    approval_input_hash: CALL_HASH,
-    ...overrides,
+      input: { command: "ls ~/.ssh" },
+      ...(options.classifier === false ? {} : { classifier: REFUSED }),
+    },
+    inputHash: CALL_HASH,
+    expiresAt: new Date(Date.now() + (options.expired ? -1_000 : 600_000)),
+    tool: "Bash",
+    toolUseId: "toolu_refused",
+    ...(options.answer === undefined
+      ? {}
+      : {
+          answer: { decision: options.answer },
+          answeredAt: new Date(),
+          resolvedAt: new Date(),
+          answeredBy: { kind: "user", user_id: crypto.randomUUID() },
+          answerSurface: "web",
+          answerDecisionId: crypto.randomUUID(),
+        }),
   });
+  return requestId;
+}
 
-  async function append(run: Running, decisions: ToolDecisionReport[]) {
-    run.sequence += 1;
-    await gateway.appendEvents(
-      run.principal,
-      appendEventsRequestSchema.parse({
-        ...run.scope,
-        batch_key: `${run.scope.attempt_id}:${run.sequence}-${run.sequence}`,
-        events: [
-          {
-            event: "status",
-            data: { phase: "running" },
-            occurred_at: "2026-01-01T00:00:00.000Z",
-            source_sequence: run.sequence,
-          },
-        ],
-        tool_decisions: decisions,
-      }),
+const again = (
+  requestId: string,
+  toolUseId = "toolu_again",
+  overrides: Partial<ToolDecisionReport> = {},
+): ToolDecisionReport => ({
+  call_key: `t:${toolUseId}`,
+  tool_name: "Bash",
+  tool_use_id: toolUseId,
+  input_sha256: INPUT_SHA,
+  input_bytes: 21,
+  decision: "allow",
+  basis: "approval",
+  pending_request_id: requestId,
+  approval_input_hash: CALL_HASH,
+  ...overrides,
+});
+
+async function append(run: Running, decisions: ToolDecisionReport[]) {
+  run.sequence += 1;
+  await gateway.appendEvents(
+    run.principal,
+    appendEventsRequestSchema.parse({
+      ...run.scope,
+      batch_key: `${run.scope.attempt_id}:${run.sequence}-${run.sequence}`,
+      events: [
+        {
+          event: "status",
+          data: { phase: "running" },
+          occurred_at: "2026-01-01T00:00:00.000Z",
+          source_sequence: run.sequence,
+        },
+      ],
+      tool_decisions: decisions,
+    }),
+  );
+}
+
+async function audits(run: Running) {
+  const rows = await db
+    .select()
+    .from(toolCallAudits)
+    .where(
+      and(
+        eq(toolCallAudits.sessionId, run.sessionId),
+        eq(toolCallAudits.phase, "decided"),
+      ),
     );
-  }
+  return new Map(rows.map((row) => [row.callKey, row]));
+}
 
-  async function audits(run: Running) {
-    const rows = await db
-      .select()
-      .from(toolCallAudits)
-      .where(
-        and(
-          eq(toolCallAudits.sessionId, run.sessionId),
-          eq(toolCallAudits.phase, "decided"),
-        ),
-      );
-    return new Map(rows.map((row) => [row.callKey, row]));
-  }
+const UNVERIFIED = {
+  decision: "unknown",
+  basis: "approval_unverified",
+  pendingRequestId: null,
+  answeredBy: null,
+};
 
-  const UNVERIFIED = {
-    decision: "unknown",
-    basis: "approval_unverified",
-    pendingRequestId: null,
-    answeredBy: null,
-  };
-
+describe("the call a person let through after auto mode refused it", () => {
   test("is recorded as allowed by the person, with the request they answered", async () => {
     const run = await running();
     const requestId = await ask(run, { answer: "allow" });
@@ -283,32 +292,191 @@ describe("the call a person let through after auto mode refused it", () => {
   });
 });
 
+async function register(
+  run: Running,
+  request: RegisterPendingRequest["request"],
+  inputHash = CALL_HASH,
+  announce?: RegisterPendingRequest["announce"],
+): Promise<string> {
+  const requestId = `req_${crypto.randomUUID()}`;
+  await gateway.registerPending(run.principal, {
+    ...run.scope,
+    request_id: requestId,
+    input_hash: inputHash,
+    request,
+    ...(announce === undefined ? {} : { announce }),
+  });
+  return requestId;
+}
+
+function answer(
+  run: Running,
+  body: Omit<PostSessionAnswerRequest & { kind: "permission" }, "kind">,
+) {
+  return service.answer(run.owner, run.sessionId, {
+    idempotencyKey: crypto.randomUUID(),
+    body: { kind: "permission", ...body },
+  });
+}
+
+// A park as finalize commits it, then the execution goes.
+async function park(run: Running, requestIds: string[]) {
+  const [turn] = await db
+    .update(turns)
+    .set({
+      status: "interrupted",
+      endedAt: sql`now()`,
+      terminalReason: "input_wait_parked",
+    })
+    .where(eq(turns.id, run.turnRowId))
+    .returning({ id: turns.id });
+  if (!turn) throw new Error("no turn");
+  await db
+    .update(pendingRequests)
+    .set({ parkedAt: sql`now()` })
+    .where(inArray(pendingRequests.requestId, requestIds));
+  await db.delete(queueMessages).where(eq(queueMessages.turnId, turn.id));
+  await db.insert(checkpoints).values({
+    sessionId: run.sessionId,
+    revision: 0,
+    manifestRef: `manifests/${run.sessionId}/0`,
+    manifestSha256: "c".repeat(64),
+    parentRevision: null,
+    turnId: turn.id,
+  });
+  await db
+    .update(sessions)
+    .set({ checkpointRevision: 0 })
+    .where(eq(sessions.id, run.sessionId));
+  await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+    executionId: run.executionId,
+    now: new Date(),
+  });
+  await db
+    .update(sessions)
+    .set({
+      admissionState: "paused",
+      status: "idle",
+      pauseReason: "awaiting_input",
+    })
+    .where(eq(sessions.id, run.sessionId));
+}
+
+// The next worker's claim of a session whose park closed.
+async function claimAgain(sessionId: string) {
+  const { executionId, generation, nonce } = await launchSession(db, {
+    sessionId,
+  });
+  const claimed = await gateway.bootstrapClaim(
+    { kind: "bootstrap" },
+    {
+      capabilities: { grant_policy: true },
+      execution_id: executionId,
+      execution_generation: generation,
+      credential: { kind: "launch_nonce", nonce },
+    },
+  );
+  const worker = workerOf(claimed, executionId);
+  if (claimed.restore !== null) {
+    await gateway.ready(worker.principal, {
+      ...worker.scope,
+      restored_revision: claimed.restore.revision,
+    });
+  }
+  return { claimed, worker };
+}
+
+describe("a call a park cut", () => {
+  const PLAIN = {
+    kind: "permission",
+    tool: "Bash",
+    input: { command: "ls" },
+  } as const;
+
+  async function parked() {
+    const run = await running();
+    // Announced as a worker does, which is what writes the asked row.
+    const requestId = await register(run, PLAIN, CALL_HASH, {
+      tool_use_id: "toolu_cut",
+      tool: "Bash",
+    });
+    await park(run, [requestId]);
+    return { run, requestId };
+  }
+
+  // Every row of the session's trail: turn, phase, basis, request.
+  async function trail(sessionId: string) {
+    const rows = await db
+      .select()
+      .from(toolCallAudits)
+      .where(eq(toolCallAudits.sessionId, sessionId))
+      .orderBy(toolCallAudits.turnId, toolCallAudits.phase);
+    return rows.map((row) => [
+      row.turnId,
+      row.phase,
+      row.basis,
+      row.pendingRequestId,
+    ]);
+  }
+
+  async function requestRow(requestId: string) {
+    const [row] = await db
+      .select()
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, requestId));
+    return row;
+  }
+
+  test("a parked allow is audited on the call the resumed turn makes; the cut call keeps only its asked row", async () => {
+    const { run, requestId } = await parked();
+    await answer(run, { request_id: requestId, decision: "allow" });
+    // The test caller is an API key; a web answer also names its user.
+    await db
+      .update(pendingRequests)
+      .set({ answeredBy: { kind: "user", user_id: crypto.randomUUID() } })
+      .where(eq(pendingRequests.requestId, requestId));
+    const { worker } = await claimAgain(run.sessionId);
+    const resumed = await delivered(run.owner, {
+      sessionId: run.sessionId,
+      ...worker,
+    });
+    await append(resumed, [again(requestId, "toolu_resumed")]);
+    expect(await trail(run.sessionId)).toEqual([
+      [1, "asked", "approval_asked", requestId],
+      [2, "decided", "approval", requestId],
+    ]);
+  });
+
+  test("after a parked deny or expiry the cut call has no decided row, and the request keeps what came of it", async () => {
+    const denied = await parked();
+    await answer(denied.run, {
+      request_id: denied.requestId,
+      decision: "deny",
+    });
+    const lapsed = await parked();
+    await db
+      .update(pendingRequests)
+      .set({ expiresAt: sql`now() - interval '1 second'` })
+      .where(eq(pendingRequests.requestId, lapsed.requestId));
+    await expireParkedGroups(db, { limit: 100, dryRun: false });
+    for (const { run, requestId } of [denied, lapsed]) {
+      expect(await trail(run.sessionId)).toEqual([
+        [1, "asked", "approval_asked", requestId],
+      ]);
+    }
+    expect(await requestRow(denied.requestId)).toMatchObject({
+      answer: { decision: "deny" },
+      answeredAt: expect.any(Date),
+      answerSurface: "api",
+    });
+    expect(await requestRow(lapsed.requestId)).toMatchObject({
+      answer: null,
+      settledOutcome: "expired",
+    });
+  });
+});
+
 describe("allows a resumed turn or another session may not use", () => {
-  async function register(
-    run: Running,
-    request: RegisterPendingRequest["request"],
-    inputHash = CALL_HASH,
-  ): Promise<string> {
-    const requestId = `req_${crypto.randomUUID()}`;
-    await gateway.registerPending(run.principal, {
-      ...run.scope,
-      request_id: requestId,
-      input_hash: inputHash,
-      request,
-    });
-    return requestId;
-  }
-
-  function answer(
-    run: Running,
-    body: Omit<PostSessionAnswerRequest & { kind: "permission" }, "kind">,
-  ) {
-    return service.answer(run.owner, run.sessionId, {
-      idempotencyKey: crypto.randomUUID(),
-      body: { kind: "permission", ...body },
-    });
-  }
-
   test("a parked allow of a refused call is never handed to the resumed turn", async () => {
     const run = await running();
     const refused = await register(run, {
@@ -322,61 +490,11 @@ describe("allows a resumed turn or another session may not use", () => {
       { kind: "permission", tool: "Bash", input: { command: "ls" } },
       OTHER_HASH,
     );
-    // A park as finalize commits it, then the execution goes.
-    const [turn] = await db
-      .update(turns)
-      .set({
-        status: "interrupted",
-        endedAt: sql`now()`,
-        terminalReason: "input_wait_parked",
-      })
-      .where(eq(turns.id, run.turnRowId))
-      .returning({ id: turns.id });
-    if (!turn) throw new Error("no turn");
-    await db
-      .update(pendingRequests)
-      .set({ parkedAt: sql`now()` })
-      .where(inArray(pendingRequests.requestId, [refused, plain]));
-    await db.delete(queueMessages).where(eq(queueMessages.turnId, turn.id));
-    await db.insert(checkpoints).values({
-      sessionId: run.sessionId,
-      revision: 0,
-      manifestRef: `manifests/${run.sessionId}/0`,
-      manifestSha256: "c".repeat(64),
-      parentRevision: null,
-      turnId: turn.id,
-    });
-    await db
-      .update(sessions)
-      .set({ checkpointRevision: 0 })
-      .where(eq(sessions.id, run.sessionId));
-    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
-      executionId: run.executionId,
-      now: new Date(),
-    });
-    await db
-      .update(sessions)
-      .set({
-        admissionState: "paused",
-        status: "idle",
-        pauseReason: "awaiting_input",
-      })
-      .where(eq(sessions.id, run.sessionId));
+    await park(run, [refused, plain]);
     await answer(run, { request_id: refused, decision: "allow" });
     await answer(run, { request_id: plain, decision: "allow" });
 
-    const { executionId, generation, nonce } = await launchSession(db, {
-      sessionId: run.sessionId,
-    });
-    const claimed = await gateway.bootstrapClaim(
-      { kind: "bootstrap" },
-      {
-        capabilities: { grant_policy: true },
-        execution_id: executionId,
-        execution_generation: generation,
-        credential: { kind: "launch_nonce", nonce },
-      },
-    );
+    const { claimed } = await claimAgain(run.sessionId);
     expect(claimed.grants?.map((grant) => grant.request_id)).toEqual([plain]);
   });
 
