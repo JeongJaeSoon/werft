@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { startFakeSlackApi } from "@werft-ai/testkit/fake-slack-api";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createRowDelivery } from "./outbox-delivery.ts";
 import { createSlackBotApi } from "./slack-config-api.ts";
 import {
@@ -22,21 +23,6 @@ const here = `https://acme.slack.com/archives/${HERE}/p1700000000000100`;
 const away = `https://acme.slack.com/archives/${ELSEWHERE}/p1700000000000200`;
 
 describe("stripSlackGroupMentions", () => {
-  test.each([
-    ["<!here> look", "look"],
-    ["look <!channel>", "look"],
-    ["a <!everyone> b", "a b"],
-    ["a <!here|here> b", "a b"],
-    ["ask <!subteam^S0ONCALL|@oncall> now", "ask now"],
-    ["ask <!subteam^S0ONCALL> now", "ask now"],
-    ["@here look", "look"],
-    ["hey @channel, look", "hey, look"],
-    ["a @everyone b", "a b"],
-    ["ping _@channel_ now", "ping __ now"],
-  ])("%p loses its group mention", (text, posted) => {
-    expect(stripSlackGroupMentions(text)).toBe(posted);
-  });
-
   test("keeps a person's mention, an address and mentions in code", () => {
     const text =
       "<@U0ADA> wrote to ops@here.example: `@here <!here>` and ```\n@channel\n```";
@@ -48,47 +34,6 @@ describe("dropOutOfScopeSlackRefs", () => {
   test("keeps the conversation's own channel", () => {
     const text = `see ${here}, <${here}|this>, [this](${here}), <#${HERE}> and ${HERE}`;
     expect(dropOutOfScopeSlackRefs(text, SCOPE)).toEqual({ text, dropped: [] });
-  });
-
-  test.each([
-    [`see ${away}.`, "see ."],
-    [`see <${away}|that thread>`, "see "],
-    [`see [that](${away})`, "see "],
-    [`see <#${ELSEWHERE}|ops>`, "see "],
-    [`see ${ELSEWHERE}`, "see "],
-    [`see https://app.slack.com/client/T09OTHER22/${HERE}`, "see "],
-    [`see slack://channel?team=${TEAM}&id=${ELSEWHERE}`, "see "],
-  ])("%p loses the piece outside", (text, posted) => {
-    const result = dropOutOfScopeSlackRefs(text, SCOPE);
-    expect(result.text).toBe(posted);
-    expect(result.dropped.length).toBeGreaterThan(0);
-  });
-
-  test.each([
-    // A label of its own, Markdown or Slack's.
-    [`see [${ELSEWHERE}](https://example.com)`, "see "],
-    [`see <https://example.com|${away}>`, "see "],
-    // The same channel, encoded or in lower case.
-    [`see https://acme.slack.com/archives/%4308AWAY222/p1`, "see "],
-    [`see https://acme.slack.com/archives/${ELSEWHERE.toLowerCase()}`, "see "],
-    [`see acme.slack.com/archives/%4308AWAY222`, "see "],
-    [`see HTTPS://ACME.SLACK.COM/archives/%4308AWAY222`, "see "],
-    // In a link's fragment, on any site.
-    [`see https://example.com/#${ELSEWHERE}`, "see "],
-    [`see ${here}#${ELSEWHERE}`, "see "],
-    // In a URL that does not parse.
-    [`see https://acme.slack.com:bad/archives/${ELSEWHERE}`, "see "],
-    // Set off by underscores (italics), or past a malformed escape.
-    [`see _${ELSEWHERE}_`, "see __"],
-    [`see ${here}?x=%ZZ#%4308AWAY222`, "see "],
-    // An id in brackets of its own.
-    [`see <${ELSEWHERE}>`, "see "],
-    // Another site's link that carries the id.
-    [`see https://example.com/${ELSEWHERE}`, "see "],
-  ])("%p loses the piece written another way", (text, posted) => {
-    const result = dropOutOfScopeSlackRefs(text, SCOPE);
-    expect(result.text).toBe(posted);
-    expect(result.dropped).toEqual([ELSEWHERE]);
   });
 
   test("keeps links that name no channel, and other sites", () => {
@@ -156,13 +101,227 @@ describe("guardSlackOutboxBody", () => {
     }
   });
 
-  test.each([
-    [`@cha[x](${away})nnel look`, "look"],
-    ["@cha<!here>nnel look", "look"],
-    [`C08AW<!here>AY222 look`, " look"],
-  ])("%p: what one removal joins, the next takes", (text, posted) => {
-    expect(guardSlackOutboxBody(claim({ body: { text } })).body.text).toBe(
-      posted,
+  test("what the outbox sends names no group and no channel outside its conversation, keeps the rest, and guarding it again changes nothing", () => {
+    const OTHER_TEAM = "T09OTHER22";
+    // Each piece the guard takes out, and the ids outside the conversation it
+    // names. Group mentions name none.
+    const OUTSIDE: [piece: string, ids: string[]][] = [
+      ["<!here>", []],
+      ["<!channel>", []],
+      ["<!everyone>", []],
+      ["<!here|here>", []],
+      ["<!subteam^S0ONCALL|@oncall>", []],
+      ["<!subteam^S0ONCALL>", []],
+      ["@here", []],
+      ["@channel", []],
+      ["@everyone", []],
+      ["@Here", []],
+      ["@CHANNEL", []],
+      [away, [ELSEWHERE]],
+      [`<${away}|that thread>`, [ELSEWHERE]],
+      [`[that](${away})`, [ELSEWHERE]],
+      [`<#${ELSEWHERE}|ops>`, [ELSEWHERE]],
+      [`<#${ELSEWHERE}>`, [ELSEWHERE]],
+      [ELSEWHERE, [ELSEWHERE]],
+      [`https://app.slack.com/client/${OTHER_TEAM}/${HERE}`, [OTHER_TEAM]],
+      [`slack://channel?team=${TEAM}&id=${ELSEWHERE}`, [ELSEWHERE]],
+      [`[${ELSEWHERE}](https://example.com)`, [ELSEWHERE]],
+      [`<https://example.com|${away}>`, [ELSEWHERE]],
+      ["https://acme.slack.com/archives/%4308AWAY222/p1", [ELSEWHERE]],
+      [
+        `https://acme.slack.com/archives/${ELSEWHERE.toLowerCase()}`,
+        [ELSEWHERE],
+      ],
+      ["acme.slack.com/archives/%25%34308AWAY222", [ELSEWHERE]],
+      ["HTTPS://ACME.SLACK.COM/archives/%4308AWAY222", [ELSEWHERE]],
+      [`https://example.com/#${ELSEWHERE}`, [ELSEWHERE]],
+      [`${here}#${ELSEWHERE}`, [ELSEWHERE]],
+      [`https://acme.slack.com:bad/archives/${ELSEWHERE}`, [ELSEWHERE]],
+      [`_${ELSEWHERE}_`, [ELSEWHERE]],
+      [`${here}?x=%ZZ#%4308AWAY222`, [ELSEWHERE]],
+      [`<${ELSEWHERE}>`, [ELSEWHERE]],
+      [`https://example.com/${ELSEWHERE}`, [ELSEWHERE]],
+    ];
+    // Pieces that vanish whole, so the text either side of them joins.
+    const INNER: [piece: string, ids: string[]][] = [
+      ["<!here>", []],
+      [`[x](${away})`, [ELSEWHERE]],
+      [`<#${ELSEWHERE}|ops>`, [ELSEWHERE]],
+      [`<${away}|that>`, [ELSEWHERE]],
+    ];
+    // What a removal may join into: a group word, or the channel id cut
+    // where neither half reads as an id of its own.
+    const joined = fc
+      .tuple(
+        fc.constantFrom("@here", "@channel", "@everyone", ELSEWHERE),
+        fc.integer({ min: 1, max: 7 }),
+        fc.constantFrom(...INNER),
+      )
+      .map(([word, at, [inner, ids]]): [string, string[]] => {
+        const cut = Math.min(at, word.length - 1);
+        return [
+          word.slice(0, cut) + inner + word.slice(cut),
+          word === ELSEWHERE ? [...ids, ELSEWHERE] : ids,
+        ];
+      });
+    const CODE = ["`@here <!here>`", "```\n@channel\n```"];
+    const KEPT = [
+      "<@U0ADA>",
+      here,
+      `<${here}|this>`,
+      `[this](${here})`,
+      `<#${HERE}>`,
+      HERE,
+      "ops@here.example",
+      "https://api.slack.com/methods/chat.postMessage",
+      "https://github.com/acme/C08AWAY222x",
+      "look",
+      "done.",
+      ...CODE,
+    ];
+    type Piece = { text: string; ids: string[]; kept: boolean; top: boolean };
+    const piece = fc.oneof(
+      fc
+        .constantFrom(...OUTSIDE)
+        .map(([text, ids]): Piece => ({ text, ids, kept: false, top: true })),
+      joined.map(
+        ([text, ids]): Piece => ({ text, ids, kept: false, top: false }),
+      ),
+      fc
+        .constantFrom(...KEPT)
+        .map((text): Piece => ({ text, ids: [], kept: true, top: false })),
+    );
+    type Case = {
+      kind: SurfaceOutboxClaim["kind"];
+      text: string;
+      kept: string[];
+      refs: string[];
+      ids: string[];
+      posted?: string;
+    };
+    const cases: fc.Arbitrary<Case> = fc
+      .tuple(
+        fc.constantFrom<SurfaceOutboxClaim["kind"]>(
+          "reply",
+          "conversation_reply",
+          "instruction",
+          "input_mirror",
+        ),
+        fc.array(fc.tuple(piece, fc.constantFrom(" ", "\n", " . ", ", ")), {
+          minLength: 1,
+          maxLength: 8,
+        }),
+      )
+      .map(([kind, pieces]) => ({
+        kind,
+        text: pieces.map(([p, gap]) => p.text + gap).join(""),
+        kept: pieces.filter(([p]) => p.kept).map(([p]) => p.text),
+        refs: pieces
+          .filter(([p]) => p.top && p.ids.length > 0)
+          .map(([p]) => p.text),
+        ids: [...new Set(pieces.flatMap(([p]) => p.ids))],
+      }));
+
+    const reply = (
+      text: string,
+      posted: string,
+      ids: string[] = [],
+    ): [Case] => [{ kind: "reply", text, kept: [], refs: [], ids, posted }];
+    const examples = [
+      reply("<!here> look", "look"),
+      reply("look <!channel>", "look"),
+      reply("a <!everyone> b", "a b"),
+      reply("a <!here|here> b", "a b"),
+      reply("ask <!subteam^S0ONCALL|@oncall> now", "ask now"),
+      reply("ask <!subteam^S0ONCALL> now", "ask now"),
+      reply("@here look", "look"),
+      reply("hey @channel, look", "hey, look"),
+      reply("a @everyone b", "a b"),
+      reply("ping _@channel_ now", "ping __ now"),
+      reply(`see ${away}.`, "see .", [ELSEWHERE]),
+      reply(`see <${away}|that thread>`, "see ", [ELSEWHERE]),
+      reply(`see [that](${away})`, "see ", [ELSEWHERE]),
+      reply(`see <#${ELSEWHERE}|ops>`, "see ", [ELSEWHERE]),
+      reply(`see ${ELSEWHERE}`, "see ", [ELSEWHERE]),
+      reply(`see https://app.slack.com/client/T09OTHER22/${HERE}`, "see ", [
+        "T09OTHER22",
+      ]),
+      reply(`see slack://channel?team=${TEAM}&id=${ELSEWHERE}`, "see ", [
+        ELSEWHERE,
+      ]),
+      reply(`see [${ELSEWHERE}](https://example.com)`, "see ", [ELSEWHERE]),
+      reply(`see <https://example.com|${away}>`, "see ", [ELSEWHERE]),
+      reply("see https://acme.slack.com/archives/%4308AWAY222/p1", "see ", [
+        ELSEWHERE,
+      ]),
+      reply(
+        `see https://acme.slack.com/archives/${ELSEWHERE.toLowerCase()}`,
+        "see ",
+        [ELSEWHERE],
+      ),
+      reply("see acme.slack.com/archives/%4308AWAY222", "see ", [ELSEWHERE]),
+      reply("see HTTPS://ACME.SLACK.COM/archives/%4308AWAY222", "see ", [
+        ELSEWHERE,
+      ]),
+      reply(`see https://example.com/#${ELSEWHERE}`, "see ", [ELSEWHERE]),
+      reply(`see ${here}#${ELSEWHERE}`, "see ", [ELSEWHERE]),
+      reply(`see https://acme.slack.com:bad/archives/${ELSEWHERE}`, "see ", [
+        ELSEWHERE,
+      ]),
+      reply(`see _${ELSEWHERE}_`, "see __", [ELSEWHERE]),
+      reply(`see ${here}?x=%ZZ#%4308AWAY222`, "see ", [ELSEWHERE]),
+      reply(`see <${ELSEWHERE}>`, "see ", [ELSEWHERE]),
+      reply(`see https://example.com/${ELSEWHERE}`, "see ", [ELSEWHERE]),
+      reply(`@cha[x](${away})nnel look`, "look", [ELSEWHERE]),
+      reply("@cha<!here>nnel look", "look"),
+      reply("C08AW<!here>AY222 look", " look", [ELSEWHERE]),
+    ];
+
+    // As Slack and a browser read it: percent-encoding undone, any case.
+    const decoded = (text: string) => {
+      let value = text;
+      for (let pass = 0; pass < 5; pass++) {
+        value = value.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) =>
+          String.fromCharCode(Number.parseInt(hex, 16)),
+        );
+      }
+      return value;
+    };
+    const word = (id: string) =>
+      new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`, "i");
+    const GROUP =
+      /<!(?:here|channel|everyone)|<!subteam\^|(?<![A-Za-z0-9@.])@(?:here|channel|everyone)(?![A-Za-z0-9])/i;
+    const count = (text: string, part: string) => text.split(part).length - 1;
+
+    assertProperty(
+      fc.property(cases, ({ kind, text, kept, refs, ids, posted }) => {
+        const guarded = guardSlackOutboxBody(claim({ kind, body: { text } }));
+        const sent = guarded.body.text;
+        if (posted !== undefined) expect(sent).toBe(posted);
+        // Code shows a mention as written, and Slack does not run it there.
+        expect(
+          CODE.reduce((rest, code) => rest.replaceAll(code, ""), sent),
+        ).not.toMatch(GROUP);
+        for (const part of new Set(kept)) {
+          expect(count(sent, part)).toBeGreaterThanOrEqual(
+            count(kept.join(" "), part),
+          );
+        }
+        expect(
+          guardSlackOutboxBody(claim({ kind, body: { text: sent } })).body.text,
+        ).toBe(sent);
+        if (kind === "instruction" || kind === "input_mirror") {
+          // A person's own words keep their links; only groups go.
+          expect(guarded.dropped).toEqual([]);
+          for (const ref of refs) expect(sent).toContain(ref);
+          return;
+        }
+        expect(new Set(guarded.dropped)).toEqual(new Set(ids));
+        for (const id of [ELSEWHERE, OTHER_TEAM]) {
+          expect(decoded(sent)).not.toMatch(word(id));
+        }
+      }),
+      { examples },
     );
   });
 

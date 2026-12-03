@@ -84,6 +84,36 @@ describe("unescapeSlackText", () => {
     );
   });
 
+  test("the bot's text keeps an entity already written and escapes every other ampersand, in code too", () => {
+    const ENTITIES = ["&amp;", "&lt;", "&gt;"];
+    const pieces = fc.array(
+      fc.constantFrom(
+        "a",
+        " ",
+        "`",
+        "&",
+        ...ENTITIES,
+        "&quot;",
+        "&copy;",
+        "&amp",
+        "&gt",
+      ),
+      { maxLength: 12 },
+    );
+    assertProperty(
+      fc.property(pieces, (parts) => {
+        expect(escapeSlackControls(parts.join(""))).toBe(
+          parts
+            .map((part) =>
+              ENTITIES.includes(part) ? part : part.replaceAll("&", "&amp;"),
+            )
+            .join(""),
+        );
+      }),
+      { examples: [[["&gt;", " ", "`", "&gt;", "&lt;", "&amp;", "`"]]] },
+    );
+  });
+
   test("an escaped mention is not the bot's mention", () => {
     const raw = "&lt;@UBOT&gt; deploy &amp;&amp; test";
     expect(withoutBotMention(raw, "UBOT")).toBe(raw);
