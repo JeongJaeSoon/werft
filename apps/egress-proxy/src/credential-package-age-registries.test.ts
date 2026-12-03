@@ -230,6 +230,79 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     expect(await old.text()).toBe("file");
   });
 
+  test("an encoded spelling of a young release's path is refused as the plain one, and the registry is asked the plain path", async () => {
+    const reg = registry();
+    const { get, held } = proxy(reg.port);
+    for (const path of [
+      "/rubygems/gems/rack%2D2.0.0.gem",
+      "/rubygems/gems/rack%2d2.0.0.gem",
+      "/rubygems/gems/r%61ck-2.0.0.gem",
+      "/rubygems/gems/rack-2.0.0%2Egem",
+      "/go/example.com/!azure/mod/%40v/v1.1.0.zip",
+      "/go/example.com/!azure/mod/@v/v1.1.0%2Ezip",
+      "/go/example.com/!azure/mod/@v/v1.1.0%2einfo",
+      "/go/example.com/!azure/mod/%40v/v1.1.0.mod",
+      "/go/example.com/!azure/mod/%40latest",
+    ]) {
+      const response = await get(path);
+      const text = await response.text();
+      expect({
+        path,
+        status: response.status,
+        published: text.includes("was published"),
+      }).toEqual({ path, status: 403, published: true });
+    }
+    expect(held).toHaveLength(9);
+    const list = await get("/go/example.com/!azure/mod/%40v/list");
+    expect(await list.text()).toBe("v1.0.0\n");
+    const info = await get("/rubygems/info/r%61ck");
+    expect(await info.text()).not.toContain("2.0.0");
+    expect(reg.seen.filter((seen) => seen.path.includes("%"))).toEqual([]);
+  });
+
+  test("a path encoded twice, or one that decodes to more than a path, is refused before the registry is asked", async () => {
+    const reg = registry();
+    const { get } = proxy(reg.port);
+    for (const path of [
+      "/rubygems/gems/rack%252D2.0.0.gem",
+      "/go/example.com/!azure/mod/%2540v/v1.1.0.zip",
+      "/rubygems/gems/rack-2.0.0.gem%3Fx=1",
+      "/go/example.com/!azure/mod/@v/v1.1.0.zip%23x",
+    ]) {
+      const response = await get(path);
+      await response.body?.cancel();
+      expect({ path, status: response.status }).toEqual({ path, status: 404 });
+    }
+    expect(reg.seen).toEqual([]);
+  });
+
+  test("a package file or listing path the wait cannot read is refused, not relayed", async () => {
+    const reg = registry();
+    const { get, logged } = proxy(reg.port);
+    for (const path of [
+      "/rubygems/info/rack/",
+      "/go/example.com/!azure/mod/@v/list/",
+      "/go/example.com/!azure/mod/@latest/",
+    ]) {
+      const response = await get(path);
+      expect({
+        path,
+        status: response.status,
+        text: await response.text(),
+      }).toEqual({
+        path,
+        status: 403,
+        text: "the packages route cannot tell this path's release age\n",
+      });
+    }
+    expect(reg.seen).toEqual([]);
+    expect(
+      logged.filter(
+        (line) => line.message === "Credential route package path not judged",
+      ),
+    ).toHaveLength(3);
+  });
+
   test("the go checksum database is not filtered", async () => {
     const go = registry();
     const { get } = proxy(go.port);
