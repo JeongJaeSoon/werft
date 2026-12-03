@@ -1,6 +1,6 @@
 {
-  "id": "8de62d50-8701-4ae1-9f47-0de0713faec8",
-  "prevId": "172bcfde-57bb-4bfc-912e-83291cdf0036",
+  "id": "4948f4c7-42d6-4933-ac42-5b2bac9040c1",
+  "prevId": "8de62d50-8701-4ae1-9f47-0de0713faec8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12908,7 +12908,7 @@
       "checkConstraints": {
         "memory_harvest_refusals_reason_check": {
           "name": "memory_harvest_refusals_reason_check",
-          "value": "\"memory_harvest_refusals\".\"reason\" IN ('path', 'size', 'file_count', 'folder_size', 'secret', 'variable_value', 'sources_overflow', 'source_deleted', 'check_failed')"
+          "value": "\"memory_harvest_refusals\".\"reason\" IN ('path', 'size', 'file_count', 'folder_size', 'secret', 'variable_value', 'sources_overflow', 'source_deleted', 'check_failed', 'no_turn', 'other_agent', 'memory_off', 'memory_not_mounted', 'turn_not_read_write')"
         },
         "memory_harvest_refusals_path_check": {
           "name": "memory_harvest_refusals_path_check",
