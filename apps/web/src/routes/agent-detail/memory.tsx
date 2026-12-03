@@ -200,6 +200,14 @@ function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
         <GridTableColumnHeader>{column.path}</GridTableColumnHeader>
       </GridTableHeader>
       {rows.map((row, index) => {
+        // A folder that could not be listed is recorded as the whole turn with
+        // the path reason; it is not a name that cannot be a memory file.
+        const reasonKey: MessageKey =
+          row.path === WHOLE_TURN_PATH && row.reason === "path"
+            ? "agent.memory.reason.folderUnread"
+            : Object.hasOwn(REASON_LABEL, row.reason)
+              ? REASON_LABEL[row.reason]
+              : "agent.memory.reason.unknown";
         const path =
           row.path === WHOLE_TURN_PATH
             ? t("agent.memory.wholeTurn")
@@ -222,11 +230,7 @@ function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
             </GridTableCell>
             <GridTableCell cardLabel={column.reason} className="min-w-0">
               <Text as="span" className="min-w-0 whitespace-normal">
-                {t(
-                  Object.hasOwn(REASON_LABEL, row.reason)
-                    ? REASON_LABEL[row.reason]
-                    : "agent.memory.reason.unknown",
-                )}
+                {t(reasonKey)}
               </Text>
             </GridTableCell>
             <GridTableCell cardLabel={column.path} className="min-w-0">

@@ -47,7 +47,7 @@ When two sessions change the same line differently, both lines stay in the file,
 
 Each file not taken in, and each turn refused whole, is recorded as one line. No body is kept.
 
-- Console: the **Not taken into memory** table on the agent's **Memory** tab. Time, reason and path, newest first. When the same file was refused more than once, its first time is shown under its last. A turn refused whole shows the path `(whole turn)`.
+- Console: the **Not taken into memory** table on the agent's **Memory** tab. Time, reason and path, newest first. When the same file was refused more than once, its first time is shown under its last. A turn refused whole shows the path `(whole turn)`. A turn that ended with the memory folder itself unreadable shows it too, with the reason "The whole folder could not be read".
 - API: `GET /v1/agents/{id}/memory/refusals`. A turn refused whole has the path `(turn)`.
 
 Only workspace owners and admins and the agent's admins can see it. An API key cannot.

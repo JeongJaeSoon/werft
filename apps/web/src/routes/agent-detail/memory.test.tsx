@@ -195,6 +195,29 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     expect(path.textContent).not.toContain("파일 크기 한도를 넘음");
   });
 
+  test("a folder that could not be read as a whole says so, a folder inside it does not", async () => {
+    const at = "2026-12-03T00:00:00.000Z";
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            { path: "(turn)", reason: "path", first_at: at, last_at: at },
+            { path: "notes/", reason: "path", first_at: at, last_at: at },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const [whole, inner] = (await rowsOf(2)) as [HTMLElement, HTMLElement];
+    expect(whole.textContent).toContain("(전체)");
+    expect(whole.textContent).toContain("폴더 전체를 읽지 못함");
+    expect(whole.textContent).not.toContain("기억 파일이 될 수 없는 경로");
+    expect(inner.textContent).toContain("notes/");
+    expect(inner.textContent).toContain("기억 파일이 될 수 없는 경로");
+    expect(inner.textContent).not.toContain("폴더 전체를 읽지 못함");
+  });
+
   test("a name shaped like HTML is drawn as text and makes no element", async () => {
     const at = "2026-12-03T00:00:00.000Z";
     renderAt(TAB, {
