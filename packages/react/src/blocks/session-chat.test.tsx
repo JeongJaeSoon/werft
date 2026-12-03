@@ -27,6 +27,8 @@ const turn = (
   terminal_reason: null,
   prepended_turn_id: null,
   checkpoint_revision: null,
+  context: null,
+  timing: null,
   created_at: `2026-11-23T01:0${turn_id}:00.000Z`,
   started_at: null,
   ended_at: null,
@@ -386,6 +388,21 @@ describe("chatItems for a restore that went back to an earlier checkpoint", () =
     ).toMatchObject([
       { kind: "notice", text: "session.event.checkpointRestoreFallback" },
     ]);
+  });
+
+  test("is one line however many attempts record the same step back, and another step back is its own", () => {
+    const step = (id: string, pointer: number, restored: number) =>
+      fallback(id, {
+        attempt_id: `att-${id}`,
+        pointer_revision: pointer,
+        restored_revision: restored,
+      });
+    const items = chatItems(
+      [step("5", 6, 5), step("6", 6, 5), step("7", 6, 4), step("8", 7, 4)],
+      [],
+      (part) => part.key,
+    );
+    expect(items.map((item) => item.id)).toEqual(["5", "7", "8"]);
   });
 
   test("is no line for an event of that name without the revision it restored", () => {

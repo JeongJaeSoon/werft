@@ -237,7 +237,7 @@ describe("스킬 상세", () => {
     let attachment: Skill["workspace_attachment"] = {
       version_id: versionId(1),
       follows: false,
-      mode: "optional",
+      mode: "required",
     };
     const attachedTo = (next: Skill["workspace_attachment"]) => {
       attachment = next;
@@ -322,7 +322,7 @@ describe("스킬 상세", () => {
           workspace_attachment: {
             version_id: versionId(1),
             follows: true,
-            mode: "optional",
+            mode: "required",
           },
         }),
       ),
@@ -715,7 +715,7 @@ describe("에이전트 접근 탭의 스킬 다시 읽기", () => {
           attachment: {
             version_id: versionId(1),
             follows: false,
-            mode: "optional",
+            mode: "required",
           },
           receipt_id: RECEIPT_ID,
         }),
@@ -740,7 +740,7 @@ describe("에이전트 접근 탭의 스킬 다시 읽기", () => {
     await within(section).findByText("release-notes을(를) 지정했습니다.");
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
-      mode: "optional",
+      mode: "required",
     });
   });
 });
@@ -800,7 +800,7 @@ describe("에이전트 접근 탭의 스킬", () => {
                   {
                     name: "release-notes",
                     scope: "agent" as const,
-                    mode: "optional" as const,
+                    mode: "required" as const,
                     follows: false,
                     availability: "ok",
                     version: version(1),
@@ -818,7 +818,7 @@ describe("에이전트 접근 탭의 스킬", () => {
           attachment: {
             version_id: versionId(1),
             follows: false,
-            mode: "optional",
+            mode: "required",
           },
           receipt_id: RECEIPT_ID,
         });
@@ -848,7 +848,7 @@ describe("에이전트 접근 탭의 스킬", () => {
     await user.selectOptions(mode, "forbidden");
     expect(values()).toEqual([versionId(2), versionId(1)]);
     await user.selectOptions(versions, versionId(2));
-    await user.selectOptions(mode, "optional");
+    await user.selectOptions(mode, "required");
     expect(values()).toEqual([versionId(1)]);
     expect((versions as HTMLSelectElement).value).toBe(versionId(1));
     await user.click(within(section).getByRole("button", { name: "지정" }));
@@ -857,7 +857,7 @@ describe("에이전트 접근 탭의 스킬", () => {
     ).toBeDefined();
     expect(api.calls.find((call) => call.method === "PUT")?.body).toEqual({
       version_id: versionId(1),
-      mode: "optional",
+      mode: "required",
     });
     await waitFor(() =>
       expect(within(section).getAllByRole("listitem")).toHaveLength(2),

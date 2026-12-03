@@ -824,9 +824,18 @@ describe("the stack's database on a network added to it", () => {
       ).toBe(200);
 
       await docker(["network", "disconnect", network, postgres]);
-      const [, after] = await discover(ADDRESS);
-      expect(after).not.toBe("address_not_allowed");
-      expect(after).not.toBe("installation_hosts_unavailable");
+      // The database's own word of its addresses is of this request; what
+      // the scheduler read of its container is a watch behind.
+      const after = await poll(
+        "the detached address to be nobody's",
+        15_000,
+        async () => {
+          const [, code] = await discover(ADDRESS);
+          return code === "address_not_allowed" ? null : { code };
+        },
+        250,
+      );
+      expect(after.code).not.toBe("installation_hosts_unavailable");
     },
     TIMEOUT,
   );

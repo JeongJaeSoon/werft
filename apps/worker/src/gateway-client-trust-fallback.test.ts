@@ -113,6 +113,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
       workspace_mcp_wide: true,
       qualified_extension_names: true,
       renamed_extension_plugins: true,
+      repository_instructions: true,
       werft_mcp: true,
       session_allow_check: true,
     });
@@ -140,6 +141,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -155,6 +157,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -194,6 +197,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -209,6 +213,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -224,6 +229,7 @@ describe("claim against a control-host older than platform_tool_trust", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -301,6 +307,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -316,6 +323,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -343,6 +351,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -357,6 +366,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -402,6 +412,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -417,6 +428,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -432,6 +444,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -446,6 +459,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -473,6 +487,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -488,6 +503,7 @@ describe("claim against a control-host older than user_env", () => {
         workspace_mcp_wide: true,
         qualified_extension_names: true,
         renamed_extension_plugins: true,
+        repository_instructions: true,
         werft_mcp: true,
         session_allow_check: true,
       },
@@ -603,6 +619,22 @@ describe("claim against a control-host older than user_env", () => {
     );
     const { web_fetch_preflight, ...rest } = first ?? {};
     expect(web_fetch_preflight).toBe(true);
+    expect(second).toEqual(rest);
+  });
+
+  test("a control-host that does not know repository_instructions is claimed again without it only", async () => {
+    const { gateway, sent } = gatewayAgainst((request) =>
+      lacks(request, "repository_instructions")
+        ? json(200, claimAnswer)
+        : badRequest(refusing("repository_instructions")),
+    );
+    await gateway.bootstrapClaim(withUserEnv);
+    expect(sent).toHaveLength(2);
+    const [first, second] = sent.map(
+      (entry) => entry.body.capabilities as Record<string, unknown>,
+    );
+    const { repository_instructions, ...rest } = first ?? {};
+    expect(repository_instructions).toBe(true);
     expect(second).toEqual(rest);
   });
 

@@ -52,8 +52,41 @@ export const ACCEPTED: readonly {
   },
   {
     problem:
+      '/bootstrap-claim response $.runtime_config.project_settings<1>: the receiver requires "claude_md"; the sender may leave it out',
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
       '  /checkpoint-request response $<1>.reason: the receiver refuses "workspace_too_large"',
     why: "A blocked answer to a refused preparation repeats the reason the worker itself sent; a baseline worker never sends `workspace_too_large`, so it is never answered with it.",
     proof: "packages/platform/src/workers/worker-gateway.test.ts",
   },
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.project_settings<1>.repository_instructions: the receiver refuses this key (additionalProperties: false)",
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      '/bootstrap-claim response $.restore_runtime_configs[].project_settings<1>: the receiver requires "claude_md"; the sender may leave it out',
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].project_settings<1>.repository_instructions: the receiver refuses this key (additionalProperties: false)",
+    why: "The switch is named `repository_instructions` only for a worker that announced the `repository_instructions` capability, which a baseline worker cannot send; every other worker is handed `claude_md`, the one key it parses, with the same value. A restore config carries the same session's settings, renamed the same way.",
+    proof: "packages/platform/src/workers/worker-gateway.test.ts",
+  },
+  ...[
+    "/finalize request $.terminal.context: no branch of the receiver's union accepts the sender; the closest one refuses:",
+    "  /finalize request $.terminal.context: the sender may send any value; the receiver does not accept every value",
+    "/finalize request $.terminal.phases_ms: the sender may send any value; the receiver does not accept every value",
+  ].map((problem) => ({
+    problem,
+    why: "A worker of the baseline release builds its finalize terminal from status, reason, result, usage and cost_usd alone, never `context` or `phases_ms`; the golden finalize bodies at that release pin exactly those keys. A newer worker sends them in the shape this control-host accepts.",
+    proof: "apps/worker/src/worker-host.golden.test.ts",
+  })),
 ];

@@ -2360,6 +2360,27 @@
       "when": 1796238868408,
       "tag": "0427_drop_catalog_mcp",
       "breakpoints": true
+    },
+    {
+      "idx": 428,
+      "version": "7",
+      "when": 1796240737640,
+      "tag": "0428_slack_stop_failed_drop_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 429,
+      "version": "7",
+      "when": 1796252593977,
+      "tag": "0429_skill_optional_mode_removed",
+      "breakpoints": true
+    },
+    {
+      "idx": 432,
+      "version": "7",
+      "when": 1796258070130,
+      "tag": "0432_installation_inspected_addresses",
+      "breakpoints": true
     }
   ]
 }

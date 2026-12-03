@@ -554,17 +554,20 @@ describe("a restore that falls back to an earlier checkpoint", () => {
   const restoreBase = (
     fence: Awaited<ReturnType<typeof bind>>,
     fallback: number | null,
+    pointer = 1,
   ) =>
     createPostgresWorkerUnitOfWork(db).recordRestoreBaseAtomic({
       fence,
       now: NOW,
-      pointerRevision: 1,
+      pointerRevision: pointer,
       fallback:
         fallback === null
           ? null
           : {
               revision: fallback,
-              skipped: [{ revision: 1, reason: "manifest object is missing" }],
+              skipped: [
+                { revision: pointer, reason: "manifest object is missing" },
+              ],
             },
     });
   const fallbacks = (sessionId: string) =>
@@ -616,6 +619,35 @@ describe("a restore that falls back to an earlier checkpoint", () => {
 
     expect(await fallbacks(w.sessionId)).toHaveLength(2);
     expect(await w.outbox()).toHaveLength(1);
+  });
+
+  test("a different step back in the same session tells its thread again", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await w.thread(creator);
+    await restoreBase(await bind(w.sessionId, "att-1"), 0);
+    // What saving a later checkpoint leaves: the pointer on it, no fallback.
+    await db
+      .update(sessions)
+      .set({
+        checkpointRevision: 2,
+        checkpointFallbackRevision: null,
+        checkpointRestoreAttemptId: null,
+      })
+      .where(eq(sessions.id, w.sessionId));
+
+    // The same earlier checkpoint from a later pointer, then from that
+    // pointer to a different one.
+    expect(await restoreBase(await bind(w.sessionId, "att-2"), 0, 2)).toEqual({
+      outcome: "ok",
+    });
+    expect(await restoreBase(await bind(w.sessionId, "att-3"), 1, 2)).toEqual({
+      outcome: "ok",
+    });
+
+    expect(await fallbacks(w.sessionId)).toHaveLength(3);
+    expect(await w.outbox()).toHaveLength(3);
   });
 
   test("a restore of the latest checkpoint itself tells nobody", async () => {

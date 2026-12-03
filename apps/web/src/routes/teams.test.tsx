@@ -8,7 +8,11 @@ import {
   teamDetailSchema,
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
-import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
+import {
+  AGENT_ID,
+  agentServer,
+  TEAM_ID as MANAGING_TEAM_ID,
+} from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -2044,6 +2048,123 @@ describe("에이전트 관리자", () => {
     ).toBe(false);
   });
 
+  // The viewer is a member who administers the agent. Eve is on the managing
+  // team, Dana is not, and Fay is on both.
+  const memberPicker = (over: Record<string, () => Response> = {}) => {
+    const person = (user_id: string, name: string) => ({
+      user_id,
+      email: `${name.toLowerCase()}@example.com`,
+      display_name: name,
+      role: "member" as const,
+      added_by: USER_ID,
+      added_at: AT,
+      disabled_at: null,
+    });
+    const viewer = person(USER_ID, "Owner");
+    const fay = person(GONE_ID, "Fay");
+    const detail = (id: string, members: TeamDetail["members"]) => () =>
+      json(200, {
+        id,
+        workspace_id: WORKSPACE_ID,
+        name: id,
+        member_count: members.length,
+        created_by: USER_ID,
+        created_at: AT,
+        revision: 1,
+        members,
+      });
+    return (teamIds: string[]) =>
+      renderAt(`/agents/${AGENT_ID}?tab=admins`, {
+        ...agentServer().routes,
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        "GET /v1/my-teams": () =>
+          json(200, {
+            items: teamIds.map((id) => ({ id, name: id, role: "member" })),
+            next_cursor: null,
+          }),
+        [`GET /v1/teams/${MANAGING_TEAM_ID}`]: detail(MANAGING_TEAM_ID, [
+          viewer,
+          fay,
+          person(MATE_ID.replace("2c", "3c"), "Eve"),
+        ]),
+        [`GET /v1/teams/${TEAM_ID}`]: detail(TEAM_ID, [
+          viewer,
+          fay,
+          person(DANA_ID, "Dana"),
+        ]),
+        [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
+          json(
+            200,
+            admins({
+              users: [
+                {
+                  user_id: USER_ID,
+                  email: "owner@example.com",
+                  display_name: "Owner",
+                  created_by: USER_ID,
+                  created_at: AT,
+                },
+              ],
+            }),
+          ),
+        ...over,
+      });
+  };
+  const openPicker = async () => {
+    const picker = (await screen.findByRole("combobox", {
+      name: "관리자로 추가할 사람이나 팀",
+    })) as HTMLInputElement;
+    act(() => picker.focus());
+    const user = await setupUser();
+    await user.keyboard("{ArrowDown}");
+    return { picker, user };
+  };
+  // The picker says its empty message in the list and in its status region.
+  const shows = (text: string) => screen.queryAllByText(text).length > 0;
+  const showsSoon = (text: string) =>
+    waitFor(() => expect(shows(text)).toBe(true));
+  const NO_MATCH = "맞는 사람이나 팀이 없습니다.";
+  const NO_MATES_LEFT =
+    "추가할 수 있는 사람이 없습니다. 내가 속한 팀의 활성 구성원이 모두 이미 관리자입니다.";
+
+  test("member인 에이전트 관리자의 후보에서 담당 팀 구성원은 빠진다", async () => {
+    memberPicker()([MANAGING_TEAM_ID, TEAM_ID]);
+    const { picker, user } = await openPicker();
+    await waitFor(() =>
+      expect(optionTexts()).toEqual(["Danadana@example.com"]),
+    );
+    // Someone is left to add, so a search that misses is only a miss.
+    await user.type(picker, "zzz");
+    await showsSoon(NO_MATCH);
+    expect(shows(NO_MATES_LEFT)).toBe(false);
+  });
+
+  test("member인 에이전트 관리자에게 고를 사람이 남지 않으면 검색 전에도 검색 뒤에도 그렇게 알리고, 자리표시는 팀을 말하지 않는다", async () => {
+    memberPicker()([MANAGING_TEAM_ID]);
+    const { picker, user } = await openPicker();
+    expect(picker.placeholder).toBe("이름·이메일로 찾기");
+    await showsSoon(NO_MATES_LEFT);
+    expect(shows(NO_MATCH)).toBe(false);
+    await user.type(picker, "zzz");
+    await waitFor(() => expect(picker.value).toBe("zzz"));
+    expect(shows(NO_MATES_LEFT)).toBe(true);
+    expect(shows(NO_MATCH)).toBe(false);
+    // Why teams cannot be picked stays said under the picker.
+    expect(
+      document.getElementById(picker.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(MY_TEAMS_HINT);
+  });
+
+  test("member인 에이전트 관리자의 팀 하나를 읽지 못하면 고를 사람이 남지 않았다고 하지 않는다", async () => {
+    memberPicker({
+      [`GET /v1/teams/${TEAM_ID}`]: () => apiError(500, "INTERNAL", "boom"),
+    })([MANAGING_TEAM_ID, TEAM_ID]);
+    await openPicker();
+    await showsSoon(NO_MATCH);
+    expect(shows(NO_MATES_LEFT)).toBe(false);
+  });
+
   test("사람 고르기 칸에 키보드로 오면 그때 구성원을 읽는다", async () => {
     const { api } = renderAt(`/agents/${AGENT_ID}?tab=admins`, {
       ...agentServer().routes,
@@ -2056,6 +2177,9 @@ describe("에이전트 관리자", () => {
     const memberReads = () =>
       api.calls.filter((c) => c.path === "/v1/members").length;
     expect(memberReads()).toBe(0);
+    expect((picker as HTMLInputElement).placeholder).toBe(
+      "이름·이메일·팀 이름으로 찾기",
+    );
     act(() => picker.focus());
     await waitFor(() => expect(memberReads()).toBe(1));
     const user = await setupUser();

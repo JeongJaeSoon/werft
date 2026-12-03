@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { lstat, mkdir, mkdtemp, rm, symlink, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -140,14 +140,20 @@ export type SessionCheckpointsOptions = {
   /** The provisioned root the engine runs in, and the manifest's `cwd`. */
   workspaceRoot: string;
   /**
-   * The engine's `CLAUDE_CONFIG_DIR`. Its transcripts are moved onto the
+   * The engine's state directory. Its transcripts are moved onto the
    * workspace volume and a restore writes the resumed one there; absent, the
    * engine keeps them where it would and a resume hands it the transcript
    * through the store.
    */
-  claudeConfigDir?: string;
-  /** The engine whose checkpoints these are: its manifest codec and transcript store. */
-  runtime: Pick<RuntimeModule, "checkpointCodec" | "openTranscriptStore">;
+  engineStateDir?: string;
+  /**
+   * The engine whose checkpoints these are: its manifest codec, transcript
+   * store and where under its state directory it keeps transcripts.
+   */
+  runtime: Pick<
+    RuntimeModule,
+    "checkpointCodec" | "openTranscriptStore" | "transcriptsDirectory"
+  >;
   /** The engine's instruction files, in order of preference, a restore reads at the pinned commit. */
   instructionFiles: readonly string[];
   /**
@@ -525,13 +531,13 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       return (version === undefined ? rest : { ...rest, version }) as T;
     };
 
-    const { claudeConfigDir } = this.#options;
-    const store = this.#options.runtime.openTranscriptStore({
+    const { engineStateDir, runtime: engine } = this.#options;
+    const store = engine.openTranscriptStore({
       generation: claim.execution_generation,
       // The path only: the restore makes the directory itself, last.
-      ...(claudeConfigDir === undefined
+      ...(engineStateDir === undefined
         ? {}
-        : { engineDirectory: join(claudeConfigDir, "projects") }),
+        : { engineDirectory: engine.transcriptsDirectory(engineStateDir) }),
       inherit: {
         sessionId: manifest.resume,
         transcripts: transcriptsWith(manifest.transcripts, pinned),
@@ -692,8 +698,9 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
   }
 
   /**
-   * Where the engine keeps its transcripts, `<config dir>/projects`, moved
-   * onto the workspace volume: HOME is a tmpfs paid for out of the worker's
+   * Where the engine keeps its transcripts (its runtime module says where
+   * under its state directory), moved onto the workspace volume: HOME is a
+   * tmpfs paid for out of the worker's
    * memory, and a transcript is bounded by `MAX_TRANSCRIPT_BYTES`, not by
    * that. A link into a `workerScratch` directory, made again on every call,
    * since a restore that started over cleared the directory it pointed at.
@@ -703,17 +710,17 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
    * whose copy of record is the mirror.
    */
   async #transcriptsDirectory(): Promise<string | undefined> {
-    const { claudeConfigDir, workspaceRoot } = this.#options;
-    if (claudeConfigDir === undefined) return undefined;
-    const projects = join(claudeConfigDir, "projects");
-    const found = await lstat(projects).catch(() => null);
-    if (found !== null && !found.isSymbolicLink()) return projects;
+    const { engineStateDir, runtime, workspaceRoot } = this.#options;
+    if (engineStateDir === undefined) return undefined;
+    const transcripts = runtime.transcriptsDirectory(engineStateDir);
+    const found = await lstat(transcripts).catch(() => null);
+    if (found !== null && !found.isSymbolicLink()) return transcripts;
     const scratch = await workerScratch(workspaceRoot, "transcripts");
-    if (scratch === undefined) return found === null ? projects : undefined;
-    if (found !== null) await unlink(projects);
-    await mkdir(claudeConfigDir, { recursive: true, mode: 0o700 });
-    await symlink(scratch, projects);
-    return projects;
+    if (scratch === undefined) return found === null ? transcripts : undefined;
+    if (found !== null) await unlink(transcripts);
+    await mkdir(dirname(transcripts), { recursive: true, mode: 0o700 });
+    await symlink(scratch, transcripts);
+    return transcripts;
   }
 
   /**
