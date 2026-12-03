@@ -2732,6 +2732,57 @@ export function startCredentialProxy(
   }
 
   /**
+   * An npm version document, which names its version but not when it was
+   * published: refused while that release is young, as its tarball is,
+   * relayed as it came otherwise.
+   */
+  async function manifestForWorker(
+    response: Response,
+    headers: Headers,
+    read: { registry: "npm"; name: string },
+    cutoff: number,
+    days: number,
+    fields: Readonly<Record<string, unknown>>,
+    timesOf: (version: string) => Promise<Map<string, number> | null>,
+    onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+  ): Promise<Response> {
+    const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
+    let version: unknown = null;
+    try {
+      if (body !== null) {
+        version = (
+          JSON.parse(new TextDecoder().decode(body)) as Record<
+            string,
+            unknown
+          > | null
+        )?.version;
+      }
+    } catch {}
+    if (body === null || typeof version !== "string" || version === "") {
+      logger.warn("Credential route package document unusable", {
+        ...fields,
+        package: read.name,
+        too_large: body === null,
+      });
+      return reply(
+        502,
+        "the registry's package document could not be checked for release ages",
+        "packages",
+      );
+    }
+    const refused = await refusedYoung(
+      { registry: read.registry, name: read.name, version },
+      response,
+      cutoff,
+      days,
+      fields,
+      () => timesOf(version),
+      onHeld,
+    );
+    return refused ?? new Response(body, { status: response.status, headers });
+  }
+
+  /**
    * A Go `.info` or `@latest` answer, which names its own release time:
    * refused while that release is young, relayed as it came otherwise.
    */
@@ -3199,6 +3250,18 @@ export function startCredentialProxy(
           cutoff,
           days,
           fields,
+          onHeld,
+        );
+      }
+      if (aged.kind === "manifest" && request.method === "GET") {
+        return manifestForWorker(
+          response,
+          headers,
+          aged,
+          cutoff,
+          days,
+          fields,
+          timesOf,
           onHeld,
         );
       }

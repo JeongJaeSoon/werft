@@ -20,12 +20,16 @@ export const MAX_PACKUMENT_BYTES = 64 * 1024 * 1024;
 /** What an npm registry path reads, as far as the wait is concerned. */
 export type NpmRead =
   | { kind: "packument"; name: string }
+  // One version's document, asked by version or by dist-tag; the version
+  // it is comes in its answer.
+  | { kind: "manifest"; name: string }
   | { kind: "tarball"; name: string; version: string };
 
 // A package name with an optional scope; no segment starts with `.`, `_`
 // or `-`, which is how `/-/...` registry endpoints are told apart.
 const NAME = String.raw`(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*`;
-const PACKUMENT_PATH = new RegExp(`^/(${NAME})$`, "i");
+const PACKUMENT_PATH = new RegExp(`^/(${NAME})/?$`, "i");
+const MANIFEST_PATH = new RegExp(`^/(${NAME})/([^/-][^/]*)$`, "i");
 const TARBALL_PATH = new RegExp(`^/(${NAME})/-/([^/]+)\\.tgz$`, "i");
 
 /** The read an npm registry path is, or null for any other endpoint. */
@@ -40,6 +44,8 @@ export function npmReadOf(path: string): NpmRead | null {
   const packument = PACKUMENT_PATH.exec(decoded);
   if (packument !== null)
     return { kind: "packument", name: packument[1] ?? "" };
+  const manifest = MANIFEST_PATH.exec(decoded);
+  if (manifest !== null) return { kind: "manifest", name: manifest[1] ?? "" };
   const tarball = TARBALL_PATH.exec(decoded);
   if (tarball === null) return null;
   const name = tarball[1] ?? "";

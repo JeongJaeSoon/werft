@@ -67,7 +67,7 @@ GitHub Packages bot token을 다른 host로 보내야 할 때만 아래 값을 �
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `github-npm` route의 upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `github-rubygems` route의 upstream |
 
-공개 레지스트리의 새 버전을 며칠 기다렸다가 세션에 줄지는 API의 아래 값으로 정한다. `0`이면 기다리지 않는다. 0~3650의 정수가 아니면 API가 기동하지 않는다. 공개 npm·RubyGems·Go 레지스트리에 적용되고(GitHub Packages와 Go checksum DB는 아니다), 동작은 [격리 설명](/run-server/self-hosting/explanation/isolation)에 있다.
+공개 레지스트리의 새 버전을 며칠 기다렸다가 세션에 줄지는 API의 아래 값으로 정한다. `0`이면 기다리지 않는다. 0~3650의 정수가 아니면 API가 기동하지 않는다. 공개 npm·RubyGems·Go 레지스트리에 적용되고(GitHub Packages와 Go checksum DB는 아니다), 동작은 [격리 설명](/run-server/self-hosting/explanation/isolation)에 있다. Compose는 `docker compose`를 실행한 셸의 이 값을 API에 넘기고(api 컨테이너를 다시 만들면 바뀐다), 차트는 `api.extraEnv`로 준다.
 
 | 변수 | 기본값 | 의미 |
 |---|---|---|

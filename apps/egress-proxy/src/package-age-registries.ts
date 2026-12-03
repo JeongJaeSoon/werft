@@ -14,6 +14,7 @@ export type AgedRead =
       name: string;
       version: string;
     }
+  | { registry: "npm"; kind: "manifest"; name: string }
   | GoRead;
 
 export type GoRead = {
@@ -31,9 +32,18 @@ export function agedReadOf(registry: string, path: string): AgedRead | null {
   if (registry === "npm") {
     const read = npmReadOf(path);
     if (read === null) return null;
-    return read.kind === "packument"
-      ? { registry, kind: "listing", name: read.name }
-      : { registry, kind: "download", name: read.name, version: read.version };
+    if (read.kind === "packument") {
+      return { registry, kind: "listing", name: read.name };
+    }
+    if (read.kind === "manifest") {
+      return { registry, kind: "manifest", name: read.name };
+    }
+    return {
+      registry,
+      kind: "download",
+      name: read.name,
+      version: read.version,
+    };
   }
   if (registry === "rubygems") return rubygemsReadOf(path);
   if (registry === "go") return goReadOf(path);

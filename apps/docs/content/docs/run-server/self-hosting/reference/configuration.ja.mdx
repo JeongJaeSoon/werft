@@ -70,7 +70,7 @@ GitHub Packages bot tokenを別の host に送る必要がある場合だけ、�
 | `GITHUB_PACKAGES_NPM_URL` | `https://npm.pkg.github.com` | `github-npm` route の upstream |
 | `GITHUB_PACKAGES_RUBYGEMS_URL` | `https://rubygems.pkg.github.com` | `github-rubygems` route の upstream |
 
-公開 registry の新しいバージョンを何日待ってからセッションに渡すかは、API の次の値で決めます。`0` なら待ちません。0〜3650 の整数でなければ API は起動しません。公開の npm・RubyGems・Go registry に適用され（GitHub Packages と Go checksum DB は対象外）、動作は[分離の説明](/run-server/self-hosting/explanation/isolation)にあります。
+公開 registry の新しいバージョンを何日待ってからセッションに渡すかは、API の次の値で決めます。`0` なら待ちません。0〜3650 の整数でなければ API は起動しません。公開の npm・RubyGems・Go registry に適用され（GitHub Packages と Go checksum DB は対象外）、動作は[分離の説明](/run-server/self-hosting/explanation/isolation)にあります。Compose は `docker compose` を実行したシェルのこの値を API に渡し（api コンテナを作り直すと変わります）、チャートは `api.extraEnv` で渡します。
 
 | 変数 | 既定値 | 意味 |
 |---|---|---|

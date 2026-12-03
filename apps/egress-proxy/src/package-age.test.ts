@@ -40,10 +40,27 @@ describe("npmReadOf", () => {
       name: "@types/node",
       version: "22.1.0-rc.1",
     });
+    expect(npmReadOf("/undici-types/")).toEqual({
+      kind: "packument",
+      name: "undici-types",
+    });
+    expect(npmReadOf("/@types%2fnode/")).toEqual({
+      kind: "packument",
+      name: "@types/node",
+    });
+    expect(npmReadOf("/left-pad/1.3.0")).toEqual({
+      kind: "manifest",
+      name: "left-pad",
+    });
+    expect(npmReadOf("/@types%2fnode/latest")).toEqual({
+      kind: "manifest",
+      name: "@types/node",
+    });
     for (const other of [
       "/-/v1/search",
       "/-/npm/v1/keys",
-      "/left-pad/1.3.0",
+      "/left-pad/-",
+      "/left-pad/1.3.0/extra",
       "/left-pad/-/other-1.0.0.tgz",
       "/left-pad/-/left-pad-.tgz",
       "/%E0%A4%A",

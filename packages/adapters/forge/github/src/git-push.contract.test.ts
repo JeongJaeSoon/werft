@@ -131,8 +131,8 @@ describe("a push adding the installation's internal registry address", () => {
   const ROUTED =
     '"is-number": ["is-number@7.0.0", "http://egress-proxy:3129/packages/npm/is-number/-/is-number-7.0.0.tgz", {}],\n';
 
-  async function pushing(tip: string) {
-    const own = await createGitBundleChain(tip);
+  async function pushing(tip: string, file?: string) {
+    const own = await createGitBundleChain(tip, file);
     remotes += 1;
     const repo: RepoRef = { owner: "acme", name: `route-${remotes}` };
     await github.createRepository(repo.owner, repo.name, {
@@ -183,6 +183,20 @@ describe("a push adding the installation's internal registry address", () => {
       refusal: "internal_registry_address",
       detail: "1 files add an internal registry address",
       files: ["file.txt"],
+    });
+    expect(remote).toBeNull();
+  });
+
+  test("an npm settings file whose registry line names the route is refused", async () => {
+    const { result, remote } = await pushing(
+      "registry=http://egress-proxy:3129/packages/npm/\n",
+      ".npmrc",
+    );
+    expect(result).toEqual({
+      status: "refused",
+      refusal: "internal_registry_address",
+      detail: "1 files add an internal registry address",
+      files: [".npmrc"],
     });
     expect(remote).toBeNull();
   });
