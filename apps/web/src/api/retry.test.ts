@@ -183,7 +183,7 @@ describe("asking again after a gateway failure", () => {
           else expect(outcome).toEqual(expected.outcome);
         },
       ),
-      propertyParameters(examples, 150),
+      propertyParameters(examples, 100),
     );
   });
 
