@@ -13,7 +13,7 @@ export {
   stopSessionsWork,
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
-export { holdAttemptFence } from "./fence.ts";
+export { attemptStartedAt, holdAttemptFence } from "./fence.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
 export {
   type OutsideWrite,

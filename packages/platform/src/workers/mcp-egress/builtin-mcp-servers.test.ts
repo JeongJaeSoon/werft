@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { GITHUB_MCP_SERVER, WERFT_MCP_SERVER } from "@werft-ai/contracts";
 import type { SessionWorkspaceMcp } from "../../catalog/index.ts";
+import { attachedMcpServers } from "../../extensions/index.ts";
 import {
   type BuiltinMcpServer,
   builtinMcpServers,
-  claimedFingerprintedMcp,
-  claimedMcpServers,
   createMcpEgressRoute,
   type McpClaimSession,
+  type McpClaimWorker,
+  sessionAttachmentsOf,
 } from "./builtin-mcp-servers.ts";
 import type { McpEgressDecision } from "./mcp-egress.ts";
 
@@ -30,6 +31,17 @@ const session: McpClaimSession = {
   githubMcp: { releaseId: "rel-1", tools: ["mcp__github__get_file"] },
 };
 const worker = { trust: false, werft: true };
+const claimedMcpServers = (
+  list: readonly BuiltinMcpServer[],
+  pinned: McpClaimSession,
+  by: McpClaimWorker,
+) => attachedMcpServers(sessionAttachmentsOf(list, pinned, by), "claimed");
+const claimedFingerprintedMcp = (
+  list: readonly BuiltinMcpServer[],
+  pinned: McpClaimSession,
+  by: McpClaimWorker,
+) =>
+  attachedMcpServers(sessionAttachmentsOf(list, pinned, by), "fingerprinted");
 
 // A built-in server added by one line, with its own server code.
 const extra: BuiltinMcpServer = {

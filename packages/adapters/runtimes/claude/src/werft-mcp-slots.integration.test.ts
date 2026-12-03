@@ -232,13 +232,15 @@ describe("the places an MCP server says something, against the pinned Claude eng
       skill: false,
       prompt: false,
     });
-    // The engine offers the model its tools for reading a server's
-    // resources, but a run's allowlist hook refuses them: no release names
-    // them, so a resource (the skill file too) is out of the model's reach.
-    expect(first).toContain('"name":"ListMcpResourcesTool"');
-    expect(first).toContain('"name":"ReadMcpResourceTool"');
-    expect(results[0]).toContain("Tool is outside the server allowlist");
-    expect(results[1]).toContain("Tool is outside the server allowlist");
+    // No release names the engine's tools for reading a server's resources,
+    // so the engine neither offers them nor runs them when asked: a resource
+    // (the skill file too) is out of the model's reach.
+    expect(first).not.toContain('"name":"ListMcpResourcesTool"');
+    expect(first).not.toContain('"name":"ReadMcpResourceTool"');
+    expect(results[0]).toContain(
+      "No such tool available: ListMcpResourcesTool",
+    );
+    expect(results[1]).toContain("No such tool available: ReadMcpResourceTool");
     expect(asked).toEqual([]);
     // Prompts are never listed, and no `skills/*` method is asked: this
     // build does not speak the skills extension.

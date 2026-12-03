@@ -1,5 +1,10 @@
 import type { ReceiptActor, SlackUserKind } from "@werft-ai/contracts";
-import type { McpCallRefusalRecord, RefusalRecord } from "./mcp-egress.ts";
+import type {
+  McpCallRefusalRecord,
+  McpRefusalCap,
+  RefusalReceiptId,
+  RefusalRecord,
+} from "./mcp-egress.ts";
 
 /**
  * Why a workspace MCP server's exchange was refused. Every one is a
@@ -115,10 +120,11 @@ export interface WorkspaceMcpEgressStore {
     attemptId: string;
     server: string;
   }): Promise<WorkspaceMcpSessionState | null>;
-  /** In its own transaction; the same id twice is one receipt. */
+  /** As `McpEgressStore.recordRefusal`. */
   recordRefusal(
     record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
-  ): Promise<void>;
+    cap?: McpRefusalCap,
+  ): Promise<RefusalReceiptId>;
   /**
    * An `accepted` receipt for a tool call sent upstream, written only while
    * the connection is still active at the generation named; false, with
