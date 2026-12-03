@@ -44,4 +44,6 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   classifier_approval: true,
   // takeGrant spends a grant only under the policy its `policy_digest` names.
   grant_policy: true,
+  // composition.ts reads the project settings switch by either name.
+  repository_instructions: true,
 };

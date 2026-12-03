@@ -1,4 +1,8 @@
-import type { PermissionClassifier, SessionEvent } from "@werft-ai/contracts";
+import type {
+  PermissionClassifier,
+  SessionEvent,
+  TurnCompactionReport,
+} from "@werft-ai/contracts";
 import type {
   AdmissionHold,
   AgentInput,
@@ -126,6 +130,11 @@ export interface DriverRun extends AsyncIterable<AgentFrame> {
    * continue from. Absent or undefined: none is known.
    */
   savedCost?(): Promise<SavedCost | undefined>;
+  /**
+   * Where the engine summarizes the conversation on its own; null when it
+   * does not, or could not say. Absent: never known.
+   */
+  compaction?(): Promise<TurnCompactionReport | null>;
   /**
    * True when `approval_wait` checkpoints can be taken: the driver watches
    * a transcript mirror it can wait on. Absent is false.

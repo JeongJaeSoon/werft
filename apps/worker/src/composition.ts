@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
-import type {
-  BootstrapClaimResponse,
-  RuntimeConfig,
-  SessionRuntime,
+import {
+  type BootstrapClaimResponse,
+  type RuntimeConfig,
+  repositoryInstructionsOn,
+  type SessionRuntime,
 } from "@werft-ai/contracts";
 import {
   type CheckpointObjectStore,
@@ -143,7 +144,7 @@ export function createWorkerHost(
         ...(existsSync(REPAIR_TOOL_PATH)
           ? { repairTool: REPAIR_TOOL_PATH }
           : {}),
-        claudeConfigDir: config.runtime.claudeConfigDir,
+        engineStateDir: config.runtime.claudeConfigDir,
         instructionFiles,
         runtime,
       }),
@@ -361,7 +362,7 @@ export function runtimeProfile(
     bundle: {
       instructions: instructionParts(launch.workspace),
       repoInstructions:
-        runtimeConfig.project_settings?.claude_md === true &&
+        repositoryInstructionsOn(runtimeConfig.project_settings) &&
         instructionFiles.length > 0
           ? { files: instructionFiles, text: committedInstructions() }
           : null,

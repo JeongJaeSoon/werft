@@ -515,6 +515,7 @@ describe("PendingRequestRegistry", () => {
           renamed_extension_plugins: true,
           werft_mcp: true,
           session_allow_check: true,
+          repository_instructions: true,
         });
       }
     });

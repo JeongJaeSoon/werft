@@ -77,6 +77,7 @@ const REFUSABLE_CAPABILITIES = [
   "session_allow_check",
   "classifier_approval",
   "grant_policy",
+  "repository_instructions",
 ] as const;
 
 // Only what a response body has to answer, so the worker never imports zod.

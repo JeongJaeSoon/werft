@@ -192,6 +192,11 @@ export const workerCapabilitiesSchema = z
      * a run whose permission policy has that digest.
      */
     grant_policy: z.literal(true).optional(),
+    /**
+     * `runtime_config.project_settings` may name its switch
+     * `repository_instructions` in place of the engine's `claude_md`.
+     */
+    repository_instructions: z.literal(true).optional(),
   })
   .strict();
 
@@ -327,9 +332,24 @@ export const runtimeProviderSchema = z.discriminatedUnion("kind", [
 // a worker built before the field refuses unknown keys, and off is what that
 // worker already does. When it is on, such a worker refuses the claim — the
 // right answer from a worker that could not honour it.
-export const projectSettingsSchema = z
-  .object({ claude_md: z.boolean() })
-  .strict();
+//
+// The switch is `repository_instructions` for a worker that announced that
+// capability, and `claude_md`, the name a worker before it parses, for any
+// other. Either way it is the one key.
+export const projectSettingsSchema = z.union([
+  z.object({ claude_md: z.boolean() }).strict(),
+  z.object({ repository_instructions: z.boolean() }).strict(),
+]);
+
+/** Whether the repository's own instruction file is let in, by either name. */
+export function repositoryInstructionsOn(
+  settings: z.infer<typeof projectSettingsSchema> | undefined,
+): boolean {
+  if (settings === undefined) return false;
+  return "repository_instructions" in settings
+    ? settings.repository_instructions
+    : settings.claude_md;
+}
 
 // Everything the engine needs beyond the identity in `runtime`: resolved by
 // the server from the spec the session was created with. The provider
@@ -1541,6 +1561,52 @@ export const TURN_INPUT_WAIT_PARKED_REASON = "input_wait_parked";
  */
 export const EGRESS_TURN_STOPPED_REASON = "turn_stopped";
 
+// Not strict, as `terminal` is not: a key a newer worker adds is dropped
+// here, never a reason to refuse the turn's terminal.
+const reportedCountSchema = z.number().int().nonnegative();
+
+/**
+ * Where the engine summarizes the conversation on its own: `threshold_tokens`
+ * when it names one, and `max_tokens`, the window it fills (the model's, or
+ * a smaller auto-compact window).
+ */
+export const turnCompactionReportSchema = z.object({
+  threshold_tokens: z.number().int().positive().nullable(),
+  max_tokens: z.number().int().positive(),
+});
+
+/**
+ * What the model's context held when the turn ended: the last main-thread
+ * call's prompt and answer, which the next turn sends again. `window` is the
+ * model's context window as the engine knew it; null when it did not say.
+ * `compacted_from_tokens`: the engine summarized the conversation during
+ * the turn, and this is what it held before the last such summary.
+ * `compaction`: where the engine summarizes on its own, as it said at the
+ * end of the turn; null when it does not, or did not say.
+ */
+export const turnContextReportSchema = z.object({
+  tokens: reportedCountSchema,
+  window: z.number().int().positive().nullable(),
+  model: z.string().min(1).max(200).nullable(),
+  compacted_from_tokens: reportedCountSchema.nullable(),
+  compaction: turnCompactionReportSchema.nullable(),
+});
+
+/**
+ * How the worker spent the turn, by wall clock, in parts that do not
+ * overlap: `run` is from the turn's delivery to the finalize, and the
+ * others add up to it. `approval_wait` is time a person's answer was
+ * awaited, `tool` time a tool call was open without one, `wrap_up` time
+ * after the engine's result (the checkpoint), `model` the rest.
+ */
+export const turnPhasesReportSchema = z.object({
+  run: reportedCountSchema,
+  model: reportedCountSchema,
+  tool: reportedCountSchema,
+  approval_wait: reportedCountSchema,
+  wrap_up: reportedCountSchema,
+});
+
 export const finalizeRequestSchema = workerScopeSchema
   .extend({
     turn_id: turnIdSchema,
@@ -1566,6 +1632,10 @@ export const finalizeRequestSchema = workerScopeSchema
         .max(MAX_TURN_COST_USD)
         .nullable()
         .optional(),
+      // Absent from a worker that predates them; the turn then reads as
+      // having no record of them.
+      context: turnContextReportSchema.nullable().optional(),
+      phases_ms: turnPhasesReportSchema.optional(),
     }),
     checkpoint: checkpointRefSchema.nullable(),
   })
@@ -1682,6 +1752,9 @@ export type PendingControlResponse = z.infer<
   typeof pendingControlResponseSchema
 >;
 export type FinalizeRequest = z.infer<typeof finalizeRequestSchema>;
+export type TurnContextReport = z.infer<typeof turnContextReportSchema>;
+export type TurnCompactionReport = z.infer<typeof turnCompactionReportSchema>;
+export type TurnPhasesReport = z.infer<typeof turnPhasesReportSchema>;
 export type PermissionGrant = z.infer<typeof permissionGrantSchema>;
 export type PermissionClassifier = z.infer<typeof permissionClassifierSchema>;
 export type ParkedDelivery = z.infer<typeof parkedDeliverySchema>;
