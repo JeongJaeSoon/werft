@@ -32,6 +32,7 @@ export type {
   MemorySessionAgent,
   MemoryStore,
   MemoryTurnRef,
+  MemoryUnreadFile,
 } from "./ports/memory-store.ts";
 export {
   createMemoryService,

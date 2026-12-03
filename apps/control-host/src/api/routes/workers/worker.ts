@@ -146,6 +146,9 @@ export function registerWorkerRoutes(
   call("/memory-files", (principal, body) =>
     gateway.memoryFiles(principal, body),
   );
+  call("/memory-harvest", (principal, body) =>
+    gateway.memoryHarvest(principal, body),
+  );
   call("/restore-plan", (principal, body) =>
     gateway.restorePlan(principal, body),
   );

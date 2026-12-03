@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MEMORY_FOLDER_MAX_FILES,
+  MEMORY_HARVEST_TURN_REFUSAL_VALUES,
+} from "../domain/memory.ts";
+import {
+  MEMORY_HARVEST_PATH_MAX_LENGTH,
+  type MemoryHarvestRequest,
+  type MemoryHarvestResponse,
   memoryFilesRequestSchema,
   memoryFilesResponseSchema,
+  memoryHarvestRequestSchema,
+  memoryHarvestResponseSchema,
   nextInputResponseSchema,
   WORKER_PROTOCOL_ROUTES,
   workerCapabilitiesSchema,
@@ -94,6 +103,70 @@ describe("the memory folder on the wire", () => {
         memoryFilesResponseSchema.parse({ files: [{ ...file, path }] }),
       ).toThrow();
     }
+  });
+
+  test("a harvest names its turn, takes any path and a deletion, and names a file without its body only for being too much", () => {
+    const unread = {
+      path: "big.md",
+      bytes: 70_000,
+      body_sha256: "0".repeat(64),
+      reason: "size" as const,
+    };
+    const harvest: MemoryHarvestRequest = {
+      ...scope,
+      turn_id: "3",
+      files: [
+        // Read, so that the server refuses it and records that it did.
+        { path: "../outside.md", base_revision: null, body: "x" },
+        { path: "notes/a.md", base_revision: 2, body: null },
+      ],
+      unread: [unread],
+    };
+    expect(memoryHarvestRequestSchema.parse(harvest)).toEqual(harvest);
+    const long = "a".repeat(MEMORY_HARVEST_PATH_MAX_LENGTH + 1);
+    for (const changed of [
+      { turn_id: null },
+      { agent_id: "another" },
+      { unread: undefined },
+      { unread: [{ ...unread, reason: "secret" }] },
+      { unread: [{ ...unread, body: "x" }] },
+      { files: [{ path: long, base_revision: null, body: "" }] },
+      { files: Array(MEMORY_FOLDER_MAX_FILES + 1).fill(harvest.files[0]) },
+    ]) {
+      expect(
+        memoryHarvestRequestSchema.safeParse({ ...harvest, ...changed })
+          .success,
+        JSON.stringify(changed).slice(0, 60),
+      ).toBe(false);
+    }
+  });
+
+  test("a harvest's answer is one refusal of the whole turn, or each file's outcome", () => {
+    for (const refused of MEMORY_HARVEST_TURN_REFUSAL_VALUES) {
+      expect(memoryHarvestResponseSchema.parse({ refused })).toEqual({
+        refused,
+      });
+    }
+    const files: Extract<MemoryHarvestResponse, { files: unknown }>["files"] = [
+      { path: "a.md", outcome: "accepted", revision: 3, body: null },
+      { path: "MEMORY.md", outcome: "accepted", revision: 4, body: "- all\n" },
+      { path: "b.md", outcome: "quarantined", revision: 1 },
+      { path: "c.md", outcome: "deleted" },
+      { path: "d.md", outcome: "unchanged" },
+      { path: "e.md", outcome: "refused", reason: "secret" },
+    ];
+    expect(memoryHarvestResponseSchema.parse({ files })).toEqual({ files });
+    // A file's reason is never the whole turn's, nor the other way round.
+    for (const mixed of [
+      { refused: "secret" },
+      { files: [{ path: "f.md", outcome: "refused", reason: "no_turn" }] },
+    ]) {
+      expect(memoryHarvestResponseSchema.safeParse(mixed).success).toBe(false);
+    }
+    expect(WORKER_PROTOCOL_ROUTES["/memory-harvest"]).toEqual({
+      request: memoryHarvestRequestSchema,
+      response: memoryHarvestResponseSchema,
+    });
   });
 
   test("a worker announces it and a claim names it only as true", () => {

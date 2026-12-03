@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { AgentId, MemoryAccess, SessionId } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  AttemptId,
+  MemoryAccess,
+  SessionId,
+} from "@werft-ai/contracts";
 import {
   createMemoryService,
   type SessionCatalog,
@@ -11,7 +16,7 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
@@ -22,6 +27,7 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   agents,
+  attempts,
   memoryMounts,
   memoryWorkspaceSettings,
   sessionShares,
@@ -430,7 +436,7 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     ).toBeUndefined();
   });
 
-  test("the attempt is handed the folder's current files, and the revisions it got are kept as its mount", async () => {
+  test("the attempt is handed the folder's current files, an empty folder too: it is marked as handed it, its turn's first files are taken, and the revisions it got are kept as its mount", async () => {
     const gateway = gatewayAt();
     const worker = await claimWith(gateway, "read_write", asks);
     const { agentId } = await placed(worker.sessionId, "read_write");
@@ -438,11 +444,21 @@ describe(`the memory folder an attempt is handed (${ENGINE})`, () => {
     expect(await gateway.memoryFiles(worker.principal, worker.scope)).toEqual({
       files: [],
     });
+    // The attempt's own mark, with no file row: there was no file to name.
+    const [attempt] = await db
+      .select({
+        handed: sql<boolean>`${attempts.memoryMountedAt} IS NOT NULL`,
+        files: sql<number>`(SELECT count(*)::int FROM memory_mounts m WHERE m.attempt_id = ${attempts.id})`,
+      })
+      .from(attempts)
+      .where(eq(attempts.id, worker.scope.attempt_id));
+    expect(attempt).toEqual({ handed: true, files: 0 });
     const turn = await handOut(gateway, worker);
     await memoryOf().harvest(
       {
         agentId: agentId as AgentId,
         sessionId: worker.sessionId as SessionId,
+        attemptId: worker.scope.attempt_id as AttemptId,
         turn: Number(turn.turn_id),
       },
       [
@@ -516,3 +532,337 @@ function slackAsk(kind?: "member" | "guest" | "external") {
     },
   };
 }
+
+describe(`what a turn hands in at its end (${ENGINE})`, () => {
+  const note = (
+    path = "note.md",
+    body = "- kept\n",
+    base_revision: number | null = null,
+  ) => ({ path, base_revision, body });
+
+  /** Hands the session's next turn out and finalizes it; its id. */
+  async function ended(
+    gateway: WorkerGateway,
+    worker: Awaited<ReturnType<typeof memberSession>>,
+  ) {
+    const { turn_id } = await handOut(gateway, worker);
+    await finish(gateway, worker, turn_id);
+    return turn_id;
+  }
+
+  const handIn = (
+    gateway: WorkerGateway,
+    worker: Awaited<ReturnType<typeof memberSession>>,
+    turnId: string,
+    files = [note()],
+  ) =>
+    gateway.memoryHarvest(worker.principal, {
+      ...worker.scope,
+      turn_id: turnId,
+      files,
+      unread: [],
+    });
+
+  /** A member's session whose attempt was handed the agent's folder, as a worker that lays it out is. */
+  async function mountedSession(gateway: WorkerGateway, queued: 1 | 2 | 3 = 1) {
+    const worker = await memberSession(gateway, "read_write", queued);
+    await gateway.memoryFiles(worker.principal, worker.scope);
+    return worker;
+  }
+
+  const kept = async (worker: Awaited<ReturnType<typeof memberSession>>) =>
+    (
+      await memoryOf().folder(
+        worker.workspaceId as never,
+        worker.agentId as AgentId,
+      )
+    ).map((file) => file.path);
+
+  test("a read-write turn's file is kept; lowering the agent's setting after the turn was handed out refuses that turn's harvest, and nothing is written", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway);
+    const turnId = await ended(gateway, worker);
+    expect(await judged(worker.sessionId)).toEqual(["read_write"]);
+    const setTo = (access: MemoryAccess) =>
+      db
+        .update(agents)
+        .set({ memoryAccess: access })
+        .where(eq(agents.id, worker.agentId));
+
+    await setTo("read_only");
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      refused: "turn_not_read_write",
+    });
+    await setTo("off");
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      refused: "memory_off",
+    });
+    expect(await kept(worker)).toEqual([]);
+    // The turn's own judgment did not move: with the setting back, it is taken.
+    await setTo("read_write");
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      files: [
+        { path: "note.md", outcome: "accepted", revision: 1, body: null },
+      ],
+    });
+    expect(await kept(worker)).toEqual(["note.md"]);
+  });
+
+  test("lowering the workspace ceiling after the turn was handed out refuses that turn's harvest, and nothing is written", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway);
+    const turnId = await ended(gateway, worker);
+    expect(await judged(worker.sessionId)).toEqual(["read_write"]);
+
+    await ceiling(worker.workspaceId, "read_only");
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      refused: "turn_not_read_write",
+    });
+    await ceiling(worker.workspaceId, "off");
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      refused: "memory_off",
+    });
+    expect(await kept(worker)).toEqual([]);
+  });
+
+  test("a turn handed in over several requests is judged at each: with the agent's setting lowered between two, the first one's file stays and the second is refused whole", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway);
+    const turnId = await ended(gateway, worker);
+    expect(
+      await handIn(gateway, worker, turnId, [note("first.md")]),
+    ).toMatchObject({ files: [{ path: "first.md", outcome: "accepted" }] });
+    await db
+      .update(agents)
+      .set({ memoryAccess: "read_only" })
+      .where(eq(agents.id, worker.agentId));
+    expect(await handIn(gateway, worker, turnId, [note("second.md")])).toEqual({
+      refused: "turn_not_read_write",
+    });
+    expect(await kept(worker)).toEqual(["first.md"]);
+  });
+
+  test("the index file a turn hands in is merged once, however many requests the turn takes and whichever of them is sent again", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway);
+    const other = await mountedSession(gateway, 2);
+    expect(other.agentId).toBe(worker.agentId);
+    const index = async () => {
+      const [file] = (
+        await memoryOf().folder(
+          worker.workspaceId as never,
+          worker.agentId as AgentId,
+        )
+      ).filter((kept) => kept.path === "MEMORY.md");
+      return { revision: file?.revision, body: file?.body };
+    };
+    const line = (name: string) => `- [${name}](${name}.md)\n`;
+
+    // Both sessions' folders were laid out from revision 1 of the index.
+    await handIn(gateway, other, await ended(gateway, other), [
+      note("MEMORY.md", line("a")),
+    ]);
+    const turnId = await ended(gateway, worker);
+    await handIn(gateway, other, await ended(gateway, other), [
+      note("MEMORY.md", line("a") + line("theirs"), 1),
+    ]);
+
+    const first = [
+      note("MEMORY.md", line("a") + line("mine"), 1),
+      note("mine.md"),
+    ];
+    const merged = line("a") + line("theirs") + line("mine");
+    expect(await handIn(gateway, worker, turnId, first)).toMatchObject({
+      files: [
+        { path: "MEMORY.md", outcome: "accepted", revision: 3, body: merged },
+        { path: "mine.md", outcome: "accepted" },
+      ],
+    });
+    // The turn's later request names no index, and leaves it as it stands.
+    await handIn(gateway, worker, turnId, [note("later.md")]);
+    expect(await index()).toEqual({ revision: 3, body: merged });
+    // A request whose answer was lost is sent again as it was: nothing new.
+    await handIn(gateway, worker, turnId, [note("later.md")]);
+    await handIn(gateway, worker, turnId, first);
+    expect(await index()).toEqual({ revision: 3, body: merged });
+    expect((await kept(worker)).sort()).toEqual([
+      "MEMORY.md",
+      "later.md",
+      "mine.md",
+    ]);
+  });
+
+  test("only the last turn the session handed out hands anything in: an earlier turn's name carries nothing, though that turn was read-write", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway, 2);
+    const first = await ended(gateway, worker);
+    // The second turn is handed out: the first one's time is over.
+    const { turn_id: second } = await handOut(gateway, worker);
+    expect(await judged(worker.sessionId)).toEqual([
+      "read_write",
+      "read_write",
+    ]);
+    expect(await handIn(gateway, worker, first)).toEqual({
+      refused: "no_turn",
+    });
+    expect(await kept(worker)).toEqual([]);
+    await finish(gateway, worker, second);
+    expect("files" in (await handIn(gateway, worker, second))).toBe(true);
+    // A turn the session never had, and an id that is no turn's.
+    for (const turnId of ["9", "0", "1e3", "next"]) {
+      expect(await handIn(gateway, worker, turnId)).toEqual({
+        refused: "no_turn",
+      });
+    }
+    expect(await kept(worker)).toEqual(["note.md"]);
+  });
+
+  test("only the attempt the turn was handed to hands it in: another attempt naming the session's turn is refused, by its token and by the turn's own row", async () => {
+    const gateway = gatewayAt();
+    const worker = await mountedSession(gateway);
+    const turnId = await ended(gateway, worker);
+    const other = await mountedSession(gateway);
+    // Another session's token names this session: the fence refuses it.
+    await expect(
+      gateway.memoryHarvest(other.principal, {
+        ...worker.scope,
+        turn_id: turnId,
+        files: [note()],
+        unread: [],
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Past the fence, the turn's row still names the attempt it was handed to.
+    expect(
+      await memoryOf().harvestTurn(
+        {
+          sessionId: worker.sessionId as SessionId,
+          attemptId: other.scope.attempt_id as AttemptId,
+          turn: Number(turnId),
+        },
+        [{ path: "note.md", baseRevision: null, body: "- kept\n" }],
+        [],
+      ),
+    ).toEqual({ refused: "no_turn" });
+    expect(await kept(worker)).toEqual([]);
+  });
+
+  /** Links the session to a Slack channel whose binding last heard `sharing`. */
+  async function inSlackChannel(
+    worker: Awaited<ReturnType<typeof memberSession>>,
+    sharing: { shared: boolean; at: Date | null },
+  ) {
+    const installationId = crypto.randomUUID();
+    const bindingId = crypto.randomUUID();
+    const channel = `C${bindingId.slice(0, 8).toUpperCase()}`;
+    await db.execute(sql`
+      INSERT INTO slack_installations (id, workspace_id, app_id, team_id)
+      VALUES (${installationId}, ${worker.workspaceId}, ${`A${installationId.slice(0, 8)}`}, 'T1')`);
+    await db.execute(sql`
+      INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
+        external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status,
+        external_shared, external_shared_at)
+      VALUES (${bindingId}, ${worker.workspaceId}, ${worker.agentId}, 'slack', ${installationId},
+        ${channel}, 'public_channel', 'on', '{}', 'full', 'ready', ${sharing.shared},
+        ${sharing.at === null ? null : sharing.at.toISOString()}::timestamptz)`);
+    const [session] = await db
+      .select({ ownerId: sessions.ownerId, releaseId: sessions.agentReleaseId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    await db.execute(sql`
+      INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id,
+        surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id)
+      VALUES (${crypto.randomUUID()}, ${worker.workspaceId}, ${session?.ownerId}, ${worker.sessionId},
+        ${installationId}, ${bindingId}, ${`${channel}:1000.000100`}, ${channel}, '1000.000100',
+        '1000.000100', ${worker.agentId}, ${session?.releaseId})`);
+    await askedBy(worker.sessionId, slackAsk("member"));
+  }
+
+  test("through the real Slack place: a member's turn in a channel freshly known as not shared is kept, and one in a channel never told, or told too long ago, writes nothing", async () => {
+    // No place is given: the gateway reads the session's bindings as it does when deployed.
+    const gateway = gatewayAt();
+    const places: [
+      string,
+      { shared: boolean; at: Date | null },
+      MemoryAccess,
+    ][] = [
+      ["told just now", { shared: false, at: new Date() }, "read_write"],
+      ["never told", { shared: false, at: null }, "read_only"],
+      [
+        "told a year ago",
+        { shared: false, at: new Date(Date.now() - 365 * 86_400_000) },
+        "read_only",
+      ],
+      ["shared outside", { shared: true, at: new Date() }, "read_only"],
+    ];
+    for (const [label, sharing, expected] of places) {
+      const worker = await mountedSession(gateway);
+      await inSlackChannel(worker, sharing);
+      const turnId = await ended(gateway, worker);
+      expect([label, await judged(worker.sessionId)]).toEqual([
+        label,
+        [expected],
+      ]);
+      // The sessions are one agent's: each hands a file of its own name in.
+      const file = `${label.replaceAll(" ", "-")}.md`;
+      const before = await kept(worker);
+      const answer = await handIn(gateway, worker, turnId, [note(file)]);
+      if (expected === "read_write") {
+        expect([label, "files" in answer]).toEqual([label, true]);
+      } else {
+        expect([label, answer]).toEqual([
+          label,
+          { refused: "turn_not_read_write" },
+        ]);
+      }
+      expect([label, await kept(worker)]).toEqual([
+        label,
+        expected === "read_write" ? [...before, file].sort() : before,
+      ]);
+    }
+  });
+
+  test("an older worker's attempt, handed no folder, hands nothing in though its turn was judged read-write; an attempt handed the folder does", async () => {
+    const gateway = gatewayAt();
+    const handedAt = async (worker: { scope: { attempt_id: string } }) => {
+      const [row] = await db
+        .select({ at: attempts.memoryMountedAt })
+        .from(attempts)
+        .where(eq(attempts.id, worker.scope.attempt_id));
+      return row?.at;
+    };
+    // The sessions are one agent's, as other tests' are: only this test's files are looked at.
+    const own = async (worker: Awaited<ReturnType<typeof memberSession>>) =>
+      (await kept(worker)).filter((path) => path.startsWith("from-"));
+
+    // An older worker asks for no folder, and its attempt is handed none.
+    const older = await memberSession(gateway, "read_write");
+    const olderTurn = await ended(gateway, older);
+    expect(await judged(older.sessionId)).toEqual(["read_write"]);
+    expect(await handedAt(older)).toBeNull();
+    expect(
+      await handIn(gateway, older, olderTurn, [note("from-older.md")]),
+    ).toEqual({ refused: "memory_not_mounted" });
+    expect(await own(older)).toEqual([]);
+
+    const newer = await mountedSession(gateway);
+    const newerTurn = await ended(gateway, newer);
+    expect(await handedAt(newer)).toBeInstanceOf(Date);
+    expect(
+      await handIn(gateway, newer, newerTurn, [note("from-newer.md")]),
+    ).toEqual({
+      files: [
+        { path: "from-newer.md", outcome: "accepted", revision: 1, body: null },
+      ],
+    });
+    expect(await own(newer)).toEqual(["from-newer.md"]);
+  });
+
+  test("a gateway that serves no memory takes no harvest", async () => {
+    const gateway = gatewayAt(undefined, false);
+    const worker = await memberSession(gateway, "read_write");
+    const turnId = await ended(gateway, worker);
+    expect(await handIn(gateway, worker, turnId)).toEqual({
+      refused: "memory_off",
+    });
+  });
+});

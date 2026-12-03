@@ -11,8 +11,10 @@ import type {
   MemoryActionResult,
   MemoryFile,
   MemoryFileAction,
+  MemoryHarvestResult,
   MemoryStore,
   MemoryTurnRef,
+  MemoryUnreadFile,
 } from "./ports/memory-store.ts";
 
 export type MemoryHandedFile = Omit<CheckedMemoryFile, "verdict">;
@@ -57,6 +59,28 @@ export function createMemoryService(store: MemoryStore) {
     return files.map((file) => ({ ...file, body: maskSecrets(file.body) }));
   }
 
+  async function harvest(
+    turn: MemoryTurnRef,
+    files: readonly MemoryHandedFile[],
+    unread: readonly MemoryUnreadFile[] = [],
+  ): Promise<MemoryHarvestResult> {
+    const variableValues = await store.turnVariableValues(turn);
+    const checked = files.map(
+      (file): CheckedMemoryFile => ({
+        ...file,
+        verdict:
+          file.body === null
+            ? null
+            : checkMemoryFile({
+                path: file.path,
+                body: file.body,
+                variableValues,
+              }),
+      }),
+    );
+    return store.harvest(turn, checked, variableValues, unread);
+  }
+
   return {
     folder,
 
@@ -90,23 +114,21 @@ export function createMemoryService(store: MemoryStore) {
       return access === "off" ? null : folder(workspaceId, agentId);
     },
 
-    async harvest(turn: MemoryTurnRef, files: readonly MemoryHandedFile[]) {
-      const variableValues = await store.turnVariableValues(turn);
-      const checked = files.map(
-        (file): CheckedMemoryFile => ({
-          ...file,
-          verdict:
-            file.body === null
-              ? null
-              : checkMemoryFile({
-                  path: file.path,
-                  body: file.body,
-                  variableValues,
-                }),
-        }),
-      );
-      return store.harvest(turn, checked, variableValues);
+    /**
+     * What an attempt hands in at the end of a turn of its session. A
+     * session with no agent has no folder to hand anything in to.
+     */
+    async harvestTurn(
+      turn: Omit<MemoryTurnRef, "agentId">,
+      files: readonly MemoryHandedFile[],
+      unread: readonly MemoryUnreadFile[],
+    ): Promise<MemoryHarvestResult> {
+      const agent = await store.sessionAgent(turn.sessionId);
+      if (agent === null) return { refused: "no_turn" };
+      return harvest({ ...turn, agentId: agent.agentId }, files, unread);
     },
+
+    harvest,
 
     recordMount: store.recordMount,
 

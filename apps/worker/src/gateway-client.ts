@@ -26,7 +26,10 @@ import {
   invalidateApprovalCheckpointResponseSchema,
   type MemoryFilesRequest,
   type MemoryFilesResponse,
+  type MemoryHarvestRequest,
+  type MemoryHarvestResponse,
   memoryFilesResponseSchema,
+  memoryHarvestResponseSchema,
   type NextInputRequest,
   type NextInputResponse,
   nextInputResponseSchema,
@@ -265,6 +268,10 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
 
   memoryFiles(request: MemoryFilesRequest): Promise<MemoryFilesResponse> {
     return this.post("/memory-files", request, memoryFilesResponseSchema);
+  }
+
+  memoryHarvest(request: MemoryHarvestRequest): Promise<MemoryHarvestResponse> {
+    return this.post("/memory-harvest", request, memoryHarvestResponseSchema);
   }
 
   allowCheck(request: AllowCheckRequest): Promise<AllowCheckResponse> {

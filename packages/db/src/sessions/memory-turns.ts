@@ -5,19 +5,21 @@ import {
   type SessionShareScope,
 } from "@werft-ai/contracts";
 import { turnMemoryAccess } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { agentIdOfRelease, agentMemoryAccessOf } from "../agents/index.ts";
 import { memoryCeilingOf } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
-import { sessions, turns } from "../schema.ts";
+import { attempts, sessions, turns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import type { SessionPlaceParticipation } from "./workspace-mcp-egress.ts";
 import { requesterSlackKindOf } from "./workspace-mcp-egress.ts";
 
 /**
  * What a memory harvest reads of the turn that ends it: how the turn was
- * judged and what it came from, and its session's workspace, agent and
- * variables. Null when the session has no such turn.
+ * judged and what it came from, the attempt it was handed to, whether that
+ * attempt was handed the folder and whether its session has handed a later
+ * turn out, and its session's workspace, agent and variables. Null when the
+ * session has no such turn.
  */
 export async function memoryTurnOf(
   db: Database,
@@ -29,14 +31,29 @@ export async function memoryTurnOf(
       workspaceId: sessions.workspaceId,
       agentId: agentIdOfRelease(sessions.agentReleaseId),
       memoryAccess: turns.memoryAccess,
+      attemptId: turns.attemptId,
+      mounted: sql<boolean>`${attempts.memoryMountedAt} IS NOT NULL`,
+      later: sql<boolean>`EXISTS (SELECT 1 FROM turns later
+        WHERE later.session_id = ${turns.sessionId}
+          AND later.sequence > ${turns.sequence}
+          AND later.started_at IS NOT NULL)`,
       sources: turns.sources,
       envStart: sessions.envStart,
     })
     .from(turns)
     .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+    .leftJoin(attempts, eq(attempts.id, turns.attemptId))
     .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)))
     .limit(1);
   return row ?? null;
+}
+
+/** Records that the attempt was handed its agent's memory folder; the first time stays. */
+export async function markMemoryMounted(db: Database, attemptId: string) {
+  await db
+    .update(attempts)
+    .set({ memoryMountedAt: sql`now()` })
+    .where(and(eq(attempts.id, attemptId), isNull(attempts.memoryMountedAt)));
 }
 
 /**

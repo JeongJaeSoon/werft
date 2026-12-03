@@ -24,6 +24,7 @@ import {
   type MemoryHarvestResult,
   type MemoryStore,
   type MemoryTurnRef,
+  type MemoryUnreadFile,
   memoryFileMove,
   memoryHarvestRefusal,
   mergeIndexLines,
@@ -47,7 +48,11 @@ import {
   memoryRevisions,
   memoryWorkspaceSettings,
 } from "../schema.ts";
-import { memorySessionOf, memoryTurnOf } from "../sessions/index.ts";
+import {
+  markMemoryMounted,
+  memorySessionOf,
+  memoryTurnOf,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { memoryCeilingOf } from "./ceiling.ts";
@@ -166,7 +171,7 @@ async function recordRefusal(
     workspaceId: string;
     turn: MemoryTurnRef;
     path: string;
-    body: string;
+    bodySha256: string;
     reason: MemoryHarvestRefusalReason;
   },
 ): Promise<void> {
@@ -182,7 +187,7 @@ async function recordRefusal(
       workspaceId: input.workspaceId,
       agentId: input.turn.agentId,
       path: refusalPath(input.path),
-      bodySha256: sha256(input.body),
+      bodySha256: input.bodySha256,
     })
     .onConflictDoUpdate({
       target: [
@@ -199,9 +204,16 @@ async function harvestIn(
   turn: MemoryTurnRef,
   files: readonly CheckedMemoryFile[],
   variableValues: readonly string[],
+  unread: readonly MemoryUnreadFile[],
 ): Promise<MemoryHarvestResult> {
   const row = await memoryTurnOf(tx, turn.sessionId, turn.turn);
   if (row === null || row.workspaceId === null) return { refused: "no_turn" };
+  // Only the attempt the turn was handed to, and only for the last turn its
+  // session handed out: an earlier turn's name would carry what a later,
+  // narrower one wrote.
+  if (row.attemptId !== turn.attemptId || row.later) {
+    return { refused: "no_turn" };
+  }
   const workspaceId = row.workspaceId;
   const [levels] = rowsOf<{
     agent_access: string | null;
@@ -217,6 +229,7 @@ async function harvestIn(
     agentAccess: (levels?.agent_access ?? "off") as MemoryAccess,
     ceiling: (levels?.ceiling ?? "read_write") as MemoryAccess,
     turnAccess: row.memoryAccess as MemoryAccess | null,
+    mounted: row.mounted,
   });
   if (refused !== null) return { refused };
 
@@ -242,7 +255,13 @@ async function harvestIn(
     body: string,
     reason: MemoryHarvestRefusalReason,
   ): Promise<FileOutcome> => {
-    await recordRefusal(db, { workspaceId, turn, path, body, reason });
+    await recordRefusal(db, {
+      workspaceId,
+      turn,
+      path,
+      bodySha256: sha256(body),
+      reason,
+    });
     return { result: { path, outcome: "refused", reason } };
   };
 
@@ -427,7 +446,7 @@ async function harvestIn(
             workspaceId,
             turn,
             path: file.path,
-            body: file.body ?? "",
+            bodySha256: sha256(file.body ?? ""),
             reason: "check_failed",
           }),
         );
@@ -437,6 +456,24 @@ async function harvestIn(
     }
     if (outcome.row !== undefined) byPath.set(file.path, outcome.row);
     results.push(outcome.result);
+  }
+  // A file handed in without its body is recorded as not taken, under the
+  // hash and the reason its worker gave.
+  for (const file of unread) {
+    try {
+      await tx.transaction((savepoint) =>
+        recordRefusal(savepoint, {
+          workspaceId,
+          turn,
+          path: file.path,
+          bodySha256: file.bodySha256,
+          reason: file.reason,
+        }),
+      );
+    } catch {
+      // The row only records the refusal; the result below still says it.
+    }
+    results.push({ path: file.path, outcome: "refused", reason: file.reason });
   }
   return { files: results };
 }
@@ -530,8 +567,10 @@ export function createPostgresMemoryStore(db: Database): MemoryStore {
       return Object.values(plainEnvOf(row?.envStart) ?? {});
     },
 
-    harvest: (turn, files, variableValues) =>
-      db.transaction((tx) => harvestIn(tx, turn, files, variableValues)),
+    harvest: (turn, files, variableValues, unread) =>
+      db.transaction((tx) =>
+        harvestIn(tx, turn, files, variableValues, unread),
+      ),
 
     async sessionAgent(sessionId) {
       const row = await memorySessionOf(db, sessionId);
@@ -570,18 +609,23 @@ export function createPostgresMemoryStore(db: Database): MemoryStore {
     },
 
     async recordMount(attemptId: AttemptId, files) {
-      if (files.length === 0) return;
-      await db
-        .insert(memoryMounts)
-        .values(
-          files.map((file) => ({
-            attemptId,
-            documentId: file.documentId,
-            revision: file.revision,
-            path: file.path,
-          })),
-        )
-        .onConflictDoNothing();
+      await db.transaction(async (tx) => {
+        // An empty folder is a mount too: its attempt's turns write the
+        // agent's first files.
+        await markMemoryMounted(tx, attemptId);
+        if (files.length === 0) return;
+        await tx
+          .insert(memoryMounts)
+          .values(
+            files.map((file) => ({
+              attemptId,
+              documentId: file.documentId,
+              revision: file.revision,
+              path: file.path,
+            })),
+          )
+          .onConflictDoNothing();
+      });
     },
 
     async revision(workspaceId, agentId, documentId, revision) {
