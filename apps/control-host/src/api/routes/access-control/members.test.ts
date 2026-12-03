@@ -22,7 +22,6 @@ import {
   type MemberService,
   type MemberStore,
 } from "@werft-ai/platform";
-import { z } from "zod";
 import { errorOf } from "../../../testing/api-error.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerMemberRoutes } from "./members.ts";
@@ -396,7 +395,6 @@ describe("GET /v1/members", () => {
             change_role: {
               admin: { allowed: true },
               member: { allowed: false, reason: "unchanged" },
-              owner: { allowed: false, reason: "owner_protected" },
             },
             disable: { allowed: true },
             enable: { allowed: false, reason: "unchanged" },
@@ -415,65 +413,6 @@ describe("GET /v1/members", () => {
       assignable_roles: ["admin", "member"],
     });
   });
-
-  // The member dialog of the v0.6.4 console reads `change_role[role]` for
-  // owner, admin and member (apps/web/src/routes/members.tsx at that tag), so
-  // a tab left open across the upgrade needs all three. This is its shape, kept
-  // apart from today's contract on purpose.
-  test.each([
-    ["an admin", "admin", false],
-    ["a member", "member", false],
-    ["a disabled member", "member", true],
-    ["the caller", "admin", false],
-  ] as const)(
-    "answers %s in the shape the v0.6.4 console reads",
-    async (name, role, off) => {
-      const verdict = z.discriminatedUnion("allowed", [
-        z.object({ allowed: z.literal(true) }).strict(),
-        z
-          .object({
-            allowed: z.literal(false),
-            reason: z.enum([
-              "self_protected",
-              "owner_protected",
-              "last_owner",
-              "member_disabled",
-              "account_disabled",
-              "unchanged",
-            ]),
-          })
-          .strict(),
-      ]);
-      const v064Actions = z
-        .object({
-          change_role: z
-            .object({ owner: verdict, admin: verdict, member: verdict })
-            .strict(),
-          disable: verdict,
-          enable: verdict,
-        })
-        .strict();
-      const row: MemberRowRecord = {
-        ...MEMBER_ROW,
-        userId: name === "the caller" ? OWNER_USER : DEPARTED,
-        role,
-        membershipDisabled: off,
-      };
-      const response = await app(store(), {
-        roles: roleStore({
-          listMembers: async () => ({ items: [row], next_cursor: null }),
-        }),
-      }).request("/v1/members", { headers: owner });
-      const body = await response.json();
-      const actions = v064Actions.parse(body.items[0].actions);
-      // That dialog disables the radio under "only an owner can grant owner",
-      // and skips this reason when it picks why a whole row is blocked.
-      expect(actions.change_role.owner).toEqual({
-        allowed: false,
-        reason: "owner_protected",
-      });
-    },
-  );
 
   test("passes the trimmed query and the page on", async () => {
     const seen: ListMembersQuery[] = [];

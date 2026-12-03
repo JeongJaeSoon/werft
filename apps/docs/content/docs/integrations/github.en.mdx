@@ -126,7 +126,7 @@ To use GitHub, an admin first turns on repositories in the agent's GitHub tab. A
 
 1. Create a session with that repository's `repository_id` ([Start](/sessions/start)).
 2. [Request a push](/approvals/request) of the result. When the policy allows it, the request is approved as it is made. When the request becomes `pushed`, the `agent/<session-id>` branch exists in the repository.
-3. Open the PR. This needs `sessions:approve`. The examples below use the `sessionId` and `push` from [Request a push](/approvals/request) (`SID` and `PUSH_ID` in the HTTP API).
+3. Open the PR. A caller with `sessions:approve` opens it, and so does one who may send input to the session (`sessions:write`). The examples below use the `sessionId` and `push` from [Request a push](/approvals/request) (`SID` and `PUSH_ID` in the HTTP API).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -350,7 +350,7 @@ Reference: [`GET /v1/sessions/{id}/push-requests`](/reference/http-api/push-requ
 | 409 `PUSH_NOT_PUSHED` | The request is not `pushed` yet |
 | 409 `PULL_REQUEST_MISSING` | Open the PR before commenting |
 | 409 `CATALOG_MISMATCH` | The operator changed the repository settings after the request |
-| 403 `FORBIDDEN` | `sessions:approve` is missing, the caller only sees the session and is not one who approves, or the repository is not on GitHub (`no_forge`) |
+| 403 `FORBIDDEN` | The caller can neither approve with `sessions:approve` nor send input to the session (`sessions:write`), as one who only sees the session cannot, or the repository is not on GitHub (`no_forge`) |
 | 503 `BACKEND_UNAVAILABLE` | The GitHub call still failed after retries |
 
 ## Next steps

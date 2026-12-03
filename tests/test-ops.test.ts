@@ -149,6 +149,7 @@ describe("scripts/test-ops.sh", () => {
     const ORIGIN = "https://werft.example.com";
     const SECRETS = [
       "POSTGRES_PASSWORD",
+      "POSTGRES_APP_PASSWORD",
       "EGRESS_AUTHORIZER_TOKEN",
       "PLATFORM_SECRET_KEY",
     ] as const;
@@ -195,6 +196,10 @@ describe("scripts/test-ops.sh", () => {
       expect((await stat(target())).mode & 0o777).toBe(0o600);
       const settings = await settingsOf(target());
       expect(settings.POSTGRES_PASSWORD).toMatch(/^[0-9a-f]{32}$/);
+      expect(settings.POSTGRES_APP_PASSWORD).toMatch(/^[0-9a-f]{32}$/);
+      expect(settings.POSTGRES_APP_PASSWORD).not.toBe(
+        settings.POSTGRES_PASSWORD,
+      );
       expect(settings.EGRESS_AUTHORIZER_TOKEN).toMatch(/^[0-9a-f]{48}$/);
       expect(settings.PLATFORM_SECRET_KEY).toMatch(/^[0-9a-f]{64}$/);
       for (const name of SECRETS) {
@@ -1540,6 +1545,7 @@ describe("rendered installation", () => {
           WORKER_IMAGE: `ghcr.io/x/worker${digest("b")}`,
           EGRESS_PROXY_IMAGE: `ghcr.io/x/egress-proxy${digest("c")}`,
           POSTGRES_PASSWORD: filler("p"),
+          POSTGRES_APP_PASSWORD: filler("q"),
           EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
           ...(store === "s3" ? { S3_BUCKET: "ops-bucket" } : {}),
           AWS_ACCESS_KEY_ID: filler("i"),
@@ -2003,6 +2009,29 @@ exit 0
     COMPOSE_RENDER_TIMEOUT_MS,
   );
 
+  test(
+    "the apps' password equal to the superuser's is refused: an app would hold the superuser's",
+    async () => {
+      const model = render("s3");
+      const migrate = model.services?.migrate?.environment;
+      const postgres = model.services?.postgres?.environment;
+      if (migrate === undefined || postgres === undefined)
+        throw new Error("migrate or postgres has no environment");
+      const digest = await settingsDigest(document);
+      // The control: as rendered, the two differ and the render passes.
+      expect(
+        await checkRender(model, { settingsDigest: digest, store: "s3" }),
+      ).toBe(digest);
+      migrate.POSTGRES_APP_PASSWORD = postgres.POSTGRES_PASSWORD ?? "";
+      await expect(
+        checkRender(model, { settingsDigest: digest, store: "s3" }),
+      ).rejects.toThrow(
+        "POSTGRES_APP_PASSWORD must differ from POSTGRES_PASSWORD",
+      );
+    },
+    COMPOSE_RENDER_TIMEOUT_MS,
+  );
+
   test("the settings digest follows the document's bytes", async () => {
     const before = await settingsDigest(document);
     expect(await settingsDigest(document)).toBe(before);
@@ -2032,6 +2061,8 @@ exit 0
       env("api").AUTH_MODE = "none";
       env("api").CHECKPOINT_OBJECT_PROTECTION = "unversioned";
       env("postgres").POSTGRES_PASSWORD = "a/b@c";
+      env("migrate").POSTGRES_APP_PASSWORD = "it's";
+      env("slack").DATABASE_URL = env("migrate").DATABASE_URL;
       env("scheduler").EXECUTION_WORKSPACE_QUOTA = "off";
       env("scheduler").EXECUTION_INSTALLATION_ID = "local";
       env("egress-proxy").EGRESS_CREDENTIAL_ALLOWLIST = "api.anthropic.com:443";
@@ -2056,6 +2087,8 @@ exit 0
         "api AUTH_MODE must be api-key",
         "api CHECKPOINT_OBJECT_PROTECTION must be locked",
         "POSTGRES_PASSWORD may hold only letters, digits and . _ ~ -",
+        "POSTGRES_APP_PASSWORD may hold only letters, digits and . _ ~ -",
+        "service slack must connect to postgres as the apps' role, not as POSTGRES_USER",
         "EXECUTION_WORKSPACE_QUOTA must be on",
         'EXECUTION_INSTALLATION_ID must name this installation, not "local"',
         "EGRESS_CREDENTIAL_ALLOWLIST must name ops-bucket.s3.ap-northeast-1.amazonaws.com:443",

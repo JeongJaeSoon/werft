@@ -29,6 +29,7 @@ services:
   migrate:
     image: ${API_IMAGE:?API_IMAGE must name the released control-host image}
     environment:
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set for test-ops (the password of werft_app, the role the apps connect to postgres as)}
       SETTINGS_DOCUMENT: /settings/installation.json
     volumes:
       - ${PLATFORM_SETTINGS_DOCUMENT:?PLATFORM_SETTINGS_DOCUMENT must name the settings document}:/settings/installation.json:ro
