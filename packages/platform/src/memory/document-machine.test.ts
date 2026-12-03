@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   type AgentId,
   MEMORY_ACCESS_VALUES,
@@ -19,37 +20,35 @@ const shown = (move: MemoryFileMove) =>
       ? `${move.to}, ${move.current}`
       : move.to;
 
-// The table in docs/architecture/state-machines.md, "기억 파일", cell by cell.
-const TABLE = `
-absent harvest_clean: active, written
-absent harvest_quarantined: quarantined, kept
-absent harvest_delete: refused
-absent release: refused
-absent revert: refused
-absent purge: refused
-absent source_deleted: refused
-active harvest_clean: active, written
-active harvest_quarantined: active, kept
-active harvest_delete: deleted, kept
-active release: active, released
-active revert: active, written
-active purge: absent
-active source_deleted: absent
-quarantined harvest_clean: active, written
-quarantined harvest_quarantined: quarantined, kept
-quarantined harvest_delete: refused
-quarantined release: active, released
-quarantined revert: refused
-quarantined purge: absent
-quarantined source_deleted: absent
-deleted harvest_clean: active, written
-deleted harvest_quarantined: deleted, kept
-deleted harvest_delete: refused
-deleted release: active, released
-deleted revert: active, written
-deleted purge: absent
-deleted source_deleted: absent
-`.trim();
+// docs/architecture/state-machines.md, "5. 기억 파일", read cell by cell.
+function documentedTable(): string {
+  const doc = readFileSync(
+    new URL("../../../../docs/architecture/state-machines.md", import.meta.url),
+    "utf8",
+  );
+  const section = doc.slice(doc.indexOf("## 5. 기억 파일"));
+  const rows = section
+    .slice(section.indexOf("### 전이 표"), section.indexOf("### 막을 전이"))
+    .split("\n")
+    .filter((line) => line.startsWith("|") && !line.startsWith("| ---"))
+    .map((line) =>
+      line
+        .split("|")
+        .slice(1, -1)
+        .map((cell) => cell.trim().replaceAll("`", "")),
+    );
+  const [header, ...body] = rows;
+  if (!header) throw new Error("the memory file table is missing");
+  const events = header.slice(1);
+  return body
+    .flatMap(([state, ...cells]) =>
+      cells.map(
+        (cell, i) =>
+          `${state} ${events[i]}: ${cell === "거절" ? "refused" : cell}`,
+      ),
+    )
+    .join("\n");
+}
 
 const CODE_EVENTS = new Set([
   "harvest_clean",
@@ -65,7 +64,7 @@ describe("a memory file's states", () => {
         (event) => `${state} ${event}: ${shown(memoryFileMove(state, event))}`,
       ),
     );
-    expect(cells.join("\n")).toBe(TABLE);
+    expect(cells.join("\n")).toBe(documentedTable());
   });
 
   test("no code event makes a held revision current, and only a purge or a deleted source removes the file", () => {

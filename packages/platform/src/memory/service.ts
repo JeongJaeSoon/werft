@@ -68,15 +68,15 @@ export function createMemoryService(store: MemoryStore) {
 
     recordMount: store.recordMount,
 
-    async revert(input: MemoryFileAction & { revision: number }) {
-      return (await recheck(input, false)) ?? store.revert(input);
+    async revertFile(input: MemoryFileAction & { revision: number }) {
+      return (await recheck(input, false)) ?? store.revertFile(input);
     },
 
-    async release(input: MemoryFileAction & { revision: number }) {
-      return (await recheck(input, true)) ?? store.release(input);
+    async releaseFile(input: MemoryFileAction & { revision: number }) {
+      return (await recheck(input, true)) ?? store.releaseFile(input);
     },
 
-    purge: (input: MemoryFileAction) => store.purge(input),
+    purgeFile: (input: MemoryFileAction) => store.purgeFile(input),
   };
 }
 

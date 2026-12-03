@@ -6,7 +6,7 @@ import type {
   SessionId,
   WorkspaceId,
 } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/policy.ts";
+import type { Principal } from "../../access-control/index.ts";
 import type { MemoryHarvestRefusal } from "../document-machine.ts";
 import type { MemoryFileVerdict } from "../harvest-checks.ts";
 
@@ -98,7 +98,10 @@ export interface MemoryStore {
     variableValues: readonly string[],
   ): Promise<MemoryHarvestResult>;
   /** Which revision of each file an attempt's folder was mounted with. */
-  recordMount(attemptId: AttemptId, files: readonly MemoryFile[]): Promise<void>;
+  recordMount(
+    attemptId: AttemptId,
+    files: readonly MemoryFile[],
+  ): Promise<void>;
   revision(
     workspaceId: WorkspaceId,
     agentId: AgentId,
@@ -106,13 +109,13 @@ export interface MemoryStore {
     revision: number,
   ): Promise<MemoryRevisionRead | null>;
   /** Writes revision `revision`'s body as the file's next revision. */
-  revert(
+  revertFile(
     input: MemoryFileAction & { revision: number },
   ): Promise<MemoryActionResult>;
   /** Makes a held revision the file's current one. */
-  release(
+  releaseFile(
     input: MemoryFileAction & { revision: number },
   ): Promise<MemoryActionResult>;
   /** Deletes the file and every revision of it; the receipt keeps a hash. */
-  purge(input: MemoryFileAction): Promise<MemoryActionResult>;
+  purgeFile(input: MemoryFileAction): Promise<MemoryActionResult>;
 }

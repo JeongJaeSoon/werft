@@ -2388,6 +2388,13 @@
       "when": 1796260743850,
       "tag": "0433_agent_memory_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 434,
+      "version": "7",
+      "when": 1796268686939,
+      "tag": "0434_memory_harvest_refusals",
+      "breakpoints": true
     }
   ]
 }
