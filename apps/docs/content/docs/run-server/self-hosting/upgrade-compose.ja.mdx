@@ -148,7 +148,6 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.5` の migration `0417_merge_owner_into_admin` は owner をすべて admin に変えます。この DB に `v0.6.4` 以前の control-host をつなぐと、その control-host は元の owner を admin として読み、owner だけが行っていた操作を拒否します。インストール設定の書き込み(`installation.settings.manage`)が 403 になるのはその一例で、拒否される操作は変更履歴の `v0.6.5` の節の表にあります。
 
-<a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### untracked ファイルを内容のアドレスで分けてアップロードするリリース
 
@@ -159,6 +158,7 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 - **作業領域の quota が上限より小さいと quota に先に達します。** untracked ファイルはセッションの workspace にあるので、10 GiB を使うには `EXECUTION_WORKSPACE_QUOTA_MB`（Helm は `worker.workspace.quotaMb`、既定 4096）もそれだけ必要です。復元には書き込み中の断片一つ（256 MiB 以下）が余分に要ります（[worker の作業領域](/run-server/self-hosting/reference/storage)）。
 - 元に戻したビルドは、256 MiB を超えるファイルを断片で含む checkpoint や、同じ内容を別のパスで再利用した checkpoint を読めないため、そのセッションはその checkpoint から続けられません。
 
+<a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### park したターンの許可を判定し直すリリース
 
 このリリース(`v0.6.5`)から、park したターンで受けた許可は使う前に判定し直され、今の呼び出し元の制限に当たる要求者の park したターンは続きません。許可の判定し直しは新しい worker が、続きのターンの呼び出し元の制限の判定は新しい control-host が行います。

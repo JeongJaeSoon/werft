@@ -148,7 +148,6 @@ An installation upgrading to `v0.6.5` follows, on top of these, the sections [Re
 
 Migration `0417_merge_owner_into_admin` of `v0.6.5` turns every owner into an admin. If you attach a `v0.6.4` or earlier control-host to this database, it reads a former owner as an admin and refuses what only an owner did. Writing the installation settings (`installation.settings.manage`) answering 403 is one example; the changelog's `v0.6.5` table lists what is refused.
 
-<a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### Release that stores untracked files by content, in parts
 
@@ -159,6 +158,7 @@ From this release a checkpoint stores uncommitted (untracked) files by their con
 - **A workspace quota below the limit is reached first.** Untracked files are in the session's workspace, so using 10 GiB needs `EXECUTION_WORKSPACE_QUOTA_MB` (Helm `worker.workspace.quotaMb`, default 4096) as large. A restore needs one part more (at most 256 MiB) while it writes ([worker workspaces](/run-server/self-hosting/reference/storage)).
 - A rolled-back build cannot read a checkpoint that holds a file over 256 MiB in parts, or that reuses the same content under another path, so its session cannot go on from that checkpoint.
 
+<a id="멈춘-턴의-허용을-다시-판정하는-릴리스" />
 ### Release that judges allows from parked turns again
 
 From this release (`v0.6.5`), an allow given on a parked turn is judged again before it is used, and a parked turn whose requester the current caller limits refuse does not go on. The new worker judges the allow again; the new control-host judges the caller limits for the turn that carries a parked one on.
