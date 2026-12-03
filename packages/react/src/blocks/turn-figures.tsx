@@ -129,14 +129,17 @@ export function timingParts(timing: TurnTiming) {
     const ms = timing[part.field];
     return ms === null ? [] : [{ ...part, ms }];
   });
-  const exact = known.map((part) => Math.max(0, part.ms) / 1000);
-  const sum = exact.reduce((total, value) => total + value, 0);
-  const floored = exact.reduce((total, value) => total + Math.floor(value), 0);
+  // Counted in whole milliseconds: seconds added up in floating point can fall
+  // just under a half the total rounds up from.
+  const exact = known.map((part) => Math.max(0, part.ms));
+  const sum = exact.reduce((total, ms) => total + ms, 0);
+  const floored = exact.reduce((total, ms) => total + Math.floor(ms / 1000), 0);
+  // The sort is stable, so of equal rests the earlier part comes first.
   const raised = new Set(
     exact
-      .map((value, index) => ({ index, rest: value - Math.floor(value) }))
+      .map((ms, index) => ({ index, rest: ms % 1000 }))
       .sort((a, b) => b.rest - a.rest)
-      .slice(0, Math.round(sum) - floored)
+      .slice(0, Math.round(sum / 1000) - floored)
       .map(({ index }) => index),
   );
   const parts = known.map((part, index) => ({
@@ -148,7 +151,7 @@ export function timingParts(timing: TurnTiming) {
     (best, part) => (best === undefined || part.ms > best.ms ? part : best),
     undefined,
   );
-  const totalMs = Math.max(0, timing.total_ms ?? sum * 1000);
+  const totalMs = Math.max(0, timing.total_ms ?? sum);
   return {
     parts,
     longest,
