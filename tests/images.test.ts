@@ -3246,6 +3246,28 @@ describe("the conversation runtime in compose", () => {
   });
 });
 
+describe("the worker proxy address in compose", () => {
+  // The api refuses a push that adds the address workers reach the proxy's
+  // credential routes at, so it must read the scheduler's, not a copy.
+  test("the api's is the scheduler's, set or not", () => {
+    const services = servicesOf(CORE) as Record<
+      string,
+      { environment?: Record<string, unknown> }
+    >;
+    for (const name of [
+      "EXECUTION_EGRESS_PROXY_URL",
+      "EXECUTION_EGRESS_CREDENTIAL_PORT",
+    ]) {
+      const scheduler = services.scheduler?.environment?.[name];
+      expect([name, scheduler]).toEqual([name, expect.any(String)]);
+      expect([name, services.api?.environment?.[name]]).toEqual([
+        name,
+        scheduler,
+      ]);
+    }
+  });
+});
+
 describe("compose publishes nothing beyond loopback and runs pinned images", () => {
   const services = localStack();
   const restore = composeServices("infra/compose.restore.yml");
@@ -3795,9 +3817,18 @@ describe("compose layers", () => {
       );
       const services = model?.services ?? {};
       expect(Object.keys(services).sort()).toEqual(Object.keys(merged).sort());
-      /** A value as compose resolves it with nothing set. */
+      /**
+       * A value as compose resolves it with nothing set: its default, and
+       * the name of the project compose runs it under, which the scheduler
+       * reads its own project's containers by.
+       */
       const resolved = (value: string) =>
-        value.replace(/\$\{[A-Z0-9_]+:?-([^}]*)\}/g, "$1");
+        value
+          .replace(/\$\{[A-Z0-9_]+:?-([^}]*)\}/g, "$1")
+          .replaceAll("${COMPOSE_PROJECT_NAME}", model?.name ?? "");
+      expect(services.scheduler?.environment).toMatchObject({
+        INSTALLATION_INSPECTED_PROJECT: model?.name,
+      });
       for (const [name, service] of Object.entries(services)) {
         const layered = merged[name];
         // Only the keys compose files set: a developer's ../.env adds more

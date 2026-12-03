@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createServer, type Server, type Socket } from "node:net";
+import { join } from "node:path";
 import {
   failedBeforeRequest,
   upstreamExchange,
@@ -69,6 +70,16 @@ function call(port: number, init: { method?: string; body?: string } = {}) {
 }
 
 describe("upstreamExchange", () => {
+  test("is the platform's client, copied byte for byte", async () => {
+    expect(
+      await Bun.file(join(import.meta.dir, "upstream-http.ts")).text(),
+    ).toBe(
+      await Bun.file(
+        join(import.meta.dir, "../../../packages/system/src/upstream-http.ts"),
+      ).text(),
+    );
+  });
+
   test("writes one framed request and reads a sized body", async () => {
     const up = await raw((socket) =>
       socket.end("HTTP/1.1 200 OK\r\ncontent-length: 5\r\nx-a: 1\r\n\r\nhello"),
@@ -259,5 +270,164 @@ describe("what a failed exchange had written", () => {
     while (up.requests.length === 0) await Bun.sleep(10);
     cut.abort(new Error("cut after the request"));
     expect(wroteNothing(await failing)).toBe(false);
+  });
+});
+
+describe("what is asked once the connection stands", () => {
+  /** A server that counts its connections and the bytes each sent it. */
+  function counting(): Promise<{
+    port: number;
+    connections: () => number;
+    bytes: () => number;
+  }> {
+    let connections = 0;
+    let bytes = 0;
+    const server = createServer((socket) => {
+      connections += 1;
+      socket.on("error", () => {});
+      socket.on("data", (chunk) => {
+        bytes += Buffer.byteLength(chunk);
+        socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+      });
+    });
+    servers.push(server);
+    return new Promise((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resolve({
+          port: typeof address === "object" && address ? address.port : 0,
+          connections: () => connections,
+          bytes: () => bytes,
+        });
+      });
+    });
+  }
+  const asked = (
+    port: number,
+    beforeRequest: () => Promise<void>,
+    signal = AbortSignal.timeout(5_000),
+    body: Parameters<typeof upstreamExchange>[1]["body"] = Buffer.from("{}"),
+  ) =>
+    upstreamExchange(
+      { address: "127.0.0.1", port, tls: null, beforeRequest },
+      {
+        method: "POST",
+        target: "/mcp",
+        headers: [
+          ["host", "upstream.test"],
+          ["authorization", "Bearer k"],
+        ],
+        body,
+        signal,
+      },
+    );
+  const until = async (done: () => boolean) => {
+    const deadline = Date.now() + 3_000;
+    while (!done()) {
+      if (Date.now() > deadline) throw new Error("not reached in 3s");
+      await Bun.sleep(5);
+    }
+  };
+
+  test("it is asked with the connection up and no byte written, and the request goes out once it passes", async () => {
+    const up = await counting();
+    let pass: () => void = () => {};
+    const seenAtAsk: { connections: number; bytes: number }[] = [];
+    const exchange = asked(up.port, async () => {
+      await until(() => up.connections() === 1);
+      seenAtAsk.push({ connections: up.connections(), bytes: up.bytes() });
+      await new Promise<void>((resolve) => {
+        pass = resolve;
+      });
+    });
+    await until(() => seenAtAsk.length === 1);
+    await Bun.sleep(30);
+    expect(up.bytes()).toBe(0);
+    pass();
+    expect(await (await exchange).text()).toBe("ok");
+    expect(seenAtAsk).toEqual([{ connections: 1, bytes: 0 }]);
+    expect(up.bytes()).toBeGreaterThan(0);
+  });
+
+  test("refused there, the exchange ends with that refusal and nothing written", async () => {
+    const up = await counting();
+    const refusal = new Error("the address is the installation's own");
+    let failure: unknown = null;
+    try {
+      await asked(up.port, async () => {
+        throw refusal;
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBe(refusal);
+    expect(wroteNothing(failure)).toBe(true);
+    // Not a failure to connect: nothing says to dial again.
+    expect(failedBeforeRequest(failure)).toBe(false);
+    await Bun.sleep(30);
+    expect(up.connections()).toBe(1);
+    expect(up.bytes()).toBe(0);
+  });
+
+  test("a connection that never stands is asked nothing", async () => {
+    // A port nothing listens on: taken, then let go.
+    const gone = await counting();
+    await new Promise<void>((closed) => {
+      const server = servers.pop();
+      server?.close(() => closed());
+    });
+    let asks = 0;
+    let failure: unknown = null;
+    try {
+      await asked(gone.port, async () => {
+        asks += 1;
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failedBeforeRequest(failure)).toBe(true);
+    expect(asks).toBe(0);
+  });
+
+  test("an exchange that ended while it was asked writes nothing and reads none of its body, though the answer then passes", async () => {
+    const up = await counting();
+    const stop = new AbortController();
+    let pass: () => void = () => {};
+    let asking = false;
+    let read = 0;
+    const exchange = asked(
+      up.port,
+      () =>
+        new Promise<void>((resolve) => {
+          asking = true;
+          pass = resolve;
+        }),
+      stop.signal,
+      {
+        stream: new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              read += 1;
+              controller.enqueue(new TextEncoder().encode("{}"));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        length: 2,
+      },
+    );
+    let failure: unknown = null;
+    exchange.catch((error: unknown) => {
+      failure = error;
+    });
+    await until(() => asking);
+    stop.abort(new Error("the worker hung up"));
+    await until(() => failure !== null);
+    pass();
+    await Bun.sleep(30);
+    expect(wroteNothing(failure)).toBe(true);
+    expect(up.bytes()).toBe(0);
+    expect(read).toBe(0);
   });
 });

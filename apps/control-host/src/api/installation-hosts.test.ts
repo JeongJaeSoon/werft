@@ -9,6 +9,7 @@ import { createDatabaseAddresses } from "./database-addresses.ts";
 import {
   componentHostNames,
   createInstallationHosts,
+  inspectedByDeployment,
   installationHostNames,
   MAX_DENIED_HOSTS,
   proxyAddressesEndpoint,
@@ -16,6 +17,7 @@ import {
   reportingHostNames,
 } from "./installation-hosts.ts";
 import { createProviderRequest } from "./oidc/provider-http.ts";
+import { recordedExchange } from "./oidc/test-support/recorded-exchange.ts";
 import { proxyAddressesDirect } from "./proxy-addresses.ts";
 
 const COMPOSE = new URL("../../../../infra/compose.core.yml", import.meta.url);
@@ -862,6 +864,7 @@ describe("Werft's own components are never a private upstream", () => {
             sent.push(String(target));
             return new Response("{}", { status: 200 });
           }) as unknown as typeof fetch,
+          exchange: recordedExchange(sent),
         }),
       );
       const error = await outbound({ url, method: "GET" }).catch(
@@ -1618,6 +1621,7 @@ describe("a component on a network its name does not answer for", () => {
           sent.push(String(target));
           return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch,
+        exchange: recordedExchange(sent),
       }),
     );
     const refused = async (url: string) => {
@@ -1737,6 +1741,7 @@ describe("a component on a network its name does not answer for", () => {
           sent.push(String(target));
           return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch,
+        exchange: recordedExchange(sent),
       }),
     );
     const refused = async (url: string) => {
@@ -1824,6 +1829,7 @@ describe("a component on a network its name does not answer for", () => {
             sent.push(String(target));
             return new Response("{}", { status: 200 });
           }) as unknown as typeof fetch,
+          exchange: recordedExchange(sent),
         }),
       )({ url: "http://mcp.corp:8080/mcp", method: "POST" }).catch(
         (thrown: unknown) => thrown,
@@ -2493,6 +2499,7 @@ describe("an address a proxy took since its last report", () => {
           sent.push(String(target));
           return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch,
+        exchange: recordedExchange(sent),
       }),
     );
     const error = await outbound({ url: THERE, method: "POST" }).catch(
@@ -3816,5 +3823,276 @@ describe("a reporting name answers only with its own component's processes", () 
         lookup: answersOf(names),
       })(),
     ).toBeNull();
+  });
+});
+
+describe("the containers that report none are read by the scheduler", () => {
+  // An address answers with itself; a name nothing holds has none.
+  const answersOf =
+    (names: Record<string, string[]>) => async (host: string) => {
+      const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
+      const answer = names[bare] ?? (/^[0-9a-f:.]+$/.test(bare) ? [bare] : []);
+      return answer.map((address) => ({
+        address,
+        family: address.includes(":") ? 6 : 4,
+      }));
+    };
+  const reporting = ["api", "scheduler"];
+  const names = {
+    api: ["172.30.0.10"],
+    scheduler: ["172.30.0.12"],
+    maintenance: ["172.30.0.11"],
+  };
+  const base = {
+    names: [],
+    components: ["api", "scheduler", "maintenance", "conversation-runtime?"],
+    reporting,
+    componentOf: new Map(reporting.map((name) => [name, name])),
+    interfaces: () => ["172.30.0.10"],
+    lookup: answersOf(names),
+    inspected: true,
+  };
+  const scheduler = {
+    component: "scheduler",
+    addresses: ["172.30.0.12"],
+    live: true,
+  };
+  const read = (addresses: string[], live = true) => ({
+    component: "inspected",
+    addresses,
+    live,
+  });
+  // maintenance on a network attached beside the default one, and the
+  // conversation runtime on its own network, which the API is not on.
+  const THERE = ["172.30.0.11", "10.244.46.11", "172.30.45.3", "fd24:2469::b"];
+
+  test("every address it read is in the list: maintenance's on a network attached beside the default one, the runtime's on its own", async () => {
+    const list = await createInstallationHosts({
+      ...base,
+      reported: async () => [scheduler, read(THERE)],
+    })();
+    for (const address of ["10.244.46.11", "172.30.45.3", "fd24:2469::b"]) {
+      expect(list).toContain(address);
+    }
+  });
+
+  test("compose, maintenance, the runtime and the object store on networks the API is not on: their addresses there are refused at discovery and registration; a server of the operator's there is not; unread, they were private upstreams", async () => {
+    const { components } = await composeShape();
+    const env = {
+      DATABASE_URL: "postgresql://user:pw@postgres:5432/sessions",
+      WORKER_GATEWAY_URL: "http://api:3200",
+      AWS_ENDPOINT_URL: "http://localstack:4566",
+      EGRESS_PRIVATE_DENY_HOSTS: "api,",
+      INSTALLATION_COMPONENT_HOSTS: components,
+      INSTALLATION_REPORTING_HOSTS: await composeReporting(),
+    };
+    const lookup = answersOf({
+      postgres: ["172.30.0.5"],
+      api: ["172.30.0.10"],
+      localstack: ["172.30.0.7"],
+      "egress-proxy": ["172.30.0.6"],
+      slack: ["172.30.0.9"],
+      scheduler: ["172.30.0.12"],
+      reconciler: ["172.30.0.8"],
+      maintenance: ["172.30.0.11"],
+    });
+    const componentHosts = componentHostNames(env);
+    const own = (inspected: { component: string; addresses: string[] }[]) =>
+      createInstallationHosts({
+        names: installationHostNames(env),
+        components: componentHosts,
+        reporting: reportingHostNames(env, componentHosts),
+        componentOf: reportingHostComponents(env, componentHosts) ?? new Map(),
+        inspected: true,
+        reported: async () =>
+          [
+            { component: "egress-proxy", addresses: ["172.30.0.6"] },
+            { component: "slack", addresses: ["172.30.0.9"] },
+            { component: "scheduler", addresses: ["172.30.0.12"] },
+            { component: "reconciler", addresses: ["172.30.0.8"] },
+            ...inspected,
+          ].map((row) => ({ ...row, live: true })),
+        interfaces: () => ["127.0.0.1", "172.30.0.10"],
+        lookup,
+      });
+    const told = [
+      {
+        component: "inspected",
+        addresses: [
+          "172.30.0.5",
+          "172.30.0.7",
+          "172.30.0.11",
+          // maintenance and the object store on an added network.
+          "10.244.46.11",
+          "10.244.46.7",
+          // The conversation runtime on its own network.
+          "172.30.45.3",
+        ],
+      },
+    ];
+    const check = connectionNetworkCheck(own(told), lookup);
+    for (const target of [
+      "http://10.244.46.11:3000/mcp",
+      "http://10.244.46.7:4566/mcp",
+      "http://172.30.45.3:3000/mcp",
+      "http://[::ffff:172.30.45.3]:3000/mcp",
+    ]) {
+      expect([target, await check(target)]).toEqual([
+        target,
+        { problem: "address_not_allowed" },
+      ]);
+    }
+    expect(await check("http://10.244.46.10:8080/mcp")).toEqual({
+      network: "private",
+    });
+    // What the scheduler did not read is unknown to the list, as before it
+    // read anything.
+    const before = connectionNetworkCheck(
+      own([{ component: "inspected", addresses: ["172.30.0.11"] }]),
+      lookup,
+    );
+    expect(await before("http://172.30.45.3:3000/mcp")).toEqual({
+      network: "private",
+    });
+  });
+
+  test("while no running scheduler reports them there is no list, told once each time; with one there is", async () => {
+    let rows = [scheduler];
+    let told = 0;
+    const hosts = createInstallationHosts({
+      ...base,
+      reported: async () => rows,
+      uninspected: () => {
+        told += 1;
+      },
+    });
+    expect(await hosts()).toBeNull();
+    expect(await hosts()).toBeNull();
+    expect(told).toBe(1);
+    rows = [scheduler, read(THERE)];
+    expect(await hosts()).toContain("172.30.45.3");
+    rows = [scheduler];
+    expect(await hosts()).toBeNull();
+    expect(told).toBe(2);
+  });
+
+  test("a row of a scheduler that stopped or went silent is no report of now: no list, and what it read is known all the same", async () => {
+    const known: string[] = [];
+    expect(
+      await createInstallationHosts({
+        ...base,
+        reported: async () => [scheduler, read(THERE, false)],
+      })({ known: (keys) => known.push(...keys) }),
+    ).toBeNull();
+    expect(known).toContain("172.30.45.3");
+    // Another component's running process is not the one that reads them.
+    expect(
+      await createInstallationHosts({
+        ...base,
+        reported: async () => [
+          scheduler,
+          { component: "reconciler", addresses: THERE, live: true },
+        ],
+      })(),
+    ).toBeNull();
+  });
+
+  test("where the deployment has nothing read, nothing is waited on, and such a row only adds", async () => {
+    const { inspected: _, ...unread } = base;
+    for (const deps of [unread, { ...base, inspected: false }]) {
+      const none = await createInstallationHosts({
+        ...deps,
+        reported: async () => [scheduler],
+      })();
+      expect(none).not.toBeNull();
+      expect(none).not.toContain("172.30.45.3");
+      expect(
+        await createInstallationHosts({
+          ...deps,
+          reported: async () => [scheduler, read(THERE)],
+        })(),
+      ).toContain("172.30.45.3");
+    }
+  });
+
+  test("what it read stands for no process: an address a reporting name answers with is not covered by it, with the names' components told or not", async () => {
+    // The scheduler's name answers with an address only the read holds.
+    const lookup = answersOf({
+      ...names,
+      scheduler: ["172.30.0.12", "172.30.0.13"],
+    });
+    const rows = [scheduler, read([...THERE, "172.30.0.13"])];
+    const { componentOf: _, ...loose } = base;
+    for (const deps of [base, loose]) {
+      const told: string[] = [];
+      expect(
+        await createInstallationHosts({
+          ...deps,
+          lookup,
+          reported: async () => rows,
+          unreported: (host) => told.push(host),
+        })(),
+      ).toBeNull();
+      expect(told).toEqual(["scheduler"]);
+    }
+  });
+
+  test("inspectedByDeployment: set by the deployment it is waited on; unset or blank it is not", () => {
+    expect(
+      inspectedByDeployment({ INSTALLATION_INSPECTED_SERVICES: "maintenance" }),
+    ).toBe(true);
+    for (const value of [undefined, "", " , "]) {
+      expect(
+        inspectedByDeployment({ INSTALLATION_INSPECTED_SERVICES: value }),
+      ).toBe(false);
+    }
+  });
+
+  test("compose names the same services to the API and the scheduler: every component that reports nothing and the object store, read from this project alone", async () => {
+    const text = await Bun.file(COMPOSE).text();
+    const value = /^x-inspected-services: &inspected-services (.*)$/m.exec(
+      text,
+    )?.[1];
+    if (value === undefined) throw new Error("no x-inspected-services");
+    // Not a value: no ${…} for an operator to shorten it through.
+    expect(value).not.toContain("$");
+    const inspected = value.split(",");
+    const { components, services } = await composeShape();
+    const reports = new Set((await composeReporting()).split(","));
+    const silent = components
+      .split(",")
+      .map((entry) => entry.replace(/\?$/, ""))
+      .filter((name) => !reports.has(name));
+    expect(silent.length).toBeGreaterThan(0);
+    for (const name of silent) expect(inspected).toContain(name);
+    expect(inspected).toContain("localstack");
+    // Nothing that reports for itself, and nothing this file does not run
+    // but the object store an overlay adds.
+    for (const name of inspected) {
+      expect(reports.has(name)).toBe(false);
+      if (name !== "localstack") expect(services).toContain(name);
+    }
+    const given = (service: string) => {
+      const from = text.indexOf(`\n  ${service}:\n`);
+      const block = text.slice(from + 1);
+      const end = block.slice(1).search(/\n {2}[a-z0-9-]+:\n/);
+      return (end < 0 ? block : block.slice(0, end + 1))
+        .split("\n")
+        .filter((line) => /^ {6}INSTALLATION_INSPECTED_/.test(line))
+        .map((line) => line.trim());
+    };
+    expect(given("api")).toEqual([
+      "INSTALLATION_INSPECTED_SERVICES: *inspected-services",
+    ]);
+    expect(given("scheduler")).toEqual([
+      "INSTALLATION_INSPECTED_SERVICES: *inspected-services",
+      // The project compose itself names, never one an operator spells.
+      ["INSTALLATION_INSPECTED_PROJECT: $", "{COMPOSE_PROJECT_NAME}"].join(""),
+    ]);
+    expect(
+      await Bun.file(
+        new URL("../../../../infra/compose.dev.yml", import.meta.url),
+      ).text(),
+    ).not.toContain("INSTALLATION_INSPECTED_");
   });
 });

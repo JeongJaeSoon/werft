@@ -112,46 +112,21 @@ export async function resolveSessionExtensions(
   input: {
     workspaceId: string;
     agentId: string | null;
-    selection?: {
-      enable?: readonly string[] | undefined;
-      disable?: readonly string[] | undefined;
-    };
     runtimeKind: RuntimeKind;
     tools: readonly string[];
   },
 ): Promise<ExtensionResolution> {
   const scopes = await scopesOf(deps, input.workspaceId, input.agentId);
   if (isResolution(scopes)) return scopes;
-  const refs = async (ids: readonly string[] | undefined) => {
-    const found: ExtensionRef[] = [];
-    for (const id of ids ?? []) {
-      const bundle = await deps.store.find(input.workspaceId, id);
-      if (!bundle) {
-        return {
-          refusal: {
-            code: "bundle_not_found" as const,
-            name: id,
-            message: `Bundle ${id} is not registered in this workspace`,
-          },
-        };
-      }
-      found.push(refOf(bundle));
-    }
-    return { found };
-  };
-  const enable = await refs(input.selection?.enable);
-  if ("refusal" in enable) return { ok: false, refusal: enable.refusal };
-  const disable = await refs(input.selection?.disable);
-  if ("refusal" in disable) return { ok: false, refusal: disable.refusal };
   return resolveExtensions({
     scopes,
-    session: { enable: enable.found, disable: disable.found },
     skills: deps.skillCalling(input.runtimeKind),
     tools: input.tools,
   });
 }
 
-export async function checkAgentExtensions(
+/** Activation's check: the list each new session of the agent starts with. */
+export function checkAgentExtensions(
   deps: SessionExtensionsDeps,
   input: {
     workspaceId: string;
@@ -160,12 +135,5 @@ export async function checkAgentExtensions(
     tools: readonly string[];
   },
 ): Promise<ExtensionResolution> {
-  const scopes = await scopesOf(deps, input.workspaceId, input.agentId);
-  if (isResolution(scopes)) return scopes;
-  return resolveExtensions({
-    scopes,
-    skills: deps.skillCalling(input.runtimeKind),
-    tools: input.tools,
-    includeOptional: true,
-  });
+  return resolveSessionExtensions(deps, input);
 }

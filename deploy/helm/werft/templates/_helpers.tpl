@@ -574,6 +574,13 @@ is not retracted.
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
 {{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
 {{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
+{{- /* Where workers reach the proxy: the scheduler hands it on, the API refuses a push adding it. One definition keeps the two the same. */}}
+{{- define "ap.executionEgressEnv" -}}
+- name: EXECUTION_EGRESS_PROXY_URL
+  value: {{ printf "http://%s:3128" (include "ap.proxyHost" .) | quote }}
+- name: EXECUTION_EGRESS_CREDENTIAL_PORT
+  value: "3129"
+{{- end -}}
 
 {{/*
 The TCP ports the egress proxy's own egress admits, as NetworkPolicy port
@@ -595,7 +602,7 @@ is what no range holds.
 {{- range $key := list "api" "scheduler" "reconciler" "slack" "egressProxy" "metrics" -}}
 {{- $names = concat $names (keys (index $.Values $key).extraEnv) -}}
 {{- end -}}
-{{- range $reserved := list "INSTALLATION_COMPONENT_HOSTS" "INSTALLATION_REPORTING_HOSTS" "INSTALLATION_PROXY_ADDRESSES_URL" -}}
+{{- range $reserved := list "INSTALLATION_COMPONENT_HOSTS" "INSTALLATION_REPORTING_HOSTS" "INSTALLATION_PROXY_ADDRESSES_URL" "INSTALLATION_INSPECTED_SERVICES" -}}
 {{- if has $reserved $names -}}
 {{- fail (printf "%s must not be set through extraEnv or config.limits; the chart names its own Services, and config.egress.privateDenyHosts adds the operator's" $reserved) -}}
 {{- end -}}
@@ -615,6 +622,7 @@ is what no range holds.
 {{- $hosts := list $api (printf "%s-authorizer" $api) (include "ap.apiInternalHost" .) (printf "%s-pods" $api) $proxy (include "ap.proxyPodsHost" .) -}}
 {{- if .Values.api.metrics.enabled }}{{- $hosts = append $hosts (printf "%s-metrics" $api) }}{{- end -}}
 {{- if .Values.metrics.enabled }}{{- $hosts = concat $hosts (list (printf "%s-metrics" (include "ap.fullname" .)) (printf "%s-metrics-pods" (include "ap.fullname" .))) }}{{- end -}}
+{{- if .Values.conversationRuntime.enabled }}{{- $hosts = append $hosts (printf "%s-conversation-runtime" (include "ap.fullname" .)) }}{{- end -}}
 {{- join "," $hosts -}}
 {{- end -}}
 {{- /* The peers of the proxy's egress: every address of both families but exceptCidrs. Nothing when none is named: a rule with no `to` is every peer. */}}

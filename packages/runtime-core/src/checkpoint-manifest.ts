@@ -80,7 +80,68 @@ export type WorkspaceArtifact = ObjectRef & {
   readonly executable?: true;
   /** Destination relative to the workspace root; never absolute, never `..`. */
   readonly path: string;
+  /**
+   * Where in the file at `path` these bytes start; absent for the start. A
+   * file over `UNTRACKED_PART_BYTES` is several artifacts, consecutive in
+   * `untracked`, each starting where the one before it ended
+   * (`untrackedFiles`). Absent rather than 0, so a manifest without such a
+   * file keeps the digest it had before this field.
+   */
+  readonly offset?: number;
 };
+
+/** One untracked file as restore writes it: its artifacts in order. */
+export type UntrackedFile = {
+  readonly bytes: number;
+  readonly executable: boolean;
+  readonly parts: readonly WorkspaceArtifact[];
+  readonly path: string;
+};
+
+/**
+ * The files `untracked` restores, or why it does not describe files: each
+ * file's artifacts are consecutive, the first without an offset and every
+ * later one non-empty, starting where the one before it ended, with the
+ * same executable bit. Two files at one path are left to
+ * `workspacePathsProblem`, which callers run on the paths returned.
+ */
+export function untrackedFiles(
+  untracked: readonly WorkspaceArtifact[],
+): { files: UntrackedFile[] } | { problem: string } {
+  const files: Array<{
+    bytes: number;
+    executable: boolean;
+    parts: WorkspaceArtifact[];
+    path: string;
+  }> = [];
+  for (const artifact of untracked) {
+    const executable = artifact.executable === true;
+    if (artifact.offset === undefined) {
+      files.push({
+        bytes: artifact.bytes,
+        executable,
+        parts: [artifact],
+        path: artifact.path,
+      });
+      continue;
+    }
+    const file = files.at(-1);
+    if (
+      file === undefined ||
+      file.path !== artifact.path ||
+      file.bytes !== artifact.offset ||
+      file.executable !== executable ||
+      artifact.bytes === 0
+    ) {
+      return {
+        problem: `untracked ${artifact.path} has a part at offset ${artifact.offset} that does not follow the part before it`,
+      };
+    }
+    file.parts.push(artifact);
+    file.bytes += artifact.bytes;
+  }
+  return { files };
+}
 
 export type CheckpointWorkspace = {
   /**

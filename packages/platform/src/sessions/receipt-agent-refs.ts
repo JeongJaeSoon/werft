@@ -94,7 +94,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
       releases: ["approved_by.agent_release_id"],
     },
     // A skill moved to another directory of its repository: the agents it
-    // was taken from.
+    // was taken from (`optional` only on receipts from before that mode went).
     set_skill_repository_switch: {
       agents: ["detached.required", "detached.optional"],
     },
@@ -137,6 +137,7 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     merge_pull_request: GATE,
     call_mcp: EXCHANGE,
     fetch_github_package: EXCHANGE,
+    fetch_package: EXCHANGE,
   };
 
 const KNOWN_OPERATIONS: ReadonlySet<string> = new Set(RECEIPT_OPERATION_VALUES);

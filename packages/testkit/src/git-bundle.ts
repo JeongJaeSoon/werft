@@ -67,7 +67,10 @@ export async function createGitBundle(
  * first commit, and `tip` carries only the second, needing the first as its
  * prerequisite.
  */
-export async function createGitBundleChain(): Promise<{
+export async function createGitBundleChain(
+  /** What the tip commit writes to the one file; "second\n" by default. */
+  tipContents = "second\n",
+): Promise<{
   readonly base: GitBundleFixture;
   readonly tip: GitBundleFixture;
 }> {
@@ -99,7 +102,7 @@ export async function createGitBundleChain(): Promise<{
     const first = await commitOf("first\n");
     for (const ref of refs) await git(directory, "update-ref", ref, first);
     const base = await bundled("base", first, ...refs);
-    const second = await commitOf("second\n");
+    const second = await commitOf(tipContents);
     for (const ref of refs) await git(directory, "update-ref", ref, second);
     const tip = await bundled("tip", second, ...refs, `^${first}`);
     return { base, tip };

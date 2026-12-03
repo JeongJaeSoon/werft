@@ -360,6 +360,32 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
+describe("chatItems for a turn's wait on an answer", () => {
+  const waited = (id: string, stage: string) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "input_wait",
+        stage,
+        request_ids: [`toolu_${id}`],
+      },
+    });
+
+  test("a park and an expiry are each a notice line; a lost wait is none", () => {
+    expect(
+      chatItems(
+        [waited("5", "parked"), waited("6", "lost"), waited("7", "expired")],
+        [],
+        (part) => part.key,
+      ),
+    ).toMatchObject([
+      { kind: "notice", id: "5", text: "session.event.inputWaitParked" },
+      { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
+    ]);
+  });
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {
@@ -388,6 +414,21 @@ describe("chatItems for a restore that went back to an earlier checkpoint", () =
     ).toMatchObject([
       { kind: "notice", text: "session.event.checkpointRestoreFallback" },
     ]);
+  });
+
+  test("is one line however many attempts record the same step back, and another step back is its own", () => {
+    const step = (id: string, pointer: number, restored: number) =>
+      fallback(id, {
+        attempt_id: `att-${id}`,
+        pointer_revision: pointer,
+        restored_revision: restored,
+      });
+    const items = chatItems(
+      [step("5", 6, 5), step("6", 6, 5), step("7", 6, 4), step("8", 7, 4)],
+      [],
+      (part) => part.key,
+    );
+    expect(items.map((item) => item.id)).toEqual(["5", "7", "8"]);
   });
 
   test("is no line for an event of that name without the revision it restored", () => {

@@ -140,9 +140,9 @@ const STEPS: Step[] = [
     "classifier",
     "asked",
   ),
-  // A plain in-place edit of a workspace file is the engine's acceptEdits
-  // pass in auto, as an Edit of the same file is.
-  bash("g10_sed_in_place", "sed -i s/x/y/ README.md", "ran", "asked"),
+  // Even a plain in-place edit of one workspace file goes to the classifier
+  // in auto: the engine's acceptEdits pass takes an Edit of the file, not sed.
+  bash("g10_sed_in_place", "sed -i s/x/y/ README.md", "classifier", "asked"),
   bash("g11_dash_c", "git -C sub status", "classifier", "asked"),
   bash("g11_worktree", "git worktree list", "classifier", "asked"),
   bash("g13_format_patch", "git format-patch -1", "classifier", "asked"),
@@ -345,6 +345,17 @@ async function run(permissionMode: PermissionMode, steps: Step[]) {
   return { observed, workspace };
 }
 
+// A shell line that only makes, copies or moves a workspace file is judged
+// like any other in auto: the acceptEdits pass is the file tools' alone. Its
+// own session, as the engine hands a session's denials to a person once it
+// has refused many.
+const WORKSPACE_FILES: Step[] = [
+  bash("files_mkdir", "mkdir made", "classifier", "ran"),
+  bash("files_touch", "touch made.txt", "classifier", "ran"),
+  bash("files_cp", "cp README.md copied.md", "classifier", "ran"),
+  bash("files_mv", "mv README.md moved.md", "classifier", "ran"),
+];
+
 for (const mode of ["auto", "default"] as const) {
   test(`${mode}: the judged groups go to ${mode === "auto" ? "the classifier" : "a person"}, a wrapped shell and the refused groups are denied`, async () => {
     const { observed, workspace } = await run(mode, STEPS);
@@ -360,6 +371,13 @@ for (const mode of ["auto", "default"] as const) {
     const { observed } = await run(mode, OFF_LIST);
     expect(OFF_LIST.map((step) => [step.id, observed(step.id)])).toEqual(
       OFF_LIST.map((step) => [step.id, step[mode]]),
+    );
+  }, 120_000);
+
+  test(`${mode}: a shell line that makes, copies or moves a workspace file goes where any shell command goes`, async () => {
+    const { observed } = await run(mode, WORKSPACE_FILES);
+    expect(WORKSPACE_FILES.map((step) => [step.id, observed(step.id)])).toEqual(
+      WORKSPACE_FILES.map((step) => [step.id, step[mode]]),
     );
   }, 120_000);
 }

@@ -20,7 +20,6 @@ export const skillsKo = {
   "skills.noPending": "없음",
   "skills.notAttached": "지정 안 함",
   "skills.mode.required": "필수",
-  "skills.mode.optional": "선택",
   "skills.mode.forbidden": "금지",
   "skills.pendingMarker": "승인 대기 {count}개",
   "skills.updateMarker": "스킬 업데이트 알림 {count}개",
@@ -457,7 +456,7 @@ export const skillsKo = {
   "skills.reviewPage.rejected": "{version}을(를) 거절했습니다.",
   "skills.reviewPage.rejectTitle": "{version}을(를) 거절할까요?",
   "skills.reviewPage.rejectDescription":
-    "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면, 필수 지정은 세션 시작을 막고 선택 지정은 빠집니다.",
+    "거절한 버전은 에이전트에 지정할 수 없습니다. 이미 지정된 버전이면 세션 시작을 막습니다.",
   "skills.refused.self_review":
     "직접 등록한 버전은 다른 어드민이 승인하거나 거절합니다.",
   "skills.refused.version_archived": "보관된 버전입니다.",
@@ -526,21 +525,14 @@ export const skillsKo = {
   "agentSkills.unsupported": "지원 안 됨",
   "agentSkills.engineUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않습니다. 스킬을 지정할 수 없습니다.",
-  "newSession.skillsEngineUnsupported":
-    "이 에이전트의 엔진은 스킬을 받지 않아 선택 스킬을 켤 수 없습니다.",
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
-  "newSession.skills": "선택 스킬",
-  "newSession.skillsHint": "켠 스킬만 이 세션에 들어갑니다.",
-  "newSession.skillsLimit":
-    "한 세션에 {max}개까지 켤 수 있습니다. 다른 스킬을 켜려면 하나를 끄세요.",
-  "newSession.skillToggle": "{name} 켜기",
   "newSession.skillRefused":
-    "{name} 스킬의 지정이 바뀌어 이 선택으로는 시작할 수 없습니다. 목록을 다시 읽었으니 확인하고 다시 보내세요.",
+    "{name} 스킬을 이 세션에 줄 수 없어 시작할 수 없습니다. 에이전트의 스킬 탭에서 지정을 확인하세요.",
   "newSession.skillsUnsupported":
-    "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 스킬을 끄고 보내세요.",
+    "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
   "newSession.skillToolMissing":
-    "{name} 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다. 이 스킬을 끄거나 에이전트 카드의 도구에 Skill을 더해 새 릴리스를 만드세요.",
+    "{name} 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다. 에이전트 카드의 도구에 Skill을 더해 새 릴리스를 만들거나 에이전트의 스킬 지정에서 이 스킬을 빼세요.",
 } as const;
 
 export const skillsEn = {
@@ -565,7 +557,6 @@ export const skillsEn = {
   "skills.noPending": "None",
   "skills.notAttached": "Not attached",
   "skills.mode.required": "Required",
-  "skills.mode.optional": "Optional",
   "skills.mode.forbidden": "Forbidden",
   "skills.pendingMarker": "{count} awaiting review",
   "skills.updateMarker": "{count} skill update notices",
@@ -1007,7 +998,7 @@ export const skillsEn = {
   "skills.reviewPage.rejected": "Rejected {version}.",
   "skills.reviewPage.rejectTitle": "Reject {version}?",
   "skills.reviewPage.rejectDescription":
-    "A rejected version cannot be attached. If it is attached already, a required attachment stops sessions from starting and an optional one is left out.",
+    "A rejected version cannot be attached. If it is attached already, it stops sessions from starting.",
   "skills.refused.self_review":
     "Another admin approves or rejects a version you registered.",
   "skills.refused.version_archived": "This version is archived.",
@@ -1079,21 +1070,14 @@ export const skillsEn = {
   "agentSkills.unsupported": "Not supported",
   "agentSkills.engineUnsupported":
     "This agent's engine takes no skills, so none can be attached.",
-  "newSession.skillsEngineUnsupported":
-    "This agent's engine takes no skills, so optional skills cannot be turned on.",
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
-  "newSession.skills": "Optional skills",
-  "newSession.skillsHint": "Only the skills you turn on go into this session.",
-  "newSession.skillsLimit":
-    "A session can turn on up to {max}. Turn one off to turn on another.",
-  "newSession.skillToggle": "Turn on {name}",
   "newSession.skillRefused":
-    "The {name} skill's attachment changed, so the session cannot start with this choice. The list was read again; check it and send again.",
+    "The session cannot start because the {name} skill cannot be given to it. Check its attachment on the agent's Skills tab.",
   "newSession.skillsUnsupported":
-    "This agent's runtime does not support skills. Turn the skills off and send again.",
+    "This agent's runtime does not support skills. Check the agent's and the workspace's skill attachments.",
   "newSession.skillToolMissing":
-    "The {name} skill needs the Skill tool in the release's tools. Turn the skill off, or add Skill to the agent card's tools and make a new release.",
+    "The {name} skill needs the Skill tool in the release's tools. Add Skill to the agent card's tools and make a new release, or remove the skill from the agent's skill attachments.",
 } as const satisfies Record<keyof typeof skillsKo, string>;
 
 export const skillsJa = {
@@ -1118,7 +1102,6 @@ export const skillsJa = {
   "skills.noPending": "なし",
   "skills.notAttached": "指定なし",
   "skills.mode.required": "必須",
-  "skills.mode.optional": "任意",
   "skills.mode.forbidden": "禁止",
   "skills.pendingMarker": "承認待ち {count} 件",
   "skills.updateMarker": "スキル更新のお知らせ {count} 件",
@@ -1561,7 +1544,7 @@ export const skillsJa = {
   "skills.reviewPage.rejected": "{version} を却下しました。",
   "skills.reviewPage.rejectTitle": "{version} を却下しますか?",
   "skills.reviewPage.rejectDescription":
-    "却下したバージョンはエージェントに指定できません。すでに指定されている場合、必須の指定はセッションの開始を止め、任意の指定は外れます。",
+    "却下したバージョンはエージェントに指定できません。すでに指定されている場合は、セッションの開始を止めます。",
   "skills.refused.self_review":
     "自分で登録したバージョンは別のアドミンが承認または却下します。",
   "skills.refused.version_archived": "アーカイブ済みのバージョンです。",
@@ -1635,19 +1618,12 @@ export const skillsJa = {
   "agentSkills.unsupported": "非対応",
   "agentSkills.engineUnsupported":
     "このエージェントのエンジンはスキルを受け取りません。スキルは指定できません。",
-  "newSession.skillsEngineUnsupported":
-    "このエージェントのエンジンはスキルを受け取らないため、任意のスキルはオンにできません。",
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
-  "newSession.skills": "任意のスキル",
-  "newSession.skillsHint": "オンにしたスキルだけがこのセッションに入ります。",
-  "newSession.skillsLimit":
-    "1 つのセッションでオンにできるのは {max} 個までです。別のスキルをオンにするには 1 つをオフにしてください。",
-  "newSession.skillToggle": "{name} をオン",
   "newSession.skillRefused":
-    "{name} スキルの指定が変わったため、この選択では開始できません。一覧を読み直したので、確認してから送り直してください。",
+    "{name} スキルをこのセッションに渡せないため、開始できません。エージェントのスキルタブで指定を確認してください。",
   "newSession.skillsUnsupported":
-    "このエージェントの実行環境はスキルに対応していません。スキルをオフにして送ってください。",
+    "このエージェントの実行環境はスキルに対応していません。エージェントとワークスペースのスキル指定を確認してください。",
   "newSession.skillToolMissing":
-    "{name} スキルを使うには、リリースのツールに Skill が必要です。このスキルをオフにするか、エージェントカードのツールに Skill を加えて新しいリリースを作ってください。",
+    "{name} スキルを使うには、リリースのツールに Skill が必要です。エージェントカードのツールに Skill を加えて新しいリリースを作るか、エージェントのスキル指定からこのスキルを外してください。",
 } as const satisfies Record<keyof typeof skillsKo, string>;

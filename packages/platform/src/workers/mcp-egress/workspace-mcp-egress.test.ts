@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
-import type { McpCallRefusalRecord } from "../ports/mcp-egress.ts";
+import type {
+  McpCallRefusalRecord,
+  McpRefusalCap,
+} from "../ports/mcp-egress.ts";
 import type {
   WorkspaceMcpCallRecord,
   WorkspaceMcpEgressStore,
@@ -48,14 +51,19 @@ function egress(
     failRecord?: boolean;
     // The connection moved before the call's receipt was written.
     moved?: boolean;
+    // The attempt was fenced out before the call's receipt was written.
+    fenced?: boolean;
     failCall?: boolean;
     listed?: "public" | "private" | null;
     gate?: PrivateUpstreamGate;
     publicGate?: PublicUpstreamGate;
     credentialError?: unknown;
+    // The turn already holds its cap of refusal receipts.
+    full?: boolean;
   } = {},
 ) {
   const recorded: (WorkspaceMcpRefusalRecord | McpCallRefusalRecord)[] = [];
+  const caps: McpRefusalCap[] = [];
   const calls: WorkspaceMcpCallRecord[] = [];
   const asked: Array<{ server: string }> = [];
   const credentialCalls: Array<[string, string]> = [];
@@ -64,15 +72,22 @@ function egress(
       asked.push({ server: input.server });
       return current === null ? null : { ...state, ...current };
     },
-    async recordRefusal(record) {
+    async recordRefusal(record, cap) {
       if (options.failRecord) throw new Error("db down");
+      if (cap !== undefined) caps.push(cap);
+      if (options.full && cap !== undefined) {
+        recorded.push(cap.summary);
+        return cap.summary.id;
+      }
       recorded.push(record);
+      return record.id;
     },
     async recordCall(record) {
       if (options.failCall) throw new Error("db down");
-      if (options.moved) return false;
+      if (options.fenced) return "fenced";
+      if (options.moved) return "reconnected";
       calls.push(record);
-      return true;
+      return "recorded";
     },
   };
   const errors: unknown[] = [];
@@ -92,7 +107,7 @@ function egress(
       : { publicUpstream: options.publicGate }),
     onReceiptError: (error) => errors.push(error),
   });
-  return { decide, recorded, calls, asked, credentialCalls, errors };
+  return { decide, recorded, caps, calls, asked, credentialCalls, errors };
 }
 
 describe("createWorkspaceMcpEgress", () => {
@@ -169,6 +184,18 @@ describe("createWorkspaceMcpEgress", () => {
     expect(recorded.map((record) => record.result.reason)).toEqual([
       "credential_unavailable",
     ]);
+  });
+
+  test("a call whose attempt was fenced out before its receipt is refused as no longer the session's, with nothing written", async () => {
+    const { decide, recorded, calls } = egress({}, { fenced: true });
+    expect(await decide(fenced, call("search"))).toEqual({
+      kind: "refused",
+      status: 403,
+      code: "FORBIDDEN",
+      message: "The attempt this token belongs to no longer owns its session",
+    });
+    expect(calls).toEqual([]);
+    expect(recorded).toEqual([]);
   });
 
   test("a call whose receipt cannot be written is not sent", async () => {
@@ -394,6 +421,70 @@ describe("createWorkspaceMcpEgress", () => {
     });
     await decide(fenced, call("search"));
     expect(recorded[0]?.result.reason).toBe("mcp_place_external");
+  });
+
+  test("a place refusal comes before the method and tool decision", async () => {
+    for (const place of [
+      { place: "external" as const },
+      { requesterSlackKind: "guest" as const },
+      { place: "unconfirmed" as const },
+    ]) {
+      const { decide, recorded, caps } = egress(place);
+      for (const request of [call("delete_everything"), call(null, "x/y")]) {
+        expect(await decide(fenced, request)).toMatchObject({
+          kind: "refused",
+          code: "CREDENTIAL_UNBOUND",
+        });
+      }
+      expect(
+        recorded
+          .map((record) => record.result.reason)
+          .every((reason) => reason.startsWith("mcp_place_")),
+      ).toBe(true);
+      expect(caps).toEqual([]);
+    }
+  });
+
+  test("past the turn's cap of refusal receipts, a refusal is named by the turn's one summary, which names no tool", async () => {
+    const { decide, recorded, caps } = egress({}, { full: true });
+    const first = await decide(fenced, call("delete_everything"));
+    const second = await decide(fenced, call(null, "resources/read"));
+    const [cap] = caps;
+    expect(caps).toHaveLength(2);
+    expect(cap?.limit).toBe(50);
+    expect(caps[1]?.summary.id).toBe(cap?.summary.id);
+    expect(first).toMatchObject({
+      kind: "refused",
+      code: "FORBIDDEN",
+      message: "The workspace does not allow this MCP tool",
+      receiptId: cap?.summary.id,
+    });
+    expect(second).toMatchObject({
+      message: "JSON-RPC method resources/read is not routed",
+      receiptId: cap?.summary.id,
+    });
+    expect(recorded[0]).toMatchObject({
+      code: "FORBIDDEN",
+      turnId: "7",
+      result: {
+        attempt_id: "att-1",
+        agent_id: "agent-1",
+        release_id: "rel-1",
+        server_id: "docs",
+        reason: "more_refusals",
+      },
+    });
+    expect(Object.keys(recorded[0]?.result ?? {}).sort()).toEqual([
+      "agent_id",
+      "attempt_id",
+      "reason",
+      "release_id",
+      "server_id",
+    ]);
+    // The next turn has a summary of its own.
+    const next = egress({ turnId: "8" }, { full: true });
+    await next.decide(fenced, call("delete_everything"));
+    expect(next.caps[0]?.summary.id).not.toBe(cap?.summary.id);
   });
 
   test("no credential to send is refused with credential_unavailable", async () => {

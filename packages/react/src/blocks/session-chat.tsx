@@ -1,6 +1,7 @@
 import {
   eventToolCall,
   eventToolResult,
+  inputWaitNoticeStage,
   isCutOffTurnReason,
   isNoApproverNotice,
   presentTurnEvent,
@@ -69,7 +70,8 @@ export type ChatItem =
   | {
       /**
        * A line written into the session: background work the worker stopped,
-       * or a request refused because no one may answer it.
+       * a turn that parked or whose requests lapsed unanswered, or a request
+       * refused because no one may answer it.
        */
       readonly kind: "notice";
       readonly id: string;
@@ -122,6 +124,7 @@ export function chatItems(
   const heldReplies = new Set<string>();
   const tools = new Map<string, number>();
   const seen = new Set<string>();
+  const stepsBack = new Set<string>();
   for (const frame of events) {
     // A resumed stream may deliver a frame twice.
     if (seen.has(frame.id)) continue;
@@ -194,6 +197,16 @@ export function chatItems(
           at: frame.occurredAt,
           text,
         });
+      } else if (inputWaitNoticeStage(payload.data) !== null) {
+        items.push({
+          kind: "notice",
+          id: frame.id,
+          at: frame.occurredAt,
+          text: turnSummaryText(
+            presentTurnEvent(payload).summary,
+            formatMessage,
+          ),
+        });
       } else if (isNoApproverNotice(payload.data)) {
         items.push({
           kind: "notice",
@@ -207,6 +220,9 @@ export function chatItems(
         });
       } else {
         const presented = presentTurnEvent(payload).summary;
+        // Every attempt that goes back records it; the same step back is one
+        // loss to the reader, as it is one post in the Slack thread.
+        const step = `${payload.data.pointer_revision}:${payload.data.restored_revision}`;
         // Going back to an earlier checkpoint lost files and context the
         // person may be counting on, so it is said in the conversation.
         if (
@@ -214,8 +230,10 @@ export function chatItems(
             (part) =>
               "key" in part &&
               part.key === "session.event.checkpointRestoreFallback",
-          )
+          ) &&
+          !stepsBack.has(step)
         ) {
+          stepsBack.add(step);
           items.push({
             kind: "notice",
             id: frame.id,

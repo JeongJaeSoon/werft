@@ -1,5 +1,10 @@
 import type { ReceiptActor, SlackUserKind } from "@werft-ai/contracts";
-import type { McpCallRefusalRecord, RefusalRecord } from "./mcp-egress.ts";
+import type {
+  McpCallRefusalRecord,
+  McpRefusalCap,
+  RefusalReceiptId,
+  RefusalRecord,
+} from "./mcp-egress.ts";
 
 /**
  * Why a workspace MCP server's exchange was refused. Every one is a
@@ -115,14 +120,20 @@ export interface WorkspaceMcpEgressStore {
     attemptId: string;
     server: string;
   }): Promise<WorkspaceMcpSessionState | null>;
-  /** In its own transaction; the same id twice is one receipt. */
+  /** As `McpEgressStore.recordRefusal`. */
   recordRefusal(
     record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
-  ): Promise<void>;
+    cap?: McpRefusalCap,
+  ): Promise<RefusalReceiptId>;
   /**
    * An `accepted` receipt for a tool call sent upstream, written only while
-   * the connection is still active at the generation named; false, with
-   * nothing written, when it moved.
+   * the call's attempt still holds its fence and lease, judged under the
+   * session and attempt row locks a fence takes, and while the connection is
+   * still active at the generation named. Nothing is written otherwise:
+   * `fenced` when the attempt was fenced out, `reconnected` when the
+   * connection moved.
    */
-  recordCall(record: WorkspaceMcpCallRecord): Promise<boolean>;
+  recordCall(record: WorkspaceMcpCallRecord): Promise<WorkspaceMcpCallOutcome>;
 }
+
+export type WorkspaceMcpCallOutcome = "recorded" | "fenced" | "reconnected";

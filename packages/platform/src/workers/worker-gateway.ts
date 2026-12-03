@@ -59,6 +59,7 @@ import type {
 } from "@werft-ai/contracts";
 import {
   authorizationSubjectSchema,
+  CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_TURN_STOPPED_REASON,
@@ -119,7 +120,12 @@ import type {
   CheckpointOutputObject,
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
-import { BundleIntegrityError } from "../extensions/index.ts";
+import {
+  type AttachedSkill,
+  attachedMcpServers,
+  attachedSkills,
+  BundleIntegrityError,
+} from "../extensions/index.ts";
 import type { GitHubConnectionResolver } from "../github/index.ts";
 import {
   allowedOwners,
@@ -197,9 +203,8 @@ import {
 } from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
-  claimedFingerprintedMcp,
-  claimedMcpServers,
   createMcpEgressRoute,
+  sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
 import {
   createMcpEgress,
@@ -315,6 +320,8 @@ export interface ClaimTelemetrySource {
 export type WorkerGatewayOptions = {
   /** Read at each claim; a claim that cannot read it is a retryable 503. */
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
+  /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
+  checkpointWorkspaceLimitBytes?: Setting<number>;
   /** How long a heartbeat extends the lease. */
   leaseTtlMs: number;
   /**
@@ -409,6 +416,11 @@ export type EgressGrant = {
   attempt_id: string;
   upstream: EgressUpstream;
   /**
+   * A public registry's grant: the proxy holds back releases younger than
+   * this many days. A proxy from before ignores it.
+   */
+  min_release_age_days?: number;
+  /**
    * The one request the grant covers, which the proxy holds the body to: a
    * title call's path, model and output cap. A proxy from before ignores it.
    */
@@ -451,9 +463,8 @@ export type ConversationCallEgressGrant = {
 };
 
 function claimedExtensionsOf(
-  binding: Pick<WorkerBinding, "extensions">,
+  pinned: readonly AttachedSkill[],
 ): RuntimeConfig["extensions"] {
-  const pinned = binding.extensions ?? [];
   return pinned.length === 0
     ? undefined
     : pinned.map(({ name, digest, scope, pluginName }) => ({
@@ -754,6 +765,9 @@ function planOnWire(plan: RestorePlan): RestorePlanResponse {
                 sha256: object.sha256,
                 ...versionOnWire(object),
                 path: object.path,
+                ...(object.offset === undefined
+                  ? {}
+                  : { offset: object.offset }),
                 ...(object.executable === true ? { executable: true } : {}),
               })),
             }
@@ -870,6 +884,9 @@ export function createWorkerGateway(deps: {
   // Absent, a worker fetches every attached repository at its branch tip,
   // and `/repository-pins` keeps nothing.
   repositoryPins?: RepositoryPinStore;
+  // Absent or 0, the public registries are relayed as they answer; else
+  // the proxy holds back releases younger than this many days.
+  packagesMinReleaseAgeDays?: number;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -1298,6 +1315,16 @@ export function createWorkerGateway(deps: {
       throw unreadable("What a worker does past its workspace quota", error);
     }
   };
+  const checkpointWorkspaceLimitNow = async (): Promise<number> => {
+    try {
+      return await readSetting(
+        deps.options.checkpointWorkspaceLimitBytes ??
+          CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
+      );
+    } catch (error) {
+      throw unreadable("What one checkpoint may hold of the workspace", error);
+    }
+  };
   const pendingTtl = deps.options.pendingTtlMs ?? DEFAULT_PENDING_TTL_MS;
   const pendingTtlMs = async (): Promise<number> => {
     if (typeof pendingTtl === "number") return pendingTtl;
@@ -1522,10 +1549,10 @@ export function createWorkerGateway(deps: {
     const provider = session.specDigest;
     const object_store = sessionObjectPrefix(session.id);
     // One token serves every server; it is held to the first one's binding.
-    const claimed = claimedMcpServers(builtinMcp, session, {
-      trust: false,
-      werft,
-    });
+    const claimed = attachedMcpServers(
+      sessionAttachmentsOf(builtinMcp, session, { trust: false, werft }),
+      "claimed",
+    );
     // The name check on writes keeps a workspace server off `github`, and
     // one named `werft` is left out of the claim; this is the last guard
     // should one be missed.
@@ -2218,6 +2245,7 @@ export function createWorkerGateway(deps: {
       // the same read is what the engine is told it may spend.
       const budget = await budgetNow();
       const workspaceEnforce = await workspaceEnforceNow();
+      const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
       const claimable = claimCatalog();
       const result = await work.claimAtomic({
         ...claimable,
@@ -2375,7 +2403,8 @@ export function createWorkerGateway(deps: {
             trust,
             werft: request.capabilities?.werft_mcp === true,
           };
-          const mcp = claimedMcpServers(builtinMcp, binding, worker);
+          const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
+          const mcp = attachedMcpServers(attached, "claimed");
           const current = specConfigOf(binding, providerToken);
           // A launch on the previous image runs that image's engine, which
           // the worker checks the claim against; the spec names the version
@@ -2391,7 +2420,7 @@ export function createWorkerGateway(deps: {
             spec_digest: binding.specDigest,
             runtime_config: current,
           };
-          const extensions = claimedExtensionsOf(binding);
+          const extensions = claimedExtensionsOf(attachedSkills(attached));
           const neutralSettings =
             request.capabilities?.repository_instructions === true;
           const resolved = {
@@ -2467,7 +2496,7 @@ export function createWorkerGateway(deps: {
                   binding,
                   current,
                   providerToken,
-                  claimedFingerprintedMcp(builtinMcp, binding, worker),
+                  attachedMcpServers(attached, "fingerprinted"),
                   mcpToken,
                 ),
                 extensions,
@@ -2506,6 +2535,7 @@ export function createWorkerGateway(deps: {
               ? null
               : Math.max(0, budget.costUsd - binding.costUsd),
             workspace_enforce: workspaceEnforce,
+            checkpoint_workspace_limit_bytes: checkpointWorkspaceLimit,
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
@@ -2742,6 +2772,9 @@ export function createWorkerGateway(deps: {
           ],
           headers: [],
         },
+        ...((deps.packagesMinReleaseAgeDays ?? 0) > 0
+          ? { min_release_age_days: deps.packagesMinReleaseAgeDays }
+          : {}),
       };
     },
 
@@ -3726,6 +3759,9 @@ export function createWorkerGateway(deps: {
         fence,
         now: now(),
         ...(durable === null ? {} : { pendingReason: durable }),
+        ...(durable === "workspace_too_large"
+          ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
+          : {}),
       });
       if (state.outcome !== "ok") rejected(state);
       if (request.preparation.status === "rejected") {

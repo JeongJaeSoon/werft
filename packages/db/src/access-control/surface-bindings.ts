@@ -814,6 +814,23 @@ export function createPostgresSurfaceBindingStore(
       });
     },
 
+    async unconfirmExternalShared(agentId, channelId, at) {
+      if (!UUID.test(agentId)) return;
+      await db
+        .update(surfaceBindings)
+        .set({ externalSharedAt: null })
+        .where(
+          and(
+            eq(surfaceBindings.agentId, agentId.toLowerCase()),
+            eq(surfaceBindings.surface, "slack"),
+            eq(surfaceBindings.externalSurfaceId, channelId),
+            isNull(surfaceBindings.revokedAt),
+            eq(surfaceBindings.externalShared, false),
+            lt(surfaceBindings.externalSharedAt, at),
+          ),
+        );
+    },
+
     async setMembership(bindingId, membership, expected, leaveNoted) {
       if (!UUID.test(bindingId)) return;
       const id = bindingId.toLowerCase();

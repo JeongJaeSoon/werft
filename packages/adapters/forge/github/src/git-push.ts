@@ -9,8 +9,15 @@ import {
   gitRefNameAcceptable,
   rangeAttribution,
 } from "@werft-ai/storage";
+import {
+  filesAddingInternalRoute,
+  INTERNAL_ROUTE_PICKAXE,
+  internalRouteMatcher,
+} from "./internal-route.ts";
 
 const DEFAULT_GIT_PUSH_TIMEOUT_MS = 5 * 60_000;
+// What a new branch on an empty remote is compared with.
+const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /**
  * The git under the platform's push: a throwaway bare repository fed only the
@@ -32,8 +39,14 @@ export function createGitPusher(
     gitRunner?: GitCommandRunner;
     timeoutMs?: number;
     maxGitMemoryBytes?: number;
+    /**
+     * The credential URL workers are given; no push may add an address on
+     * it. Empty, any packages route path is taken for one.
+     */
+    internalOrigins?: readonly string[];
   } = {},
 ): Pushable {
+  const internalRoute = internalRouteMatcher(options.internalOrigins ?? []);
   const gitRunner = options.gitRunner ?? defaultGitRunner;
   const timeoutMs = options.timeoutMs ?? DEFAULT_GIT_PUSH_TIMEOUT_MS;
   const memoryBytes = options.maxGitMemoryBytes ?? DEFAULT_MAX_GIT_MEMORY_BYTES;
@@ -182,6 +195,7 @@ export function createGitPusher(
         return refused("default_branch", "the target is the remote's HEAD");
       }
       const previousCommit = remote.refs.get(input.ref) ?? null;
+      let comparedWith = previousCommit ?? EMPTY_TREE;
       if (previousCommit === input.commit) {
         return { status: "pushed", previousCommit };
       }
@@ -229,6 +243,7 @@ export function createGitPusher(
             "the pinned commit shares no history with the remote's HEAD",
           );
         }
+        comparedWith = common.stdout.trim();
       }
       if (checking !== undefined) {
         // The tips the session's commits are told apart from, pinned by one
@@ -296,6 +311,36 @@ export function createGitPusher(
             mismatches: judged.mismatches,
           };
         }
+      }
+      // Only lines the push adds: an address already on the remote is not
+      // this push's to answer for.
+      const added = await git(
+        inRepo([
+          "diff",
+          "--no-color",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--no-renames",
+          "-U0",
+          `-G${INTERNAL_ROUTE_PICKAXE}`,
+          comparedWith,
+          input.commit,
+        ]),
+      );
+      if (added.exitCode !== 0 || added.truncated === true) {
+        return refused(
+          "push_failed",
+          "the new commits could not be read for the internal address check",
+        );
+      }
+      const files = filesAddingInternalRoute(added.stdout, internalRoute);
+      if (files.length > 0) {
+        return {
+          status: "refused",
+          refusal: "internal_registry_address",
+          detail: `${files.length} files add an internal registry address`,
+          files,
+        };
       }
       const pushed = await git(
         inRepo([

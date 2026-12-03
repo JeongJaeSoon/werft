@@ -61,6 +61,7 @@ export async function enqueueApprovalWaitDm(
     workspaceId: string;
     agentId: string;
     subject: { installationId: string; slackUserId: string };
+    memberOf?: { agentId: string; channelId: string }[];
   },
 ): Promise<"enqueued" | "duplicate" | "no_app"> {
   const [app] = await tx
@@ -90,6 +91,17 @@ export async function enqueueApprovalWaitDm(
         text: input.text(locale),
         locale,
         approver_as: input.recipient.as,
+        ...(input.memberOf === undefined
+          ? {}
+          : {
+              member_of: {
+                user_id: input.recipient.userId,
+                channels: input.memberOf.map((channel) => ({
+                  agent_id: channel.agentId,
+                  channel_id: channel.channelId,
+                })),
+              },
+            }),
       },
       dedupeKey: approvalWaitDedupeKey({
         turnRowId: input.turnRowId,

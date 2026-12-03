@@ -49,7 +49,11 @@ const checkpointLogger = createLogger();
 
 export type ApiCheckpointServiceDependencies = Pick<
   CheckpointServiceDependencies,
-  "codecs" | "objectProtection" | "objects" | "store"
+  | "codecs"
+  | "maxCheckpointWorkspaceBytes"
+  | "objectProtection"
+  | "objects"
+  | "store"
 > & {
   /** Tests observe the git the verifier starts; the product path never passes this. */
   readonly gitRunner?: GitCommandRunner;
@@ -76,6 +80,9 @@ export function createApiCheckpointService(
       ? {}
       : { objectProtection: deps.objectProtection }),
     objects: deps.objects,
+    ...(deps.maxCheckpointWorkspaceBytes === undefined
+      ? {}
+      : { maxCheckpointWorkspaceBytes: deps.maxCheckpointWorkspaceBytes }),
     onProtectedCommits: (event) =>
       checkpointLogger.info(
         "Protected commits took held versions without a HEAD",
@@ -325,6 +332,7 @@ export function createApiCheckpoints(
   db: Database,
   config: CheckpointStorageConfig | "disabled",
   maxGitMemoryBytes?: number,
+  maxCheckpointWorkspaceBytes?: CheckpointServiceDependencies["maxCheckpointWorkspaceBytes"],
 ): ApiCheckpoints {
   if (config === "disabled") {
     const disabled = {
@@ -355,6 +363,9 @@ export function createApiCheckpoints(
     }),
     store: createPostgresCheckpointStore(db),
     ...(maxGitMemoryBytes === undefined ? {} : { maxGitMemoryBytes }),
+    ...(maxCheckpointWorkspaceBytes === undefined
+      ? {}
+      : { maxCheckpointWorkspaceBytes }),
   });
   return {
     verifier: serviceCheckpointVerifier(service),
