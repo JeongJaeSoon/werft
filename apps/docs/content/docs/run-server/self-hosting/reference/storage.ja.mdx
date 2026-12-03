@@ -112,20 +112,21 @@ CPU・メモリ・PID・tmpfs と同じく、`/workspace` にも上限があり�
 **quota の最小値は 1024 MiB です。** これより小さい `EXECUTION_WORKSPACE_QUOTA_MB` は起動時に拒否します。checkpoint 復元中、workspace volume を一時的にこれだけ使うためです。復元は root を空にしてから次の順で進みます。表の記号は次のとおりです。
 
 - B：bundle の鎖の合計。control plane 上限は 256 MiB です。
-- U：untracked ファイル。capture 上限は 256 MiB です。
+- U：untracked ファイル。B と合わせて[チェックポイントの保存量](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)の上限（`checkpoint_workspace_limit_bytes`、既定 10 GiB）以内です。内容が同じファイルは一度だけダウンロードします。
 - W：workspace の `.git` が取得した object。おおよそ B です。
 - I：instructions commit から到達できる object。W 以下です。
 - T：checkout した作業ツリーと index。
 
 | 段階 | 同時に占有するもの | 最大 |
 | --- | --- | --- |
-| ダウンロード | bundle ファイル B、U | 512 MiB |
-| staging | bundle ファイル B、staged リポジトリ ≈B、U | ≈768 MiB |
-| workspace fetch | staged リポジトリ ≈B、W、U（bundle ファイルは staging 直後に削除） | ≈768 MiB |
-| staged リポジトリの縮小 | W、I、U（staged リポジトリを先に削除） | ≤768 MiB |
+| ダウンロード | bundle ファイル B、U | 256 MiB + U |
+| staging | bundle ファイル B、staged リポジトリ ≈B、U | ≈512 MiB + U |
+| workspace fetch | staged リポジトリ ≈B、W、U（bundle ファイルは staging 直後に削除） | ≈512 MiB + U |
+| staged リポジトリの縮小 | W、I、U（staged リポジトリを先に削除） | ≤512 MiB + U |
+| untracked ファイルの書き込み | W、I、T、U（ダウンロードした断片は最後に書いた直後に削除） | 2B + T + U + 256 MiB |
 | checkout 後、セッション全体 | W、I、T、U | 2B + T + U |
 
-checkout 前の固定コストは bundle 上限の 2 倍 + untracked 上限、つまり 768 MiB です。1024 MiB はそこに pack index と余裕を加えた値です。incremental thin pack を埋める delta base のコピーもこの余裕に含みます。checkout 後の T はセッションの作業ツリーそのもので、上限はありません。そのため最小値はセッションによらない checkout 前のコストだけを保証します。checkout 後の W + I + T + U は、同じ quota 内で capture した際にそのセッションが使っていた量に近くなります。capture 時は workspace の `.git`、作業ツリー、untracked、scratch リポジトリの snapshot object、bundle ファイル（≤B）が共存していました。I は B 以下です。quota を下げてから新しい volume に復元する場合は保証対象外で、checkout 中に ENOSPC で失敗する場合があります。
+checkout 前の固定コストは bundle 上限の 2 倍、つまり 512 MiB に U を加えた値です。1024 MiB は U が 256 MiB のときの 768 MiB に pack index と余裕を加えた値です。U がそれより大きいセッションは capture 時にすでに同じ volume に U を置いていたので、復元で余分に要るのは書き込み中の断片一つ（256 MiB 以下）です。256 MiB を超える untracked ファイルは 256 MiB の断片に分けてアップロード・ダウンロードします。incremental thin pack を埋める delta base のコピーもこの余裕に含みます。checkout 後の T はセッションの作業ツリーそのもので、上限はありません。そのため最小値はセッションによらない checkout 前のコストだけを保証します。checkout 後の W + I + T + U は、同じ quota 内で capture した際にそのセッションが使っていた量に近くなります。capture 時は workspace の `.git`、作業ツリー、untracked、scratch リポジトリの snapshot object、bundle ファイル（≤B）が共存していました。I は B 以下です。quota を下げてから新しい volume に復元する場合は保証対象外で、checkout 中に ENOSPC で失敗する場合があります。
 
 既存 workspace を再利用する fresh fetch（checkpoint なしで再開する reuse）は、復元と異なり root を空にしません。worker は origin 全体を bare mirror として取得し、そこから branch をコピーします。mirror は `.git/werft-fetch-*` 配下に作り、fetch 完了後に削除します。`/tmp` と HOME は tmpfs でコンテナのメモリを使うためです。表の記号に加え、M は mirror のディスク使用量の最大値です。origin リポジトリの pack 全体に index・ref と、取得中の一時 pack ファイルが加わります。Δ は workspace の `.git` に新たに入る object です。下の最大値はこの推定を足したものです。
 

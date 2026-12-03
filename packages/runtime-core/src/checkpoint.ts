@@ -11,7 +11,9 @@ export type RuntimeCheckpoint = {
  * `detail` carries the human wording. `publish_failed` is never a run's
  * verdict: the publisher reports it when a ready run's checkpoint could not be
  * written. Nor are `transcript_too_large` and `transcript_part_too_large`: the
- * publisher, or finalize, finds the transcript past `TRANSCRIPT_LIMITS`.
+ * publisher, or finalize, finds the transcript past `TRANSCRIPT_LIMITS`; nor
+ * `workspace_too_large`: the publisher finds the workspace past what one
+ * checkpoint may pin.
  */
 export type CheckpointBlockReason =
   | "background_writer"
@@ -22,7 +24,8 @@ export type CheckpointBlockReason =
   | "tool_in_flight"
   | "transcript_part_too_large"
   | "transcript_too_large"
-  | "turn_in_flight";
+  | "turn_in_flight"
+  | "workspace_too_large";
 
 export type ReadyCheckpoint = {
   checkpoint: RuntimeCheckpoint;

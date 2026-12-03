@@ -48,6 +48,7 @@ const CONFIG: InstallationConfig = {
   session_archive_dry_run: unsaved(true),
   workspace_stopped_ttl_sec: unsaved(86_400),
   workspace_paused_ttl_sec: unsaved(86_400),
+  checkpoint_workspace_limit_bytes: unsaved(10_737_418_240),
   judgment_buffer_limit_per_channel: unsaved(100),
   pending_request_park_after_sec: unsaved(300),
   parked_request_ttl_sec: unsaved(604_800),

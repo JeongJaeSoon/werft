@@ -70,6 +70,23 @@ export function chainOf(
  * other named whatever the worker reported, which a restore re-reads by key
  * and re-holds, so every version of those keys stays.
  */
+/**
+ * What a checkpoint pins of the workspace: its bundle chain and every
+ * untracked object, one stored object counted once however many files or
+ * parts name it.
+ */
+export function checkpointWorkspaceBytes(
+  workspace: CheckpointManifest["workspace"],
+): number {
+  const untracked = new Map(
+    workspace.untracked.map((ref) => [ref.key, ref.bytes]),
+  );
+  let total = 0;
+  for (const ref of chainOf(workspace)) total += ref.bytes;
+  for (const bytes of untracked.values()) total += bytes;
+  return total;
+}
+
 export function keepSet() {
   const keys = new Set<string>();
   const versions = new Set<string>();
