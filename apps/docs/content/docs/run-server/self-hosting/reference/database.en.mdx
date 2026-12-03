@@ -21,7 +21,7 @@ The apps (api, scheduler, reconciler, slack, maintenance) need only to read and 
 
 | On | Rights |
 |---|---|
-| Tables in `public` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. The three audit tables (`receipts`, `authz_decisions`, `tool_call_audits`) get no `DELETE` |
+| Tables in `public` | `SELECT`, `INSERT`, `UPDATE`, `DELETE`. The three audit tables (`receipts`, `authz_decisions`, `tool_call_audits`) get no `DELETE`, and `UPDATE` on `receipts` covers only the columns that record its outcome (`status`, `result`, `error`, `updated_at`) |
 | Sequences in `public` | `USAGE`, `SELECT`, `UPDATE` |
 | Functions in `public` | `EXECUTE` |
 | `drizzle.__drizzle_migrations` | `SELECT` |
@@ -40,7 +40,7 @@ When `werft_app` is a member of another role (`pg_read_server_files`, for exampl
 1. Make the role in `DATABASE_URL` a dedicated one that is not a superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) and owns only this installation's database. Only the DBA uses the superuser account; keep it out of the Secret.
 2. Do not grant that role `pg_read_server_files`. With a database outside the installation (a managed one, for example), [the function that reads the database server's addresses](#db-서버의-주소를-읽는-함수) is not called, so there is no reason to. Where it is called, use that section's second way (the DBA changes the function's owner to a superuser). The first way lets the role the apps connect as read server files.
 
-In this setup the role the apps connect as owns the tables, so it can alter or drop them. `DELETE` on the audit tables stays as well (it cannot be revoked from a table's owner). Rows past retention are deleted by the same functions as on Compose. Reading server files and creating roles are refused.
+In this setup the role the apps connect as owns the tables, so it can alter or drop them. `DELETE` on the audit tables and `UPDATE` on every column of `receipts` stay as well (they cannot be revoked from a table's owner). Rows past retention are deleted by the same functions as on Compose. Reading server files and creating roles are refused.
 
 <a id="역할별-연결-수" />
 ## Connections by role

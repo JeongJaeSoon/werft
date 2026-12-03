@@ -1,26 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
-import { readJournal } from "./migration-journal.ts";
+import { readJournal, snapshotFile } from "./migration-journal.ts";
 
+// Only the newest entry keeps a snapshot: migrate reads the journal and the
+// SQL, and the next `drizzle-kit generate` diffs against that one file.
+//
 // Parallel branches each generate a migration on the main they started from.
-// Merging one without regenerating it on top of the other leaves main with a
-// snapshot that misses the other's tables: the next `drizzle-kit generate`
-// then either aborts on a prevId collision (with exit code 0) or re-emits the
-// other branch's DDL. None of that fails a migrate, so it is checked here.
-
-interface Snapshot {
-  readonly id: string;
-  readonly prevId: string;
-}
-
-const snapshotFile = (tag: string) => `${tag.slice(0, 4)}_snapshot.json`;
-
-function readSnapshot(folder: string, tag: string): Snapshot {
-  return JSON.parse(
-    readFileSync(join(folder, "meta", snapshotFile(tag)), "utf8"),
-  ) as Snapshot;
-}
+// Merging one without regenerating it on top of the other leaves two snapshots,
+// or one that misses the other's tables, so the next `drizzle-kit generate`
+// either aborts on a prevId collision (with exit code 0) or re-emits the other
+// branch's DDL. None of that fails a migrate, so it is checked here.
 
 /** Every way the folder disagrees with itself or with `schema`; empty when sound. */
 export async function migrationFolderProblems(
@@ -40,10 +30,15 @@ export async function migrationFolderProblems(
   for (const name of sqlFiles.filter((name) => !tags.includes(name))) {
     problems.push(`${name}.sql has no journal entry`);
   }
-  for (const name of snapshotFiles.filter(
-    (name) => !tags.some((tag) => snapshotFile(tag) === name),
-  )) {
-    problems.push(`meta/${name} has no journal entry`);
+  const newestTag = tags.at(-1);
+  const newestSnapshot = newestTag && snapshotFile(newestTag);
+  for (const name of snapshotFiles.filter((name) => name !== newestSnapshot)) {
+    problems.push(
+      `meta/${name} is not the newest journal entry's snapshot; only that one is kept`,
+    );
+  }
+  if (newestSnapshot && !snapshotFiles.includes(newestSnapshot)) {
+    problems.push(`${newestTag}: meta/${newestSnapshot} is missing`);
   }
 
   entries.forEach((entry, index) => {
@@ -64,42 +59,24 @@ export async function migrationFolderProblems(
     if (!sqlFiles.includes(entry.tag)) {
       problems.push(`${entry.tag}: sql file is missing`);
     }
-    if (!snapshotFiles.includes(snapshotFile(entry.tag))) {
-      problems.push(`${entry.tag}: meta/${snapshotFile(entry.tag)} is missing`);
-    }
   });
-  if (problems.length > 0) {
+  if (problems.length > 0 || !newestSnapshot) {
     return problems;
   }
 
-  const snapshots = tags.map((tag) => readSnapshot(folder, tag));
-  snapshots.forEach((current, index) => {
-    const previous = snapshots[index - 1];
-    if (previous && current.prevId !== previous.id) {
-      problems.push(
-        `${tags[index]}: snapshot prevId ${current.prevId} is not ${tags[index - 1]}'s id ${previous.id}` +
-          " (generated on a base without that migration)",
-      );
-    }
-  });
-  if (new Set(snapshots.map(({ id }) => id)).size !== snapshots.length) {
-    problems.push("two snapshots share an id");
-  }
-
-  const newest = snapshots.at(-1);
-  const newestTag = tags.at(-1);
-  if (newest && newestTag) {
-    // generateMigration types its inputs as the exported snapshot shape; the
-    // file on disk is exactly that shape.
-    const pending = await generateMigration(
-      newest as Parameters<typeof generateMigration>[0],
-      generateDrizzleJson(schema, newest.id),
+  // generateMigration types its inputs as the exported snapshot shape; the
+  // file on disk is exactly that shape.
+  const newest = JSON.parse(
+    readFileSync(join(folder, "meta", newestSnapshot), "utf8"),
+  ) as Parameters<typeof generateMigration>[0];
+  const pending = await generateMigration(
+    newest,
+    generateDrizzleJson(schema, newest.id),
+  );
+  if (pending.length > 0) {
+    problems.push(
+      `schema.ts differs from the newest snapshot ${newestSnapshot}; it would generate:\n${pending.join("\n")}`,
     );
-    if (pending.length > 0) {
-      problems.push(
-        `schema.ts differs from the newest snapshot ${snapshotFile(newestTag)}; it would generate:\n${pending.join("\n")}`,
-      );
-    }
   }
   return problems;
 }
