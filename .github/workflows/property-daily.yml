@@ -19,6 +19,12 @@ on:
 
 permissions: {}
 
+# One run at a time, and a running one is never cancelled: a cancelled run ends
+# with no verdict for its seed, so a later dispatch waits instead.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   property:
     runs-on: ubuntu-24.04
