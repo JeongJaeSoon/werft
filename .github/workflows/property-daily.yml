@@ -39,6 +39,8 @@ jobs:
       - run: scripts/bun-install.sh --frozen-lockfile
       - name: Run every property test
         id: run
+        # bash with pipefail: the default shell would let tee hide a red bun test.
+        shell: bash
         env:
           SEED_INPUT: ${{ inputs.seed }}
         # --timeout is only the last stop: the time limit above ends a property
@@ -56,6 +58,7 @@ jobs:
           PROPERTY_SEED="$seed" bun test --timeout=600000 "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/property.log"
       - name: Job summary
         if: ${{ !cancelled() && steps.run.outputs.seed != '' }}
+        shell: bash
         env:
           SEED: ${{ steps.run.outputs.seed }}
           OUTCOME: ${{ steps.run.outcome }}

@@ -42,7 +42,10 @@ export type Result = {
   seconds?: number;
 };
 
-const FILE_HEADER = /^(\S+\.test\.[cm]?[jt]sx?):$/;
+// On GitHub Actions bun wraps each file in a log group and repeats an error as
+// an annotation, and ends with the failed tests once more.
+const FILE_HEADER = /^(?:##\[group\])?(\S+\.test\.[cm]?[jt]sx?):$/;
+const RECAP = /^\d+ tests? failed:$/;
 const FAILED = /^\(fail\) (.*) \[[\d.]+ms\]$/;
 
 /** Reads the failed tests out of the output of one `bun test` run. */
@@ -52,12 +55,14 @@ export function readBunLog(log: string): Result {
   let file = "";
   let block: string[] = [];
   for (const [index, line] of lines.entries()) {
+    if (RECAP.test(line)) break;
     const header = FILE_HEADER.exec(line);
     if (header) {
       file = header[1]!;
       block = [];
       continue;
     }
+    if (line.startsWith("##[")) continue;
     const failed = FAILED.exec(line);
     if (!failed) {
       block.push(line);
