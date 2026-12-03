@@ -39,7 +39,8 @@ COPY packages ./packages
 # first, so the import, the installed closure and image:verify change together.
 # An unknown kind fails the build instead of shipping the default engine.
 ARG WORKER_RUNTIME=
-RUN reg=packages/adapters/runtimes/registry \
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  reg=packages/adapters/runtimes/registry \
   && if [ -n "$WORKER_RUNTIME" ]; then \
        test -f "$reg/variants/$WORKER_RUNTIME.ts" \
          && test -f "$reg/variants/$WORKER_RUNTIME.package.json" \
@@ -47,7 +48,7 @@ RUN reg=packages/adapters/runtimes/registry \
        cp "$reg/variants/$WORKER_RUNTIME.ts" "$reg/src/index.ts"; \
        cp "$reg/variants/$WORKER_RUNTIME.package.json" "$reg/package.json"; \
      fi \
-  && bun install --frozen-lockfile --production \
+  && sh /tmp/bun-install.sh --frozen-lockfile --production \
     --filter ./apps/worker \
   && bun run --filter @werft-ai/runtime-registry image:verify
 

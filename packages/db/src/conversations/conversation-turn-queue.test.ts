@@ -11,6 +11,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { conversationTurnQueueFixture } from "../testing/conversation-turn-queue.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
@@ -234,6 +235,47 @@ describe("the conversation turn queue in the database (0355)", () => {
       "queued",
       untaken.turn_id,
     ]);
+  }, 60_000);
+
+  test("wakes the Slack role once for each turn it ends, reported, run out of its lease or never taken, and for nothing else", async () => {
+    const { client, db } = await database();
+    const fixture = await conversationTurnQueueFixture(db);
+    const queue = createPostgresConversationTurnQueue(db, key());
+    const woken: string[] = [];
+    await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
+    const lease = { runtimeId, now, leaseMs: CONVERSATION_TURN_LEASE_MS };
+
+    const reported = await fixture.turn();
+    await queue.enqueue(reported, entry());
+    const taken = await queue.lease(lease);
+    if (taken === null) throw new Error("not taken");
+    expect(woken).toEqual([]);
+    const report = {
+      turnId: reported.turn_id,
+      leaseId: taken.lease_id,
+      runtimeId,
+      result: { outcome: "completed" as const, text: "answer" },
+      now,
+    };
+    expect(await queue.report(report)).toBe("recorded");
+    expect(woken).toEqual(["turn_ended"]);
+    expect(await queue.report(report)).toBe("duplicate");
+    expect(woken).toEqual(["turn_ended"]);
+
+    const expired = await fixture.turn();
+    await queue.enqueue(expired, entry());
+    await queue.lease(lease);
+    await queue.outcome(
+      expired.turn_id,
+      new Date(now.getTime() + CONVERSATION_TURN_LEASE_MS),
+    );
+    expect(woken).toEqual(["turn_ended", "turn_ended"]);
+    const untaken = await fixture.turn();
+    await queue.enqueue(untaken, entry());
+    await queue.outcome(untaken.turn_id, new Date(now.getTime() + 30_000));
+    expect(woken).toEqual(["turn_ended", "turn_ended", "turn_ended"]);
   }, 60_000);
 
   test("says when it next changes by time alone, and changes then and not before", async () => {

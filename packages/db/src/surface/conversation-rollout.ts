@@ -18,6 +18,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, receipts, users } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   createPostgresSlackOutboxStore,
@@ -218,6 +219,7 @@ async function tellCancelledThreads(
   turnIds: readonly string[],
 ): Promise<number> {
   let untold = 0;
+  let wrote = false;
   for (const thread of await turnThreads(tx, turnIds)) {
     try {
       const told = await tx.transaction(async (sp) => {
@@ -238,7 +240,7 @@ async function tellCancelledThreads(
         );
         if (!speaker?.slack_app_id) return false;
         const locale = speaker.locale ?? DEFAULT_USER_LOCALE;
-        await createPostgresSlackOutboxStore(sp).enqueue({
+        return createPostgresSlackOutboxStore(sp).enqueue({
           workspaceId: thread.workspaceId,
           agentId: thread.agentId,
           slackAppId: speaker.slack_app_id,
@@ -254,13 +256,14 @@ async function tellCancelledThreads(
           sources: thread.sources,
           conversationTurnId: thread.turnId,
         });
-        return true;
       });
-      if (!told) untold += 1;
+      if (told === false) untold += 1;
+      else if (told === "enqueued") wrote = true;
     } catch {
       untold += 1;
     }
   }
+  if (wrote) await wakeSlack(tx, "outbox");
   return untold;
 }
 

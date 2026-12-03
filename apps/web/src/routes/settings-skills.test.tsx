@@ -803,6 +803,13 @@ describe("에이전트 접근 탭의 스킬", () => {
     const values = () =>
       [...(versions as HTMLSelectElement).options].map((o) => o.value);
     expect(values()).toEqual([versionId(1)]);
+    // A version to require: no reason why none can be.
+    expect(versions.getAttribute("aria-describedby")).toBeNull();
+    expect(
+      within(section).queryByText(
+        "필수로 쓸 수 있는 승인된 버전이 아직 없습니다. 금지로만 지정할 수 있습니다.",
+      ),
+    ).toBeNull();
     await user.selectOptions(
       within(section).getByLabelText("모드", { selector: "select" }),
       "forbidden",

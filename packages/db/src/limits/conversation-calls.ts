@@ -66,6 +66,7 @@ import {
   conversationTurns,
   memberTeams,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationReplyDedupeKey } from "../surface/conversation-replies.ts";
 import {
@@ -1422,6 +1423,8 @@ export function createPostgresConversationCalls(
             limitReachedBy: limit?.by ?? null,
           })
           .where(eq(conversationTurns.id, turnId));
+        // Its thread's failure line is the Slack role's to post.
+        await wakeSlack(tx, "turn_ended");
         return {
           ended: "recorded" as const,
           state: "no_decision" as const,

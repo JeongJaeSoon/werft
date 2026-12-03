@@ -16,6 +16,7 @@ import { createPostgresConversationTurnQueue } from "../conversations/conversati
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { SLACK_WAKE_CHANNEL } from "../slack-wake.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
@@ -668,6 +669,29 @@ describe("telling the threads of cancelled turns", () => {
     ]);
     expect([first, second]).toContain(lines[0]?.turn_id ?? "");
     expect(lines[1]?.turn_id).toBe(elsewhere);
+  });
+
+  test("the lines queued wake the Slack role once to post them; a lowering that queues none wakes no one", async () => {
+    const woken: string[] = [];
+    await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+      woken.push(payload);
+    });
+    // PGlite hands notices over after the statement that committed them.
+    const heard = async () => {
+      await client.query("SELECT 1");
+      return [...woken];
+    };
+    const other = await threadTopic("300.000000");
+    await slackTurn("queued");
+    await slackTurn("queued", "slack", { topic: other });
+    await set("shadow");
+    expect(await threadLines()).toHaveLength(2);
+    expect(await heard()).toEqual(["outbox"]);
+    await set("on");
+    await slackTurn("leased");
+    await set("shadow");
+    expect(await threadLines()).toHaveLength(2);
+    expect(await heard()).toEqual(["outbox"]);
   });
 
   test("a leased turn's thread is told nothing, and the turn goes on", async () => {

@@ -21,7 +21,8 @@ RUN --mount=type=bind,source=apps,target=/src/apps \
 FROM ${BUN_IMAGE} AS web
 WORKDIR /app
 COPY --from=manifests /app/ ./
-RUN bun install --frozen-lockfile --filter ./apps/web
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --filter ./apps/web
 COPY apps/web ./apps/web
 COPY packages ./packages
 RUN bun run --cwd apps/web build \
@@ -32,7 +33,8 @@ WORKDIR /app
 COPY --from=manifests /app/ ./
 # --filter limits the install to the one app this image runs, which is what
 # keeps @anthropic-ai/* out of it; the lockfile stays frozen either way.
-RUN bun install --frozen-lockfile --production \
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --production \
     --filter ./apps/control-host \
   && test ! -e node_modules/@anthropic-ai
 COPY apps ./apps
@@ -186,7 +188,8 @@ CMD ["bun", "run", "apps/control-host/src/main.ts", "api"]
 FROM ${BUN_IMAGE} AS fake-mcp
 WORKDIR /app
 COPY --from=manifests /app/ ./
-RUN bun install --frozen-lockfile --production --filter ./packages/testkit
+RUN --mount=type=bind,source=scripts/bun-install.sh,target=/tmp/bun-install.sh \
+  sh /tmp/bun-install.sh --frozen-lockfile --production --filter ./packages/testkit
 COPY packages/testkit ./packages/testkit
 USER 1000:1000
 CMD ["bun", "run", "packages/testkit/src/fake-mcp-main.ts"]
