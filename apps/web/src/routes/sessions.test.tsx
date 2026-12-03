@@ -6428,6 +6428,58 @@ describe("session steps", () => {
     expect(list.hidden).toBe(true);
   });
 
+  test("an ended step with its parts recorded says its time once, as their total", async () => {
+    const user = await setupUser();
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          status: "idle",
+          current_turn_id: null,
+          pending_request_count: 0,
+          attention: null,
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turn("1", "completed", {
+              ended_at: "2026-10-11T08:16:16.000Z",
+              timing: {
+                queued_ms: 1_000,
+                startup_ms: 2_000,
+                model_ms: 30_000,
+                tool_ms: 90_000,
+                approval_wait_ms: 0,
+                finishing_ms: 11_000,
+                total_ms: 134_000,
+              },
+            }),
+            // From before the parts were recorded.
+            turn("2", "completed", { ended_at: "2026-10-11T08:16:02.000Z" }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    const [recorded, older] = within(list).getAllByRole("listitem");
+    for (const [row, name] of [
+      [recorded, /1단계: 지시 1/],
+      [older, /2단계: 지시 2/],
+    ] as const) {
+      await user.click(
+        within(row as HTMLElement).getByRole("button", { name }),
+      );
+    }
+    expect(recorded?.textContent).toContain(
+      "총 2분 14초 · 가장 긴 단계: 도구 1분 30초",
+    );
+    expect(recorded?.textContent).not.toContain("걸린 시간");
+    expect(older?.textContent).toContain("걸린 시간 2분");
+  });
+
   test("says the viewer's input is needed and takes the keyboard to the requests", async () => {
     const user = await setupUser();
     renderAt(`/sessions/${SESSION_ID}`, waitingOnTwo);

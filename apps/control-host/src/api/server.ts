@@ -111,6 +111,7 @@ import {
   recordBudgetAccountRefusal,
   recordEgressDenial,
   recordInstallationHostsHeld,
+  recordPackageHold,
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -371,6 +372,14 @@ import { createLostCheckpointNoticesAdmin } from "./lost-checkpoint-notices.ts";
 import { eventNeutralizer, startNeutralFill } from "./neutral-fields.ts";
 import { endpointProblem } from "./oidc/provider-http.ts";
 import { oneHostOutbound, outboundUnder } from "./outbound-http.ts";
+import {
+  createPackageHoldHandler,
+  routePackageHolds,
+} from "./package-holds.ts";
+import {
+  internalRouteOriginFromEnv,
+  packagesMinReleaseAgeDaysFromEnv,
+} from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
 import { createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
@@ -557,9 +566,16 @@ const secretKey = loadSecretKey(process.env);
 // error, not a warning, unless the operator said there is none.
 const checkpointStorage = checkpointStorageConfigFromEnv(process.env);
 const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
+const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
 const installationProfile = installationProfileFromEnv(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
 const startupWait = createStartupWait({ logger });
+if (internalRouteOrigin === null) {
+  logger.warn(
+    "EXECUTION_EGRESS_PROXY_URL is not set for the API; a push is refused for adding any packages route path, on whatever host",
+    {},
+  );
+}
 if (noDiskQuota) {
   logger.warn(noDiskQuotaWarning(installationProfile), {
     profile: installationProfile,
@@ -1660,6 +1676,7 @@ const githubSettings = createGitHubSettingsService({
   installations: githubInstallations,
 });
 const githubPackagesConfig = githubPackagesConfigFromEnv(process.env);
+const packagesMinReleaseAgeDays = packagesMinReleaseAgeDaysFromEnv(process.env);
 const githubPackagesStore = createPostgresGitHubPackagesStore(db, secretKey);
 const githubPackages = createGitHubPackagesService({
   authorization,
@@ -1751,7 +1768,10 @@ const pushExecutor = createPushExecutor({
   catalog,
   gate: github,
   bundles: checkpoints.pushSource,
-  pusher: wireGitPusher({ maxGitMemoryBytes: checkpointGitMemoryBytes }),
+  pusher: wireGitPusher({
+    maxGitMemoryBytes: checkpointGitMemoryBytes,
+    internalOrigins: internalRouteOrigin === null ? [] : [internalRouteOrigin],
+  }),
   attributions: commitAttributions,
   logger,
 }).start();
@@ -2135,6 +2155,7 @@ const workers = createWorkerGateway({
           tools: werftMcpToolNames(werftMcpServerParts),
         },
       }),
+  packagesMinReleaseAgeDays,
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,
@@ -2200,64 +2221,71 @@ const authorizerListener =
         port: egressAuthorizer.port,
         fetch: ambiguousPaths.front(
           "egress-authorizer",
-          routeEgressDenials(
-            createEgressDenialHandler({
-              record: (report) => recordEgressDenial(db, report),
+          routePackageHolds(
+            createPackageHoldHandler({
+              record: (report) => recordPackageHold(db, report),
               logger,
               token: egressAuthorizer.token,
             }),
-            routeComponentAddresses(
-              createComponentAddressHandler({
-                // Always a proxy's row: the bearer is the proxy's alone.
-                record: (report) =>
-                  reportComponentAddresses(addressDb, {
-                    component: "egress-proxy",
-                    ...report,
-                  }),
+            routeEgressDenials(
+              createEgressDenialHandler({
+                record: (report) => recordEgressDenial(db, report),
                 logger,
                 token: egressAuthorizer.token,
               }),
-              createEgressAuthorizer({
-                gateway: workers,
-                logger,
-                // Asked by a proxy whose connection to a private upstream
-                // stands, before it writes the request.
-                privateDeny: () => installationHosts(),
-                exchanges: createProviderExchangeLedger(db, {
-                  admits: async () =>
-                    admitsReservations(
-                      await installationConfig.sessionBudget(),
-                    ),
+              routeComponentAddresses(
+                createComponentAddressHandler({
+                  // Always a proxy's row: the bearer is the proxy's alone.
+                  record: (report) =>
+                    reportComponentAddresses(addressDb, {
+                      component: "egress-proxy",
+                      ...report,
+                    }),
+                  logger,
+                  token: egressAuthorizer.token,
                 }),
-                budgetOf: (call) => budgetChoiceOfCall(db, call),
-                recordAccountRefusal: (refusal) =>
-                  recordBudgetAccountRefusal(db, refusal),
-                recordSessionRefusal: (refusal) =>
-                  recordSessionLimitRefusal(db, refusal),
-                ...(githubMcpGrantKey === null
-                  ? {}
-                  : {
-                      githubMcp: {
-                        handle: githubMcp,
-                        grantKey: githubMcpGrantKey,
-                      },
-                    }),
-                ...(werftMcpGrantKey === null
-                  ? {}
-                  : {
-                      werftMcp: {
-                        handle: werftMcp,
-                        grantKey: werftMcpGrantKey,
-                      },
-                    }),
-                ...(checkpointStorage === "disabled"
-                  ? {}
-                  : {
-                      objectStore:
-                        checkpointObjectRouteSigner(checkpointStorage),
-                    }),
-                token: egressAuthorizer.token,
-              }),
+                createEgressAuthorizer({
+                  gateway: workers,
+                  logger,
+                  // Asked by a proxy whose connection to a private upstream
+                  // stands, before it writes the request.
+                  privateDeny: () => installationHosts(),
+                  exchanges: createProviderExchangeLedger(db, {
+                    admits: async () =>
+                      admitsReservations(
+                        await installationConfig.sessionBudget(),
+                      ),
+                  }),
+                  budgetOf: (call) => budgetChoiceOfCall(db, call),
+                  recordAccountRefusal: (refusal) =>
+                    recordBudgetAccountRefusal(db, refusal),
+                  recordSessionRefusal: (refusal) =>
+                    recordSessionLimitRefusal(db, refusal),
+                  ...(githubMcpGrantKey === null
+                    ? {}
+                    : {
+                        githubMcp: {
+                          handle: githubMcp,
+                          grantKey: githubMcpGrantKey,
+                        },
+                      }),
+                  ...(werftMcpGrantKey === null
+                    ? {}
+                    : {
+                        werftMcp: {
+                          handle: werftMcp,
+                          grantKey: werftMcpGrantKey,
+                        },
+                      }),
+                  ...(checkpointStorage === "disabled"
+                    ? {}
+                    : {
+                        objectStore:
+                          checkpointObjectRouteSigner(checkpointStorage),
+                      }),
+                  token: egressAuthorizer.token,
+                }),
+              ),
             ),
           ),
         ),

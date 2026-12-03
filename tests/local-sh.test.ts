@@ -1048,7 +1048,7 @@ case "$*" in
   "ps -aq --filter label="*) [ -e "${dir}/worker-gone" ] || echo "worker-1" ;;
   "rm "*) touch "${dir}/worker-gone" ;;
   "network ls -q --filter label="*) echo "net-1" ;;
-  "image ls -q werft-control-host:"*|"image ls -q werft-worker:"*|"image ls -q "*"-fake-git:latest") echo "img-1" ;;
+  "image ls -q werft-control-host:"*|"image ls -q werft-worker:"*|"image ls -q "*"-fake-git:latest"|"image ls -q "*"-fake-mcp:latest") echo "img-1" ;;
   "volume ls -q --filter label="*) [ -e "${dir}/ws-gone" ] || echo "ws-1" ;;
   "volume rm ws-1") touch "${dir}/ws-gone" ;;
   "network ls --filter label=werft.installation="*)
@@ -1115,17 +1115,49 @@ esac
     expect(calls).toContain("rm -f worker-1");
     expect(calls).toContain("network rm net-1");
     // The run's images go by the names teardown_images lists (the stand-in
-    // knows three of the seven), each without -f.
+    // knows four of the eight), each without -f.
     expect(calls.filter((call) => call.startsWith("image rm"))).toEqual([
       `image rm werft-control-host:${project}`,
       `image rm werft-worker:${project}`,
       `image rm ${project}-fake-git:latest`,
+      `image rm ${project}-fake-mcp:latest`,
     ]);
     // Anonymous volumes go with their containers (compose rm -v above); no
     // volume is removed by name here.
     expect(calls.filter((call) => call.startsWith("volume rm"))).toEqual([]);
     expect(calls.filter((call) => /^rm -v/.test(call))).toEqual([]);
     expect(await Bun.file(join(runDir, "ports.yml")).exists()).toBe(true);
+  });
+
+  test("every service the local stack builds under a compose name is one whose image the teardown lists", async () => {
+    const root = join(import.meta.dir, "..");
+    const layer = async (file: string) =>
+      (
+        Bun.YAML.parse(await readFile(join(root, file), "utf8")) as {
+          services: Record<string, { build?: unknown; image?: unknown }>;
+        }
+      ).services;
+    const [core, local] = await Promise.all([
+      layer("infra/compose.core.yml"),
+      layer("infra/compose.local.yml"),
+    ]);
+    // With no image: line in either layer compose names the image
+    // <project>-<service>, which no tag up.sh sets covers: left behind, it
+    // stays on the daemon after every run.
+    const unnamed = Object.keys(local).filter(
+      (name) =>
+        local[name]?.build !== undefined &&
+        local[name]?.image === undefined &&
+        core[name]?.image === undefined,
+    );
+    expect(unnamed).toContain("fake-mcp");
+    const lib = await readFile(
+      join(root, "scripts/verify/teardown-lib.sh"),
+      "utf8",
+    );
+    expect(
+      unnamed.filter((name) => !lib.includes(`"$1-${name}:latest"`)),
+    ).toEqual([]);
   });
 
   test("a network left behind fails the teardown and keeps the run", async () => {

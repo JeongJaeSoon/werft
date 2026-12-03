@@ -82,8 +82,11 @@ export function wireGitHubConnections(
 
 export type GitPusher = ReturnType<typeof createGitPusher>;
 
-export function wireGitPusher(deps: { maxGitMemoryBytes: number }): GitPusher {
-  return createGitPusher({ maxGitMemoryBytes: deps.maxGitMemoryBytes });
+export function wireGitPusher(deps: {
+  maxGitMemoryBytes: number;
+  internalOrigins: readonly string[];
+}): GitPusher {
+  return createGitPusher(deps);
 }
 
 export type AppBotUsers = ReturnType<typeof createAppBotUsers>;
