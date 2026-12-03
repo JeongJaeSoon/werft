@@ -1050,6 +1050,37 @@ describe("PATCH /v1/agents/{id}", () => {
         .status,
     ).toBe(403);
   });
+
+  test("packages_enabled from a person the policy refuses agent.manage on the agent is 403, and nothing is saved", async () => {
+    const asked: unknown[] = [];
+    const saved: unknown[] = [];
+    const refusing: AuthorizationPolicy = {
+      authorize: async (request, options) => {
+        asked.push({ action: request.action, resource: request.resource.id });
+        return request.action === "agent.manage"
+          ? createAuthorizationPolicy().authorize(request, options)
+          : allowing.authorize(request, options);
+      },
+    };
+    const response = await send(
+      app(
+        store({
+          update: async (input) => {
+            saved.push(input);
+            return { outcome: "updated", detail, saved: null };
+          },
+        }),
+        { authorization: refusing },
+      ),
+      "PATCH",
+      `/v1/agents/${AGENT}`,
+      { packages_enabled: true },
+    );
+    expect(response.status).toBe(403);
+    expect(await codeOf(response)).toBe("FORBIDDEN");
+    expect(asked).toContainEqual({ action: "agent.manage", resource: AGENT });
+    expect(saved).toEqual([]);
+  });
 });
 
 describe("DELETE /v1/agents/{id}", () => {

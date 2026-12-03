@@ -170,4 +170,37 @@ describe("sessionPackagesEnabled", () => {
       await sessionPackagesEnabled(db, "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"),
     ).toBe(false);
   });
+
+  test("an agent deleted or made inactive with the switch on has it off for its sessions; an active one keeps it", async () => {
+    await seed({ token: "pkgs-agent-state" });
+    const releaseId = await makeFixtureRelease(db);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: releaseId })
+      .where(eq(sessions.id, SESSION));
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    const deletedAt = new Date("2026-12-01T00:00:00Z");
+    const seen: Record<string, boolean> = {};
+    for (const [name, state] of [
+      ["active", { status: "active", deletedAt: null, deletedBy: null }],
+      ["paused", { status: "paused", deletedAt: null, deletedBy: null }],
+      ["archived", { status: "archived", deletedAt: null, deletedBy: null }],
+      ["deleted", { status: "archived", deletedAt, deletedBy: USER }],
+    ] as const) {
+      await db
+        .update(agents)
+        .set({ packagesEnabled: true, ...state })
+        .where(eq(agents.id, release?.agentId ?? ""));
+      seen[name] = await sessionPackagesEnabled(db, SESSION);
+    }
+    expect(seen).toEqual({
+      active: true,
+      paused: false,
+      archived: false,
+      deleted: false,
+    });
+  });
 });

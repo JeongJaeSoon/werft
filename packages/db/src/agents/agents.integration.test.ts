@@ -59,6 +59,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { sessionPackagesEnabled } from "../sessions/package-holds.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
@@ -1310,6 +1311,63 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       { packages_enabled: true },
       { packages_enabled: false },
     ]);
+  });
+
+  test("packages_enabled: a running session of an agent deleted or paused with the switch on is off from its next request; an active one keeps it", async () => {
+    const workspaceId = await workspace();
+    const owner = await person(workspaceId, "admin");
+    const agentsService = service();
+    async function switchedOnWithSession() {
+      const created = await newAgent(agentsService, owner);
+      const v1 = created.versions[0];
+      if (!v1) throw new Error("no version 1");
+      const { release } = await agentsService.createRelease(
+        owner,
+        created.agent.id,
+        { version_id: v1.id, connection_id: TEST_CONNECTION_ID },
+      );
+      await agentsService.activateAgent(owner, created.agent.id, {
+        release_id: release.id,
+        expected_revision: -1,
+      });
+      await agentsService.updateAgent(owner, created.agent.id, {
+        packages_enabled: true,
+      });
+      const sessionId = randomUUID();
+      await db.insert(sessions).values({
+        id: sessionId,
+        ownerId: workspaceId,
+        workspaceId,
+        repoUrl: "https://example.invalid/app.git",
+        branch: "main",
+        ...sessionPinColumns(),
+        agentReleaseId: release.id,
+        status: "running",
+        createdByUserId: owner.actor?.userId ?? "",
+      });
+      expect(await sessionPackagesEnabled(db, sessionId)).toBe(true);
+      return { agentId: created.agent.id, sessionId };
+    }
+    const kept = await switchedOnWithSession();
+    const deleted = await switchedOnWithSession();
+    const paused = await switchedOnWithSession();
+    await agentsService.deleteAgent(owner, deleted.agentId);
+    await db
+      .update(agents)
+      .set({ status: "paused" })
+      .where(eq(agents.id, paused.agentId));
+
+    expect({
+      kept: await sessionPackagesEnabled(db, kept.sessionId),
+      deleted: await sessionPackagesEnabled(db, deleted.sessionId),
+      paused: await sessionPackagesEnabled(db, paused.sessionId),
+    }).toEqual({ kept: true, deleted: false, paused: false });
+    // Nobody turned it off: the deleted agent's own switch still reads on.
+    const [row] = await db
+      .select({ enabled: agents.packagesEnabled, status: agents.status })
+      .from(agents)
+      .where(eq(agents.id, deleted.agentId));
+    expect(row).toEqual({ enabled: true, status: "archived" });
   });
 
   test("a description is the row's: set, changed and cleared without a version, and a card without a role still summarises", async () => {

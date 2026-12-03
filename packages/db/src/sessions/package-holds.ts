@@ -10,7 +10,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * Whether the session's agent has the public package registries on, read
- * as it is now. A session with no agent has no switch to turn on.
+ * as it is now. A session with no agent has no switch to turn on, and one
+ * whose agent is deleted or inactive has it off.
  */
 export async function sessionPackagesEnabled(
   db: Database,

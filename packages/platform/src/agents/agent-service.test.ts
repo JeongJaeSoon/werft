@@ -327,6 +327,28 @@ describe("agent service", () => {
     expect((await service.getAgent(owner, AGENT)).agent.id).toBe(AGENT);
   });
 
+  test("a member outside the agent's managing team cannot turn its package switch on, and nothing is saved", async () => {
+    const { store } = memoryStore();
+    const saved: unknown[] = [];
+    const service = serviceOver({
+      ...store,
+      update: async (input) => {
+        saved.push(input);
+        return store.update(input);
+      },
+    });
+    expect(
+      await codeOf(
+        service.updateAgent(person("member"), AGENT, {
+          packages_enabled: true,
+        }),
+      ),
+    ).toBe("FORBIDDEN");
+    expect(saved).toEqual([]);
+    await service.updateAgent(owner, AGENT, { packages_enabled: true });
+    expect(saved).toEqual([expect.objectContaining({ packagesEnabled: true })]);
+  });
+
   test("a summary is read for the whole page only when asked for", async () => {
     const asked: (readonly string[])[] = [];
     const { store } = memoryStore();
