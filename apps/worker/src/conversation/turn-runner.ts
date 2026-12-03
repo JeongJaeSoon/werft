@@ -102,7 +102,9 @@ function goesOn(
  * The agent's memory folder for a new session of the topic: laid out closed,
  * as the turn carries it, and never opened, since a conversation turn only
  * reads it. A folder that cannot be laid out is left out, and the session
- * runs without it.
+ * runs without it. A session the topic keeps goes on with the folder as it
+ * was first laid out: laying it out again for each turn belongs with a
+ * conversation turn that can write it.
  */
 function memoryOf(
   directory: TopicSession["directory"],
