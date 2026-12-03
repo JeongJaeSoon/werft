@@ -78,6 +78,7 @@ domains:
       - packages/adapters/chat/
       - packages/contracts/
       - packages/testkit/src/contracts-canonical-json.
+      - packages/testkit/src/contracts-read-compat.
       - packages/client/
       - packages/sdk/
       - examples/

@@ -14,7 +14,6 @@ import {
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
-  agentSummarySchema,
   agentVersionSchema,
   behaviorKey,
   createAgentReleaseRequestSchema,
@@ -1044,18 +1043,6 @@ describe("agent list summary", () => {
       agentListItemSchema.safeParse({ ...agent, summary: withoutChannels })
         .success,
     ).toBe(false);
-  });
-
-  test("carries an engine this build no longer runs as stored, so its agent still lists", () => {
-    expect(
-      agentSummarySchema.shape.engine.safeParse("codex_app_server").success,
-    ).toBe(true);
-    const codex = {
-      ...agent,
-      summary: { ...summary, engine: "codex_app_server" },
-    };
-    const page = { items: [codex, { ...agent, summary }], next_cursor: null };
-    expect(listAgentsResponseSchema.parse(page)).toEqual(page);
   });
 
   test("carries a clipped card, never the whole one", () => {

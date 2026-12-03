@@ -1,10 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  getReceiptResponseSchema,
-  receiptOperationSchema,
-  receiptSchema,
-} from "./receipt.ts";
+import { receiptSchema } from "./receipt.ts";
 
 const RECEIPT_ID = "019a0000-0000-7000-8000-000000000101";
 const SESSION_ID = "019a0000-0000-7000-8000-000000000102";
@@ -21,50 +17,6 @@ const base = {
   created_at: AT,
   updated_at: AT,
 };
-
-describe("receipt operation", () => {
-  const unknown = {
-    ...base,
-    operation: "operation_from_a_newer_replica",
-    target_ref: { session_id: SESSION_ID, turn_id: null, request_id: null },
-  };
-
-  test("the read response keeps a name this build does not know", () => {
-    expect(getReceiptResponseSchema.parse(unknown).operation).toBe(
-      unknown.operation,
-    );
-    expect(
-      getReceiptResponseSchema.safeParse({ ...unknown, operation: "" }).success,
-    ).toBe(false);
-  });
-
-  test("the read response keeps a stored error code this build no longer lists", () => {
-    const failed = {
-      ...base,
-      status: "failed",
-      target_ref: { session_id: SESSION_ID, turn_id: "1", request_id: null },
-      error: {
-        code: "CODEX_SANDBOX_NOT_INSTALLED",
-        message: "The installation has no Codex sandbox",
-      },
-    };
-    expect(getReceiptResponseSchema.parse(failed).error).toEqual(failed.error);
-    expect(receiptSchema.safeParse(failed).success).toBe(false);
-    expect(
-      getReceiptResponseSchema.safeParse({
-        ...failed,
-        error: { ...failed.error, code: "" },
-      }).success,
-    ).toBe(false);
-  });
-
-  test("the write side still refuses it", () => {
-    expect(receiptSchema.safeParse(unknown).success).toBe(false);
-    expect(receiptOperationSchema.safeParse(unknown.operation).success).toBe(
-      false,
-    );
-  });
-});
 
 describe("receipt target union", () => {
   test("the alpha session target is unchanged and still required in full", () => {
