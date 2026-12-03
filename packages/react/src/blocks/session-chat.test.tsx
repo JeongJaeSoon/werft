@@ -360,6 +360,32 @@ describe("chatItems for background work stopped while idle", () => {
   });
 });
 
+describe("chatItems for a turn's wait on an answer", () => {
+  const waited = (id: string, stage: string) =>
+    frame(id, "1", "1", {
+      event: "system",
+      data: {
+        type: "system",
+        subtype: "input_wait",
+        stage,
+        request_ids: [`toolu_${id}`],
+      },
+    });
+
+  test("a park and an expiry are each a notice line; a lost wait is none", () => {
+    expect(
+      chatItems(
+        [waited("5", "parked"), waited("6", "lost"), waited("7", "expired")],
+        [],
+        (part) => part.key,
+      ),
+    ).toMatchObject([
+      { kind: "notice", id: "5", text: "session.event.inputWaitParked" },
+      { kind: "notice", id: "7", text: "session.event.inputWaitExpired" },
+    ]);
+  });
+});
+
 describe("chatItems for a restore that went back to an earlier checkpoint", () => {
   const fallback = (id: string, data: Record<string, unknown>) =>
     frame(id, "1", "1", {

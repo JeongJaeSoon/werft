@@ -3,6 +3,7 @@ import { egressProxyConfigFromEnv } from "./config.ts";
 import { startCredentialProxy } from "./credential.ts";
 import { createDenialReporter } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
+import { createPackageHoldReporter } from "./package-hold-report.ts";
 import { startEgressProxy } from "./proxy.ts";
 import { sourceDigest } from "./source.ts";
 
@@ -62,6 +63,11 @@ export async function main(
       allow: config.credential.packagesRedirect,
       allowPrivate: [],
     },
+    reportPackageHold: createPackageHoldReporter({
+      authorizerUrl: config.credential.authorizerUrl,
+      token: config.credential.authorizerToken,
+      logger,
+    }),
     port: config.credential.port,
   });
   // Every address of this proxy, for the API to hold off a private
