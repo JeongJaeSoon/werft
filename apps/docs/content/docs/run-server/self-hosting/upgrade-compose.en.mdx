@@ -159,6 +159,15 @@ From this release, a session tied to a Slack channel asks Slack again, for every
 - **Upgrade the Slack role (the `slack` service) before the API role, or together with it.** In Compose both run the control-host image, so they change together in step 2 of [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서). While an earlier Slack role still runs, a Slack post it takes is not asked about again as it comes. In a channel shared with no `channel_shared` event, the workspace's MCP servers can then be called. The new API's egress asks again once Slack's word is more than 5 minutes old, so that gap lasts at most 5 minutes after Slack last answered.
 - `conversations.info` is Slack Tier 3: about 50 calls per minute per app and workspace. It is called once per allowed Slack post, and once per channel for each web or API input of a session tied to Slack channels. A session that calls MCP servers between turns calls it once more every 5 minutes. Past about 50 a minute across the workspace, Slack answers 429, and the channel's MCP calls are refused meanwhile.
 
+<a id="앱-role이-감사-행을-지우지-못하는-릴리스" />
+### Release where the apps' role cannot delete audit rows
+
+From this release the apps' role of a Compose installation, `werft_app`, cannot delete a row of the three audit tables (`receipts`, `authz_decisions`, `tool_call_audits`) ([The role the apps connect as](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Rows past retention are deleted by two functions this release's migration creates. Nothing changes in the rights of a Kubernetes (chart) installation.
+
+- **Upgrade in the usual order.** In the middle release, which keeps the earlier control-host image, only `DELETE` on `receipts` is revoked; `DELETE` on `authz_decisions` and `tool_call_audits` stays, because the earlier reconciler deletes those rows itself. When you upgrade control-host, migrate creates the functions and revokes `DELETE` on the two tables as well.
+- **Move any setting stored on `werft_app`.** From this release, each time it runs, migrate puts the settings stored for the role (`ALTER ROLE werft_app SET …`) and its connection limit back to the defaults. Keep a value you need in the database's settings (`ALTER DATABASE … SET`) or the server's.
+- **Rolling back.** When you roll back to the earlier release, that release's migrate grants `DELETE` again. The functions stay but are not called.
+
 <a id="untracked-파일을-내용-주소로-나눠-올리는-릴리스" />
 ### Release that stores untracked files by content, in parts
 

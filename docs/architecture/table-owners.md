@@ -109,7 +109,7 @@
 | `memory_promotions` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
 | `memory_revisions` | `memory` | Logbuch. 파일의 revision. `memory/memory-store.ts`가 쓴다 |
 | `memory_tombstones` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
-| `memory_workspace_settings` | `memory` | Logbuch. `packages/db/src`의 제품 코드에는 쓰는 곳이 없다 |
+| `memory_workspace_settings` | `memory` | Logbuch. 워크스페이스의 기억 상한. 턴을 내줄 때와 거둘 때 읽는다(`memory/ceiling.ts`, `memory/memory-store.ts`) |
 | `worker_launches` | `sessions` | Kiel |
 | `secret_values` | `secrets` | Kiel |
 | `achievement_categories` | `sessions` | Kiel |

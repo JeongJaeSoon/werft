@@ -265,6 +265,9 @@ export const createPostgresSessionControl = (
     options,
   );
 
+/** What the worker's side reads of a session's sources and Slack place. */
+const workerSources = { ...sessionSources, ...slackSessionPlaceParticipation };
+
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>
   createSessionStopsWith(db, slackSessionStopParticipation);
@@ -308,13 +311,13 @@ export const createPostgresTurnInterrupts = (
 export const createPostgresWorkerUnitOfWork = (
   db: Database,
   options?: Parameters<typeof createWorkerUnitOfWorkWith>[2],
-) => createWorkerUnitOfWorkWith(db, sessionSources, options);
+) => createWorkerUnitOfWorkWith(db, workerSources, options);
 
 /** The scheduler, whose worker side reads sources as createPostgresWorkerUnitOfWork does. */
 export const createPostgresSchedulerStore = (
   db: Database,
   options: Parameters<typeof createSchedulerStoreWith>[2],
-) => createSchedulerStoreWith(db, sessionSources, options);
+) => createSchedulerStoreWith(db, workerSources, options);
 
 export * from "./sessions/repository-attachments.ts";
 export * from "./sessions/response-language.ts";

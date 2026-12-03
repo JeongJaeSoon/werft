@@ -17,13 +17,13 @@ import {
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSurfaceBindingStore } from "./access-control/surface-bindings.ts";
+import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import {
   createPostgresSessionPlaceChannels,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceMcpEgressStore,
-} from "./index.ts";
-import * as schema from "./schema.ts";
+} from "../index.ts";
+import * as schema from "../schema.ts";
 import {
   agentReleases,
   agentVersions,
@@ -36,18 +36,18 @@ import {
   workspaceMcpConnections,
   workspaceMcpServers,
   workspaces,
-} from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
-import { sessionWorkspaceMcpOf } from "./sessions/workspace-mcp-egress.ts";
-import { fixtureAgent } from "./testing/fixture-agent.ts";
-import { fixtureTeam } from "./testing/fixture-team.ts";
-import { launchSession } from "./testing/launches.ts";
+} from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
+import { launchSession } from "../testing/launches.ts";
 import {
   releaseSpecColumns,
   TEST_CONNECTION_ID,
   TEST_MODEL,
   testClaimCatalog,
-} from "./testing/spec-pins.ts";
+} from "../testing/spec-pins.ts";
+import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
+import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const LIMITS = { queuedInputLimitPerSession: 1_000, storageLimitBytes: 1e15 };

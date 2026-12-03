@@ -91,6 +91,7 @@ import {
   createPostgresTurnInterrupts,
   createPostgresUsageReader,
   createPostgresWebFetchPreflightSetting,
+  createPostgresWerftStatusStore,
   createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
   createPostgresWorkspaceKeyStore,
@@ -116,6 +117,7 @@ import {
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
+  sessionResponseLanguage,
   slackAppKind,
   tellConversationTurnQueue,
   workspaceRepositoryCeiling,
@@ -422,7 +424,19 @@ import {
   refuseDeletedAgents,
   registerAgentRoutes,
 } from "./routes/agents/agents.ts";
+import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import {
+  connectionEndpointProblem,
+  connectionModelsOutbound,
+  publicConnectionOutbound,
+  workspaceMcpHostsFromEnv,
+  workspaceMcpListed,
+  workspaceMcpOutbound,
+  workspaceMcpPolicy,
+  workspaceMcpRedirectUri,
+  workspaceMcpServerUrlProblem,
+} from "./routes/extensions/mcp/workspace-mcp.ts";
 import { registerWorkspaceMcpServerRoutes } from "./routes/extensions/mcp/workspace-mcp-servers.ts";
 import {
   checkBeyondRequest,
@@ -501,18 +515,6 @@ import {
   startTelemetryIngest,
   warnCollectorOnEgressAllowlist,
 } from "./tracing-startup.ts";
-import { werftMcpParts } from "./werft-mcp.ts";
-import {
-  connectionEndpointProblem,
-  connectionModelsOutbound,
-  publicConnectionOutbound,
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
-  workspaceMcpOutbound,
-  workspaceMcpPolicy,
-  workspaceMcpRedirectUri,
-  workspaceMcpServerUrlProblem,
-} from "./workspace-mcp.ts";
 
 const authMode = process.env.AUTH_MODE;
 const databaseUrl = process.env.DATABASE_URL;
@@ -1897,7 +1899,11 @@ const githubMcpGrantKey =
 const werftVersion = werftVersionOf(process.env);
 const werftMcpServerParts = werftMcpParts(
   { version: werftVersion },
-  { db, authorization },
+  {
+    statusStore: createPostgresWerftStatusStore(db),
+    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
+    authorization,
+  },
 );
 const werftMcp = createWerftMcpServer({
   parts: werftMcpServerParts,

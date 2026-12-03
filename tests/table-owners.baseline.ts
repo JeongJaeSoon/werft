@@ -20,7 +20,6 @@ export const tableTouchBaseline: TableTouches = {
     "packages/db/src/access-control/agent-ownership.ts -> agents",
     "packages/db/src/access-control/api-keys.ts -> receipts",
     "packages/db/src/access-control/auth-attempts.ts -> receipts",
-    "packages/db/src/access-control/authz-decisions.ts -> (unknown table)",
     "packages/db/src/access-control/credential-bindings.ts -> receipts",
     "packages/db/src/access-control/env-variables.ts -> receipts",
     "packages/db/src/access-control/env-variables.ts -> sessions",

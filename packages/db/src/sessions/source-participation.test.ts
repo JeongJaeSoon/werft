@@ -8,7 +8,10 @@ import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
 import { createPostgresPendingRequests } from "./pending-requests.ts";
 import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
-import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
+import {
+  createPostgresWorkerUnitOfWork,
+  type WorkerSources,
+} from "./worker-unit-of-work.ts";
 
 // A database no factory may touch while it refuses: any statement throws.
 const untouched = new Proxy({} as Database, {
@@ -32,16 +35,21 @@ describe("a session factory without the surface's part in sources", () => {
       );
     }
     expect(() => createPostgresTurnInterrupts(untouched, none)).toThrow(NEEDS);
-    expect(() => createPostgresWorkerUnitOfWork(untouched, none)).toThrow(
-      NEEDS,
-    );
-    expect(() =>
-      createPostgresSchedulerStore(untouched, none, {
-        connectForLock: () => {
-          throw new Error("no lock");
-        },
-      } as unknown as Parameters<typeof createPostgresSchedulerStore>[2]),
-    ).toThrow(NEEDS);
+    // The worker's side also judges a turn's memory access on its place.
+    const withoutPlace =
+      conversationSessionSourceParticipation as unknown as WorkerSources;
+    for (const part of [none as unknown as WorkerSources, withoutPlace]) {
+      expect(() => createPostgresWorkerUnitOfWork(untouched, part)).toThrow(
+        NEEDS,
+      );
+      expect(() =>
+        createPostgresSchedulerStore(untouched, part, {
+          connectForLock: () => {
+            throw new Error("no lock");
+          },
+        } as unknown as Parameters<typeof createPostgresSchedulerStore>[2]),
+      ).toThrow(NEEDS);
+    }
   });
 
   test("the owner's controls refuse a part that holds a session but stores no carried-on turn", () => {

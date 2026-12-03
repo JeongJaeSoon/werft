@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { AUDIT_RETENTION_DEFAULT_DAYS } from "@werft-ai/contracts";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -11,6 +12,7 @@ import { ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { databaseServerAddresses } from "./sessions/database-server-addresses.ts";
+import { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 
 // A real server reached over TCP as its superuser, as compose's migrate
 // reaches it: the role logs in with its password here, which nothing
@@ -139,12 +141,38 @@ integration("the role the apps connect as, on a real server", () => {
     ["changing a table", "ALTER TABLE sessions ADD COLUMN made_by_app int"],
     ["dropping a table", "DROP TABLE sessions"],
     ["truncating a table", "TRUNCATE sessions CASCADE"],
+    ["deleting a receipt", "DELETE FROM receipts"],
+    ["deleting an authorization decision", "DELETE FROM authz_decisions"],
+    ["deleting a tool call audit", "DELETE FROM tool_call_audits"],
     [
       "writing the migration journal",
       'INSERT INTO "drizzle"."__drizzle_migrations" (hash, created_at) VALUES (\'x\', 1)',
     ],
   ])("%s is refused it", async (_what, statement) => {
     expect(await refusal(statement)).toBe(INSUFFICIENT_PRIVILEGE);
+  });
+
+  test("an audit row past retention is deleted over its own connection, by the function, and a newer one stays", async () => {
+    await asApp(first, async (client) => {
+      const audit = (ageDays: number) =>
+        client
+          .query<{ id: string }>(
+            "INSERT INTO tool_call_audits (at, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(days => $1::int), 'owner', gen_random_uuid(), 1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+            [ageDays],
+          )
+          .then(({ rows }) => rows[0]?.id ?? "");
+      const expired = await audit(AUDIT_RETENTION_DEFAULT_DAYS + 1);
+      const kept = await audit(AUDIT_RETENTION_DEFAULT_DAYS - 1);
+      const db = drizzle(client, { schema }) as unknown as Database;
+      expect(
+        await expireToolCallAudits(db, { limit: 100, dryRun: false }),
+      ).toBe(1);
+      const left = await client.query<{ id: string }>(
+        "SELECT id FROM tool_call_audits WHERE id = ANY($1::uuid[])",
+        [[expired, kept]],
+      );
+      expect(left.rows).toEqual([{ id: kept }]);
+    });
   });
 
   test("prepared again with another password, the first no longer logs in and the new one does", async () => {
