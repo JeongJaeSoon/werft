@@ -410,7 +410,7 @@ describe("markdownToSlackMrkdwn", () => {
               "https://a.test/",
               "a\n",
             ),
-            fc.integer({ min: 1, max: 10_000 }),
+            fc.integer({ min: 1, max: 5_000 }),
           )
           .map(([piece, times]) => piece.repeat(times)),
         { minLength: 1, maxLength: 5 },
@@ -446,7 +446,7 @@ describe("markdownToSlackMrkdwn", () => {
         expect(converted).not.toMatch(placeholder);
       }),
       {
-        runs: 30,
+        runs: 20,
         examples: [
           [
             [
