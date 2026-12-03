@@ -26,6 +26,7 @@ import {
   sessionAlias,
   shareScopeOf,
 } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
@@ -249,6 +250,8 @@ export function createPostgresConversationReadToolStore(
                 SET state = 'voided_by_delete', ended_at = clock_timestamp()
                 WHERE id = ${turnId}::uuid`,
           );
+          // The thread's answer, or its status set back, is the Slack role's.
+          await wakeSlack(tx, "turn_ended");
           return { outcome: "recorded" as const, state };
         });
         if (recorded !== null) return recorded;

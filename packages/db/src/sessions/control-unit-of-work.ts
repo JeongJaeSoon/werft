@@ -44,6 +44,7 @@ import {
   turns,
   workerLaunches,
 } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { closeAtomic } from "./close-control.ts";
 import { logControlResult } from "./control-observability.ts";
@@ -174,6 +175,8 @@ export async function cancelQueuedInput(
       .returning({ id: turns.id, sequence: turns.sequence }),
   );
   if (cancelled.length > 0) {
+    // Their threads' status is the Slack role's to set back.
+    await wakeSlack(tx, "turn_ended");
     const cancelledIds = cancelled.map((turn) => turn.id);
     await measure("delete_queue_messages_ms", () =>
       tx

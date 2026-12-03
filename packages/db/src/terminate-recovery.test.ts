@@ -23,6 +23,7 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
+import { SLACK_WAKE_CHANNEL } from "./slack-wake.ts";
 import type { TestWorker } from "./testing/gateway.ts";
 import { testWorkerGateway } from "./testing/gateway.ts";
 import { confirmExecutionGone } from "./testing/launches.ts";
@@ -66,6 +67,19 @@ beforeEach(async () => {
 afterEach(async () => {
   await client.close();
 });
+
+/** Listens on the Slack role's channel from now; the call returned reads it. */
+async function slackWoken() {
+  const woken: string[] = [];
+  await client.listen(SLACK_WAKE_CHANNEL, (payload) => {
+    woken.push(payload);
+  });
+  return async () => {
+    // PGlite hands notices over after the statement that committed them.
+    await client.query("SELECT 1");
+    return woken;
+  };
+}
 
 type Session = TestWorker & { sessionId: string; ownerId: string };
 
@@ -399,6 +413,52 @@ test("a terminate that cut a running turn leaves recovery_required; the next ter
   if (second.outcome !== "accepted") throw new Error(second.outcome);
   expect(second.response.receipt_status).toBe("succeeded");
   expect((await sessionRow(session.sessionId)).admissionState).toBe("closed");
+});
+
+test("terminate cancels a running session's queued input and wakes the Slack role once for its thread", async () => {
+  const session = await running();
+  await queueSecondInput(session);
+  const heard = await slackWoken();
+  const result = await terminate(
+    session,
+    (await sessionRow(session.sessionId)).revision,
+  );
+  if (result.outcome !== "accepted") throw new Error(result.outcome);
+  expect((await turnRows(session.sessionId))[1]?.status).toBe("cancelled");
+  expect(await heard()).toEqual(["turn_ended"]);
+});
+
+test("terminate closing a recovery_required session cancels its queued input and wakes the Slack role once", async () => {
+  const { session } = await lostMidTurn();
+  const heard = await slackWoken();
+  const result = await terminate(
+    session,
+    (await sessionRow(session.sessionId)).revision,
+  );
+  if (result.outcome !== "accepted") throw new Error(result.outcome);
+  expect((await turnRows(session.sessionId))[1]?.status).toBe("cancelled");
+  expect(await heard()).toEqual(["turn_ended"]);
+});
+
+test("an operator's abandon of the unknown turn wakes the Slack role once for its thread", async () => {
+  const { session } = await lostMidTurn();
+  const heard = await slackWoken();
+  const decided = await createPostgresSessionControl(db).decideRecoveryAtomic({
+    principal: { ownerId: session.ownerId },
+    sessionId: session.sessionId,
+    idempotencyKey: crypto.randomUUID(),
+    payloadHash: crypto.randomUUID(),
+    decision: {
+      decision: "abandon",
+      expected_revision: (await sessionRow(session.sessionId)).revision,
+      target_turn_id: "1",
+      reason: "side effects reviewed",
+    },
+    now: new Date(),
+  });
+  if (decided.outcome !== "accepted") throw new Error(decided.outcome);
+  expect((await turnRows(session.sessionId))[0]?.status).toBe("cancelled");
+  expect(await heard()).toEqual(["turn_ended"]);
 });
 
 test("terminate still stops, and does not close, a session that is not waiting on recovery", async () => {

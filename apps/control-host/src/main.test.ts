@@ -175,6 +175,24 @@ describe("control host executable", () => {
   );
 
   test(
+    "the slack loop listens for its wake on its own channel",
+    async () => {
+      // Nothing answers on the address: the listener says it reconnects.
+      const seen = await runUntil(
+        ["slack"],
+        {
+          DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          PLATFORM_SECRET_KEY: "ab".repeat(32),
+        },
+        "Pass wake listener disconnected; reconnecting",
+      );
+      expect(seen).toContain("Pass wake listener disconnected; reconnecting");
+      expect(seen).toContain("slack_wake");
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
     "--health judges the role's own status file",
     async () => {
       const dir = await mkdtemp(join(tmpdir(), "control-host-health-"));
