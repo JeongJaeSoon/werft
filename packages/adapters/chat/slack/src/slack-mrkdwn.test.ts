@@ -302,15 +302,23 @@ describe("markdownToSlackMrkdwn", () => {
       inner.map((code) => ({ markdown: `\`${code}\``, code: [code] })),
       inner.map((code) => ({ markdown: `\`\`${code}\`\``, code: [code] })),
     );
+    // Spans inside a fence are the fence's text and stay as written. One
+    // that ends a line would run into the closing fence, so that closes below.
     const lines = fc
-      .array(inner, { minLength: 1, maxLength: 3 })
+      .array(
+        fc.oneof(
+          inner,
+          inline.map(({ markdown }) => markdown),
+        ),
+        { minLength: 1, maxLength: 3 },
+      )
       .map((body) => body.join("\n"));
     const code = fc.oneof(
       inline,
       fc
         .tuple(fc.constantFrom("", "ts"), lines, fc.boolean())
         .map(([language, body, closeOwnLine]) => ({
-          markdown: `\n\`\`\`${language}\n${body}${closeOwnLine ? "\n" : ""}\`\`\``,
+          markdown: `\n\`\`\`${language}\n${body}${closeOwnLine || body.endsWith("`") ? "\n" : ""}\`\`\``,
           code: [body],
         })),
       fc.tuple(fc.constantFrom("", "ts"), lines).map(([language, body]) => ({
