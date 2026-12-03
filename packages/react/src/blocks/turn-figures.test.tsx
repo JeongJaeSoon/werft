@@ -26,8 +26,9 @@ function render(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   ).replace(/<!-- -->/g, "");
 }
 
-// What the pinned engine reports for claude-sonnet-5: a 1M model window, and
-// a smaller window of its own where it summarizes.
+// What the pinned engine reports for claude-sonnet-5 from a session's second
+// turn on: a 1M model window, and a smaller window of its own where it
+// summarizes. A first turn can report a larger max, so its gauge reads lower.
 const SONNET_5: TurnContext = {
   tokens: 340_000,
   window: 1_000_000,
