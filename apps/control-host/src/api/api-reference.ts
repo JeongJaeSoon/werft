@@ -53,8 +53,13 @@ function htmlAttribute(value: unknown): string {
     .replaceAll("<", "&lt;");
 }
 
-export const READ_ONLY_CONFIGURATION_ATTRIBUTE = `data-configuration="${htmlAttribute(READ_ONLY_CONFIGURATION)}"`;
+const READ_ONLY_CONFIGURATION_ATTRIBUTE = `data-configuration="${htmlAttribute(READ_ONLY_CONFIGURATION)}"`;
 export const INTERACTIVE_CONFIGURATION_ATTRIBUTE = `data-configuration="${htmlAttribute(INTERACTIVE_CONFIGURATION)}"`;
+
+// The committed page reads the file Pages puts beside it; GET /docs reads the
+// running server's.
+export const READ_ONLY_REFERENCE_ATTRIBUTES = `data-url="./openapi.json" ${READ_ONLY_CONFIGURATION_ATTRIBUTE}`;
+const INTERACTIVE_REFERENCE_ATTRIBUTES = `data-url="/v1/openapi.json" ${INTERACTIVE_CONFIGURATION_ATTRIBUTE}`;
 
 const API_REFERENCE_DIRECTORY = join(import.meta.dir, "../../../../docs/api");
 const API_REFERENCE_SECURITY_HEADERS = {
@@ -69,7 +74,7 @@ function readApiReferenceHtml(): Promise<string> {
   apiReferenceHtml ??= Bun.file(join(API_REFERENCE_DIRECTORY, "index.html"))
     .text()
     .then((html) => {
-      if (!html.includes(READ_ONLY_CONFIGURATION_ATTRIBUTE))
+      if (!html.includes(READ_ONLY_REFERENCE_ATTRIBUTES))
         throw new Error(
           "docs/api/index.html is stale; run apps/control-host/scripts/generate-openapi.ts",
         );
@@ -79,8 +84,8 @@ function readApiReferenceHtml(): Promise<string> {
           '<script src="/docs/style-nonce.js"></script>\n    <script src="/docs/scalar.js"></script>',
         )
         .replace(
-          READ_ONLY_CONFIGURATION_ATTRIBUTE,
-          INTERACTIVE_CONFIGURATION_ATTRIBUTE,
+          READ_ONLY_REFERENCE_ATTRIBUTES,
+          INTERACTIVE_REFERENCE_ATTRIBUTES,
         );
     });
   return apiReferenceHtml;
