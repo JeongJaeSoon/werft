@@ -20,6 +20,7 @@ export {
   transcriptParts,
   transcriptSizeProblem,
   transcriptWarnBytes,
+  untrackedFiles,
 } from "./checkpoint-manifest.ts";
 export {
   ATTRIBUTION_PROBLEMS,
@@ -81,9 +82,11 @@ export {
 export * from "./workspace-ask-patterns.ts";
 export * from "./workspace-policy.ts";
 export {
+  openWorkspaceFile,
   type RestoreRefusal,
   readWorkspaceFile,
   restoreCwdRefusal,
+  type WorkspaceFileOpen,
   type WorkspaceFileRead,
   workspacePathProblem,
   workspacePathsProblem,

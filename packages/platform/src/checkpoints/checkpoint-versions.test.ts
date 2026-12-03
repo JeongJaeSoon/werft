@@ -541,29 +541,72 @@ describe("finalize trusts what a held pointer already proved", () => {
     ).toEqual([inherited]);
   });
 
-  test("refuses a previous untracked version under a different restore path", async () => {
+  test("accepts a previous untracked version by its content, under another path and executable bit", async () => {
     const part = await upload(`${prefix}mirror/part-0.jsonl`, encode("a\n"));
     const first = await publish(0, [part]);
     await finalize(first.checkpoint);
     const inherited = first.manifest.workspace
       .untracked[0] as WorkspaceArtifact;
+    const untracked = [
+      inherited,
+      { ...inherited, path: "renamed.sh", executable: true as const },
+    ];
     const next = await publish(1, [part], (candidate) => ({
+      ...candidate,
+      workspace: { ...candidate.workspace, untracked },
+    }));
+
+    expect(await finalize(next.checkpoint)).toEqual({
+      outcome: "committed",
+      revision: 1,
+    });
+    const plan = await service.getRestorePlan({ runtime, sessionId });
+    if (plan.status !== "ready") throw new Error(plan.status);
+    expect(
+      plan.plan.artifacts.find(({ kind }) => kind === "workspace_untracked")
+        ?.objects,
+    ).toEqual(untracked);
+  });
+
+  test("refuses a workspace over the limit, counting an object two paths share once", async () => {
+    const part = await upload(`${prefix}mirror/part-0.jsonl`, encode("a\n"));
+    const limited = (limit: number) =>
+      createCheckpointService({
+        codecs: { [runtime.engine]: codec },
+        maxCheckpointWorkspaceBytes: limit,
+        objects,
+        store: checkpoints.store,
+        workspaceBundles: structuralBundleVerifier,
+      });
+    const twice = await publish(0, [part], (candidate) => ({
       ...candidate,
       workspace: {
         ...candidate.workspace,
-        untracked: [{ ...inherited, path: "renamed.md" }],
+        untracked: candidate.workspace.untracked.flatMap((file) => [
+          file,
+          { ...file, path: `copy/${file.path}` },
+        ]),
       },
     }));
+    const { bundle, untracked } = twice.manifest.workspace;
+    expect(untracked).toHaveLength(2);
+    const pinned = bundle.bytes + (untracked[0]?.bytes ?? 0);
 
     expect(
-      await service.verifyAttemptManifest({
-        checkpoint: next.checkpoint,
+      await limited(pinned - 1).verifyAttemptManifest({
+        checkpoint: twice.checkpoint,
         fence,
       }),
     ).toEqual({
       status: "rejected",
-      reason: expect.stringMatching(/not under this publish's/),
+      reason: `the checkpoint pins ${pinned} bytes of the workspace, over the ${pinned - 1} one checkpoint may`,
     });
+    expect(
+      await limited(pinned).verifyAttemptManifest({
+        checkpoint: twice.checkpoint,
+        fence,
+      }),
+    ).toMatchObject({ status: "verified" });
   });
 
   test("a pointer that is not the candidate's parent vouches for nothing", async () => {

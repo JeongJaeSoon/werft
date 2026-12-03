@@ -141,6 +141,7 @@ import {
   type WaitingTurnAlias,
   waitingTurnColumns,
   workerLaunchesJoined,
+  workspaceToolsSkippedOfTurn,
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -1163,7 +1164,20 @@ export function createPostgresSlackOutboxStore(
           ),
         )
         .limit(1);
-      return row?.locale ?? null;
+      if (row?.locale != null || reader.agentId === undefined) {
+        return row?.locale ?? null;
+      }
+      // No Werft language of the reader's: the agent card's, as its active
+      // release fixed it, as the thread's own lines read.
+      const [agent] = rowsOf<{ locale: UserLocale | null }>(
+        await db.execute(
+          sql`SELECT ${noticeLocale(
+            sql`(SELECT a.active_release_id FROM agents a WHERE a.id = ${reader.agentId}::uuid)`,
+            sql`NULL`,
+          )} AS locale`,
+        ),
+      );
+      return agent?.locale ?? null;
     },
 
     async aiLabelFor({ agentId, sessionId, turnId }) {
@@ -1592,6 +1606,7 @@ export function createPostgresSlackOutboxStore(
           locale: workLocale,
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
+          workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
         })
         .from(sessionLinks)
         .innerJoin(
@@ -1692,9 +1707,11 @@ export function createPostgresSlackOutboxStore(
           turnRowId,
           status,
           attemptId: _,
+          workspaceToolsSkipped,
           ...row
         }): SurfaceUnansweredTurn => ({
           ...row,
+          ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
           state: status === "completed" ? "completed" : "failed",
           events: said
             .filter((event) => event.turnId === turnRowId)

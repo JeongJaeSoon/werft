@@ -2681,6 +2681,11 @@
           },
           "timed_park_enabled": {
             "type": "boolean"
+          },
+          "checkpoint_workspace_limit_bytes": {
+            "type": "integer",
+            "minimum": 268435456,
+            "maximum": 1099511627776
           }
         },
         "additionalProperties": false
@@ -19488,6 +19493,34 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_workspace_limit_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -19533,6 +19566,7 @@
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "timed_park_enabled",
+          "checkpoint_workspace_limit_bytes",
           "session_archive"
         ],
         "additionalProperties": false
@@ -20002,6 +20036,34 @@
             ],
             "additionalProperties": false
           },
+          "checkpoint_workspace_limit_bytes": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "default": {
+                "type": "integer",
+                "minimum": 268435456,
+                "maximum": 1099511627776
+              },
+              "saved": {
+                "type": "boolean"
+              },
+              "blocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "default",
+              "saved",
+              "blocked"
+            ],
+            "additionalProperties": false
+          },
           "session_archive": {
             "type": "object",
             "properties": {
@@ -20052,6 +20114,7 @@
           "pending_request_park_after_sec",
           "parked_request_ttl_sec",
           "timed_park_enabled",
+          "checkpoint_workspace_limit_bytes",
           "session_archive"
         ],
         "additionalProperties": false
@@ -67331,6 +67394,12 @@
                     "saved": false,
                     "blocked": false
                   },
+                  "checkpoint_workspace_limit_bytes": {
+                    "value": 10737418240,
+                    "default": 10737418240,
+                    "saved": false,
+                    "blocked": false
+                  },
                   "judgment_buffer_limit_per_channel": {
                     "value": 100,
                     "default": 100,
@@ -67599,6 +67668,12 @@
                   "workspace_paused_ttl_sec": {
                     "value": 86400,
                     "default": 86400,
+                    "saved": false,
+                    "blocked": false
+                  },
+                  "checkpoint_workspace_limit_bytes": {
+                    "value": 10737418240,
+                    "default": 10737418240,
                     "saved": false,
                     "blocked": false
                   },
