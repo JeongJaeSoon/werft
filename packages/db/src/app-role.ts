@@ -11,7 +11,8 @@ import { Client } from "pg";
  * owns the tables and, on Compose, is the server's superuser; this one can
  * read and write rows and nothing more, so a statement that reaches the
  * database through an app cannot read the server's files, make a role, or
- * change the schema. Nor can it delete an audit row. Run after every
+ * change the schema. Nor can it delete an audit row, or change a receipt
+ * past settling it. Run after every
  * migrate: a table a migration added is granted here, and the password, the
  * connection limit and the role's stored settings are put back.
  */
@@ -47,6 +48,11 @@ const AUDIT_TABLES: readonly { table: string; expire: string | null }[] = [
   { table: "authz_decisions", expire: "authz_decisions_expire(integer)" },
   { table: "tool_call_audits", expire: "tool_call_audits_expire(integer)" },
 ];
+/**
+ * What settling a receipt writes: what became of the operation and when.
+ * What the operation was, whom it was for, who asked and when stay as written.
+ */
+const RECEIPT_SETTLE_COLUMNS = ["status", "result", "error", "updated_at"];
 
 /**
  * What PostgreSQL stores for a SCRAM-SHA-256 password. Made here so the
@@ -146,6 +152,12 @@ export async function ensureAppRole(
       }
       await db.query(`REVOKE DELETE ON public.${table} FROM ${role}`);
     }
+    // Taking UPDATE off the table takes it off every column too, so a column
+    // granted before and no longer listed does not stay.
+    await db.query(`REVOKE UPDATE ON public.receipts FROM ${role}`);
+    await db.query(
+      `GRANT UPDATE (${RECEIPT_SETTLE_COLUMNS.join(", ")}) ON public.receipts TO ${role}`,
+    );
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
