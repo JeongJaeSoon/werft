@@ -18,6 +18,7 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { slackInboundEvents, slackInstallations } from "../schema.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { m1GateOpenForWrite } from "./m1-judgments.ts";
 import { released } from "./slack-shared.ts";
@@ -121,7 +122,11 @@ export function createPostgresSlackInboundEventStore(
         })
         .onConflictDoNothing({ target: [t.appId, t.eventId] })
         .returning({ id: t.id });
-      return row ? "recorded" : "duplicate";
+      if (!row) return "duplicate";
+      // After the insert, which has committed unless the caller's
+      // transaction holds it: a pass woken now sees the row either way.
+      if (event.status === "received") await wakeSlack(db, "inbound");
+      return "recorded";
     },
 
     claim({ limit, leaseMs, maxAttempts }) {

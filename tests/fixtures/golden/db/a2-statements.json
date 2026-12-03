@@ -391,7 +391,8 @@
     "UPDATE slack_outbox SET error_code = $1 WHERE (agent_id = $2::uuid AND installation_id IN ($3::uuid)) AND channel_id = $4 AND status = 'sending' AND kind <> 'emergency_stop_notice'"
   ],
   "enqueueEmergencyStopNotice": [
-    "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at) SELECT $1::uuid, $2::uuid, $3::uuid, a.id, i.id, 'emergency_stop_notice', $4, '', $5::jsonb, $6, clock_timestamp() FROM slack_installations i JOIN slack_apps a ON a.app_id = i.app_id WHERE i.id = $7::uuid ON CONFLICT (dedupe_key) DO NOTHING"
+    "INSERT INTO slack_outbox (id, workspace_id, agent_id, slack_app_id, installation_id, kind, channel_id, thread_ts, body, dedupe_key, created_at) SELECT $1::uuid, $2::uuid, $3::uuid, a.id, i.id, 'emergency_stop_notice', $4, '', $5::jsonb, $6, clock_timestamp() FROM slack_installations i JOIN slack_apps a ON a.app_id = i.app_id WHERE i.id = $7::uuid ON CONFLICT (dedupe_key) DO NOTHING",
+    "SELECT pg_notify($1, $2)"
   ],
   "readChannelScopePlan": [
     "SELECT s.id AS session_id, s.owner_id, s.workspace_id, coalesce(sh.scope, 'workspace') AS scope, s.parent_conversation_id, (SELECT count(*) FROM turns t WHERE t.session_id = s.id AND t.requester_kind = 'api_key') AS key_turns FROM sessions s LEFT JOIN session_shares sh ON sh.session_id = s.id WHERE s.id IN ( SELECT l.session_id FROM session_links l JOIN surface_bindings b ON b.id = l.surface_binding_id WHERE l.installation_id = $1::uuid AND l.channel_id = $2 AND l.agent_id = $3::uuid AND b.surface_kind IN ('public_channel', 'private_channel')) ORDER BY s.id",

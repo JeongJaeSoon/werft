@@ -169,6 +169,7 @@ export {
   timedParkDecision,
   timedParkTerms,
 } from "./sessions/timed-park.ts";
+export * from "./slack-wake.ts";
 
 /**
  * Slack's part of an approval wait's lines: who a person is in the agent's

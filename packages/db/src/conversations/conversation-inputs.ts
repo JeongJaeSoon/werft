@@ -13,6 +13,7 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { insertWebInputTurn, webInputBodyHash } from "./conversation-turns.ts";
 
@@ -202,6 +203,8 @@ export function createPostgresConversationInputStore(
       );
       if (row === undefined)
         throw new Error("input row is missing after its insert");
+      // The Slack role mirrors it into the topic's thread.
+      if (row.slack_mirror === "pending") await wakeSlack(tx, "outbox");
       return { outcome: "taken", receipt: receiptOf(row) };
     });
   }
@@ -276,6 +279,7 @@ export function createPostgresConversationInputStore(
       await tx.execute(sql`
         UPDATE conversation_inputs SET slack_mirror = 'pending'
         WHERE id = ${request.inputId}::uuid`);
+      await wakeSlack(tx, "outbox");
       return "enqueued";
     });
   }

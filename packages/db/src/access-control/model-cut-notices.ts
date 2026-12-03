@@ -22,6 +22,7 @@ import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
 import { recordEvent } from "../sessions/index.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { sessionNoticeThread } from "./action-notices.ts";
 
 /**
@@ -194,5 +195,7 @@ async function enqueueThreadNotice(
     })
     .onConflictDoNothing({ target: slackOutbox.dedupeKey })
     .returning({ id: slackOutbox.id });
-  return row ? 1 : 0;
+  if (!row) return 0;
+  await wakeSlack(tx, "outbox");
+  return 1;
 }
