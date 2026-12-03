@@ -5,7 +5,7 @@ import { type WerftMcpPart, werftTool } from "./part.ts";
 import { docsPart } from "./parts/docs.ts";
 import { guidePart } from "./parts/guide.ts";
 import { statusPart } from "./parts/status.ts";
-import { MASKED } from "./secrets.ts";
+import { MASKED } from "../../text-checks.ts";
 import {
   createWerftMcpServer,
   WERFT_MCP_METHODS,

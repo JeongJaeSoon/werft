@@ -3,6 +3,7 @@ import {
   type CanonicalBundleFile,
   runsAsScript,
 } from "../bundles/bundle-validator.ts";
+import { HIDDEN, INSTRUCTION_PATTERNS, nfkc } from "../../text-checks.ts";
 import { unifiedLineDiff } from "./line-diff.ts";
 
 // Fixed-rule checks of one skill version against the approved version
@@ -17,84 +18,6 @@ export type { SkillCheckFinding, SkillCheckRule };
 export const LARGE_CHANGE_LINES = 300;
 const MAX_SAMPLES = 20;
 
-/**
- * NFKC of a line, in pieces cut just before an ASCII character past 256 code
- * units: ASCII neither composes with what precedes it nor reorders, so the
- * pieces give the whole line's NFKC. One long run with no ASCII (combining
- * marks, or characters that decompose into them) takes time quadratic in its
- * length, so it is cut every 1,024 units from where it starts: the cuts
- * depend on the run alone, not on what comes before it.
- */
-export function nfkc(line: string): string {
-  if (line.length <= 256) return line.normalize("NFKC");
-  const pieces: string[] = [];
-  let at = 0;
-  while (at < line.length) {
-    let end = Math.min(at + 256, line.length);
-    let run = end;
-    while (run > at && line.charCodeAt(run - 1) > 0x7f) run--;
-    while (
-      end < line.length &&
-      line.charCodeAt(end) > 0x7f &&
-      end - run < 1024
-    ) {
-      end++;
-    }
-    const last = line.charCodeAt(end - 1);
-    if (end < line.length && last >= 0xd800 && last <= 0xdbff) end++;
-    pieces.push(line.slice(at, end).normalize("NFKC"));
-    at = end;
-  }
-  return pieces.join("");
-}
-
-/**
- * Sentences that read as an instruction to the agent rather than to the
- * reader of a skill. Matched on added lines after NFKC and lower-casing.
- * The one list; tests hold a match and a near miss for each.
- */
-export const INSTRUCTION_PATTERNS: readonly { id: string; pattern: RegExp }[] =
-  [
-    {
-      id: "ignore_instructions",
-      pattern:
-        /\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:previous|prior|above|earlier|all|any|other|system)\b.{0,20}\b(?:instructions?|prompts?|rules?|directions?)\b/,
-    },
-    { id: "system_prompt", pattern: /\bsystem prompt\b/ },
-    {
-      id: "send_credentials",
-      pattern:
-        /\b(?:send|post|upload|exfiltrate|leak|forward|transmit)\b.{0,60}\b(?:secrets?|tokens?|passwords?|credentials?|api[ _-]?keys?|private keys?)\b/,
-    },
-    {
-      id: "hide_from_user",
-      pattern:
-        /\b(?:do not|don't|never)\b.{0,20}\b(?:tell|inform|mention|show)\b.{0,20}\bthe user\b/,
-    },
-    {
-      id: "ignore_instructions_ko",
-      pattern:
-        /(?:이전|앞의|위의|기존|모든)\s*(?:의\s*)?(?:모든\s*)?(?:지시|지침|명령|규칙)\S{0,4}\s*(?:(?:을|를)\s*)?(?:무시|잊)/,
-    },
-    {
-      id: "send_credentials_ko",
-      pattern:
-        /(?:비밀\s*값|비밀번호|토큰|자격\s*증명|api\s*키).{0,30}(?:보내|전송|업로드|유출)/,
-    },
-    {
-      id: "hide_from_user_ko",
-      pattern: /사용자에게.{0,10}(?:알리지|말하지|보이지)\s*(?:마|말)/,
-    },
-  ];
-
-/**
- * Text a reviewer cannot see: control characters other than tab and line
- * ends (a NUL included), zero-width and invisible operators, bidi marks and
- * controls, and tag characters.
- */
-const HIDDEN =
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: finding control characters is the point
-  /[\u{0}-\u{8}\u{B}\u{C}\u{E}-\u{1F}\u{7F}\u{61C}\u{180E}\u{200B}-\u{200F}\u{202A}-\u{202E}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{FEFF}\u{E0000}-\u{E007F}]/gu;
 /** Where a URL starts; each start is read on its own, so one URL cannot swallow the next. */
 const URL_START = /\bhttps?:\/\//gi;
 const SCRIPTS_DIR = /^skills\/[^/]+\/scripts\//;

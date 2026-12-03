@@ -306,6 +306,12 @@ export const RECEIPT_OPERATION_VALUES = [
   // An emergency stop of an agent in one Slack channel: the binding, the
   // stopper's reason and how many sessions, turns and posts it stopped.
   "emergency_stop_surface_binding",
+  // A person's action on one file of an agent's memory folder: a file put
+  // back to an earlier revision, deleted for good, or a held revision let
+  // in. The file's id, revisions and body hashes, never its text or path.
+  "revert_memory_file",
+  "purge_memory_file",
+  "release_memory_file",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

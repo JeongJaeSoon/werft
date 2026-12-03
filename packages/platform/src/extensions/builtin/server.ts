@@ -6,7 +6,7 @@ import type {
   WerftMcpPrompt,
   WerftMcpTool,
 } from "./part.ts";
-import { maskSecretsIn } from "./secrets.ts";
+import { maskSecretsIn } from "../../text-checks.ts";
 
 /**
  * The built-in `werft` MCP server: what Werft tells the agents that run on it
