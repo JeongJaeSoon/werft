@@ -98,7 +98,7 @@ For a session in a private channel, only those of them who are in the channel no
 
 For a scheduled run (a session no person requested), only the agent's admins answer its permission requests and questions. Neither a requester, since there is none, nor a workspace admin who is not an admin of that agent is among those who answer.
 
-Who may open a pull request is decided apart from the conditions above. A caller who cannot answer the request can still open one if the caller may send input to that session (a right a share gives included). A [preview](/sessions/start#preview) session is the exception: only a person signed in to the web console who can manage its agent now opens or comments on its pull request, never an API key or Slack.
+Who may open a pull request is decided apart from the conditions above. A caller who cannot answer the request can still open one if the caller may send input to that session (a right a share gives included). A [preview](/sessions/start#preview) session is the exception: it is seen by its creator alone, and only a person signed in to the web console who can manage its agent now opens or comments on its pull request, never an API key or Slack.
 
 Someone who only sees the session through its share gets `403 FORBIDDEN` (`reason_code: role`) when they answer; the request stays open and the session stays `needs_input`. A session they cannot see is still `404`. `answerable` in `GET /v1/sessions/{id}/pending-requests` says whether the caller may answer, and when it is `false` the console shows allow and deny disabled, with the reason.
 

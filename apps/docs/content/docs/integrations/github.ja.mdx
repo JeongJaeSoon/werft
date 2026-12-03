@@ -126,7 +126,7 @@ GitHub を使うには、まず管理者がエージェントの GitHub タブ�
 
 1. そのリポジトリの `repository_id` でセッションを作る([開始](/sessions/start))。
 2. 結果の [push をリクエスト](/approvals/request)する。ポリシーが許可すれば、リクエストは作られた時点で承認される。リクエストが `pushed` になると、リポジトリに `agent/<session-id>` ブランチができる。
-3. PR を開く。`sessions:approve` が必要である。下の例は [push のリクエスト](/approvals/request)の `sessionId` と `push`(HTTP API は `SID`、`PUSH_ID`)を使う。
+3. PR を開く。`sessions:approve` を持つ呼び出し元のほか、そのセッションに入力を送れる呼び出し元(`sessions:write`)も開ける。下の例は [push のリクエスト](/approvals/request)の `sessionId` と `push`(HTTP API は `SID`、`PUSH_ID`)を使う。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -350,7 +350,7 @@ curl -sS "$API/v1/sessions/$SID/push-requests/$UNPUSHED/pull-request" \
 | 409 `PUSH_NOT_PUSHED` | リクエストがまだ `pushed` ではない |
 | 409 `PULL_REQUEST_MISSING` | コメントの前に PR を先に開く必要がある |
 | 409 `CATALOG_MISMATCH` | リクエストの後に運用者がリポジトリ設定を変更した |
-| 403 `FORBIDDEN` | `sessions:approve` がない、セッションを見ているだけで承認する人ではない、または GitHub ではないリポジトリである(`no_forge`) |
+| 403 `FORBIDDEN` | `sessions:approve` で承認することも、そのセッションに入力を送ること(`sessions:write`)もできない(セッションを見ているだけの人を含む)、または GitHub ではないリポジトリである(`no_forge`) |
 | 503 `BACKEND_UNAVAILABLE` | GitHub 呼び出しがリトライの後も失敗した |
 
 ## 次のステップ
