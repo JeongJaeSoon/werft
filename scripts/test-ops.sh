@@ -59,7 +59,9 @@
 # LocalStack keeps S3 in memory: a restart of its container, Docker or the
 # host loses the checkpoint objects, and the API gives those checkpoints up at
 # its next start (their sessions wait in recovery_required). To keep them over
-# a planned restart: backup --stop before it, reseed after it.
+# a planned restart: backup --stop before it, reseed after it. An upgrade that
+# recreates the LocalStack container carries the bucket over by itself, and
+# starts no writer on a bucket that lost what the database names.
 set -euo pipefail
 
 # A release bundle is a tree that carries BUNDLE and is not a git work tree of
@@ -107,6 +109,9 @@ LOCK="${STATE_DIR}/lock"
 # The worker image the last worker change replaced: the scheduler resumes on
 # it the sessions whose checkpoints the release's image cannot restore.
 PREVIOUS_WORKER="${STATE_DIR}/previous-worker"
+# upgrade's copy of a LocalStack bucket while its container is recreated:
+# checkpoint objects, so the owner alone reads it, like a backup (umask below).
+CARRY="${STATE_DIR}/upgrade-objects"
 # Each worker image's runtime combination, by digest.
 RUNTIMES_DIR="${STATE_DIR}/worker-runtimes"
 HELPER="${REPO_ROOT}/scripts/lib/test-ops.ts"
@@ -834,8 +839,93 @@ deploy() {
   log "deploy: then issue a key with scripts/test-ops.sh key create <owner> --scopes sessions:read,sessions:write"
 }
 
+# --- LocalStack's bucket over an upgrade --------------------------------------
+# LocalStack keeps S3 in memory and compose recreates its container when the
+# service's definition changed. The definition holds the absolute path of the
+# init script it mounts, so the release's own files read from another
+# directory (a bundle's, another checkout's) are a change too. upgrade copies
+# the bucket out before such a recreate and puts it back before any writer
+# starts; where there is nothing to put back it stops instead.
+
+has_uncollected() {
+  local sessions
+  sessions="$(uncollected_sessions)" || die "could not list the sessions with uncollected checkpoints"
+  [ -n "$sessions" ]
+}
+
+# Whether `up` leaves the running LocalStack container as it is.
+localstack_stays() {
+  local id want have
+  id="$(ops_compose ps -q localstack)" || die "cannot tell whether LocalStack runs"
+  [ -n "$id" ] || return 1
+  want="$(ops_compose config --hash localstack)" || die "cannot read the LocalStack definition of this release"
+  have="$(docker inspect --format '{{ index .Config.Labels "com.docker.compose.config-hash" }}' "$id")" \
+    || die "cannot read the definition the running LocalStack was made from"
+  [ "$want" = "localstack $have" ]
+}
+
+# The database names checkpoints and the bucket holds no object version: what
+# the API gives up at its next start. No LocalStack container counts too,
+# since a new one starts empty.
+bucket_lost() {
+  local bucket="$1" usage
+  has_uncollected || return 1
+  [ -n "$(ops_compose ps -q localstack)" ] || return 0
+  usage="$(object_store "$PROJECT" "$bucket" versions)" || die "could not read bucket $bucket in LocalStack"
+  [ "${usage%% *}" = 0 ]
+}
+
+lost_bucket_refusal() {
+  die "upgrade: LocalStack's bucket $1 holds no object while the database names checkpoints of $(uncollected_sessions | grep -c . || true) session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again. With no such backup they are lost: scripts/test-ops.sh start from that checkout gives them up (their sessions wait in recovery_required), and this upgrade then goes ahead (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
+}
+
+# Nothing was recreated yet, so a copy that cannot be made costs nothing: the
+# deployed release opens again.
+copy_refused() {
+  rm -rf "${CARRY}.new"
+  reopen_current
+  die "$1; LocalStack was not recreated and the deployed release is open again"
+}
+
+# The bucket into $CARRY, with every writer stopped.
+copy_out_bucket() {
+  local bucket="$1" usage bytes free_kb
+  stop_writers
+  rm -rf "${CARRY}.new"
+  usage="$(object_store "$PROJECT" "$bucket" versions)" || copy_refused "upgrade: could not measure bucket $bucket"
+  bytes="${usage#* }"
+  free_kb="$(df -Pk "$STATE_DIR" | awk 'NR == 2 { print $4 }')" || free_kb=""
+  [ -n "$free_kb" ] && [ "$((free_kb * 1024))" -gt "$bytes" ] \
+    || copy_refused "upgrade: this upgrade recreates LocalStack, and the copy of bucket $bucket ($bytes bytes) does not fit in $STATE_DIR (${free_kb:-unknown} KiB free); free space there and run the upgrade again"
+  mkdir -p "${CARRY}.new/objects"
+  { object_store "$PROJECT" "$bucket" download "${CARRY}.new/objects" >/dev/null \
+    && checkpoint_pins "$PROJECT" "$bucket" capture "${CARRY}.new/objects" >/dev/null; } \
+    || copy_refused "upgrade: the objects of bucket $bucket could not be copied out"
+  mv "${CARRY}.new" "$CARRY"
+  log "upgrade: carrying $(find "$CARRY/objects" -type f | wc -l | tr -d ' ') object(s) of $bucket over the LocalStack recreate; the writers are stopped"
+}
+
+# $CARRY back into LocalStack. No writer ran since the copy, so an emptied
+# LocalStack takes it whatever an interrupted run left there. The copy goes
+# only once the bucket counts what it holds; until then the same upgrade, run
+# again, starts here.
+refill_bucket() {
+  local bucket="$1" expected restored left
+  left="the installation stays stopped and the copy stays in $CARRY — run the same upgrade again"
+  { ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres \
+    && ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --force-recreate localstack; } \
+    || die "upgrade: postgres and LocalStack did not come up; $left"
+  fill_bucket "$bucket" "$CARRY/objects" "$left"
+  expected="$(find "$CARRY/objects" -type f | wc -l | tr -d ' ')"
+  restored="$(object_store "$PROJECT" "$bucket" count)" || die "could not count the objects in $bucket; $left"
+  [ "$restored" = "$expected" ] \
+    || die "$restored objects in $bucket after the re-pin, the copy has $expected; $left"
+  rm -rf "$CARRY"
+  log "upgrade: $restored object(s) back in $bucket"
+}
+
 upgrade() {
-  local from_worker from_settings affected approved_list="" status=0
+  local from_worker from_settings affected approved_list="" status=0 bucket="" pending_before=0
   take_lock
   load_current
   from_worker="$WORKER_IMAGE"
@@ -843,6 +933,17 @@ upgrade() {
   load_manifest "$MANIFEST"
   [ -r "$IDENTITY" ] || die "$IDENTITY is missing; it is written by deploy"
   preflight
+  if [ "$STORE" = localstack ]; then
+    bucket="$(rendered api S3_BUCKET)"
+    if [ -d "$CARRY" ]; then
+      # A run of this upgrade copied the bucket out and stopped before it was
+      # back. The gate below reads the bucket, so it is refilled first.
+      stop_writers
+      refill_bucket "$bucket"
+    elif bucket_lost "$bucket"; then
+      lost_bucket_refusal "$bucket"
+    fi
+  fi
   affected="${STATE_DIR}/upgrade-$(date -u +%Y%m%dT%H%M%SZ).sessions"
   gate() {
     bun_script "$HELPER" upgrade-gate "$from_worker" "$WORKER_IMAGE" "$affected" ${APPROVED:+"$APPROVED"}
@@ -857,6 +958,7 @@ upgrade() {
   [ "$status" = 0 ] || die "upgrade gate failed"
   # From here until the new release is up and recorded, every command but
   # status and this same upgrade refuses: what runs may be neither release.
+  [ ! -e "$PENDING" ] || pending_before=1
   cp "$MANIFEST" "$PENDING"
   if [ "$WORKER_IMAGE" != "$from_worker" ]; then
     # Again with no writer left: a checkpoint committed meanwhile, or by a
@@ -885,6 +987,23 @@ upgrade() {
   if [ "$WORKER_IMAGE" != "$from_worker" ]; then
     { printf '%s\n' "$from_worker" > "${PREVIOUS_WORKER}.new" && mv "${PREVIOUS_WORKER}.new" "$PREVIOUS_WORKER"; } \
       || die "upgrade: could not record the previous worker in $PREVIOUS_WORKER; nothing was started"
+  fi
+  # LocalStack as this release defines it, before any writer starts.
+  if [ "$STORE" = localstack ] && has_uncollected; then
+    if localstack_stays; then
+      ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres localstack \
+        || die "upgrade: postgres and LocalStack did not come up; run the same upgrade again"
+    else
+      copy_out_bucket "$bucket"
+      refill_bucket "$bucket"
+    fi
+    # Whatever the comparison above said: a container compose recreated
+    # after all left the bucket empty, and nothing can be put back.
+    if bucket_lost "$bucket"; then
+      stop_writers
+      [ "$pending_before" = 1 ] || rm -f "$PENDING"
+      lost_bucket_refusal "$bucket"
+    fi
   fi
   start_apps
   # The document seeded the empty installation at deploy; the console keeps
@@ -1020,8 +1139,26 @@ backup() {
 # uncollected checkpoint against the uploaded bytes before it writes, and
 # refuses otherwise. A failure leaves the writers stopped; reset is then
 # what is left.
+# An emptied bucket filled from <dir>, a backup's objects/: create-only
+# upload, then every checkpoint re-pinned to its new version and held. <left>
+# says what the operator has when a step refuses.
+fill_bucket() {
+  local bucket="$1" dir="$2" left="$3" manifest_keys skip
+  manifest_keys="$(ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
+    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
+    -c "SELECT DISTINCT manifest_ref FROM checkpoints WHERE collected_at IS NULL ORDER BY 1" </dev/null)" \
+    || die "could not list the checkpoint manifests"
+  skip="$(mktemp)"
+  CLEANUPS+=("rm -f '$skip'")
+  printf '%s\n' "$manifest_keys" > "$skip"
+  object_store "$PROJECT" "$bucket" upload "$dir" "$skip" >/dev/null \
+    || die "the upload stopped; $left"
+  checkpoint_pins "$PROJECT" "$bucket" repin "$dir" >/dev/null \
+    || die "the re-pin refused, most likely because the database moved on since the backup; $left"
+}
+
 reseed() {
-  local bucket manifest_keys skip expected restored
+  local bucket expected restored
   take_lock
   load_current
   render
@@ -1043,17 +1180,7 @@ reseed() {
     || die "bucket $bucket in LocalStack is not empty; reseed only refills it after a restart"
   object_store "$PROJECT" "$bucket" create-only-check \
     || die "bucket $bucket does not refuse a second create-only write"
-  manifest_keys="$(ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
-    -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
-    -c "SELECT DISTINCT manifest_ref FROM checkpoints WHERE collected_at IS NULL ORDER BY 1" </dev/null)" \
-    || die "could not list the checkpoint manifests"
-  skip="$(mktemp)"
-  CLEANUPS+=("rm -f '$skip'")
-  printf '%s\n' "$manifest_keys" > "$skip"
-  object_store "$PROJECT" "$bucket" upload "$BACKUP_DIR/objects" "$skip" >/dev/null \
-    || die "the upload stopped; the installation stays stopped — reset it (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
-  checkpoint_pins "$PROJECT" "$bucket" repin "$BACKUP_DIR/objects" >/dev/null \
-    || die "the re-pin refused, most likely because the database moved on since the backup; the installation stays stopped — reset it (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
+  fill_bucket "$bucket" "$BACKUP_DIR/objects" "the installation stays stopped — reset it (https://jeongjaesoon.github.io/werft/ko/run-server/self-hosting/try-localstack/)"
   expected="$(jq -r '.objects.count' "$BACKUP_DIR/manifest.json")"
   restored="$(object_store "$PROJECT" "$bucket" count)" || die "could not count the objects in $bucket"
   [ "$restored" = "$expected" ] \
@@ -1083,6 +1210,7 @@ reset() {
   old="${STATE_DIR}/reset-$(date -u +%Y%m%dT%H%M%SZ).json"
   mv "$CURRENT" "$old"
   rm -f "$IDENTITY" "$PENDING"
+  rm -rf "$CARRY"
   printf '%s reset by %s: project %s, release %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(id -un)" "$PROJECT" "$old" \
     >> "${STATE_DIR}/history.log"
   log "reset: done; deploy again with scripts/test-ops.sh deploy $old, then issue keys again"

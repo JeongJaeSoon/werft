@@ -4,6 +4,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { MAX_RESTORE_CONFIGS, type RuntimeConfig } from "@werft-ai/contracts";
+import { forgetLostCheckpoints } from "@werft-ai/db";
 import { testSpecSource } from "@werft-ai/db/testing/spec-pins";
 import {
   type CheckpointPointer,
@@ -32,6 +33,8 @@ import {
   createGitBundleChain,
   type GitBundleFixture,
 } from "@werft-ai/testkit/git-bundle";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { testCatalog } from "../apps/control-host/src/testing/catalog.ts";
 import {
   imageClaimFingerprint,
@@ -59,6 +62,7 @@ import {
   planRuntime,
   refsOf,
   restoreClaims,
+  SESSION_POINTERS_SQL,
   sealedMatchesCandidates,
   sessionClaim,
   sha256Hex,
@@ -1198,6 +1202,75 @@ describe("plans against a target worker image (verify-restore.sh --image)", () =
       ),
     ).toThrow("has no profiles");
     expect(() => parseImageRuntime("null")).toThrow("has no cliVersion");
+  });
+});
+
+describe("the session pointers a restore check reads", () => {
+  const GIVEN_UP = "11111111-1111-4111-8111-111111111111";
+  const LIVE = "22222222-2222-4222-8222-222222222222";
+  const ROWLESS = "33333333-3333-4333-8333-333333333333";
+
+  // verify-restore.sh keeps its query in the script; run it as written.
+  async function verifyRestoreQuery(): Promise<string> {
+    const source = await readFile(
+      join(import.meta.dir, "../scripts/verify-restore.sh"),
+      "utf8",
+    );
+    const query = /\nQUERY="([^"]+)"/.exec(source)?.[1];
+    if (query === undefined) throw new Error("verify-restore.sh has no QUERY");
+    return query;
+  }
+
+  test("a pointer whose checkpoint was given up is not read; a live pointer and one with no row still are", async () => {
+    const client = await migratedPGlite();
+    try {
+      const session = (id: string, revision: number) =>
+        client.query(
+          `INSERT INTO sessions (id, owner_id, repo_url, branch, status, admission_state, checkpoint_revision)
+           VALUES ($1, 'owner-pointers', 'https://example.invalid/app.git', $2, 'stopped', 'stopped', $3)`,
+          [id, `session/${id}`, revision],
+        );
+      const checkpoint = (id: string, revision: number) =>
+        client.query(
+          `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256)
+           VALUES ($1, $2, $3, $4)`,
+          [id, revision, `${id}/manifest.json`, `sha-${revision}`],
+        );
+      // The start that found the bucket empty gave this one up.
+      await session(GIVEN_UP, 0);
+      await checkpoint(GIVEN_UP, 0);
+      expect(
+        await forgetLostCheckpoints(
+          drizzle(client) as never,
+          new Date("2026-12-04T08:27:57.000Z"),
+        ),
+      ).toEqual({ held: [GIVEN_UP], unchanged: [] });
+      await session(LIVE, 2);
+      await checkpoint(LIVE, 2);
+      await session(ROWLESS, 3);
+
+      const rows = await client.query(await verifyRestoreQuery(), [], {
+        rowMode: "array",
+      });
+      expect(rows.rows).toEqual([
+        [LIVE, 2, `${LIVE}/manifest.json`, "sha-2", "", false, 1],
+        [ROWLESS, 3, "", "", "", false, 1],
+      ]);
+
+      const plans = await client.query<{
+        id: string;
+        manifest_ref: string | null;
+        revision: number;
+      }>(SESSION_POINTERS_SQL);
+      expect(
+        plans.rows.map((row) => [row.id, row.revision, row.manifest_ref]),
+      ).toEqual([
+        [LIVE, 2, `${LIVE}/manifest.json`],
+        [ROWLESS, 3, null],
+      ]);
+    } finally {
+      await client.close();
+    }
   });
 });
 
