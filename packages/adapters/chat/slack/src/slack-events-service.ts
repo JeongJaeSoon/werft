@@ -32,6 +32,7 @@ import {
   SLACK_PERSON_RESET_SUBTYPES,
   slackConversationKey,
 } from "./slack-inbox.ts";
+import { mentionsBot } from "./slack-mention.ts";
 import { slackRequestSignature } from "./slack-signature.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -563,9 +564,7 @@ export function createSlackEventsService(deps: {
             event.channel_type !== "im" &&
             (event.type === "app_mention" ||
               (typeof event.text === "string" &&
-                new RegExp(`<@${resolved.botUserId}(?:\\||>)`).test(
-                  event.text,
-                )))
+                mentionsBot(event.text, resolved.botUserId)))
           )
         ) {
           return { status: "dropped", dropReason: "bot_message" };
@@ -632,7 +631,7 @@ export function createSlackEventsService(deps: {
           const mentioned =
             event.type === "app_mention" ||
             (typeof event.text === "string" &&
-              event.text.includes(`<@${resolved.botUserId}`));
+              mentionsBot(event.text, resolved.botUserId));
           if (mentioned) {
             return {
               status: "received",

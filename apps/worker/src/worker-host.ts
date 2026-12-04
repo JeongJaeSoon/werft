@@ -74,7 +74,11 @@ import { createConsoleLogger, type WorkerLogger } from "./console-logger.ts";
 import type { EngineExitWatch } from "./engine-processes.ts";
 import { EventPublisher } from "./event-publisher.ts";
 import { Heartbeat } from "./heartbeat.ts";
-import { harvestsTurn, type MemoryHarvested } from "./memory-folder.ts";
+import {
+  droppedInputLine,
+  harvestsTurn,
+  type MemoryHarvested,
+} from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
   type ApprovalCheckpointer,
@@ -252,7 +256,9 @@ export type WorkerHostOptions = {
    * the engine keeps its memory in; `turnStarts` opens it to a turn that may
    * write it; `harvest` hands in what such a turn changed and leaves the
    * folder as the server took it; `turnEnded` puts it back as it last stood,
-   * whatever the turn left. Absent, no engine keeps memory.
+   * whatever the turn left, and answers the paths the turn changed that were
+   * not handed in; `indexNotice` is a line for a turn's input when the index
+   * file is longer than the engine loads. Absent, no engine keeps memory.
    */
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
@@ -260,7 +266,8 @@ export type WorkerHostOptions = {
     harvest(
       scope: Omit<MemoryHarvestRequest, "files" | "unread">,
     ): Promise<MemoryHarvested>;
-    turnEnded(): void;
+    turnEnded(): readonly string[];
+    indexNotice(): string | undefined;
   };
   /** The git settings the claim's engine runs every git under. */
   gitEnvironment?: (
@@ -642,6 +649,8 @@ export class WorkerHost {
   private unrestoredLine: string | undefined;
   /** Said before the next input after a harvest that left lines unmerged. */
   private unmergedLine: string | undefined;
+  /** Said before the next input after a read-write turn's changes were dropped. */
+  private droppedLine: string | undefined;
   /**
    * The pause whose release may have committed unseen: one is out, or one
    * went unanswered and nothing has said since whether it landed.
@@ -2203,11 +2212,17 @@ export class WorkerHost {
         }
       }
       unwatch = await this.armQuota(run, turn);
-      const lines = [this.unrestoredLine, this.unmergedLine].filter(
-        (line) => line !== undefined,
-      );
+      const lines = [
+        this.unrestoredLine,
+        this.unmergedLine,
+        this.droppedLine,
+        this.memoryDirectory === undefined
+          ? undefined
+          : this.options.memory?.indexNotice(),
+      ].filter((line) => line !== undefined);
       this.unrestoredLine = undefined;
       this.unmergedLine = undefined;
+      this.droppedLine = undefined;
       await this.deliver(run, turn, [...lines, input.message].join("\n\n"));
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
@@ -2305,7 +2320,11 @@ export class WorkerHost {
       }
     }
     try {
-      memory.turnEnded();
+      const dropped = memory.turnEnded();
+      // A read-only turn's changes are dropped by design: it is not told.
+      if (access === "read_write") {
+        this.droppedLine = droppedInputLine(dropped);
+      }
     } catch (error) {
       this.logger.warn("worker.memory.not_restored", {
         turn_id: turnId,

@@ -9,11 +9,11 @@ import {
   sessionsEn,
   sessionsJa,
   sessionsKo,
+  statusKo,
 } from "@werft-ai/react";
 import {
   ERROR_GUIDANCE,
   RECEIPT_OPERATION_LABEL,
-  STATUS_VOCABULARY,
 } from "@werft-ai/react/components";
 import { OPERATIONS_MESSAGES } from "../../../../packages/react/src/components/operations/messages.ts";
 import {
@@ -240,12 +240,9 @@ describe("i18n", () => {
   });
 
   test("Korean copy spells pause one way, 일시 정지, as the glossary does", () => {
-    const statusLabels = Object.values(STATUS_VOCABULARY).flatMap((axis) =>
-      Object.values(axis).map((state) => state.label),
-    );
     const korean = [
       ...Object.values(ko),
-      ...statusLabels,
+      ...Object.values(statusKo),
       ...Object.values(RECEIPT_OPERATION_LABEL),
       ...Object.values(ERROR_GUIDANCE),
     ].map(String);
