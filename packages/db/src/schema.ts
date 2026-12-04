@@ -9068,6 +9068,11 @@ export const memoryRevisions = pgTable(
       "memory_revisions_reverted_to_check",
       sql`${table.revertedTo} < ${table.revision}`,
     ),
+    // The revisions one turn's harvest wrote: a hand-in of that turn sent
+    // again is answered from them.
+    index("memory_revisions_author_turn_idx")
+      .on(table.authorSessionId, table.authorTurnId)
+      .where(sql`${table.authorTurnId} IS NOT NULL`),
     // Which revisions a delete mark's place is in.
     index("memory_revisions_sources_idx")
       .using("gin", table.sources.op("jsonb_path_ops"))

@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import {
+  MEMORY_BODY_MAX_BYTES,
   MEMORY_FOLDER_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
   MEMORY_HARVEST_PATH_MAX_LENGTH,
@@ -84,11 +85,14 @@ export function harvestsTurn(turn: {
 
 /**
  * The requests that hand a turn's changes in, each within what one request
- * may carry. A turn that wrote more than the folder holds hands no body in,
- * and a file too large for a request never does: such a file is named by its
- * path, size and hash, for the server's record of what it did not take, as
- * is what the folder holds under a name or at a depth no memory file has. A
- * path longer than a request names is not handed in at all.
+ * may carry. A file larger than a memory file may be, or too large for a
+ * request, never hands its body in, and costs the turn only itself: it is
+ * judged before the turn is, and counts for nothing of what the turn wrote.
+ * A turn whose other files are more than the folder holds hands no body in.
+ * Such a file is named by its path, size and hash, for the server's record
+ * of what it did not take, as is what the folder holds under a name or at a
+ * depth no memory file has. A path longer than a request names is not
+ * handed in at all.
  */
 export function harvestCalls(
   scope: HarvestScope,
@@ -97,8 +101,11 @@ export function harvestCalls(
   const named = changes.filter(
     (change) => change.path.length <= MEMORY_HARVEST_PATH_MAX_LENGTH,
   );
+  const large = (change: MemoryChange) =>
+    (change.body?.length ?? 0) > MEMORY_BODY_MAX_BYTES;
   const written = named.filter(
-    (change) => change.body !== null && change.refused === undefined,
+    (change) =>
+      change.body !== null && change.refused === undefined && !large(change),
   );
   const bytes = written.reduce(
     (sum, change) => sum + (change.body?.length ?? 0),
@@ -129,6 +136,7 @@ export function harvestCalls(
     // One byte more for the comma before it.
     const reason: MemoryHarvestRequest["unread"][number]["reason"] | null =
       change.refused ??
+      (large(change) ? "size" : null) ??
       tooMuch ??
       (empty + sized(file) + 1 > REQUEST_BODY_MAX_BYTES ? "size" : null);
     const unread = reason !== null && {

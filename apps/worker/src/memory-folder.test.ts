@@ -578,7 +578,7 @@ describe("the agent's memory folder on a worker", () => {
       },
     });
     const path = await port.mount({ ...SCOPE, turn_id: null } as never);
-    const body = "y".repeat(40 * 1024);
+    const body = "y".repeat(32 * 1024);
     const write = (...names: string[]) => {
       port.turnStarts("read_write");
       for (const name of names) writeFileSync(join(path, name), body);
@@ -652,7 +652,7 @@ describe("the agent's memory folder on a worker", () => {
     port.turnStarts("read_write");
     writeFileSync(join(path, "MEMORY.md"), "- theirs\n- mine\n");
     for (const name of ["a.md", "b.md"]) {
-      writeFileSync(join(path, name), "y".repeat(40 * 1024));
+      writeFileSync(join(path, name), "y".repeat(32 * 1024));
     }
     const cut = port.harvest(SCOPE as never);
     // The first request, with the index, is out; the second finds no server.
@@ -1168,6 +1168,56 @@ describe("the agent's memory folder on a worker", () => {
       expect(readFileSync(join(folder.path, "notes.md"), "utf8")).toBe(
         "note\n",
       );
+    });
+
+    test("a file of a byte less than 1 MiB, of 1 MiB, or of a byte more costs the turn only itself: it is named by its size, and the clean file beside it is handed in", () => {
+      const folder = new MemoryFolder(home(), []);
+      folder.layOut();
+      for (const bytes of [1_048_575, 1_048_576, 1_048_577]) {
+        folder.turnStarts("read_write");
+        writeFileSync(join(folder.path, "clean.md"), "clean\n");
+        // Sparse, so it costs no disk.
+        writeFileSync(join(folder.path, "big.md"), "");
+        truncateSync(join(folder.path, "big.md"), bytes);
+        const made = harvestCalls(SCOPE as never, folder.changes());
+        expect(made.map((call) => call.files)).toEqual([
+          [{ path: "clean.md", base_revision: null, body: "clean\n" }],
+        ]);
+        expect(
+          made.flatMap((call) =>
+            call.unread.map(({ body_sha256, ...named }) => named),
+          ),
+        ).toEqual([{ path: "big.md", bytes, reason: "size" }]);
+        folder.turnEnded();
+      }
+    });
+
+    test("files each larger than a memory file may be are named one by one, and count for nothing of what the turn wrote: the rest go in up to the folder's 1 MiB", () => {
+      const large = (name: string) => ({
+        path: name,
+        baseRevision: null,
+        body: Buffer.alloc(600 * 1024, "z"),
+      });
+      const part = Buffer.alloc(MEMORY_FOLDER_MAX_BYTES / 64, "y");
+      const full = Array.from({ length: 64 }, (_, at) => ({
+        path: `p${at}.md`,
+        baseRevision: null,
+        body: part,
+      }));
+      const made = harvestCalls(SCOPE as never, [
+        large("a.md"),
+        large("b.md"),
+        ...full,
+      ]);
+      expect(made.flatMap((call) => call.files)).toHaveLength(64);
+      expect(
+        made.flatMap((call) =>
+          call.unread.map(({ body_sha256, ...named }) => named),
+        ),
+      ).toEqual([
+        { path: "a.md", bytes: 614_400, reason: "size" },
+        { path: "b.md", bytes: 614_400, reason: "size" },
+      ]);
     });
   });
 
