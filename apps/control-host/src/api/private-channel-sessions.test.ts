@@ -7,17 +7,176 @@ import {
   type SecretOwnerRef,
   sealSecret,
 } from "@werft-ai/platform";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createSlackBotApi } from "../wiring/chat-slack.ts";
 import {
   PRIVATE_CHANNEL_SESSIONS_EXIT,
+  type PrivateChannelSessionsCommand,
   PrivateChannelSessionsUsageError,
   parsePrivateChannelSessionsCommand,
   runPrivateChannelSessions,
   slackOfAgents,
 } from "./private-channel-sessions.ts";
+import {
+  type CliCase,
+  type CliOption,
+  type CliParts,
+  expectCase,
+  notUuid,
+  readAs,
+  refusedAs,
+  uuidAnyCase,
+  withOption,
+  withoutOption,
+  withPositionals,
+  withValue,
+} from "./test-support/cli-argv.ts";
 
 const WORKSPACE = "019A0000-0000-7000-8000-0000000000F1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a1";
+
+const CHANNEL_SESSIONS_USAGE =
+  "Usage: bun run apps/control-host/src/api/private-channel-sessions.ts plan [--workspace <workspace_id> | --agent <agent_id>]";
+const UNREADABLE = "unknown option or argument, or an option without its value";
+
+type ChannelSessionsCase = CliCase<PrivateChannelSessionsCommand>;
+
+const channelSessionsRefusal = (reason: string) =>
+  `${reason}\n${CHANNEL_SESSIONS_USAGE}`;
+
+const channelSessionsCase: fc.Arbitrary<ChannelSessionsCase> = fc
+  .record({
+    command: fc.constantFrom("plan" as const, "apply" as const),
+    filter: fc.constantFrom(undefined, "workspace" as const, "agent" as const),
+    id: uuidAnyCase,
+    other: uuidAnyCase,
+  })
+  .chain(({ command, filter, id, other }) => {
+    const parts: CliParts = {
+      positionals: [command],
+      options: filter === undefined ? [] : [[filter, id.typed]],
+    };
+    const both = withOption(
+      filter === undefined ? withOption(parts, ["workspace", id.typed]) : parts,
+      [filter === "agent" ? "workspace" : "agent", other.typed],
+    );
+    return fc.oneof(
+      readAs<PrivateChannelSessionsCommand>(parts, {
+        command,
+        filter:
+          filter === undefined
+            ? {}
+            : filter === "workspace"
+              ? { workspaceId: id.id }
+              : { agentId: id.id },
+      }),
+      fc.oneof(
+        fc
+          .constantFrom("move", "Plan", "apply-all", "")
+          .chain((word) =>
+            refusedAs(
+              "unknown command",
+              withPositionals(parts, [word]),
+              CHANNEL_SESSIONS_USAGE,
+            ),
+          ),
+        fc
+          .constantFrom("extra", "", "   ")
+          .chain((word) =>
+            refusedAs(
+              "extra positional",
+              withPositionals(parts, [command, word]),
+              CHANNEL_SESSIONS_USAGE,
+            ),
+          ),
+        fc
+          .constantFrom<CliOption>(["dry-run"], ["workspaces", "x"], ["all"])
+          .chain((option) =>
+            refusedAs(
+              "unknown option",
+              withOption(parts, option),
+              channelSessionsRefusal(UNREADABLE),
+            ),
+          ),
+        refusedAs(
+          "--workspace and --agent",
+          both,
+          channelSessionsRefusal("give at most one of --workspace and --agent"),
+        ),
+        fc
+          .constantFrom("workspace", "agent")
+          .chain((name) =>
+            refusedAs(
+              "option without value",
+              withoutOption(parts, name),
+              channelSessionsRefusal(UNREADABLE),
+              [`--${name}`],
+            ),
+          ),
+        ...(filter === undefined
+          ? []
+          : [
+              fc
+                .oneof(notUuid, fc.constantFrom("", " ", "   "))
+                .chain((value) =>
+                  refusedAs(
+                    `--${filter} not a UUID`,
+                    withValue(parts, filter, value),
+                    channelSessionsRefusal(`--${filter} must be a UUID`),
+                  ),
+                ),
+            ]),
+      ),
+    );
+  });
+
+const CHANNEL_SESSIONS_EXAMPLES: [ChannelSessionsCase][] = [
+  [{ kind: "empty argv", argv: [], refused: CHANNEL_SESSIONS_USAGE }],
+  [
+    {
+      kind: "unknown command",
+      argv: ["move"],
+      refused: CHANNEL_SESSIONS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "extra positional",
+      argv: ["plan", "extra"],
+      refused: CHANNEL_SESSIONS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "--workspace and --agent",
+      argv: ["plan", "--workspace", WORKSPACE, "--agent", AGENT],
+      refused: channelSessionsRefusal(
+        "give at most one of --workspace and --agent",
+      ),
+    },
+  ],
+  [
+    {
+      kind: "--agent not a UUID",
+      argv: ["plan", "--agent", "not-a-uuid"],
+      refused: channelSessionsRefusal("--agent must be a UUID"),
+    },
+  ],
+  [
+    {
+      kind: "option without value",
+      argv: ["plan", "--agent"],
+      refused: channelSessionsRefusal(UNREADABLE),
+    },
+  ],
+  [
+    {
+      kind: "unknown option",
+      argv: ["plan", "--dry-run"],
+      refused: channelSessionsRefusal(UNREADABLE),
+    },
+  ],
+];
 
 describe("parsePrivateChannelSessionsCommand", () => {
   test("plan and apply, for everything, a workspace or an agent", () => {
@@ -36,17 +195,19 @@ describe("parsePrivateChannelSessionsCommand", () => {
     ).toEqual({ command: "plan", filter: { agentId: AGENT } });
   });
 
-  test.each([
-    [[]],
-    [["move"]],
-    [["plan", "extra"]],
-    [["plan", "--workspace", WORKSPACE, "--agent", AGENT]],
-    [["plan", "--agent", "not-a-uuid"]],
-    [["plan", "--agent"]],
-    [["plan", "--dry-run"]],
-  ])("%j is a usage error", (argv) => {
-    expect(() => parsePrivateChannelSessionsCommand(argv)).toThrow(
-      PrivateChannelSessionsUsageError,
+  test("any argv of a plan or apply reads as that command, and one wrong part in it is a usage error", () => {
+    assertProperty(
+      fc.property(channelSessionsCase, (testCase) =>
+        expectCase(
+          parsePrivateChannelSessionsCommand,
+          {
+            errorName: PrivateChannelSessionsUsageError.name,
+            usage: CHANNEL_SESSIONS_USAGE,
+          },
+          testCase,
+        ),
+      ),
+      { examples: CHANNEL_SESSIONS_EXAMPLES },
     );
   });
 });

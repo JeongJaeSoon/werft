@@ -1,11 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   type ApiKeyWriter,
   hashApiKey,
   issueApiKey,
+  type KeysCommand,
   parseKeysCommand,
 } from "./keys.ts";
+import {
+  type CliCase,
+  type CliOption,
+  type CliParts,
+  expectCase,
+  notUuid,
+  readAs,
+  refusedAs,
+  uuidAnyCase,
+  withOption,
+  withoutOption,
+  withPositionals,
+  withValue,
+} from "./test-support/cli-argv.ts";
 
 describe("API key issuance", () => {
   test("persists only a SHA-256 digest and the scopes, returns plaintext once", async () => {
@@ -85,6 +101,383 @@ describe("API key issuance", () => {
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const USER = "019a0000-0000-7000-8000-0000000000c1";
+
+const KEYS_USAGE =
+  "Usage: bun run apps/control-host/src/api/keys.ts create <owner_id> --scopes <scope>[,<scope>...]";
+/** The vocabulary in its own order, which is the order a key stores. */
+const SCOPES = [
+  "sessions:read",
+  "sessions:write",
+  "sessions:approve",
+  "sessions:control",
+  "sessions:recover",
+] as const;
+const EXPECTED_SCOPES =
+  "expected sessions:read, sessions:write, sessions:approve, sessions:control, sessions:recover";
+
+type KeysCase = CliCase<KeysCommand>;
+
+const keysRefusal = (reason: string) => `${reason}\n${KEYS_USAGE}`;
+const blank = fc.constantFrom("", " ", "   ", "\t");
+
+/** --scopes for these scopes: any order, some said twice, spaces, empty entries. */
+function scopesTyped(scopes: readonly string[]): fc.Arbitrary<string> {
+  return fc.subarray([...scopes]).chain((again) => {
+    const words = [...scopes, ...again];
+    const n = words.length;
+    return fc
+      .tuple(
+        fc.shuffledSubarray(words, { minLength: n, maxLength: n }),
+        fc.array(fc.constantFrom("", " ", "  "), {
+          minLength: 2 * n,
+          maxLength: 2 * n,
+        }),
+        fc.constantFrom("", ",", " ,"),
+      )
+      .map(
+        ([order, pads, tail]) =>
+          `${order.map((word, i) => `${pads[2 * i] ?? ""}${word}${pads[2 * i + 1] ?? ""}`).join(",")}${tail}`,
+      );
+  });
+}
+
+/** Wrong parts any key command line can take. */
+function keysWrongAnywhere(parts: CliParts): fc.Arbitrary<KeysCase>[] {
+  return [
+    fc
+      .constantFrom<CliOption>(
+        ["scope", "sessions:read"],
+        ["owner", "owner-a"],
+        ["force"],
+        ["all"],
+      )
+      .chain((option) =>
+        refusedAs(
+          "unknown option",
+          withOption(parts, option),
+          `Unknown option '--${option[0]}'.`,
+        ),
+      ),
+    fc
+      .constantFrom("extra", "owner-b", "", "   ")
+      .chain((word) =>
+        refusedAs(
+          "extra positional",
+          withPositionals(parts, [...parts.positionals, word]),
+          KEYS_USAGE,
+        ),
+      ),
+  ];
+}
+
+/** Wrong parts of a command line that names --scopes. */
+function scopesWrong(parts: CliParts, typed: string): fc.Arbitrary<KeysCase>[] {
+  return [
+    refusedAs(
+      "no --scopes",
+      withoutOption(parts, "scopes"),
+      keysRefusal("--scopes is required"),
+    ),
+    fc
+      .constantFrom("", " ", ",", " , ,")
+      .chain((value) =>
+        refusedAs(
+          "blank --scopes",
+          withValue(parts, "scopes", value),
+          keysRefusal("--scopes must name at least one scope"),
+        ),
+      ),
+    fc
+      .constantFrom("sessions:admin", "Sessions:read", "sessions:*", "read")
+      .chain((scope) =>
+        refusedAs(
+          "unknown scope",
+          withValue(parts, "scopes", `${typed},${scope}`),
+          keysRefusal(`Unknown scope ${scope}; ${EXPECTED_SCOPES}`),
+        ),
+      ),
+  ];
+}
+
+const ownerCase: fc.Arbitrary<KeysCase> = fc
+  .record({
+    owner: fc.oneof(
+      fc.constantFrom("owner-a", "acme"),
+      fc.stringMatching(/^[a-z0-9][a-z0-9._:-]{0,15}$/),
+      uuidAnyCase.map(({ typed }) => typed),
+    ),
+    before: fc.constantFrom("", " ", "\t"),
+    after: fc.constantFrom("", " ", "\t"),
+    scopes: fc.subarray([...SCOPES], { minLength: 1 }),
+  })
+  .chain(({ owner, before, after, scopes }) =>
+    scopesTyped(scopes).chain((typed) => {
+      const target = `${before}${owner}${after}`;
+      const parts: CliParts = {
+        positionals: ["create", target],
+        options: [["scopes", typed]],
+      };
+      return fc.oneof(
+        readAs<KeysCommand>(parts, {
+          command: "create",
+          ownerId: owner,
+          scopes,
+        }),
+        fc.oneof(
+          ...keysWrongAnywhere(parts),
+          ...scopesWrong(parts, typed),
+          fc
+            .constantFrom("rotate", "delete", "Create", "REVOKE", "")
+            .chain((word) =>
+              refusedAs(
+                "unknown command",
+                withPositionals(parts, [word, target]),
+                KEYS_USAGE,
+              ),
+            ),
+          refusedAs("no owner", withPositionals(parts, ["create"]), KEYS_USAGE),
+          blank.chain((value) =>
+            refusedAs(
+              "blank owner",
+              withPositionals(parts, ["create", value]),
+              keysRefusal("owner_id must not be empty"),
+            ),
+          ),
+          refusedAs(
+            "option without value",
+            withoutOption(parts, "scopes"),
+            keysRefusal("Option '--scopes <value>' argument missing"),
+            ["--scopes"],
+          ),
+          uuidAnyCase.chain(({ typed: id }) =>
+            refusedAs(
+              "--workspace beside an owner",
+              withOption(parts, ["workspace", id]),
+              KEYS_USAGE,
+            ),
+          ),
+          uuidAnyCase.chain(({ typed: id }) =>
+            refusedAs(
+              "--personal without --workspace",
+              withOption(parts, ["personal", id]),
+              keysRefusal("--personal needs --workspace"),
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+
+const workspaceCase: fc.Arbitrary<KeysCase> = fc
+  .record({
+    workspace: uuidAnyCase,
+    personal: uuidAnyCase,
+    scopes: fc.subarray([...SCOPES], { minLength: 1 }),
+  })
+  .chain(({ workspace, personal, scopes }) =>
+    scopesTyped(scopes).chain((typed) => {
+      const parts: CliParts = {
+        positionals: ["create"],
+        options: [
+          ["workspace", workspace.typed],
+          ["personal", personal.typed],
+          ["scopes", typed],
+        ],
+      };
+      return fc.oneof(
+        readAs<KeysCommand>(parts, {
+          command: "create",
+          workspaceId: workspace.id,
+          scopes,
+          personalFor: personal.id,
+        }),
+        fc.oneof(
+          ...keysWrongAnywhere(parts),
+          ...scopesWrong(parts, typed),
+          ...(["workspace", "personal"] as const).map((name) =>
+            fc
+              .oneof(notUuid, blank)
+              .chain((value) =>
+                refusedAs(
+                  `--${name} not a UUID`,
+                  withValue(parts, name, value),
+                  keysRefusal(`--${name} must be a UUID`),
+                ),
+              ),
+          ),
+          refusedAs(
+            "no --personal",
+            withoutOption(parts, "personal"),
+            keysRefusal(
+              "--workspace needs --personal: a key in a workspace is a member's own",
+            ),
+          ),
+          fc
+            .constantFrom("workspace", "personal", "scopes")
+            .chain((name) =>
+              refusedAs(
+                "option without value",
+                withoutOption(parts, name),
+                keysRefusal(`Option '--${name} <value>' argument missing`),
+                [`--${name}`],
+              ),
+            ),
+        ),
+      );
+    }),
+  );
+
+const revokeCase: fc.Arbitrary<KeysCase> = uuidAnyCase.chain(
+  ({ id, typed }) => {
+    const parts: CliParts = { positionals: ["revoke", typed], options: [] };
+    return fc.oneof(
+      readAs<KeysCommand>(parts, { command: "revoke", keyId: id }),
+      fc.oneof(
+        ...keysWrongAnywhere(parts),
+        fc
+          .constantFrom("rotate", "delete", "Create", "REVOKE", "")
+          .chain((word) =>
+            refusedAs(
+              "unknown command",
+              withPositionals(parts, [word, typed]),
+              KEYS_USAGE,
+            ),
+          ),
+        refusedAs("no key", withPositionals(parts, ["revoke"]), KEYS_USAGE),
+        fc
+          .oneof(notUuid, blank)
+          .chain((value) =>
+            refusedAs(
+              "key not a UUID",
+              withPositionals(parts, ["revoke", value]),
+              keysRefusal("key_id must be a UUID"),
+            ),
+          ),
+        scopesTyped(["sessions:read"]).chain((scopes) =>
+          refusedAs(
+            "--scopes beside revoke",
+            withOption(parts, ["scopes", scopes]),
+            KEYS_USAGE,
+          ),
+        ),
+        uuidAnyCase.chain(({ typed: other }) =>
+          refusedAs(
+            "--workspace beside revoke",
+            withOption(parts, ["workspace", other]),
+            KEYS_USAGE,
+          ),
+        ),
+        uuidAnyCase.chain(({ typed: other }) =>
+          refusedAs(
+            "--personal without --workspace",
+            withOption(parts, ["personal", other]),
+            keysRefusal("--personal needs --workspace"),
+          ),
+        ),
+      ),
+    );
+  },
+);
+
+const keysCase = fc.oneof(ownerCase, workspaceCase, revokeCase);
+
+const KEYS_EXAMPLES: [KeysCase][] = [
+  [
+    {
+      kind: "unknown scope",
+      argv: ["create", "owner-a", "--scopes", "sessions:admin"],
+      refused: keysRefusal(`Unknown scope sessions:admin; ${EXPECTED_SCOPES}`),
+    },
+  ],
+  [
+    {
+      kind: "unknown option",
+      argv: ["create", "owner-a", "--scope", "sessions:read"],
+      refused: "Unknown option '--scope'.",
+    },
+  ],
+  [
+    {
+      kind: "extra positional",
+      argv: ["create", "owner-a", "extra", "--scopes", "sessions:read"],
+      refused: KEYS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "unknown command",
+      argv: ["rotate", "owner-a"],
+      refused: KEYS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "blank owner",
+      argv: ["create", "   ", "--scopes", "sessions:read"],
+      refused: keysRefusal("owner_id must not be empty"),
+    },
+  ],
+  [
+    {
+      kind: "blank owner",
+      argv: ["create", "", "--scopes", "sessions:read"],
+      refused: keysRefusal("owner_id must not be empty"),
+    },
+  ],
+  [
+    {
+      kind: "key not a UUID",
+      argv: ["revoke", ""],
+      refused: keysRefusal("key_id must be a UUID"),
+    },
+  ],
+  [
+    {
+      kind: "blank --scopes",
+      argv: ["create", "owner-a", "--scopes", ","],
+      refused: keysRefusal("--scopes must name at least one scope"),
+    },
+  ],
+  [
+    {
+      kind: "valid",
+      argv: [
+        "create",
+        "owner-a",
+        "--scopes",
+        "sessions:write, sessions:read,sessions:write",
+      ],
+      command: {
+        command: "create",
+        ownerId: "owner-a",
+        scopes: ["sessions:read", "sessions:write"],
+      },
+    },
+  ],
+  [
+    {
+      kind: "valid",
+      argv: ["revoke", "0B9F1C2E-6A4D-4E8B-9C3F-1D2E3F4A5B6C"],
+      command: {
+        command: "revoke",
+        keyId: "0b9f1c2e-6a4d-4e8b-9c3f-1d2e3f4a5b6c",
+      },
+    },
+  ],
+  [
+    {
+      kind: "--scopes beside revoke",
+      argv: [
+        "revoke",
+        "0B9F1C2E-6A4D-4E8B-9C3F-1D2E3F4A5B6C",
+        "--scopes",
+        "sessions:read",
+      ],
+      refused: KEYS_USAGE,
+    },
+  ],
+  [{ kind: "empty argv", argv: [], refused: KEYS_USAGE }],
+];
 
 describe("keys CLI arguments", () => {
   test("create --workspace issues a member's personal key and never a workspace-wide one", () => {
@@ -197,23 +590,17 @@ describe("keys CLI arguments", () => {
     ).toThrow("at least one scope");
   });
 
-  test("an unknown scope, flag or extra argument is refused", () => {
-    expect(() =>
-      parseKeysCommand(["create", "owner-a", "--scopes", "sessions:admin"]),
-    ).toThrow("Unknown scope sessions:admin");
-    expect(() =>
-      parseKeysCommand(["create", "owner-a", "--scope", "sessions:read"]),
-    ).toThrow("Usage");
-    expect(() =>
-      parseKeysCommand([
-        "create",
-        "owner-a",
-        "extra",
-        "--scopes",
-        "sessions:read",
-      ]),
-    ).toThrow("Usage");
-    expect(() => parseKeysCommand(["rotate", "owner-a"])).toThrow("Usage");
+  test("any argv of a create or revoke command reads as that command, and one wrong part in it is refused with the usage", () => {
+    assertProperty(
+      fc.property(keysCase, (testCase) =>
+        expectCase(
+          parseKeysCommand,
+          { errorName: "Error", usage: KEYS_USAGE },
+          testCase,
+        ),
+      ),
+      { runs: 500, examples: KEYS_EXAMPLES },
+    );
   });
 
   test("a refused --scopes value comes with the usage, like any other argument", () => {
@@ -223,18 +610,6 @@ describe("keys CLI arguments", () => {
     expect(() =>
       parseKeysCommand(["create", "owner-a", "--scopes", ","]),
     ).toThrow(/^--scopes must name at least one scope\nUsage/);
-  });
-
-  test("a blank owner_id is refused while parsing, before any database", () => {
-    expect(() =>
-      parseKeysCommand(["create", "   ", "--scopes", "sessions:read"]),
-    ).toThrow(/^owner_id must not be empty\nUsage/);
-    expect(() =>
-      parseKeysCommand(["create", "", "--scopes", "sessions:read"]),
-    ).toThrow(/^owner_id must not be empty\nUsage/);
-    expect(() => parseKeysCommand(["revoke", ""])).toThrow(
-      /^key_id must be a UUID\nUsage/,
-    );
   });
 
   test("revoke <key_id> takes one UUID and no scopes", () => {

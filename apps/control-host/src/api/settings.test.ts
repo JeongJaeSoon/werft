@@ -11,11 +11,208 @@ import {
   type SettingsSeedResult,
   type SettingsSeedStep,
 } from "@werft-ai/platform";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   inputRefusal,
   parseSettingsCommand,
   runSettingsCommand,
+  type SettingsCommand,
 } from "./settings.ts";
+import {
+  type CliCase,
+  type CliOption,
+  type CliParts,
+  expectCase,
+  readAs,
+  refusedAs,
+  withOption,
+  withoutOption,
+  withPositionals,
+} from "./test-support/cli-argv.ts";
+
+const SETTINGS_USAGE =
+  "Usage: bun run apps/control-host/src/api/settings.ts export";
+
+type SettingsCase = CliCase<SettingsCommand>;
+
+const settingsRefusal = (reason: string) => `${reason}\n${SETTINGS_USAGE}`;
+
+/** A document path, or `-` for stdin; never one that reads as an option. */
+const documentPath = fc.oneof(
+  fc.constantFrom("-", "s.json", "/settings/s.json"),
+  fc.stringMatching(/^[A-Za-z0-9_./][A-Za-z0-9_./ -]{0,20}$/),
+);
+
+/** Wrong parts any settings command line can take. */
+function settingsWrongAnywhere(parts: CliParts): fc.Arbitrary<SettingsCase>[] {
+  const [, ...rest] = parts.positionals;
+  return [
+    fc
+      .constantFrom("apply", "Import", "exports", "")
+      .chain((word) =>
+        refusedAs(
+          "unknown command",
+          withPositionals(parts, [word, ...rest]),
+          SETTINGS_USAGE,
+        ),
+      ),
+    fc
+      .constantFrom("extra", "", "   ")
+      .chain((word) =>
+        refusedAs(
+          "extra positional",
+          withPositionals(parts, [...parts.positionals, word]),
+          SETTINGS_USAGE,
+        ),
+      ),
+    fc
+      .constantFrom<CliOption>(
+        ["force"],
+        ["from-dir", "/app/config"],
+        ["if-present"],
+        ["documents", "a"],
+      )
+      .chain((option) =>
+        refusedAs(
+          "unknown option",
+          withOption(parts, option),
+          `Unknown option '--${option[0]}'.`,
+        ),
+      ),
+  ];
+}
+
+const exportCase: fc.Arbitrary<SettingsCase> = (() => {
+  const parts: CliParts = { positionals: ["export"], options: [] };
+  return fc.oneof(
+    readAs<SettingsCommand>(parts, { command: "export" }),
+    fc.oneof(
+      ...settingsWrongAnywhere(parts),
+      documentPath.chain((document) =>
+        refusedAs(
+          "--document beside export",
+          withOption(parts, ["document", document]),
+          SETTINGS_USAGE,
+        ),
+      ),
+      refusedAs(
+        "--dry-run beside export",
+        withOption(parts, ["dry-run"]),
+        SETTINGS_USAGE,
+      ),
+    ),
+  );
+})();
+
+const documentCase: fc.Arbitrary<SettingsCase> = fc
+  .record({
+    command: fc.constantFrom("import" as const, "seed" as const),
+    document: documentPath,
+    dryRun: fc.boolean(),
+  })
+  .chain(({ command, document, dryRun }) => {
+    const parts: CliParts = {
+      positionals: [command],
+      options: [
+        ["document", document],
+        ...(command === "import" && dryRun ? [["dry-run"] as const] : []),
+      ],
+    };
+    return fc.oneof(
+      readAs<SettingsCommand>(
+        parts,
+        command === "import"
+          ? { command, document, dryRun }
+          : { command, document },
+      ),
+      fc.oneof(
+        ...settingsWrongAnywhere(parts),
+        refusedAs(
+          "no --document",
+          withoutOption(parts, "document"),
+          settingsRefusal("name --document"),
+        ),
+        refusedAs(
+          "option without value",
+          withoutOption(parts, "document"),
+          settingsRefusal("Option '--document <value>' argument missing"),
+          ["--document"],
+        ),
+        ...(command === "seed"
+          ? [
+              refusedAs(
+                "--dry-run beside seed",
+                withOption(parts, ["dry-run"]),
+                SETTINGS_USAGE,
+              ),
+            ]
+          : []),
+      ),
+    );
+  });
+
+const settingsCase = fc.oneof(exportCase, documentCase);
+
+const SETTINGS_EXAMPLES: [SettingsCase][] = [
+  [
+    {
+      kind: "no --document",
+      argv: ["import"],
+      refused: settingsRefusal("name --document"),
+    },
+  ],
+  [
+    {
+      kind: "--dry-run beside export",
+      argv: ["export", "--dry-run"],
+      refused: SETTINGS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "--document beside export",
+      argv: ["export", "--document", "a"],
+      refused: SETTINGS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "extra positional",
+      argv: ["export", "extra"],
+      refused: SETTINGS_USAGE,
+    },
+  ],
+  [{ kind: "unknown command", argv: ["apply"], refused: SETTINGS_USAGE }],
+  [
+    {
+      kind: "unknown option",
+      argv: ["import", "--document", "a", "--force"],
+      refused: "Unknown option '--force'.",
+    },
+  ],
+  [
+    {
+      kind: "no --document",
+      argv: ["seed"],
+      refused: settingsRefusal("name --document"),
+    },
+  ],
+  [
+    {
+      kind: "--dry-run beside seed",
+      argv: ["seed", "--document", "a", "--dry-run"],
+      refused: SETTINGS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "valid",
+      argv: ["import", "--document", "-"],
+      command: { command: "import", document: "-", dryRun: false },
+    },
+  ],
+  [{ kind: "empty argv", argv: [], refused: SETTINGS_USAGE }],
+];
 
 let root: string;
 
@@ -118,19 +315,17 @@ describe("settings CLI arguments", () => {
     ).toEqual({ command: "seed", document: "/settings/s.json" });
   });
 
-  test("no document, an unknown command or option is refused", () => {
-    for (const argv of [
-      ["import"],
-      ["export", "--dry-run"],
-      ["export", "--document", "a"],
-      ["export", "extra"],
-      ["apply"],
-      ["import", "--document", "a", "--force"],
-      ["seed"],
-      ["seed", "--document", "a", "--dry-run"],
-    ]) {
-      expect(() => parseSettingsCommand(argv)).toThrow("Usage:");
-    }
+  test("any argv of an export, import or seed reads as that command, and one wrong part in it is refused with the usage", () => {
+    assertProperty(
+      fc.property(settingsCase, (testCase) =>
+        expectCase(
+          parseSettingsCommand,
+          { errorName: "Error", usage: SETTINGS_USAGE },
+          testCase,
+        ),
+      ),
+      { examples: SETTINGS_EXAMPLES },
+    );
   });
 
   // The old catalog directory was the only thing they read.
