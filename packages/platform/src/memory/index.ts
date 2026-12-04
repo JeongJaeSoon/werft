@@ -33,6 +33,7 @@ export type {
   MemoryStore,
   MemoryTurnRef,
   MemoryUnreadFile,
+  StoredMemoryHarvestAnswer,
 } from "./ports/memory-store.ts";
 export {
   createMemoryService,

@@ -790,6 +790,134 @@ describe("the agent's memory folder on a worker", () => {
     );
   });
 
+  test("a file the turn deleted that the server kept, and one held apart from another session's, are laid out as the server has them and named to the next turn, whose changes go in from those revisions", async () => {
+    const requests: MemoryHarvestRequest[] = [];
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: ["big.md", "gone.md", "notes.md"].map((path) => ({
+          path,
+          revision: 1,
+          body_sha256: "0".repeat(64),
+          body: "as it was\n",
+        })),
+      }),
+      memoryHarvest: async (request) => {
+        requests.push(request);
+        return {
+          files: request.files.map((file) =>
+            file.path === "gone.md" || file.base_revision === 3
+              ? { path: file.path, outcome: "deleted" as const }
+              : file.path === "notes.md"
+                ? {
+                    path: file.path,
+                    outcome: "accepted" as const,
+                    revision: 3,
+                    body: "Theirs.\n",
+                  }
+                : file.path === "big.md" && file.base_revision === 1
+                  ? {
+                      path: file.path,
+                      outcome: "refused" as const,
+                      reason: "size" as const,
+                      merged: true as const,
+                      held: 4,
+                      current: { revision: 2, body: "Theirs, rewritten.\n" },
+                    }
+                  : {
+                      path: file.path,
+                      outcome: "accepted" as const,
+                      revision: 5,
+                      body: null,
+                    },
+          ),
+        };
+      },
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    rmSync(join(path, "notes.md"));
+    rmSync(join(path, "gone.md"));
+    writeFileSync(join(path, "big.md"), "Mine.\n");
+    expect(await port.harvest(SCOPE as never)).toEqual({
+      changed: 3,
+      // Only the deletion that was carried out.
+      taken: 1,
+      unread: 0,
+      notice:
+        "Your last changes to these memory files were not merged: you and another session each changed too much of the file to line the two up. Your version of each was kept apart on the server, outside the folder, and your folder now has the other session's version. Read them again and make your changes to that version:\n- big.md\n\nThese memory files you deleted were not deleted: another session changed them after your copy of them was laid out. Your folder now has each as that session left it. Read them, and delete them again only if they should still go:\n- notes.md",
+    });
+    expect(readdirSync(path).sort()).toEqual(["big.md", "notes.md"]);
+    expect(readFileSync(join(path, "notes.md"), "utf8")).toBe("Theirs.\n");
+    expect(readFileSync(join(path, "big.md"), "utf8")).toBe(
+      "Theirs, rewritten.\n",
+    );
+
+    // The next turn changes the files it was handed: from their revisions.
+    port.turnStarts("read_write");
+    rmSync(join(path, "notes.md"));
+    writeFileSync(join(path, "big.md"), "Theirs, rewritten.\n- mine\n");
+    expect(await port.harvest({ ...SCOPE, turn_id: "5" } as never)).toEqual({
+      changed: 2,
+      taken: 2,
+      unread: 0,
+    });
+    expect(requests[1]?.files).toEqual([
+      {
+        path: "big.md",
+        base_revision: 2,
+        body: "Theirs, rewritten.\n- mine\n",
+      },
+      { path: "notes.md", base_revision: 3, body: null },
+    ]);
+  });
+
+  test("a deletion whose answer was lost is sent again as it was; answered deleted, its file is gone from the folder, and the next turn hands in nothing for it: a file another session wrote back since is not deleted again", async () => {
+    const requests: MemoryHarvestRequest[] = [];
+    const port = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: [
+          {
+            path: "notes.md",
+            revision: 1,
+            body_sha256: "0".repeat(64),
+            body: "as it was\n",
+          },
+        ],
+      }),
+      memoryHarvest: async (request) => {
+        requests.push(request);
+        // The server took the first request; its answer never arrived.
+        if (requests.length === 1) throw new Error("answer lost");
+        return { files: [{ path: "notes.md", outcome: "deleted" as const }] };
+      },
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    rmSync(join(path, "notes.md"));
+    await expect(port.harvest(SCOPE as never)).rejects.toThrow("answer lost");
+    expect(await port.harvest(SCOPE as never)).toEqual({
+      changed: 1,
+      taken: 1,
+      unread: 0,
+    });
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0] as MemoryHarvestRequest);
+    expect(requests[0]?.files).toEqual([
+      { path: "notes.md", base_revision: 1, body: null },
+    ]);
+    expect(readdirSync(path)).toEqual([]);
+
+    // Another session wrote notes.md back on the server meanwhile. This
+    // folder has no such file, so its next turn names none.
+    port.turnStarts("read_write");
+    expect(await port.harvest({ ...SCOPE, turn_id: "5" } as never)).toEqual({
+      changed: 0,
+      taken: 0,
+      unread: 0,
+    });
+    expect(requests).toHaveLength(2);
+  });
+
   describe("what is no memory file costs only itself", () => {
     // A lone surrogate's bytes: no UTF-8, so no string names the file again.
     const NO_UTF8 = Buffer.from([0xed, 0xa0, 0x80]);

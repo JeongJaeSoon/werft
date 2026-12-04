@@ -409,12 +409,18 @@ export class MemoryFolder {
     for (const change of changes) {
       const answer = answers.get(change.path);
       if (answer?.outcome === "deleted") this.files.delete(change.path);
-      else if (answer?.outcome === "accepted" && change.body !== null) {
-        this.files.set(change.path, {
-          // The index file comes back merged with another session's lines.
-          body: answer.body ?? change.body.toString("utf8"),
-          revision: answer.revision,
-        });
+      else if (answer?.outcome === "accepted") {
+        // A file comes back merged with another session's lines. One this
+        // turn deleted comes back as another session wrote it since: the
+        // server kept it, and the folder has that session's from here on.
+        const body = answer.body ?? change.body?.toString("utf8");
+        if (body !== undefined) {
+          this.files.set(change.path, { body, revision: answer.revision });
+        }
+      } else if (answer?.outcome === "refused" && answer.current) {
+        // Held apart from the other session's file, which the folder has
+        // from here on: the turn's next change to it starts from that.
+        this.files.set(change.path, answer.current);
       } else if (answer?.outcome === "unchanged") {
         // The server's copy is already what the turn left.
         if (change.body === null) this.files.delete(change.path);
@@ -466,8 +472,9 @@ export class MemoryFolder {
 /**
  * What a harvest came to. The counts are for the worker's log, which never
  * names a path or a body; `notice` is what the next turn's input starts
- * with, when another session changed lines this one changed too, or a file
- * was refused as merged with another session's changes.
+ * with, when another session changed lines this one changed too, a file was
+ * refused as merged with another session's changes or held apart from them,
+ * or a file the turn deleted was kept as another session wrote it.
  */
 export type MemoryHarvested = {
   changed: number;
@@ -523,6 +530,42 @@ export function unkeptInputLine(
       .slice(0, NOTICE_MAX_LINES)
       .map((file) => `- ${cut(file.path)} (${file.reason})`),
     ...(more > 0 ? [`- and ${more} more`] : []),
+  ].join("\n");
+}
+
+const named = (paths: readonly string[]): string[] => {
+  const more = paths.length - NOTICE_MAX_LINES;
+  return [
+    ...paths.slice(0, NOTICE_MAX_LINES).map((path) => `- ${cut(path)}`),
+    ...(more > 0 ? [`- and ${more} more`] : []),
+  ];
+};
+
+/**
+ * The line a turn's input starts with after a harvest that did not take a
+ * file out because another session wrote it since this session's copy: the
+ * file is in the folder again, as that session left it, and nothing else
+ * tells the engine why.
+ */
+export function keptInputLine(paths: readonly string[]): string | undefined {
+  if (paths.length === 0) return undefined;
+  return [
+    "These memory files you deleted were not deleted: another session changed them after your copy of them was laid out. Your folder now has each as that session left it. Read them, and delete them again only if they should still go:",
+    ...named(paths),
+  ].join("\n");
+}
+
+/**
+ * The line a turn's input starts with after a harvest that held this
+ * session's file apart: it and another session's were changed too much to
+ * be merged line by line. The folder has the other session's file, and
+ * nothing else tells the engine where its own went.
+ */
+export function apartInputLine(paths: readonly string[]): string | undefined {
+  if (paths.length === 0) return undefined;
+  return [
+    "Your last changes to these memory files were not merged: you and another session each changed too much of the file to line the two up. Your version of each was kept apart on the server, outside the folder, and your folder now has the other session's version. Read them again and make your changes to that version:",
+    ...named(paths),
   ].join("\n");
 }
 
@@ -598,6 +641,15 @@ export function sessionMemoryFolder(
       }
       open = undefined;
       held.taken(mine.changes, mine.answered);
+      const deleted = new Set(
+        mine.changes.flatMap((change) =>
+          change.body === null ? [change.path] : [],
+        ),
+      );
+      // A deletion answered as taken is a file the server kept.
+      const kept = mine.answered.filter(
+        (file) => file.outcome === "accepted" && deleted.has(file.path),
+      );
       const told = [
         unmergedInputLine(
           mine.answered.flatMap((file) =>
@@ -608,19 +660,30 @@ export function sessionMemoryFolder(
         ),
         unkeptInputLine(
           mine.answered.flatMap((file) =>
-            file.outcome === "refused" && file.merged === true
+            file.outcome === "refused" &&
+            file.merged === true &&
+            file.current === undefined
               ? [{ path: file.path, reason: file.reason }]
               : [],
           ),
         ),
+        apartInputLine(
+          mine.answered.flatMap((file) =>
+            file.outcome === "refused" && file.current !== undefined
+              ? [file.path]
+              : [],
+          ),
+        ),
+        keptInputLine(kept.map((file) => file.path)),
       ].filter((line) => line !== undefined);
       const notice = told.length === 0 ? undefined : told.join("\n\n");
       return {
         ...(notice === undefined ? {} : { notice }),
         changed: mine.changes.length,
-        taken: mine.answered.filter(
-          (file) => file.outcome === "accepted" || file.outcome === "deleted",
-        ).length,
+        taken:
+          mine.answered.filter(
+            (file) => file.outcome === "accepted" || file.outcome === "deleted",
+          ).length - kept.length,
         unread: mine.unread,
       };
     },

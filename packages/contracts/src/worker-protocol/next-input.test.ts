@@ -162,8 +162,23 @@ describe("the memory folder on the wire", () => {
       { path: "d.md", outcome: "unchanged" },
       { path: "e.md", outcome: "refused", reason: "secret" },
       { path: "g.md", outcome: "refused", reason: "size", merged: true },
+      {
+        path: "h.md",
+        outcome: "refused",
+        reason: "size",
+        merged: true,
+        held: 4,
+        current: { revision: 3, body: "Theirs.\n" },
+      },
     ];
     expect(memoryHarvestResponseSchema.parse({ files })).toEqual({ files });
+    // A field a worker's schema does not name is dropped, not refused: how
+    // a worker from before `held` and `current` reads an answer with them.
+    expect(
+      memoryHarvestResponseSchema.parse({
+        files: [{ path: "d.md", outcome: "unchanged", later: 1 }],
+      }),
+    ).toEqual({ files: [{ path: "d.md", outcome: "unchanged" }] });
     // A file's reason is never the whole turn's, nor the other way round.
     for (const mixed of [
       { refused: "secret" },

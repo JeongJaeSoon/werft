@@ -23,6 +23,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { memoryRowsOf, memoryScenes } from "../testing/memory-scenes.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -932,9 +933,24 @@ describe("an agent's memory folder in the database", () => {
       expect(await revisionsOf(agentId)).toEqual([1]);
     });
 
-    test("a hand-in that wrote a revision, sent again after other sessions' landed, writes none and is answered as it was, whatever three sessions wrote", async () => {
+    test("a request sent again after other sessions' landed is answered as it was and writes nothing, whatever it was answered: kept, merged, already so, refused, deleted, not deleted or held apart", async () => {
       const { agentId, turn, session } = await agentWithSession();
       const sessions = [await session(), await session(), await session()];
+      const APART = "- cannot be lined up";
+      // The real merge, but for a file with the line above: that one is
+      // never lined up, as one changed past the budget is not.
+      const forced = createMemoryService(
+        createPostgresMemoryStore(db, (input) =>
+          input.mine.includes(APART) ? null : mergeMemoryLines(input),
+        ),
+      );
+      const harness = {
+        memory: forced,
+        db,
+        workspaceId,
+        query: (text: string, params?: unknown[]) =>
+          client.query<Record<string, unknown>>(text, params),
+      };
       const line = fc.constantFrom(
         "- TODO",
         "---",
@@ -950,6 +966,11 @@ describe("an agent's memory folder in the database", () => {
       });
       const changes = fc.array(change, { minLength: 1, maxLength: 3 });
       type Changes = { how: string; at: number; line: string }[];
+      type Action = { kind: string; made: Changes };
+      const action = fc.record({
+        kind: fc.constantFrom("write", "asItWas", "delete", "secret", "apart"),
+        made: changes,
+      });
       const text = (lines: readonly string[]) =>
         lines.length === 0 ? "" : `${lines.join("\n")}\n`;
       const changed = (was: readonly string[], made: Changes) => {
@@ -964,53 +985,65 @@ describe("an agent's memory folder in the database", () => {
         }
         return text(now);
       };
+      const bodyOf = (was: readonly string[], { kind, made }: Action) =>
+        kind === "delete"
+          ? null
+          : kind === "asItWas"
+            ? text(was)
+            : kind === "secret"
+              ? `${text(was)}${token}\n`
+              : kind === "apart"
+                ? `${changed(was, made)}${APART}\n`
+                : changed(was, made);
+      const seen = new Set<string>();
+      let files = 0;
       const todo = { at: 0, line: "- TODO" };
+      const write = (...made: Changes): Action => ({ kind: "write", made });
+      const only = (kind: string): Action => ({ kind, made: [] });
       await assertProperty(
         fc.asyncProperty(
           fc.array(line, { minLength: 1, maxLength: 7 }),
-          fc.tuple(changes, changes, changes),
-          async (was, made) => {
-            // Every session's copy is of the base, written whole here.
-            const before = await documentOf(agentId, "deploys.md");
-            await memory.harvest(await turn(), [
-              put("deploys.md", text(was), before?.current_revision ?? null),
-            ]);
-            const base =
-              (await documentOf(agentId, "deploys.md"))?.current_revision ??
-              null;
+          fc.tuple(action, action, action),
+          async (was, acts) => {
+            files += 1;
+            const path = `todo-${files}.md`;
+            await forced.harvest(await turn(), [put(path, text(was))]);
             const handed: [
               Awaited<ReturnType<typeof turn>>,
               MemoryHandedFile,
             ][] = [];
             const answers: MemoryHarvestResult[] = [];
             for (const [at, one] of sessions.entries()) {
-              const file = put(
-                "deploys.md",
-                changed(was, made[at] as Changes),
-                base,
-              );
+              const file = put(path, bodyOf(was, acts[at] as Action), 1);
               const mine = await one.turn();
               handed.push([mine, file]);
-              answers.push(await memory.harvest(mine, [file]));
+              const answer = await forced.harvest(mine, [file]);
+              answers.push(answer);
+              const first = "files" in answer ? answer.files[0] : undefined;
+              seen.add(
+                first?.outcome === "accepted"
+                  ? file.body === null
+                    ? "not deleted"
+                    : first.body === null
+                      ? "kept"
+                      : "merged"
+                  : first?.outcome === "refused" && first.held !== undefined
+                    ? "held apart"
+                    : (first?.outcome ?? "none"),
+              );
             }
-            const landed = [await revisionsOf(agentId), await bodyNow(agentId)];
+            // One more session's hand-in lands before any is sent again.
+            const now = await documentOf(agentId, path);
+            await forced.harvest(await turn(), [
+              put(path, "- later\n", now?.current_revision ?? null),
+            ]);
+            const landed = await memoryRowsOf(harness, agentId);
             for (const [at, [mine, file]] of handed.entries()) {
-              const answer = answers[at];
-              // One that wrote nothing is no different sent again than
-              // landing late.
-              if (
-                answer === undefined ||
-                !("files" in answer) ||
-                answer.files[0]?.outcome !== "accepted"
-              ) {
-                continue;
-              }
-              expect(await memory.harvest(mine, [file])).toEqual(answer);
+              expect(await forced.harvest(mine, [file])).toEqual(
+                answers[at] as MemoryHarvestResult,
+              );
             }
-            expect([
-              await revisionsOf(agentId),
-              await bodyNow(agentId),
-            ]).toEqual(landed);
+            expect(await memoryRowsOf(harness, agentId)).toEqual(landed);
           },
         ),
         {
@@ -1020,17 +1053,43 @@ describe("an agent's memory folder in the database", () => {
             [
               ["- TODO"],
               [
-                [{ how: "take", ...todo }],
-                [
-                  { how: "add", ...todo },
-                  { how: "add", ...todo },
-                ],
-                [{ how: "add", at: 0, line: "a" }],
+                write({ how: "take", ...todo }),
+                write({ how: "add", ...todo }, { how: "add", ...todo }),
+                write({ how: "add", at: 0, line: "a" }),
+              ],
+            ],
+            // Kept, merged, and a deletion of what the two made of it.
+            [
+              ["- TODO"],
+              [
+                write({ how: "add", at: 0, line: "a" }),
+                write({ how: "add", at: 1, line: "- call ops" }),
+                only("delete"),
+              ],
+            ],
+            // Deleted, written back as it was, and a secret.
+            [["- TODO"], [only("delete"), only("asItWas"), only("secret")]],
+            // Kept, not lined up with it, and already so.
+            [
+              ["- TODO"],
+              [
+                write({ how: "add", at: 0, line: "a" }),
+                only("apart"),
+                write({ how: "add", at: 0, line: "a" }),
               ],
             ],
           ],
         },
       );
+      expect([...seen].sort()).toEqual([
+        "deleted",
+        "held apart",
+        "kept",
+        "merged",
+        "not deleted",
+        "refused",
+        "unchanged",
+      ]);
     }, 120_000);
 
     test("a file two sessions changed is lined up once a harvest, and one only this session changed not at all", async () => {
@@ -1059,55 +1118,6 @@ describe("an agent's memory folder in the database", () => {
         ],
       });
       expect(lined).toBe(1);
-    });
-
-    test("two sessions that each rewrote every line of a 3,000-line file are not merged: the folder keeps the other session's file, no line of the base comes back, and this one's is refused as merged, for a reason a worker from before reads", async () => {
-      const { agentId, turn } = await agentWithSession();
-      const lines = (name: string) =>
-        Array.from(
-          { length: 3_000 },
-          (_, at) => `${name}${at.toString(36).padStart(3, "0")}\n`,
-        ).join("");
-      await memory.harvest(await turn(), [put("deploys.md", lines("w"))]);
-      await memory.harvest(await turn(), [put("deploys.md", lines("t"), 1)]);
-      // Both files together are within a file's size: 30,000 bytes.
-      const answer = await memory.harvest(await turn(), [
-        put("deploys.md", lines("m"), 1),
-      ]);
-      expect(answer).toEqual({
-        files: [
-          {
-            path: "deploys.md",
-            outcome: "refused",
-            reason: "size",
-            merged: true,
-          },
-        ],
-      });
-      expect(await bodyNow(agentId)).toBe(lines("t"));
-      expect(await revisionsOf(agentId)).toEqual([1, 2]);
-      const { rows } = await client.query<{ path: string; reason: string }>(
-        "SELECT path, reason FROM memory_harvest_refusals WHERE agent_id = $1",
-        [agentId],
-      );
-      expect(rows).toEqual([{ path: "deploys.md", reason: "size" }]);
-      // The reasons a worker of the release before this change reads: an
-      // answer with any other fails its whole harvest.
-      expect([
-        "path",
-        "size",
-        "file_count",
-        "folder_size",
-        "secret",
-        "variable_value",
-        "sources_overflow",
-        "source_deleted",
-        "check_failed",
-      ]).toContain(
-        "files" in answer && answer.files[0]?.outcome === "refused"
-          ? answer.files[0].reason
-          : "",
-      );
     });
 
     test("a file the other session deleted is written as this one left it, and a new file both made keeps both sessions' lines", async () => {
@@ -1543,6 +1553,22 @@ describe("an agent's memory folder in the database", () => {
     await new Promise((done) => setTimeout(done, 5));
     await memory.recordMount(attemptId, []);
     expect(await at()).toBe(first as string);
+  });
+
+  describe("a request sent again, and a deletion beside another session's write", () => {
+    for (const scene of memoryScenes(() => person)) {
+      test(scene.name, async () => {
+        expect(
+          await scene.run({
+            memory,
+            db,
+            workspaceId,
+            query: (text, params) =>
+              client.query<Record<string, unknown>>(text, params),
+          }),
+        ).toEqual(scene.expected);
+      }, 60_000);
+    }
   });
 
   test("a mount records which revision of each file an attempt got", async () => {
