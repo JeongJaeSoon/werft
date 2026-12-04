@@ -32,18 +32,20 @@ import {
   mergeMemoryLines,
   mergeSources,
   newIndexLines,
+  type StoredMemoryHarvestAnswer,
   type StoredSourceSet,
   sourceSetOf,
   storedSourceSet,
   turnMemoryAccess,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { plainEnvOf } from "../access-control/index.ts";
 import { agentMemoryAccessOf } from "../agents/index.ts";
 import { lockedDeletedSource } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import {
   memoryDocuments,
+  memoryHarvestAnswers,
   memoryHarvestRefusals,
   memoryIndexLines,
   memoryMounts,
@@ -147,6 +149,99 @@ async function revisionBody(
       ),
     );
   return row?.body ?? null;
+}
+
+/** A file's answer as its request's row keeps it. */
+function storedAnswer(
+  result: MemoryHarvestFileResult,
+  documentId: string | undefined,
+): StoredMemoryHarvestAnswer {
+  if (result.outcome === "accepted" && documentId !== undefined) {
+    return { outcome: "accepted", documentId, revision: result.revision };
+  }
+  if (result.outcome === "quarantined") {
+    return { outcome: "quarantined", revision: result.revision };
+  }
+  if (result.outcome === "refused") {
+    return {
+      outcome: "refused",
+      reason: result.reason,
+      ...(result.merged ? { merged: true as const } : {}),
+      ...(result.held !== undefined &&
+      result.current !== undefined &&
+      documentId !== undefined
+        ? {
+            apart: {
+              documentId,
+              held: result.held,
+              current: result.current.revision,
+            },
+          }
+        : {}),
+    };
+  }
+  return { outcome: result.outcome === "deleted" ? "deleted" : "unchanged" };
+}
+
+/**
+ * A file's first answer, for its request sent again. What it hands back of
+ * the file is read from the revisions as they are: of a file a person
+ * purged since, nothing is.
+ */
+async function answeredAgain(
+  tx: Database,
+  file: CheckedMemoryFile,
+  kept: StoredMemoryHarvestAnswer,
+): Promise<MemoryHarvestFileResult> {
+  const path = file.path;
+  if (kept.outcome === "accepted") {
+    const [written] = await tx
+      .select({ body: memoryRevisions.body, unmerged: memoryRevisions.unmerged })
+      .from(memoryRevisions)
+      .where(
+        and(
+          eq(memoryRevisions.documentId, kept.documentId),
+          eq(memoryRevisions.revision, kept.revision),
+        ),
+      );
+    if (file.body === null) {
+      // A deletion that was not carried out: purged since, the file is gone
+      // as the session left it.
+      return written === undefined
+        ? { path, outcome: "unchanged" }
+        : { path, outcome: "accepted", revision: kept.revision, body: written.body };
+    }
+    return {
+      path,
+      outcome: "accepted",
+      revision: kept.revision,
+      body:
+        written === undefined || written.body === file.body
+          ? null
+          : written.body,
+      ...(written?.unmerged != null && written.unmerged.length > 0
+        ? { unmerged: written.unmerged }
+        : {}),
+    };
+  }
+  if (kept.outcome === "refused") {
+    const { apart, ...refused } = kept;
+    const current =
+      apart === undefined
+        ? null
+        : await revisionBody(tx, apart.documentId, apart.current);
+    return {
+      path,
+      ...refused,
+      ...(apart !== undefined && current !== null
+        ? {
+            held: apart.held,
+            current: { revision: apart.current, body: current },
+          }
+        : {}),
+    };
+  }
+  return { path, ...kept };
 }
 
 const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
@@ -280,28 +375,62 @@ async function harvestIn(
   await lockFolder(tx, turn.agentId);
   const rows = await folderRows(tx, workspaceId, turn.agentId);
   const byPath = new Map(rows.map((one) => [one.path, one]));
-  // The revisions this turn has written, the last of each file: a file it
-  // hands in from before its own revision is that hand-in sent again.
-  const own = new Map(
-    (
-      await tx
-        .select({
-          documentId: memoryRevisions.documentId,
-          revision: memoryRevisions.revision,
-          scanStatus: memoryRevisions.scanStatus,
-          unmerged: memoryRevisions.unmerged,
-        })
-        .from(memoryRevisions)
-        .where(
-          and(
-            eq(memoryRevisions.authorSessionId, turn.sessionId),
-            eq(memoryRevisions.authorTurnId, turn.turn),
-          ),
-        )
-        .orderBy(memoryRevisions.revision)
-    ).map((written) => [written.documentId, written]),
+  const sorted = [...files].sort((a, b) =>
+    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
   );
-  type FileOutcome = { result: MemoryHarvestFileResult; row?: FolderRow };
+  // The same request of the same turn is that request sent again, its
+  // answer lost: it is answered as it was and nothing is written, whatever
+  // any session wrote since. Judged again, a file taken out would take out
+  // one another session wrote back, and one answered as already so would be
+  // merged into what others made of it since. A turn's next hand-in of a
+  // file differs in its base revision or its body.
+  const request = {
+    sessionId: turn.sessionId,
+    turnId: turn.turn,
+    requestSha256: sha256(
+      JSON.stringify([
+        sorted.map((file) => [file.path, file.baseRevision, file.body]),
+        unread.map((file) => [
+          file.path,
+          file.bytes,
+          file.bodySha256,
+          file.reason,
+        ]),
+      ]),
+    ),
+  };
+  const [answered] = await tx
+    .select({ answer: memoryHarvestAnswers.answer })
+    .from(memoryHarvestAnswers)
+    .where(
+      and(
+        eq(memoryHarvestAnswers.sessionId, request.sessionId),
+        eq(memoryHarvestAnswers.turnId, request.turnId),
+        eq(memoryHarvestAnswers.requestSha256, request.requestSha256),
+      ),
+    );
+  if (answered !== undefined) {
+    const again: MemoryHarvestFileResult[] = [];
+    for (const [at, file] of sorted.entries()) {
+      const kept = answered.answer[at];
+      if (kept !== undefined) again.push(await answeredAgain(tx, file, kept));
+    }
+    return {
+      files: [
+        ...again,
+        ...unread.map((file) => ({
+          path: file.path,
+          outcome: "refused" as const,
+          reason: file.reason,
+        })),
+      ],
+    };
+  }
+  type FileOutcome = {
+    result: MemoryHarvestFileResult;
+    row?: FolderRow;
+    documentId?: string;
+  };
   const refuse = async (
     db: Database,
     path: string,
@@ -337,6 +466,23 @@ async function harvestIn(
       if (doc === undefined || !("current" in move)) {
         return { result: { path: file.path, outcome: "unchanged" } };
       }
+      // Only the revision the session's copy came from is taken out. A file
+      // another session wrote since stays, and the session is handed it:
+      // what it deleted was not what the folder has now.
+      if (
+        doc.currentRevision !== null &&
+        file.baseRevision !== doc.currentRevision
+      ) {
+        return {
+          documentId: doc.id,
+          result: {
+            path: file.path,
+            outcome: "accepted",
+            revision: doc.currentRevision,
+            body: (await revisionBody(db, doc.id, doc.currentRevision)) ?? "",
+          },
+        };
+      }
       await db
         .update(memoryDocuments)
         .set({ state: move.to })
@@ -344,39 +490,6 @@ async function harvestIn(
       return {
         result: { path: file.path, outcome: "deleted" },
         row: { ...doc, state: move.to },
-      };
-    }
-    const sent = doc === undefined ? undefined : own.get(doc.id);
-    if (
-      doc !== undefined &&
-      sent !== undefined &&
-      sent.revision > (file.baseRevision ?? 0)
-    ) {
-      // The turn's own hand-in of this file, sent again because its answer
-      // was lost: its worker would have handed in from that revision had
-      // the answer come. Nothing is written twice, whoever wrote the file
-      // since, and the answer is the same, the lines it could not merge
-      // included: merged again, its lines would stand in the file twice.
-      if (sent.scanStatus !== "clean") {
-        return {
-          result: {
-            path: file.path,
-            outcome: "quarantined",
-            revision: sent.revision,
-          },
-        };
-      }
-      const kept = (await revisionBody(db, doc.id, sent.revision)) ?? "";
-      return {
-        result: {
-          path: file.path,
-          outcome: "accepted",
-          revision: sent.revision,
-          body: kept === file.body ? null : kept,
-          ...(sent.unmerged !== null && sent.unmerged.length > 0
-            ? { unmerged: sent.unmerged }
-            : {}),
-        },
       };
     }
     if (whole !== null) {
@@ -388,6 +501,9 @@ async function harvestIn(
       checkMemoryFile({ path: file.path, body, variableValues });
     let unmerged: string[] = [];
     let merged = false;
+    // Set when both sessions changed the file too much to be lined up: the
+    // folder's file as it stands, which stays.
+    let apart: { revision: number; body: string } | undefined;
     if (
       verdict.kind !== "refused" &&
       doc?.currentRevision != null &&
@@ -404,24 +520,33 @@ async function harvestIn(
           ? ""
           : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
       const both = merge({ current, base, mine: body });
-      // Changed too much to be lined up: the folder keeps the other
-      // session's file, and this one's is recorded as not taken.
-      if (both === null) return refuse(db, file.path, body, "size", true);
-      unmerged = both.unmerged;
-      body = both.body;
-      verdict = checkMemoryFile({ path: file.path, body, variableValues });
-      merged = true;
+      if (both === null) {
+        apart = { revision: doc.currentRevision, body: current };
+      } else {
+        unmerged = both.unmerged;
+        body = both.body;
+        verdict = checkMemoryFile({ path: file.path, body, variableValues });
+        merged = true;
+      }
     }
     if (verdict.kind === "refused") {
       return refuse(db, file.path, body, verdict.reason, merged);
     }
     const bodySha256 = sha256(body);
-    if (state === "active" && doc?.bodySha256 === bodySha256) {
+    if (
+      apart === undefined &&
+      state === "active" &&
+      doc?.bodySha256 === bodySha256
+    ) {
       return { result: { path: file.path, outcome: "unchanged" } };
     }
+    // A file that could not be lined up is held as one a person must let
+    // in is: the folder keeps the other session's file, and this session's
+    // is a revision beside it, not lost.
+    const clean = verdict.kind === "clean" && apart === undefined;
     const move = memoryFileMove(
       state,
-      verdict.kind === "clean" ? "harvest_clean" : "harvest_quarantined",
+      clean ? "harvest_clean" : "harvest_quarantined",
     );
     if (!("current" in move)) {
       return { result: { path: file.path, outcome: "unchanged" } };
@@ -465,7 +590,6 @@ async function harvestIn(
       });
     }
     const revision = (doc?.lastRevision ?? 0) + 1;
-    const clean = verdict.kind === "clean";
     await db.insert(memoryRevisions).values({
       documentId,
       revision,
@@ -516,8 +640,25 @@ async function harvestIn(
       sources: written ? sources : (doc?.sources ?? null),
       lastRevision: revision,
     };
+    if (apart !== undefined) {
+      // Recorded as not taken, under the hash of the revision held apart.
+      await refuse(db, file.path, body, "size", true);
+      return {
+        row: kept,
+        documentId,
+        result: {
+          path: file.path,
+          outcome: "refused",
+          reason: "size",
+          merged: true,
+          held: revision,
+          current: apart,
+        },
+      };
+    }
     return {
       row: kept,
+      documentId,
       result: clean
         ? {
             path: file.path,
@@ -531,9 +672,7 @@ async function harvestIn(
   };
 
   const results: MemoryHarvestFileResult[] = [];
-  const sorted = [...files].sort((a, b) =>
-    a.path < b.path ? -1 : a.path > b.path ? 1 : 0,
-  );
+  const answers: StoredMemoryHarvestAnswer[] = [];
   for (const file of sorted) {
     let outcome: FileOutcome;
     try {
@@ -562,6 +701,7 @@ async function harvestIn(
     }
     if (outcome.row !== undefined) byPath.set(file.path, outcome.row);
     results.push(outcome.result);
+    answers.push(storedAnswer(outcome.result, outcome.documentId));
   }
   // A file handed in without its body is recorded as not taken, under the
   // hash and the reason its worker gave.
@@ -581,6 +721,16 @@ async function harvestIn(
     }
     results.push({ path: file.path, outcome: "refused", reason: file.reason });
   }
+  // Only a session's last turn hands in: its earlier turns' answers go.
+  await tx
+    .delete(memoryHarvestAnswers)
+    .where(
+      and(
+        eq(memoryHarvestAnswers.sessionId, request.sessionId),
+        lt(memoryHarvestAnswers.turnId, request.turnId),
+      ),
+    );
+  await tx.insert(memoryHarvestAnswers).values({ ...request, answer: answers });
   return { files: results };
 }
 

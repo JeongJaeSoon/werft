@@ -199,6 +199,7 @@ import type {
   PricedBy,
   ProviderUsage,
   SecretOwnerRef,
+  StoredMemoryHarvestAnswer,
   StoredSourceSet,
   SurfaceOutboxBody,
   SurfaceOutboxKind,
@@ -9025,8 +9026,8 @@ export const memoryRevisions = pgTable(
     // The earlier revision of this file a person reverted to.
     revertedTo: integer("reverted_to"),
     // The lines its harvest could not merge, as its worker was answered: a
-    // worker that lost the answer asks again and is answered the same. Null
-    // for none.
+    // worker that lost the answer asks again and is answered the same, from
+    // `memory_harvest_answers` and this. Null for none.
     unmerged: jsonb().$type<string[]>(),
     adoptedAt: timestamp("adopted_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -9068,11 +9069,6 @@ export const memoryRevisions = pgTable(
       "memory_revisions_reverted_to_check",
       sql`${table.revertedTo} < ${table.revision}`,
     ),
-    // The revisions one turn's harvest wrote: a hand-in of that turn sent
-    // again is answered from them.
-    index("memory_revisions_author_turn_idx")
-      .on(table.authorSessionId, table.authorTurnId)
-      .where(sql`${table.authorTurnId} IS NOT NULL`),
     // Which revisions a delete mark's place is in.
     index("memory_revisions_sources_idx")
       .using("gin", table.sources.op("jsonb_path_ops"))
@@ -9386,5 +9382,42 @@ export const memoryHarvestRefusals = pgTable(
     ),
     // A session's delete finds its rows.
     index("memory_harvest_refusals_session_idx").on(table.sessionId),
+  ],
+);
+
+// What one harvest request was answered, so that the same request sent again,
+// its answer lost, is answered the same and writes nothing, whatever other
+// sessions wrote since. `request_sha256` is of what the request handed in:
+// a turn's next hand-in of a file differs in its base revision or its body,
+// and is taken anew. `answer` holds each file's outcome in the order they
+// were answered, with no path, body or line of a file: those are read again
+// from the request and the revisions, so a purge leaves nothing of a file
+// here. A session's rows of its earlier turns go as a later turn's is
+// written: only a session's last turn hands in.
+export const memoryHarvestAnswers = pgTable(
+  "memory_harvest_answers",
+  {
+    sessionId: uuid("session_id").notNull(),
+    turnId: bigint("turn_id", { mode: "number" }).notNull(),
+    requestSha256: text("request_sha256").notNull(),
+    answer: jsonb().$type<StoredMemoryHarvestAnswer[]>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "memory_harvest_answers_pk",
+      columns: [table.sessionId, table.turnId, table.requestSha256],
+    }),
+    foreignKey({
+      name: "memory_harvest_answers_session_fk",
+      columns: [table.sessionId],
+      foreignColumns: [sessions.id],
+    }).onDelete("cascade"),
+    check(
+      "memory_harvest_answers_sha256_check",
+      sql`${table.requestSha256} ~ ${SHA256_HEX_SQL}`,
+    ),
   ],
 );

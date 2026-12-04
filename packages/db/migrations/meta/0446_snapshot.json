@@ -1,6 +1,6 @@
 {
-  "id": "08b793ec-f4a2-4321-811a-8067e9169a1c",
-  "prevId": "e288b302-938a-4a0e-8e51-252b0032496e",
+  "id": "b62f85a2-dcba-4fa2-8a4d-0a55af9bb1ef",
+  "prevId": "a865bfce-f89c-4c52-abb4-593379e957e1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12778,6 +12778,70 @@
       },
       "isRLSEnabled": false
     },
+    "public.memory_harvest_answers": {
+      "name": "memory_harvest_answers",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_sha256": {
+          "name": "request_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer": {
+          "name": "answer",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "memory_harvest_answers_session_fk": {
+          "name": "memory_harvest_answers_session_fk",
+          "tableFrom": "memory_harvest_answers",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "memory_harvest_answers_pk": {
+          "name": "memory_harvest_answers_pk",
+          "columns": ["session_id", "turn_id", "request_sha256"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "memory_harvest_answers_sha256_check": {
+          "name": "memory_harvest_answers_sha256_check",
+          "value": "\"memory_harvest_answers\".\"request_sha256\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.memory_harvest_refusals": {
       "name": "memory_harvest_refusals",
       "schema": "",
@@ -13334,28 +13398,6 @@
         }
       },
       "indexes": {
-        "memory_revisions_author_turn_idx": {
-          "name": "memory_revisions_author_turn_idx",
-          "columns": [
-            {
-              "expression": "author_session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "author_turn_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"memory_revisions\".\"author_turn_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "memory_revisions_sources_idx": {
           "name": "memory_revisions_sources_idx",
           "columns": [
