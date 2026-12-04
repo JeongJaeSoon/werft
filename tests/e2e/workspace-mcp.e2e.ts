@@ -896,7 +896,7 @@ describe("tool rules on a workspace MCP server", () => {
         );
       const refusals = async (sessionId: string) =>
         sql(
-          `select status || ' ' || coalesce(result->>'tool', '-') || ' ' || coalesce(result->>'reason', '-') || ' ' || coalesce(result->>'blocked_by', '-') from receipts where operation = 'call_mcp' and status = 'failed' and target_ref->>'session_id' = '${sessionId}' order by created_at`,
+          `select status || ' ' || coalesce(result->>'tool', '-') || ' ' || coalesce(result->>'reason', '-') || ' ' || coalesce(result->>'blocked_by', '-') from receipts where operation = 'call_mcp' and status = 'failed' and target_ref->>'session_id' = '${sessionId}' and result->>'server_id' = '${NOTES}' order by created_at`,
         );
 
       const before = await workspaceCalls();
