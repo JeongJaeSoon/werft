@@ -136,6 +136,21 @@ describe("stored shape", () => {
     });
   });
 
+  test("the stored bytes keep their snake_case keys, whatever a key's fields are named", () => {
+    const STORED =
+      '{"direct":[{"input_id":"00000000-0000-4000-8000-000000000007","team_id":"T1","channel_id":"C1","ts":"1.1"},{"team_id":"T1","channel_id":"C1","ts":"2.2"}],"inherited":[{"input_id":"00000000-0000-4000-8000-000000000008"}],"overflow":true}';
+    expect(
+      JSON.stringify(storedSourceSet(sourceSetOf(JSON.parse(STORED)))),
+    ).toBe(STORED);
+    expect(
+      JSON.stringify(
+        storedSourceSet({ direct: [a], inherited: [], overflow: false }),
+      ),
+    ).toBe(
+      '{"direct":[{"team_id":"T1","channel_id":"C1","ts":"1.1"}],"inherited":[]}',
+    );
+  });
+
   test("null and shapes it cannot read are the empty set", () => {
     expect(sourceSetOf(null)).toEqual(EMPTY_SOURCE_SET);
     expect(sourceSetOf({ direct: [{ text: "hi" }], inherited: [] })).toEqual(
