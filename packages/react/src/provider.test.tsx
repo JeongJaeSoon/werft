@@ -69,6 +69,19 @@ describe("WerftProvider", () => {
     );
   });
 
+  test("a region-tagged or differently cased locale reads in its language, an unsupported one in Korean", () => {
+    const title = (locale: string) =>
+      render(<Message name="sessions.title" />, {
+        locale: locale as WerftProviderProps["locale"],
+      });
+    expect(title("en-US")).toBe("Sessions");
+    expect(title("EN-us")).toBe("Sessions");
+    expect(title("ja-JP")).toBe("セッション");
+    expect(title("fr-FR")).toBe("세션");
+    expect(title("zh")).toBe("세션");
+    expect(title(undefined as never)).toBe("세션");
+  });
+
   test("messages replace the defaults key by key", () => {
     const html = render(
       <>

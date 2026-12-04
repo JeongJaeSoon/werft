@@ -1,14 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import type { ApiClient } from "@werft-ai/client";
+import { RECEIPT_OPERATION_VALUES } from "@werft-ai/contracts";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 
 import type { Locale } from "../../messages/index.ts";
+import {
+  receiptOperationEn,
+  receiptOperationJa,
+} from "../../messages/receipt-operations.ts";
 import { WerftProvider } from "../../provider.tsx";
 
 const { render } = await setupDom();
 const { ReceiptLink } = await import("./receipt-link.tsx");
-const { ReceiptSummary } = await import("./receipt-summary.tsx");
+const { ReceiptSummary, RECEIPT_OPERATION_LABEL } = await import(
+  "./receipt-summary.tsx"
+);
 
 const TIMES = {
   created_at: "2026-09-21T02:15:00.000Z",
@@ -57,6 +64,22 @@ function inLocale(locale: Locale, node: ReactNode) {
     </WerftProvider>,
   );
 }
+
+describe("operation 이름은 세 언어 모두 contracts의 목록과 같다", () => {
+  const expected = [...RECEIPT_OPERATION_VALUES].sort();
+  for (const [locale, names] of [
+    ["ko", RECEIPT_OPERATION_LABEL],
+    ["en", receiptOperationEn],
+    ["ja", receiptOperationJa],
+  ] as const) {
+    test(`${locale}: 키 집합이 같고 빈 문구가 없다`, () => {
+      expect(Object.keys(names).sort()).toEqual(expected);
+      for (const text of Object.values(names)) {
+        expect(text.trim()).not.toBe("");
+      }
+    });
+  }
+});
 
 describe("접수 문구는 화면 언어로 나온다", () => {
   for (const [
