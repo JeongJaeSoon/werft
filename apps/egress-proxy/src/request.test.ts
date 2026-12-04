@@ -107,6 +107,23 @@ describe("parseRequestHead", () => {
     ).toMatchObject({ kind: "invalid", status: 400 });
   });
 
+  test("Proxy-Authorization, Proxy-Authenticate and Upgrade are not forwarded", () => {
+    const parsed = parseRequestHead(
+      head(
+        "GET http://a.test/p HTTP/1.1",
+        "Proxy-Authorization: Basic c2Vzc2lvbjpyb3V0ZQ==",
+        "Proxy-Authenticate: Basic",
+        "Upgrade: websocket",
+        "X-Keep: yes",
+      ),
+    );
+    if (parsed.kind !== "forward") throw new Error("expected a forward");
+    expect(parsed.head).toBe(
+      "GET /p HTTP/1.1\r\nhost: a.test\r\nx-keep: yes\r\nconnection: close\r\n\r\n",
+    );
+    expect(parsed.proxyAuthorization()).toBe("Basic c2Vzc2lvbjpyb3V0ZQ==");
+  });
+
   test("an obs-folded header is refused rather than re-joined", () => {
     expect(
       parseRequestHead(
@@ -251,6 +268,22 @@ describe("request body framing", () => {
     expect(bodyOf()).toMatchObject({ body: { bytes: 0, kind: "length" } });
   });
 
+  test("two equal Content-Length lines are refused", () => {
+    expect(bodyOf("Content-Length: 4", "Content-Length: 4")).toEqual({
+      kind: "invalid",
+      reason: "duplicate content-length",
+      status: 400,
+    });
+  });
+
+  test("chunked is the last transfer coding or the request is refused", () => {
+    expect(bodyOf("Transfer-Encoding: chunked, gzip")).toEqual({
+      kind: "invalid",
+      reason: "only chunked transfer-encoding is proxied",
+      status: 501,
+    });
+  });
+
   test.each([
     ["Content-Length: +4", 400],
     ["Content-Length: 4, 4", 400],
@@ -301,6 +334,33 @@ describe("request body framing", () => {
         ],
       },
     );
+  });
+
+  test("a chunk-data terminator whose LF is wrong is an error", () => {
+    const wrong = (bytes: string) =>
+      createBodyFramer({ kind: "chunked" }).take(latin1(bytes));
+    expect(wrong("2\r\nab\rX")).toEqual({
+      error: "chunk data not followed by CRLF",
+    });
+    expect(wrong("2\r\nab\r\r")).toEqual({
+      error: "chunk data not followed by CRLF",
+    });
+  });
+
+  test("a chunk size of more than twelve hex digits is refused", () => {
+    const sized = (digits: string) =>
+      createBodyFramer({ kind: "chunked" }).take(latin1(`${digits}\r\nx`));
+    expect(sized("1000000000000")).toEqual({ error: "malformed chunk size" });
+    expect(sized("000000000001")).toEqual({
+      dropped: 0,
+      forward: latin1("000000000001\r\nx"),
+    });
+  });
+
+  test("a chunk-size line ends in CRLF, and a bare LF is refused", () => {
+    expect(
+      createBodyFramer({ kind: "chunked" }).take(latin1("5\nhello\r\n")),
+    ).toEqual({ error: "malformed chunk size" });
   });
 
   test.each([
