@@ -409,21 +409,28 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
   });
 
   test("an index file within what a session loads is not said", async () => {
-    let read = 0;
-    renderAt(TAB, {
+    const { services } = renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
-      [`GET ${INDEX}`]: () => {
-        read += 1;
-        return json(200, { index: { bytes: 24576, lines: 200, over: false } });
-      },
+      [`GET ${INDEX}`]: () =>
+        json(200, { index: { bytes: 24576, lines: 200, over: false } }),
     });
     await screen.findByText("받지 않은 기록이 없습니다");
-    await waitFor(() => expect(read).toBe(1));
-    // The answer is in by now; an alert drawn from it would be too.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(screen.queryByText(/MEMORY\.md가/)).toBeNull();
+    await waitFor(() =>
+      expect(
+        services.queryClient
+          .getQueryCache()
+          .findAll()
+          .filter((query) => query.queryKey.includes("agent-memory-index"))
+          .map((query) => query.state.status),
+      ).toEqual(["success"]),
+    );
+    // The answer is read; what it draws is drawn by the next tick.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelectorAll("[data-status=index-over]").length).toBe(
+      0,
+    );
   });
 
   test("an api without the held list shows the refusals alone", async () => {
