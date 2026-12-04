@@ -91,6 +91,7 @@ export * from "./conversations/ports/conversation-store.ts";
 export * from "./ports/conversation-turn-queue.ts";
 export * from "./conversations/conversation-routes.ts";
 export * from "./conversations/conversation-tasks.ts";
+export * from "./conversations/thread-sessions.ts";
 export * from "./conversations/conversation-turns.ts";
 export * from "./conversations/topic-session-checks.ts";
 export * from "./conversations/conversation-read-tools.ts";
