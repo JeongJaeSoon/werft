@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   DockerApiError,
   DockerClient,
   DockerTimeoutError,
   isTransientPullFailure,
-  PULL_ATTEMPTS,
   parseDockerHost,
   parseImageReference,
 } from "./docker-client.ts";
@@ -88,13 +88,29 @@ describe("DockerClient deadlines", () => {
 });
 
 describe("DockerClient.pullImage", () => {
-  // Each pull answers with the next of `answers`; the last one repeats. The
-  // deadline is far past any answer, so no count here depends on the clock;
-  // which failures count as a stall is checked on its own below.
-  async function pulls(
-    answers: ("ok" | number)[],
-    run: (client: DockerClient) => Promise<void>,
-  ): Promise<number> {
+  type Answer = "ok" | 404 | 500 | 502 | 503;
+  type Outcome = { requests: number; status: number | null };
+
+  // Each pull is answered with the next of `answers`, the last one repeating.
+  // A pull or a 404 ends it; a 5xx is asked again, 3 times in all, and the
+  // last error is the one thrown.
+  function expectedPull(answers: Answer[]): Outcome {
+    const at = (index: number) => answers[Math.min(index, answers.length - 1)];
+    for (let index = 0; index < 3; index += 1) {
+      const answer = at(index);
+      if (answer === "ok") return { requests: index + 1, status: null };
+      if (answer === 404) return { requests: index + 1, status: 404 };
+    }
+    return { requests: 3, status: at(2) as number };
+  }
+
+  const answer = fc.oneof(
+    { weight: 2, arbitrary: fc.constantFrom<Answer>(500, 502, 503) },
+    { weight: 1, arbitrary: fc.constantFrom<Answer>("ok", 404) },
+  );
+
+  test("asks again after registry errors, 3 times in all, and ends at a pull or a 404", async () => {
+    let answers: Answer[] = [];
     let count = 0;
     const daemon = Bun.serve({
       port: 0,
@@ -106,24 +122,51 @@ describe("DockerClient.pullImage", () => {
         });
       },
     });
+    // The deadline is far past any answer, so no count here depends on the
+    // clock; which failures count as a stall is checked on its own below.
+    const client = new DockerClient(`tcp://127.0.0.1:${daemon.port}`, "v1.43", {
+      timeoutMs: 60_000,
+    });
     try {
-      await run(
-        new DockerClient(`tcp://127.0.0.1:${daemon.port}`, "v1.43", {
-          timeoutMs: 60_000,
-        }),
+      await assertProperty(
+        fc.asyncProperty(
+          // No pull asks a fourth time, so three answers are enough; one or
+          // two stand for a registry that keeps giving its last one. Errors
+          // weigh more and half the lists are full, so that runs of them
+          // reach the third pull.
+          fc
+            .tuple(answer, answer, answer, fc.integer({ min: 1, max: 4 }))
+            .map(([first, second, third, length]) =>
+              [first, second, third].slice(0, Math.min(length, 3)),
+            ),
+          fc.constant<Outcome | undefined>(undefined),
+          async (given, written) => {
+            answers = given;
+            count = 0;
+            const status = await client.pullImage("busybox").then(
+              () => null,
+              (error: unknown) => {
+                if (!(error instanceof DockerApiError)) throw error;
+                return error.status;
+              },
+            );
+            expect({ requests: count, status }).toEqual(
+              written ?? expectedPull(given),
+            );
+          },
+        ),
+        {
+          runs: 100,
+          examples: [
+            [[500, 502, "ok"], { requests: 3, status: null }],
+            [[503], { requests: 3, status: 503 }],
+            [[404], { requests: 1, status: 404 }],
+          ],
+        },
       );
     } finally {
       daemon.stop(true);
     }
-    return count;
-  }
-
-  test("asks again after registry errors, and ends once pulled", async () => {
-    expect(
-      await pulls([500, 502, "ok"], (client) =>
-        client.pullImage("ghcr.io/org/bun@sha256:abc"),
-      ),
-    ).toBe(3);
   });
 
   test("takes a deadline that passed, before the answer or while it drained, for a stall", () => {
@@ -144,26 +187,5 @@ describe("DockerClient.pullImage", () => {
       isTransientPullFailure(new DockerApiError(404, "POST", "/", "")),
     ).toBe(false);
     expect(isTransientPullFailure(new TypeError("fetch failed"))).toBe(false);
-  });
-
-  test(`gives up after ${PULL_ATTEMPTS} failed pulls with the last error`, async () => {
-    expect(
-      await pulls([503], async (client) => {
-        await expect(client.pullImage("busybox")).rejects.toMatchObject({
-          name: "DockerApiError",
-          status: 503,
-        });
-      }),
-    ).toBe(PULL_ATTEMPTS);
-  });
-
-  test("does not ask again for an image the registry does not have", async () => {
-    expect(
-      await pulls([404], async (client) => {
-        await expect(client.pullImage("busybox")).rejects.toBeInstanceOf(
-          DockerApiError,
-        );
-      }),
-    ).toBe(1);
   });
 });

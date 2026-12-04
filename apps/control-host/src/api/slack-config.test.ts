@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { slackEventsUrl, slackLinkRedirectUrl } from "@werft-ai/chat-slack";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   computedEventsBase,
   consoleOriginFrom,
@@ -219,26 +220,78 @@ describe("slackEnvWarnings", () => {
     expect(slackApiUrlWarnings({})).toEqual([]);
   });
 
-  test("no warning carries a value", () => {
-    const secret = "https://leak-canary.example/path-canary";
-    const text = [
-      ...slackEnvWarnings({
-        CONSOLE_ORIGIN: ORIGIN,
-        SLACK_OIDC_REDIRECT_URI: secret,
-        SLACK_EVENTS_PUBLIC_URL: secret,
-        SLACK_API_URL: secret,
-        SLACK_OIDC_ISSUER: secret,
-        MOCK_SLACK_API_URL: secret,
-        MOCK_SLACK_OIDC_ISSUER: secret,
-        SLACK_OIDC_CLIENT_ID: "client-canary",
-        SLACK_OIDC_CLIENT_SECRET: "secret-canary",
-      }),
-      ...slackApiUrlWarnings({
-        SLACK_API_URL: secret,
-        MOCK_SLACK_API_URL: secret,
-      }),
-    ].join("\n");
-    expect(text).not.toContain("canary");
+  // Every setting either function reads, and SLACK_EVENTS_PUBLIC_URL, which
+  // nothing reads any more.
+  const SETTINGS = [
+    "SLACK_OIDC_REDIRECT_URI",
+    "SLACK_OIDC_CLIENT_ID",
+    "SLACK_OIDC_CLIENT_SECRET",
+    "SLACK_API_URL",
+    "SLACK_OIDC_ISSUER",
+    "SLACK_EVENTS_PUBLIC_URL",
+    "MOCK_SLACK_API_URL",
+    "MOCK_SLACK_OIDC_ISSUER",
+  ] as const;
+  // A value that is part of the warning text itself, such as a setting's name,
+  // shows up in a warning without leaking: it would fail the property falsely,
+  // so it is not generated.
+  const WARNING_TEXT = [
+    "Ignored removed settings: SLACK_OIDC_REDIRECT_URI, SLACK_OIDC_CLIENT_ID, SLACK_OIDC_CLIENT_SECRET, SLACK_API_URL, SLACK_OIDC_ISSUER",
+    "Mock Slack override in use: MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
+  ].join("\n");
+  const word = fc.stringMatching(/^[a-z0-9-]{1,12}$/);
+  const value = fc
+    .oneof(
+      fc.webUrl({ withQueryParameters: true, withFragments: true }),
+      fc
+        .tuple(word, word, fc.domain())
+        .map(
+          ([user, password, host]) => `https://${user}:${password}@${host}/api`,
+        ),
+      fc
+        .array(fc.string({ minLength: 1 }), { minLength: 2, maxLength: 3 })
+        .map((lines) => lines.join("\n")),
+      fc.string({ minLength: 1 }),
+    )
+    .filter((text) => !WARNING_TEXT.includes(text));
+
+  test("no warning carries a value, whatever the settings hold", () => {
+    assertProperty(
+      fc.property(
+        fc.record(
+          Object.fromEntries(SETTINGS.map((name) => [name, value])) as Record<
+            (typeof SETTINGS)[number],
+            fc.Arbitrary<string>
+          >,
+          { requiredKeys: [] },
+        ),
+        (env: Partial<Record<(typeof SETTINGS)[number], string>>) => {
+          const text = [
+            ...slackEnvWarnings({ CONSOLE_ORIGIN: ORIGIN, ...env }),
+            ...slackApiUrlWarnings(env),
+          ].join("\n");
+          for (const set of Object.values(env)) {
+            expect(text).not.toContain(set);
+          }
+        },
+      ),
+      {
+        examples: [
+          [
+            {
+              SLACK_OIDC_REDIRECT_URI: "https://old.example/canary-redirect",
+              SLACK_OIDC_CLIENT_ID: "client-canary",
+              SLACK_OIDC_CLIENT_SECRET: "canary-client-value",
+              SLACK_API_URL: "https://user:canary@old.example/api",
+              SLACK_OIDC_ISSUER: "https://old.example/canary-issuer",
+              SLACK_EVENTS_PUBLIC_URL: "https://old.example/canary-events",
+              MOCK_SLACK_API_URL: "http://mock-slack:4020/canary\nsecond line",
+              MOCK_SLACK_OIDC_ISSUER: "http://mock-slack:4020/canary-issuer",
+            },
+          ],
+        ],
+      },
+    );
   });
 });
 
