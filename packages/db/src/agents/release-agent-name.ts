@@ -13,6 +13,12 @@ export const agentNameOfRelease = (releaseId: SQL | unknown) =>
     string | null
   >`(SELECT a.name FROM ${agents} a JOIN ${agentReleases} r ON r.agent_id = a.id WHERE r.id = ${releaseId})`;
 
+/** The status of the agent a release belongs to: active, paused or archived. */
+export const agentStatusOfRelease = (releaseId: SQL | unknown) =>
+  sql<
+    string | null
+  >`(SELECT a.status FROM ${agents} a JOIN ${agentReleases} r ON r.agent_id = a.id WHERE r.id = ${releaseId})`;
+
 /**
  * The switch on the public package registries of the agent a release belongs
  * to. A deleted or inactive agent reads as off: its switch can no longer be

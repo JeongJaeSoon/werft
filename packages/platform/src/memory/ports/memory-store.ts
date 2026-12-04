@@ -61,7 +61,12 @@ export type MemoryHarvestFileResult =
       path: string;
       outcome: "accepted";
       revision: number;
-      /** The merged file, when it differs from the body handed in. */
+      /**
+       * The merged file, when it differs from the body handed in. For a
+       * deletion, the file as the folder has it: another session wrote it
+       * since this one's copy, so it was not taken out, and `revision` is
+       * that session's.
+       */
       body: string | null;
       /**
        * The lines the session wrote in the place of lines another session
@@ -81,6 +86,28 @@ export type MemoryHarvestFileResult =
        * session handed in passed the checks alone.
        */
       merged?: true;
+      /**
+       * Changed too much by both sessions to be lined up: the revision the
+       * session's own file was held apart as, never the folder's unless a
+       * person lets it in, and the file as the folder has it.
+       */
+      held?: number;
+      current?: { revision: number; body: string };
+    };
+
+/**
+ * One file's answer as kept for its request sent again: no path, body or
+ * line of the file, which are read again from the request and the revisions.
+ */
+export type StoredMemoryHarvestAnswer =
+  | { outcome: "accepted"; documentId: string; revision: number }
+  | { outcome: "quarantined"; revision: number }
+  | { outcome: "deleted" | "unchanged" }
+  | {
+      outcome: "refused";
+      reason: MemoryHarvestRefusalReason;
+      merged?: true;
+      apart?: { documentId: string; held: number; current: number };
     };
 
 export type MemoryHarvestResult =

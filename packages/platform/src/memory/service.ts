@@ -78,7 +78,25 @@ export function createMemoryService(store: MemoryStore) {
               }),
       }),
     );
-    return store.harvest(turn, checked, variableValues, unread);
+    const result = await store.harvest(turn, checked, variableValues, unread);
+    if ("refused" in result) return result;
+    // A file handed back holds other sessions' lines: masked as a mounted
+    // one is.
+    return {
+      files: result.files.map((file) =>
+        file.outcome === "accepted" && file.body !== null
+          ? { ...file, body: maskSecrets(file.body) }
+          : file.outcome === "refused" && file.current !== undefined
+            ? {
+                ...file,
+                current: {
+                  ...file.current,
+                  body: maskSecrets(file.current.body),
+                },
+              }
+            : file,
+      ),
+    };
   }
 
   return {

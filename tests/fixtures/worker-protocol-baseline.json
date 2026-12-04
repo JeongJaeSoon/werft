@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.5",
-  "commit": "d6cc0ff7557df3e97deefc2f40dc738098b3934f",
+  "release": "v0.6.6",
+  "commit": "ab4c54db93ecdab5688173986784fc0e65e560b8",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -58,11 +58,27 @@
                   "type": "boolean",
                   "const": true
                 },
+                "renamed_extension_plugins": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "werft_mcp": {
                   "type": "boolean",
                   "const": true
                 },
                 "session_allow_check": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "classifier_approval": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "grant_policy": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "repository_instructions": {
                   "type": "boolean",
                   "const": true
                 }
@@ -394,6 +410,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "classifier_approval": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "permission_mode": {
                   "type": "string",
                   "enum": [
@@ -470,14 +490,28 @@
                   ]
                 },
                 "project_settings": {
-                  "type": "object",
-                  "properties": {
-                    "claude_md": {
-                      "type": "boolean"
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "claude_md": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["claude_md"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "repository_instructions": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["repository_instructions"],
+                      "additionalProperties": false
                     }
-                  },
-                  "required": ["claude_md"],
-                  "additionalProperties": false
+                  ]
                 },
                 "mcp_servers": {
                   "minItems": 1,
@@ -642,6 +676,10 @@
                       "scope": {
                         "type": "string",
                         "enum": ["workspace", "agent", "session"]
+                      },
+                      "plugin_name": {
+                        "type": "string",
+                        "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                       }
                     },
                     "required": ["name", "digest", "scope"],
@@ -982,6 +1020,10 @@
                     "type": "boolean",
                     "const": true
                   },
+                  "classifier_approval": {
+                    "type": "boolean",
+                    "const": true
+                  },
                   "permission_mode": {
                     "type": "string",
                     "enum": [
@@ -1058,14 +1100,28 @@
                     ]
                   },
                   "project_settings": {
-                    "type": "object",
-                    "properties": {
-                      "claude_md": {
-                        "type": "boolean"
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "claude_md": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["claude_md"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "repository_instructions": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": ["repository_instructions"],
+                        "additionalProperties": false
                       }
-                    },
-                    "required": ["claude_md"],
-                    "additionalProperties": false
+                    ]
                   },
                   "mcp_servers": {
                     "minItems": 1,
@@ -1230,6 +1286,10 @@
                         "scope": {
                           "type": "string",
                           "enum": ["workspace", "agent", "session"]
+                        },
+                        "plugin_name": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
                         }
                       },
                       "required": ["name", "digest", "scope"],
@@ -1255,6 +1315,11 @@
             "workspace_enforce": {
               "type": "string",
               "enum": ["warn", "fail", "off"]
+            },
+            "checkpoint_workspace_limit_bytes": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
             },
             "grants": {
               "minItems": 1,
@@ -1296,6 +1361,10 @@
                       "required": ["tool_name"],
                       "additionalProperties": false
                     }
+                  },
+                  "policy_digest": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
                   }
                 },
                 "required": ["request_id", "turn_id", "tool", "input_hash"],
@@ -2545,7 +2614,8 @@
                         "tool_in_flight",
                         "transcript_part_too_large",
                         "transcript_too_large",
-                        "turn_in_flight"
+                        "turn_in_flight",
+                        "workspace_too_large"
                       ]
                     },
                     "detail": {
@@ -2612,7 +2682,8 @@
                     "tool_in_flight",
                     "transcript_part_too_large",
                     "transcript_too_large",
-                    "turn_in_flight"
+                    "turn_in_flight",
+                    "workspace_too_large"
                   ]
                 },
                 "detail": {
@@ -3146,6 +3217,11 @@
                                     "executable": {
                                       "type": "boolean",
                                       "const": true
+                                    },
+                                    "offset": {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
                                     }
                                   },
                                   "required": ["key", "bytes", "sha256", "path"]
@@ -3364,6 +3440,26 @@
                   "type": "null"
                 }
               ]
+            },
+            "unrestored_paths": {
+              "type": "object",
+              "properties": {
+                "paths": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._@+-][A-Za-z0-9._@+/-]{0,127}$"
+                  }
+                },
+                "count": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["paths", "count"],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -3642,6 +3738,26 @@
                     "accepts_note": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "classifier": {
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": ["blocked", "unavailable"]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": ["verdict", "reason"],
+                      "additionalProperties": false
+                    },
+                    "policy_digest": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
                     }
                   },
                   "required": ["kind", "tool", "input"],
@@ -3904,11 +4020,27 @@
                   "type": "boolean",
                   "const": true
                 },
+                "renamed_extension_plugins": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "werft_mcp": {
                   "type": "boolean",
                   "const": true
                 },
                 "session_allow_check": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "classifier_approval": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "grant_policy": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "repository_instructions": {
                   "type": "boolean",
                   "const": true
                 }
@@ -4535,6 +4667,133 @@
                     {
                       "type": "null"
                     }
+                  ]
+                },
+                "context": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tokens": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "window": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "model": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "compacted_from_tokens": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "compaction": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "threshold_tokens": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "exclusiveMinimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "max_tokens": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": ["threshold_tokens", "max_tokens"]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "tokens",
+                        "window",
+                        "model",
+                        "compacted_from_tokens",
+                        "compaction"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "phases_ms": {
+                  "type": "object",
+                  "properties": {
+                    "run": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "model": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "tool": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "approval_wait": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "wrap_up": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "run",
+                    "model",
+                    "tool",
+                    "approval_wait",
+                    "wrap_up"
                   ]
                 }
               },

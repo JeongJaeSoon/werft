@@ -16,6 +16,12 @@ const HELPER_IMPORT = 'from "@werft-ai/testkit/property"';
 const COUNTEREXAMPLE_CHARS = 1500;
 const ERROR_CHARS = 400;
 
+// The summary is echoed to stdout, where a line starting with "::", after any
+// whitespace or none, may be read as a workflow command.
+function isWorkflowCommand(line: string): boolean {
+  return line.trimStart().startsWith("::");
+}
+
 export function propertyFiles(cwd: string): string[] {
   return suiteFiles(cwd).filter((path) =>
     readFileSync(`${cwd}/${path}`, "utf8").includes(HELPER_IMPORT),
@@ -62,7 +68,7 @@ export function readBunLog(log: string): Result {
       block = [];
       continue;
     }
-    if (line.startsWith("::")) continue;
+    if (isWorkflowCommand(line)) continue;
     const failed = FAILED.exec(line);
     if (!failed) {
       block.push(line);
@@ -199,7 +205,14 @@ export function summarize(
       "The fix puts each counterexample into that property's `examples`.",
     );
   }
-  return out.join("\n");
+  // The last line of defence: whatever the log held, no line of the summary
+  // starts a command. Lines end at \r as well as \n, as the runner reads them.
+  // The line is left out, as in the log: the replay line has what is needed.
+  return out
+    .join("\n")
+    .split(/\r\n|\r|\n/)
+    .filter((line) => !isWorkflowCommand(line))
+    .join("\n");
 }
 
 function main(argv: string[]) {

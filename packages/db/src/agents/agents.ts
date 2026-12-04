@@ -417,6 +417,7 @@ async function lockAgent(tx: Database, workspaceId: string, agentId: string) {
       draftVersionId: agents.draftVersionId,
       draftConnectionId: agents.draftConnectionId,
       autoModelMigration: agents.autoModelMigration,
+      packagesEnabled: agents.packagesEnabled,
     })
     .from(agents)
     .where(
@@ -944,7 +945,10 @@ export function createPostgresAgentStore(db: Database): AgentStore {
                       : { auto_model_migration: switched }),
                     ...(packages === null
                       ? {}
-                      : { packages_enabled: packages }),
+                      : {
+                          packages_enabled: packages,
+                          packages_enabled_before: agent.packagesEnabled,
+                        }),
                   },
                 }),
           });
