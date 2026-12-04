@@ -268,6 +268,10 @@ jobs:
         run: bun scripts/third-party-notices.ts --check
       - if: '!cancelled() && steps.install.outcome == ''success'''
         run: bun .github/scripts/vendor-names.ts
+      # A migration file a release shipped has to keep its bytes: databases
+      # that applied it hold its hash.
+      - if: '!cancelled() && steps.install.outcome == ''success'''
+        run: bun .github/scripts/shipped-migrations.ts
       # The baselines only shrink against the main this run merges the head
       # onto; the label is read live, so a re-run sees a new one.
       - if: '!cancelled() && steps.install.outcome == ''success'' && github.event_name == ''pull_request'''
