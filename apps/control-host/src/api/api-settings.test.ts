@@ -2,12 +2,433 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   ApiSettingsError,
   apiSettingsFromEnv,
   apiSettingsProblems,
   heartbeatTtlMsFromEnv,
 } from "./api-settings.ts";
+
+// The settings the old example tables named, with their ranges written out
+// rather than imported from the product: a changed bound turns these red.
+type ListedSetting =
+  | { name: string; kind: "integer"; min: number; max?: number }
+  | { name: string; kind: "seconds"; above: number; max: number }
+  | { name: string; kind: "level"; levels: readonly string[] }
+  | { name: string; kind: "header" };
+
+const LISTED: readonly ListedSetting[] = [
+  { name: "SSE_MAX_STREAMS", kind: "integer", min: 1 },
+  { name: "SSE_MAX_STREAMS_PER_OWNER", kind: "integer", min: 1 },
+  { name: "SSE_REPLAY_MAX_BYTES", kind: "integer", min: 1 },
+  {
+    name: "LOGIN_ACCOUNT_FAILURE_LIMIT",
+    kind: "integer",
+    min: 1,
+    max: 1_000_000,
+  },
+  { name: "LOGIN_IP_FAILURE_LIMIT", kind: "integer", min: 1, max: 1_000_000 },
+  { name: "AUTH_IP_REQUEST_LIMIT", kind: "integer", min: 1, max: 1_000_000 },
+  {
+    name: "LOGIN_ACCOUNT_FAILURE_WINDOW_SEC",
+    kind: "integer",
+    min: 1,
+    max: 86_400,
+  },
+  { name: "AUTH_IP_REQUEST_WINDOW_SEC", kind: "integer", min: 1, max: 86_400 },
+  // Seconds, fractions allowed, above the worker's margin plus its interval.
+  { name: "HEARTBEAT_TTL_SEC", kind: "seconds", above: 12, max: 86_400 },
+  {
+    name: "LOG_LEVEL",
+    kind: "level",
+    levels: ["debug", "info", "warn", "error"],
+  },
+  { name: "CLIENT_IP_HEADER", kind: "header" },
+];
+
+/** A value set for one listed setting, the shape it was built in, and whether it must stop the API. */
+type SettingValue = {
+  name: string;
+  value: string;
+  form: string;
+  refused: boolean;
+};
+
+const valuesOf =
+  (setting: ListedSetting, refused: boolean) =>
+  (form: string, values: fc.Arbitrary<string>): fc.Arbitrary<SettingValue> =>
+    values.map((value) => ({ name: setting.name, value, form, refused }));
+
+const blank = fc.constantFrom("", " ", "  ");
+const notANumber = fc.constantFrom(
+  "ten",
+  "NaN",
+  "Infinity",
+  "-Infinity",
+  "1e308",
+);
+const negative = fc.integer({ min: -1_000_000, max: -1 }).map(String);
+/** A number in range with one digit swapped for a letter, or a letter after it: 25O. */
+const letterIn = (min: number, max: number) =>
+  fc
+    .tuple(
+      fc.integer({ min, max }),
+      fc.nat(),
+      fc.constantFrom("O", "l", "S", "B", "x"),
+    )
+    .map(([n, at, letter]) => {
+      const digits = String(n);
+      const i = at % (digits.length + 1);
+      return `${digits.slice(0, i)}${letter}${digits.slice(i + 1)}`;
+    });
+const headerName = fc.stringMatching(/^[A-Za-z0-9-]{1,20}$/);
+
+function outOfRange(setting: ListedSetting): fc.Arbitrary<SettingValue> {
+  const as = valuesOf(setting, true);
+  switch (setting.kind) {
+    case "integer": {
+      const top = setting.max ?? 1_000_000;
+      return fc.oneof(
+        as("blank", blank),
+        as(
+          "under the minimum",
+          fc
+            .integer({ min: setting.min - 10, max: setting.min - 1 })
+            .map(String),
+        ),
+        as("negative", negative),
+        as(
+          "decimal",
+          fc.integer({ min: setting.min, max: top }).map((n) => `${n}.5`),
+        ),
+        as("letter in digits", letterIn(setting.min, top)),
+        as("not a number", notANumber),
+        setting.max === undefined
+          ? as("past the safe integers", fc.constant("9007199254740993"))
+          : fc.oneof(
+              as("maximum + 1", fc.constant(String(setting.max + 1))),
+              as(
+                "over the maximum",
+                fc
+                  .integer({ min: setting.max + 2, max: setting.max * 10 })
+                  .map(String),
+              ),
+            ),
+      );
+    }
+    case "seconds":
+      return fc.oneof(
+        as("blank", blank),
+        as("the floor", fc.constant(String(setting.above))),
+        as(
+          "at or under the floor",
+          fc.integer({ min: 0, max: setting.above }).map(String),
+        ),
+        as("negative", negative),
+        as(
+          "decimal under the floor",
+          fc.integer({ min: 0, max: setting.above - 1 }).map((n) => `${n}.5`),
+        ),
+        as("letter in digits", letterIn(setting.above + 1, setting.max)),
+        as("not a number", notANumber),
+        as("maximum + 1", fc.constant(String(setting.max + 1))),
+        as(
+          "over the maximum",
+          fc
+            .integer({ min: setting.max + 2, max: setting.max * 10 })
+            .map(String),
+        ),
+      );
+    case "level":
+      return fc.oneof(
+        as(
+          "unknown word",
+          fc.constantFrom("inf0", "loud", "verbose", "trace", "fatal"),
+        ),
+        as(
+          "level and a letter",
+          fc
+            .tuple(
+              fc.constantFrom(...setting.levels),
+              fc.constantFrom("0", "s", "x"),
+            )
+            .map(([level, letter]) => `${level}${letter}`),
+        ),
+        as(
+          "number",
+          fc.constantFrom("0", "-8", "1.5", "NaN", "Infinity", "1e308", "ten"),
+        ),
+      );
+    case "header":
+      return fc.oneof(
+        as("blank", blank),
+        as(
+          "two headers",
+          fc
+            .tuple(headerName, fc.constantFrom(", ", ","), headerName)
+            .map(([a, comma, b]) => `${a}${comma}${b}`),
+        ),
+        as(
+          "padded",
+          fc
+            .tuple(headerName, fc.constantFrom(" ", "\t"), fc.boolean())
+            .map(([name, pad, before]) =>
+              before ? `${pad}${name}` : `${name}${pad}`,
+            ),
+        ),
+        as(
+          "other character",
+          fc
+            .tuple(headerName, fc.constantFrom("_", ":", ".", " "), headerName)
+            .map(([a, mark, b]) => `${a}${mark}${b}`),
+        ),
+      );
+  }
+}
+
+function inRange(setting: ListedSetting): fc.Arbitrary<SettingValue> {
+  const as = valuesOf(setting, false);
+  switch (setting.kind) {
+    case "integer":
+      return fc.oneof(
+        as("minimum", fc.constant(String(setting.min))),
+        ...(setting.max === undefined
+          ? []
+          : [as("maximum", fc.constant(String(setting.max)))]),
+        as(
+          "in range",
+          fc
+            .integer({ min: setting.min, max: setting.max ?? 1_000_000_000 })
+            .map(String),
+        ),
+      );
+    case "seconds":
+      return fc.oneof(
+        as("maximum", fc.constant(String(setting.max))),
+        as(
+          "just over the floor",
+          fc.constantFrom(`${setting.above}.5`, String(setting.above + 1)),
+        ),
+        as(
+          "over the floor",
+          fc.integer({ min: setting.above + 1, max: setting.max }).map(String),
+        ),
+        as(
+          "decimal over the floor",
+          fc
+            .integer({ min: setting.above, max: setting.max - 1 })
+            .map((n) => `${n}.5`),
+        ),
+      );
+    case "level":
+      return fc.oneof(
+        as(
+          "level",
+          fc
+            .tuple(
+              fc.constantFrom(...setting.levels),
+              fc.boolean(),
+              fc.constantFrom("", " "),
+            )
+            .map(
+              ([level, upper, pad]) =>
+                `${pad}${upper ? level.toUpperCase() : level}${pad}`,
+            ),
+        ),
+        // A blank level is the default, as the reader documents.
+        as("blank", blank),
+      );
+    case "header":
+      return fc.oneof(
+        as("header name", headerName),
+        as(
+          "known header",
+          fc.constantFrom("CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP"),
+        ),
+      );
+  }
+}
+
+/** One listed setting out of range, alone or beside others in or out of range. */
+const refusedSettings: fc.Arbitrary<SettingValue[]> = fc.oneof(
+  fc
+    .constantFrom(...LISTED)
+    .chain(outOfRange)
+    .map((value) => [value]),
+  fc
+    .shuffledSubarray([...LISTED], { minLength: 2 })
+    .chain((set) =>
+      fc.tuple(
+        ...set.map((setting, i) =>
+          i === 0
+            ? outOfRange(setting)
+            : fc.oneof(outOfRange(setting), inRange(setting)),
+        ),
+      ),
+    ),
+);
+
+const acceptedSettings: fc.Arbitrary<SettingValue[]> = fc
+  .shuffledSubarray([...LISTED], { minLength: 1 })
+  .chain((set) => fc.tuple(...set.map(inRange)));
+
+/** The API starts only when nothing is refused, and names each refused setting once. */
+function expectVerdict(set: SettingValue[]): void {
+  const environment = Object.fromEntries(
+    set.map(({ name, value }) => [name, value]),
+  );
+  const refused = set
+    .filter((setting) => setting.refused)
+    .map(({ name }) => name)
+    .sort();
+  let thrown: unknown;
+  try {
+    apiSettingsFromEnv(environment);
+  } catch (error) {
+    thrown = error;
+  }
+  const message = thrown instanceof ApiSettingsError ? thrown.message : "";
+  expect({
+    set,
+    stopped: thrown instanceof ApiSettingsError,
+    unnamed: refused.filter((name) => !message.includes(`${name} `)),
+    problems: apiSettingsProblems(environment)
+      .map((line) => line.split(" ")[0])
+      .sort(),
+  }).toEqual({
+    set,
+    stopped: refused.length > 0,
+    unnamed: [],
+    problems: refused,
+  });
+}
+
+// The old reproductions, each a set of one; every one used to start the API
+// on a default nobody chose.
+const OLD_REPRODUCTIONS: [SettingValue[]][] = [
+  [
+    [
+      {
+        name: "SSE_MAX_STREAMS",
+        value: "25O",
+        form: "letter in digits",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "SSE_MAX_STREAMS",
+        value: "0",
+        form: "under the minimum",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "SSE_MAX_STREAMS_PER_OWNER",
+        value: "-8",
+        form: "negative",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "SSE_REPLAY_MAX_BYTES",
+        value: "1.5",
+        form: "decimal",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "LOG_LEVEL",
+        value: "inf0",
+        form: "unknown word",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "HEARTBEAT_TTL_SEC",
+        value: "10",
+        form: "at or under the floor",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "LOGIN_ACCOUNT_FAILURE_LIMIT",
+        value: "0",
+        form: "under the minimum",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "LOGIN_IP_FAILURE_LIMIT",
+        value: "1000001",
+        form: "maximum + 1",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "AUTH_IP_REQUEST_LIMIT",
+        value: "ten",
+        form: "not a number",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "LOGIN_ACCOUNT_FAILURE_WINDOW_SEC",
+        value: "86401",
+        form: "maximum + 1",
+        refused: true,
+      },
+    ],
+  ],
+  [
+    [
+      {
+        name: "AUTH_IP_REQUEST_WINDOW_SEC",
+        value: "",
+        form: "blank",
+        refused: true,
+      },
+    ],
+  ],
+  [[{ name: "CLIENT_IP_HEADER", value: "", form: "blank", refused: true }]],
+  [
+    [
+      {
+        name: "CLIENT_IP_HEADER",
+        value: "X-Forwarded-For, CF-Connecting-IP",
+        form: "two headers",
+        refused: true,
+      },
+    ],
+  ],
+];
 
 describe("apiSettingsFromEnv", () => {
   test("WORKSPACE_ENFORCE is the console's now: not read, so not refused", () => {
@@ -123,17 +544,14 @@ describe("apiSettingsFromEnv", () => {
     });
   });
 
-  // The ticket's reproduction: each of these used to start the API on a
-  // default nobody chose.
-  test.each([
-    ["SSE_MAX_STREAMS", "25O"],
-    ["SSE_MAX_STREAMS", "0"],
-    ["SSE_MAX_STREAMS_PER_OWNER", "-8"],
-    ["SSE_REPLAY_MAX_BYTES", "1.5"],
-    ["LOG_LEVEL", "inf0"],
-    ["HEARTBEAT_TTL_SEC", "10"],
-  ])("%s=%p stops the API", (name, value) => {
-    expect(() => apiSettingsFromEnv({ [name]: value })).toThrow(name);
+  test("a value out of range stops the API, naming each such setting once, whatever else is set", () => {
+    assertProperty(fc.property(refusedSettings, expectVerdict), {
+      examples: OLD_REPRODUCTIONS,
+    });
+  });
+
+  test("values in range for any of the listed settings start the API", () => {
+    assertProperty(fc.property(acceptedSettings, expectVerdict));
   });
 
   test("reads the sign-in limits and the client address header", () => {
@@ -155,18 +573,6 @@ describe("apiSettingsFromEnv", () => {
         networkRequests: { limit: 100, windowMs: 120_000 },
       },
     });
-  });
-
-  test.each([
-    ["LOGIN_ACCOUNT_FAILURE_LIMIT", "0"],
-    ["LOGIN_IP_FAILURE_LIMIT", "1000001"],
-    ["AUTH_IP_REQUEST_LIMIT", "ten"],
-    ["LOGIN_ACCOUNT_FAILURE_WINDOW_SEC", "86401"],
-    ["AUTH_IP_REQUEST_WINDOW_SEC", ""],
-    ["CLIENT_IP_HEADER", ""],
-    ["CLIENT_IP_HEADER", "X-Forwarded-For, CF-Connecting-IP"],
-  ])("%s=%p stops the API", (name, value) => {
-    expect(() => apiSettingsFromEnv({ [name]: value })).toThrow(name);
   });
 
   test("AUTH_MODE=none is refused where workers can reach the API", () => {
