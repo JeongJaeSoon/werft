@@ -7,6 +7,8 @@ import {
   type DiscoverWorkspaceMcpServerResponse,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpOAuthClientRequest,
+  type PutWorkspaceMcpToolsRequest,
+  type PutWorkspaceMcpToolsResponse,
   type StartWorkspaceMcpOAuthResponse,
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
@@ -23,6 +25,10 @@ import {
   SECRET_STORE_OFF,
   SessionServiceError,
 } from "../../access-control/index.ts";
+import {
+  type WorkspaceMcpToolRules,
+  workspaceMcpToolBlocker,
+} from "../../catalog/index.ts";
 import {
   installationHostsRetry,
   installationHostsUnknown,
@@ -172,6 +178,24 @@ const person = (value: { userId: string; displayName: string } | null) =>
     ? null
     : { user_id: value.userId, display_name: value.displayName };
 
+/** A server's tool rules as the shared decision reads them. */
+export function workspaceMcpToolRulesOf(
+  record: Pick<
+    WorkspaceMcpServerRecord,
+    "toolDefault" | "toolsReadOnly" | "toolChoices"
+  >,
+): WorkspaceMcpToolRules {
+  return {
+    toolDefault: record.toolDefault,
+    readOnly: record.toolsReadOnly,
+    choices: record.toolChoices,
+  };
+}
+
+/** A default a later release stored lets as much through as `read_only`. */
+export const toolDefaultView = (value: string) =>
+  value === "allow_all" ? "allow_all" : "read_only";
+
 export function workspaceMcpServerViewOf(
   record: WorkspaceMcpServerRecord,
   redirectUri: string | null,
@@ -203,7 +227,25 @@ export function workspaceMcpServerViewOf(
       granted_scope: connection.grantedScope,
       access_expires_at: connection.accessExpiresAt?.toISOString() ?? null,
     },
-    tools: record.tools,
+    tool_default: toolDefaultView(record.toolDefault),
+    tools: record.tools.map((tool) => {
+      const choice = Object.hasOwn(record.toolChoices, tool.name)
+        ? record.toolChoices[tool.name]
+        : undefined;
+      return {
+        name: tool.name,
+        description: tool.description,
+        read_only: record.toolsReadOnly.includes(tool.name),
+        choice:
+          choice === undefined ? null : choice === "allow" ? "allow" : "block",
+        allowed:
+          workspaceMcpToolBlocker(
+            workspaceMcpToolRulesOf(record),
+            tool.name,
+            [],
+          ) === null,
+      };
+    }),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
     created_by: person(record.createdBy),
@@ -891,6 +933,35 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         server: view(result.record),
         revoked: await revoke(result.revocation, result.record),
       };
+    },
+
+    /**
+     * Sets what the server's tools a tool no admin chose for gets, and the
+     * admin's word by tool. Every named tool must be in the list last read.
+     */
+    async putTools(
+      caller: Caller,
+      serverId: string,
+      request: PutWorkspaceMcpToolsRequest,
+    ): Promise<PutWorkspaceMcpToolsResponse> {
+      const check = await manager(caller);
+      const saved = await store.setToolRules({
+        ...check,
+        workspaceId: caller.ownerId,
+        serverId,
+        toolDefault: request.tool_default,
+        choices: request.tool_choices,
+      });
+      if (saved.outcome === "tool_unknown") {
+        throw new SessionServiceError(
+          "BAD_REQUEST",
+          `tool_choices.${saved.tool}: tool_unknown`,
+          undefined,
+          { field: `tool_choices.${saved.tool}`, reason_code: "tool_unknown" },
+        );
+      }
+      if (saved.outcome !== "saved") throw notDone(saved.outcome);
+      return { server: view(saved.record), receipt_id: saved.receiptId };
     },
 
     async refreshTools(

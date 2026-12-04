@@ -5,6 +5,7 @@ import {
   workspaceMcpStartSchema,
 } from "@werft-ai/contracts";
 import {
+  blockedWorkspaceMcpTools,
   deniedMcpTools,
   type McpCallRefusalRecord,
   type McpRefusalCap,
@@ -17,7 +18,11 @@ import {
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
-import { workspaceMcpTurnedOff } from "../extensions/index.ts";
+import {
+  agentBlockedToolsOf,
+  toolRulesOf,
+  workspaceMcpTurnedOff,
+} from "../extensions/index.ts";
 import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -266,6 +271,11 @@ export function createPostgresWorkspaceMcpEgressStore(
           url: workspaceMcpServers.url,
           network: workspaceMcpServers.network,
           tools: workspaceMcpServers.tools,
+          toolDefault: workspaceMcpServers.toolDefault,
+          toolChoices: workspaceMcpServers.toolChoices,
+          toolsReadOnly: workspaceMcpServers.toolsReadOnly,
+          toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
+          toolsReadAt: workspaceMcpServers.toolsReadAt,
           state: workspaceMcpConnections.state,
           generation: workspaceMcpConnections.generation,
         })
@@ -292,11 +302,23 @@ export function createPostgresWorkspaceMcpEgressStore(
       const stored = new Set(
         (row?.tools ?? []).map((tool) => `mcp__${started.name}__${tool.name}`),
       );
-      const tools = visibleMcpTools(
-        started.name,
-        started.tools.filter((tool) => stored.has(tool)),
-        release.deny,
-      );
+      const kept = started.tools.filter((tool) => stored.has(tool));
+      // The rules as they are now, not as the session started: a tool
+      // blocked since is refused, whatever the snapshot listed.
+      const blocked =
+        row === undefined
+          ? new Map()
+          : blockedWorkspaceMcpTools(
+              started.name,
+              kept,
+              toolRulesOf(row),
+              (
+                await agentBlockedToolsOf(db, release.agentId, [started.id])
+              ).get(started.id) ?? [],
+            );
+      const tools = visibleMcpTools(started.name, kept, release.deny, [
+        ...blocked.keys(),
+      ]);
       const { turnId, requesterSlackKind } = await runningTurnOf(db, input);
       const place = await participation.place(db, {
         sessionId: input.sessionId,
@@ -324,6 +346,7 @@ export function createPostgresWorkspaceMcpEgressStore(
                 generation: row.generation ?? 0,
               },
         tools,
+        toolBlocks: Object.fromEntries(blocked),
         turnId,
         place,
         requesterSlackKind,

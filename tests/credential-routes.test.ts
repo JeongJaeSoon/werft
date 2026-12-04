@@ -1123,6 +1123,7 @@ describe("workspace MCP servers: the authorizer's grant through the proxy", () =
         name,
         url,
         authKind: "bearer",
+        toolDefault: "allow_all",
         tools: [{ name: "whoami", description: null }],
       });
       await db.insert(schema.workspaceMcpConnections).values({

@@ -265,8 +265,15 @@ describe("OAuth", () => {
       granted_scope: "read:issues",
     });
     expect(server.tools).toEqual([
-      { name: "search_issues", description: "Find issues" },
+      {
+        name: "search_issues",
+        description: "Find issues",
+        read_only: false,
+        choice: null,
+        allowed: false,
+      },
     ]);
+    expect(server.tool_default).toBe("read_only");
     const exchange = context.remote.requests.find(
       (r) => r.url.endsWith("/token") && r.body?.includes("authorization_code"),
     );
@@ -1326,5 +1333,93 @@ describe("a server on the internal network", () => {
           new URL(request.url).origin === new URL(FAKE_ISSUER).origin,
       ),
     ).toBe(true);
+  });
+});
+
+describe("tool rules", () => {
+  const listing = {
+    remote: {
+      toolPages: [
+        [
+          {
+            name: "search_issues",
+            description: "Find issues",
+            annotations: { readOnlyHint: true },
+          },
+          { name: "close_issue", description: "Close an issue" },
+        ],
+      ],
+    },
+  };
+
+  test("a new server lets its read tools only; an admin's word wins and is saved with a receipt", async () => {
+    const context = setup(listing);
+    const { server } = await connected(context);
+    expect(server.tool_default).toBe("read_only");
+    expect(
+      server.tools.map((tool) => [tool.name, tool.read_only, tool.allowed]),
+    ).toEqual([
+      ["search_issues", true, true],
+      ["close_issue", false, false],
+    ]);
+    const saved = await context.service.putTools(admin, server.id, {
+      tool_default: "read_only",
+      tool_choices: { close_issue: "allow", search_issues: "block" },
+    });
+    expect(saved.receipt_id).toEqual(expect.any(String));
+    expect(
+      saved.server.tools.map((tool) => [tool.name, tool.choice, tool.allowed]),
+    ).toEqual([
+      ["search_issues", "block", false],
+      ["close_issue", "allow", true],
+    ]);
+    const again = await context.service.putTools(admin, server.id, {
+      tool_default: "read_only",
+      tool_choices: { close_issue: "allow", search_issues: "block" },
+    });
+    expect(again.receipt_id).toBe(null);
+  });
+
+  test("allow_all lets every tool no admin chose for", async () => {
+    const context = setup(listing);
+    const { server } = await connected(context);
+    const saved = await context.service.putTools(admin, server.id, {
+      tool_default: "allow_all",
+      tool_choices: {},
+    });
+    expect(saved.server.tool_default).toBe("allow_all");
+    expect(saved.server.tools.map((tool) => tool.allowed)).toEqual([
+      true,
+      true,
+    ]);
+  });
+
+  test("a tool not in the list last read is refused; a member and a key may not set rules", async () => {
+    const context = setup(listing);
+    const { server } = await connected(context);
+    expect(
+      await refusal(
+        context.service.putTools(admin, server.id, {
+          tool_default: "read_only",
+          tool_choices: { not_listed: "allow" },
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "tool_unknown" });
+    expect(
+      await refusal(
+        context.service.putTools(member, server.id, {
+          tool_default: "allow_all",
+          tool_choices: {},
+        }),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      await refusal(
+        context.service.putTools(ownerKey, server.id, {
+          tool_default: "allow_all",
+          tool_choices: {},
+        }),
+      ),
+    ).toMatchObject({ code: "FORBIDDEN" });
   });
 });

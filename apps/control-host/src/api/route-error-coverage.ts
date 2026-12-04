@@ -220,6 +220,7 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
   "routes/extensions/mcp/agent-workspace-mcp.test.ts": [
     "GET /v1/agents/{id}/mcp/workspace-servers",
     "PUT /v1/agents/{id}/mcp/workspace-servers",
+    "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools",
   ],
   "routes/action/agent-pull-request.test.ts": [
     "GET /v1/agents/{id}/github/pull-request",
@@ -287,6 +288,7 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
     "POST /v1/workspace/mcp-servers/{id}/oauth/complete",
     "POST /v1/workspace/mcp-servers/{id}/disconnect",
     "POST /v1/workspace/mcp-servers/{id}/tools/refresh",
+    "PUT /v1/workspace/mcp-servers/{id}/tools",
   ],
   "routes/extensions/skills/skills.test.ts": [
     "GET /v1/workspace/skills",

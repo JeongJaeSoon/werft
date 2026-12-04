@@ -43,3 +43,64 @@ export function visibleMcpTools(
     ),
   ].sort();
 }
+
+/** What a workspace server lets through of a tool no admin chose for. */
+export type WorkspaceMcpToolDefault = "allow_all" | "read_only";
+export type WorkspaceMcpToolChoice = "allow" | "block";
+/** Who keeps a workspace server's tool from an agent's sessions. */
+export type WorkspaceMcpToolBlocker = "agent" | "admin" | "server_default";
+
+/** A workspace server's tool rules as stored, read by bare tool name. */
+export type WorkspaceMcpToolRules = {
+  /** A value this release does not know reads as `read_only`. */
+  toolDefault: string;
+  /**
+   * The tools the server marked `readOnlyHint: true` when its list was last
+   * read; empty when that list was read by a release that kept no marks.
+   */
+  readOnly: readonly string[];
+  /** An admin's word by tool; a value this release does not know blocks. */
+  choices: Readonly<Record<string, string>>;
+};
+
+/**
+ * Who blocks `tool` (a bare name) for an agent, or null when its sessions
+ * may call it. An agent's block wins over everything, an admin's word over
+ * the server's default, and the default lets a tool through when it is
+ * `allow_all` or the server marked the tool read-only.
+ */
+export function workspaceMcpToolBlocker(
+  rules: WorkspaceMcpToolRules,
+  tool: string,
+  agentBlocked: readonly string[],
+): WorkspaceMcpToolBlocker | null {
+  if (agentBlocked.includes(tool)) return "agent";
+  const choice = Object.hasOwn(rules.choices, tool)
+    ? rules.choices[tool]
+    : undefined;
+  if (choice !== undefined) return choice === "allow" ? null : "admin";
+  return rules.toolDefault === "allow_all" || rules.readOnly.includes(tool)
+    ? null
+    : "server_default";
+}
+
+/**
+ * The full `mcp__<server>__<tool>` names among `tools` that the rules
+ * block, each with who blocks it: a deny source for `visibleMcpTools`.
+ */
+export function blockedWorkspaceMcpTools(
+  server: string,
+  tools: readonly string[],
+  rules: WorkspaceMcpToolRules,
+  agentBlocked: readonly string[],
+): Map<string, WorkspaceMcpToolBlocker> {
+  const prefix = `${MCP_TOOL_PREFIX}${server}__`;
+  const blocked = new Map<string, WorkspaceMcpToolBlocker>();
+  for (const tool of tools) {
+    const bare = tool.startsWith(prefix) ? tool.slice(prefix.length) : null;
+    if (bare === null || bare.length === 0) continue;
+    const by = workspaceMcpToolBlocker(rules, bare, agentBlocked);
+    if (by !== null) blocked.set(tool, by);
+  }
+  return blocked;
+}
