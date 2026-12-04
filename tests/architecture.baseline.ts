@@ -125,6 +125,8 @@ export const baseline: Baseline = {
     "packages/db/src/limits/conversation-calls.ts -> packages/db/src/conversations/deleted-sources.ts",
     "packages/db/src/limits/conversation-calls.ts -> packages/db/src/conversations/session-work.ts",
     "packages/db/src/limits/conversation-calls.ts -> packages/db/src/surface/conversation-replies.ts",
+    "packages/db/src/limits/conversation-calls.ts -> packages/platform/src/conversations/conversation-call-limits.ts",
+    "packages/db/src/limits/conversation-calls.ts -> packages/platform/src/conversations/ports/conversation-call-store.ts",
     "packages/db/src/limits/conversation-calls.ts -> packages/platform/src/conversations/source-sets.ts",
   ],
   contractsBehaviour: {},
