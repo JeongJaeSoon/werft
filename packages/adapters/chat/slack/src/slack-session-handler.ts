@@ -541,7 +541,9 @@ export function createSlackSessionHandler(
     claim: SurfaceInboundClaim,
     raw: unknown,
     carried?: CarriedBatch,
-    addressed?: { tell?: () => Promise<void> },
+    // `tell`: what the wrapper says if this post's last try fails; `told`:
+    // the post's own last-try failure notice went out already.
+    addressed?: { tell?: () => Promise<void>; told?: boolean },
   ): ReturnType<SlackInboundHandler> => {
     const parsed = slackMessageSchema.safeParse(raw);
     // Not a channel message: the member-joined handler acts on a bot's own
@@ -621,6 +623,7 @@ export function createSlackSessionHandler(
         onceKey: `${agent.installationId}:${surfaceRef}:${slackUserId}:author_unconfirmed`,
         threadIfRefused: true,
       });
+      if (addressed !== undefined) addressed.told = true;
     };
     const thread = {
       workspaceId: agent.workspaceId,
@@ -1847,6 +1850,7 @@ export function createSlackSessionHandler(
           notice: { message: refused === null ? "stopGaveUp" : "stopFailed" },
           onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:stop_failed:${event.ts}`,
         });
+        if (addressed !== undefined) addressed.told = true;
         if (refused === null) throw error;
         throw new SlackInboundDropped("stop_failed");
       }
@@ -3251,7 +3255,7 @@ export function createSlackSessionHandler(
     // The turn's transaction took the input with it.
   };
   return async (claim) => {
-    const addressed: { tell?: () => Promise<void> } = {};
+    const addressed: { tell?: () => Promise<void>; told?: boolean } = {};
     try {
       return await run(
         claim,
@@ -3275,6 +3279,7 @@ export function createSlackSessionHandler(
       // The error ends the row `failed` on its last try: the writer is told.
       if (
         addressed.tell !== undefined &&
+        addressed.told !== true &&
         slackInboundLastTry(claim.attempts) &&
         !(error instanceof SlackLeaseLost) &&
         !(error instanceof SlackInboundDeferred) &&
