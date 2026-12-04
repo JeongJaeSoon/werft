@@ -220,7 +220,7 @@ fi
 
 `images.workers` で worker イメージを渡す環境（公開 chart の既定値で設置した環境を含む）は、上の `worker.json` の代わりに `next_workers final` で values ファイルを作ります。単一イメージの環境を初めて一覧に切り替えるときもこの手順を使います。Helm は一覧を統合せず丸ごと置き換えるため、環境の values や前回の upgrade の一覧に新しいリリースのイメージは自動では入りません。リリースごとにこの手順で一覧を作ります。`files/next-workers.jq` と `files/release-images.json` がない chart（この手順ができる前のリリース）では一覧の環境を upgrade しません。
 
-v0.6.3 chart の既定値で設置した場合、アップグレードで Codex worker イメージが一覧から外れます。この chart の control host は Codex エンジンを組み込まず、api と scheduler は Codex イメージがあると起動しません。そのため `next_workers` は control と final の両方の段階で、デプロイ済みの Codex イメージを撤回したものも含めて外し、外したイメージを stderr に `next-workers: left out …` として一行ずつ書きます。デプロイ済みの一覧に Codex イメージしかなければ、control の段階は止まります。その場合は 1 段階目の二つの upgrade を飛ばして 2 段階目に進みます。egress proxy と制御領域は worker と一緒に変わります。Codex イメージのセッションは[アップグレード前検査](#3-검사-결과와-예외)が判定します。Codex の worker が slot を持っていれば承認で通せない `refused` なので、その worker が終わってから再度実行します。開いている Codex のセッションは affected 一覧に載り、承認すると通ります。1 段階目のコマンドでも、承認はそのコマンドの `--set-json 'upgrade.approvedSessions=[]'` を確認した一覧に置き換えて再実行します。設置の values に書いた Codex イメージ（`images.worker`、`images.workerPrevious`、`images.workers`）は、このコマンドのファイルが上書きします。設置の values を自分で render するときの直し方は[手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)にあります。
+v0.6.3 chart の既定値で設置した場合、アップグレードで Codex worker イメージが一覧から外れます。この chart の control host は Codex エンジンを組み込まず、api と scheduler は Codex イメージがあると起動しません。そのため `next_workers` は control と final の両方の段階で、デプロイ済みの Codex イメージを撤回したものも含めて外し、外したイメージを stderr に `next-workers: left out …` として一行ずつ書きます。デプロイ済みの一覧に Codex イメージしかなければ、control の段階は止まります。その場合は 1 段階目の二つの upgrade を飛ばして 2 段階目に進みます。egress proxy と制御領域は worker と一緒に変わります。Codex イメージのセッションは[アップグレード前検査](#3-검사-결과와-예외)が判定します。Codex の worker が slot を持っていれば承認で通せない `refused` なので、その worker が終わってから再度実行します。開いている Codex のセッションは affected 一覧に載り、承認すると通ります。承認したセッションも、新しい API が起動すると削除されます（手順 1 の Codex の記録の段落）。1 段階目のコマンドでも、承認はそのコマンドの `--set-json 'upgrade.approvedSessions=[]'` を確認した一覧に置き換えて再実行します。設置の values に書いた Codex イメージ（`images.worker`、`images.workerPrevious`、`images.workers`）は、このコマンドのファイルが上書きします。設置の values を自分で render するときの直し方は[手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)にあります。
 
 **1 段階目（egress proxy と制御領域）。** 上の手順 1 をそのまま行います。一覧の環境では、`next_workers control` がデプロイ済みの一覧を渡し、`images.worker` と `images.workerPrevious` の digest・runtime を空にします。環境の values が単一の値を書いていても、chart は一覧の横の単一の値を拒否するためです。単一イメージの環境を初めて一覧に切り替えるときは、この段階では単一イメージが維持されます。
 
@@ -302,7 +302,7 @@ helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", 
 - runtime が記録されていない checkpoint のセッションは待ちます。
 - そのエンジンの新しいセッションは、API からも Slack からも作れません（`UNSUPPORTED_CAPABILITY`）。撤回したイメージだけを残したエンジンは外したことにならないので、この拒否は起きません。
 
-エンジンを外すこと自体は、セッションも restore point も消しません。ただし通常の保持規則（checkpoint GC、止まったセッションの workspace TTL など）はそのまま適用されます。
+エンジンを外すこと自体は、セッションも restore point も消しません。ただし通常の保持規則（checkpoint GC、止まったセッションの workspace TTL など）はそのまま適用されます。Codex エンジンを削除したリリースは違います。そのリリースの API が、承認と関係なく Codex のセッションとそれに付く記録を削除します（手順 1 の Codex の記録の段落）。
 
 **検査と rollout の間の競合。** 検査は、実行した時点で slot を握っている launch だけを見ます。検査の後 rollout の前に、古い scheduler が外したエンジンの launch を予約することがあります。その worker は新しい control-host で claim するセッションを見つけられずに終了します。scheduler はこの終了を launch 失敗として数えず、その launch を作り直さずに返します（撤回したイメージの launch も同じです）。その後、セッションは上のとおり slot なしで待つか止まります。検査の後に claim してすでに動いている worker は、この設定だけでは止まりません。
 
