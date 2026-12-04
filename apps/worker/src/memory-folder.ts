@@ -18,11 +18,15 @@ import {
   MEMORY_HARVEST_PATH_MAX_LENGTH,
   MEMORY_HARVEST_UNREAD_MAX_FILES,
   MEMORY_HARVEST_WHOLE_TURN_PATH,
+  MEMORY_INDEX_FILE,
+  MEMORY_INDEX_LOADED_MAX_BYTES,
+  MEMORY_INDEX_LOADED_MAX_LINES,
   MEMORY_PATH_MAX_DEPTH,
   type MemoryAccess,
   type MemoryFilesRequest,
   type MemoryHarvestRequest,
   type MemoryHarvestResponse,
+  memoryIndexSize,
   memoryPathSchema,
   REQUEST_BODY_MAX_BYTES,
   TURN_INPUT_WAIT_PARKED_REASON,
@@ -588,28 +592,15 @@ export function droppedInputLine(paths: readonly string[]): string | undefined {
   ].join("\n");
 }
 
-/** The engine's index file, which it reads into a session's start. */
-const INDEX_FILE = "MEMORY.md";
-/**
- * What of the index file the engine reads into a session's start: it cuts
- * at 200 lines or 25,000 bytes. The bytes are told a little before that.
- */
-export const INDEX_LOADED_MAX_LINES = 200;
-export const INDEX_LOADED_MAX_BYTES = 24 * 1024;
-
 /**
  * The line a turn's input starts with when the index file is longer than
  * the engine reads of it: what is past that is not seen, and the engine is
  * not otherwise told so before it relies on the file.
  */
 export function indexInputLine(body: string): string | undefined {
-  // Lines as the engine counts them: of the file with its ends trimmed.
-  const lines = body.trim().split("\n").length;
-  const bytes = Buffer.byteLength(body);
-  if (lines <= INDEX_LOADED_MAX_LINES && bytes <= INDEX_LOADED_MAX_BYTES) {
-    return undefined;
-  }
-  return `Your memory index file ${INDEX_FILE} is ${lines} lines and ${bytes} bytes, more than a session loads of it (${INDEX_LOADED_MAX_LINES} lines or ${INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
+  const { lines, bytes, over } = memoryIndexSize(body);
+  if (!over) return undefined;
+  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} lines and ${bytes} bytes, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
 }
 
 /**
@@ -654,7 +645,7 @@ export function sessionMemoryFolder(
      * engine loads: once, and again only after it changed and still is.
      */
     indexNotice(): string | undefined {
-      const body = folder?.body(INDEX_FILE);
+      const body = folder?.body(MEMORY_INDEX_FILE);
       const line = body === undefined ? undefined : indexInputLine(body);
       if (line === undefined) toldIndex = undefined;
       if (line === undefined || body === toldIndex) return undefined;
