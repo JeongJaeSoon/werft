@@ -64,6 +64,13 @@ export interface WerftContextValue {
   readonly eventRetry?: RetryTiming;
 }
 
+/** A locale the types do not allow reads in Korean, not as blanks. */
+function catalogFor(locale: string): ModuleMessages {
+  return Object.hasOwn(defaultMessages, locale)
+    ? defaultMessages[locale as Locale]
+    : defaultMessages.ko;
+}
+
 const WerftContext = createContext<WerftContextValue | null>(null);
 
 /**
@@ -83,7 +90,7 @@ export function WerftProvider({
     () => ({
       client,
       locale,
-      messages: { ...defaultMessages[locale], ...messages },
+      messages: { ...catalogFor(locale), ...messages },
       renderLink,
       ...(onUnauthorized ? { onUnauthorized } : {}),
       ...(eventRetry ? { eventRetry } : {}),
@@ -137,6 +144,12 @@ export function QueryScopeProvider({
  */
 export function useModuleMessages(): ModuleMessages {
   return useContext(WerftContext)?.messages ?? defaultMessages.ko;
+}
+
+/** The provider's locale, Korean outside one or for an unsupported one. */
+export function useModuleLocale(): Locale {
+  const locale = useContext(WerftContext)?.locale;
+  return locale && Object.hasOwn(defaultMessages, locale) ? locale : "ko";
 }
 
 export function useWerft(): WerftContextValue {
