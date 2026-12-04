@@ -29,14 +29,13 @@ import {
   type MemoryUnreadFile,
   memoryFileMove,
   memoryHarvestRefusal,
-  mergeIndexLines,
+  mergeMemoryLines,
   mergeSources,
   newIndexLines,
   type StoredSourceSet,
   sourceSetOf,
   storedSourceSet,
   turnMemoryAccess,
-  unmergedLines,
 } from "@werft-ai/platform";
 import { and, eq, sql } from "drizzle-orm";
 import { plainEnvOf } from "../access-control/index.ts";
@@ -213,6 +212,7 @@ async function harvestIn(
   files: readonly CheckedMemoryFile[],
   variableValues: readonly string[],
   unread: readonly MemoryUnreadFile[],
+  merge: typeof mergeMemoryLines,
 ): Promise<MemoryHarvestResult> {
   const row = await memoryTurnOf(tx, turn.sessionId, turn.turn);
   if (row === null || row.workspaceId === null) return { refused: "no_turn" };
@@ -280,6 +280,27 @@ async function harvestIn(
   await lockFolder(tx, turn.agentId);
   const rows = await folderRows(tx, workspaceId, turn.agentId);
   const byPath = new Map(rows.map((one) => [one.path, one]));
+  // The revisions this turn has written, the last of each file: a file it
+  // hands in from before its own revision is that hand-in sent again.
+  const own = new Map(
+    (
+      await tx
+        .select({
+          documentId: memoryRevisions.documentId,
+          revision: memoryRevisions.revision,
+          scanStatus: memoryRevisions.scanStatus,
+          unmerged: memoryRevisions.unmerged,
+        })
+        .from(memoryRevisions)
+        .where(
+          and(
+            eq(memoryRevisions.authorSessionId, turn.sessionId),
+            eq(memoryRevisions.authorTurnId, turn.turn),
+          ),
+        )
+        .orderBy(memoryRevisions.revision)
+    ).map((written) => [written.documentId, written]),
+  );
   type FileOutcome = { result: MemoryHarvestFileResult; row?: FolderRow };
   const refuse = async (
     db: Database,
@@ -325,6 +346,39 @@ async function harvestIn(
         row: { ...doc, state: move.to },
       };
     }
+    const sent = doc === undefined ? undefined : own.get(doc.id);
+    if (
+      doc !== undefined &&
+      sent !== undefined &&
+      sent.revision > (file.baseRevision ?? 0)
+    ) {
+      // The turn's own hand-in of this file, sent again because its answer
+      // was lost: its worker would have handed in from that revision had
+      // the answer come. Nothing is written twice, whoever wrote the file
+      // since, and the answer is the same, the lines it could not merge
+      // included: merged again, its lines would stand in the file twice.
+      if (sent.scanStatus !== "clean") {
+        return {
+          result: {
+            path: file.path,
+            outcome: "quarantined",
+            revision: sent.revision,
+          },
+        };
+      }
+      const kept = (await revisionBody(db, doc.id, sent.revision)) ?? "";
+      return {
+        result: {
+          path: file.path,
+          outcome: "accepted",
+          revision: sent.revision,
+          body: kept === file.body ? null : kept,
+          ...(sent.unmerged !== null && sent.unmerged.length > 0
+            ? { unmerged: sent.unmerged }
+            : {}),
+        },
+      };
+    }
     if (whole !== null) {
       return refuse(db, file.path, file.body, whole);
     }
@@ -343,47 +397,18 @@ async function harvestIn(
     ) {
       // Another session changed the file since this one's copy was mounted:
       // neither one's lines are dropped for the other's.
-      const [now] = await db
-        .select({
-          body: memoryRevisions.body,
-          sessionId: memoryRevisions.authorSessionId,
-          turn: memoryRevisions.authorTurnId,
-          unmerged: memoryRevisions.unmerged,
-        })
-        .from(memoryRevisions)
-        .where(
-          and(
-            eq(memoryRevisions.documentId, doc.id),
-            eq(memoryRevisions.revision, doc.currentRevision),
-          ),
-        );
-      const current = now?.body ?? "";
-      if (
-        state === "active" &&
-        now?.sessionId === turn.sessionId &&
-        now.turn === turn.turn
-      ) {
-        // The turn's own hand-in of this file, sent again because its answer
-        // was lost: nothing is written twice, and the answer is the same,
-        // the lines it could not merge included.
-        return {
-          result: {
-            path: file.path,
-            outcome: "accepted",
-            revision: doc.currentRevision,
-            body: current === body ? null : current,
-            ...(now.unmerged !== null && now.unmerged.length > 0
-              ? { unmerged: now.unmerged }
-              : {}),
-          },
-        };
-      }
+      const current =
+        (await revisionBody(db, doc.id, doc.currentRevision)) ?? "";
       const base =
         file.baseRevision === null
           ? ""
           : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
-      unmerged = unmergedLines({ current, base, mine: body });
-      body = mergeIndexLines({ current, base, mine: body });
+      const both = merge({ current, base, mine: body });
+      // Changed too much to be lined up: the folder keeps the other
+      // session's file, and this one's is recorded as not taken.
+      if (both === null) return refuse(db, file.path, body, "size", true);
+      unmerged = both.unmerged;
+      body = both.body;
       verdict = checkMemoryFile({ path: file.path, body, variableValues });
       merged = true;
     }
@@ -588,7 +613,11 @@ const receiptTarget = (input: MemoryFileAction) => ({
   workspaceId: input.workspaceId,
 });
 
-export function createPostgresMemoryStore(db: Database): MemoryStore {
+/** `merge` is how two sessions' versions of one file become one. */
+export function createPostgresMemoryStore(
+  db: Database,
+  merge = mergeMemoryLines,
+): MemoryStore {
   async function revisionRow(
     tx: Database,
     documentId: string,
@@ -650,7 +679,7 @@ export function createPostgresMemoryStore(db: Database): MemoryStore {
 
     harvest: (turn, files, variableValues, unread) =>
       db.transaction((tx) =>
-        harvestIn(tx, turn, files, variableValues, unread),
+        harvestIn(tx, turn, files, variableValues, unread, merge),
       ),
 
     async sessionAgent(sessionId) {

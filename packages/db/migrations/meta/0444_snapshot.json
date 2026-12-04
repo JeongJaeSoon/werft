@@ -1,6 +1,6 @@
 {
-  "id": "e288b302-938a-4a0e-8e51-252b0032496e",
-  "prevId": "278e2706-824b-400c-afd6-8658b0fee72d",
+  "id": "08b793ec-f4a2-4321-811a-8067e9169a1c",
+  "prevId": "e288b302-938a-4a0e-8e51-252b0032496e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13334,6 +13334,28 @@
         }
       },
       "indexes": {
+        "memory_revisions_author_turn_idx": {
+          "name": "memory_revisions_author_turn_idx",
+          "columns": [
+            {
+              "expression": "author_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "author_turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"memory_revisions\".\"author_turn_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "memory_revisions_sources_idx": {
           "name": "memory_revisions_sources_idx",
           "columns": [

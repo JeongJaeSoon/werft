@@ -1458,10 +1458,11 @@ export const memoryHarvestRequestSchema = workerScopeSchema
 // by line: `body` is the merged file when it differs from what was handed
 // in, and `unmerged` the lines this session wrote in the place of lines the
 // other changed too (both are in the file). A file refused only as merged,
-// where what was handed in passed alone, says `merged`. The worker leaves its
-// folder as the answer says and tells its next turn of the unmerged lines
-// and of the files refused as merged. A request sent again after its answer
-// was lost is answered as it was the first time.
+// where what was handed in passed alone, or as changed too much by both to
+// be merged, says `merged`. The worker leaves its folder as the answer says
+// and tells its next turn of the unmerged lines and of the files refused as
+// merged. A file whose hand-in wrote a revision, sent again after its
+// answer was lost, is answered as it was, whoever wrote the file since.
 export const memoryHarvestResponseSchema = z.union([
   z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
   z.object({

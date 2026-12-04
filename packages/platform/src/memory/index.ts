@@ -14,11 +14,7 @@ export {
   checkMemoryFile,
   type MemoryFileVerdict,
 } from "./harvest-checks.ts";
-export {
-  mergeIndexLines,
-  newIndexLines,
-  unmergedLines,
-} from "./index-merge.ts";
+export { mergeMemoryLines, newIndexLines } from "./index-merge.ts";
 export {
   MEMORY_FOLDER_MAX_BYTES,
   MEMORY_FOLDER_MAX_FILES,
