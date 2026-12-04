@@ -433,6 +433,23 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     );
   });
 
+  test("a held list that fails to load says so under its own title, with a retry", async () => {
+    let held = 0;
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () => {
+        held += 1;
+        return apiError(503, "BACKEND_UNAVAILABLE", "down");
+      },
+    });
+    const title = await screen.findByRole("heading", { name: "따로 둔 기록" });
+    const section = title.closest("section") as HTMLElement;
+    await within(section).findByRole("button", { name: "다시 시도" });
+    expect(held).toBe(1);
+  });
+
   test("an api without the held list shows the refusals alone", async () => {
     let held = 0;
     renderAt(TAB, {
