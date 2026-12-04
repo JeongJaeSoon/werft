@@ -435,6 +435,11 @@ export class MemoryFolder {
     this.layOut();
   }
 
+  /** A file's body as the server last handed it over or took it. */
+  body(path: string): string | undefined {
+    return this.files.get(path)?.body;
+  }
+
   /** Back to what the server last handed over or took, whatever a turn left. */
   turnEnded(): void {
     this.layOut();
@@ -570,6 +575,44 @@ export function apartInputLine(paths: readonly string[]): string | undefined {
 }
 
 /**
+ * The line a turn's input starts with after a turn whose changes to the
+ * folder were not handed in: it failed or was stopped, or its harvest was
+ * not answered. The folder is back as it was before that turn, and nothing
+ * else tells the engine that what it saved is gone.
+ */
+export function droppedInputLine(paths: readonly string[]): string | undefined {
+  if (paths.length === 0) return undefined;
+  return [
+    "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:",
+    ...named(paths),
+  ].join("\n");
+}
+
+/** The engine's index file, which it reads into a session's start. */
+const INDEX_FILE = "MEMORY.md";
+/**
+ * What of the index file the engine reads into a session's start: it cuts
+ * at 200 lines or 25,000 bytes. The bytes are told a little before that.
+ */
+export const INDEX_LOADED_MAX_LINES = 200;
+export const INDEX_LOADED_MAX_BYTES = 24 * 1024;
+
+/**
+ * The line a turn's input starts with when the index file is longer than
+ * the engine reads of it: what is past that is not seen, and the engine is
+ * not otherwise told so before it relies on the file.
+ */
+export function indexInputLine(body: string): string | undefined {
+  // Lines as the engine counts them: of the file with its ends trimmed.
+  const lines = body.trim().split("\n").length;
+  const bytes = Buffer.byteLength(body);
+  if (lines <= INDEX_LOADED_MAX_LINES && bytes <= INDEX_LOADED_MAX_BYTES) {
+    return undefined;
+  }
+  return `Your memory index file ${INDEX_FILE} is ${lines} lines and ${bytes} bytes, more than a session loads of it (${INDEX_LOADED_MAX_LINES} lines or ${INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
+}
+
+/**
  * The folder of the one session this worker runs, for its host: fetched and
  * laid out once, before the engine starts; after each turn, either what the
  * turn changed is handed in and the folder left as the server took it, or
@@ -591,6 +634,8 @@ export function sessionMemoryFolder(
         answered: HarvestResults;
       }
     | undefined;
+  // The index body the engine was last told it loads only the start of.
+  let toldIndex: string | undefined;
   return {
     /** Lays out what the server hands over; answers where the engine keeps its memory. */
     async mount(scope: MemoryFilesRequest): Promise<string> {
@@ -604,6 +649,18 @@ export function sessionMemoryFolder(
     },
     turnStarts: (access: MemoryAccess | undefined) =>
       folder?.turnStarts(access),
+    /**
+     * The line for a turn's input when the index file is longer than the
+     * engine loads: once, and again only after it changed and still is.
+     */
+    indexNotice(): string | undefined {
+      const body = folder?.body(INDEX_FILE);
+      const line = body === undefined ? undefined : indexInputLine(body);
+      if (line === undefined) toldIndex = undefined;
+      if (line === undefined || body === toldIndex) return undefined;
+      toldIndex = body;
+      return line;
+    },
     /**
      * Hands in what the turn changed and leaves the folder as the server
      * took it. Throws when a request fails or the server refuses the turn;
@@ -687,11 +744,31 @@ export function sessionMemoryFolder(
         unread: mine.unread,
       };
     },
-    /** The folder as the server last took it: what was not handed in is gone. */
-    turnEnded: () => {
+    /**
+     * The folder as the server last took it: what was not handed in is
+     * gone. Answers the paths the turn changed that were not handed in.
+     */
+    turnEnded: (): string[] => {
       const left = open;
       open = undefined;
-      folder?.taken(left?.changes ?? [], left?.answered ?? []);
+      if (folder === undefined) return [];
+      let changes = left?.changes ?? [];
+      if (left === undefined) {
+        try {
+          changes = folder.changes();
+        } catch {
+          // Unnamed, they are put back all the same.
+        }
+      }
+      const answered = new Set(left?.answered.map((file) => file.path));
+      folder.taken(left?.changes ?? [], left?.answered ?? []);
+      // A folder that could not be listed names no file.
+      return changes.flatMap((change) =>
+        answered.has(change.path) ||
+        change.path === MEMORY_HARVEST_WHOLE_TURN_PATH
+          ? []
+          : [change.path],
+      );
     },
   };
 }

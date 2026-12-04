@@ -43,6 +43,10 @@ function setup(
     heartbeatIntervalMs?: number;
     /** Run as the folder is opened or closed for a turn. */
     turnStarts?: () => void;
+    /** What each putting back answers the turn changed. */
+    dropped?: readonly string[];
+    /** The index line each turn's start is handed. */
+    indexNotice?: () => string | undefined;
   } = {},
 ) {
   const gateway = new FakeWorkerGateway(
@@ -82,7 +86,9 @@ function setup(
     turnEnded: () => {
       seen.push("turn ended");
       options.turnEnded?.();
+      return options.dropped ?? [];
     },
+    indexNotice: () => options.indexNotice?.(),
   };
   run.onSend = (sent: AgentInput) => {
     seen.push(`input ${sent.message}`);
@@ -415,6 +421,89 @@ describe("the agent's memory folder through the worker host", () => {
       "harvest 2 finalized=true",
     ]);
     expect(harvests).toHaveLength(1);
+  });
+
+  test("a read-write turn that failed names the files it changed to the next turn's input, once; a read-only turn's dropped changes are not told", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      ends: (message) => (message === "one" ? "error" : "done"),
+      dropped: ["MEMORY.md", "notes.md"],
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_only" });
+    gateway.enqueue("three", { memoryAccess: "read_only" });
+    const summary = await worker.runLoop();
+
+    expect(summary.turns.map((turn) => turn.status)).toEqual([
+      "failed",
+      "completed",
+      "completed",
+    ]);
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- MEMORY.md\n- notes.md\n\ntwo",
+      "input three",
+    ]);
+  });
+
+  test("a read-write turn whose harvest failed names the files it changed to the next turn's input; one with nothing changed is told nothing", async () => {
+    let puttings = 0;
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      harvest: async () => {
+        throw new Error("The harvest was refused: turn_not_read_write");
+      },
+      // Only the first turn changed a file.
+      get dropped() {
+        puttings += 1;
+        return puttings === 1 ? ["notes.md"] : [];
+      },
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_write" });
+    gateway.enqueue("three", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\ntwo",
+      "input three",
+    ]);
+  });
+
+  test("the index line starts each turn's input it is handed, after the other lines, and a turn it is not handed to is told nothing", async () => {
+    const { gateway, worker, seen } = setup({
+      agentMemory: true,
+      // The input ends with the turn's own message, after the lines.
+      ends: (message) => (message.endsWith("one") ? "error" : "done"),
+      dropped: ["notes.md"],
+      indexNotice: () =>
+        seen.filter((line) => line.startsWith("input ")).length < 2
+          ? "The index is long."
+          : undefined,
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    gateway.enqueue("two", { memoryAccess: "read_only" });
+    gateway.enqueue("three", { memoryAccess: "read_only" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input The index is long.\n\none",
+      "input Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:\n- notes.md\n\nThe index is long.\n\ntwo",
+      "input three",
+    ]);
+  });
+
+  test("a worker whose claim carries no folder hands no turn the index line", async () => {
+    const { gateway, worker, seen } = setup({
+      indexNotice: () => "The index is long.",
+    });
+    gateway.enqueue("one", { memoryAccess: "read_write" });
+    await worker.runLoop();
+
+    expect(seen.filter((line) => line.startsWith("input "))).toEqual([
+      "input one",
+    ]);
   });
 
   test("what a harvest could not merge starts the next turn's input, once; the turn after it is told nothing", async () => {
