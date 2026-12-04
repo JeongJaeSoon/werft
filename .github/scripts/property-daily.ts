@@ -19,9 +19,21 @@ const ERROR_CHARS = 400;
 // The characters the runner (C# char.IsWhiteSpace) skips before it reads a line
 // as a command. JS trimStart differs: it skips U+FEFF and not U+0085.
 const RUNNER_WHITESPACE = new Set([
-  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680,
+  0x09,
+  0x0a,
+  0x0b,
+  0x0c,
+  0x0d,
+  0x20,
+  0x85,
+  0xa0,
+  0x1680,
   ...Array.from({ length: 11 }, (_, index) => 0x2000 + index),
-  0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+  0x2028,
+  0x2029,
+  0x202f,
+  0x205f,
+  0x3000,
 ]);
 
 // The summary is echoed to stdout, where a line starting with "::", after any
@@ -29,10 +41,7 @@ const RUNNER_WHITESPACE = new Set([
 // that output in stop-commands too; this is the second layer.
 export function isWorkflowCommand(line: string): boolean {
   let start = 0;
-  while (
-    start < line.length &&
-    RUNNER_WHITESPACE.has(line.charCodeAt(start))
-  ) {
+  while (start < line.length && RUNNER_WHITESPACE.has(line.charCodeAt(start))) {
     start++;
   }
   return line.startsWith("::", start);
