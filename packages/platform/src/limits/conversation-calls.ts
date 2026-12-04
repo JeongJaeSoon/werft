@@ -19,6 +19,7 @@ import {
   connectionModels,
   connectionOf,
   type SessionCatalog,
+  SMALL_CALL_PATH,
 } from "../catalog/index.ts";
 import type { ConversationTurnSurfaceSubject } from "../conversations/index.ts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
@@ -42,7 +43,7 @@ export const CONVERSATION_TURN_PERMIT_TOKEN_PREFIX = "wct_";
 // released by the reconciler; one in use is cut by the proxy's regrant.
 export const CONVERSATION_CALL_TOKEN_TTL_MS = 2 * 60_000;
 // The one route a conversation call takes.
-export const CONVERSATION_CALL_PATH = "/v1/messages";
+export const CONVERSATION_CALL_PATH = SMALL_CALL_PATH;
 
 // An operator's own call is charged as an operator key's and keyed under
 // this prefix, which is how its ledger row is told from every other call's:

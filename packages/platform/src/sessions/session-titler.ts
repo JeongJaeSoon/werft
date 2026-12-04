@@ -3,6 +3,11 @@ import {
   type CatalogConnection,
   connectionOf,
   type SessionCatalog,
+  SMALL_CALL_PATH,
+  smallCallBody,
+  smallCallHeaders,
+  smallCallText,
+  smallCallUrl,
 } from "../catalog/index.ts";
 import type { OutboundHttp } from "../ports/outbound-http.ts";
 import { hashToken } from "../token-hash.ts";
@@ -18,7 +23,7 @@ const TITLE_TOKEN_TTL_MS = 2 * 60_000;
 const TITLE_CALL_TIMEOUT_MS = 25_000;
 export const TITLE_MAX_TOKENS = 64;
 // The one call a title token may make; the proxy holds it to these.
-export const TITLE_PROVIDER_PATH = "/v1/messages";
+export const TITLE_PROVIDER_PATH = SMALL_CALL_PATH;
 // What of the first turn the model is shown; a title needs the gist only.
 const EXCERPT_CHARS = 2_000;
 
@@ -42,20 +47,15 @@ export function createSessionTitler(deps: {
   onError?: (error: unknown, context: { sessionId: string }) => void;
 }) {
   const now = deps.now ?? (() => new Date());
-  const base = deps.egressUrl.replace(/\/+$/, "");
 
   async function call(token: string, model: string, prompt: string) {
     const response = await deps.http({
-      url: `${base}/provider${TITLE_PROVIDER_PATH}`,
+      url: smallCallUrl(deps.egressUrl),
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "anthropic-version": "2023-06-01",
-        "x-api-key": token,
-      },
-      body: JSON.stringify({
+      headers: smallCallHeaders(token),
+      body: smallCallBody({
         model,
-        max_tokens: TITLE_MAX_TOKENS,
+        maxTokens: TITLE_MAX_TOKENS,
         system: TITLE_SYSTEM,
         messages: [{ role: "user", content: prompt }],
       }),
@@ -156,19 +156,8 @@ function promptOf(message: string, result: string | null): string {
  * explanation into the session name.
  */
 export function titleOf(answer: unknown): string | null {
-  if (typeof answer !== "object" || answer === null) return null;
-  const { content } = answer as { content?: unknown };
-  if (!Array.isArray(content)) return null;
-  const text = content
-    .filter(
-      (block): block is { type: "text"; text: string } =>
-        typeof block === "object" &&
-        block !== null &&
-        block.type === "text" &&
-        typeof block.text === "string",
-    )
-    .map((block) => block.text)
-    .join("");
+  const text = smallCallText(answer);
+  if (text === null) return null;
   // Exactly one single-line tag: several tags or a multi-line body mean the
   // model was thinking aloud, and which part is the title cannot be told.
   const tags = [...text.matchAll(/<title>([^<]*)<\/title>/g)];
