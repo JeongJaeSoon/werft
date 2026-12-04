@@ -567,7 +567,11 @@ const deletedIndexScene: MemoryScene = {
     await h.memory.harvest(await a.turn(), [
       put("MEMORY.md", rewritten("s", 3_000).join("")),
     ]);
-    await h.memory.harvest(await a.turn(), [put("MEMORY.md", null, 1)]);
+    // Rewritten and then deleted: the other session's copy is of before both.
+    await h.memory.harvest(await a.turn(), [
+      put("MEMORY.md", rewritten("a", 3_000).join(""), 1),
+    ]);
+    await h.memory.harvest(await a.turn(), [put("MEMORY.md", null, 2)]);
     return {
       answer: await h.memory.harvest(await b.turn(), [
         put("MEMORY.md", mine, 1),
@@ -580,11 +584,11 @@ const deletedIndexScene: MemoryScene = {
   expected: {
     answer: {
       files: [
-        { path: "MEMORY.md", outcome: "accepted", revision: 2, body: null },
+        { path: "MEMORY.md", outcome: "accepted", revision: 3, body: null },
       ],
     },
     nowIsMine: true,
-    revisions: ["1 clean", "2 clean"],
+    revisions: ["1 clean", "2 clean", "3 clean"],
     refusals: [],
   },
 };
