@@ -908,15 +908,27 @@ copy_out_bucket() {
 # $CARRY back into LocalStack. No writer ran since the copy, so an emptied
 # LocalStack takes it whatever an interrupted run left there. The copy goes
 # only once the bucket counts what it holds; until then the same upgrade, run
-# again, starts here.
+# again, starts here. The re-pin keeps the manifests it writes in
+# $CARRY/repinned before the rows name them, so a run again finds what a
+# committed row names even after LocalStack lost the bucket.
 refill_bucket() {
   local bucket="$1" expected restored left
   left="the installation stays stopped and the copy stays in $CARRY — run the same upgrade again"
-  { ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres \
-    && ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --force-recreate localstack; } \
-    || die "upgrade: postgres and LocalStack did not come up; $left"
-  fill_bucket "$bucket" "$CARRY/objects" "$left"
   expected="$(find "$CARRY/objects" -type f | wc -l | tr -d ' ')"
+  ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" postgres \
+    || die "upgrade: postgres did not come up; $left"
+  # This release's LocalStack holding as many objects as the copy is an
+  # earlier run's upload, whole: recreating it would empty that bucket. Only
+  # the re-pin runs again, on what is there.
+  if localstack_stays && [ "$(object_store "$PROJECT" "$bucket" count 2>/dev/null)" = "$expected" ]; then
+    log "upgrade: $bucket already holds the $expected object(s) of the copy; LocalStack is not recreated"
+    checkpoint_pins "$PROJECT" "$bucket" repin "$CARRY/objects" "$CARRY/repinned" >/dev/null \
+      || die "the re-pin refused, most likely because the database moved on since the copy; $left"
+  else
+    ops_compose up -d --wait --wait-timeout "$WAIT_TIMEOUT_SEC" --force-recreate localstack \
+      || die "upgrade: LocalStack did not come up; $left"
+    fill_bucket "$bucket" "$CARRY/objects" "$left" "$CARRY/repinned"
+  fi
   restored="$(object_store "$PROJECT" "$bucket" count)" || die "could not count the objects in $bucket; $left"
   [ "$restored" = "$expected" ] \
     || die "$restored objects in $bucket after the re-pin, the copy has $expected; $left"
@@ -1141,9 +1153,10 @@ backup() {
 # what is left.
 # An emptied bucket filled from <dir>, a backup's objects/: create-only
 # upload, then every checkpoint re-pinned to its new version and held. <left>
-# says what the operator has when a step refuses.
+# says what the operator has when a step refuses; [<recorded>] is handed to
+# the re-pin (checkpoint-pins-cli.ts).
 fill_bucket() {
-  local bucket="$1" dir="$2" left="$3" manifest_keys skip
+  local bucket="$1" dir="$2" left="$3" recorded="${4:-}" manifest_keys skip
   manifest_keys="$(ops_compose exec -T postgres psql -v ON_ERROR_STOP=1 -X -q -At \
     -U "$(rendered postgres POSTGRES_USER)" -d "$(rendered postgres POSTGRES_DB)" \
     -c "SELECT DISTINCT manifest_ref FROM checkpoints WHERE collected_at IS NULL ORDER BY 1" </dev/null)" \
@@ -1153,7 +1166,7 @@ fill_bucket() {
   printf '%s\n' "$manifest_keys" > "$skip"
   object_store "$PROJECT" "$bucket" upload "$dir" "$skip" >/dev/null \
     || die "the upload stopped; $left"
-  checkpoint_pins "$PROJECT" "$bucket" repin "$dir" >/dev/null \
+  checkpoint_pins "$PROJECT" "$bucket" repin "$dir" ${recorded:+"$recorded"} >/dev/null \
     || die "the re-pin refused, most likely because the database moved on since the backup; $left"
 }
 

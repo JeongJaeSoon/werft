@@ -60,6 +60,7 @@ import {
   planProblems,
   planRepin,
   planRuntime,
+  recordRepinned,
   refsOf,
   restoreClaims,
   SESSION_POINTERS_SQL,
@@ -555,6 +556,149 @@ describe("backup → restore re-pin", () => {
         rows: [seeded.row],
       }).catch((e) => e);
       expect(String(refused.message)).toContain("hashes to");
+    });
+  });
+
+  // upgrade's copy: a run that stopped after the re-pin wrote, or after it
+  // committed, is run again from the same copy.
+  test("a re-pin run again on the bucket it filled takes the manifest it wrote, before or after the rows were committed", async () => {
+    await withDir(async (dir) => {
+      const recorded = join(dir, "..", `${dir.split("/").pop()}-repinned`);
+      try {
+        const source = createMemoryCheckpointObjectStore({ versioned: true });
+        const seeded = await seed(source, [{ path: "u.txt", text: "u" }]);
+        await syncDown(source, dir);
+        const restored = await restoredBucket();
+        await syncUp(dir, restored, new Set([seeded.row.manifestRef]));
+        const first = await planRepin({
+          codecs,
+          objects: restored,
+          objectsDir: dir,
+          recorded,
+          rows: [seeded.row],
+        });
+        await recordRepinned(recorded, first);
+        const [written] = await applyRepin({
+          objects: restored,
+          planned: first,
+        });
+        if (written === undefined) throw new Error("no row");
+        const keys = restored.keys().length;
+
+        // Stopped before the commit: the row still names the copy's manifest.
+        const uncommitted = await planRepin({
+          codecs,
+          objects: restored,
+          objectsDir: dir,
+          recorded,
+          rows: [seeded.row],
+        });
+        expect(
+          uncommitted.map((p) => [p.manifestSha256, p.writtenVersion]),
+        ).toEqual([[written.manifestSha256, written.manifestVersion]]);
+        const [again] = await applyRepin({
+          objects: restored,
+          planned: uncommitted,
+        });
+        expect(again?.manifestVersion).toBe(written.manifestVersion);
+        expect(restored.keys().length).toBe(keys);
+
+        // Stopped after it: the row names what the first run recorded.
+        const committed = {
+          ...seeded.row,
+          manifestSha256: written.manifestSha256,
+          manifestVersion: written.manifestVersion,
+        };
+        const rerun = await planRepin({
+          codecs,
+          objects: restored,
+          objectsDir: dir,
+          recorded,
+          rows: [committed],
+        });
+        expect(rerun.map((p) => [p.manifestSha256, p.writtenVersion])).toEqual([
+          [written.manifestSha256, written.manifestVersion],
+        ]);
+        const [same] = await applyRepin({ objects: restored, planned: rerun });
+        expect(same?.previousSha256).toBe(written.manifestSha256);
+        expect(restored.keys().length).toBe(keys);
+        const result = await restorePlan(
+          restored,
+          pointerOf({ ...committed, ...same }),
+          seeded,
+        );
+        expect(result.status).toBe("ready");
+
+        const unrecorded = await planRepin({
+          codecs,
+          objects: restored,
+          objectsDir: dir,
+          rows: [committed],
+        }).catch((e) => e);
+        expect(String(unrecorded.message)).toContain("hashes to");
+      } finally {
+        await rm(recorded, { force: true, recursive: true });
+      }
+    });
+  });
+
+  test("a committed re-pin whose bucket was then lost is planned again from the recorded manifest", async () => {
+    await withDir(async (dir) => {
+      const recorded = join(dir, "..", `${dir.split("/").pop()}-repinned`);
+      try {
+        const source = createMemoryCheckpointObjectStore({ versioned: true });
+        const seeded = await seed(source, [{ path: "u.txt", text: "u" }]);
+        await syncDown(source, dir);
+        const lost = await restoredBucket();
+        await syncUp(dir, lost, new Set([seeded.row.manifestRef]));
+        const first = await planRepin({
+          codecs,
+          objects: lost,
+          objectsDir: dir,
+          recorded,
+          rows: [seeded.row],
+        });
+        await recordRepinned(recorded, first);
+        const [written] = await applyRepin({ objects: lost, planned: first });
+        if (written === undefined) throw new Error("no row");
+        const committed = {
+          ...seeded.row,
+          manifestSha256: written.manifestSha256,
+          manifestVersion: written.manifestVersion,
+        };
+
+        // A new LocalStack: the same bytes come back under other version ids.
+        const fresh = await restoredBucket();
+        await fresh.overwrite("filler/new", new Uint8Array([1]));
+        await syncUp(dir, fresh, new Set([seeded.row.manifestRef]));
+        const refused = await planRepin({
+          codecs,
+          objects: fresh,
+          objectsDir: dir,
+          rows: [committed],
+        }).catch((e) => e);
+        expect(String(refused.message)).toContain("hashes to");
+
+        const planned = await planRepin({
+          codecs,
+          objects: fresh,
+          objectsDir: dir,
+          recorded,
+          rows: [committed],
+        });
+        const [row] = await applyRepin({ objects: fresh, planned });
+        if (row === undefined) throw new Error("no row");
+        expect(row.previousSha256).toBe(written.manifestSha256);
+        expect(row.manifestSha256).not.toBe(written.manifestSha256);
+        const result = await restorePlan(
+          fresh,
+          pointerOf({ ...committed, ...row }),
+          seeded,
+        );
+        expect(result.status).toBe("ready");
+      } finally {
+        await rm(recorded, { force: true, recursive: true });
+      }
     });
   });
 

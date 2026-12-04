@@ -92,63 +92,18 @@ export async function createLocalstackBucket(
     s3.destroy();
     throw error;
   }
-  const deletePrefix = async (prefix: string) => {
-    let deleted = 0;
-    let keyMarker: string | undefined;
-    let versionMarker: string | undefined;
-    do {
-      const page = await s3.send(
-        new ListObjectVersionsCommand({
-          Bucket: bucket,
-          KeyMarker: keyMarker,
-          Prefix: prefix,
-          VersionIdMarker: versionMarker,
-        }),
-      );
-      const entries = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]
-        .filter(
-          (entry): entry is { Key: string; VersionId?: string } =>
-            typeof entry.Key === "string",
-        )
-        .map(({ Key, VersionId }) => ({ Key, VersionId }));
-      // A held version refuses deletion even with the governance bypass, so
-      // the hold goes first. Only where there is one: asking a bucket without
-      // Object Lock is an error.
-      for (const version of page.Versions ?? []) {
-        if (options.objectLock !== true || !version.Key) continue;
-        await s3.send(
-          new PutObjectLegalHoldCommand({
-            Bucket: bucket,
-            Key: version.Key,
-            LegalHold: { Status: "OFF" },
-            VersionId: version.VersionId,
-          }),
-        );
-      }
-      if (entries.length > 0) {
-        await s3.send(
-          new DeleteObjectsCommand({
-            Bucket: bucket,
-            // Sent at all, the header is refused by a bucket without Object Lock.
-            ...(options.objectLock === true
-              ? { BypassGovernanceRetention: true }
-              : {}),
-            Delete: { Objects: entries, Quiet: true },
-          }),
-        );
-        deleted += entries.length;
-      }
-      keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
-      versionMarker = page.IsTruncated ? page.NextVersionIdMarker : undefined;
-    } while (keyMarker !== undefined);
-    return deleted;
-  };
   return {
     bucket,
-    deletePrefix,
+    deletePrefix: (prefix: string) =>
+      deleteLocalstackVersions(s3, bucket, prefix, options.objectLock === true),
     destroy: async () => {
       try {
-        await deletePrefix("");
+        await deleteLocalstackVersions(
+          s3,
+          bucket,
+          "",
+          options.objectLock === true,
+        );
         await s3.send(new DeleteBucketCommand({ Bucket: bucket }));
       } finally {
         s3.destroy();
@@ -157,6 +112,65 @@ export async function createLocalstackBucket(
     env,
     s3,
   };
+}
+
+/**
+ * `LocalstackBucket.deletePrefix` for any bucket: also what a recreated
+ * LocalStack container leaves of a bucket its setup makes again, nothing.
+ */
+export async function deleteLocalstackVersions(
+  s3: S3Client,
+  bucket: string,
+  prefix: string,
+  objectLock: boolean,
+): Promise<number> {
+  let deleted = 0;
+  let keyMarker: string | undefined;
+  let versionMarker: string | undefined;
+  do {
+    const page = await s3.send(
+      new ListObjectVersionsCommand({
+        Bucket: bucket,
+        KeyMarker: keyMarker,
+        Prefix: prefix,
+        VersionIdMarker: versionMarker,
+      }),
+    );
+    const entries = [...(page.Versions ?? []), ...(page.DeleteMarkers ?? [])]
+      .filter(
+        (entry): entry is { Key: string; VersionId?: string } =>
+          typeof entry.Key === "string",
+      )
+      .map(({ Key, VersionId }) => ({ Key, VersionId }));
+    // A held version refuses deletion even with the governance bypass, so
+    // the hold goes first. Only where there is one: asking a bucket without
+    // Object Lock is an error.
+    for (const version of page.Versions ?? []) {
+      if (!objectLock || !version.Key) continue;
+      await s3.send(
+        new PutObjectLegalHoldCommand({
+          Bucket: bucket,
+          Key: version.Key,
+          LegalHold: { Status: "OFF" },
+          VersionId: version.VersionId,
+        }),
+      );
+    }
+    if (entries.length > 0) {
+      await s3.send(
+        new DeleteObjectsCommand({
+          Bucket: bucket,
+          // Sent at all, the header is refused by a bucket without Object Lock.
+          ...(objectLock ? { BypassGovernanceRetention: true } : {}),
+          Delete: { Objects: entries, Quiet: true },
+        }),
+      );
+      deleted += entries.length;
+    }
+    keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+    versionMarker = page.IsTruncated ? page.NextVersionIdMarker : undefined;
+  } while (keyMarker !== undefined);
+  return deleted;
 }
 
 export async function withLocalstackBucket<T>(

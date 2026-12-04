@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import {
   chmod,
   mkdir,
@@ -12,13 +13,28 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PutBucketEncryptionCommand } from "@aws-sdk/client-s3";
-import { bucketHoldsObjectVersion } from "@werft-ai/storage";
+import { manifestRefFor } from "@werft-ai/platform";
+import {
+  CLAUDE_RUNTIME_FINGERPRINT,
+  ClaudeSessionStore,
+  claudeCheckpointCodec,
+} from "@werft-ai/runtime-claude";
+import type { CheckpointManifest, ObjectRef } from "@werft-ai/runtime-core";
+import {
+  bucketHoldsObjectVersion,
+  createCheckpointObjectStore,
+} from "@werft-ai/storage";
 import {
   createMemoryCheckpointObjectStore,
   localstackEnabled,
+  testDatabaseUrl,
   withLocalstackBucket,
+  withTempDatabase,
 } from "@werft-ai/testkit";
+import { createGitBundle } from "@werft-ai/testkit/git-bundle";
+import { Pool } from "pg";
 import { checkpointStorageConfigFromEnv } from "../apps/control-host/src/api/checkpoints.ts";
+import { refsOf } from "../scripts/lib/checkpoint-pins.ts";
 import {
   checkRender,
   decideUpgrade,
@@ -993,7 +1009,10 @@ exit 0
     let world: string;
     let carry: string;
 
-    async function installation(answers: Record<string, string>) {
+    async function installation(
+      answers: Record<string, string>,
+      bucket = BUCKET,
+    ) {
       const docker = await deployedSameWorker();
       world = join(dir, "world");
       carry = join(dir, "state", "upgrade-objects");
@@ -1001,6 +1020,11 @@ exit 0
       const all: Record<string, string> = {
         count: "2",
         "df-kb": "1000",
+        "inspect-env":
+          "AWS_DEFAULT_REGION=r\nAWS_ACCESS_KEY_ID=k\nAWS_SECRET_ACCESS_KEY=s",
+        "localstack-addr": "127.0.0.1:4566",
+        "manifest-refs": "sessions/s1/manifest.json",
+        "postgres-addr": "127.0.0.1:5432",
         "hash-release": "new",
         "hash-running": "new",
         localstack: "ls1",
@@ -1012,7 +1036,7 @@ exit 0
         await writeFile(join(world, name), value === "" ? "" : `${value}\n`);
       const render = JSON.stringify({
         services: {
-          api: { environment: { S3_BUCKET: BUCKET } },
+          api: { environment: { S3_BUCKET: bucket } },
           postgres: {
             environment: { POSTGRES_DB: "sessions", POSTGRES_USER: "postgres" },
           },
@@ -1028,14 +1052,17 @@ exit 0
             `esac
 case "$*" in
   *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
-  *"SELECT DISTINCT manifest_ref"*) echo sessions/s1/manifest.json ;;
+  *"SELECT DISTINCT manifest_ref"*) cat "${world}/manifest-refs" ;;
   *" ps -q localstack") cat "${world}/localstack" ;;
   *" ps -aq localstack") echo ls1 ;;
+  *" ps -aq postgres") echo pg1 ;;
   *" config --hash localstack") echo "localstack $(cat "${world}/hash-release")" ;;
   "inspect --format"*) cat "${world}/hash-running" ;;
-  "inspect -f"*) printf 'AWS_DEFAULT_REGION=r\\nAWS_ACCESS_KEY_ID=k\\nAWS_SECRET_ACCESS_KEY=s\\n' ;;
-  *" port localstack 4566") echo 127.0.0.1:4566 ;;
-  *" --force-recreate localstack") echo "0 0" > "${world}/versions"; cp "${world}/hash-release" "${world}/hash-running" ;;
+  "inspect -f"*) cat "${world}/inspect-env" ;;
+  *" port localstack 4566") cat "${world}/localstack-addr" ;;
+  *" port postgres 5432") cat "${world}/postgres-addr" ;;
+  *" --force-recreate localstack") echo "0 0" > "${world}/versions"; cp "${world}/hash-release" "${world}/hash-running"
+    [ ! -e "${world}/on-recreate" ] || sh "${world}/on-recreate" ;;
   *" postgres localstack") [ ! -e "${world}/recreated-anyway" ] || echo "0 0" > "${world}/versions" ;;
 esac
 exit 0`,
@@ -1048,7 +1075,7 @@ exit 0`,
 for last; do :; done
 case "$*" in
   *check-render*) exit 0 ;;
-  *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3" >> "${calls}" ;;
+  *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;;
 esac
 case "$*" in
   *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
@@ -1230,25 +1257,313 @@ exec "${process.execPath}" "$@"
         0o600,
       );
 
+      // The bucket the first run filled was whole: it stays, and only the
+      // re-pin runs again on it.
       await writeFile(calls, "");
       await writeFile(join(world, "count"), "2\n");
       const again = await upgrade();
+      expect(again.stderr).toContain(
+        `upgrade: ${BUCKET} already holds the 2 object(s) of the copy; LocalStack is not recreated`,
+      );
       expect(again.stderr).toContain(`upgrade: 2 object(s) back in ${BUCKET}`);
       expect(again.exitCode).toBe(0);
       expect(await steps()).toEqual([
         "stop writers",
         "up postgres",
-        "up --force-recreate localstack",
-        "object-store upload",
+        "object-store count",
         "checkpoint-pins repin",
         "object-store count",
         "up postgres localstack",
         "object-store versions",
         APPS,
       ]);
+      expect(await dockerCalls()).toContain(
+        `checkpoint-pins-cli.ts repin ${carry}/objects ${carry}/repinned`,
+      );
       await expect(stat(carry)).rejects.toThrow();
       expect(await pending()).toBe(false);
     });
+
+    test.each([
+      ["holds fewer objects than the copy", { count: "1" }],
+      ["is not this release's", { "hash-running": "old" }],
+    ])(
+      "run again on a LocalStack that %s, the upgrade recreates it and fills it from the copy",
+      async (_, rerun) => {
+        await installation({ count: "1", "hash-running": "old" });
+        expect((await upgrade()).exitCode).toBe(1);
+        await writeFile(calls, "");
+        for (const [name, value] of Object.entries({ count: "2", ...rerun }))
+          await writeFile(join(world, name), `${value}\n`);
+        const again = await upgrade();
+        expect(again.stderr).not.toContain("LocalStack is not recreated");
+        expect((await steps()).slice(0, 5)).toEqual(
+          [
+            "stop writers",
+            "up postgres",
+            ...("count" in rerun ? ["object-store count"] : []),
+            "up --force-recreate localstack",
+            "object-store upload",
+            "checkpoint-pins repin",
+          ].slice(0, 5),
+        );
+      },
+    );
+
+    // The same fake compose, with the real bun scripts on a real LocalStack
+    // bucket and a real PostgreSQL: an upgrade stopped at each point of the
+    // refill, then run again. Off rather than skipped without them, as above.
+    (localstackEnabled() && testDatabaseUrl() !== undefined
+      ? describe
+      : describe.skip)(
+      "run again after a stop, on LocalStack and PostgreSQL",
+      () => {
+        const bun = process.execPath;
+
+        // One committed checkpoint, as a locked finalize leaves it.
+        async function seedCheckpoint(
+          objects: ReturnType<typeof createCheckpointObjectStore>,
+          pool: Pool,
+        ) {
+          const sessionId = randomUUID();
+          const mirror = new ClaudeSessionStore({
+            generation: 1,
+            objects,
+            prefix: `sessions/${sessionId}/mirror`,
+          });
+          const engineSession = `sdk-${sessionId.slice(0, 8)}`;
+          await mirror.append(
+            { projectKey: "-workspace", sessionId: engineSession },
+            [{ type: "user", uuid: randomUUID(), message: { content: "hi" } }],
+          );
+          const captured = await mirror.captureTranscripts(engineSession);
+          if (captured === null) throw new Error("not captured");
+          const pin = async <T extends ObjectRef>(ref: T): Promise<T> => ({
+            ...ref,
+            version: (await objects.head(ref.key))?.version,
+          });
+          const manifestRef = manifestRefFor(
+            sessionId,
+            0,
+            "attempt-1",
+            randomUUID().replaceAll("-", ""),
+          );
+          const prefix = manifestRef.slice(0, manifestRef.lastIndexOf("/") + 1);
+          const bundle = await createGitBundle({ message: sessionId });
+          const bundleKey = `${prefix}workspace.bundle`;
+          await objects.putImmutable(bundleKey, bundle.bytes);
+          const manifest: CheckpointManifest = {
+            createdAt: new Date(0).toISOString(),
+            cwd: "/workspace",
+            engine: "claude",
+            resume: engineSession,
+            revision: 0,
+            runtime: {
+              ...CLAUDE_RUNTIME_FINGERPRINT,
+              profileSha256: "0".repeat(64),
+            },
+            sessionId,
+            transcripts: {
+              root: {
+                ...captured.root,
+                parts: await Promise.all(captured.root.parts.map(pin)),
+              },
+              subagents: {},
+            },
+            version: 2,
+            workspace: {
+              bundle: await pin({
+                bytes: bundle.bytes.byteLength,
+                key: bundleKey,
+                sha256: bundle.sha256,
+              }),
+              gitCommit: bundle.commit,
+              untracked: [],
+            },
+          };
+          const sealed = claudeCheckpointCodec.encode(manifest);
+          const put = await objects.putImmutable(manifestRef, sealed.bytes);
+          if (put.outcome !== "created")
+            throw new Error("manifest not created");
+          await pool.query(
+            `INSERT INTO sessions (id, owner_id, repo_url, branch, status, admission_state, checkpoint_revision)
+           VALUES ($1, 'owner-carry', 'https://example.invalid/app.git', 'main', 'stopped', 'stopped', 0)`,
+            [sessionId],
+          );
+          await pool.query(
+            `INSERT INTO checkpoints (session_id, revision, manifest_ref, manifest_sha256, manifest_version, versions_held)
+           VALUES ($1, 0, $2, $3, $4, true)`,
+            [sessionId, manifestRef, sealed.sha256, put.version],
+          );
+          return {
+            keys: [manifestRef, ...refsOf(manifest).map((ref) => ref.key)],
+            manifestRef,
+            sessionId,
+          };
+        }
+
+        test.each([
+          ["the count after the re-pin was off", "count-off", "kept"],
+          ["a stop right after the upload", "stop-after-upload", "recreated"],
+          ["a re-pin whose commit failed", "repin-commit-fails", "kept"],
+          [
+            "a stop after the count, before the copy went",
+            "stop-after-count",
+            "kept",
+          ],
+          [
+            "a stop after the count, then LocalStack recreated",
+            "stop-after-count",
+            "lost",
+          ],
+        ] as const)(
+          "after %s, the same upgrade comes back with the checkpoint restorable",
+          async (_, stop, bucketThen) => {
+            await withTempDatabase(async (database) => {
+              await withLocalstackBucket(
+                async (bucket) => {
+                  await bucket.s3.send(
+                    new PutBucketEncryptionCommand({
+                      Bucket: bucket.bucket,
+                      ServerSideEncryptionConfiguration: {
+                        Rules: [
+                          {
+                            ApplyServerSideEncryptionByDefault: {
+                              SSEAlgorithm: "AES256",
+                            },
+                          },
+                        ],
+                      },
+                    }),
+                  );
+                  const objects = createCheckpointObjectStore({
+                    bucket: bucket.bucket,
+                    client: bucket.s3,
+                  });
+                  const pool = new Pool({ connectionString: database.url });
+                  try {
+                    const seeded = await seedCheckpoint(objects, pool);
+                    const pg = new URL(database.url);
+                    const ls = new URL(bucket.env.endpoint);
+                    await installation(
+                      {
+                        "df-kb": "1000000",
+                        "hash-running": "old",
+                        "inspect-env": [
+                          `AWS_DEFAULT_REGION=${bucket.env.region}`,
+                          `AWS_ACCESS_KEY_ID=${bucket.env.accessKeyId}`,
+                          `AWS_SECRET_ACCESS_KEY=${bucket.env.secretAccessKey}`,
+                          `POSTGRES_USER=${decodeURIComponent(pg.username)}`,
+                          `POSTGRES_PASSWORD=${decodeURIComponent(pg.password)}`,
+                          `POSTGRES_DB=${database.name}`,
+                        ].join("\n"),
+                        "localstack-addr": `127.0.0.1:${ls.port || "4566"}`,
+                        "manifest-refs": seeded.manifestRef,
+                        "on-recreate": `"${bun}" "${join(repoRoot, "tests/fixtures/localstack-recreated.ts")}" "${bucket.bucket}"`,
+                        "postgres-addr": `127.0.0.1:${pg.port || "5432"}`,
+                        sessions: seeded.sessionId,
+                        [stop]: "1",
+                      },
+                      bucket.bucket,
+                    );
+                    // The real scripts; each stop happens once, where a run
+                    // interrupted there would have stopped.
+                    await writeFile(
+                      join(dir, "bin", "bun"),
+                      `#!/bin/sh
+case "$*" in *check-render*) exit 0 ;; esac
+case "$*" in *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3 $4 $5" >> "${calls}" ;; esac
+once() { [ -e "${world}/$1" ] && rm "${world}/$1"; }
+case "$*" in
+  *"object-store-cli.ts count")
+    if once count-off; then n="$("${bun}" "$@")" || exit 1; echo $((n + 1)); exit 0; fi
+    if once stop-after-count; then "${bun}" "$@" >/dev/null; exit 130; fi ;;
+  *"object-store-cli.ts upload "*)
+    if once stop-after-upload; then "${bun}" "$@" >/dev/null || exit 1; exit 130; fi ;;
+esac
+exec "${bun}" "$@"
+`,
+                      { mode: 0o755 },
+                    );
+                    if (stop === "repin-commit-fails") {
+                      await pool.query(`CREATE FUNCTION carry_stop() RETURNS trigger LANGUAGE plpgsql
+                      AS $$ BEGIN RAISE EXCEPTION 'stopped before the re-pin committed'; END $$`);
+                      await pool.query(
+                        "CREATE TRIGGER carry_stop BEFORE UPDATE ON checkpoints FOR EACH ROW EXECUTE FUNCTION carry_stop()",
+                      );
+                    }
+
+                    const stopped = await upgrade();
+                    expect(stopped.exitCode).toBe(1);
+                    expect(stopped.stderr).toContain(
+                      `the copy stays in ${carry} — run the same upgrade again`,
+                    );
+                    expect(await pending()).toBe(true);
+                    if (stop === "repin-commit-fails") {
+                      await pool.query(
+                        "DROP TRIGGER carry_stop ON checkpoints",
+                      );
+                    }
+                    if (bucketThen === "lost") await bucket.deletePrefix("");
+                    const versions = async () =>
+                      Promise.all(
+                        seeded.keys.map(
+                          async (key) => (await objects.head(key))?.version,
+                        ),
+                      );
+                    const before = await versions();
+
+                    await writeFile(calls, "");
+                    const again = await upgrade();
+                    expect(again.stderr).toContain("upgrade: done");
+                    expect(again.exitCode).toBe(0);
+                    const recreated = (await steps()).includes(
+                      "up --force-recreate localstack",
+                    );
+                    expect(recreated).toBe(bucketThen !== "kept");
+                    // A bucket the stopped run left whole is the one that stays.
+                    if (bucketThen === "kept")
+                      expect(await versions()).toEqual(before);
+                    await expect(stat(carry)).rejects.toThrow();
+                    expect(await pending()).toBe(false);
+
+                    const plans = Bun.spawnSync(
+                      [
+                        bun,
+                        "run",
+                        join(repoRoot, "scripts/lib/checkpoint-pins-cli.ts"),
+                        "plans",
+                      ],
+                      {
+                        cwd: repoRoot,
+                        env: {
+                          ...process.env,
+                          AWS_ACCESS_KEY_ID: bucket.env.accessKeyId,
+                          AWS_ENDPOINT_URL: bucket.env.endpoint,
+                          AWS_REGION: bucket.env.region,
+                          AWS_SECRET_ACCESS_KEY: bucket.env.secretAccessKey,
+                          DATABASE_URL: database.url,
+                          S3_BUCKET: bucket.bucket,
+                        },
+                      },
+                    );
+                    const out = plans.stdout.toString();
+                    expect(out).toContain(
+                      `PASS ${seeded.sessionId}@0 plan: ready under locked`,
+                    );
+                    expect(plans.exitCode).toBe(0);
+                  } finally {
+                    await pool.end();
+                  }
+                },
+                { objectLock: true, prefix: "test-ops-carry" },
+              );
+            });
+          },
+          180_000,
+        );
+      },
+    );
   });
 
   // A stack a compose down or a host restart left down. deploy refuses it (a
