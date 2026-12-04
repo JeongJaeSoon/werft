@@ -201,6 +201,40 @@ export const workspaceMcpKo = {
   "workspaceMcp.callback.signedOut":
     "그사이 콘솔 로그인이 끝나 연결을 마치지 못했습니다. 다시 로그인한 뒤 MCP 서버 화면에서 다시 연결하세요.",
   "workspaceMcp.callback.back": "MCP 서버로 돌아가기",
+  "workspaceMcp.toolRules.title": "도구 권한",
+  "workspaceMcp.toolRules.list": "{name}의 도구",
+  "workspaceMcp.toolRules.default.read_only":
+    "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
+  "workspaceMcp.toolRules.default.allow_all":
+    "설정 안 한 도구: 모두 허용(기존 서버 기본)",
+  "workspaceMcp.toolRules.defaultLegend": "설정 안 한 도구",
+  "workspaceMcp.toolRules.option.read_only": "읽기 허용·쓰기 차단",
+  "workspaceMcp.toolRules.option.allow_all": "모두 허용",
+  "workspaceMcp.toolRules.trust":
+    "읽기 허용은 서버가 알린 readOnlyHint를 그대로 믿습니다. 서버가 쓰기 도구를 읽기로 알리면 그 도구도 허용됩니다. 믿지 못하는 서버는 도구별로 막거나 서버를 끄세요.",
+  "workspaceMcp.toolRules.hint.read": "서버 표시: 읽기",
+  "workspaceMcp.toolRules.hint.write": "서버 표시: 쓰기",
+  "workspaceMcp.toolRules.allowed": "허용됨",
+  "workspaceMcp.toolRules.blocked": "차단됨",
+  "workspaceMcp.toolRules.choiceFor": "{name} 관리자 값",
+  "workspaceMcp.toolRules.choiceIs": "관리자 값: {choice}",
+  "workspaceMcp.toolRules.choice.follow": "기본값 따름",
+  "workspaceMcp.toolRules.choice.allow": "허용",
+  "workspaceMcp.toolRules.choice.block": "차단",
+  "workspaceMcp.toolRules.empty":
+    "읽은 도구가 없습니다. 연결한 뒤 도구를 다시 읽으면 도구마다 정할 수 있습니다.",
+  "workspaceMcp.toolRules.save": "도구 권한 저장",
+  "workspaceMcp.toolRules.saveFor": "{name} 도구 권한 저장",
+  "workspaceMcp.toolRules.saved":
+    "{name}의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 다음에 시작하는 세션부터 씁니다.",
+  "workspaceMcp.toolRules.unchanged":
+    "{name}의 도구 권한은 바뀐 것이 없습니다.",
+  "workspaceMcp.toolRules.dropped":
+    "서버에서 사라진 도구를 초안에서 뺐습니다: {name}",
+  "workspaceMcp.toolRules.unlistable":
+    "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 {hint} 값이 true나 false가 아닙니다: {value}",
+  "workspaceMcp.error.tool_unknown":
+    "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
     "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 다음에 시작하는 세션부터 씁니다.",
@@ -215,6 +249,21 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
+  "agentWorkspaceMcp.tools.title": "도구 권한",
+  "agentWorkspaceMcp.tools.list": "{name}의 도구",
+  "agentWorkspaceMcp.tools.hint":
+    "에이전트에서는 막기만 더할 수 있습니다. 워크스페이스에서 막은 도구는 어드민이 설정 > MCP 서버에서 허용합니다.",
+  "agentWorkspaceMcp.tools.workspaceBlocked": "워크스페이스에서 차단",
+  "agentWorkspaceMcp.tools.block": "이 에이전트에서 막기",
+  "agentWorkspaceMcp.tools.blockFor": "{name} 이 에이전트에서 막기",
+  "agentWorkspaceMcp.tools.saved":
+    "{name}에서 이 에이전트가 막은 도구를 저장했습니다. 실행 중인 세션에서도 다음 호출부터 거절됩니다.",
+  "agentWorkspaceMcp.tools.unchanged":
+    "{name}에서 이 에이전트가 막은 도구는 바뀐 것이 없습니다.",
+  "agentWorkspaceMcp.error.agent_cannot_allow":
+    "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
+  "agentWorkspaceMcp.error.tool_unknown":
+    "서버의 도구 목록에 없는 도구입니다. 새로고침하세요.",
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
@@ -420,6 +469,40 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.callback.signedOut":
     "Your console sign-in ended meanwhile, so the connection was not finished. Sign in again, then connect again from the MCP servers page.",
   "workspaceMcp.callback.back": "Back to MCP servers",
+  "workspaceMcp.toolRules.title": "Tool access",
+  "workspaceMcp.toolRules.list": "Tools of {name}",
+  "workspaceMcp.toolRules.default.read_only":
+    "Tools not set: read allowed, write blocked (new server default)",
+  "workspaceMcp.toolRules.default.allow_all":
+    "Tools not set: all allowed (existing server default)",
+  "workspaceMcp.toolRules.defaultLegend": "Tools not set",
+  "workspaceMcp.toolRules.option.read_only": "Allow read, block write",
+  "workspaceMcp.toolRules.option.allow_all": "Allow all",
+  "workspaceMcp.toolRules.trust":
+    "Read allowance trusts the readOnlyHint the server reports: a write tool the server reports as read-only is allowed too. For a server you do not trust, block tools one by one or turn the server off.",
+  "workspaceMcp.toolRules.hint.read": "Server says: read",
+  "workspaceMcp.toolRules.hint.write": "Server says: write",
+  "workspaceMcp.toolRules.allowed": "Allowed",
+  "workspaceMcp.toolRules.blocked": "Blocked",
+  "workspaceMcp.toolRules.choiceFor": "Admin setting for {name}",
+  "workspaceMcp.toolRules.choiceIs": "Admin setting: {choice}",
+  "workspaceMcp.toolRules.choice.follow": "Follow default",
+  "workspaceMcp.toolRules.choice.allow": "Allow",
+  "workspaceMcp.toolRules.choice.block": "Block",
+  "workspaceMcp.toolRules.empty":
+    "No tools read yet. Connect and read the tools again to set each one.",
+  "workspaceMcp.toolRules.save": "Save tool access",
+  "workspaceMcp.toolRules.saveFor": "Save tool access of {name}",
+  "workspaceMcp.toolRules.saved":
+    "Saved the tool access of {name}. A blocked tool is refused from its next call, even in a running session; an allowed tool reaches sessions that start after this.",
+  "workspaceMcp.toolRules.unchanged":
+    "Nothing changed in the tool access of {name}.",
+  "workspaceMcp.toolRules.dropped":
+    "Removed from your draft, as the server no longer lists it: {name}",
+  "workspaceMcp.toolRules.unlistable":
+    "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The {hint} of tool {tool} is not true or false: {value}",
+  "workspaceMcp.error.tool_unknown":
+    "A tool is not in the server's tool list. Read the tools again, then save.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
     "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there from the next session that starts.",
@@ -435,6 +518,21 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
+  "agentWorkspaceMcp.tools.title": "Tool access",
+  "agentWorkspaceMcp.tools.list": "Tools of {name}",
+  "agentWorkspaceMcp.tools.hint":
+    "An agent can only add blocks. A tool the workspace blocks is allowed by an admin in Settings > MCP servers.",
+  "agentWorkspaceMcp.tools.workspaceBlocked": "Blocked by the workspace",
+  "agentWorkspaceMcp.tools.block": "Block for this agent",
+  "agentWorkspaceMcp.tools.blockFor": "Block {name} for this agent",
+  "agentWorkspaceMcp.tools.saved":
+    "Saved the tools of {name} this agent blocks. They are refused from the next call, even in a running session.",
+  "agentWorkspaceMcp.tools.unchanged":
+    "Nothing changed in the tools of {name} this agent blocks.",
+  "agentWorkspaceMcp.error.agent_cannot_allow":
+    "An agent cannot widen a tool to allowed; it can only add blocks.",
+  "agentWorkspaceMcp.error.tool_unknown":
+    "That tool is not in the server's tool list. Reload.",
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
@@ -643,6 +741,41 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.callback.signedOut":
     "その間にコンソールのログインが終わったため、接続を完了できませんでした。ログインし直してから MCP サーバー画面で再接続してください。",
   "workspaceMcp.callback.back": "MCP サーバーに戻る",
+  "workspaceMcp.toolRules.title": "ツールの権限",
+  "workspaceMcp.toolRules.list": "{name} のツール",
+  "workspaceMcp.toolRules.default.read_only":
+    "設定していないツール: 読み取りを許可・書き込みをブロック（新しいサーバーの既定）",
+  "workspaceMcp.toolRules.default.allow_all":
+    "設定していないツール: すべて許可（既存サーバーの既定）",
+  "workspaceMcp.toolRules.defaultLegend": "設定していないツール",
+  "workspaceMcp.toolRules.option.read_only":
+    "読み取りを許可・書き込みをブロック",
+  "workspaceMcp.toolRules.option.allow_all": "すべて許可",
+  "workspaceMcp.toolRules.trust":
+    "読み取りの許可はサーバーが申告する readOnlyHint をそのまま信頼します。サーバーが書き込みツールを読み取りと申告すると、そのツールも許可されます。信頼できないサーバーは、ツールごとにブロックするかサーバーをオフにしてください。",
+  "workspaceMcp.toolRules.hint.read": "サーバー申告: 読み取り",
+  "workspaceMcp.toolRules.hint.write": "サーバー申告: 書き込み",
+  "workspaceMcp.toolRules.allowed": "許可",
+  "workspaceMcp.toolRules.blocked": "ブロック",
+  "workspaceMcp.toolRules.choiceFor": "{name} の管理者の設定",
+  "workspaceMcp.toolRules.choiceIs": "管理者の設定: {choice}",
+  "workspaceMcp.toolRules.choice.follow": "既定に従う",
+  "workspaceMcp.toolRules.choice.allow": "許可",
+  "workspaceMcp.toolRules.choice.block": "ブロック",
+  "workspaceMcp.toolRules.empty":
+    "読み込んだツールがありません。接続してツールを再読み込みすると、ツールごとに設定できます。",
+  "workspaceMcp.toolRules.save": "ツールの権限を保存",
+  "workspaceMcp.toolRules.saveFor": "{name} のツールの権限を保存",
+  "workspaceMcp.toolRules.saved":
+    "{name} のツールの権限を保存しました。ブロックしたツールは実行中のセッションでも次の呼び出しから拒否され、許可したツールは次に始まるセッションから使えます。",
+  "workspaceMcp.toolRules.unchanged":
+    "{name} のツールの権限に変更はありません。",
+  "workspaceMcp.toolRules.dropped":
+    "サーバーから消えたツールを下書きから外しました: {name}",
+  "workspaceMcp.toolRules.unlistable":
+    "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の {hint} が true でも false でもありません: {value}",
+  "workspaceMcp.error.tool_unknown":
+    "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
     "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは次に始まるセッションから使えます。",
@@ -657,4 +790,19 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",
+  "agentWorkspaceMcp.tools.title": "ツールの権限",
+  "agentWorkspaceMcp.tools.list": "{name} のツール",
+  "agentWorkspaceMcp.tools.hint":
+    "エージェントではブロックを足すことだけができます。ワークスペースでブロックしたツールは、管理者が設定 > MCP サーバーで許可します。",
+  "agentWorkspaceMcp.tools.workspaceBlocked": "ワークスペースでブロック",
+  "agentWorkspaceMcp.tools.block": "このエージェントでブロック",
+  "agentWorkspaceMcp.tools.blockFor": "{name} をこのエージェントでブロック",
+  "agentWorkspaceMcp.tools.saved":
+    "{name} でこのエージェントがブロックするツールを保存しました。実行中のセッションでも次の呼び出しから拒否されます。",
+  "agentWorkspaceMcp.tools.unchanged":
+    "{name} でこのエージェントがブロックするツールに変更はありません。",
+  "agentWorkspaceMcp.error.agent_cannot_allow":
+    "エージェントではツールを許可に広げられません。ブロックを足すことだけができます。",
+  "agentWorkspaceMcp.error.tool_unknown":
+    "サーバーのツール一覧にないツールです。再読み込みしてください。",
 };

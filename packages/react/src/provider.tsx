@@ -16,6 +16,7 @@ import {
 } from "react";
 import {
   defaultMessages,
+  LOCALES,
   type Locale,
   type ModuleMessageKey,
   type ModuleMessages,
@@ -64,6 +65,20 @@ export interface WerftContextValue {
   readonly eventRetry?: RetryTiming;
 }
 
+/**
+ * The full tag first, then its language part, ignoring case: a host that
+ * passes `navigator.language` gets en for en-US. A locale the types do not
+ * allow reads in Korean, not as blanks.
+ */
+function catalogFor(locale: string): ModuleMessages {
+  const tag = String(locale).toLowerCase();
+  const language = tag.split("-")[0];
+  const found =
+    LOCALES.find((known) => known === tag) ??
+    LOCALES.find((known) => known === language);
+  return defaultMessages[found ?? "ko"];
+}
+
 const WerftContext = createContext<WerftContextValue | null>(null);
 
 /**
@@ -83,7 +98,7 @@ export function WerftProvider({
     () => ({
       client,
       locale,
-      messages: { ...defaultMessages[locale], ...messages },
+      messages: { ...catalogFor(locale), ...messages },
       renderLink,
       ...(onUnauthorized ? { onUnauthorized } : {}),
       ...(eventRetry ? { eventRetry } : {}),
@@ -129,6 +144,20 @@ export function QueryScopeProvider({
       <Fragment key={`${actor}\n${workspace}`}>{children}</Fragment>
     </WerftContext>
   );
+}
+
+/**
+ * The provider's messages, or the Korean defaults outside one: a component
+ * drawn without a provider still reads in words.
+ */
+export function useModuleMessages(): ModuleMessages {
+  return useContext(WerftContext)?.messages ?? defaultMessages.ko;
+}
+
+/** The provider's locale, Korean outside one or for an unsupported one. */
+export function useModuleLocale(): Locale {
+  const locale = useContext(WerftContext)?.locale;
+  return locale && Object.hasOwn(defaultMessages, locale) ? locale : "ko";
 }
 
 export function useWerft(): WerftContextValue {

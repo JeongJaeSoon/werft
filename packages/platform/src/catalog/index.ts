@@ -76,4 +76,12 @@ export {
   placementRefusal,
   storedRuntimeRuns,
 } from "./placement.ts";
+export {
+  SMALL_CALL_PATH,
+  type SmallCallMessage,
+  smallCallBody,
+  smallCallHeaders,
+  smallCallText,
+  smallCallUrl,
+} from "./small-call.ts";
 export type { ToolCatalogs } from "./tool-names.ts";

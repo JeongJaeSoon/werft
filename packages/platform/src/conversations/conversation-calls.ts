@@ -19,12 +19,12 @@ import {
   connectionModels,
   connectionOf,
   type SessionCatalog,
+  SMALL_CALL_PATH,
 } from "../catalog/index.ts";
-import type { ConversationTurnSurfaceSubject } from "../conversations/index.ts";
+import { type BudgetRoot, meteredCallReserve } from "../limits/index.ts";
 import type { ConversationTurnOutcome } from "../ports/conversation-turn-queue.ts";
 import { hashToken } from "../token-hash.ts";
-import type { BudgetRoot } from "./budget-accounts.ts";
-import type { PriceSource, ProviderUsage } from "./model-prices.ts";
+import type { ConversationTurnSurfaceSubject } from "./conversation-tasks.ts";
 import type {
   ConversationCallIssue,
   ConversationCallStore,
@@ -33,7 +33,6 @@ import type {
   ConversationTurnPermitIssue,
   ConversationUnsolicitedTurnIssue,
 } from "./ports/conversation-call-store.ts";
-import { priceReservation, reservationTokens } from "./reservations.ts";
 
 export const CONVERSATION_CALL_TOKEN_PREFIX = "wec_";
 // A conversation turn's permit, good for each of its calls while it runs.
@@ -42,7 +41,7 @@ export const CONVERSATION_TURN_PERMIT_TOKEN_PREFIX = "wct_";
 // released by the reconciler; one in use is cut by the proxy's regrant.
 export const CONVERSATION_CALL_TOKEN_TTL_MS = 2 * 60_000;
 // The one route a conversation call takes.
-export const CONVERSATION_CALL_PATH = "/v1/messages";
+export const CONVERSATION_CALL_PATH = SMALL_CALL_PATH;
 
 // An operator's own call is charged as an operator key's and keyed under
 // this prefix, which is how its ledger row is told from every other call's:
@@ -85,38 +84,8 @@ export function conversationTurnLimitReached(
   return limit === undefined ? null : { limit, by: "runner" };
 }
 
-/**
- * What a conversation call may use at most: its request's bytes read as
- * input tokens, as the proxy's open estimates them, and its output cap.
- * Unknown speed and region price as the dearest. A model nothing prices
- * reserves no amount, only its tokens (`pricedBy` says so).
- */
-export function conversationCallReserve(call: {
-  model: string;
-  maxTokens: number;
-  maxRequestBytes: number;
-}): { costUsd: number; tokens: number; pricedBy: PriceSource } {
-  const usage: ProviderUsage = {
-    model: call.model,
-    inputTokens: call.maxRequestBytes,
-    outputTokens: call.maxTokens,
-    cacheCreationInputTokens: 0,
-    cacheCreation1hInputTokens: 0,
-    cacheReadInputTokens: 0,
-    speed: "unknown",
-    inferenceGeo: "unknown",
-    webSearchRequests: 0,
-    webFetchRequests: 0,
-    codeExecutionRequests: 0,
-    estimated: true,
-  };
-  const priced = priceReservation(usage);
-  return {
-    costUsd: priced.costUsd,
-    tokens: reservationTokens(usage),
-    pricedBy: priced.pricedBy,
-  };
-}
+/** What a conversation call may use at most, as any metered call. */
+export const conversationCallReserve = meteredCallReserve;
 
 export type ConversationTurnPermitIssued =
   | {

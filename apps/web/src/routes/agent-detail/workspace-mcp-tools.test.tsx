@@ -1,0 +1,230 @@
+import { describe, expect, test } from "bun:test";
+import type { AgentWorkspaceMcpServer } from "@werft-ai/contracts";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  RECEIPT_ID,
+  USER_ID,
+} from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const ACCESS = `/agents/${AGENT_ID}?tab=access`;
+const SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
+const SERVER_ID = "3f2b1c4d-0000-4000-8000-000000000001";
+const TOOLS = `${SERVERS}/${SERVER_ID}/tools`;
+
+function server(
+  over: Partial<AgentWorkspaceMcpServer> = {},
+): AgentWorkspaceMcpServer {
+  return {
+    server_id: SERVER_ID,
+    name: "wiki",
+    on: true,
+    state: "active",
+    connected_by: { user_id: USER_ID, display_name: "Owner" },
+    tool_count: 3,
+    tool_default: "read_only",
+    tools: [
+      {
+        name: "search",
+        read_only: true,
+        workspace_allowed: true,
+        agent_blocked: true,
+      },
+      {
+        name: "edit_page",
+        read_only: false,
+        workspace_allowed: true,
+        agent_blocked: false,
+      },
+      {
+        name: "delete_page",
+        read_only: false,
+        workspace_allowed: false,
+        agent_blocked: false,
+      },
+    ],
+    ...over,
+  };
+}
+
+async function opened() {
+  const mcp = (
+    await screen.findByRole("heading", { name: "워크스페이스 MCP 서버" })
+  ).closest("section") as HTMLElement;
+  const user = await setupUser();
+  await user.click(await within(mcp).findByText("도구 권한"));
+  return { mcp, user };
+}
+
+describe("에이전트의 워크스페이스 MCP 도구", () => {
+  test("blocking a tool sends every tool the agent blocks on that server", async () => {
+    const { api } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`PUT ${TOOLS}`]: () =>
+        json(200, {
+          servers: {
+            items: [
+              server({
+                tools: server().tools.map((tool) => ({
+                  ...tool,
+                  agent_blocked: tool.name !== "delete_page",
+                })),
+              }),
+            ],
+            limit: 8,
+          },
+          receipt_id: RECEIPT_ID,
+        }),
+    });
+    const { mcp, user } = await opened();
+    expect(mcp.textContent).toContain(
+      "설정 안 한 도구: 읽기 허용·쓰기 차단(새 서버 기본)",
+    );
+    await user.click(
+      within(mcp).getByRole("checkbox", {
+        name: "edit_page 이 에이전트에서 막기",
+      }),
+    );
+    expect(
+      await within(mcp).findByText(
+        "wiki에서 이 에이전트가 막은 도구를 저장했습니다. 실행 중인 세션에서도 다음 호출부터 거절됩니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      api.calls
+        .filter((call) => call.method === "PUT" && call.path === TOOLS)
+        .map((call) => call.body),
+    ).toEqual([{ tool_choices: { search: "block", edit_page: "block" } }]);
+    expect(
+      within(mcp)
+        .getByRole("checkbox", { name: "edit_page 이 에이전트에서 막기" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
+  test("nothing on the agent's screen widens a tool to allowed", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+    });
+    const { mcp } = await opened();
+    const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
+    const deleted = within(tools)
+      .getAllByRole("listitem")
+      .find((item) => item.textContent?.includes("delete_page")) as HTMLElement;
+    expect(deleted.textContent).toContain("워크스페이스에서 차단");
+    expect(within(deleted).queryAllByRole("checkbox")).toEqual([]);
+    expect(
+      within(tools)
+        .getAllByRole("checkbox")
+        .map((box) => box.getAttribute("aria-label")),
+    ).toEqual([
+      "search 이 에이전트에서 막기",
+      "edit_page 이 에이전트에서 막기",
+    ]);
+    expect(within(tools).queryAllByRole("combobox")).toEqual([]);
+    expect(within(tools).queryAllByRole("radio")).toEqual([]);
+    expect(within(tools).queryAllByRole("button")).toEqual([]);
+  });
+
+  test("each tool shows whether the server says it reads or writes", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+    });
+    const { mcp } = await opened();
+    const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
+    const [search, edit, remove] = within(tools).getAllByRole("listitem");
+    expect(search?.textContent).toContain("서버 표시: 읽기");
+    expect(search?.textContent).not.toContain("서버 표시: 쓰기");
+    expect(edit?.textContent).toContain("서버 표시: 쓰기");
+    expect(edit?.textContent).not.toContain("서버 표시: 읽기");
+    expect(remove?.textContent).toContain("서버 표시: 쓰기");
+  });
+
+  test("a tool's name draws as text, never as markup", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server({
+              tools: [
+                {
+                  name: "<img src=x onerror=alert(1)><b>t</b>",
+                  read_only: true,
+                  workspace_allowed: true,
+                  agent_blocked: false,
+                },
+              ],
+            }),
+          ],
+          limit: 8,
+        }),
+    });
+    const { mcp } = await opened();
+    const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
+    expect(tools.textContent).toContain("<img src=x onerror=alert(1)><b>t</b>");
+    expect(tools.querySelectorAll("img, b").length).toBe(0);
+  });
+
+  test("someone who does not manage the agent sees the tools and cannot block", async () => {
+    const { api } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      // A member outside the managing team: its members manage the agent.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+    });
+    const { mcp, user } = await opened();
+    const box = within(mcp).getByRole("checkbox", {
+      name: "edit_page 이 에이전트에서 막기",
+    });
+    expect(box.hasAttribute("disabled")).toBe(true);
+    await user.click(box);
+    expect(api.calls.filter((call) => call.method === "PUT")).toEqual([]);
+  });
+
+  test("a refused block says why and reads the list again", async () => {
+    const { api } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+      [`PUT ${TOOLS}`]: () =>
+        apiError(400, "BAD_REQUEST", "refused", false, {
+          field: "tool_choices.edit_page",
+          reason_code: "agent_cannot_allow",
+        }),
+    });
+    const { mcp, user } = await opened();
+    await user.click(
+      within(mcp).getByRole("checkbox", {
+        name: "edit_page 이 에이전트에서 막기",
+      }),
+    );
+    expect(
+      await within(mcp).findByText(
+        "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
+      ),
+    ).toBeDefined();
+    await waitFor(() =>
+      expect(
+        api.calls.filter((c) => c.method === "GET" && c.path === SERVERS)
+          .length,
+      ).toBe(2),
+    );
+  });
+});

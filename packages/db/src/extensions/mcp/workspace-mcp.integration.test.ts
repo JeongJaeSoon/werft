@@ -653,6 +653,7 @@ integration("workspace MCP servers on PostgreSQL", () => {
         generation,
         tools: [{ name: "search", description: null, readOnly: true }],
         skipped: 0,
+        unlistable: null,
         readAt: new Date(),
       });
     const saved = await save(admin, server.connection.generation);
@@ -692,10 +693,55 @@ integration("workspace MCP servers on PostgreSQL", () => {
           generation: 1,
           tools: [],
           skipped: 0,
+          unlistable: null,
           readAt: new Date(),
         })
       ).outcome,
     ).toBe("not_found");
+  });
+
+  test("a tool sessions cannot list is kept with the list and goes with the next read", async () => {
+    const { ws, admin } = await team();
+    const server = await connectedOAuth(ws, admin);
+    const save = (
+      unlistable: { tool: string; hint: string; value: string } | null,
+    ) =>
+      store.saveTools({
+        ...asUser(ws, admin),
+        workspaceId: ws,
+        serverId: server.id,
+        generation: server.connection.generation,
+        tools: [
+          { name: "search", description: null, readOnly: true },
+          { name: "h_str", description: null, readOnly: false },
+        ],
+        skipped: 0,
+        unlistable,
+        readAt: new Date(),
+      });
+    const saved = await save({
+      tool: "h_str",
+      hint: "readOnlyHint",
+      value: '"true"',
+    });
+    if (saved.outcome !== "saved") throw new Error(saved.outcome);
+    expect(saved.record.toolsUnlistable).toEqual({
+      tool: "h_str",
+      hint: "readOnlyHint",
+      value: '"true"',
+    });
+    expect(saved.record.tools).toEqual([
+      { name: "search", description: null },
+      { name: "h_str", description: null },
+    ]);
+    expect((await store.get(ws, server.id))?.toolsUnlistable).toEqual({
+      tool: "h_str",
+      hint: "readOnlyHint",
+      value: '"true"',
+    });
+    const fixed = await save(null);
+    if (fixed.outcome !== "saved") throw new Error(fixed.outcome);
+    expect(fixed.record.toolsUnlistable).toBeNull();
   });
 
   test("a refresh stores what it decided under the lock", async () => {

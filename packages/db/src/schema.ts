@@ -118,6 +118,7 @@ import {
   MCP_RESERVED_SERVER_NAMES,
   MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_HARVEST_REFUSAL_CAUSE_VALUES,
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   MEMORY_PATH_MAX_DEPTH,
@@ -127,6 +128,7 @@ import {
   MEMORY_TITLE_MAX_LENGTH,
   MEMORY_TOMBSTONE_KIND_VALUES,
   MEMORY_WRITE_POLICY_VALUES,
+  type MemoryHarvestRefusalCause,
   OPEN_PUSH_REQUEST_STATES,
   PAUSE_REASON_VALUES,
   PENDING_ACHIEVEMENT_JUDGMENT_STATUSES,
@@ -206,6 +208,7 @@ import type {
   SurfaceOutboxStatus,
   WorkspaceMcpOAuthPin,
   WorkspaceMcpTool,
+  WorkspaceMcpUnlistableTool,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -4937,7 +4940,17 @@ export const workspaceMcpServers = pgTable(
      */
     network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
-    tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
+    /**
+     * The first entry may carry `unlistable`, the list's tool whose hint
+     * sessions cannot read; a release that keeps no such note rewrites the
+     * list without it.
+     */
+    tools: jsonb()
+      .$type<
+        (WorkspaceMcpTool & { unlistable?: WorkspaceMcpUnlistableTool })[]
+      >()
+      .notNull()
+      .default([]),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**
@@ -9406,6 +9419,9 @@ export const memoryHarvestRefusals = pgTable(
     path: text().notNull(),
     bodySha256: text("body_sha256").notNull(),
     reason: text().notNull(),
+    // How a `size` refusal came; null for every other reason and for a row
+    // from before it was recorded.
+    cause: text().$type<MemoryHarvestRefusalCause>(),
     sessionId: uuid("session_id"),
     turnId: bigint("turn_id", { mode: "number" }),
     firstAt: timestamp("first_at", { withTimezone: true })
@@ -9431,6 +9447,10 @@ export const memoryHarvestRefusals = pgTable(
     check(
       "memory_harvest_refusals_reason_check",
       sql`${table.reason} IN (${sqlLiterals([...MEMORY_HARVEST_REFUSAL_REASON_VALUES, ...MEMORY_HARVEST_TURN_REFUSAL_VALUES])})`,
+    ),
+    check(
+      "memory_harvest_refusals_cause_check",
+      sql`${table.cause} IS NULL OR (${table.reason} = 'size' AND ${table.cause} IN (${sqlLiterals(MEMORY_HARVEST_REFUSAL_CAUSE_VALUES)}))`,
     ),
     check(
       "memory_harvest_refusals_path_check",

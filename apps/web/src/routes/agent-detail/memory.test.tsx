@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import { apiError, json, me } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -7,6 +8,8 @@ const { renderAt, screen, waitFor, within } = await appHarness();
 
 const TAB = `/agents/${AGENT_ID}?tab=memory`;
 const REFUSALS = `/v1/agents/${AGENT_ID}/memory/refusals`;
+const HELD = `/v1/agents/${AGENT_ID}/memory/held`;
+const INDEX = `/v1/agents/${AGENT_ID}/memory/index`;
 const RLO = String.fromCodePoint(0x202e);
 const LRI = String.fromCodePoint(0x2066);
 
@@ -35,12 +38,14 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             {
               path: "(turn)",
               reason: "turn_not_read_write",
+              cause: null,
               first_at: "2026-12-03T00:00:09.000Z",
               last_at: "2026-12-03T00:00:09.000Z",
             },
             {
               path: "notes/keys.md",
               reason: "secret",
+              cause: null,
               first_at: "2026-12-02T00:00:00.000Z",
               last_at: "2026-12-02T00:00:05.000Z",
             },
@@ -68,6 +73,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             {
               path: `notes/${RLO}dm.txt${LRI}.md`,
               reason: "path",
+              cause: null,
               first_at: "2026-12-03T00:00:00.000Z",
               last_at: "2026-12-03T00:00:00.000Z",
             },
@@ -125,24 +131,28 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             {
               path: "n".repeat(200),
               reason: "path",
+              cause: null,
               first_at: at,
               last_at: at,
             },
             {
               path: "m".repeat(199),
               reason: "path",
+              cause: null,
               first_at: at,
               last_at: at,
             },
             {
               path: "😀".repeat(200),
               reason: "path",
+              cause: null,
               first_at: at,
               last_at: at,
             },
             {
               path: "😀".repeat(100),
               reason: "path",
+              cause: null,
               first_at: at,
               last_at: at,
             },
@@ -173,12 +183,14 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             {
               path: "col%FFx.md",
               reason: "size",
+              cause: null,
               first_at: "2026-12-03T00:00:09.000Z",
               last_at: "2026-12-03T00:00:09.000Z",
             },
             {
               path: "col%FFx.md",
               reason: "path",
+              cause: null,
               first_at: "2026-12-03T00:00:05.000Z",
               last_at: "2026-12-03T00:00:05.000Z",
             },
@@ -188,11 +200,11 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     });
     const [size, path] = (await rowsOf(2)) as [HTMLElement, HTMLElement];
     expect(size.textContent).toContain("col%FFx.md");
-    expect(size.textContent).toContain("파일 크기 한도를 넘음");
+    expect(size.textContent).toContain("까닭을 기록하기 전의 거절(옛 판)");
     expect(size.textContent).not.toContain("기억 파일이 될 수 없는 경로");
     expect(path.textContent).toContain("col%FFx.md");
     expect(path.textContent).toContain("기억 파일이 될 수 없는 경로");
-    expect(path.textContent).not.toContain("파일 크기 한도를 넘음");
+    expect(path.textContent).not.toContain("32KiB 넘음");
   });
 
   test("a folder that could not be read as a whole says so, a folder inside it does not", async () => {
@@ -203,8 +215,20 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       [`GET ${REFUSALS}`]: () =>
         json(200, {
           items: [
-            { path: "(turn)", reason: "path", first_at: at, last_at: at },
-            { path: "notes/", reason: "path", first_at: at, last_at: at },
+            {
+              path: "(turn)",
+              reason: "path",
+              cause: null,
+              first_at: at,
+              last_at: at,
+            },
+            {
+              path: "notes/",
+              reason: "path",
+              cause: null,
+              first_at: at,
+              last_at: at,
+            },
           ],
           next_cursor: null,
         }),
@@ -229,12 +253,14 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
             {
               path: "<img src=x onerror=1>.md",
               reason: "path",
+              cause: null,
               first_at: at,
               last_at: at,
             },
             {
               path: "<script>alert(1)</script>/<b>x</b>.md",
               reason: "path",
+              cause: null,
               first_at: at,
               last_at: at,
             },
@@ -249,5 +275,261 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
       "<script>alert(1)</script>/<b>x</b>.md",
     );
     expect(script.querySelector("script, b")).toBeNull();
+  });
+
+  test("a size refusal says which body was over, and one recorded before the cause was says it is not known", async () => {
+    const at = "2026-12-03T00:00:00.000Z";
+    const row = (path: string, cause: string | null) => ({
+      path,
+      reason: "size",
+      cause,
+      first_at: at,
+      last_at: at,
+    });
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            row("a.md", "handed_in"),
+            row("b.md", "merged"),
+            row("c.md", "held_apart"),
+            row("d.md", null),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const [handed, merged, apart, old] = (await rowsOf(4)) as HTMLElement[];
+    expect(handed?.textContent).toContain(
+      "넘긴 본문이 비어 있거나 32KiB를 넘음",
+    );
+    expect(merged?.textContent).toContain(
+      "다른 세션의 변경과 합친 본문이 32KiB를 넘음",
+    );
+    expect(apart?.textContent).toContain(
+      "다른 세션의 변경과 맞출 수 없어 따로 둠",
+    );
+    expect(old?.textContent).toContain("까닭을 기록하기 전의 거절(옛 판)");
+    expect(old?.textContent).not.toContain("32KiB");
+    for (const one of [handed, merged, apart]) {
+      expect(one?.textContent).not.toContain("옛 판");
+    }
+  });
+
+  test.each([
+    [
+      "en",
+      "Not taken into memory",
+      "The handed-in text was empty or over 32 KiB",
+      "Refused before reasons were recorded (older version)",
+    ],
+    [
+      "ja",
+      "取り込まなかった記録",
+      "渡された本文が空、または32KiBを超えた",
+      "理由を記録する前の拒否（旧版）",
+    ],
+  ] as const)(
+    "%s 화면도 넘긴 본문과 옛 기록의 문구를 그대로 보인다",
+    async (locale, title, handedIn, older) => {
+      const at = "2026-12-03T00:00:00.000Z";
+      const row = (path: string, cause: string | null) => ({
+        path,
+        reason: "size",
+        cause,
+        first_at: at,
+        last_at: at,
+      });
+      renderAt(
+        TAB,
+        {
+          ...agentServer().routes,
+          "GET /v1/auth/me": () => json(200, me()),
+          [`GET ${REFUSALS}`]: () =>
+            json(200, {
+              items: [row("a.md", "handed_in"), row("d.md", null)],
+              next_cursor: null,
+            }),
+        },
+        locale,
+      );
+      const list = await screen.findByRole("table", { name: title });
+      const [handed, old] = await waitFor(() => {
+        const found = within(list).getAllByRole("row").slice(1);
+        expect(found.length).toBe(2);
+        return found;
+      });
+      expect(handed?.textContent).toContain(handedIn);
+      expect(old?.textContent).toContain(older);
+      expect(old?.textContent).not.toContain("32");
+    },
+  );
+
+  test("a held revision shows when, why, its path and turn, and its body opens alone, read-only, with hidden characters named", async () => {
+    const user = await setupUser();
+    const document = "019a0000-0000-7000-8000-0000000000d1";
+    const session = "019a0000-0000-7000-8000-0000000000e1";
+    const bodies: string[] = [];
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () =>
+        json(200, {
+          items: [
+            {
+              document_id: document,
+              path: "plan.md",
+              revision: 2,
+              cause: "held_apart",
+              session_id: session,
+              turn_id: 3,
+              created_at: "2026-12-03T00:00:00.000Z",
+            },
+            {
+              document_id: "019a0000-0000-7000-8000-0000000000d2",
+              path: "notes/held.md",
+              revision: 1,
+              cause: "instructions",
+              session_id: null,
+              turn_id: null,
+              created_at: "2026-12-02T00:00:00.000Z",
+            },
+          ],
+          next_cursor: null,
+        }),
+      [`GET ${HELD}/${document}/2`]: () => {
+        bodies.push("plan.md");
+        return json(200, {
+          document_id: document,
+          path: "plan.md",
+          revision: 2,
+          cause: "held_apart",
+          session_id: session,
+          turn_id: 3,
+          created_at: "2026-12-03T00:00:00.000Z",
+          body: `# Plan\n- mine ${RLO}x\n`,
+        });
+      },
+    });
+    const list = (await screen.findByRole("table", {
+      name: "따로 둔 기록",
+    })) as HTMLElement;
+    expect(screen.getByRole("heading", { name: "따로 둔 기록" })).toBeTruthy();
+    const [apart, held] = within(list).getAllByRole("row").slice(1);
+    expect(apart?.textContent).toContain("plan.md");
+    expect(apart?.textContent).toContain("다른 세션의 변경과 맞출 수 없음");
+    expect(
+      within(apart as HTMLElement)
+        .getByRole("link", { name: "턴 3" })
+        .getAttribute("href"),
+    ).toBe(`/sessions/${session}`);
+    expect(held?.textContent).toContain("notes/held.md");
+    expect(held?.textContent).toContain(
+      "지시문이나 숨은 문자로 보이는 글이 있음",
+    );
+    expect(held?.textContent).toContain("없음");
+    expect(bodies).toEqual([]);
+    await user.click(
+      within(list).getByRole("button", { name: "plan.md 본문 보기" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByText(/# Plan/);
+    const shown = dialog.querySelector("pre")?.textContent ?? "";
+    expect(shown).toBe("# Plan\n- mine ⟨U+202E⟩x\n");
+    expect(shown).not.toContain(RLO);
+    expect(dialog.textContent).toContain(
+      "버전 2의 본문입니다. 읽기만 할 수 있고, 여기서 폴더에 넣을 수는 없습니다.",
+    );
+    expect(bodies).toEqual(["plan.md"]);
+  });
+
+  test("an index file past what a session loads is said above the list", async () => {
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${INDEX}`]: () =>
+        json(200, { index: { bytes: 25600, lines: 160, over: true } }),
+    });
+    await screen.findByText(
+      "MEMORY.md가 160줄, 25,600바이트입니다. 세션은 앞에서부터 200줄 또는 24,576바이트 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
+    );
+  });
+
+  test("an index file within what a session loads is not said", async () => {
+    const { services } = renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${INDEX}`]: () =>
+        json(200, { index: { bytes: 24576, lines: 200, over: false } }),
+    });
+    await screen.findByText("받지 않은 기록이 없습니다");
+    await waitFor(() =>
+      expect(
+        services.queryClient
+          .getQueryCache()
+          .findAll()
+          .filter((query) => query.queryKey.includes("agent-memory-index"))
+          .map((query) => query.state.status),
+      ).toEqual(["success"]),
+    );
+    // The answer is read; what it draws is drawn by the next tick.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(document.querySelectorAll("[data-status=index-over]").length).toBe(
+      0,
+    );
+  });
+
+  test("a held list that fails to load says so under its own title, with a retry", async () => {
+    let held = 0;
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () => json(200, { items: [], next_cursor: null }),
+      [`GET ${HELD}`]: () => {
+        held += 1;
+        return apiError(503, "BACKEND_UNAVAILABLE", "down");
+      },
+    });
+    const title = await screen.findByRole("heading", { name: "따로 둔 기록" });
+    const section = title.closest("section") as HTMLElement;
+    await within(section).findByRole("button", { name: "다시 시도" });
+    expect(held).toBe(1);
+  });
+
+  test("an api without the held list shows the refusals alone", async () => {
+    let held = 0;
+    renderAt(TAB, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${REFUSALS}`]: () =>
+        json(200, {
+          items: [
+            {
+              path: "a.md",
+              reason: "path",
+              cause: null,
+              first_at: "2026-12-03T00:00:00.000Z",
+              last_at: "2026-12-03T00:00:00.000Z",
+            },
+          ],
+          next_cursor: null,
+        }),
+      [`GET ${HELD}`]: () => {
+        held += 1;
+        return apiError(404, "NOT_FOUND", "Resource not found");
+      },
+    });
+    await rowsOf(1);
+    await waitFor(() => expect(held).toBe(1));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { name: "따로 둔 기록" }),
+      ).toBeNull(),
+    );
+    expect(screen.queryByRole("table", { name: "따로 둔 기록" })).toBeNull();
   });
 });

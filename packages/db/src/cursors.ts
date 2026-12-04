@@ -127,6 +127,36 @@ export function decodeMemoryRefusalCursor(value: string): MemoryRefusalCursor {
   );
 }
 
+// A memory folder's held revisions page on (created_at, document, revision),
+// newest first.
+export type MemoryHeldCursor = {
+  created_at: string;
+  document_id: string;
+  revision: number;
+};
+
+export function encodeMemoryHeldCursor(cursor: MemoryHeldCursor): string {
+  return encodeJsonCursor(cursor);
+}
+
+export function decodeMemoryHeldCursor(value: string): MemoryHeldCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.created_at === "string" &&
+    PG_TIMESTAMPTZ_TEXT.test(parsed.created_at) &&
+    uuidSchema.safeParse(parsed.document_id).success &&
+    typeof parsed.revision === "number" &&
+    Number.isSafeInteger(parsed.revision) &&
+    parsed.revision >= 1 &&
+    parsed.revision <= 2_147_483_647
+      ? {
+          created_at: parsed.created_at,
+          document_id: parsed.document_id as string,
+          revision: parsed.revision,
+        }
+      : undefined,
+  );
+}
+
 // Turns page in FIFO order; the cursor is the last sequence on the page.
 export type TurnCursor = { sequence: number };
 

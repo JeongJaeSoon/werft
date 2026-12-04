@@ -1,8 +1,15 @@
-import type { MemoryHarvestRefusalItem } from "@werft-ai/contracts";
-import type { MemoryRefusalListStore } from "@werft-ai/platform";
-import { sql } from "drizzle-orm";
 import {
+  MEMORY_INDEX_FILE,
+  type MemoryHarvestRefusalItem,
+  type MemoryHeldRevisionItem,
+  memoryIndexSize,
+} from "@werft-ai/contracts";
+import type { MemoryRefusalListStore } from "@werft-ai/platform";
+import { type SQL, sql } from "drizzle-orm";
+import {
+  decodeMemoryHeldCursor,
   decodeMemoryRefusalCursor,
+  encodeMemoryHeldCursor,
   encodeMemoryRefusalCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
@@ -13,12 +20,59 @@ type PageRow = {
   path: string;
   body_sha256: string;
   reason: MemoryHarvestRefusalItem["reason"];
+  cause: MemoryHarvestRefusalItem["cause"];
   first_at: Date | string;
   last_at: Date | string;
   cursor_at: string;
 };
 
+type HeldRow = {
+  document_id: string;
+  path: string;
+  revision: number;
+  cause: MemoryHeldRevisionItem["cause"];
+  author_session_id: string | null;
+  author_turn_id: number | string | null;
+  created_at: Date | string;
+  cursor_at: string;
+};
+
 const iso = (value: Date | string) => new Date(value).toISOString();
+
+// A revision outside the agent's folder, with why: a size refusal under its
+// path and body hash is the one harvest records for a revision it held
+// apart; any other was held for what its text looked like.
+const heldRows = (
+  workspaceId: string,
+  agentId: string,
+  where: SQL,
+  extra: SQL = sql``,
+) => sql`
+  SELECT d.id AS document_id, d.path, v.revision,
+    CASE WHEN EXISTS (
+      SELECT 1 FROM memory_harvest_refusals r
+      WHERE r.agent_id = d.agent_id AND r.path = d.path
+        AND r.body_sha256 = v.body_sha256 AND r.reason = 'size'
+    ) THEN 'held_apart' ELSE 'instructions' END AS cause,
+    v.author_session_id, v.author_turn_id, v.created_at,
+    v.created_at::text AS cursor_at${extra}
+  FROM memory_revisions v
+  JOIN memory_documents d ON d.id = v.document_id
+  WHERE d.workspace_id = ${workspaceId}::uuid
+    AND d.scope = 'agent'
+    AND d.agent_id = ${agentId}::uuid
+    AND v.scan_status = 'quarantined'
+    ${where}`;
+
+const heldItem = (row: HeldRow): MemoryHeldRevisionItem => ({
+  document_id: row.document_id,
+  path: row.path,
+  revision: Number(row.revision),
+  cause: row.cause,
+  session_id: row.author_session_id,
+  turn_id: row.author_turn_id === null ? null : Number(row.author_turn_id),
+  created_at: iso(row.created_at),
+});
 
 export function createPostgresMemoryRefusalListStore(
   db: Database,
@@ -32,8 +86,8 @@ export function createPostgresMemoryRefusalListStore(
         await db
           .execute(
             sql`
-            SELECT r.path, r.body_sha256, r.reason, r.first_at, r.last_at,
-              r.last_at::text AS cursor_at
+            SELECT r.path, r.body_sha256, r.reason, r.cause, r.first_at,
+              r.last_at, r.last_at::text AS cursor_at
             FROM memory_harvest_refusals r
             WHERE r.workspace_id = ${input.workspaceId}::uuid
               AND r.agent_id = ${input.agentId}::uuid
@@ -53,6 +107,7 @@ export function createPostgresMemoryRefusalListStore(
         items: page.map((row) => ({
           path: row.path,
           reason: row.reason,
+          cause: row.cause ?? null,
           first_at: iso(row.first_at),
           last_at: iso(row.last_at),
         })),
@@ -65,6 +120,68 @@ export function createPostgresMemoryRefusalListStore(
               })
             : null,
       };
+    },
+
+    async heldPage(input) {
+      const cursor = input.cursor ? decodeMemoryHeldCursor(input.cursor) : null;
+      const rows = rowsOf<HeldRow>(
+        await db
+          .execute(
+            sql`${heldRows(
+              input.workspaceId,
+              input.agentId,
+              cursor === null
+                ? sql``
+                : sql`AND (v.created_at, d.id, v.revision) < (${cursor.created_at}::timestamptz, ${cursor.document_id}::uuid, ${cursor.revision})`,
+            )}
+            ORDER BY v.created_at DESC, d.id DESC, v.revision DESC
+            LIMIT ${input.limit + 1}`,
+          )
+          .catch(rethrowCursorCastError),
+      );
+      const page = rows.slice(0, input.limit);
+      const last = page[page.length - 1];
+      return {
+        items: page.map(heldItem),
+        nextCursor:
+          rows.length > input.limit && last
+            ? encodeMemoryHeldCursor({
+                created_at: last.cursor_at,
+                document_id: last.document_id,
+                revision: Number(last.revision),
+              })
+            : null,
+      };
+    },
+
+    async held(input) {
+      const [row] = rowsOf<HeldRow & { body: string }>(
+        await db.execute(
+          heldRows(
+            input.workspaceId,
+            input.agentId,
+            sql`AND d.id = ${input.documentId}::uuid AND v.revision = ${input.revision}`,
+            sql`, v.body`,
+          ),
+        ),
+      );
+      return row === undefined ? null : { ...heldItem(row), body: row.body };
+    },
+
+    async index(input) {
+      const [row] = rowsOf<{ body: string }>(
+        await db.execute(sql`
+          SELECT v.body
+          FROM memory_documents d
+          JOIN memory_revisions v
+            ON v.document_id = d.id AND v.revision = d.current_revision
+          WHERE d.workspace_id = ${input.workspaceId}::uuid
+            AND d.scope = 'agent'
+            AND d.agent_id = ${input.agentId}::uuid
+            AND d.path = ${MEMORY_INDEX_FILE}
+            AND d.state = 'active'`),
+      );
+      return row === undefined ? null : memoryIndexSize(row.body);
     },
   };
 }

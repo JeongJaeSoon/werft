@@ -461,6 +461,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 - ランタイムがターンを受け取るたびに、api はそのセッションが読んだメッセージが削除されていないかを確かめ直します。削除されていたとき、確かめられなかったとき、ターンが失敗したとき、セッションの会話が 96 KiB を超えたときは、セッションを捨てて新しく始めます。ランタイムを再起動すると、生きていたセッションはありません。
 - ランタイム 1 つはセッションを 8 個まで持ちます。もう 1 つ開くと、最も長く空いているセッションを捨てます。1 ターンを終えて待機しているエンジン 1 つの RSS は約 215 MiB です（macOS arm64 で測定）。chart のメモリ（`conversationRuntime.resources`）は request と limit がともに 2560Mi です。エンジン 8 個、ランタイム loop、トピックディレクトリの tmpfs（256Mi）と余裕を足した値です。
 - ランタイムが到達できるのは egress proxy だけで、DNS も使いません。API には forward proxy 経由で次のターンを問い合わせ、ランタイムへ入ってくる接続はありません。
+- API の応答はセッション worker と同じ表で読みます。エラー本文の `retryable` に従い、本文がなければ 429 と 5xx だけを再送し、ソケットが切れた呼び出しも再送します。次のターンを問い合わせる呼び出しが 400・401・403 のような恒久エラー（誤ったトークンへの実際の応答は 403 FORBIDDEN で、運用者が最も遭遇しやすいケース）を受けると、ランタイムはログ `conversation_runtime.poll_refused`（`status`、`code`、`action: permanent error, exiting`）を残し、30 秒待ってからエラーで終了し、compose の `restart: unless-stopped` か Pod の再起動が再び起動します。ターンの結果の送信が恒久エラーを受けた場合は再送せず、ログ `conversation_turn.report_abandoned` を残して破棄します。
 - 有効にする方法: compose では `infra/compose.conversation-runtime.yml` をスタックに重ねます。Helm では `conversationRuntime.enabled: true` とし、Secret に `CONVERSATION_RUNTIME_TOKEN` を入れます。replica は 1 です。
 - ターンは現在、1 つの API process のメモリ上に並びます。API を再起動すると並んでいたターンは失われます。API の replica が 2 つ以上の場合、ランタイムが問い合わせていない replica で実行した運用者コマンドは `no_runtime` で拒否されます。同じトピックのターンは一度に 1 つだけ動きます。前のターンが終わるまで次のターンはキューで待ち、受け取られるまでの時間（30 秒）は前のターンが終わった時点から数え直します。セッションを続けるかを判定する記録も同じ process のメモリにあります。
 

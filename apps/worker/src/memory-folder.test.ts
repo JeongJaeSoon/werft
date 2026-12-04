@@ -27,8 +27,10 @@ import {
   REQUEST_BODY_MAX_BYTES,
 } from "@werft-ai/contracts";
 import {
+  droppedInputLine,
   harvestCalls,
   harvestsTurn,
+  indexInputLine,
   MemoryFolder,
   memoryFolderPath,
   sessionMemoryFolder,
@@ -1355,5 +1357,172 @@ describe("the agent's memory folder on a worker", () => {
     ]);
     expect(() => folder.layOut()).toThrow();
     expect(existsSync(join(root ?? "", "outside.md"))).toBe(false);
+  });
+});
+
+describe("what the next turn is told of its memory folder", () => {
+  const paths = (count: number) =>
+    Array.from(
+      { length: count },
+      (_, at) => `f${String(at + 1).padStart(2, "0")}.md`,
+    );
+
+  test("a dropped turn's line names its first 20 files, and how many more there are past them", () => {
+    expect(droppedInputLine([])).toBeUndefined();
+    const twenty = (droppedInputLine(paths(20)) ?? "").split("\n");
+    expect(twenty).toHaveLength(21);
+    expect(twenty[0]).toBe(
+      "Your changes to these memory files in your last turn were not saved: the turn did not finish, or its changes could not be handed in, so your folder is back as it was before that turn. Make them again if they still matter:",
+    );
+    expect(twenty.at(-1)).toBe("- f20.md");
+    const more = (droppedInputLine(paths(21)) ?? "").split("\n");
+    expect(more).toHaveLength(22);
+    expect(more.slice(-2)).toEqual(["- f20.md", "- and 1 more"]);
+  });
+
+  test("an index file of 200 lines is not told, and one of 201 is", () => {
+    expect(indexInputLine("- a\n".repeat(200))).toBeUndefined();
+    // Blank lines at its ends are not lines the engine counts.
+    expect(indexInputLine(`\n\n${"- a\n".repeat(200)}\n\n`)).toBeUndefined();
+    expect(indexInputLine("- a\n".repeat(201))).toBe(
+      "Your memory index file MEMORY.md is 201 lines and 804 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+  });
+
+  test("an index file of 24,576 bytes is not told, and one of 24,577 is; bytes are counted in UTF-8", () => {
+    expect(indexInputLine("a".repeat(24_576))).toBeUndefined();
+    expect(indexInputLine("a".repeat(24_577))).toBe(
+      "Your memory index file MEMORY.md is 1 lines and 24577 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+    // Three bytes a character: 8,192 of them are 24,576 bytes.
+    expect(indexInputLine("가".repeat(8_192))).toBeUndefined();
+    expect(indexInputLine("가".repeat(8_193))).toBe(
+      "Your memory index file MEMORY.md is 1 lines and 24579 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+  });
+
+  test("a long index file is told once an attempt, again only once it changed and is still long, and again after it was short", async () => {
+    const at = home();
+    const long = "- a\n".repeat(201);
+    let next: string | null = null;
+    let revision = 1;
+    const port = sessionMemoryFolder(at, {
+      memoryFiles: async () => ({
+        files: [
+          {
+            path: "MEMORY.md",
+            body: long,
+            revision,
+            body_sha256: "0".repeat(64),
+          },
+        ],
+      }),
+      memoryHarvest: async () => {
+        revision += 1;
+        return {
+          files: [
+            { path: "MEMORY.md", outcome: "accepted", revision, body: next },
+          ],
+        };
+      },
+    });
+    expect(port.indexNotice()).toBeUndefined();
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    const index = join(path, "MEMORY.md");
+    const write = async (body: string) => {
+      port.turnStarts("read_write");
+      writeFileSync(index, body);
+      await port.harvest(SCOPE as never);
+    };
+
+    expect(port.indexNotice()).toBe(
+      "Your memory index file MEMORY.md is 201 lines and 804 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+    expect(port.indexNotice()).toBeUndefined();
+    await write(`${long}- b\n`);
+    expect(port.indexNotice()).toBe(
+      "Your memory index file MEMORY.md is 202 lines and 808 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+    expect(port.indexNotice()).toBeUndefined();
+    await write("- short\n");
+    expect(port.indexNotice()).toBeUndefined();
+    // The server answers it merged back to the very body last told of.
+    next = `${long}- b\n`;
+    await write("- shorter\n");
+    expect(readFileSync(index, "utf8")).toBe(`${long}- b\n`);
+    expect(port.indexNotice()).toBe(
+      "Your memory index file MEMORY.md is 202 lines and 808 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+    );
+  });
+
+  test("putting the folder back names the files the turn changed that were not handed in, and none of a turn that changed nothing", async () => {
+    const at = home();
+    expect(sessionMemoryFolder(at, {}).turnEnded()).toEqual([]);
+    const port = sessionMemoryFolder(at, {
+      memoryFiles: async () => ({
+        files: FILES.map((file) => ({
+          ...file,
+          revision: 1,
+          body_sha256: "0".repeat(64),
+        })),
+      }),
+      memoryHarvest: async () => ({ refused: "turn_not_read_write" }),
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+
+    port.turnStarts("read_write");
+    expect(port.turnEnded()).toEqual([]);
+
+    // A turn that failed: nothing was handed in.
+    port.turnStarts("read_write");
+    writeFileSync(join(path, "fresh.md"), "fresh\n");
+    rmSync(join(path, "project_deploys.md"));
+    expect(port.turnEnded()).toEqual(["fresh.md", "project_deploys.md"]);
+    expect(readdirSync(path).sort()).toEqual([
+      "MEMORY.md",
+      "notes",
+      "project_deploys.md",
+    ]);
+
+    // A harvest refused whole: what it would have handed in is named.
+    port.turnStarts("read_write");
+    writeFileSync(join(path, "MEMORY.md"), "- changed\n");
+    await expect(port.harvest(SCOPE as never)).rejects.toThrow(
+      "turn_not_read_write",
+    );
+    expect(port.turnEnded()).toEqual(["MEMORY.md"]);
+    expect(readFileSync(join(path, "MEMORY.md"), "utf8")).toBe(
+      "- [Deploys](project_deploys.md) - when\n",
+    );
+  });
+
+  test("a harvest answered in part names only the files of the requests not answered", async () => {
+    const at = home();
+    let calls = 0;
+    const port = sessionMemoryFolder(at, {
+      memoryFiles: async () => ({ files: [] }),
+      memoryHarvest: async (request) => {
+        calls += 1;
+        if (calls > 1) throw new Error("the gateway answered 503");
+        return {
+          files: request.files.map((file) => ({
+            path: file.path,
+            outcome: "accepted" as const,
+            revision: 1,
+            body: null,
+          })),
+        };
+      },
+    });
+    const path = await port.mount({ ...SCOPE, turn_id: null } as never);
+    port.turnStarts("read_write");
+    // Each near a request's whole body: one request each.
+    const body = "x".repeat(REQUEST_BODY_MAX_BYTES / 2);
+    writeFileSync(join(path, "a.md"), body);
+    writeFileSync(join(path, "b.md"), body);
+    await expect(port.harvest(SCOPE as never)).rejects.toThrow("503");
+    expect(calls).toBe(2);
+    expect(port.turnEnded()).toEqual(["b.md"]);
+    expect(readdirSync(path)).toEqual(["a.md"]);
   });
 });

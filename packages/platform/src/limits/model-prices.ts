@@ -86,7 +86,7 @@ function claudeSpeedMultiplier(card: ClaudeCard, speed: string): number {
 /**
  * A call nothing prices: it has no amount, which the ledger stores as 0
  * beside `unknown`. No rate is guessed for it, so no cost limit counts it;
- * a metered session or conversation call makes no such call it can foresee.
+ * a metered session or call makes no such call it can foresee.
  */
 const UNPRICED = { costUsd: 0, pricedBy: "unknown" } as const;
 /** A model the tables price pays the highest multiplier for a geo none lists. */

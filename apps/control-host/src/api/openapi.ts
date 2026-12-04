@@ -181,6 +181,8 @@ import {
   listMembersResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
   listMemoryHarvestRefusalsResponseSchema,
+  listMemoryHeldRevisionsQuerySchema,
+  listMemoryHeldRevisionsResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
@@ -216,6 +218,9 @@ import {
   memberParamsSchema,
   memberUserParamsSchema,
   memberViewSchema,
+  memoryHeldRevisionParamsSchema,
+  memoryHeldRevisionResponseSchema,
+  memoryIndexResponseSchema,
   myLoginMethodParamsSchema,
   openPullRequestQuerySchema,
   openPullRequestRequestSchema,
@@ -468,6 +473,7 @@ const requestComponents = {
   ListTeamsQuery: listTeamsQuerySchema,
   ListConversationTurnsQuery: listConversationTurnsQuerySchema,
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
+  ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
@@ -852,6 +858,9 @@ const responseComponents = {
   GetSlackJudgmentsResponse: getSlackJudgmentsResponseSchema,
   ListConversationTurnsResponse: listConversationTurnsResponseSchema,
   ListMemoryHarvestRefusalsResponse: listMemoryHarvestRefusalsResponseSchema,
+  ListMemoryHeldRevisionsResponse: listMemoryHeldRevisionsResponseSchema,
+  MemoryHeldRevisionResponse: memoryHeldRevisionResponseSchema,
+  MemoryIndexResponse: memoryIndexResponseSchema,
   GetSlackInstructionsHeadResponse: getSlackInstructionsHeadResponseSchema,
   PutSlackBindingResponse: putSlackBindingResponseSchema,
   ResolveSlackBindingResponse: resolveSlackBindingResponseSchema,
@@ -1247,6 +1256,7 @@ const EXAMPLE_WORKSPACE_MCP_SERVER = {
   ],
   tools_skipped: 0,
   tools_read_at: "2026-11-15T01:00:01.000Z",
+  tools_unlistable: null,
   created_by: { user_id: EXAMPLE_USER_ID, display_name: "Ada" },
   created_at: "2026-11-15T00:59:00.000Z",
 };
@@ -6553,7 +6563,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Read a workspace MCP server's tools again",
-    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in \`tools_skipped\`. A server not connected answers 400.`,
+    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in \`tools_skipped\`. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean: a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.`,
     auth: "session",
     success: {
       status: 200,
@@ -7393,7 +7403,7 @@ export const API_ROUTE_DECLARATIONS = [
     summary:
       "What harvests left out of the agent's memory folder, newest first",
     description:
-      "The files a turn's harvest did not take into the agent's memory folder, and the turns refused whole, newest `last_at` first (ties by path, then by the body's hash, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item stands for one path and body: the same body refused again moves its `last_at` and takes the latest `reason`; `first_at` stays. `path` is as the refusal recorded it: relative to the folder, cut to 200 characters, a control character written as the `%XX` of its UTF-8 bytes, a name that is no UTF-8 written with `%XX` too, a directory ending in `/`, and `(turn)` for a turn refused whole, whose `reason` is why (`no_turn`, `other_agent`, `memory_off`, `memory_not_mounted` or `turn_not_read_write`). A file's `reason` is `path`, `size`, `file_count`, `folder_size`, `secret`, `variable_value`, `sources_overflow`, `source_deleted` or `check_failed`. The body and its hash are never returned, nor the file's size. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "The files a turn's harvest did not take into the agent's memory folder, and the turns refused whole, newest `last_at` first (ties by path, then by the body's hash, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item stands for one path and body: the same body refused again moves its `last_at` and takes the latest `reason`; `first_at` stays. `path` is as the refusal recorded it: relative to the folder, cut to 200 characters, a control character written as the `%XX` of its UTF-8 bytes, a name that is no UTF-8 written with `%XX` too, a directory ending in `/`, and `(turn)` for a turn refused whole, whose `reason` is why (`no_turn`, `other_agent`, `memory_off`, `memory_not_mounted` or `turn_not_read_write`). A file's `reason` is `path`, `size`, `file_count`, `folder_size`, `secret`, `variable_value`, `sources_overflow`, `source_deleted` or `check_failed`. A `size` refusal's `cause` says which body was over 32 KiB: `handed_in` (the body the turn handed in, or only its name for being over), `merged` (the body merged with another session's changes) or `held_apart` (the turn's body, kept as a revision beside the folder's file; see `GET /v1/agents/{id}/memory/held`); it is null for every other reason, and for a row recorded before the cause was. The body and its hash are never returned, nor the file's size. Admins and the agent's admins; API keys are refused. It changes nothing.",
     auth: "session",
     query: "ListMemoryHarvestRefusalsQuery",
     success: {
@@ -7405,12 +7415,14 @@ export const API_ROUTE_DECLARATIONS = [
           {
             path: "(turn)",
             reason: "turn_not_read_write",
+            cause: null,
             first_at: "2026-12-03T00:00:09.000Z",
             last_at: "2026-12-03T00:00:09.000Z",
           },
           {
-            path: "notes/keys.md",
-            reason: "secret",
+            path: "notes/big.md",
+            reason: "size",
+            cause: "merged",
             first_at: "2026-12-02T00:00:00.000Z",
             last_at: "2026-12-02T00:00:05.000Z",
           },
@@ -7419,6 +7431,81 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/held",
+    operationId: "listMemoryHeldRevisions",
+    tag: "Agents",
+    summary: "Revisions held outside the agent's memory folder, newest first",
+    description:
+      "Revisions of the agent's memory files that a harvest wrote but did not put in the folder, newest `created_at` first (ties by document, then by revision, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. `cause` is `held_apart` for a turn's file that could not be lined up with what another session wrote to it since (the folder keeps the other session's file), or `instructions` for one held for text that looks like instructions or hidden characters. `session_id` and `turn_id` name the turn whose harvest wrote it; null when none is named. No body: read one revision at a time with `GET /v1/agents/{id}/memory/held/{document_id}/{revision}`. Nothing here lets a revision into the folder. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    query: "ListMemoryHeldRevisionsQuery",
+    success: {
+      status: 200,
+      schema: "ListMemoryHeldRevisionsResponse",
+      description: "A page of the agent's held revisions.",
+      example: {
+        items: [
+          {
+            document_id: "019a0000-0000-7000-8000-0000000000d1",
+            path: "notes/plan.md",
+            revision: 4,
+            cause: "held_apart",
+            session_id: "019a0000-0000-7000-8000-0000000000e1",
+            turn_id: 2,
+            created_at: "2026-12-03T00:00:09.000Z",
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/held/{document_id}/{revision}",
+    operationId: "getMemoryHeldRevision",
+    tag: "Agents",
+    summary:
+      "One revision held outside the agent's memory folder, with its body",
+    description:
+      "The held revision `GET /v1/agents/{id}/memory/held` lists, with its `body` as the harvest wrote it. 404 when the agent's folder holds no such revision apart, including one since let in. Nothing here lets it in. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemoryHeldRevisionResponse",
+      description: "The held revision and its body.",
+      example: {
+        document_id: "019a0000-0000-7000-8000-0000000000d1",
+        path: "notes/plan.md",
+        revision: 4,
+        cause: "held_apart",
+        session_id: "019a0000-0000-7000-8000-0000000000e1",
+        turn_id: 2,
+        created_at: "2026-12-03T00:00:09.000Z",
+        body: "# Plan\n- ship the release on Friday\n",
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/memory/index",
+    operationId: "getMemoryIndex",
+    tag: "Agents",
+    summary: "How long the agent's MEMORY.md is against what a session loads",
+    description:
+      "The size of the agent's index file `MEMORY.md` as the folder holds it: `bytes` in UTF-8, `lines` of the file with its ends trimmed, and `over` when it is past 200 lines or 24,576 bytes, beyond which a session loads only its beginning. `index` is null when the folder has no `MEMORY.md`. Never the body. Admins and the agent's admins; API keys are refused. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "MemoryIndexResponse",
+      description: "The index file's size, or null.",
+      example: { index: { bytes: 25600, lines: 160, over: true } },
+    },
+    errors: [401, 403, 404, 503],
   },
   {
     method: "get",
@@ -10331,6 +10418,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "A GitHub App role, or the id of one connection of a role.",
   "github-repositories/{repositoryId}":
     "The repository's id in the workspace's repository catalog.",
+  "held/{document_id}":
+    "The memory file's id, as GET /v1/agents/{id}/memory/held gives it.",
   "identities/{identity_id}": "The agent identity's id.",
   "interactions/{agent_id}":
     "The agent whose Slack app sends the interactions.",
@@ -10363,6 +10452,7 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "versions/{id}": "The skill version's id.",
   "workflow-runs/{run_id}": "The GitHub Actions workflow run's id.",
   "workspaces/{id}": "The workspace's id.",
+  "{document_id}/{revision}": "The held revision's number.",
   "{kind}/{subject_id}": "The member's user id or the team's id, by `kind`.",
 };
 
@@ -10460,6 +10550,8 @@ function paramsSchemaFor(path: string): z.ZodObject {
     return agentVariableParamsSchema;
   if (path === "/v1/agents/{id}/identities/{identity_id}")
     return agentIdentityParamsSchema;
+  if (path === "/v1/agents/{id}/memory/held/{document_id}/{revision}")
+    return memoryHeldRevisionParamsSchema;
   if (path.startsWith("/v1/agents/{id}")) return agentIdParamsSchema;
   if (path === "/v1/ownerless-agents/{id}/admins") return agentIdParamsSchema;
   if (path.startsWith("/v1/teams/{team_id}/members/"))

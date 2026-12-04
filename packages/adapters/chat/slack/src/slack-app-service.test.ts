@@ -78,165 +78,173 @@ test("event registration results persist across reads and expose only a safe err
     error: "events_registration_failed",
   });
 });
-
-test("a reinstall keeps a verified URL verified, also when the URL moves, until Slack refuses the move", async () => {
-  const { service, apps, slack } = await setup();
-  const caller = user("admin");
-  const created = await service.createAgentApp(caller, AGENT, {
-    replace_uncertain: false,
-  });
-  const input = {
-    name: "Release notes",
-    botName: "release-notes",
-    description: "Writes the release notes",
-    eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
-  };
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, input);
-  await apps.store.setEventsUnlessVerified(WORKSPACE, created.slack_app.id, {
-    state: "verified",
-    checked_at: "2026-10-23T00:00:01.000Z",
-  });
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, input);
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
-    state: "verified",
-    checked_at: "2026-10-23T00:00:01.000Z",
-    url: input.eventsUrl,
-  });
-  // Slack moves a verified Request URL without sending a url_verification
-  // to the new one, so nothing would ever settle a `pending` here.
-  const moved = `https://moved.example.test/v1/slack/events/${AGENT}`;
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-    ...input,
-    eventsUrl: moved,
-  });
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
-    state: "verified",
-    checked_at: "2026-10-23T00:00:01.000Z",
-    url: moved,
-  });
-  slack.api.updateApp = async () => {
-    throw new SlackApiError("apps.manifest.update", "invalid_manifest", true);
-  };
-  const again = `https://again.example.test/v1/slack/events/${AGENT}`;
-  await expect(
-    service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-      ...input,
-      eventsUrl: again,
-    }),
-  ).rejects.toThrow();
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
+// Off the table below: the challenge test.each that follows keeps a check
+// Slack answers inside a call that then succeeds or is lost on the same URL.
+const SAME_URL = `https://events.example.test/v1/slack/events/${AGENT}`;
+const MOVED_URL = `https://moved.example.test/v1/slack/events/${AGENT}`;
+const START_STATES = {
+  // A check time that the update's own clock (00:00:00) can be told from.
+  pending: { state: "pending", checked_at: "2026-10-23T00:00:02.000Z" },
+  verified: { state: "verified", checked_at: "2026-10-23T00:00:01.000Z" },
+  failed: {
     state: "failed",
-    checked_at: "2026-10-23T00:00:00.000Z",
-    url: again,
-    error: "events_registration_failed",
-  });
-});
-
-test("a verified app keeps verified when a move goes unanswered, and fails when Slack refuses a move after a late check", async () => {
-  const { service, apps, slack } = await setup();
-  const caller = user("admin");
-  const created = await service.createAgentApp(caller, AGENT, {
-    replace_uncertain: false,
-  });
-  const input = {
-    name: "Release notes",
-    botName: "release-notes",
-    description: "Writes the release notes",
-    eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
-  };
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, input);
-  const verified = {
-    state: "verified",
-    checked_at: "2026-10-23T00:00:01.000Z",
-  } as const;
-  await apps.store.setEventsUnlessVerified(
-    WORKSPACE,
-    created.slack_app.id,
-    verified,
-  );
-  // The new URL may already have answered Slack's check.
-  slack.api.updateApp = async () => {
-    throw new SlackApiError("apps.manifest.update", "timeout", false);
-  };
-  const moved = `https://moved.example.test/v1/slack/events/${AGENT}`;
-  await expect(
-    service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-      ...input,
-      eventsUrl: moved,
-    }),
-  ).rejects.toThrow();
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
-    ...verified,
-    url: moved,
-  });
-  // Pending when read, verified by the old URL's check before Slack refuses.
-  await apps.store.setEvents(WORKSPACE, created.slack_app.id, {
-    state: "pending",
     checked_at: "2026-10-23T00:00:02.000Z",
-  });
-  slack.api.updateApp = async () => {
-    await apps.store.setEventsUnlessVerified(
-      WORKSPACE,
-      created.slack_app.id,
-      verified,
-    );
-    throw new SlackApiError("apps.manifest.update", "invalid_manifest", true);
-  };
-  const again = `https://again.example.test/v1/slack/events/${AGENT}`;
-  await expect(
-    service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-      ...input,
-      eventsUrl: again,
-    }),
-  ).rejects.toThrow();
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
+    error: "events_registration_failed",
+  },
+} as const;
+const ANSWERS = {
+  accepted: null,
+  unanswered: new SlackApiError("apps.manifest.update", "timeout", false),
+  "refused invalid_manifest": new SlackApiError(
+    "apps.manifest.update",
+    "invalid_manifest",
+    true,
+  ),
+  "refused token_revoked": new SlackApiError(
+    "apps.manifest.update",
+    "token_revoked",
+    true,
+  ),
+};
+const AFTER = {
+  pending: { state: "pending", checked_at: "2026-10-23T00:00:00.000Z" },
+  verified: { state: "verified", checked_at: "2026-10-23T00:00:01.000Z" },
+  failed: {
     state: "failed",
     checked_at: "2026-10-23T00:00:00.000Z",
-    url: again,
     error: "events_registration_failed",
-  });
-  // A refused token never moved the URL either.
-  await apps.store.setEvents(WORKSPACE, created.slack_app.id, verified);
-  slack.api.updateApp = async () => {
-    throw new SlackApiError("apps.manifest.update", "token_revoked", true);
-  };
-  const third = `https://third.example.test/v1/slack/events/${AGENT}`;
-  await expect(
-    service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-      ...input,
-      eventsUrl: third,
-    }),
-  ).rejects.toThrow();
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
-    state: "failed",
-    checked_at: "2026-10-23T00:00:00.000Z",
-    url: third,
-    error: "events_registration_failed",
-  });
-});
+  },
+} as const;
 
-test("a pending app whose URL moves stays pending", async () => {
-  const { service } = await setup();
-  const caller = user("admin");
-  const created = await service.createAgentApp(caller, AGENT, {
-    replace_uncertain: false,
-  });
-  const input = {
-    name: "Release notes",
-    botName: "release-notes",
-    description: "Writes the release notes",
-    eventsUrl: `https://events.example.test/v1/slack/events/${AGENT}`,
+describe("the Request URL state after a manifest update, every case (94S-2931)", () => {
+  // Three states, the same or a moved URL, three answers from Slack (a
+  // refusal run once per refusal code), and whether the old URL's check
+  // lands while the update is in flight: 36 cases, 48 runs.
+  const EXPECTED: Record<string, keyof typeof AFTER> = {
+    "pending · same · accepted · no check": "pending",
+    "pending · same · accepted · late check": "verified",
+    "pending · same · unanswered · no check": "failed",
+    "pending · same · unanswered · late check": "verified",
+    "pending · same · refused invalid_manifest · no check": "failed",
+    "pending · same · refused invalid_manifest · late check": "verified",
+    "pending · same · refused token_revoked · no check": "failed",
+    "pending · same · refused token_revoked · late check": "verified",
+    "pending · moved · accepted · no check": "pending",
+    "pending · moved · accepted · late check": "verified",
+    "pending · moved · unanswered · no check": "failed",
+    "pending · moved · unanswered · late check": "verified",
+    "pending · moved · refused invalid_manifest · no check": "failed",
+    "pending · moved · refused invalid_manifest · late check": "failed",
+    "pending · moved · refused token_revoked · no check": "failed",
+    "pending · moved · refused token_revoked · late check": "failed",
+    "verified · same · accepted · no check": "verified",
+    "verified · same · accepted · late check": "verified",
+    "verified · same · unanswered · no check": "verified",
+    "verified · same · unanswered · late check": "verified",
+    "verified · same · refused invalid_manifest · no check": "verified",
+    "verified · same · refused invalid_manifest · late check": "verified",
+    "verified · same · refused token_revoked · no check": "verified",
+    "verified · same · refused token_revoked · late check": "verified",
+    "verified · moved · accepted · no check": "verified",
+    "verified · moved · accepted · late check": "verified",
+    "verified · moved · unanswered · no check": "verified",
+    "verified · moved · unanswered · late check": "verified",
+    "verified · moved · refused invalid_manifest · no check": "failed",
+    "verified · moved · refused invalid_manifest · late check": "failed",
+    "verified · moved · refused token_revoked · no check": "failed",
+    "verified · moved · refused token_revoked · late check": "failed",
+    "failed · same · accepted · no check": "pending",
+    "failed · same · accepted · late check": "verified",
+    "failed · same · unanswered · no check": "failed",
+    "failed · same · unanswered · late check": "verified",
+    "failed · same · refused invalid_manifest · no check": "failed",
+    "failed · same · refused invalid_manifest · late check": "verified",
+    "failed · same · refused token_revoked · no check": "failed",
+    "failed · same · refused token_revoked · late check": "verified",
+    "failed · moved · accepted · no check": "pending",
+    "failed · moved · accepted · late check": "verified",
+    "failed · moved · unanswered · no check": "failed",
+    "failed · moved · unanswered · late check": "verified",
+    "failed · moved · refused invalid_manifest · no check": "failed",
+    "failed · moved · refused invalid_manifest · late check": "failed",
+    "failed · moved · refused token_revoked · no check": "failed",
+    "failed · moved · refused token_revoked · late check": "failed",
   };
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, input);
-  const moved = `https://moved.example.test/v1/slack/events/${AGENT}`;
-  await service.updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
-    ...input,
-    eventsUrl: moved,
-  });
-  expect((await service.getAgentApp(caller, AGENT)).events).toEqual({
-    state: "pending",
-    checked_at: "2026-10-23T00:00:00.000Z",
-    url: moved,
+
+  test("three states, two URLs, three Slack answers, a late check or not: 36 cases", async () => {
+    const got: Record<string, keyof typeof AFTER | string> = {};
+    const calls: Record<string, string> = {};
+    for (const [start, events] of Object.entries(START_STATES))
+      for (const [address, url] of Object.entries({
+        same: SAME_URL,
+        moved: MOVED_URL,
+      }))
+        for (const [answer, error] of Object.entries(ANSWERS))
+          for (const late of [false, true]) {
+            const cell = `${start} · ${address} · ${answer} · ${late ? "late check" : "no check"}`;
+            const { service, apps, slack } = await setup();
+            const created = await service.createAgentApp(user("admin"), AGENT, {
+              replace_uncertain: false,
+            });
+            const input = {
+              name: "Release notes",
+              botName: "release-notes",
+              description: "Writes the release notes",
+              eventsUrl: SAME_URL,
+            };
+            await service.updateAgentAppManifest(
+              WORKSPACE,
+              created.slack_app.id,
+              input,
+            );
+            await apps.store.setEvents(WORKSPACE, created.slack_app.id, events);
+            const update = slack.api.updateApp;
+            slack.api.updateApp = async (...args) => {
+              if (late)
+                await apps.store.setEventsUnlessVerified(
+                  WORKSPACE,
+                  created.slack_app.id,
+                  {
+                    state: "verified",
+                    checked_at: "2026-10-23T00:00:01.000Z",
+                  },
+                );
+              if (error) throw error;
+              return update(...args);
+            };
+            calls[cell] = await service
+              .updateAgentAppManifest(WORKSPACE, created.slack_app.id, {
+                ...input,
+                eventsUrl: url,
+              })
+              .then(
+                () => "resolves",
+                () => "rejects",
+              );
+            const read = (await service.getAgentApp(user("admin"), AGENT))
+              .events;
+            const state = Object.entries(AFTER).find(
+              ([, after]) =>
+                JSON.stringify(read) === JSON.stringify({ ...after, url }),
+            );
+            got[cell] = state ? state[0] : JSON.stringify(read);
+          }
+    expect(
+      new Set(
+        Object.keys(got).map((cell) =>
+          cell.replace(/refused [a-z_]+/, "refused"),
+        ),
+      ).size,
+    ).toBe(36);
+    expect(Object.keys(got)).toHaveLength(48);
+    expect(got).toEqual(EXPECTED);
+    // Only an accepted update resolves; the others reach the caller.
+    expect(
+      Object.entries(calls).filter(
+        ([cell, call]) =>
+          (call === "resolves") !== cell.includes(" · accepted · "),
+      ),
+    ).toEqual([]);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   type DeleteWorkspaceMcpServerResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
+  MCP_TOOL_HINTS,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
@@ -196,6 +197,15 @@ export function workspaceMcpToolRulesOf(
 export const toolDefaultView = (value: string) =>
   value === "allow_all" ? "allow_all" : "read_only";
 
+const unlistableView = (
+  value: WorkspaceMcpServerRecord["toolsUnlistable"],
+): WorkspaceMcpServer["tools_unlistable"] => {
+  const hint = MCP_TOOL_HINTS.find((known) => known === value?.hint);
+  return value === null || hint === undefined
+    ? null
+    : { tool: value.tool, hint, value: value.value };
+};
+
 export function workspaceMcpServerViewOf(
   record: WorkspaceMcpServerRecord,
   redirectUri: string | null,
@@ -248,6 +258,7 @@ export function workspaceMcpServerViewOf(
     }),
     tools_skipped: record.toolsSkipped,
     tools_read_at: record.toolsReadAt?.toISOString() ?? null,
+    tools_unlistable: unlistableView(record.toolsUnlistable),
     created_by: person(record.createdBy),
     created_at: record.createdAt.toISOString(),
   };
@@ -558,11 +569,14 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     if (credential === null) return record;
     const token = tokenOf(credential);
     try {
-      const { tools, skipped } = await listTools(remoteFor(record), {
-        url: record.url,
-        serverName: record.name,
-        token,
-      });
+      const { tools, skipped, unlistable } = await listTools(
+        remoteFor(record),
+        {
+          url: record.url,
+          serverName: record.name,
+          token,
+        },
+      );
       const saved = await store.saveTools({
         ...check,
         workspaceId: record.workspaceId,
@@ -570,6 +584,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         generation: record.connection.generation,
         tools,
         skipped,
+        unlistable,
         readAt: now(),
       });
       return saved.outcome === "saved" ? saved.record : record;
@@ -982,7 +997,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         );
       }
       const token = tokenOf(credential);
-      const { tools, skipped } = await remoteCall(() =>
+      const { tools, skipped, unlistable } = await remoteCall(() =>
         listTools(remoteFor(record), {
           url: record.url,
           serverName: record.name,
@@ -996,6 +1011,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         generation: record.connection.generation,
         tools,
         skipped,
+        unlistable,
         readAt: now(),
       });
       if (saved.outcome === "stale") throw CONNECTION_CHANGED();

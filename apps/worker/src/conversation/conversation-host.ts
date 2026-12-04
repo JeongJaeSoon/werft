@@ -3,11 +3,24 @@ import type {
   ConversationRuntimeTurn,
   ConversationTurnResult,
 } from "@werft-ai/contracts";
+import { isRetryable, WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import type { WorkerLogger } from "../console-logger.ts";
 import { messageOf } from "../message-of.ts";
 import type { TopicSessions } from "./topic-sessions.ts";
 import type { ConversationTurnRunner } from "./turn-runner.ts";
 import type { ConversationTurnSource } from "./turn-source.ts";
+
+/**
+ * How long a poll refused for good is waited out before the process ends, so
+ * a restart policy that restarts at once cannot turn a revoked bearer into a
+ * tight loop of refused polls.
+ */
+export const PERMANENT_POLL_EXIT_DELAY_MS = 30_000;
+
+/** An answer of the control host that asking again will not change. */
+function refusedForGood(error: unknown): error is WorkerGatewayRequestError {
+  return error instanceof WorkerGatewayRequestError && !isRetryable(error);
+}
 
 export type ConversationHostDeps = {
   source: ConversationTurnSource;
@@ -18,6 +31,8 @@ export type ConversationHostDeps = {
   statusFile?: string;
   /** How long to wait after a failed poll or report before the next try. */
   retryMs?: number;
+  /** The wait before ending on a poll refused for good. */
+  exitDelayMs?: number;
   now?: () => number;
 };
 
@@ -31,7 +46,11 @@ export class ConversationHost {
 
   constructor(private readonly deps: ConversationHostDeps) {}
 
-  /** Stops taking turns and cuts the one running; `run` returns once it is reported. */
+  /**
+   * Stops taking turns and cuts the one running; `run` returns once it is
+   * reported. A poll the control host refuses for good ends `run` with that
+   * error after the exit delay, unless a stop comes first.
+   */
   stop(reason: string): void {
     if (this.stopping.signal.aborted) return;
     this.deps.logger.info("conversation_runtime.stopping", { reason });
@@ -41,6 +60,7 @@ export class ConversationHost {
   async run(): Promise<void> {
     const { source, logger, sessions } = this.deps;
     const retryMs = this.deps.retryMs ?? 2_000;
+    let refused: WorkerGatewayRequestError | undefined;
     // What a process before this one left is no topic of this one's.
     await sessions.reset();
     logger.info("conversation_runtime.started");
@@ -52,6 +72,20 @@ export class ConversationHost {
         await this.touchStatus();
       } catch (error) {
         if (this.stopping.signal.aborted) break;
+        if (refusedForGood(error)) {
+          const exitDelayMs =
+            this.deps.exitDelayMs ?? PERMANENT_POLL_EXIT_DELAY_MS;
+          logger.error("conversation_runtime.poll_refused", {
+            status: error.status,
+            code: error.code,
+            action: "permanent error, exiting",
+            exit_delay_ms: exitDelayMs,
+          });
+          await this.pause(exitDelayMs);
+          // A stop that cut the wait short is an operator's, not a failure.
+          if (!this.stopping.signal.aborted) refused = error;
+          break;
+        }
         logger.warn("conversation_runtime.poll_failed", {
           error: messageOf(error),
         });
@@ -67,6 +101,7 @@ export class ConversationHost {
       }),
     );
     logger.info("conversation_runtime.stopped");
+    if (refused !== undefined) throw refused;
   }
 
   private async sweep(): Promise<void> {
@@ -114,7 +149,7 @@ export class ConversationHost {
   /**
    * Until the control host has it or says it will not take it. A report that
    * cannot arrive is given up at the lease's end, when the control host has
-   * closed the turn itself.
+   * closed the turn itself, and one it refuses for good is given up at once.
    */
   private async report(
     turn: ConversationRuntimeTurn,
@@ -132,6 +167,15 @@ export class ConversationHost {
         });
         return;
       } catch (error) {
+        if (refusedForGood(error)) {
+          this.deps.logger.error("conversation_turn.report_abandoned", {
+            ...fields,
+            status: error.status,
+            code: error.code,
+            action: "permanent error, not sent again",
+          });
+          return;
+        }
         if (Date.now() >= leaseEnds) {
           this.deps.logger.error("conversation_turn.report_abandoned", {
             ...fields,

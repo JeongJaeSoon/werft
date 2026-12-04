@@ -8,6 +8,7 @@ import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
   DiscoverWorkspaceMcpServerResponse,
+  PutWorkspaceMcpToolsRequest,
   WorkspaceMcpServer,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -47,6 +48,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import { FormDialog } from "./settings-entries.tsx";
+import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -328,11 +330,34 @@ function ServerRow({
       },
     },
   );
+  const rules = useServerWrite(
+    (client, body: PutWorkspaceMcpToolsRequest) =>
+      unwrap(
+        client.PUT("/v1/workspace/mcp-servers/{id}/tools", {
+          params: { path: { id: server.id } },
+          body,
+        }),
+      ),
+    {
+      onDone: (answer) =>
+        onOutcome({
+          kind: "notice",
+          text: t(
+            answer.receipt_id === null
+              ? "workspaceMcp.toolRules.unchanged"
+              : "workspaceMcp.toolRules.saved",
+            { name },
+          ),
+        }),
+      onRefused: refused,
+    },
+  );
   // `held`: another start is on its way out; a second would replace its flow.
   const busy =
     held ||
     start.isPending ||
     refresh.isPending ||
+    rules.isPending ||
     disconnect.isPending ||
     remove.isPending;
 
@@ -492,6 +517,17 @@ function ServerRow({
               </div>
             </AlertDescription>
           </Alert>
+        ) : null}
+        {supported ? (
+          <WorkspaceMcpTools
+            server={server}
+            manages={manages}
+            busy={busy}
+            onSave={(body, saved) => {
+              onOutcome(null);
+              rules.mutate(body, { onSuccess: saved });
+            }}
+          />
         ) : null}
       </div>
       {manages ? (

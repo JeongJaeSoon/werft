@@ -9,12 +9,12 @@ export type ClientErrorCode =
 
 export interface ApiErrorDetail {
   readonly requestId?: string | null;
-  /** The server's `error.retryable`; null when it did not say. */
-  readonly retryable?: boolean | null;
+  /** The server's `error.retryable`; false when it did not say. */
+  readonly retryable?: boolean;
   /** The server's `error.details`, as sent. */
   readonly details?: unknown;
-  /** From a `Retry-After` header in seconds. */
-  readonly retryAfterSeconds?: number | null;
+  /** From a `Retry-After` header, in milliseconds. */
+  readonly retryAfterMs?: number | undefined;
   /** Set only for CLIENT_CONTRACT_MISMATCH. */
   readonly mismatch?: ContractMismatch | null;
 }
@@ -26,9 +26,9 @@ export interface ApiErrorDetail {
  */
 export class ApiError extends Error {
   readonly requestId: string | null;
-  readonly retryable: boolean | null;
+  readonly retryable: boolean;
   readonly details: unknown;
-  readonly retryAfterSeconds: number | null;
+  readonly retryAfterMs: number | undefined;
   readonly mismatch: ContractMismatch | null;
 
   constructor(
@@ -40,9 +40,9 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
     this.requestId = detail.requestId ?? null;
-    this.retryable = detail.retryable ?? null;
+    this.retryable = detail.retryable ?? false;
     this.details = detail.details ?? null;
-    this.retryAfterSeconds = detail.retryAfterSeconds ?? null;
+    this.retryAfterMs = detail.retryAfterMs;
     this.mismatch = detail.mismatch ?? null;
   }
 }
@@ -60,10 +60,25 @@ interface ErrorBody {
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/** Seconds from a `Retry-After` header; an HTTP date or junk reads as none. */
-export function retryAfterSeconds(response: Response): number | null {
-  const seconds = Number(response.headers.get("retry-after") ?? Number.NaN);
-  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+/**
+ * What a failed answer says about trying again, read the same way here and in
+ * the SDK. `retryable` is true only when an API error body says so: a proxy's
+ * page never does. Retry-After is read in its seconds form only; an HTTP date,
+ * an empty value or junk reads as none.
+ */
+export function retryHints(
+  response: Response,
+  body: unknown,
+): { retryable: boolean; retryAfterMs: number | undefined } {
+  const error = (body as ErrorBody | null | undefined)?.error;
+  const header = response.headers.get("retry-after");
+  const seconds =
+    header === null || header.trim() === "" ? Number.NaN : Number(header);
+  return {
+    retryable: typeof error?.code === "string" && error.retryable === true,
+    retryAfterMs:
+      Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined,
+  };
 }
 
 /** A non-2xx response and its parsed body, as one error shape. */
@@ -78,9 +93,8 @@ export function errorFromResponse(response: Response, body: unknown): ApiError {
     {
       requestId:
         text(error?.request_id) ?? response.headers.get("x-request-id"),
-      retryable: typeof error?.retryable === "boolean" ? error.retryable : null,
       details: error?.details ?? null,
-      retryAfterSeconds: retryAfterSeconds(response),
+      ...retryHints(response, body),
     },
   );
 }

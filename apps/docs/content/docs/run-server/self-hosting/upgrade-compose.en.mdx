@@ -154,14 +154,36 @@ An installation upgrading to `v0.6.6` follows, on top of these, the sections fro
 
 An installation upgrading to `v0.6.7` follows, on top of these, the section [Release that turns workspace MCP servers on by default](#워크스페이스-mcp-서버를-기본으로-켜는-릴리스), and reads the other to-dos in the `v0.6.7` section of the changelog. Upgrade the control-host first and the worker after it. While a new worker is on an earlier control-host, a memory file two sessions changed together is not merged line by line but overwritten by the one handed in later, and agent memory is laid out in a session and kept only when the control-host and the worker are both on this release. Agent memory starts turned off for every agent, and this release has no screen or API that turns it on, so there is no setting to change when you upgrade. Following [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) does this. The migrations are `0437` through `0446` (there is no `0441`). While `0445_memory_harvest_answers` adds a foreign key to `sessions`, it waits for an open write transaction on `sessions` to end, and writes to `sessions` that come after it wait too (about 2.9 seconds behind a transaction held open for 3 seconds). Upgrade when no long-running write transaction is open. If a front proxy opens only `/docs` and blocks `/v1/openapi.json`, the API reference page shows an empty specification, so open both. To roll back, call `upgrade` again with the earlier release file. While rolled back, the memory harvest goes back to the earlier release's behavior too: a harvest sent again can overwrite another session's change, and a deletion can remove a file another session changed. Upgrading again brings back this release's behavior.
 
+<a id="codex-정리를-지운-릴리스" />
+### Release that removes the Codex cleanup
+
+From `v0.6.4` through `v0.6.7`, the api deleted the stored Codex records (connections and their keys, releases, sessions with their records, activation records) when it started and every 10 minutes after. The api of this release has no such pass, so check that it is done before upgrading.
+
+1. From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`.
+2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write Codex records after the pass is done.
+3. Check that the three counts below are all 0. This is the test. If one is not, restart the api once or wait 10 minutes, then check again. When the `failed` of the last `Stored Codex rows deleted` line in the api log is not 0, something is left; read that line's `failures`.
+4. When all three are 0, upgrade to this release. If you upgrade with any of them above 0, the Codex records left are never deleted. Nothing runs from them, but the connections' keys and the session records stay in the database.
+
+```sql
+SELECT
+  (SELECT count(*) FROM provider_connections
+    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
+  (SELECT count(*) FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
+  (SELECT count(*) FROM sessions
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+      OR runtime_engine = 'codex') AS codex_sessions;
+```
+
 <a id="mcp-도구마다-허용과-차단을-두는-릴리스" />
 ### Release that allows or blocks each MCP tool
 
 From this release, each tool of a workspace MCP server is allowed or blocked. Only a tool the server marks `readOnlyHint: true` counts as a read tool; a tool without that hint, or with `false`, counts as one that may write or delete. A value an admin sets for a tool comes before the server's default. An agent admin can only add blocks on top of that; sending allow is a 400 (`agent_cannot_allow`). A blocked tool is left out of the session start's tool list and out of `tools/list`, and the egress refuses a tool blocked during a session with `tool_not_allowed`.
 
 - A server registered after this release defaults to allowing read tools only (`read_only`), so its write tools are blocked. Migration `workspace_mcp_tool_rules` sets the servers that existed before the upgrade to allow every tool (`allow_all`), so they keep using every tool as now. Change a server's default and per-tool values with `PUT /v1/workspace/mcp-servers/{id}/tools`, and an agent's blocks with `PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools`. A tool a server adds later takes that server's default.
-- The migration adds columns to `workspace_mcp_servers` (the table is not rewritten) and puts the trigger `sessions_workspace_mcp_tool_rules` on `sessions`. While the trigger is created, writes to `sessions` wait briefly (`ShareRowExclusiveLock`).
+- The migration adds columns to `workspace_mcp_servers` (the table is not rewritten) and puts the trigger `sessions_workspace_mcp_tool_rules` on `sessions`. While the trigger is created, writes to `sessions` wait briefly (`ShareRowExclusiveLock`). The migration sets no `lock_timeout`, so while a write transaction on `sessions` is open, creating the trigger waits for it to end. Meanwhile `workspace_mcp_servers`, which it has just added columns to, stays locked (`AccessExclusiveLock`), so requests that read that table wait too. Upgrade when no long-running write transaction on `sessions` is open.
 - **Upgrade order.** Even in the gap after migrate ends and before the app moves to the new image, the trigger takes blocked tools out of the session start's tool list an earlier control-host writes. An earlier control-host's egress also refuses a tool not in the session start's list, so a blocked tool is not called on either release. An earlier control-host does not read changes made during a session, though: that session keeps the list it started with, and changed rules apply from the next session. A server registered with an earlier control-host, or whose tool list an earlier control-host read again, has no read marks. If its default is `read_only`, every tool of it is blocked until the new release reads its tool list again (`POST /v1/workspace/mcp-servers/{id}/tools/refresh`).
+- **Rolling upgrades.** When several api replicas are replaced one by one, move every api to the new image before opening or reloading the console. A new console that gets an earlier api's answer shows an error screen in place of the whole MCP servers screen and the agent detail screen (it never shows a tool as wrongly allowed). A single-host Compose install serves the console and the api from one container, so this mix does not happen there.
 - **Rolling back.** After a rollback to the earlier release the trigger stays and still filters the session start's tools by the rules. The earlier console cannot show or change the rules, and a server registered during the rollback defaults to `read_only` with no read marks, so every tool of it is blocked. To change the rules, upgrade again. This trigger is removed two releases later.
 
 <a id="워크스페이스-mcp-서버를-기본으로-켜는-릴리스" />
@@ -384,27 +406,6 @@ If your installation does not need `WITH INHERIT TRUE`, leave it off the first l
 - For a connection not registered as on the internal network, the model list read checks before the address judgment that the endpoint's host:port is on the credential allowlist (`EGRESS_CREDENTIAL_ALLOWLIST`; a host on the internal network, `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`). A host that is not on it ends in 400 `host_not_allowed`, and never reaches the step that gives `address_not_allowed` or `installation_hosts_pending`. With both variables empty it is 400 `credential_allowlist_unset`.
 
 **Rolling back.** With the API back at `v0.6.2`, stored public connections are not judged again and nothing waits for the list. Data does not change. This release's egress proxy still refuses an upstream that resolves to its own interface addresses under the old API, but only the API refuses the other components' addresses.
-
-<a id="codex-정리를-지운-릴리스" />
-### Release that removes the Codex cleanup
-
-From `v0.6.4` through `v0.6.7`, the api deleted the stored Codex records (connections and their keys, releases, sessions with their records, activation records) when it started and every 10 minutes after. The api of this release has no such pass, so check that it is done before upgrading.
-
-1. From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`.
-2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write Codex records after the pass is done.
-3. Check that the three counts below are all 0. This is the test. If one is not, restart the api once or wait 10 minutes, then check again. When the `failed` of the last `Stored Codex rows deleted` line in the api log is not 0, something is left; read that line's `failures`.
-4. When all three are 0, upgrade to this release. If you upgrade with any of them above 0, the Codex records left are never deleted. Nothing runs from them, but the connections' keys and the session records stay in the database.
-
-```sql
-SELECT
-  (SELECT count(*) FROM provider_connections
-    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
-  (SELECT count(*) FROM agent_releases
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
-  (SELECT count(*) FROM sessions
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
-      OR runtime_engine = 'codex') AS codex_sessions;
-```
 
 <a id="시작-때-정리를-지운-릴리스" />
 ### Release that removes the start passes

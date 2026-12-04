@@ -55,6 +55,13 @@ export type WorkspaceMcpOAuthPin = {
 export type WorkspaceMcpTool = { name: string; description: string | null };
 /** A tool as the server listed it: `readOnly` when it set `readOnlyHint: true`. */
 export type ListedWorkspaceMcpTool = WorkspaceMcpTool & { readOnly: boolean };
+/** A listed tool with a hint that is not a boolean: sessions read none of the list. */
+export type WorkspaceMcpUnlistableTool = {
+  tool: string;
+  hint: string;
+  /** The value as JSON. */
+  value: string;
+};
 
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
@@ -85,6 +92,8 @@ export type WorkspaceMcpServerRecord = {
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
   toolsReadAt: Date | null;
+  /** From the list last read; null when sessions can read it. */
+  toolsUnlistable: WorkspaceMcpUnlistableTool | null;
   /**
    * What a tool no admin chose for gets: `read_only` (the read tools only)
    * or `allow_all`; a value a later release stored reads as itself.
@@ -326,6 +335,7 @@ export interface WorkspaceMcpStore {
       generation: number;
       tools: ListedWorkspaceMcpTool[];
       skipped: number;
+      unlistable: WorkspaceMcpUnlistableTool | null;
       readAt: Date;
     },
   ): Promise<

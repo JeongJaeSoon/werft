@@ -805,6 +805,97 @@ describe("an agent's memory folder in the database", () => {
       });
     });
 
+    test("a size refusal records which body was over: the one handed in or only named, the merged one, or the one held apart; any other reason records none", async () => {
+      const { agentId, turn } = await agentWithSession();
+      const APART = "- cannot be lined up";
+      const forced = createMemoryService(
+        createPostgresMemoryStore(db, (input) =>
+          input.mine.includes(APART) ? null : mergeMemoryLines(input),
+        ),
+      );
+      const lines = (name: string) =>
+        Array.from(
+          { length: 500 },
+          (_, at) => `${name} line ${at}, ${"x".repeat(24)}\n`,
+        ).join("");
+      await memory.harvest(await turn(), [
+        put("merged.md", "# M\n"),
+        put("apart.md", "# A\n"),
+      ]);
+      await memory.harvest(await turn(), [
+        put("merged.md", `# M\n${lines("theirs")}`, 1),
+        put("apart.md", "# A\n- theirs\n", 1),
+      ]);
+      expect(
+        await forced.harvest(
+          await turn(),
+          [
+            put("apart.md", `# A\n${APART}\n`, 1),
+            put("big.md", "x".repeat(MEMORY_BODY_MAX_BYTES + 1)),
+            put("keys.md", `${token}\n`),
+            put("merged.md", `# M\n${lines("mine")}`, 1),
+          ],
+          [
+            {
+              path: "named.md",
+              bytes: 40000,
+              bodySha256: "a".repeat(64),
+              reason: "size",
+            },
+            {
+              path: "n1.md",
+              bytes: 10,
+              bodySha256: "b".repeat(64),
+              reason: "file_count",
+            },
+          ],
+        ),
+      ).toMatchObject({
+        files: [
+          { path: "apart.md", outcome: "refused", reason: "size", held: 3 },
+          { path: "big.md", outcome: "refused", reason: "size" },
+          { path: "keys.md", outcome: "refused", reason: "secret" },
+          {
+            path: "merged.md",
+            outcome: "refused",
+            reason: "size",
+            merged: true,
+          },
+          { path: "named.md", outcome: "refused", reason: "size" },
+          { path: "n1.md", outcome: "refused", reason: "file_count" },
+        ],
+      });
+      expect(
+        await memory.harvest(await turn("read_only"), [
+          put("late.md", "late\n"),
+        ]),
+      ).toEqual({ refused: "turn_not_read_write" });
+      const { rows } = await client.query<{
+        path: string;
+        reason: string;
+        cause: string | null;
+      }>(
+        "SELECT path, reason, cause FROM memory_harvest_refusals WHERE agent_id = $1",
+        [agentId],
+      );
+      expect(
+        Object.fromEntries(
+          rows.map((row) => [
+            row.path,
+            { reason: row.reason, cause: row.cause },
+          ]),
+        ),
+      ).toEqual({
+        "(turn)": { reason: "turn_not_read_write", cause: null },
+        "apart.md": { reason: "size", cause: "held_apart" },
+        "big.md": { reason: "size", cause: "handed_in" },
+        "keys.md": { reason: "secret", cause: null },
+        "merged.md": { reason: "size", cause: "merged" },
+        "n1.md": { reason: "file_count", cause: null },
+        "named.md": { reason: "size", cause: "handed_in" },
+      });
+    });
+
     test("a line the other session added stays when this one took out a line that reads like it, and one of two such lines goes alone", async () => {
       const { agentId, turn } = await agentWithSession();
       const todo = "# Todo\n- TODO\n- call ops\n";

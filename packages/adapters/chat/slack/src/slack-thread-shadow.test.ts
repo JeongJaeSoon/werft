@@ -1,13 +1,25 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  SessionLinkRecord,
-  SurfaceInboundClaim,
+import {
+  createThreadSessionRouter,
+  type SessionLinkRecord,
+  type SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
 import {
   judgeThreadReply,
   type SlackThreadShadow,
 } from "./slack-thread-shadow.ts";
+
+// The handler over the test's fake stores, its router made from them.
+const createRoutedHandler = (deps: Record<string, unknown>) =>
+  createSlackSessionHandler({
+    ...deps,
+    threadSessions: createThreadSessionRouter({
+      links: deps.sessionLinks as never,
+      sessions: {} as never,
+      conversations: (deps.conversations ?? {}) as never,
+    }),
+  } as never);
 
 const BOT = "U0BOT";
 const SHADOW = "Slack thread reply judged without a mention";
@@ -74,7 +86,7 @@ async function run(
 ) {
   const records: Record<string, unknown>[] = [];
   let reachedBotToken = 0;
-  const handler = createSlackSessionHandler({
+  const handler = createRoutedHandler({
     agents: {
       resolveSlackEvent: async () => ({
         status: "resolved",

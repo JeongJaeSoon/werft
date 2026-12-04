@@ -7,11 +7,17 @@ import {
   type ConversationTurnResult,
   conversationRuntimeTurnSchema,
 } from "@werft-ai/contracts";
-import type { AgentRun } from "@werft-ai/runtime-core";
+import {
+  type AgentRun,
+  WorkerGatewayRequestError,
+} from "@werft-ai/runtime-core";
 import { createConsoleLogger } from "../console-logger.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
-import { ConversationHost } from "./conversation-host.ts";
-import { HEALTH_STALE_MS, healthy } from "./main.ts";
+import {
+  ConversationHost,
+  PERMANENT_POLL_EXIT_DELAY_MS,
+} from "./conversation-host.ts";
+import { exitCodeOf, HEALTH_STALE_MS, healthy } from "./main.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
 import type { ConversationTurnRunner } from "./turn-runner.ts";
@@ -69,6 +75,7 @@ function harness(options: {
   report?: (attempt: number) => "recorded" | "refused" | Error;
   /** Called at each poll, before the script's next step. */
   onPoll?: (poll: number) => void;
+  exitDelayMs?: number;
 }) {
   const lines: string[] = [];
   const reports: Array<{ turnId: string; result: ConversationTurnResult }> = [];
@@ -127,9 +134,14 @@ function harness(options: {
     logger: createConsoleLogger({ write: (line) => lines.push(line) }),
     statusFile: join(root, "..", `status-${crypto.randomUUID()}.json`),
     retryMs: 1,
+    ...(options.exitDelayMs === undefined
+      ? {}
+      : { exitDelayMs: options.exitDelayMs }),
   });
   return {
     host,
+    polls: () => polls,
+    attempts: () => attempts,
     lines,
     reports,
     ran,
@@ -237,6 +249,160 @@ describe("ConversationHost", () => {
     ]);
     expect(h.events()).toContain("conversation_runtime.poll_failed");
     expect(await readdir(root)).toEqual([]);
+  });
+
+  test("a poll refused for good is not asked again: it is logged with its code, waits out the delay, and ends the run with that error", async () => {
+    const refused = new WorkerGatewayRequestError(
+      401,
+      "UNAUTHORIZED",
+      "POST /next-turn failed with UNAUTHORIZED",
+      false,
+    );
+    const h = harness({ script: [refused, turnOf()], exitDelayMs: 60 });
+
+    const startedAt = performance.now();
+    await expect(h.host.run()).rejects.toBe(refused);
+    const waited = performance.now() - startedAt;
+
+    expect(waited).toBeGreaterThanOrEqual(55);
+    expect(h.polls()).toBe(1);
+    expect(h.ran).toEqual([]);
+    const line = h.lines
+      .map((text) => JSON.parse(text))
+      .find((entry) => entry.event === "conversation_runtime.poll_refused");
+    expect(line).toMatchObject({
+      level: "error",
+      status: 401,
+      code: "UNAUTHORIZED",
+      action: "permanent error, exiting",
+    });
+    expect(h.sessions.size).toBe(0);
+    expect(h.events()).not.toContain("conversation_runtime.poll_failed");
+  });
+
+  test("a poll refused for good waits exactly 30000 ms by default, then the process exits 1", async () => {
+    expect(PERMANENT_POLL_EXIT_DELAY_MS).toBe(30000);
+    const refused = new WorkerGatewayRequestError(
+      403,
+      "FORBIDDEN",
+      "POST /next-turn failed with FORBIDDEN",
+      false,
+    );
+    const h = harness({ script: [refused] });
+    const waits: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as unknown as typeof setTimeout;
+    let code: number;
+    try {
+      code = await exitCodeOf(
+        () => h.host.run(),
+        createConsoleLogger({ write: () => undefined }),
+      );
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+
+    expect(waits).toContain(30000);
+    expect(code).toBe(1);
+  });
+
+  test("a stop during the exit delay cuts the wait and exits 0", async () => {
+    const refused = new WorkerGatewayRequestError(
+      403,
+      "FORBIDDEN",
+      "POST /next-turn failed with FORBIDDEN",
+      false,
+    );
+    const h = harness({ script: [refused], exitDelayMs: 30000 });
+    const startedAt = performance.now();
+    setTimeout(() => h.host.stop("received SIGTERM"), 30);
+
+    const code = await exitCodeOf(
+      () => h.host.run(),
+      createConsoleLogger({ write: () => undefined }),
+    );
+
+    expect(code).toBe(0);
+    expect(performance.now() - startedAt).toBeLessThan(5000);
+    expect(h.events()).toContain("conversation_runtime.poll_refused");
+  });
+
+  test("the exit of a refused run is one JSON line with the code, the reason and the stack as fields", async () => {
+    const refused = new WorkerGatewayRequestError(
+      403,
+      "FORBIDDEN",
+      "POST /next-turn failed with FORBIDDEN",
+      false,
+    );
+    const lines: string[] = [];
+
+    const code = await exitCodeOf(
+      async () => {
+        throw refused;
+      },
+      createConsoleLogger({ write: (line) => lines.push(line) }),
+    );
+
+    expect(code).toBe(1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("\n");
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      level: "error",
+      event: "conversation_runtime.exited",
+      reason: "영구 오류라 종료",
+      status: 403,
+      code: "FORBIDDEN",
+    });
+    expect(JSON.parse(lines[0] as string).stack).toContain("Error");
+  });
+
+  test("a poll that failed the way an outage does is asked again: 429, 5xx, a lost socket and an unknown error", async () => {
+    const turn = turnOf();
+    const h = harness({
+      script: [
+        new WorkerGatewayRequestError(429, "RATE_LIMITED", "slow", true),
+        new WorkerGatewayRequestError(503, null, "down", true),
+        new WorkerGatewayRequestError(0, null, "socket", true),
+        new Error("not from the gateway"),
+        turn,
+      ],
+      exitDelayMs: 60_000,
+    });
+
+    await h.host.run();
+
+    expect(h.ran).toEqual([turn.turn_id]);
+    expect(
+      h
+        .events()
+        .filter((event) => event === "conversation_runtime.poll_failed"),
+    ).toHaveLength(4);
+  });
+
+  test("a report refused for good is sent once and given up; one that failed like an outage is sent again", async () => {
+    const permanent = harness({
+      script: [turnOf()],
+      report: () =>
+        new WorkerGatewayRequestError(400, "BAD_REQUEST", "no", false),
+    });
+    await permanent.host.run();
+    expect(permanent.attempts()).toBe(1);
+    expect(permanent.events()).toContain("conversation_turn.report_abandoned");
+    expect(permanent.events()).not.toContain("conversation_turn.report_failed");
+
+    const outage = harness({
+      script: [turnOf()],
+      report: (attempt) =>
+        attempt < 3
+          ? new WorkerGatewayRequestError(503, null, "down", true)
+          : "recorded",
+    });
+    await outage.host.run();
+    expect(outage.attempts()).toBe(3);
+    expect(outage.reports).toHaveLength(1);
   });
 
   test("a report that does not arrive is sent again until it does", async () => {

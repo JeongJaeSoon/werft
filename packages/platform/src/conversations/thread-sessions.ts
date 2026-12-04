@@ -1,0 +1,254 @@
+import type {
+  ConversationId,
+  ConversationTopicId,
+  SurfaceChannelKind,
+} from "@werft-ai/contracts";
+import type { Caller } from "../access-control/index.ts";
+import type { SessionService } from "../sessions/index.ts";
+import type {
+  SessionLinkRecord,
+  SessionLinkReservation,
+  SessionLinkStore,
+} from "../surface/ports/session-link-store.ts";
+import type {
+  Conversation,
+  ConversationStore,
+} from "./ports/conversation-store.ts";
+
+/** Where a thread is: a person's DM, or a channel. */
+export type ThreadPlace = {
+  dm: boolean;
+  /** The DM's person; null in a channel, or a DM whose person is unknown. */
+  personUserId: string | null;
+  channelId: string;
+};
+
+type ThreadAgent = { workspaceId: string; agentId: string };
+
+type SessionOrigin = NonNullable<
+  Parameters<SessionService["createSession"]>[1]["origin"]
+>;
+
+type SessionTask = NonNullable<
+  Parameters<SessionService["createSession"]>[1]["task"]
+>;
+
+/** The thread's open link and the session it holds, or its revoked link. */
+export type ThreadRoute =
+  | "revoked"
+  | { link: SessionLinkRecord | null; sessionId: string | null };
+
+/** What a message that opens the link's session starts it with. */
+export type ThreadOpening = {
+  message: string;
+  /** The repository the session works in; absent for the release's own. */
+  repositoryId?: string;
+  shareScope: "private" | "private_channel" | undefined;
+  /** The session's parent and the channels its input already asked about. */
+  parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
+  origin: SessionOrigin;
+  /** The terms of a session opened as a task. */
+  task?: SessionTask;
+};
+
+/**
+ * A thread's session sharing: a DM is its person's; a private channel's
+ * session is its current members', the channel's kind as the binding read it.
+ */
+export function shareScopeOf(place: {
+  dm: boolean;
+  channelKind: SurfaceChannelKind | null | undefined;
+}): "private" | "private_channel" | undefined {
+  if (place.dm) return "private";
+  return place.channelKind === "private_channel"
+    ? "private_channel"
+    : undefined;
+}
+
+/**
+ * The session the message at `ts` adds a turn to; null when it opens the
+ * link's session instead.
+ */
+export function joinedSession(
+  link: SessionLinkRecord,
+  ts: string,
+): string | null {
+  return link.openedByTs === ts ? null : link.sessionId;
+}
+
+/**
+ * Which session a chat thread's message goes to, and how: the thread's link
+ * is reserved before its session exists, the session is made under the
+ * link's id, and a later message adds a turn to the session the link holds.
+ */
+export function createThreadSessionRouter(deps: {
+  links: Pick<
+    SessionLinkStore,
+    "find" | "reserve" | "attachSession" | "openedSession" | "reopen"
+  >;
+  sessions: Pick<SessionService, "createSession" | "appendMessage">;
+  conversations: Pick<
+    ConversationStore,
+    "findOrCreateConversation" | "findOrCreateThreadTopic"
+  >;
+}) {
+  async function conversationOf(
+    place: ThreadPlace,
+    teamId: string,
+    agent: ThreadAgent,
+  ): Promise<Conversation | null> {
+    if (place.dm && place.personUserId === null) return null;
+    return deps.conversations.findOrCreateConversation(
+      place.dm
+        ? {
+            kind: "dm",
+            workspaceId: agent.workspaceId,
+            agentId: agent.agentId,
+            personUserId: place.personUserId as string,
+          }
+        : {
+            kind: "channel",
+            workspaceId: agent.workspaceId,
+            agentId: agent.agentId,
+            teamId,
+            channelId: place.channelId,
+          },
+    );
+  }
+
+  return {
+    /** The thread's main conversation; none for a DM with no person. */
+    conversationOf,
+
+    /** The thread's topic, in its main conversation. */
+    async topicOf(
+      place: ThreadPlace,
+      teamId: string,
+      threadTs: string,
+      agent: ThreadAgent,
+      found?: Conversation | null,
+    ): Promise<ConversationTopicId> {
+      const conversation =
+        found ?? (await conversationOf(place, teamId, agent));
+      if (conversation === null) {
+        throw new Error("A Slack DM has no person to take its input");
+      }
+      const topic = await deps.conversations.findOrCreateThreadTopic(
+        conversation.id,
+        { teamId, channelId: place.channelId, threadTs },
+      );
+      return topic.id;
+    },
+
+    /**
+     * The thread's open link and its session: the one `createSession` made
+     * under the link's id when the link never learned it.
+     */
+    async route(
+      installationId: string,
+      surfaceRef: string,
+    ): Promise<ThreadRoute> {
+      const link = await deps.links.find(installationId, surfaceRef);
+      if (link !== null && link.revokedAt !== null) return "revoked";
+      return {
+        link,
+        sessionId:
+          link === null
+            ? null
+            : (link.sessionId ?? (await deps.links.openedSession(link))),
+      };
+    },
+
+    /** Takes the thread's open link, this message's or another's. */
+    async reserveLink(
+      input: SessionLinkReservation,
+    ): Promise<SessionLinkRecord> {
+      return (await deps.links.reserve(input)).link;
+    },
+
+    /** Fills the link's session once; the answer is the row as it stands. */
+    attach(linkId: string, sessionId: string): Promise<SessionLinkRecord> {
+      return deps.links.attachSession(linkId, sessionId);
+    },
+
+    /**
+     * The link as the message at `ts` finds it. When its opening message gave
+     * out before the link learned its session, the session it made is kept,
+     * or the opening is handed to this message (`reopened`).
+     */
+    async claim(
+      link: SessionLinkRecord,
+      ts: string,
+    ): Promise<{ link: SessionLinkRecord; reopened: boolean }> {
+      if (link.sessionId !== null || link.openedByTs === ts) {
+        return { link, reopened: false };
+      }
+      const made = await deps.links.openedSession(link);
+      if (made !== null) {
+        return {
+          link: await deps.links.attachSession(link.id, made),
+          reopened: false,
+        };
+      }
+      return { link: await deps.links.reopen(link.id, ts), reopened: true };
+    },
+
+    /**
+     * Opens the link's session, keyed by the link's id so a retry gets the
+     * same one, and answers its id. `onCreated` runs once the session took
+     * the message, before the link learns it.
+     */
+    async open(
+      caller: Caller,
+      link: SessionLinkRecord,
+      opening: ThreadOpening,
+      onCreated?: () => void,
+    ): Promise<string> {
+      const created = await deps.sessions.createSession(caller, {
+        idempotencyKey: link.id,
+        body: {
+          agent_release_id: link.releaseId,
+          message: opening.message,
+          ...(opening.repositoryId === undefined
+            ? {}
+            : { repository_id: opening.repositoryId }),
+        },
+        ...(opening.shareScope === undefined
+          ? {}
+          : { shareScope: opening.shareScope }),
+        ...(opening.parent === null
+          ? {}
+          : {
+              parentConversationId: opening.parent.conversationId,
+              ...(opening.parent.placeObserved === undefined
+                ? {}
+                : { placeObserved: opening.parent.placeObserved }),
+            }),
+        origin: opening.origin,
+        ...(opening.task === undefined ? {} : { task: opening.task }),
+      });
+      onCreated?.();
+      const attached = await deps.links.attachSession(
+        link.id,
+        created.session_id,
+      );
+      if (attached.sessionId !== created.session_id) {
+        throw new Error(
+          `Slack thread ${link.id} already holds another session`,
+        );
+      }
+      return created.session_id;
+    },
+
+    /** Adds the message as a turn of the session the link holds. */
+    append(
+      caller: Caller,
+      sessionId: string,
+      input: Parameters<SessionService["appendMessage"]>[2],
+    ): ReturnType<SessionService["appendMessage"]> {
+      return deps.sessions.appendMessage(caller, sessionId, input);
+    },
+  };
+}
+
+export type ThreadSessionRouter = ReturnType<typeof createThreadSessionRouter>;

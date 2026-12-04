@@ -6,7 +6,7 @@ import {
   conversationTurnIdSchema,
 } from "@werft-ai/contracts";
 import type { SessionCatalog } from "../catalog/index.ts";
-import type { BudgetRoot } from "./budget-accounts.ts";
+import type { BudgetRoot } from "../limits/index.ts";
 import {
   CONVERSATION_CALL_TOKEN_TTL_MS,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,

@@ -2,6 +2,11 @@ import {
   agentIdParamsSchema,
   listMemoryHarvestRefusalsQuerySchema,
   listMemoryHarvestRefusalsResponseSchema,
+  listMemoryHeldRevisionsQuerySchema,
+  listMemoryHeldRevisionsResponseSchema,
+  memoryHeldRevisionParamsSchema,
+  memoryHeldRevisionResponseSchema,
+  memoryIndexResponseSchema,
 } from "@werft-ai/contracts";
 import type { MemoryRefusalListService } from "@werft-ai/platform";
 import { type ApiRouter, apiRoute, jsonWithSchema } from "../../app.ts";
@@ -9,7 +14,13 @@ import { mapped, requireParams, requireQuery } from "../errors.ts";
 
 export function registerMemoryRefusalRoutes(
   router: ApiRouter,
-  service: Pick<MemoryRefusalListService, "listMemoryHarvestRefusals">,
+  service: Pick<
+    MemoryRefusalListService,
+    | "listMemoryHarvestRefusals"
+    | "listMemoryHeldRevisions"
+    | "getMemoryHeldRevision"
+    | "getMemoryIndex"
+  >,
 ) {
   apiRoute(router, "listMemoryHarvestRefusals", async (context) => {
     const params = requireParams(context, agentIdParamsSchema);
@@ -26,5 +37,35 @@ export function registerMemoryRefusalRoutes(
       listMemoryHarvestRefusalsResponseSchema,
       page,
     );
+  });
+
+  apiRoute(router, "listMemoryHeldRevisions", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const query = requireQuery(context, listMemoryHeldRevisionsQuerySchema);
+    const page = await mapped(() =>
+      service.listMemoryHeldRevisions(context.get("caller"), params.id, query),
+    );
+    return jsonWithSchema(context, listMemoryHeldRevisionsResponseSchema, page);
+  });
+
+  apiRoute(router, "getMemoryHeldRevision", async (context) => {
+    const params = requireParams(context, memoryHeldRevisionParamsSchema);
+    const held = await mapped(() =>
+      service.getMemoryHeldRevision(
+        context.get("caller"),
+        params.id,
+        params.document_id,
+        params.revision,
+      ),
+    );
+    return jsonWithSchema(context, memoryHeldRevisionResponseSchema, held);
+  });
+
+  apiRoute(router, "getMemoryIndex", async (context) => {
+    const params = requireParams(context, agentIdParamsSchema);
+    const index = await mapped(() =>
+      service.getMemoryIndex(context.get("caller"), params.id),
+    );
+    return jsonWithSchema(context, memoryIndexResponseSchema, index);
   });
 }

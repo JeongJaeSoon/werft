@@ -8,6 +8,11 @@ import { cn, formatTimestamp } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
 import type { Locale } from "../../messages/index.ts";
+import {
+  receiptOperationEn,
+  receiptOperationJa,
+} from "../../messages/receipt-operations.ts";
+import { useModuleLocale, useModuleMessages } from "../../provider.tsx";
 import { guidanceFor } from "../feedback/error-guidance.ts";
 import { StatusLabel } from "../status/status-label.tsx";
 
@@ -189,6 +194,12 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   delete_slack_secret: "Slack 비밀값 삭제",
 };
 
+const OPERATION_LABELS: Record<Locale, Record<ReceiptOperation, string>> = {
+  ko: RECEIPT_OPERATION_LABEL,
+  en: receiptOperationEn,
+  ja: receiptOperationJa,
+};
+
 export type ReceiptTimestamps = Pick<Receipt, "created_at" | "updated_at">;
 export type ReceiptError = Receipt["error"];
 
@@ -202,7 +213,7 @@ export interface ReceiptSummaryProps {
   /** Trailing slot: `ReceiptLink`, a retry button, whatever the screen owns. */
   readonly action?: ReactNode | undefined;
   readonly className?: string | undefined;
-  /** The language of the error guidance. */
+  /** The language of the operation name and error guidance; the provider's when omitted. */
   readonly locale?: Locale | undefined;
 }
 
@@ -218,16 +229,21 @@ export function ReceiptSummary({
   error,
   action,
   className,
-  locale = "ko",
+  locale,
 }: ReceiptSummaryProps): JSX.Element {
-  const guidance = guidanceFor(error?.code, locale);
+  const providerLocale = useModuleLocale();
+  const shown =
+    locale && Object.hasOwn(OPERATION_LABELS, locale) ? locale : providerLocale;
+  const messages = useModuleMessages();
+  const operations = OPERATION_LABELS[shown];
+  const guidance = guidanceFor(error?.code, shown);
 
   return (
     <div className={cn("werft-receipt", className)} data-status={status}>
       <div className="werft-receipt__head">
         <span className="werft-receipt__operation">
-          {Object.hasOwn(RECEIPT_OPERATION_LABEL, operation)
-            ? RECEIPT_OPERATION_LABEL[operation as ReceiptOperation]
+          {Object.hasOwn(operations, operation)
+            ? operations[operation as ReceiptOperation]
             : operation}
         </span>
         <StatusLabel axis="receipt" state={status} />
@@ -237,32 +253,32 @@ export function ReceiptSummary({
         {"session_id" in target ? (
           <>
             <div className="werft-receipt__field">
-              <dt>세션</dt>
+              <dt>{messages["receipt.field.session"]}</dt>
               <dd className="werft-receipt__id">{target.session_id}</dd>
             </div>
             {target.turn_id ? (
               <div className="werft-receipt__field">
-                <dt>턴</dt>
+                <dt>{messages["receipt.field.turn"]}</dt>
                 <dd className="werft-receipt__id">{target.turn_id}</dd>
               </div>
             ) : null}
             {target.request_id ? (
               <div className="werft-receipt__field">
-                <dt>요청</dt>
+                <dt>{messages["receipt.field.request"]}</dt>
                 <dd className="werft-receipt__id">{target.request_id}</dd>
               </div>
             ) : null}
           </>
         ) : "user_id" in target ? (
           <div className="werft-receipt__field">
-            <dt>사용자</dt>
+            <dt>{messages["receipt.field.user"]}</dt>
             <dd className="werft-receipt__id">{target.user_id}</dd>
           </div>
         ) : (
           // A mutation outside a session names its resource instead.
           // The kind shows raw until a screen actually renders one of these.
           <div className="werft-receipt__field">
-            <dt>대상</dt>
+            <dt>{messages["receipt.field.target"]}</dt>
             <dd className="werft-receipt__id">
               {target.resource.kind} · {target.resource.id}
             </dd>
@@ -281,13 +297,13 @@ export function ReceiptSummary({
 
       <div className="werft-receipt__foot">
         <span className="werft-receipt__times">
-          접수{" "}
+          {messages["receipt.createdAt"]}{" "}
           <time dateTime={timestamps.created_at}>
             {formatTimestamp(timestamps.created_at)}
           </time>
           {timestamps.updated_at !== timestamps.created_at ? (
             <>
-              {" · 갱신 "}
+              {messages["receipt.updatedAt"]}
               <time dateTime={timestamps.updated_at}>
                 {formatTimestamp(timestamps.updated_at)}
               </time>

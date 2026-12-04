@@ -1,16 +1,18 @@
 import {
   DEFAULT_USER_LOCALE,
   SLACK_NOTICE_MESSAGES,
+  type SurfaceChannelKind,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type {
-  ConversationTaskDraft,
-  ConversationTaskStore,
-  ConversationTurnSurfaceSubject,
-  PendingConversationTask,
-  SecretKey,
-  SettledConversationTask,
-  StoredSourceSet,
+import {
+  type ConversationTaskDraft,
+  type ConversationTaskStore,
+  type ConversationTurnSurfaceSubject,
+  type PendingConversationTask,
+  type SecretKey,
+  type SettledConversationTask,
+  type StoredSourceSet,
+  shareScopeOf,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import {
@@ -52,7 +54,7 @@ export function createPostgresConversationTasks(
         installation_id: string | null;
         slack_app_id: string | null;
         binding_id: string | null;
-        surface_kind: string | null;
+        surface_kind: SurfaceChannelKind | null;
         conversation_kind: string;
         thread_ts: string | null;
         team_id: string | null;
@@ -120,11 +122,10 @@ export function createPostgresConversationTasks(
           messageTs: turn.ts,
         },
         shareScope:
-          turn.conversation_kind === "dm"
-            ? "private"
-            : turn.surface_kind === "private_channel"
-              ? "private_channel"
-              : null,
+          shareScopeOf({
+            dm: turn.conversation_kind === "dm",
+            channelKind: turn.surface_kind,
+          }) ?? null,
         dm: turn.conversation_kind === "dm",
         releaseId: turn.release_id,
         requesterUserId: turn.requester_id,

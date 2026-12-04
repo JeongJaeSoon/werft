@@ -230,6 +230,7 @@ describe("listTools", () => {
     ).toEqual({
       tools: [{ name: "a", description: null, readOnly: false }],
       skipped: 2,
+      unlistable: null,
     });
   });
 
@@ -259,6 +260,84 @@ describe("listTools", () => {
       ["write_bare", false],
       ["write_string", false],
     ]);
+  });
+
+  test("the first tool whose hint is not a boolean is named, as JSON", async () => {
+    const { deps: d } = deps({
+      oauth: false,
+      accepted: [FAKE_TOKEN],
+      toolPages: [
+        [
+          { name: "clean", annotations: { readOnlyHint: true } },
+          { name: "h_one", annotations: { destructiveHint: 1 } },
+          { name: "h_str", annotations: { readOnlyHint: "true" } },
+        ],
+      ],
+    });
+    expect(
+      (
+        await listTools(d, {
+          url: FAKE_MCP_URL,
+          serverName: "tracker",
+          token: FAKE_TOKEN,
+        })
+      ).unlistable,
+    ).toEqual({ tool: "h_one", hint: "destructiveHint", value: "1" });
+  });
+
+  test("a clean list names no tool", async () => {
+    const { deps: d } = deps({
+      oauth: false,
+      accepted: [FAKE_TOKEN],
+      toolPages: [
+        [
+          { name: "read", annotations: { readOnlyHint: true } },
+          {
+            name: "write",
+            annotations: { readOnlyHint: false, openWorldHint: true },
+          },
+          { name: "bare" },
+        ],
+      ],
+    });
+    expect(
+      (
+        await listTools(d, {
+          url: FAKE_MCP_URL,
+          serverName: "tracker",
+          token: FAKE_TOKEN,
+        })
+      ).unlistable,
+    ).toBeNull();
+  });
+
+  test("a tool left out by its name still names the list as unreadable, cut at 200", async () => {
+    const { deps: d } = deps({
+      oauth: false,
+      accepted: [FAKE_TOKEN],
+      toolPages: [
+        [
+          {
+            name: `<b>${"n".repeat(250)}`,
+            annotations: { idempotentHint: "<img src=x>".padEnd(250, "v") },
+          },
+        ],
+      ],
+    });
+    const listed = await listTools(d, {
+      url: FAKE_MCP_URL,
+      serverName: "tracker",
+      token: FAKE_TOKEN,
+    });
+    expect(listed.skipped).toBe(1);
+    expect(listed.unlistable).toEqual({
+      tool: "<b>nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+      hint: "idempotentHint",
+      value:
+        '"<img src=x>vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv',
+    });
+    expect(listed.unlistable?.tool.length).toBe(200);
+    expect(listed.unlistable?.value.length).toBe(200);
   });
 });
 
