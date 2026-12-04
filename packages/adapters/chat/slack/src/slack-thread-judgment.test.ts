@@ -3,13 +3,25 @@ import {
   type ConversationRollout,
   MESSAGE_MAX_BYTES,
 } from "@werft-ai/contracts";
-import type {
-  StoppedWork,
-  SurfaceInboundClaim,
-  TaskReplyRoute,
+import {
+  createThreadSessionRouter,
+  type StoppedWork,
+  type SurfaceInboundClaim,
+  type TaskReplyRoute,
 } from "@werft-ai/platform";
 import { SlackInboundDeferred } from "./slack-inbox.ts";
 import { createSlackSessionHandler } from "./slack-session-handler.ts";
+
+// The handler over the test's fake stores, its router made from them.
+const createRoutedHandler = (deps: Record<string, unknown>) =>
+  createSlackSessionHandler({
+    ...deps,
+    threadSessions: createThreadSessionRouter({
+      links: deps.sessionLinks as never,
+      sessions: {} as never,
+      conversations: (deps.conversations ?? {}) as never,
+    }),
+  } as never);
 
 const BOT = "U0BOT";
 const WENT_ON = "went on to a session turn";
@@ -48,7 +60,7 @@ async function receive(options: {
   const workAsked: string[] = [];
   const taskReplies: Record<string, unknown>[] = [];
   lastTaskReplies = taskReplies;
-  const handler = createSlackSessionHandler({
+  const handler = createRoutedHandler({
     agents: {
       resolveSlackEvent: async () => ({
         status: "resolved",
