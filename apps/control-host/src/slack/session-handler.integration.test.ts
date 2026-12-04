@@ -2373,6 +2373,15 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
         .from(sessionShares)
         .where(eq(sessionShares.sessionId, id)),
     ).toEqual([{ scope: "private_channel" }]);
+    // The scope came with the session, not from attaching its link: one made
+    // unscoped is the workspace's until its thread learns it.
+    const [made] = await db
+      .select({ madeAt: sessions.createdAt, scopedAt: sessionShares.updatedAt })
+      .from(sessions)
+      .innerJoin(sessionShares, eq(sessionShares.sessionId, sessions.id))
+      .where(eq(sessions.id, id));
+    if (made === undefined) throw new Error("the session has no share");
+    expect(made.scopedAt.getTime() - made.madeAt.getTime()).toBe(0);
     const shares = createPostgresSessionShareStore(db);
     const [place, ...more] = await shares.privateChannels(
       fixture.workspaceId,

@@ -17,6 +17,42 @@ import {
 export const WORKSPACE_MCP_SERVERS_MAX = 20;
 export const WORKSPACE_MCP_TOOLS_MAX = 200;
 export const WORKSPACE_MCP_TOOL_DESCRIPTION_MAX = 1024;
+/** How much of a server-sent tool name or hint value a list-failure note keeps. */
+export const WORKSPACE_MCP_UNLISTABLE_TEXT_MAX = 200;
+
+/**
+ * The tool annotations an MCP client requires to be booleans when present
+ * (the SDK's ToolAnnotationsSchema): one that is not fails the client's whole
+ * tools/list, so a session gets none of that server's tools.
+ */
+export const MCP_TOOL_HINTS = [
+  "readOnlyHint",
+  "destructiveHint",
+  "idempotentHint",
+  "openWorldHint",
+] as const;
+export type McpToolHint = (typeof MCP_TOOL_HINTS)[number];
+
+/** The first hint of a listed tool that fails an MCP client's list, its value as JSON. */
+export function unlistableToolHint(
+  tool: unknown,
+): { hint: McpToolHint; value: string } | null {
+  if (typeof tool !== "object" || tool === null) return null;
+  const annotations: unknown = (tool as { annotations?: unknown }).annotations;
+  if (typeof annotations !== "object" || annotations === null) return null;
+  for (const hint of MCP_TOOL_HINTS) {
+    const value: unknown = (annotations as Record<string, unknown>)[hint];
+    if (value === undefined || typeof value === "boolean") continue;
+    return {
+      hint,
+      value: String(JSON.stringify(value)).slice(
+        0,
+        WORKSPACE_MCP_UNLISTABLE_TEXT_MAX,
+      ),
+    };
+  }
+  return null;
+}
 /** An OAuth access token is often a JWT, longer than other stored secrets. */
 export const WORKSPACE_MCP_SECRET_MAX_LENGTH = 16 * 1024;
 export const WORKSPACE_MCP_URL_MAX = 2048;
@@ -111,6 +147,22 @@ export const workspaceMcpToolSchema = z
   })
   .strict();
 
+/**
+ * A tool whose hint is not a boolean, so sessions cannot read the server's
+ * tool list at all; the name and value are the server's, cut short.
+ */
+export const workspaceMcpUnlistableSchema = z
+  .object({
+    tool: z.string().max(WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
+    hint: z.enum(MCP_TOOL_HINTS),
+    /** The value as JSON. */
+    value: z.string().max(WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
+  })
+  .strict();
+export type WorkspaceMcpUnlistable = z.infer<
+  typeof workspaceMcpUnlistableSchema
+>;
+
 export const workspaceMcpServerSchema = z
   .object({
     id: workspaceMcpServerIdSchema,
@@ -152,6 +204,11 @@ export const workspaceMcpServerSchema = z
     /** Tools the server listed that were left out: a bad name or past the limit. */
     tools_skipped: z.number().int().nonnegative(),
     tools_read_at: timestampSchema.nullable(),
+    /**
+     * Null when the last read list is one sessions can read. Absent from a
+     * release before it, and null on a list read before it until read again.
+     */
+    tools_unlistable: workspaceMcpUnlistableSchema.nullable().optional(),
     created_by: personSchema.nullable(),
     created_at: timestampSchema,
   })

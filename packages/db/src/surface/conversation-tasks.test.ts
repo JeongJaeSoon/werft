@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
+import { conversationTurnIdSchema } from "@werft-ai/contracts";
+import { SecretKey } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
+import * as schema from "../schema.ts";
+import { createPostgresConversationTasks } from "./conversation-tasks.ts";
+
+let client: PGlite;
+let db: Database;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  // Only the rows a pending task reads; their foreign keys are not under test.
+  await client.exec("SET session_replication_role = replica");
+  db = drizzle(client, { schema }) as unknown as Database;
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const WORKSPACE = "00000000-0000-4000-8000-0000000007a1";
+const INSTALLATION = "00000000-0000-4000-8000-0000000007a2";
+const AGENT = "00000000-0000-4000-8000-0000000007a3";
+const TEAM = "T1";
+const PERSON = "00000000-0000-4000-8000-0000000007a4";
+
+// A person's mention that asked for a task, in a channel bound as `kind` or
+// in the person's DM.
+async function mentionTurn(
+  place:
+    | { dm: true; channelId: string }
+    | {
+        dm: false;
+        channelId: string;
+        kind: "public_channel" | "private_channel";
+      },
+) {
+  const conversationId = randomUUID();
+  await client.query(
+    place.dm
+      ? `INSERT INTO conversations (id, workspace_id, agent_id, kind, person_user_id)
+         VALUES ($1, $2, $3, 'dm', $4)`
+      : `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+         VALUES ($1, $2, $3, 'channel', $4, $5)`,
+    place.dm
+      ? [conversationId, WORKSPACE, AGENT, PERSON]
+      : [conversationId, WORKSPACE, AGENT, TEAM, place.channelId],
+  );
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface, installation_id,
+       external_surface_id, surface_kind, mode, ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, $6, 'on', '{}', 'full', 'ready')`,
+    [
+      randomUUID(),
+      WORKSPACE,
+      AGENT,
+      INSTALLATION,
+      place.dm ? null : place.channelId,
+      place.dm ? "dm" : place.kind,
+    ],
+  );
+  const topicId = randomUUID();
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+       conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, '100.000001')`,
+    [
+      topicId,
+      WORKSPACE,
+      AGENT,
+      conversationId,
+      place.dm ? "dm" : "channel",
+      TEAM,
+      place.channelId,
+    ],
+  );
+  const turnId = conversationTurnIdSchema.parse(randomUUID());
+  await client.query(
+    `INSERT INTO conversation_turns (id, workspace_id, agent_id, conversation_id,
+       topic_id, origin, state, requester_kind, requester_id, decision,
+       task_draft, slack_installation_id, release_id, ended_at)
+     VALUES ($1, $2, $3, $4, $5, 'm2', 'decided', 'user', $7, 'spawn_task',
+       '{"goal":"fix","doneWhen":"fixed","repository":null}'::jsonb, $6, 'rel-1', now())`,
+    [turnId, WORKSPACE, AGENT, conversationId, topicId, INSTALLATION, PERSON],
+  );
+  await client.query(
+    `INSERT INTO conversation_engagements (workspace_id, agent_id, team_id,
+       channel_id, ts, kind, conversation_turn_id)
+     VALUES ($1, $2, $3, $4, '100.000001', 'mention', $5)`,
+    [WORKSPACE, AGENT, TEAM, place.channelId, turnId],
+  );
+  return turnId;
+}
+
+test("a task's share scope is its DM's person's, a private channel's members', and none in a public channel", async () => {
+  const tasks = createPostgresConversationTasks(
+    db,
+    SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY"),
+  );
+  const scopes = [];
+  for (const turnId of [
+    await mentionTurn({ dm: true, channelId: "D1" }),
+    await mentionTurn({ dm: false, channelId: "G1", kind: "private_channel" }),
+    await mentionTurn({ dm: false, channelId: "C1", kind: "public_channel" }),
+  ]) {
+    const task = await tasks.pending(turnId);
+    scopes.push(task === null ? "no task" : task.shareScope);
+  }
+  expect(scopes).toEqual(["private", "private_channel", null]);
+});

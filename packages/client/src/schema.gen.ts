@@ -3247,7 +3247,7 @@ export interface paths {
         put?: never;
         /**
          * Read a workspace MCP server's tools again
-         * @description Admins signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in `tools_skipped`. A server not connected answers 400.
+         * @description Admins signed in to the console as a person; never an API key. Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in `tools_skipped`. `tools_unlistable` names the first listed tool, left out or not, with a `readOnlyHint`, `destructiveHint`, `idempotentHint` or `openWorldHint` that is not a boolean: a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -12913,6 +12913,12 @@ export interface components {
             }[];
             tools_skipped: number;
             tools_read_at: string | null;
+            tools_unlistable?: {
+                tool: string;
+                /** @enum {string} */
+                hint: "readOnlyHint" | "destructiveHint" | "idempotentHint" | "openWorldHint";
+                value: string;
+            } | null;
             created_by: {
                 /** Format: uuid */
                 user_id: string;
@@ -37268,6 +37274,7 @@ export interface operations {
                      *           ],
                      *           "tools_skipped": 0,
                      *           "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *           "tools_unlistable": null,
                      *           "created_by": {
                      *             "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *             "display_name": "Ada"
@@ -37388,6 +37395,7 @@ export interface operations {
                      *       "tools": [],
                      *       "tools_skipped": 0,
                      *       "tools_read_at": null,
+                     *       "tools_unlistable": null,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -37831,6 +37839,7 @@ export interface operations {
                      *       ],
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *       "tools_unlistable": null,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -38024,6 +38033,7 @@ export interface operations {
                      *       ],
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *       "tools_unlistable": null,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -38346,6 +38356,7 @@ export interface operations {
                      *       ],
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *       "tools_unlistable": null,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -38531,6 +38542,7 @@ export interface operations {
                      *         ],
                      *         "tools_skipped": 0,
                      *         "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *         "tools_unlistable": null,
                      *         "created_by": {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "display_name": "Ada"
@@ -38705,6 +38717,7 @@ export interface operations {
                      *       ],
                      *       "tools_skipped": 0,
                      *       "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *       "tools_unlistable": null,
                      *       "created_by": {
                      *         "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *         "display_name": "Ada"
@@ -38890,6 +38903,7 @@ export interface operations {
                      *         ],
                      *         "tools_skipped": 0,
                      *         "tools_read_at": "2026-11-15T01:00:01.000Z",
+                     *         "tools_unlistable": null,
                      *         "created_by": {
                      *           "user_id": "3e7f1a90-5c2d-4b8e-8f61-2a9d0c4b7e35",
                      *           "display_name": "Ada"

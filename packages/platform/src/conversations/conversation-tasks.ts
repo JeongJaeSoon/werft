@@ -19,13 +19,13 @@ import {
   type Caller,
   SessionServiceError,
 } from "../access-control/index.ts";
-import type { SessionService } from "../sessions/index.ts";
 import type {
   SessionLinkRecord,
   SessionLinkStore,
 } from "../surface/ports/session-link-store.ts";
 import { messageOrigin } from "./message-origin.ts";
 import { isStoredSourceSet, type StoredSourceSet } from "./source-sets.ts";
+import type { ThreadSessionRouter } from "./thread-sessions.ts";
 
 /**
  * A spawn_task decision's goal, end and repository, as the turn records them:
@@ -176,9 +176,9 @@ export const reasonCodeOf = (details: unknown): string | undefined =>
 export async function spawnConversationTask(
   deps: {
     store: ConversationTaskStore;
-    links: Pick<SessionLinkStore, "find" | "reserve" | "attachSession">;
+    links: Pick<SessionLinkStore, "find">;
+    threads: Pick<ThreadSessionRouter, "reserveLink" | "open" | "attach">;
     authorization: Pick<AuthorizationPolicy, "authorize">;
-    sessions: Pick<SessionService, "createSession">;
     /** An ephemeral line to the requester; false when Slack did not take it. */
     tellRequester(
       task: PendingConversationTask,
@@ -234,7 +234,7 @@ export async function spawnConversationTask(
       `${task.thread.channelId}:${task.thread.threadTs}`,
     );
     if (open?.openedByTs === task.thread.messageTs && open.sessionId == null) {
-      await deps.links.attachSession(open.id, made);
+      await deps.threads.attach(open.id, made);
     }
     await deps.store.settle(
       task,
@@ -323,20 +323,18 @@ export async function spawnConversationTask(
     return told("failed", "taskFailed", "request_gone");
   }
 
-  link ??= (
-    await deps.links.reserve({
-      workspaceId: task.workspaceId,
-      installationId: thread.installationId,
-      surfaceBindingId: thread.surfaceBindingId,
-      surfaceRef,
-      channelId: thread.channelId,
-      threadId: thread.threadTs,
-      openedByTs: thread.messageTs,
-      agentId: task.agentId,
-      releaseId: task.releaseId,
-      createdBy: task.requesterUserId,
-    })
-  ).link;
+  link ??= await deps.threads.reserveLink({
+    workspaceId: task.workspaceId,
+    installationId: thread.installationId,
+    surfaceBindingId: thread.surfaceBindingId,
+    surfaceRef,
+    channelId: thread.channelId,
+    threadId: thread.threadTs,
+    openedByTs: thread.messageTs,
+    agentId: task.agentId,
+    releaseId: task.releaseId,
+    createdBy: task.requesterUserId,
+  });
   if (link.openedByTs !== thread.messageTs) {
     return told("failed", "taskFailed", "thread_taken");
   }
@@ -344,17 +342,13 @@ export async function spawnConversationTask(
   const caller = callerOf(subject.subject, task, requestId);
   let sessionId: string;
   try {
-    const created = await deps.sessions.createSession(caller, {
-      idempotencyKey: link.id,
-      body: {
-        agent_release_id: link.releaseId,
-        message: requestText,
-        ...(task.draft.repository === null
-          ? {}
-          : { repository_id: task.draft.repository }),
-      },
-      ...(task.shareScope === null ? {} : { shareScope: task.shareScope }),
-      parentConversationId: task.conversationId,
+    sessionId = await deps.threads.open(caller, link, {
+      message: requestText,
+      ...(task.draft.repository === null
+        ? {}
+        : { repositoryId: task.draft.repository }),
+      shareScope: task.shareScope ?? undefined,
+      parent: { conversationId: task.conversationId },
       origin: messageOrigin(
         {
           team_id: thread.teamId,
@@ -383,7 +377,6 @@ export async function spawnConversationTask(
         },
       },
     });
-    sessionId = created.session_id;
   } catch (error) {
     if (
       !(error instanceof SessionServiceError) ||
@@ -407,10 +400,6 @@ export async function spawnConversationTask(
       return told("voided", null, "source_deleted");
     }
     return told("failed", "taskFailed", reason ?? error.code);
-  }
-  const attached = await deps.links.attachSession(link.id, sessionId);
-  if (attached.sessionId !== sessionId) {
-    throw new Error(`Slack thread ${link.id} already holds another session`);
   }
   await deps.store.settle(
     task,

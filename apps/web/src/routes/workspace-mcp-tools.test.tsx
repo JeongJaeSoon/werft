@@ -193,6 +193,170 @@ describe("워크스페이스 MCP 도구 권한", () => {
     ).toBeDefined();
   });
 
+  test("a tool read away while editing leaves the draft, and the save goes through", async () => {
+    let current = server();
+    const { api } = renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current], limit: 20 }),
+      [`POST ${TOOLS}/refresh`]: () => {
+        current = server({
+          tools: [
+            {
+              name: "search",
+              description: "Finds pages",
+              read_only: true,
+              choice: null,
+              allowed: true,
+            },
+          ],
+        });
+        return json(200, current);
+      },
+      [`PUT ${TOOLS}`]: () =>
+        json(200, { server: current, receipt_id: RECEIPT_ID }),
+    });
+    const { row, user } = await opened();
+    await user.click(within(row).getByRole("radio", { name: "모두 허용" }));
+    await user.selectOptions(
+      within(row).getByLabelText("search 관리자 값"),
+      "block",
+    );
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 다시 읽기" }),
+    );
+    expect(
+      await within(row).findByText(
+        "서버에서 사라진 도구를 초안에서 뺐습니다: edit_page",
+      ),
+    ).toBeDefined();
+    expect(
+      (within(row).getByLabelText("search 관리자 값") as HTMLSelectElement)
+        .value,
+    ).toBe("block");
+    expect(
+      (
+        within(row).getByRole("radio", { name: "모두 허용" }) as HTMLElement
+      ).getAttribute("aria-checked"),
+    ).toBe("true");
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 권한 저장" }),
+    );
+    expect(
+      await screen.findByText(
+        "wiki의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 다음에 시작하는 세션부터 씁니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      api.calls
+        .filter((call) => call.method === "PUT" && call.path === TOOLS)
+        .map((call) => call.body),
+    ).toEqual([
+      { tool_default: "allow_all", tool_choices: { search: "block" } },
+    ]);
+    expect(row.textContent).not.toContain("초안에서 뺐습니다");
+  });
+
+  test("a server sessions cannot list says which tool's hint stops it", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        server({
+          tools_unlistable: {
+            tool: "h_str",
+            hint: "readOnlyHint",
+            value: '"true"',
+          },
+        }),
+      ]),
+    );
+    const { row } = await opened();
+    expect(row.textContent).toContain(
+      '세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 h_str의 readOnlyHint 값이 true나 false가 아닙니다: "true"',
+    );
+  });
+
+  test("a server sessions can list, or one from before, says nothing of it", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        server({ tools_unlistable: null }),
+        server({
+          id: "3f2b1c4d-0000-4000-8000-000000000002",
+          name: "notes",
+          tools_unlistable: undefined,
+        }),
+      ]),
+    );
+    const { row } = await opened();
+    const list = await screen.findByRole("list", { name: "워크스페이스 서버" });
+    expect(row.textContent).not.toContain("세션이 이 서버의 도구 목록을");
+    expect(list.textContent).not.toContain("세션이 이 서버의 도구 목록을");
+  });
+
+  test("each tool says whether agents may call it", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        server({
+          tools: [
+            {
+              name: "search",
+              description: null,
+              read_only: true,
+              choice: null,
+              allowed: true,
+            },
+            {
+              name: "edit_page",
+              description: null,
+              read_only: false,
+              choice: null,
+              allowed: false,
+            },
+          ],
+        }),
+      ]),
+    );
+    const { row } = await opened();
+    const tools = within(row).getByRole("list", { name: "wiki의 도구" });
+    const [search, edit] = within(tools).getAllByRole("listitem");
+    expect(search?.textContent).toContain("허용됨");
+    expect(search?.textContent).not.toContain("차단됨");
+    expect(edit?.textContent).toContain("차단됨");
+    expect(edit?.textContent).not.toContain("허용됨");
+  });
+
+  test("a tool's name, description and hint draw as text, never as markup", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        server({
+          tools: [
+            {
+              name: "<img src=x onerror=alert(1)>",
+              description: "<script>alert(2)</script><b>bold</b>",
+              read_only: false,
+              choice: null,
+              allowed: false,
+            },
+          ],
+          tools_unlistable: {
+            tool: "<a href=x>t</a>",
+            hint: "readOnlyHint",
+            value: '"<img src=y>"',
+          },
+        }),
+      ]),
+    );
+    const { row } = await opened();
+    expect(row.textContent).toContain("<img src=x onerror=alert(1)>");
+    expect(row.textContent).toContain("<script>alert(2)</script><b>bold</b>");
+    expect(row.textContent).toContain(
+      '도구 <a href=x>t</a>의 readOnlyHint 값이 true나 false가 아닙니다: "<img src=y>"',
+    );
+    expect(row.querySelectorAll("img, script, b, a").length).toBe(0);
+  });
+
   test("a member reads the tools and the words but changes nothing", async () => {
     const { api } = renderAt(PAGE, routes([server()], memberMe()));
     const { row } = await opened();

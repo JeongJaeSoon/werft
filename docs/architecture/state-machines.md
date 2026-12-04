@@ -20,6 +20,19 @@
 | --- | --- | --- | --- |
 | active | recovery_required (status failed, reason context_gap) | 실행이 사라진 것이 확인됐거나 새 worker가 claim했고, 열린 turn이 없고, 마지막으로 돈 turn을 덮는 checkpoint가 없다. 끊긴 turn은 돈 turn으로 세지 않는다 | scheduler(실행 종료 확인), worker의 claim |
 
+### 복원이 일으키는 전이
+
+세션이 checkpoint에서 다시 시작하는 길(resume, 새 worker의 복원)과 checkpoint를 잃은 경우가 일으키는 전이다. 사람의 복구 결정(`recovery_required`에서 나가는 전이)은 아래 절들이 다룬다.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| resuming | recovery_required (status failed). resume receipt는 `failed` | resume을 끝낼 수 없다. worker가 복원한 revision이 resume이 가리킨 것과 다르다(`worker-unit-of-work.ts:4545`), 복원 판정이 실패다(`failResumeAtomic`, `worker-unit-of-work.ts:4592`), 복원을 맡은 실행이 ready 전에 `RESUME_LAUNCH_LIMIT`(3)번 끝났거나 엔진이 설정에 필요한 기능이 없다(`worker-unit-of-work.ts:4926-4941, 5051`), 실행을 띄우는 일을 포기했다(`launch-quarantine.ts:128`), 어느 worker 이미지도 checkpoint를 열 수 없다(`restore-failures.ts:205-260`). 출처 `resume-control.ts:95-118`(`failResume`) | worker(복원 보고), scheduler(실행 종료 확인, launch 포기) |
+| resuming | paused (checkpoint 그대로). resume receipt는 `failed` | 복원할 worker가 시간 안에 자리를 얻지 못해 launch를 놓았다(`NO_CAPACITY`). 운영자 결정 없이 사용자가 나중에 다시 resume한다. 출처 `resume-control.ts:128-139`(`returnResumeToPaused`), `launch-quarantine.ts:198` | scheduler(`releaseForCapacity`) |
+| active (launch할 수 있는 상태) | recovery_required (status failed, 입력은 남는다) | worker가 ready 전에 끝난 launch가 `RESTORE_FAILURE_LIMIT`(3)번째이거나, checkpoint가 호환되지 않거나, 엔진에 필요한 기능이 없다. 그 전에는 active로 남고 backoff(30초, 60초) 뒤 다시 launch한다. 출처 `restore-failures.ts:131-147` | scheduler(실행 종료 확인, `recordStartupFailure`) |
+| closed가 아닌 어느 상태든, 복원할 checkpoint가 있는 세션 | recovery_required (status failed, 입력은 남는다) | 운영자가 객체 저장소가 checkpoint를 모두 잃었다고 받아들이고 `forget-lost-checkpoints`를 돌렸다. 세션의 checkpoint pointer가 폐기되고(`context_reset_checkpoint_revision`), 열린 pause·resume receipt는 `failed`다. 복원할 checkpoint가 없거나 `closed`인 세션은 그대로다. 출처 `checkpoint-store.ts:166-240`(`forgetLostCheckpoints`) | 운영자(`apps/control-host/src/api/forget-lost-checkpoints.ts`), 기동 때(`forgetLostCheckpointsAtStart`). sessions가 아니라 checkpoints 폴더가 세션 상태를 바꾼다 |
+| pausing | recovery_required (status failed). pause receipt는 `failed`(`RECOVERY_REQUIRED`) | 사람이 resume으로 pause를 취소했는데 pause가 막혀 있던 까닭(미러 배치 누락, 이 빌드가 모르는 사유)이 checkpoint pending reason에 남아 있다. 취소해도 transcript가 온전해지지 않아 active로 돌아가지 않는다(`resume-control.ts:470-510`, `cancelPause`). 시험: `packages/db/src/sessions/resume-control.integration.test.ts`의 `a pause stuck on mirror_error is not cancelled into active: recovery_required with both receipts failed` | 사람의 resume(API) |
+| pausing | recovery_required (status failed) | pause의 drain이 실패했다(worker가 사라졌고 막는 pending reason이 있거나, 지운 출처 글로 멈춘 세션이다 `source_deleted_at`). 그 밖의 실패는 active로 돌아간다(`worker-unit-of-work.ts:4915-4921`, `pauseFailedInto`). 시험: 같은 파일의 `a pause blocked on mirror_error whose worker is lost goes to recovery_required`, `a pause blocked on a reason this build does not know is treated as blocking when its worker is lost`. 지운 출처 글의 갈래는 시험 없음 | worker·reconciler(실행 종료 확인) |
+
 ### 답을 기다리는 요청이 일으키는 전이
 
 실행 중에 사람의 답이 필요한 요청(pending request)이 오래 답을 받지 못하면 플랫폼이 turn을 park한다. 전이는 요청의 종류와 상관없이 같다.
@@ -163,7 +176,7 @@ Claude 어댑터는 엔진이 물은 호출에 스스로 답하지 않는다. �
 | `active` (살아 있는 worker가 drain함) | `closing` 뒤 `closed` (status `stopped`) | 위 조건을 채운 작업 세션. `closed`는 실행이 사라진 것이 보일 때 된다(`confirmExecutionGone`). `task_closed_reason`은 그때 쓴다. `closing` 동안은 close의 idempotency 행(`payload_hash` `task_close:<사유>`)만 사유를 든다 | PR 사건(system), 세션을 제어할 수 있는 요청자 |
 | `active` (drain할 worker 없음), `paused`, 이어 갈 수 있는 `stopped` | `closed` (status `stopped`) | 같음. `active`는 checkpoint가 마지막으로 돈 턴을 덮을 때만 닫힌다(`pauseBlocker`) | 같음 |
 | `closing`, `closed` | 그대로 | 요청자에게는 `already_closed`로 답한다. 처음 닫은 사유가 남는다 | 같음 |
-| `closing` | `recovery_required`, `stopping`·`stopped`, `active` | drain이 실패했거나(결과를 모르는 턴, checkpoint 없음) terminate가 앞질렀다. 세션에는 사유가 남지 않아 열린 일로 돌아가고, PR 사건이나 요청자가 다시 닫을 수 있다 | worker·reconciler, terminate |
+| `closing` | `recovery_required`, `stopping`·`stopped`, `active` | drain이 실패했거나(결과를 모르는 턴, checkpoint 없음) terminate가 앞질렀다. pause의 drain 실패는 1절의 "복원이 일으키는 전이" 표에 있다. 세션에는 사유가 남지 않아 열린 일로 돌아가고, PR 사건이나 요청자가 다시 닫을 수 있다 | worker·reconciler, terminate |
 | `recovery_required` (묶인 execution 없음: 실행이 사라진 것이 확인됐거나 묶인 적이 없음) | `closed` (status `stopped`) | PR 사건 조건을 채운 작업(위와 같이 작업이 된 뒤 병합·닫힌 PR만 센다). 같은 트랜잭션에서 시스템이 `abandon`을 기록하고(스트림의 `recovery_decision` 이벤트, `decision: abandon`, `target_turn_id`는 가장 이른 `outcome_unknown` turn이고 복원 실패처럼 그런 turn이 없으면 `null`, actor `{kind: system, by: pull_request_event}`) 닫는다. turn은 `outcome_unknown`으로 남고 `ended_at`도 그대로다. 대기 입력은 `SESSION_CLOSED`로 취소된다 | PR 사건(system) |
 | `recovery_required` | 그대로 | 요청자의 닫기는 거절한다(복구 결정을 먼저 한다). 묶인 execution이 남아 있으면 PR 사건도 닫지 않는다(사람의 `abandon`이 `execution_unconfirmed`로 거절되는 것과 같다). 다음 pass에 다시 시도한다 | 요청자, PR 사건 |
 | 이어 갈 수 없는 `stopped`, checkpoint가 덮지 못한 `active` | 그대로 | `closeAtomic`이 거절한다. 요청자는 실패 안내를 받는다. PR 사건은 다음 pass에 다시 시도한다 | 같음 |

@@ -78,10 +78,16 @@ export function WorkspaceMcpTools({
     ),
   };
   const name = server.name;
+  const listed = new Set(server.tools.map((tool) => tool.name));
+  // A tool read away since the draft began: the server refuses a word for it.
+  const dropped = Object.entries(shown.choices)
+    .filter(([tool, choice]) => choice !== "follow" && !listed.has(tool))
+    .map(([tool]) => tool);
+  const unlistable = server.tools_unlistable ?? null;
   const save = () => {
     const tool_choices: Record<string, "allow" | "block"> = {};
     for (const [tool, choice] of Object.entries(shown.choices))
-      if (choice !== "follow") tool_choices[tool] = choice;
+      if (choice !== "follow" && listed.has(tool)) tool_choices[tool] = choice;
     onSave({ tool_default: shown.toolDefault, tool_choices }, () =>
       setDraft(null),
     );
@@ -99,6 +105,15 @@ export function WorkspaceMcpTools({
         </Text>
       </summary>
       <div className="flex flex-col gap-3 pt-2">
+        {unlistable === null ? null : (
+          <Text as="p" variant="sub" className="wrap-anywhere">
+            {t("workspaceMcp.toolRules.unlistable", {
+              tool: unlistable.tool,
+              hint: unlistable.hint,
+              value: unlistable.value,
+            })}
+          </Text>
+        )}
         <Text as="p" variant="sub">
           {t(TOOL_DEFAULT_LINE[server.tool_default])}
         </Text>
@@ -206,6 +221,11 @@ export function WorkspaceMcpTools({
             })}
           </RowList>
         )}
+        {dropped.map((tool) => (
+          <Text as="p" variant="sub" className="wrap-anywhere" key={tool}>
+            {t("workspaceMcp.toolRules.dropped", { name: tool })}
+          </Text>
+        ))}
         {manages ? (
           <Button
             variant="outline"
