@@ -53,6 +53,8 @@ export type WorkspaceMcpOAuthPin = {
 };
 
 export type WorkspaceMcpTool = { name: string; description: string | null };
+/** A tool as the server listed it: `readOnly` when it set `readOnlyHint: true`. */
+export type ListedWorkspaceMcpTool = WorkspaceMcpTool & { readOnly: boolean };
 
 export type WorkspaceMcpPerson = { userId: string; displayName: string };
 
@@ -83,6 +85,18 @@ export type WorkspaceMcpServerRecord = {
   tools: WorkspaceMcpTool[];
   toolsSkipped: number;
   toolsReadAt: Date | null;
+  /**
+   * What a tool no admin chose for gets: `read_only` (the read tools only)
+   * or `allow_all`; a value a later release stored reads as itself.
+   */
+  toolDefault: string;
+  /**
+   * The tools the server marked read-only when its list was last read;
+   * empty when a release that kept no marks read that list.
+   */
+  toolsReadOnly: string[];
+  /** An admin's `allow` or `block` by tool name. */
+  toolChoices: Record<string, string>;
   createdBy: WorkspaceMcpPerson | null;
   createdAt: Date;
   connection: WorkspaceMcpConnectionRecord;
@@ -310,13 +324,33 @@ export interface WorkspaceMcpStore {
       workspaceId: string;
       serverId: string;
       generation: number;
-      tools: WorkspaceMcpTool[];
+      tools: ListedWorkspaceMcpTool[];
       skipped: number;
       readAt: Date;
     },
   ): Promise<
     | { outcome: "saved"; record: WorkspaceMcpServerRecord }
     | { outcome: "not_found" | "actor_inactive" | "stale" }
+  >;
+  /**
+   * Replaces the server's default and every admin word, with a receipt of
+   * both before and after; `receiptId` is null when nothing changed.
+   */
+  setToolRules(
+    input: ManagerCheck & {
+      workspaceId: string;
+      serverId: string;
+      toolDefault: "allow_all" | "read_only";
+      choices: Record<string, "allow" | "block">;
+    },
+  ): Promise<
+    | {
+        outcome: "saved";
+        record: WorkspaceMcpServerRecord;
+        receiptId: string | null;
+      }
+    | { outcome: "tool_unknown"; tool: string }
+    | { outcome: "not_found" | "actor_inactive" }
   >;
 }
 

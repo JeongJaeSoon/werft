@@ -140,6 +140,15 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 
 `v0.6.7`로 올리는 설치는 여기에 [워크스페이스 MCP 서버를 기본으로 켜는 릴리스](#워크스페이스-mcp-서버를-기본으로-켜는-릴리스)의 절을 더해 따르고, 그 밖의 할 일은 변경 기록의 `v0.6.7` 절에서 읽는다. control-host를 먼저 올리고 worker를 나중에 올린다. 앞선 control-host에 새 worker가 붙은 동안에는 두 세션이 같이 고친 기억 파일을 줄 단위로 합치지 않고 나중에 넘긴 것으로 덮어쓰고, 에이전트 기억은 control-host와 worker가 모두 이 판일 때만 세션에 실리고 남는다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 된다. migration은 `0437`부터 `0446`까지다(`0441`은 없다). `0445_memory_harvest_answers`가 `sessions`를 가리키는 외래 키를 더하는 동안에는 `sessions`에 열린 쓰기 transaction이 끝날 때까지 기다리고, 그 뒤에 오는 `sessions` 쓰기도 함께 기다린다(3초 열린 transaction에서 약 2.9초). 오래 도는 쓰기 transaction이 없을 때 올린다. 앞단 proxy가 `/docs`만 열고 `/v1/openapi.json`을 막으면 API 참조 화면의 사양이 비어 보이므로 둘 다 연다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. 되돌린 동안에는 기억 거두기도 앞선 판의 동작으로 돌아가, 다시 보낸 거두기가 다른 세션의 고침을 덮어쓰고 다른 세션이 고친 파일을 지움이 지울 수 있다. 다시 올리면 이 판의 동작으로 돌아온다.
 
+### MCP 도구마다 허용과 차단을 두는 릴리스
+
+이 릴리스부터 워크스페이스 MCP 서버의 도구마다 허용과 차단을 둔다. 서버가 `readOnlyHint: true`로 알린 도구만 읽기 도구로 보고, 그 힌트가 없거나 `false`인 도구는 쓰기·삭제 도구로 본다. 관리자가 도구마다 둔 값이 서버의 기본값보다 앞선다. 에이전트 관리자는 그 위에 차단만 더할 수 있고, 허용을 보내면 400(`agent_cannot_allow`)이다. 막힌 도구는 세션 시작의 도구 목록과 `tools/list`에서 빠지고, 세션 중에 막힌 도구는 egress가 `tool_not_allowed`로 거절한다.
+
+- 이 릴리스 뒤에 등록한 서버는 기본이 읽기만 허용(`read_only`)이라 쓰기 도구가 막힌다. 올리기 전에 있던 서버는 migration `workspace_mcp_tool_rules`가 모두 허용(`allow_all`)으로 두어 지금처럼 모든 도구를 쓴다. 서버의 기본값과 도구마다의 값은 `PUT /v1/workspace/mcp-servers/{id}/tools`로, 에이전트의 차단은 `PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools`로 바꾼다. 서버가 나중에 더한 도구는 그 서버의 기본값을 따른다.
+- 이 migration은 `workspace_mcp_servers`에 열을 더하고(표를 다시 쓰지 않는다) `sessions`에 trigger `sessions_workspace_mcp_tool_rules`를 둔다. trigger를 두는 동안 `sessions`의 쓰기는 잠깐 기다린다(`ShareRowExclusiveLock`).
+- **올리는 순서.** migrate가 끝난 뒤 앱이 새 이미지로 바뀌기 전의 틈에도, trigger가 앞선 control-host가 쓰는 세션 시작의 도구 목록에서 막힌 도구를 뺀다. 앞선 control-host의 egress도 세션 시작의 목록에 없는 도구를 거절하므로, 막힌 도구는 어느 판에서도 불리지 않는다. 다만 앞선 control-host는 세션 중의 변경을 읽지 않아, 그 세션은 시작 때의 목록대로 가고 바뀐 규칙은 다음 세션부터 따른다. 앞선 control-host로 등록한 서버나 앞선 control-host로 도구 목록을 다시 읽은 서버는 읽기 표시가 없다. 그 서버의 기본이 `read_only`면 새 판에서 도구 목록을 다시 읽을 때(`POST /v1/workspace/mcp-servers/{id}/tools/refresh`)까지 모든 도구가 막힌다.
+- **되돌리기.** 앞선 release로 되돌려도 trigger는 남아 세션 시작의 도구를 규칙대로 거른다. 앞선 콘솔은 규칙을 보이거나 바꾸지 못하고, 되돌린 동안 등록한 서버는 기본이 `read_only`이고 읽기 표시가 없어 모든 도구가 막힌다. 규칙을 바꾸려면 다시 올린다. 이 trigger는 두 릴리스 뒤에 지운다.
+
 ### 워크스페이스 MCP 서버를 기본으로 켜는 릴리스
 
 이 릴리스부터 워크스페이스 MCP 서버를 그 워크스페이스의 모든 에이전트가 기본으로 쓰고, 에이전트 관리자가 에이전트 상세 **접근** 탭에서 끈 서버만 빠진다. 끈 쌍은 표 `agent_workspace_mcp_servers_off`에 두고, 앞선 판이 읽는 표 `agent_workspace_mcp_servers`에는 관리자가 켜 둔 서버의 행만 둔다. 앞선 control-host는 그 표의 행을 켬으로 읽으므로, 어느 판이 읽어도 끈 서버는 꺼진 채다.

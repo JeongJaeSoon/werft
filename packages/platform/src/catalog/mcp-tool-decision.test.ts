@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { deniedMcpTools } from "./catalog.ts";
-import { mcpToolDenied, visibleMcpTools } from "./mcp-tool-decision.ts";
+import {
+  blockedWorkspaceMcpTools,
+  mcpToolDenied,
+  visibleMcpTools,
+  workspaceMcpToolBlocker,
+} from "./mcp-tool-decision.ts";
 
 const allow = ["mcp__docs__search", "mcp__docs__read", "mcp__wiki__read"];
 
@@ -90,5 +95,117 @@ describe("deniedMcpTools", () => {
         Bash: "deny",
       }),
     ).toEqual(["mcp__docs__a", "mcp__wiki__d"]);
+  });
+});
+
+describe("workspaceMcpToolBlocker", () => {
+  // "read" was listed with readOnlyHint true; "write_false" with false;
+  // "write_unsaid" with no hint at all.
+  const readOnly = ["read"];
+
+  test("read_only lets only a tool the server marked read-only; no mark and false both write", () => {
+    const rules = { toolDefault: "read_only", readOnly, choices: {} };
+    expect(workspaceMcpToolBlocker(rules, "read", [])).toBe(null);
+    expect(workspaceMcpToolBlocker(rules, "write_false", [])).toBe(
+      "server_default",
+    );
+    expect(workspaceMcpToolBlocker(rules, "write_unsaid", [])).toBe(
+      "server_default",
+    );
+  });
+
+  test("allow_all lets every tool, a tool the server lists later too", () => {
+    const rules = { toolDefault: "allow_all", readOnly, choices: {} };
+    expect(workspaceMcpToolBlocker(rules, "write_false", [])).toBe(null);
+    expect(workspaceMcpToolBlocker(rules, "added_later", [])).toBe(null);
+  });
+
+  test("a tool the server lists later takes the read_only default", () => {
+    const rules = { toolDefault: "read_only", readOnly, choices: {} };
+    expect(workspaceMcpToolBlocker(rules, "added_later", [])).toBe(
+      "server_default",
+    );
+  });
+
+  test("an admin's word wins over the default either way", () => {
+    const rules = {
+      toolDefault: "read_only",
+      readOnly,
+      choices: { write_false: "allow", read: "block" },
+    };
+    expect(workspaceMcpToolBlocker(rules, "write_false", [])).toBe(null);
+    expect(workspaceMcpToolBlocker(rules, "read", [])).toBe("admin");
+    const open = {
+      toolDefault: "allow_all",
+      readOnly,
+      choices: { write_false: "block" },
+    };
+    expect(workspaceMcpToolBlocker(open, "write_false", [])).toBe("admin");
+  });
+
+  test("an agent's block wins over an admin's allow", () => {
+    const rules = {
+      toolDefault: "allow_all",
+      readOnly,
+      choices: { write_false: "allow" },
+    };
+    expect(workspaceMcpToolBlocker(rules, "write_false", ["write_false"])).toBe(
+      "agent",
+    );
+    expect(workspaceMcpToolBlocker(rules, "read", ["write_false"])).toBe(null);
+  });
+
+  test("a default or a word this release does not know blocks", () => {
+    expect(
+      workspaceMcpToolBlocker(
+        { toolDefault: "ask_first", readOnly, choices: {} },
+        "write_false",
+        [],
+      ),
+    ).toBe("server_default");
+    expect(
+      workspaceMcpToolBlocker(
+        { toolDefault: "allow_all", readOnly, choices: { read: "ask" } },
+        "read",
+        [],
+      ),
+    ).toBe("admin");
+  });
+
+  test("a word named like an Object property is not one", () => {
+    const rules = { toolDefault: "read_only", readOnly, choices: {} };
+    expect(workspaceMcpToolBlocker(rules, "constructor", [])).toBe(
+      "server_default",
+    );
+    expect(workspaceMcpToolBlocker(rules, "toString", [])).toBe(
+      "server_default",
+    );
+  });
+});
+
+describe("blockedWorkspaceMcpTools", () => {
+  test("names the server's blocked tools in full, with who blocks each", () => {
+    expect(
+      Object.fromEntries(
+        blockedWorkspaceMcpTools(
+          "docs",
+          [
+            "mcp__docs__read",
+            "mcp__docs__write",
+            "mcp__docs__drop",
+            "mcp__wiki__write",
+          ],
+          {
+            toolDefault: "read_only",
+            readOnly: ["read"],
+            choices: { drop: "allow" },
+          },
+          ["drop"],
+        ),
+      ),
+    ).toEqual({
+      mcp__docs__write: "server_default",
+      mcp__docs__drop: "agent",
+    });
   });
 });

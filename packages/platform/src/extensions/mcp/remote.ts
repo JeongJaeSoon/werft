@@ -6,13 +6,13 @@ import {
 } from "@werft-ai/contracts";
 import {
   type ClientAuthMethod,
+  type ListedWorkspaceMcpTool,
   type OutboundHttp,
   OutboundRefusedError,
   type OutboundResponse,
   type WorkspaceMcpClient,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpTokens,
-  type WorkspaceMcpTool,
 } from "../ports/workspace-mcp-store.ts";
 
 // Everything control-host says to a remote MCP server and its authorization
@@ -680,7 +680,7 @@ export async function listTools(
   deps: WorkspaceMcpRemoteDeps,
   /** Null for a server that takes no credential: no Authorization goes. */
   input: { url: string; serverName: string; token: string | null },
-): Promise<{ tools: WorkspaceMcpTool[]; skipped: number }> {
+): Promise<{ tools: ListedWorkspaceMcpTool[]; skipped: number }> {
   const headers: Record<string, string> = {
     ...MCP_HEADERS,
     ...(input.token === null ? {} : { Authorization: `Bearer ${input.token}` }),
@@ -715,7 +715,7 @@ export async function listTools(
     JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
   );
 
-  const tools: WorkspaceMcpTool[] = [];
+  const tools: ListedWorkspaceMcpTool[] = [];
   let skipped = 0;
   let cursor: string | null = null;
   for (let page = 0; page < TOOLS_PAGES_MAX; page += 1) {
@@ -744,12 +744,15 @@ export async function listTools(
         continue;
       }
       const description = isRecord(tool) ? stringOf(tool.description) : null;
+      const annotations = isRecord(tool) ? tool.annotations : null;
       tools.push({
         name,
         description:
           description === null
             ? null
             : description.slice(0, WORKSPACE_MCP_TOOL_DESCRIPTION_MAX),
+        // Only an explicit true: a tool that says nothing may write.
+        readOnly: isRecord(annotations) && annotations.readOnlyHint === true,
       });
     }
     cursor = stringOf(listed.nextCursor);

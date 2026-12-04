@@ -72,6 +72,7 @@
 | `judgment_buffer_overflows` | `conversations` | Wache |
 | `judgment_channel_tallies` | `conversations` | Wache |
 | `mention_thread_statuses` | `conversations` | Wache |
+| `agent_workspace_mcp_server_tools` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers` | `extensions` | Takelage |
 | `agent_workspace_mcp_servers_off` | `extensions` | Takelage |
 | `extension_attachments` | `extensions` | Takelage |

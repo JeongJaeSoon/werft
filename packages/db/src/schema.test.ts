@@ -93,6 +93,7 @@ describe("database schema", () => {
       "agent_usage",
       "agent_usage_targets",
       "agent_versions",
+      "agent_workspace_mcp_server_tools",
       "agent_workspace_mcp_servers",
       "agent_workspace_mcp_servers_off",
       "agents",

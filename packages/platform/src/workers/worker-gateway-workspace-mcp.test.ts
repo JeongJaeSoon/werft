@@ -342,6 +342,7 @@ describe("the MCP egress route of a workspace server", () => {
     network: null,
     connection: { state: "active", generation: 1 },
     tools: ["mcp__docs__search"],
+    toolBlocks: {},
     turnId: null,
     place: "internal",
     requesterSlackKind: null,

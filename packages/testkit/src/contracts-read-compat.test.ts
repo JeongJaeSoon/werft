@@ -207,7 +207,16 @@ const READ_SCHEMAS: readonly ReadSchema[] = [
         granted_scope: null,
         access_expires_at: null,
       },
-      tools: [{ name: "search", description: null }],
+      tool_default: "read_only",
+      tools: [
+        {
+          name: "search",
+          description: null,
+          read_only: true,
+          choice: null,
+          allowed: true,
+        },
+      ],
       tools_skipped: 0,
       tools_read_at: AT,
       created_by: null,

@@ -9,7 +9,23 @@ export type AgentWorkspaceMcpServerRow = {
   state: "none" | "active" | "needs_reauth";
   connectedBy: { userId: string; displayName: string } | null;
   toolCount: number;
+  /** As stored; a value this release does not know reads as `read_only`. */
+  toolDefault: string;
+  tools: {
+    name: string;
+    readOnly: boolean;
+    /** The workspace's rules let agents call it. */
+    workspaceAllowed: boolean;
+    agentBlocked: boolean;
+  }[];
 };
+
+export type PutAgentWorkspaceMcpToolsResult =
+  | { outcome: "saved"; receiptId: string | null }
+  | { outcome: "tool_unknown"; tool: string }
+  | {
+      outcome: "not_found" | "server_unknown" | "actor_inactive" | "outranked";
+    };
 
 export type PutAgentWorkspaceMcpServersResult =
   | { outcome: "saved"; receiptId: string | null }
@@ -39,4 +55,18 @@ export interface AgentWorkspaceMcpStore {
     principal: Principal;
     managerRoles: readonly WorkspaceRole[];
   }): Promise<PutAgentWorkspaceMcpServersResult>;
+  /**
+   * Replaces the tools of one server the agent may not call, under the
+   * agent row's lock as `put` takes it; every name must be in the server's
+   * list last read.
+   */
+  putTools(input: {
+    workspaceId: string;
+    agentId: string;
+    serverId: string;
+    blocked: readonly string[];
+    userId: string;
+    principal: Principal;
+    managerRoles: readonly WorkspaceRole[];
+  }): Promise<PutAgentWorkspaceMcpToolsResult>;
 }

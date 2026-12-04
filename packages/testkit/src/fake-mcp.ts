@@ -53,10 +53,19 @@ async function serveTools(
   called: () => void,
 ): Promise<Response> {
   const mcp = new McpServer({ name: "fake", version: "1" });
-  mcp.tool("whoami", "Says who the server thinks is calling", async () => {
-    called();
-    return { content: [{ type: "text", text: whoami }] };
-  });
+  // Read-only by the server's word, so a server registered under the
+  // read_only default still lets it; `other` says nothing, so it may write.
+  mcp.registerTool(
+    "whoami",
+    {
+      description: "Says who the server thinks is calling",
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      called();
+      return { content: [{ type: "text", text: whoami }] };
+    },
+  );
   mcp.tool("other", "A tool no release pins", async () => {
     called();
     return { content: [{ type: "text", text: "other" }] };
@@ -75,8 +84,9 @@ export function sha256Hex(value: string): string {
 
 /**
  * Remote MCP servers on one port, stateless streamable HTTP. `whoami` says
- * which credential reached it; `other` exists so a tool the release does
- * not pin has something to be refused for. A missing or wrong bearer is 401.
+ * which credential reached it and is marked read-only; `other` exists so a
+ * tool the release does not pin, or the read_only default blocks, has
+ * something to be refused for. A missing or wrong bearer is 401.
  * Only hashes of what it was sent are kept.
  *
  * - `/mcp`: a service-account bearer (`bearer`), the catalog's `fake`

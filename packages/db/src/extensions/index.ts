@@ -5,4 +5,8 @@ export {
   captureWorkspaceMcpStart,
   workspaceMcpTurnedOff,
 } from "./mcp/agent-workspace-mcp.ts";
+export {
+  agentBlockedToolsOf,
+  toolRulesOf,
+} from "./mcp/tool-rules.ts";
 export { disconnectWorkspaceMcpOf } from "./mcp/workspace-mcp.ts";

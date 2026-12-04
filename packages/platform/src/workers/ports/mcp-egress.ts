@@ -1,4 +1,5 @@
 import type { ReceiptActor, ReceiptStatus } from "@werft-ai/contracts";
+import type { WorkspaceMcpToolBlocker } from "../../catalog/index.ts";
 
 /**
  * Why a remote MCP exchange was refused for the agent's credential. Every
@@ -74,6 +75,8 @@ export type McpCallRefusalRecord = RefusalRecord<{
   server_id: string;
   reason: McpCallRefusalReason;
   tool?: string;
+  /** Who the workspace's tool rules name for a refused tool. */
+  blocked_by?: WorkspaceMcpToolBlocker;
 }>;
 
 /**

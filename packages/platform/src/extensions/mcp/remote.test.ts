@@ -227,7 +227,38 @@ describe("listTools", () => {
         serverName: "tracker",
         token: FAKE_TOKEN,
       }),
-    ).toEqual({ tools: [{ name: "a", description: null }], skipped: 2 });
+    ).toEqual({
+      tools: [{ name: "a", description: null, readOnly: false }],
+      skipped: 2,
+    });
+  });
+
+  test("a tool is read-only only where the server sets readOnlyHint to true", async () => {
+    const { deps: d } = deps({
+      oauth: false,
+      accepted: [FAKE_TOKEN],
+      toolPages: [
+        [
+          { name: "read", annotations: { readOnlyHint: true } },
+          { name: "write_false", annotations: { readOnlyHint: false } },
+          { name: "write_unsaid", annotations: { title: "Write" } },
+          { name: "write_bare" },
+          { name: "write_string", annotations: { readOnlyHint: "true" } },
+        ],
+      ],
+    });
+    const { tools } = await listTools(d, {
+      url: FAKE_MCP_URL,
+      serverName: "tracker",
+      token: FAKE_TOKEN,
+    });
+    expect(tools.map((tool) => [tool.name, tool.readOnly])).toEqual([
+      ["read", true],
+      ["write_false", false],
+      ["write_unsaid", false],
+      ["write_bare", false],
+      ["write_string", false],
+    ]);
   });
 });
 

@@ -168,7 +168,10 @@ describe("the fake MCP server's OAuth side", () => {
       serverName: "tracker",
       token: tokens.accessToken,
     });
-    expect(listed.tools.map((tool) => tool.name)).toEqual(["whoami", "other"]);
+    expect(listed.tools.map((tool) => [tool.name, tool.readOnly])).toEqual([
+      ["whoami", true],
+      ["other", false],
+    ]);
 
     const refresh = (refreshToken: string) =>
       refreshTokens(deps, {

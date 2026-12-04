@@ -1,9 +1,11 @@
 import type { WorkspaceMcpStart } from "@werft-ai/contracts";
-import type {
-  AgentWorkspaceMcpServerRow,
-  AgentWorkspaceMcpStore,
+import {
+  type AgentWorkspaceMcpServerRow,
+  type AgentWorkspaceMcpStore,
+  blockedWorkspaceMcpTools,
+  workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { lockAgentToChange } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -11,12 +13,14 @@ import {
   agents,
   agentWorkspaceMcpServers,
   agentWorkspaceMcpServersOff,
+  agentWorkspaceMcpServerTools,
   users,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../../schema.ts";
 import { notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { agentBlockedToolsOf, toolRulesOf } from "./tool-rules.ts";
 
 const SUBJECT = "workspace";
 
@@ -44,8 +48,9 @@ export async function workspaceMcpTurnedOff(
  * those turned off for it, and, when the caller's limit names the MCP
  * servers it may reach (`allowed`), only those. Called with the agent row
  * held FOR SHARE (a save holds it FOR UPDATE), so the agent's choices cannot
- * move; the server rows are held FOR SHARE so a delete waits for the session
- * row. Null when none is left.
+ * move; the server rows are held FOR SHARE so a delete, or a change of their
+ * tool rules, waits for the session row. A server's tools are those its rules
+ * let the agent call. Null when none is left.
  */
 export async function captureWorkspaceMcpStart(
   tx: Database,
@@ -54,10 +59,16 @@ export async function captureWorkspaceMcpStart(
 ): Promise<WorkspaceMcpStart | null> {
   const rows = await tx
     .select({
+      agentId: agents.id,
       id: workspaceMcpServers.id,
       name: workspaceMcpServers.name,
       url: workspaceMcpServers.url,
       tools: workspaceMcpServers.tools,
+      toolDefault: workspaceMcpServers.toolDefault,
+      toolChoices: workspaceMcpServers.toolChoices,
+      toolsReadOnly: workspaceMcpServers.toolsReadOnly,
+      toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
+      toolsReadAt: workspaceMcpServers.toolsReadAt,
     })
     .from(agentReleases)
     .innerJoin(agents, eq(agents.id, agentReleases.agentId))
@@ -84,13 +95,27 @@ export async function captureWorkspaceMcpStart(
   const kept =
     allowed === null ? rows : rows.filter((row) => allowed.includes(row.name));
   if (kept.length === 0) return null;
+  const agentBlocked = await agentBlockedToolsOf(
+    tx,
+    kept[0]?.agentId ?? "",
+    kept.map((row) => row.id),
+  );
   return {
-    servers: kept.map((row) => ({
-      id: row.id,
-      name: row.name,
-      url: row.url,
-      tools: row.tools.map((tool) => `mcp__${row.name}__${tool.name}`),
-    })),
+    servers: kept.map((row) => {
+      const tools = row.tools.map((tool) => `mcp__${row.name}__${tool.name}`);
+      const blocked = blockedWorkspaceMcpTools(
+        row.name,
+        tools,
+        toolRulesOf(row),
+        agentBlocked.get(row.id) ?? [],
+      );
+      return {
+        id: row.id,
+        name: row.name,
+        url: row.url,
+        tools: tools.filter((tool) => !blocked.has(tool)),
+      };
+    }),
   };
 }
 
@@ -104,6 +129,11 @@ async function listOf(
       id: workspaceMcpServers.id,
       name: workspaceMcpServers.name,
       tools: workspaceMcpServers.tools,
+      toolDefault: workspaceMcpServers.toolDefault,
+      toolChoices: workspaceMcpServers.toolChoices,
+      toolsReadOnly: workspaceMcpServers.toolsReadOnly,
+      toolsHintsReadAt: workspaceMcpServers.toolsHintsReadAt,
+      toolsReadAt: workspaceMcpServers.toolsReadAt,
       off: agentWorkspaceMcpServersOff.serverId,
       state: workspaceMcpConnections.state,
       connectedByUserId: workspaceMcpConnections.connectedByUserId,
@@ -132,6 +162,11 @@ async function listOf(
       ),
     )
     .orderBy(asc(workspaceMcpServers.name));
+  const agentBlocked = await agentBlockedToolsOf(
+    db,
+    agentId,
+    rows.map((row) => row.id),
+  );
   return rows.map((row) => ({
     serverId: row.id,
     name: row.name,
@@ -144,6 +179,17 @@ async function listOf(
         ? null
         : { userId: row.connectedByUserId, displayName: row.connectorName },
     toolCount: row.tools.length,
+    toolDefault: row.toolDefault,
+    tools: row.tools.map((tool) => {
+      const rules = toolRulesOf(row);
+      return {
+        name: tool.name,
+        readOnly: rules.readOnly.includes(tool.name),
+        workspaceAllowed:
+          workspaceMcpToolBlocker(rules, tool.name, []) === null,
+        agentBlocked: (agentBlocked.get(row.id) ?? []).includes(tool.name),
+      };
+    }),
   }));
 }
 
@@ -289,6 +335,98 @@ export function createPostgresAgentWorkspaceMcpStore(
           resource: { kind: "agent", id: agentId },
           workspaceId: ws,
           result: { agent_id: agentId, before, after },
+        });
+        return { outcome: "saved" as const, receiptId };
+      });
+    },
+
+    putTools(input) {
+      return db.transaction(async (tx) => {
+        const ws = input.workspaceId.toLowerCase();
+        const agentId = input.agentId.toLowerCase();
+        // Agent row first, then the server: the order a session start takes.
+        const locked = await lockAgentToChange(tx, input, agentId);
+        if ("outcome" in locked) return locked;
+        const [server] = await tx
+          .select({
+            id: workspaceMcpServers.id,
+            name: workspaceMcpServers.name,
+            tools: workspaceMcpServers.tools,
+          })
+          .from(workspaceMcpServers)
+          .where(
+            and(
+              eq(workspaceMcpServers.workspaceId, ws),
+              eq(workspaceMcpServers.id, input.serverId),
+              notDeleted(workspaceMcpServers),
+            ),
+          )
+          .for("share");
+        if (server === undefined) {
+          return { outcome: "server_unknown" as const };
+        }
+        const listed = new Set(server.tools.map((tool) => tool.name));
+        const unknown = input.blocked.find((name) => !listed.has(name));
+        if (unknown !== undefined) {
+          return { outcome: "tool_unknown" as const, tool: unknown };
+        }
+        const after = [...new Set(input.blocked)].sort();
+        const [held] = await tx
+          .select({ blocked: agentWorkspaceMcpServerTools.blocked })
+          .from(agentWorkspaceMcpServerTools)
+          .where(
+            and(
+              eq(agentWorkspaceMcpServerTools.agentId, agentId),
+              eq(agentWorkspaceMcpServerTools.serverId, server.id),
+            ),
+          )
+          .for("update");
+        const before = [...(held?.blocked ?? [])].sort();
+        if (JSON.stringify(before) === JSON.stringify(after)) {
+          return { outcome: "saved" as const, receiptId: null };
+        }
+        if (after.length === 0) {
+          await tx
+            .delete(agentWorkspaceMcpServerTools)
+            .where(
+              and(
+                eq(agentWorkspaceMcpServerTools.agentId, agentId),
+                eq(agentWorkspaceMcpServerTools.serverId, server.id),
+              ),
+            );
+        } else {
+          await tx
+            .insert(agentWorkspaceMcpServerTools)
+            .values({
+              agentId,
+              workspaceId: ws,
+              serverId: server.id,
+              blocked: after,
+              changedByUserId: input.userId,
+            })
+            .onConflictDoUpdate({
+              target: [
+                agentWorkspaceMcpServerTools.agentId,
+                agentWorkspaceMcpServerTools.serverId,
+              ],
+              set: {
+                blocked: after,
+                changedByUserId: input.userId,
+                changedAt: sql`now()`,
+              },
+            });
+        }
+        const receiptId = await writeSucceededReceipt(tx, input.principal, {
+          operation: "set_agent_workspace_mcp_tools",
+          resource: { kind: "agent", id: agentId },
+          workspaceId: ws,
+          result: {
+            agent_id: agentId,
+            server_id: server.id,
+            name: server.name,
+            before,
+            after,
+          },
         });
         return { outcome: "saved" as const, receiptId };
       });

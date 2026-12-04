@@ -1,8 +1,11 @@
 import {
   agentIdParamsSchema,
   agentWorkspaceMcpServerListSchema,
+  agentWorkspaceMcpToolsParamsSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
+  putAgentWorkspaceMcpToolsRequestSchema,
+  putAgentWorkspaceMcpToolsResponseSchema,
 } from "@werft-ai/contracts";
 import type { AgentWorkspaceMcpService } from "@werft-ai/platform";
 import {
@@ -36,6 +39,26 @@ export function registerAgentWorkspaceMcpRoutes(
       context,
       putAgentWorkspaceMcpServersResponseSchema,
       await mapped(() => service.put(context.get("caller"), params.id, body)),
+    );
+  });
+
+  apiRoute(router, "putAgentWorkspaceMcpTools", async (context) => {
+    const params = requireParams(context, agentWorkspaceMcpToolsParamsSchema);
+    const body = await parseJsonBody(
+      context,
+      putAgentWorkspaceMcpToolsRequestSchema,
+    );
+    return jsonWithSchema(
+      context,
+      putAgentWorkspaceMcpToolsResponseSchema,
+      await mapped(() =>
+        service.putTools(
+          context.get("caller"),
+          params.id,
+          params.server_id,
+          body,
+        ),
+      ),
     );
   });
 }

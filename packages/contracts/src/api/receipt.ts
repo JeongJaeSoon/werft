@@ -181,6 +181,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // The workspace MCP servers an agent turned on: their ids and names before
   // and after.
   "set_agent_workspace_mcp",
+  // The tools of one workspace MCP server an agent blocked: names before and
+  // after.
+  "set_agent_workspace_mcp_tools",
   // A catalog repository pinned to a GitHub App connection by a pick or an
   // admin.
   "set_repository_github_app",
@@ -287,6 +290,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_workspace_mcp_credential",
   "connect_workspace_mcp_server",
   "disconnect_workspace_mcp_server",
+  // A workspace MCP server's tool default and an admin's word by tool, before
+  // and after.
+  "set_workspace_mcp_tools",
   // An admin's delete of one channel conversation's records (engagements,
   // channel summary, buffer), from the operator CLI: counts only.
   "delete_conversation_records",
