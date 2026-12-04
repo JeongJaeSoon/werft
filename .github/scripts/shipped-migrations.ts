@@ -8,8 +8,8 @@
  *
  *   bun .github/scripts/shipped-migrations.ts [repo-dir] [--base <git-ref>]
  *
- * With --base the same comparison runs against that ref too (a pull request's
- * base), so a file main already has cannot change before a tag carries it.
+ * With --base (or SHIPPED_MIGRATIONS_BASE) the same comparison runs against
+ * that ref too (a pull request's base), so a file main already has cannot change before a tag carries it.
  * A ref that cannot be resolved is an error, never a pass. Files the ref does
  * not have are not compared.
  */
@@ -144,8 +144,9 @@ export function resolveBase(root: string, ref: string): string {
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const at = args.indexOf("--base");
-  const baseRef = at >= 0 ? args.splice(at, 2)[1] : undefined;
-  if (at >= 0 && !baseRef) throw new Error("--base needs a git ref");
+  const flag = at >= 0 ? args.splice(at, 2)[1] : undefined;
+  if (at >= 0 && !flag) throw new Error("--base needs a git ref");
+  const baseRef = flag || process.env.SHIPPED_MIGRATIONS_BASE || undefined;
   const root = resolve(args[0] ?? ".");
   const refs = [newestTag(root)];
   if (baseRef) refs.push(resolveBase(root, baseRef));

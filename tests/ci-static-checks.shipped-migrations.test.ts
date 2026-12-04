@@ -141,6 +141,17 @@ describe("shipped-migrations.ts", () => {
     expect(run("--base", "main-base").exitCode).toBe(0);
   });
 
+  test("the base can come from the environment, and an empty one is none", () => {
+    put("0003_c.sql", "CREATE TABLE c (id bigint);");
+    const env = (value: string) =>
+      Bun.spawnSync(["bun", script, dir], {
+        stderr: "pipe",
+        env: { ...process.env, SHIPPED_MIGRATIONS_BASE: value },
+      });
+    expect(env("main-base").exitCode).toBe(1);
+    expect(env("").exitCode).toBe(0);
+  });
+
   test("a base that cannot be resolved fails", () => {
     const red = run("--base", "no-such-ref");
     expect(red.exitCode).not.toBe(0);
