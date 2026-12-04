@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createBodyFramer, parseRequestHead } from "./request.ts";
+import {
+  type FramedCase,
+  framedCases,
+  type KeepAliveCase,
+  keepAliveCases,
+  latin1,
+  text,
+} from "./test-support/http-framing.ts";
 
 function head(...lines: string[]): string {
   return lines.join("\r\n");
@@ -151,6 +160,52 @@ describe("parseRequestHead", () => {
     ).toBe(false);
   });
 
+  test("keep-alive is an HTTP/1.1 Connection that says keep-alive, with close in neither Connection nor Proxy-Connection, however the fields are written", () => {
+    const keepAliveOf = ({ version, lines }: KeepAliveCase) => {
+      const parsed = parseRequestHead(
+        head(`GET http://a.test/ ${version}`, ...lines),
+      );
+      if (parsed.kind !== "forward") throw new Error("expected a forward");
+      return parsed.keepAlive;
+    };
+    const example = (
+      version: KeepAliveCase["version"],
+      lines: string[],
+      keepAlive: boolean,
+    ): [KeepAliveCase] => [{ keepAlive, lines, version }];
+    assertProperty(
+      fc.property(keepAliveCases, (c) => {
+        expect(keepAliveOf(c)).toBe(c.keepAlive);
+      }),
+      {
+        examples: [
+          example("HTTP/1.1", ["Connection: keep-alive"], true),
+          example("HTTP/1.1", ["Connection: Upgrade, Keep-Alive"], true),
+          // Bun's fetch and node:http send both.
+          example(
+            "HTTP/1.1",
+            ["Proxy-Connection: Keep-Alive", "Connection: keep-alive"],
+            true,
+          ),
+          // HTTP/1.1 defaults to persistent, but curl and git honour close.
+          example("HTTP/1.1", [], false),
+          example("HTTP/1.0", ["Connection: keep-alive"], false),
+          example("HTTP/1.1", ["Connection: keep-alive, close"], false),
+          example(
+            "HTTP/1.1",
+            ["Connection: keep-alive", "Connection: CLOSE"],
+            false,
+          ),
+          example(
+            "HTTP/1.1",
+            ["Connection: keep-alive", "Proxy-Connection: close"],
+            false,
+          ),
+        ],
+      },
+    );
+  });
+
   test("a field that could hide another line from a peer reading LF as an end of line is refused", () => {
     for (const field of [
       // Bare LF: a lenient upstream sees a Transfer-Encoding we never framed by.
@@ -205,27 +260,47 @@ describe("request body framing", () => {
     expect(bodyOf(line)).toMatchObject({ kind: "invalid", status });
   });
 
-  test("a length body forwards its bytes and drops what follows", () => {
-    const framer = createBodyFramer({ bytes: 5, kind: "length" });
-    expect(take(framer, "hel")).toEqual({ dropped: 0, forward: "hel" });
-    expect(take(framer, "loGET http://b.test/")).toEqual({
-      dropped: 18,
-      forward: "lo",
-    });
-    expect(take(framer, "more")).toEqual({ dropped: 4, forward: "" });
-  });
-
-  test("a chunked body ends after its trailer, however the bytes are cut", () => {
+  test("a body ends where its framing says, however the bytes are cut, and every byte after it is dropped", () => {
+    const chunked = (body: string, next: string, cuts: number[]) =>
+      [{ body, cuts, framing: { kind: "chunked" }, next }] as [FramedCase];
+    const length = (body: string, next: string, cuts: number[]) =>
+      [
+        { body, cuts, framing: { bytes: body.length, kind: "length" }, next },
+      ] as [FramedCase];
+    // A chunk with an extension, then a trailer.
     const body = "5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nx-sum: 1\r\n\r\n";
     const next = "GET http://b.test/ HTTP/1.1\r\n\r\n";
-    for (let cut = 1; cut < body.length + next.length; cut += 1) {
-      const framer = createBodyFramer({ kind: "chunked" });
-      const all = body + next;
-      const first = take(framer, all.slice(0, cut));
-      const second = take(framer, all.slice(cut));
-      expect(first.forward + second.forward).toBe(body);
-      expect(first.dropped + second.dropped).toBe(next.length);
-    }
+    assertProperty(
+      fc.property(framedCases, ({ body, cuts, framing, next }) => {
+        const all = body + next;
+        const framer = createBodyFramer(framing);
+        let start = 0;
+        for (const end of [...[...cuts].sort((a, b) => a - b), all.length]) {
+          const piece = framer.take(latin1(all.slice(start, end)));
+          if ("error" in piece) throw new Error(piece.error);
+          expect(text(piece.forward)).toBe(body.slice(start, end));
+          expect(piece.dropped).toBe(
+            Math.max(0, end - Math.max(start, body.length)),
+          );
+          expect(framer.complete).toBe(end >= body.length);
+          start = end;
+        }
+      }),
+      {
+        examples: [
+          // In the middle of a CRLF.
+          chunked(body, next, [8]),
+          // Inside a chunk-size line.
+          chunked(body, next, [3]),
+          // Between the last chunk and its trailer.
+          chunked(body, next, [30]),
+          chunked(body, next, [3, 8, 30, 41]),
+          chunked("0\r\n\r\n", next, [1]),
+          length("hello", "GET http://b.test/more", [3, 23]),
+          length("", next, [0]),
+        ],
+      },
+    );
   });
 
   test.each([
@@ -243,15 +318,3 @@ describe("request body framing", () => {
     });
   });
 });
-
-function take(
-  framer: ReturnType<typeof createBodyFramer>,
-  text: string,
-): { dropped: number; forward: string } {
-  const result = framer.take(new TextEncoder().encode(text));
-  if ("error" in result) throw new Error(result.error);
-  return {
-    dropped: result.dropped,
-    forward: new TextDecoder().decode(result.forward),
-  };
-}
