@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 
 import {
   SHUTDOWN_RESERVE_MS,
@@ -19,6 +20,51 @@ const launched: WorkerEnvironment = {
   WORKER_OBJECT_PREFIX: "sessions/abc/",
   WORKER_PROVIDER_MAX_RETRIES: "2",
 };
+
+// Written out rather than read from config.ts: a setting that stops being
+// required turns this red.
+const REQUIRED = [
+  "HOME",
+  "WORKER_GATEWAY_URL",
+  "WORKER_EGRESS_CREDENTIAL_URL",
+  "WORKER_BOOTSTRAP_NONCE",
+  "WORKER_EXECUTION_ID",
+  "WORKER_WORKSPACE_DIR",
+  "S3_BUCKET",
+  "WORKER_OBJECT_PREFIX",
+  // An installation limit with no code default.
+  "WORKER_PROVIDER_MAX_RETRIES",
+] as const;
+
+/** A required setting left out: set to undefined, not in the environment at all, or empty. */
+type Gap = {
+  name: (typeof REQUIRED)[number];
+  as: "undefined" | "absent" | "empty";
+};
+
+const gapForm = fc.constantFrom<Gap["as"]>("undefined", "absent", "empty");
+const gaps: fc.Arbitrary<Gap[]> = fc.oneof(
+  {
+    weight: 3,
+    arbitrary: fc
+      .record({ name: fc.constantFrom(...REQUIRED), as: gapForm })
+      .map((gap) => [gap]),
+  },
+  {
+    weight: 1,
+    arbitrary: fc
+      .shuffledSubarray([...REQUIRED], { minLength: 2 })
+      .chain((names) =>
+        fc.tuple(...names.map((name) => gapForm.map((as) => ({ name, as })))),
+      ),
+  },
+);
+
+// An empty retry count is a value, refused as one; every other gap is missing.
+const refusalOf = ({ name, as }: Gap) =>
+  name === "WORKER_PROVIDER_MAX_RETRIES" && as === "empty"
+    ? "WORKER_PROVIDER_MAX_RETRIES must be a non-negative integer"
+    : `${name} is required`;
 
 describe("workerConfigFromEnv", () => {
   test("reads what the execution backend injected", () => {
@@ -97,23 +143,44 @@ describe("workerConfigFromEnv", () => {
     });
   });
 
-  test.each([
-    ["HOME", { HOME: undefined }],
-    ["WORKER_GATEWAY_URL", { WORKER_GATEWAY_URL: undefined }],
-    [
-      "WORKER_EGRESS_CREDENTIAL_URL",
-      { WORKER_EGRESS_CREDENTIAL_URL: undefined },
-    ],
-    ["WORKER_BOOTSTRAP_NONCE", { WORKER_BOOTSTRAP_NONCE: undefined }],
-    ["WORKER_EXECUTION_ID", { WORKER_EXECUTION_ID: undefined }],
-    ["WORKER_WORKSPACE_DIR", { WORKER_WORKSPACE_DIR: undefined }],
-    ["S3_BUCKET", { S3_BUCKET: undefined }],
-    ["WORKER_OBJECT_PREFIX", { WORKER_OBJECT_PREFIX: undefined }],
-    // An installation limit with no code default.
-    ["WORKER_PROVIDER_MAX_RETRIES", { WORKER_PROVIDER_MAX_RETRIES: undefined }],
-  ])("refuses to start without %s", (name, missing) => {
-    expect(() => workerConfigFromEnv({ ...launched, ...missing })).toThrow(
-      name,
+  test("refuses to start without any of its nine required settings, naming one that is missing", () => {
+    assertProperty(
+      fc.property(gaps, (left) => {
+        const absent = new Set<string>(
+          left.filter(({ as }) => as === "absent").map(({ name }) => name),
+        );
+        const environment = Object.fromEntries([
+          ...Object.entries(launched).filter(([name]) => !absent.has(name)),
+          ...left
+            .filter(({ as }) => as !== "absent")
+            .map(({ name, as }) => [name, as === "empty" ? "" : undefined]),
+        ]) as WorkerEnvironment;
+        let message = "started";
+        try {
+          workerConfigFromEnv(environment);
+        } catch (error) {
+          message = error instanceof Error ? error.message : String(error);
+        }
+        expect({
+          left,
+          named: left.map(refusalOf).includes(message)
+            ? "one left out"
+            : message,
+        }).toEqual({ left, named: "one left out" });
+      }),
+      {
+        examples: [
+          [[{ name: "HOME", as: "undefined" }]],
+          [[{ name: "WORKER_GATEWAY_URL", as: "undefined" }]],
+          [[{ name: "WORKER_EGRESS_CREDENTIAL_URL", as: "undefined" }]],
+          [[{ name: "WORKER_BOOTSTRAP_NONCE", as: "undefined" }]],
+          [[{ name: "WORKER_EXECUTION_ID", as: "undefined" }]],
+          [[{ name: "WORKER_WORKSPACE_DIR", as: "undefined" }]],
+          [[{ name: "S3_BUCKET", as: "undefined" }]],
+          [[{ name: "WORKER_OBJECT_PREFIX", as: "undefined" }]],
+          [[{ name: "WORKER_PROVIDER_MAX_RETRIES", as: "undefined" }]],
+        ],
+      },
     );
   });
 
