@@ -57,6 +57,7 @@ import {
   planRepin,
   planRuntime,
   restoreClaims,
+  SESSION_POINTERS_SQL,
   type SessionRow,
   sealedMatchesCandidates,
   sessionClaim,
@@ -297,17 +298,7 @@ async function plans(
       manifest_version: string | null;
       revision: number;
     }
-  >(
-    `SELECT s.id, s.checkpoint_revision AS revision, c.manifest_ref, c.manifest_sha256, c.manifest_version,
-            s.owner_id, s.model, s.repository_id, s.repository_mode, s.repo_url, s.branch,
-            s.spec_source, s.legacy_runtime_configs,
-            r.policy_pins ? 'github' AS release_github,
-            s.platform_prompt
-     FROM sessions s LEFT JOIN checkpoints c
-       ON c.session_id = s.id AND c.revision = s.checkpoint_revision
-     LEFT JOIN agent_releases r ON r.id = s.agent_release_id
-     WHERE s.checkpoint_revision IS NOT NULL ORDER BY s.id`,
-  );
+  >(SESSION_POINTERS_SQL);
   const earlierKeys = new Map<string, string[]>();
   const claimErrors = new Map<string, string>();
   let imageRuntime: ImageRuntime | undefined;

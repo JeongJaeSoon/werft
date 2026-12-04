@@ -381,6 +381,19 @@ function nextDirectory(revision: number): string {
 }
 
 describe("superseded revisions", () => {
+  test("the row the pointer names is never marked collected, however often collection runs", async () => {
+    const part = await transcriptPart(0);
+    for (let revision = 0; revision < 6; revision += 1) {
+      await commit(revision, "attempt-a", [part]);
+    }
+
+    await collector().collectSession(sessionId, { dryRun: false });
+    await collector().collectSession(sessionId, { dryRun: false });
+
+    expect(session.pointer()?.revision).toBe(5);
+    expect([...session.collected].sort()).toEqual([0, 1]);
+  });
+
   test("go once they fall out of the fallback window; the transcript parts the pointer shares stay", async () => {
     const first = await transcriptPart(0);
     const second = await transcriptPart(1);
