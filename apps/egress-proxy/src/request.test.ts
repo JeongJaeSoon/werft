@@ -8,7 +8,7 @@ import {
   keepAliveCases,
   latin1,
   text,
-} from "./testing/http-framing.ts";
+} from "./test-support/http-framing.ts";
 
 function head(...lines: string[]): string {
   return lines.join("\r\n");

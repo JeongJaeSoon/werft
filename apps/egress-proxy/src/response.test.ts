@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createResponseRewriter } from "./response.ts";
-import { type AnswerCase, answerCases, text } from "./testing/http-framing.ts";
+import {
+  type AnswerCase,
+  answerCases,
+  text,
+} from "./test-support/http-framing.ts";
 
 const MAX = 1024;
 
