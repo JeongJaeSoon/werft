@@ -154,6 +154,27 @@ SDK を上げるリリースでは、イメージが載せるランタイムの�
 
 `v0.6.7` へ上げるインストールは、これに加えて[ワークスペース MCP サーバーを既定でオンにするリリース](#워크스페이스-mcp-서버를-기본으로-켜는-릴리스)の節に従い、そのほかの作業は変更履歴の `v0.6.7` の節で読みます。control-host を先に上げ、worker を後に上げます。以前の control-host に新しい worker がつながっている間は、二つのセッションが一緒に変えたメモリファイルを行単位でまとめず、後から渡されたもので上書きします。エージェントのメモリは、control-host と worker がどちらもこのリリースのときだけセッションに載り、残ります。[2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)に従えばそうなります。migration は `0437` から `0446` までです（`0441` はありません）。`0445_memory_harvest_answers` が `sessions` を指す外部キーを加える間は、`sessions` に開いている書き込み transaction が終わるまで待ち、その後に来る `sessions` への書き込みも一緒に待ちます（3 秒開いた transaction で約 2.9 秒）。長く続く書き込み transaction がないときに上げます。前段 proxy が `/docs` だけを開いて `/v1/openapi.json` を塞ぐと、API リファレンス画面の仕様が空に見えるので、両方を開きます。戻すときは前の release ファイルで `upgrade` をもう一度呼びます。戻している間は、メモリの取り込みも前のリリースの動作に戻り、送り直した取り込みが他のセッションの変更を上書きしたり、他のセッションが変えたファイルを削除が消したりすることがあります。もう一度上げると、このリリースの動作に戻ります。
 
+<a id="codex-정리를-지운-릴리스" />
+### Codex の整理をなくしたリリース
+
+`v0.6.4` から `v0.6.7` までの api は、起動時とその後 10 分ごとに保存済みの Codex の記録(接続とそのキー、release、セッションとそれに付く記録、有効化の記録)を削除していた。このリリースの api にはその整理がない。そのため上げる前に整理が終わったことを確かめる。
+
+1. `v0.6.4` より前のリリースから上げる場合は、まず `v0.6.4` から `v0.6.7` までのリリースに上げる。
+2. すべての control-host の役割(api、scheduler、slack など)がそのリリースで動いていることを確かめる。以前のイメージが一緒に動いていると、整理が終わった後も Codex の記録を書くことがある。
+3. 下の三つの数がすべて 0 であることを確かめる。これが基準である。0 でなければ api を一度起動し直すか 10 分待ってから、もう一度確かめる。api のログの最後の `Stored Codex rows deleted` の行の `failed` が 0 でなければ残りがあるので、その行の `failures` を見る。
+4. 三つの数がすべて 0 になったら、このリリースに上げる。0 でないまま上げると、残った Codex の記録は二度と削除されない。その記録から動くものはないが、接続のキーとセッションの記録が DB に残る。
+
+```sql
+SELECT
+  (SELECT count(*) FROM provider_connections
+    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
+  (SELECT count(*) FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
+  (SELECT count(*) FROM sessions
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+      OR runtime_engine = 'codex') AS codex_sessions;
+```
+
 <a id="mcp-도구마다-허용과-차단을-두는-릴리스" />
 ### MCP ツールごとに許可とブロックを置くリリース
 
@@ -384,27 +405,6 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 - 内部ネットワークとして登録していない接続のモデル一覧の読み取りは、アドレスの判定より前に、endpoint の host:port が credential allowlist(`EGRESS_CREDENTIAL_ALLOWLIST`。内部ネットワークの host は `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)にあるかを先に見ます。allowlist にない host は 400 `host_not_allowed` で終わり、`address_not_allowed` や `installation_hosts_pending` を出す段階までは進みません。二つの変数が両方空なら 400 `credential_allowlist_unset` です。
 
 **戻す場合。** API を `v0.6.2` に戻すと、保存された公開接続は判定し直されず、一覧も待たない。データは変わらない。このリリースの egress proxy は古い API の下でも自身の interface アドレスに解決される upstream を拒否するが、他の構成要素のアドレスを拒否するのは API だけである。
-
-<a id="codex-정리를-지운-릴리스" />
-### Codex の整理をなくしたリリース
-
-`v0.6.4` から `v0.6.7` までの api は、起動時とその後 10 分ごとに保存済みの Codex の記録(接続とそのキー、release、セッションとそれに付く記録、有効化の記録)を削除していた。このリリースの api にはその整理がない。そのため上げる前に整理が終わったことを確かめる。
-
-1. `v0.6.4` より前のリリースから上げる場合は、まず `v0.6.4` から `v0.6.7` までのリリースに上げる。
-2. すべての control-host の役割(api、scheduler、slack など)がそのリリースで動いていることを確かめる。以前のイメージが一緒に動いていると、整理が終わった後も Codex の記録を書くことがある。
-3. 下の三つの数がすべて 0 であることを確かめる。これが基準である。0 でなければ api を一度起動し直すか 10 分待ってから、もう一度確かめる。api のログの最後の `Stored Codex rows deleted` の行の `failed` が 0 でなければ残りがあるので、その行の `failures` を見る。
-4. 三つの数がすべて 0 になったら、このリリースに上げる。0 でないまま上げると、残った Codex の記録は二度と削除されない。その記録から動くものはないが、接続のキーとセッションの記録が DB に残る。
-
-```sql
-SELECT
-  (SELECT count(*) FROM provider_connections
-    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
-  (SELECT count(*) FROM agent_releases
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
-  (SELECT count(*) FROM sessions
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
-      OR runtime_engine = 'codex') AS codex_sessions;
-```
 
 <a id="시작-때-정리를-지운-릴리스" />
 ### 起動時の整理をなくしたリリース

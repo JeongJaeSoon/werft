@@ -125,9 +125,14 @@ export async function resolveAgentRelease(
   const connectionId = release.connection_id;
   const connection = connectionOf(deps.catalog, connectionId);
   if (!connection) {
+    // A Codex release's connection kind is gone with the engine, so the host
+    // never lists it; say why instead of blaming the settings alone.
+    const ranCodex =
+      (release.runtime_config_snapshot.runtime as { kind?: unknown } | null)
+        ?.kind === "codex_app_server";
     throw new SessionServiceError(
       "RELEASE_SPEC_UNAVAILABLE",
-      `Connection ${connectionId} of this release is disabled or not in this host's settings; release the version again on an enabled connection`,
+      `Connection ${connectionId} of this release is disabled or not in this host's settings${ranCodex ? " (it ran the Codex engine, which has been removed)" : ""}; release the version again on an enabled connection`,
       undefined,
       { reason_code: "connection_missing", connection_id: connectionId },
     );
