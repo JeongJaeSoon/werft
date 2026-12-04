@@ -15,9 +15,8 @@ export const agentMemoryKo = {
   "agent.memory.firstAt": "처음",
   "agent.memory.wholeTurn": "(전체)",
   "agent.memory.reason.path": "기억 파일이 될 수 없는 경로",
-  "agent.memory.reason.size":
-    "32KiB 넘음(옛 기록, 넘긴 본문인지 합친 본문인지 모름)",
-  "agent.memory.reason.size.handed_in": "넘긴 본문이 32KiB를 넘음",
+  "agent.memory.reason.size": "까닭을 기록하기 전의 거절(옛 판)",
+  "agent.memory.reason.size.handed_in": "넘긴 본문이 비어 있거나 32KiB를 넘음",
   "agent.memory.reason.size.merged":
     "다른 세션의 변경과 합친 본문이 32KiB를 넘음",
   "agent.memory.reason.size.held_apart":
@@ -80,8 +79,9 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.wholeTurn": "(whole turn)",
   "agent.memory.reason.path": "Not a memory file path",
   "agent.memory.reason.size":
-    "Over 32 KiB (an older record: whether the file handed in or the merged one is not known)",
-  "agent.memory.reason.size.handed_in": "The file handed in was over 32 KiB",
+    "Refused before reasons were recorded (older version)",
+  "agent.memory.reason.size.handed_in":
+    "The handed-in text was empty or over 32 KiB",
   "agent.memory.reason.size.merged":
     "Over 32 KiB once merged with another session's changes",
   "agent.memory.reason.size.held_apart":
@@ -144,9 +144,8 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.firstAt": "初回",
   "agent.memory.wholeTurn": "(ターン全体)",
   "agent.memory.reason.path": "メモリファイルにできないパス",
-  "agent.memory.reason.size":
-    "32KiB 超過(古い記録のため、渡された本文か合わせた本文かは不明)",
-  "agent.memory.reason.size.handed_in": "渡された本文が 32KiB を超過",
+  "agent.memory.reason.size": "理由を記録する前の拒否（旧版）",
+  "agent.memory.reason.size.handed_in": "渡された本文が空、または32KiBを超えた",
   "agent.memory.reason.size.merged":
     "別のセッションの変更と合わせた本文が 32KiB を超過",
   "agent.memory.reason.size.held_apart":
