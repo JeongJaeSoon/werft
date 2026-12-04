@@ -666,7 +666,7 @@ describe("an operator's call is the operator command's alone", () => {
     // Where it is defined, and the operator command's module.
     expect(naming("issueOperatorTurn")).toEqual([
       "apps/control-host/src/api/conversation-runtime.ts",
-      "packages/platform/src/limits/conversation-calls.ts",
+      "packages/platform/src/conversations/conversation-calls.ts",
     ]);
     // That module's turns are served on the operator socket, by the API's
     // composition alone.
@@ -686,11 +686,11 @@ describe("an operator's call is the operator command's alone", () => {
     // refuses the kind.
     expect(naming("issueTurnPermitAtomic")).toEqual([
       "packages/db/src/limits/conversation-calls.ts",
-      "packages/platform/src/limits/conversation-calls.ts",
-      "packages/platform/src/limits/ports/conversation-call-store.ts",
+      "packages/platform/src/conversations/conversation-calls.ts",
+      "packages/platform/src/conversations/ports/conversation-call-store.ts",
     ]);
     const calls = readFileSync(
-      join(root, "packages/platform/src/limits/conversation-calls.ts"),
+      join(root, "packages/platform/src/conversations/conversation-calls.ts"),
       "utf8",
     );
     expect(calls.match(/\.issueTurnPermitAtomic\(/g)).toHaveLength(1);

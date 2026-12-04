@@ -139,6 +139,7 @@ import {
   type AuthorizationPolicy,
   admitsReservations,
   CATALOG_REFRESH_MS,
+  conversationCallGates,
   createAchievementJudge,
   createAchievementRuleService,
   createAgentAdminService,
@@ -2158,7 +2159,7 @@ const workers = createWorkerGateway({
     network: judgeConnections.network,
   },
   settingsCaughtUp: () => catalogRegistry.caughtUp(),
-  conversationCalls: { store: conversationCallStore },
+  meteredCalls: conversationCallGates(conversationCallStore),
   ...(titleEgressUrl === null
     ? {}
     : {

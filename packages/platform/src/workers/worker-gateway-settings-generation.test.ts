@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { CatalogRepository } from "../catalog/catalog.ts";
+import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import {
   CONVERSATION_CALL_TOKEN_PREFIX,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-} from "../limits/conversation-calls.ts";
+} from "../conversations/conversation-calls.ts";
 import type {
   ConversationCallAuthorization,
   ConversationCallStore,
-} from "../limits/ports/conversation-call-store.ts";
+} from "../conversations/ports/conversation-call-store.ts";
 import type {
   EgressAuthorization,
   WorkerUnitOfWork,
@@ -180,7 +181,7 @@ function harness(settings: ReturnType<typeof storedSettings>) {
     ),
     checkpoints: acceptAllCheckpoints,
     titles: { store: titles, titler },
-    conversationCalls: { store: calls },
+    meteredCalls: conversationCallGates(calls),
     judgments: {
       store: judgments,
       // What the registry holds when the judgment is answered.
@@ -209,12 +210,12 @@ const asks = {
       purpose: "provider",
     }),
   call: (gateway: ReturnType<typeof harness>["gateway"]) =>
-    gateway.authorizeConversationCallEgress({
+    gateway.authorizeMeteredCallEgress({
       token: `${CONVERSATION_CALL_TOKEN_PREFIX}call`,
       exchange_id: EXCHANGE,
     }),
   turn: (gateway: ReturnType<typeof harness>["gateway"]) =>
-    gateway.authorizeConversationCallEgress({
+    gateway.authorizeMeteredCallEgress({
       token: `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}turn`,
       exchange_id: EXCHANGE,
     }),
@@ -293,7 +294,7 @@ describe("the provider and judgment routes read the settings generation first", 
     const settings = storedSettings();
     const { gateway, order } = harness(settings);
     expect(
-      await gateway.authorizeConversationCallEgress({
+      await gateway.authorizeMeteredCallEgress({
         token: "wep_session",
         exchange_id: EXCHANGE,
       }),

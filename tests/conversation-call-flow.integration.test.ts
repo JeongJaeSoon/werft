@@ -21,6 +21,7 @@ import { createLogger } from "@werft-ai/observability";
 import {
   type BudgetRoot,
   type ConversationCallRequest,
+  conversationCallGates,
   createConversationCallExecutor,
   createConversationCalls,
   createWorkerGateway,
@@ -137,7 +138,7 @@ integration("conversation call through the egress proxy on PostgreSQL", () => {
       work: createPostgresWorkerUnitOfWork(db),
       catalog: { ...(catalog as SessionCatalog), repositories: {} },
       checkpoints: acceptAllCheckpoints,
-      conversationCalls: { store: createPostgresConversationCalls(db) },
+      meteredCalls: conversationCallGates(createPostgresConversationCalls(db)),
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 60_000,

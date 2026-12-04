@@ -5,7 +5,6 @@ import {
   conversationIdSchema,
   conversationTopicIdSchema,
 } from "@werft-ai/contracts";
-import type { ConversationCalls } from "../limits/index.ts";
 import {
   OutboundRefusedError,
   type OutboundRequest,
@@ -16,6 +15,7 @@ import {
   type ConversationCallRequest,
   createConversationCallExecutor,
 } from "./conversation-call-executor.ts";
+import type { ConversationCalls } from "./conversation-calls.ts";
 
 const CALL_ID = conversationCallIdSchema.parse(crypto.randomUUID());
 const TOKEN = ["wec", "one-call"].join("_");

@@ -364,8 +364,8 @@ export function createEgressAuthorizer(deps: {
     | "recordProviderUsage"
     | "authorizeJudgmentEgress"
     | "recordJudgmentUsage"
-    | "authorizeConversationCallEgress"
-    | "recordConversationCallUsage"
+    | "authorizeMeteredCallEgress"
+    | "recordMeteredCallUsage"
   >;
   logger: StructuredLogger;
   /** Absent, the exchanges route answers 404 as an older API does. */
@@ -638,7 +638,7 @@ export function createEgressAuthorizer(deps: {
     const exchangeId = z
       .uuid()
       .safeParse(request.headers.get(EGRESS_EXCHANGE_ID_HEADER));
-    const called = await deps.gateway.authorizeConversationCallEgress({
+    const called = await deps.gateway.authorizeMeteredCallEgress({
       token: body.token,
       exchange_id: exchangeId.success ? exchangeId.data : undefined,
       registeredPrivateUpstream: proxyKeepsTo(
@@ -650,10 +650,10 @@ export function createEgressAuthorizer(deps: {
     if (called !== null && "outcome" in called) {
       // A turn's call refused with nothing held: the turn ends on it, and
       // its permit keeps why.
-      if (called.outcome === "turn_limited") {
+      if (called.outcome === "count_limited") {
         // A runtime that got past its own count of the turn's calls.
         deps.logger.warn("Conversation turn call refused", {
-          turn_id: called.turnId,
+          turn_id: called.permitId,
           refused_by: "turn_limit",
         });
         throw new WorkerGatewayError(
@@ -666,7 +666,7 @@ export function createEgressAuthorizer(deps: {
         );
       }
       deps.logger.info("Conversation turn call refused", {
-        turn_id: called.turnId,
+        turn_id: called.permitId,
         refused_by:
           called.outcome === "refused"
             ? called.by === "unknown_price_tokens"
@@ -701,17 +701,23 @@ export function createEgressAuthorizer(deps: {
             `conversation_call_limit_${called.limit}`,
           );
     }
-    return (
-      called ??
-      deps.gateway.authorizeEgress({
-        ...body,
-        registeredPrivateUpstream: proxyKeepsTo(
-          request,
-          "registered-private-upstream",
-        ),
-        registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
-      })
-    );
+    // The grant as the proxy reads it: a metered call here is a
+    // conversation's, which is the only kind that issues one.
+    if (called !== null) {
+      return {
+        conversation_call_id: called.call_id,
+        upstream: called.upstream,
+        request_limits: called.request_limits,
+      };
+    }
+    return deps.gateway.authorizeEgress({
+      ...body,
+      registeredPrivateUpstream: proxyKeepsTo(
+        request,
+        "registered-private-upstream",
+      ),
+      registeredPublicDeny: proxyKeepsTo(request, "registered-public-deny"),
+    });
   }
 
   // Streamable HTTP without sessions or streams: one message in, one JSON
@@ -774,7 +780,7 @@ export function createEgressAuthorizer(deps: {
     const { usage } = report;
     const counted = countedOf(usage);
     if ("conversation_call_id" in report) {
-      const priced = await deps.gateway.recordConversationCallUsage({
+      const priced = await deps.gateway.recordMeteredCallUsage({
         exchangeId: report.exchange_id,
         callId: report.conversation_call_id,
         usage: counted,

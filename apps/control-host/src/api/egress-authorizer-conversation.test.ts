@@ -12,6 +12,7 @@ import {
 import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import { createLogger } from "@werft-ai/observability";
 import {
+  conversationCallGates,
   createConversationCalls,
   createWorkerGateway,
 } from "@werft-ai/platform";
@@ -64,7 +65,7 @@ beforeEach(async () => {
     work: createPostgresWorkerUnitOfWork(db),
     catalog,
     checkpoints: acceptAllCheckpoints,
-    conversationCalls: { store },
+    meteredCalls: conversationCallGates(store),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 60_000,
