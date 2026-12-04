@@ -1446,12 +1446,12 @@ describe("what the next turn is told of its memory folder", () => {
     expect(port.indexNotice()).toBeUndefined();
     await write("- short\n");
     expect(port.indexNotice()).toBeUndefined();
-    // The server answers it merged back to the long one the engine was told of.
-    next = long;
+    // The server answers it merged back to the very body last told of.
+    next = `${long}- b\n`;
     await write("- shorter\n");
-    expect(readFileSync(index, "utf8")).toBe(long);
+    expect(readFileSync(index, "utf8")).toBe(`${long}- b\n`);
     expect(port.indexNotice()).toBe(
-      "Your memory index file MEMORY.md is 201 lines and 804 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
+      "Your memory index file MEMORY.md is 202 lines and 808 bytes, more than a session loads of it (200 lines or 24576 bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.",
     );
   });
 
