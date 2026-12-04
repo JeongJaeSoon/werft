@@ -142,6 +142,35 @@ describe("label 없이 부른 상태 라벨은 화면 언어로 나온다", () =
     ).toBe("確定済み");
   });
 
+  test("지원하지 않는 locale은 한국어로 나온다(빈 글자 없음)", () => {
+    const { container } = inLocale(
+      "fr" as Locale,
+      <StatusLabel axis="turn" state="running" stale={true} />,
+    );
+    expect(container.querySelector(".werft-status__text")?.textContent).toBe(
+      "작업 중",
+    );
+    expect(container.querySelector(".werft-visually-hidden")?.textContent).toBe(
+      "턴: ",
+    );
+    expect(container.querySelector(".werft-status__stale")?.textContent).toBe(
+      "갱신 지연",
+    );
+  });
+
+  test("같은 hook을 쓰는 ReceiptLink도 지원하지 않는 locale에서 한국어", () => {
+    const { container } = inLocale(
+      "fr" as Locale,
+      <ReceiptLink receiptId="rcpt_1" status="failed" href="/r/rcpt_1" />,
+    );
+    expect(
+      container.querySelector(".werft-receipt-link__text")?.textContent,
+    ).toBe("접수 내역");
+    expect(
+      container.querySelector(".werft-receipt-link__status")?.textContent,
+    ).toBe("실패");
+  });
+
   test("provider 밖에서는 한국어로 나온다", () => {
     const { container } = render(
       <StatusLabel axis="receipt" state="accepted" />,

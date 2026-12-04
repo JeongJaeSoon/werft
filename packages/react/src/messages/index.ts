@@ -1,5 +1,6 @@
 import { flowEn, flowJa, flowKo } from "./flow.ts";
 import { formsEn, formsJa, formsKo } from "./forms.ts";
+import { receiptEn, receiptJa, receiptKo } from "./receipt.ts";
 import { sessionsEn, sessionsJa, sessionsKo } from "./sessions.ts";
 import { statusEn, statusJa, statusKo } from "./status.ts";
 
@@ -10,6 +11,9 @@ export {
   formsEn,
   formsJa,
   formsKo,
+  receiptEn,
+  receiptJa,
+  receiptKo,
   sessionsEn,
   sessionsJa,
   sessionsKo,
@@ -25,11 +29,12 @@ export type ModuleMessageKey =
   | keyof typeof sessionsKo
   | keyof typeof flowKo
   | keyof typeof formsKo
+  | keyof typeof receiptKo
   | keyof typeof statusKo;
 export type ModuleMessages = Readonly<Record<ModuleMessageKey, string>>;
 
 export const defaultMessages: Readonly<Record<Locale, ModuleMessages>> = {
-  ko: { ...sessionsKo, ...flowKo, ...formsKo, ...statusKo },
-  ja: { ...sessionsJa, ...flowJa, ...formsJa, ...statusJa },
-  en: { ...sessionsEn, ...flowEn, ...formsEn, ...statusEn },
+  ko: { ...sessionsKo, ...flowKo, ...formsKo, ...receiptKo, ...statusKo },
+  ja: { ...sessionsJa, ...flowJa, ...formsJa, ...receiptJa, ...statusJa },
+  en: { ...sessionsEn, ...flowEn, ...formsEn, ...receiptEn, ...statusEn },
 };
