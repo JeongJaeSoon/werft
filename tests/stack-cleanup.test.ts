@@ -13,6 +13,7 @@ import {
   networkNameFor,
   workspaceVolumePrefixFor,
 } from "@werft-ai/execution-local-docker";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   ARMED_FILE,
   cleanUp,
@@ -922,5 +923,448 @@ describe("installation id = project name", () => {
     }
     // A volume is a directory under the daemon's root: a 255-byte name limit.
     expect(ceiling).toBeLessThan(255);
+  });
+});
+
+describe("stack-cleanup on any Docker inventory", () => {
+  // Projects one daemon may also hold: a name that only adds a letter to this
+  // one, the 4620 demo, the werft-fresh machine.
+  const OTHERS = [
+    `${PROJECT}r`,
+    "verify-ap-20261031-094644-90075",
+    "werft-fresh",
+  ] as const;
+  const rarely = fc.oneof(
+    { arbitrary: fc.constant(false), weight: 5 },
+    { arbitrary: fc.constant(true), weight: 1 },
+  );
+  const inventory = fc.record({
+    // The stack's first network, in ms after ARMED (a whole second).
+    startMs: fc.oneof(
+      fc.constant(0),
+      fc.constant(500),
+      fc.integer({ min: 1, max: 999 }),
+    ),
+    laterStackNetwork: fc.boolean(),
+    self: fc.constantFrom("none", "same-second", "second-after"),
+    schedulerRunning: rarely,
+    foreignProxy: rarely,
+    containers: fc.array(
+      fc.record({
+        kind: fc.constantFrom(
+          "own",
+          "own-no-compose",
+          "other-project-same-id",
+          "other-id",
+          "unlabelled",
+          "not-scheduler-made",
+        ),
+        other: fc.constantFrom(...OTHERS),
+        // Whole seconds from ARMED.
+        second: fc.constantFrom(-1, 0, 1),
+      }),
+      { maxLength: 4 },
+    ),
+    networks: fc.array(
+      fc.record({
+        kind: fc.constantFrom("own", "other-id"),
+        other: fc.constantFrom(...OTHERS),
+        // Ms from the stack's first network.
+        ms: fc.oneof(
+          { arbitrary: fc.constant(-1), weight: 3 },
+          { arbitrary: fc.constantFrom(-1000, 0, 1, 1000), weight: 4 },
+        ),
+        attached: fc.oneof(
+          { arbitrary: fc.constantFrom<string[]>([], ["proxy"]), weight: 1 },
+          {
+            arbitrary: fc.subarray<string>(["proxy", "stranger", "unlabelled"]),
+            weight: 1,
+          },
+        ),
+      }),
+      { maxLength: 3 },
+    ),
+    volumes: fc.array(
+      fc.record({
+        kind: fc.constantFrom("own", "other-id", "not-scheduler-made"),
+        other: fc.constantFrom(...OTHERS),
+        second: fc.constantFrom(-1, 0, 1),
+      }),
+      { maxLength: 3 },
+    ),
+  });
+  type Inventory = typeof inventory extends fc.Arbitrary<infer T> ? T : never;
+
+  const containerId = (c: Inventory["containers"][number], i: number) =>
+    c.kind === "other-project-same-id" || c.kind === "other-id"
+      ? `c${i}-${c.other}`
+      : `c${i}-${c.kind}`;
+  const networkId = (n: Inventory["networks"][number], i: number) =>
+    n.kind === "other-id" ? `n${i}-${n.other}` : `n${i}-own`;
+  const volumeName = (v: Inventory["volumes"][number], i: number) =>
+    v.kind === "other-id" ? `v${i}-${v.other}` : `v${i}-${v.kind}`;
+  const containerLabels = (c: Inventory["containers"][number]): Labels => {
+    switch (c.kind) {
+      case "own":
+        return {
+          "com.docker.compose.project": PROJECT,
+          "werft.installation": PROJECT,
+          "werft.managed": "true",
+        };
+      case "own-no-compose":
+        return { "werft.installation": PROJECT, "werft.managed": "true" };
+      case "other-project-same-id":
+        return {
+          "com.docker.compose.project": c.other,
+          "werft.installation": PROJECT,
+          "werft.managed": "true",
+        };
+      case "other-id":
+        return {
+          "com.docker.compose.project": c.other,
+          "werft.installation": c.other,
+          "werft.managed": "true",
+        };
+      case "unlabelled":
+        return {};
+      case "not-scheduler-made":
+        return {
+          "com.docker.compose.project": PROJECT,
+          "werft.installation": PROJECT,
+        };
+    }
+  };
+  const wholeSecond = (ms: number) =>
+    new Date(ms).toISOString().replace(".000Z", "Z");
+
+  async function run(inv: Inventory) {
+    const first = ARMED + inv.startMs;
+    type C = { Id: string; Labels: Labels; Created: number; State: string };
+    const containers: C[] = [
+      {
+        Id: "scheduler",
+        Labels: {
+          "com.docker.compose.project": PROJECT,
+          "com.docker.compose.service": "scheduler",
+        },
+        Created: ARMED / 1000,
+        State: inv.schedulerRunning ? "running" : "exited",
+      },
+      {
+        Id: "proxy",
+        Labels: {
+          "com.docker.compose.project": PROJECT,
+          "werft.egress-proxy": PROJECT,
+        },
+        Created: ARMED / 1000,
+        State: "running",
+      },
+      {
+        Id: "stranger",
+        Labels: { "com.docker.compose.project": `${PROJECT}r` },
+        Created: ARMED / 1000,
+        State: "running",
+      },
+      { Id: "unlabelled", Labels: {}, Created: ARMED / 1000, State: "running" },
+      ...(inv.foreignProxy
+        ? [
+            {
+              Id: "their-proxy",
+              Labels: {
+                "com.docker.compose.project": `${PROJECT}r`,
+                "werft.egress-proxy": PROJECT,
+              },
+              Created: ARMED / 1000,
+              State: "running",
+            },
+          ]
+        : []),
+      ...(inv.self === "none"
+        ? []
+        : [
+            {
+              Id: "self",
+              Labels: {
+                "com.docker.compose.project": PROJECT,
+                "com.docker.compose.service": "stack-cleanup",
+              },
+              Created: ARMED / 1000 + (inv.self === "same-second" ? 0 : 1),
+              State: "exited",
+            },
+          ]),
+      ...inv.containers.map((c, i) => ({
+        Id: containerId(c, i),
+        Labels: containerLabels(c),
+        Created: ARMED / 1000 + c.second,
+        State: "running",
+      })),
+    ];
+    const networks = [
+      {
+        Id: "stack-default",
+        Labels: { "com.docker.compose.project": PROJECT } as Labels,
+        Created: new Date(first).toISOString(),
+        attached: [] as string[],
+      },
+      ...(inv.laterStackNetwork
+        ? [
+            {
+              Id: "stack-later",
+              Labels: { "com.docker.compose.project": PROJECT },
+              Created: new Date(first + 120_000).toISOString(),
+              attached: [],
+            },
+          ]
+        : []),
+      ...inv.networks.map((n, i) => ({
+        Id: networkId(n, i),
+        Labels: {
+          "werft.installation": n.kind === "own" ? PROJECT : n.other,
+          "werft.worker-network": "true",
+        },
+        Created: new Date(first + n.ms).toISOString(),
+        attached: n.attached,
+      })),
+    ];
+    const volumes = inv.volumes.map((v, i) => ({
+      Name: volumeName(v, i),
+      Labels:
+        v.kind === "own"
+          ? { "werft.installation": PROJECT, "werft.managed": "true" }
+          : v.kind === "other-id"
+            ? { "werft.installation": v.other, "werft.managed": "true" }
+            : { "werft.installation": PROJECT },
+      CreatedAt: wholeSecond(ARMED + v.second * 1000),
+    }));
+
+    const calls: string[] = [];
+    const docker: DockerCall = async (method, path) => {
+      calls.push(`${method} ${path}`);
+      if (method !== "GET") return { status: 204, body: null };
+      const url = new URL(`http://docker${path}`);
+      const filters = JSON.parse(
+        url.searchParams.get("filters") ?? "{}",
+      ) as Record<string, string[]>;
+      const labelled = (labels: Labels) =>
+        (filters.label ?? []).every((pair) => {
+          const at = pair.indexOf("=");
+          return labels[pair.slice(0, at)] === pair.slice(at + 1);
+        });
+      if (url.pathname === "/containers/json") {
+        const on = filters.network
+          ? networks.find((n) => n.Id === filters.network?.[0])?.attached
+          : undefined;
+        return {
+          status: 200,
+          body: containers
+            .filter(
+              (c) =>
+                labelled(c.Labels) &&
+                (!filters.status || filters.status.includes(c.State)) &&
+                (!filters.network || (on ?? []).includes(c.Id)),
+            )
+            .map(({ Id, Labels, Created }) => ({
+              Id,
+              Names: [`/${Id}`],
+              Labels,
+              Created,
+            })),
+        };
+      }
+      if (url.pathname === "/networks")
+        return {
+          status: 200,
+          body: networks
+            .filter((n) => labelled(n.Labels))
+            .map(({ Id, Created }) => ({ Id, Name: Id, Created })),
+        };
+      if (url.pathname === "/volumes")
+        return {
+          status: 200,
+          body: {
+            Volumes: volumes
+              .filter((v) => labelled(v.Labels))
+              .map(({ Name, CreatedAt }) => ({ Name, CreatedAt })),
+          },
+        };
+      return { status: 404, body: null };
+    };
+    const failed = await cleanUp(docker, target, () => {});
+    return {
+      calls,
+      changes: calls.filter((call) => !call.startsWith("GET ")),
+      failed,
+    };
+  }
+
+  const blocked = (inv: Inventory) =>
+    inv.schedulerRunning ||
+    inv.foreignProxy ||
+    inv.containers.some((c) => c.kind === "other-project-same-id");
+  const strangerOn = (n: Inventory["networks"][number]) =>
+    n.attached.includes("stranger") || n.attached.includes("unlabelled");
+
+  // Written out, not computed by the code under test: this stack's exact
+  // labels, made by the scheduler, from the stack's start on (whole seconds
+  // from the start's second, networks from its instant), in the order
+  // containers, networks, volumes.
+  function ownFromStart(inv: Inventory): string[] {
+    const first = ARMED + inv.startMs;
+    const start = inv.self === "same-second" ? ARMED : first;
+    return [
+      ...inv.containers.flatMap((c, i) =>
+        (c.kind === "own" || c.kind === "own-no-compose") && c.second >= 0
+          ? [`DELETE /containers/${containerId(c, i)}?force=true&v=true`]
+          : [],
+      ),
+      ...inv.networks.flatMap((n, i) =>
+        n.kind === "own" && first + n.ms >= start && !strangerOn(n)
+          ? [
+              ...n.attached.map(
+                () => `POST /networks/${networkId(n, i)}/disconnect`,
+              ),
+              `DELETE /networks/${networkId(n, i)}`,
+            ]
+          : [],
+      ),
+      ...inv.volumes.flatMap((v, i) =>
+        v.kind === "own" && v.second >= 0
+          ? [`DELETE /volumes/${volumeName(v, i)}`]
+          : [],
+      ),
+    ];
+  }
+
+  test("(a) a change names only this stack's own scheduler-made resources from its start on", async () => {
+    await assertProperty(
+      fc.asyncProperty(inventory, async (inv) => {
+        const allowed = new Set(ownFromStart(inv));
+        for (const change of (await run(inv)).changes)
+          expect(allowed.has(change)).toBe(true);
+      }),
+    );
+  });
+
+  test("(a) with nothing blocking, every one of them goes, containers then networks then volumes", async () => {
+    await assertProperty(
+      fc.asyncProperty(inventory, async (inv) => {
+        if (blocked(inv)) return;
+        expect((await run(inv)).changes).toEqual(ownFromStart(inv));
+      }),
+    );
+  });
+
+  test("(b) a running scheduler or another project under the same id: no change at all", async () => {
+    await assertProperty(
+      fc.asyncProperty(inventory, async (inv) => {
+        if (!blocked(inv)) return;
+        const { changes, failed } = await run(inv);
+        expect(changes).toEqual([]);
+        expect(failed).toHaveLength(1);
+      }),
+    );
+  });
+
+  test("(c) a network another project's container is on stays, and nothing is taken off it", async () => {
+    await assertProperty(
+      fc.asyncProperty(inventory, async (inv) => {
+        const { changes } = await run(inv);
+        inv.networks.forEach((n, i) => {
+          if (!strangerOn(n)) return;
+          for (const change of changes)
+            expect(change).not.toContain(`/networks/${networkId(n, i)}`);
+        });
+      }),
+    );
+  });
+
+  test("(d) every call is one of the seven routes, and no change names the 4620 demo or werft-fresh", async () => {
+    await assertProperty(
+      fc.asyncProperty(inventory, async (inv) => {
+        const { calls, changes } = await run(inv);
+        for (const call of calls)
+          expect(ALLOWED.some((route) => route.test(call))).toBe(true);
+        for (const change of changes) {
+          expect(change).not.toContain("20261031-094644-90075");
+          expect(change).not.toContain("werft-fresh");
+        }
+      }),
+    );
+  });
+
+  test("the generator makes every special input", () => {
+    const sample = fc.sample(inventory, { seed: 20_261_203, numRuns: 200 });
+    const count = (has: (inv: Inventory) => boolean) =>
+      sample.filter(has).length;
+    const seen = {
+      projectPlusLetter: count(
+        (inv) =>
+          inv.foreignProxy ||
+          inv.containers.some(
+            (c) =>
+              c.kind === "other-project-same-id" && c.other === `${PROJECT}r`,
+          ),
+      ),
+      workerWithoutCompose: count((inv) =>
+        inv.containers.some((c) => c.kind === "own-no-compose"),
+      ),
+      workerInTheStartSecond: count((inv) =>
+        inv.containers.some(
+          (c) =>
+            (c.kind === "own" || c.kind === "own-no-compose") && c.second === 0,
+        ),
+      ),
+      networkJustBeforeTheStart: count((inv) =>
+        inv.networks.some((n) => n.kind === "own" && n.ms === -1),
+      ),
+      startMidSecond: count((inv) => inv.startMs > 0),
+      demo4620: count((inv) =>
+        [...inv.containers, ...inv.networks, ...inv.volumes].some(
+          (item) =>
+            item.kind.startsWith("other") &&
+            item.other === "verify-ap-20261031-094644-90075",
+        ),
+      ),
+      werftFresh: count((inv) =>
+        [...inv.containers, ...inv.networks, ...inv.volumes].some(
+          (item) =>
+            item.kind.startsWith("other") && item.other === "werft-fresh",
+        ),
+      ),
+      schedulerRunning: count((inv) => inv.schedulerRunning),
+      strangerOnOwnNetwork: count((inv) =>
+        inv.networks.some((n) => n.kind === "own" && strangerOn(n)),
+      ),
+      notSchedulerMade: count((inv) =>
+        inv.containers.some((c) => c.kind === "not-scheduler-made"),
+      ),
+      nothingBlocks: count((inv) => !blocked(inv)),
+      // The two edges that decide a removal, where nothing blocks it.
+      unblockedWorkerInTheStartSecond: count(
+        (inv) =>
+          !blocked(inv) &&
+          inv.containers.some(
+            (c) =>
+              (c.kind === "own" || c.kind === "own-no-compose") &&
+              c.second === 0,
+          ),
+      ),
+      unblockedNetworkJustBeforeAMidSecondStart: count(
+        (inv) =>
+          !blocked(inv) &&
+          inv.startMs > 0 &&
+          inv.networks.some(
+            (n) => n.kind === "own" && n.ms === -1 && !strangerOn(n),
+          ),
+      ),
+      olderThanTheStack: count((inv) =>
+        [...inv.containers, ...inv.volumes].some(
+          (item) => item.kind === "own" && item.second === -1,
+        ),
+      ),
+    };
+    // Each at least 5 times in 200 values (measured: 9 to 134).
+    for (const [input, times] of Object.entries(seen))
+      expect({ input, made: times >= 5 }).toEqual({ input, made: true });
   });
 });
