@@ -13,8 +13,11 @@ import {
 } from "@werft-ai/runtime-core";
 import { createConsoleLogger } from "../console-logger.ts";
 import { fakePermitRelay } from "../testing/fake-permit-relay.ts";
-import { ConversationHost } from "./conversation-host.ts";
-import { HEALTH_STALE_MS, healthy } from "./main.ts";
+import {
+  ConversationHost,
+  PERMANENT_POLL_EXIT_DELAY_MS,
+} from "./conversation-host.ts";
+import { exitCodeOf, HEALTH_STALE_MS, healthy } from "./main.ts";
 import { TopicDirectories } from "./topic-directories.ts";
 import { TopicSessions } from "./topic-sessions.ts";
 import type { ConversationTurnRunner } from "./turn-runner.ts";
@@ -275,6 +278,85 @@ describe("ConversationHost", () => {
     });
     expect(h.sessions.size).toBe(0);
     expect(h.events()).not.toContain("conversation_runtime.poll_failed");
+  });
+
+  test("a poll refused for good waits exactly 30000 ms by default, then the process exits 1", async () => {
+    expect(PERMANENT_POLL_EXIT_DELAY_MS).toBe(30000);
+    const refused = new WorkerGatewayRequestError(
+      403,
+      "FORBIDDEN",
+      "POST /next-turn failed with FORBIDDEN",
+      false,
+    );
+    const h = harness({ script: [refused] });
+    const waits: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as unknown as typeof setTimeout;
+    let code: number;
+    try {
+      code = await exitCodeOf(
+        () => h.host.run(),
+        createConsoleLogger({ write: () => undefined }),
+      );
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+
+    expect(waits).toContain(30000);
+    expect(code).toBe(1);
+  });
+
+  test("a stop during the exit delay cuts the wait and exits 0", async () => {
+    const refused = new WorkerGatewayRequestError(
+      403,
+      "FORBIDDEN",
+      "POST /next-turn failed with FORBIDDEN",
+      false,
+    );
+    const h = harness({ script: [refused], exitDelayMs: 30000 });
+    const startedAt = performance.now();
+    setTimeout(() => h.host.stop("received SIGTERM"), 30);
+
+    const code = await exitCodeOf(
+      () => h.host.run(),
+      createConsoleLogger({ write: () => undefined }),
+    );
+
+    expect(code).toBe(0);
+    expect(performance.now() - startedAt).toBeLessThan(5000);
+    expect(h.events()).toContain("conversation_runtime.poll_refused");
+  });
+
+  test("the exit of a refused run is one JSON line with the code, the reason and the stack as fields", async () => {
+    const refused = new WorkerGatewayRequestError(
+      403,
+      "FORBIDDEN",
+      "POST /next-turn failed with FORBIDDEN",
+      false,
+    );
+    const lines: string[] = [];
+
+    const code = await exitCodeOf(
+      async () => {
+        throw refused;
+      },
+      createConsoleLogger({ write: (line) => lines.push(line) }),
+    );
+
+    expect(code).toBe(1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toContain("\n");
+    expect(JSON.parse(lines[0] as string)).toMatchObject({
+      level: "error",
+      event: "conversation_runtime.exited",
+      reason: "영구 오류라 종료",
+      status: 403,
+      code: "FORBIDDEN",
+    });
+    expect(JSON.parse(lines[0] as string).stack).toContain("Error");
   });
 
   test("a poll that failed the way an outage does is asked again: 429, 5xx, a lost socket and an unknown error", async () => {
