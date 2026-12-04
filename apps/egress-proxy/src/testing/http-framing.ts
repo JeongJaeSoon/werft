@@ -116,8 +116,32 @@ const nextBytes = fc.oneof(
   dataBytes(1),
 );
 
-const cutsOf = (length: number) =>
-  fc.array(fc.nat({ max: length }), { maxLength: 4, minLength: 1 });
+/** Where each part ends, counted from `from`. */
+const endsOf = (parts: readonly BodyPart[], from = 0) => {
+  let at = from;
+  return parts.map(([, part]) => {
+    at += part.length;
+    return at;
+  });
+};
+
+/**
+ * One to four cuts, about half of them on or beside a boundary (a part's
+ * end, a head's end, the body's end), where a framer would slip.
+ */
+const cutsOf = (length: number, boundaries: readonly number[]) =>
+  fc.array(
+    fc.oneof(
+      fc.nat({ max: length }),
+      fc.constantFrom(0, ...boundaries).chain((at) =>
+        fc.integer({
+          max: Math.min(length, at + 1),
+          min: Math.max(0, at - 1),
+        }),
+      ),
+    ),
+    { maxLength: 4, minLength: 1 },
+  );
 
 export const framedCases: fc.Arbitrary<FramedCase> = fc
   .tuple(
@@ -136,11 +160,13 @@ export const framedCases: fc.Arbitrary<FramedCase> = fc
     nextBytes,
   )
   .chain(([framed, next]) =>
-    cutsOf(framed.body.length + next.length).map((cuts) => ({
-      ...framed,
-      cuts,
-      next,
-    })),
+    cutsOf(framed.body.length + next.length, endsOf(framed.parts)).map(
+      (cuts) => ({
+        ...framed,
+        cuts,
+        next,
+      }),
+    ),
   );
 
 /**
@@ -344,49 +370,58 @@ const interimHead = fc
     })),
   );
 
-/** A final answer whose end its head gives, and the body up to that end. */
+/**
+ * A final answer whose end its head gives, and the body up to that end.
+ * The two with a body to count come three times as often.
+ */
 const finalAnswer = fc.oneof(
-  fc
-    .tuple(
-      fc.constantFrom(
-        "HTTP/1.1 200 OK",
-        "HTTP/1.1 404 Not Found",
-        "HTTP/1.0 200 OK",
-      ),
-      fc.oneof(fc.constant(""), dataBytes(1)),
-    )
-    .map(([status, body]) => ({
-      body,
-      framing: [[`Content-Length: ${body.length}`, false]] as HeadLine[],
+  {
+    arbitrary: fc
+      .tuple(
+        fc.constantFrom(
+          "HTTP/1.1 200 OK",
+          "HTTP/1.1 404 Not Found",
+          "HTTP/1.0 200 OK",
+        ),
+        fc.oneof(fc.constant(""), dataBytes(1)),
+      )
+      .map(([status, body]) => ({
+        framing: [[`Content-Length: ${body.length}`, false]] as HeadLine[],
+        headOnly: false,
+        parts: [["data", body]] as BodyPart[],
+        shape: "content-length",
+        status,
+      })),
+    weight: 3,
+  },
+  {
+    arbitrary: chunkedParts.map((parts) => ({
+      framing: [["Transfer-Encoding: chunked", false]] as HeadLine[],
       headOnly: false,
-      shape: "content-length",
-      status,
+      parts,
+      shape: "chunked",
+      status: "HTTP/1.1 200 OK",
     })),
-  chunkedParts.map((parts) => ({
-    body: joined(parts),
-    framing: [["Transfer-Encoding: chunked", false]] as HeadLine[],
-    headOnly: false,
-    shape: "chunked",
-    status: "HTTP/1.1 200 OK",
-  })),
+    weight: 3,
+  },
   fc.constant({
-    body: "",
     framing: [] as HeadLine[],
     headOnly: false,
+    parts: [] as BodyPart[],
     shape: "204",
     status: "HTTP/1.1 204 No Content",
   }),
   fc.nat({ max: 99 }).map((length) => ({
-    body: "",
     framing: [[`Content-Length: ${length}`, false]] as HeadLine[],
     headOnly: false,
+    parts: [] as BodyPart[],
     shape: "304",
     status: "HTTP/1.1 304 Not Modified",
   })),
   fc.nat({ max: 99 }).map((length) => ({
-    body: "",
     framing: [[`Content-Length: ${length}`, false]] as HeadLine[],
     headOnly: true,
+    parts: [] as BodyPart[],
     shape: "HEAD",
     status: "HTTP/1.1 200 OK",
   })),
@@ -401,17 +436,22 @@ export const answerCases: fc.Arbitrary<AnswerCase> = fc
     nextBytes,
   )
   .chain(([interims, final, extra]) => {
-    const whole =
-      interims.map((head) => head.whole).join("") +
-      written(final.status, final.lines) +
-      final.body +
-      extra;
+    const heads = [
+      ...interims.map((head) => head.whole),
+      written(final.status, final.lines),
+    ];
+    const headEnds = endsOf(heads.map((head): BodyPart => ["crlf", head]));
+    const body = joined(final.parts);
+    const whole = heads.join("") + body + extra;
     const expected =
       interims.map((head) => head.expected).join("") +
       kept(final.status, final.lines) +
       "connection: close\r\n\r\n" +
-      final.body;
-    return cutsOf(whole.length).map((cuts) => ({
+      body;
+    return cutsOf(whole.length, [
+      ...headEnds,
+      ...endsOf(final.parts, headEnds.at(-1)),
+    ]).map((cuts) => ({
       cuts,
       expected,
       extra,
