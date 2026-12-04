@@ -29,6 +29,10 @@ type SessionOrigin = NonNullable<
   Parameters<SessionService["createSession"]>[1]["origin"]
 >;
 
+type SessionTask = NonNullable<
+  Parameters<SessionService["createSession"]>[1]["task"]
+>;
+
 /** The thread's open link and the session it holds, or its revoked link. */
 export type ThreadRoute =
   | "revoked"
@@ -37,10 +41,14 @@ export type ThreadRoute =
 /** What a message that opens the link's session starts it with. */
 export type ThreadOpening = {
   message: string;
+  /** The repository the session works in; absent for the release's own. */
+  repositoryId?: string;
   shareScope: "private" | "private_channel" | undefined;
   /** The session's parent and the channels its input already asked about. */
-  parent: { conversationId: ConversationId; placeObserved: string[] } | null;
+  parent: { conversationId: ConversationId; placeObserved?: string[] } | null;
   origin: SessionOrigin;
+  /** The terms of a session opened as a task. */
+  task?: SessionTask;
 };
 
 /**
@@ -187,20 +195,23 @@ export function createThreadSessionRouter(deps: {
 
     /**
      * Opens the link's session, keyed by the link's id so a retry gets the
-     * same one. `onCreated` runs once the session took the message, before
-     * the link learns it.
+     * same one, and answers its id. `onCreated` runs once the session took
+     * the message, before the link learns it.
      */
     async open(
       caller: Caller,
       link: SessionLinkRecord,
       opening: ThreadOpening,
-      onCreated: () => void,
-    ): Promise<void> {
+      onCreated?: () => void,
+    ): Promise<string> {
       const created = await deps.sessions.createSession(caller, {
         idempotencyKey: link.id,
         body: {
           agent_release_id: link.releaseId,
           message: opening.message,
+          ...(opening.repositoryId === undefined
+            ? {}
+            : { repository_id: opening.repositoryId }),
         },
         ...(opening.shareScope === undefined
           ? {}
@@ -209,11 +220,14 @@ export function createThreadSessionRouter(deps: {
           ? {}
           : {
               parentConversationId: opening.parent.conversationId,
-              placeObserved: opening.parent.placeObserved,
+              ...(opening.parent.placeObserved === undefined
+                ? {}
+                : { placeObserved: opening.parent.placeObserved }),
             }),
         origin: opening.origin,
+        ...(opening.task === undefined ? {} : { task: opening.task }),
       });
-      onCreated();
+      onCreated?.();
       const attached = await deps.links.attachSession(
         link.id,
         created.session_id,
@@ -223,6 +237,7 @@ export function createThreadSessionRouter(deps: {
           `Slack thread ${link.id} already holds another session`,
         );
       }
+      return created.session_id;
     },
 
     /** Adds the message as a turn of the session the link holds. */

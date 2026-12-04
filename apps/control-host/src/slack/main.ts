@@ -66,6 +66,7 @@ import {
   createInterruptService,
   createSessionService,
   createSessionStop,
+  createThreadSessionRouter,
   endMentionTurns,
   type MentionTurnStatusStore,
   type PendingConversationTask,
@@ -476,6 +477,11 @@ export function slackConversationTasks(deps: {
   const notices = createOutboxSlackNoticeSink(deps.outbox);
   const tasks = {
     ...shared,
+    threads: createThreadSessionRouter({
+      links: shared.links,
+      sessions,
+      conversations: createPostgresConversationStore(db),
+    }),
     store: createPostgresConversationTasks(db, deps.secretKey),
     // The receive path's own notice for a DM from an unlinked person: the
     // same once key, so a thread told it already is not told again.
