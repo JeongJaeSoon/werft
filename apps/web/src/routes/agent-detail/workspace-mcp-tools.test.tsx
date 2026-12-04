@@ -137,6 +137,49 @@ describe("에이전트의 워크스페이스 MCP 도구", () => {
     expect(within(tools).queryAllByRole("button")).toEqual([]);
   });
 
+  test("each tool shows whether the server says it reads or writes", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items: [server()], limit: 8 }),
+    });
+    const { mcp } = await opened();
+    const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
+    const [search, edit, remove] = within(tools).getAllByRole("listitem");
+    expect(search?.textContent).toContain("서버 표시: 읽기");
+    expect(search?.textContent).not.toContain("서버 표시: 쓰기");
+    expect(edit?.textContent).toContain("서버 표시: 쓰기");
+    expect(edit?.textContent).not.toContain("서버 표시: 읽기");
+    expect(remove?.textContent).toContain("서버 표시: 쓰기");
+  });
+
+  test("a tool's name draws as text, never as markup", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server({
+              tools: [
+                {
+                  name: "<img src=x onerror=alert(1)><b>t</b>",
+                  read_only: true,
+                  workspace_allowed: true,
+                  agent_blocked: false,
+                },
+              ],
+            }),
+          ],
+          limit: 8,
+        }),
+    });
+    const { mcp } = await opened();
+    const tools = within(mcp).getByRole("list", { name: "wiki의 도구" });
+    expect(tools.textContent).toContain("<img src=x onerror=alert(1)><b>t</b>");
+    expect(tools.querySelectorAll("img, b").length).toBe(0);
+  });
+
   test("someone who does not manage the agent sees the tools and cannot block", async () => {
     const { api } = renderAt(ACCESS, {
       ...agentServer().routes,
