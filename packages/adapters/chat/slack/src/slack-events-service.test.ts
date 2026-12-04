@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeAll, describe, expect, test } from "bun:test";
 import { scopesForRole } from "@werft-ai/contracts";
 import type { SurfaceBindingRecord } from "@werft-ai/platform";
 import { callerFor } from "@werft-ai/platform";
@@ -594,78 +594,11 @@ describe("Slack events service", () => {
     });
   });
 
-  test("bots and other subtypes are dropped; plain, thread_broadcast and mentions are kept", async () => {
+  test("events other than messages pass the bot rules: joins and leaves are received, a reaction is unsupported", async () => {
     const w = world();
     await w.install();
     w.readyChannels.set("C0CHAN", "public_channel");
-    const message = { type: "message", channel: "C0CHAN", ts: "1.1" };
     const cases = [
-      [
-        { ...message, user: "U0BOTX", bot_id: "B0OTHER" },
-        "dropped",
-        "bot_allowlist_empty",
-      ],
-      [{ ...message, user: BOT_USER }, "dropped", "own_bot_user"],
-      [
-        { ...message, user: "U0P", subtype: "file_share" },
-        "dropped",
-        "message_subtype",
-      ],
-      // A person's file or /me line in a thread is kept: it starts the
-      // bots' count over.
-      [
-        { ...message, user: "U0P", subtype: "file_share", thread_ts: "1.0" },
-        "received",
-        undefined,
-      ],
-      [
-        { ...message, user: "U0P", subtype: "me_message", thread_ts: "1.0" },
-        "received",
-        undefined,
-      ],
-      [
-        { ...message, user: "U0P", subtype: "me_message" },
-        "dropped",
-        "message_subtype",
-      ],
-      [
-        {
-          ...message,
-          user: "U0BOTX",
-          bot_id: "B0OTHER",
-          subtype: "file_share",
-          thread_ts: "1.0",
-        },
-        "dropped",
-        "bot_allowlist_empty",
-      ],
-      [
-        { ...message, user: "U0P", subtype: "message_changed" },
-        "dropped",
-        "message_subtype",
-      ],
-      [{ ...MENTION, bot_id: "B0OTHER" }, "dropped", "bot_allowlist_empty"],
-      // An instruction the outbox posted under its sender's name.
-      [
-        {
-          ...message,
-          subtype: "bot_message",
-          bot_id: "B0OWN",
-          app_id: APP_ID,
-          username: "Mina Park (웹 콘솔)",
-          text: "Mina Park (웹 콘솔)\nRun it",
-        },
-        "dropped",
-        "own_bot_user",
-      ],
-      [{ ...message, user: "U0P" }, "received", undefined],
-      [
-        { ...message, user: "U0P", subtype: "thread_broadcast" },
-        "received",
-        undefined,
-      ],
-      [{ ...MENTION, subtype: "thread_broadcast" }, "received", undefined],
-      [MENTION, "received", undefined],
       [
         { type: "member_joined_channel", user: BOT_USER, channel: "C0CHAN" },
         "received",
@@ -687,74 +620,8 @@ describe("Slack events service", () => {
     }
   });
 
-  test("an allowed bot is kept only when it mentions the agent directly outside a DM", async () => {
-    const w = world();
-    await w.install();
-    w.readyChannels.set("C0CHAN", "public_channel");
-    w.identities.allowedBots.set(AGENT, ["U0REVIEW", BOT_USER]);
-    const bot = { user: "U0REVIEW", bot_id: "B0REVIEW" };
-    const message = { type: "message", channel: "C0CHAN", ts: "1.1", ...bot };
-    const cases = [
-      [{ ...MENTION, ...bot }, "received", undefined],
-      [
-        { ...message, text: `<@${BOT_USER}> review this` },
-        "received",
-        undefined,
-      ],
-      [
-        { ...message, text: `<@${BOT_USER}|notes> review this` },
-        "received",
-        undefined,
-      ],
-      // Talk in a thread without a direct mention, or a mention of another.
-      [
-        { ...message, text: "done", thread_ts: "1.0" },
-        "dropped",
-        "bot_message",
-      ],
-      [{ ...message, text: "<@U0OTHER> hi" }, "dropped", "bot_message"],
-      [
-        { ...message, text: `<@${BOT_USER}> hi`, channel_type: "im" },
-        "dropped",
-        "bot_message",
-      ],
-      // A bot not on the list, and the agent's own bot even when listed.
-      [
-        { ...MENTION, user: "U0STRANGER", bot_id: "B0STRANGER" },
-        "dropped",
-        "bot_not_allowed",
-      ],
-      [
-        { ...MENTION, user: BOT_USER, bot_id: "B0OWN" },
-        "dropped",
-        "own_bot_user",
-      ],
-      // A legacy bot_message names no user to allow.
-      [
-        { ...message, user: undefined, subtype: "bot_message" },
-        "dropped",
-        "bot_message",
-      ],
-    ] as const;
-    for (const [fields, status, reason] of cases) {
-      const result = await w.service.receive(w.signed(w.event(fields)));
-      expect(result).toMatchObject({ kind: "ack", status });
-      expect(result.kind === "ack" ? result.reason : null).toBe(reason);
-    }
-  });
-
-  // Slack's message event shapes for what this app posts: the outbox's
-  // reply as the bot user, and an instruction under its sender's name.
-  const OWN_REPLY = {
-    type: "message",
-    channel: "C0CHAN",
-    ts: "1.2",
-    thread_ts: "1.1",
-    user: BOT_USER,
-    bot_id: "B0OWN",
-    app_id: APP_ID,
-    text: "Confirmed.",
-  };
+  // Slack's message event shape for an instruction this app posts under its
+  // sender's name.
   const OWN_MIRROR = {
     type: "message",
     subtype: "bot_message",
@@ -775,67 +642,28 @@ describe("Slack events service", () => {
     text: "You were removed from #private by <@U0PERSON>.",
   };
 
-  test("this app's echoes and Slackbot drop under their own reasons, whatever the allow list holds", async () => {
+  // Off the table below: which app a post names when the event and its bot
+  // profile disagree, or only the profile names one.
+  test("the event's own app_id wins over its bot profile, and a profile alone still names this app", async () => {
     const w = world();
     await w.install();
     w.readyChannels.set("C0CHAN", "public_channel");
-    const reasons = async () => {
-      const out = [];
-      for (const fields of [OWN_REPLY, OWN_MIRROR, SLACKBOT_DM]) {
-        const result = await w.service.receive(w.signed(w.event(fields)));
-        out.push(
-          result.kind === "ack" ? (result.reason ?? result.status) : null,
-        );
-      }
-      return out;
-    };
-    expect(await reasons()).toEqual([
-      "own_bot_user",
-      "own_bot_user",
-      "slackbot",
-    ]);
     w.identities.allowedBots.set(AGENT, ["U0REVIEW"]);
-    w.inbox.rows.clear();
-    expect(await reasons()).toEqual([
-      "own_bot_user",
-      "own_bot_user",
-      "slackbot",
-    ]);
-
     const cases = [
-      // The event's own app_id wins over its bot profile.
       [
-        {
-          ...OWN_MIRROR,
-          app_id: "A0OTHER",
-          bot_profile: { app_id: APP_ID },
-        },
-        "dropped",
+        { ...OWN_MIRROR, app_id: "A0OTHER", bot_profile: { app_id: APP_ID } },
         "bot_message",
       ],
-      // Slack may name the app only in the bot's profile.
       [
         { ...OWN_MIRROR, app_id: undefined, bot_profile: { app_id: APP_ID } },
-        "dropped",
         "own_bot_user",
       ],
-      [
-        { ...SLACKBOT_DM, channel: "C0CHAN", channel_type: "channel" },
-        "dropped",
-        "slackbot",
-      ],
-      // Another app's post under a borrowed name is still a bot to allow.
-      [{ ...OWN_MIRROR, app_id: "A0OTHER" }, "dropped", "bot_message"],
-      [
-        { ...MENTION, user: "U0REVIEW", bot_id: "B0REVIEW" },
-        "received",
-        undefined,
-      ],
     ] as const;
-    for (const [fields, status, reason] of cases) {
-      const result = await w.service.receive(w.signed(w.event(fields)));
-      expect(result).toMatchObject({ kind: "ack", status });
-      expect(result.kind === "ack" ? result.reason : null).toBe(reason);
+    for (const [fields, reason] of cases) {
+      expect(await w.service.receive(w.signed(w.event(fields)))).toMatchObject({
+        status: "dropped",
+        reason,
+      });
     }
   });
 
@@ -1028,53 +856,6 @@ describe("Slack events service", () => {
       expect(result).toMatchObject({ kind: "ack", status });
       expect(result.kind === "ack" ? result.reason : null).toBe(reason);
     }
-  });
-
-  test("with an empty allow list every bot stays dropped, under its own reason", async () => {
-    const w = world();
-    await w.install();
-    w.readyChannels.set("C0CHAN", "public_channel");
-    const result = await w.service.receive(
-      w.signed(w.event({ ...MENTION, user: "U0REVIEW", bot_id: "B0REVIEW" })),
-    );
-    expect(result).toMatchObject({
-      status: "dropped",
-      reason: "bot_allowlist_empty",
-    });
-  });
-
-  test("a bot missing from a non-empty allow list is dropped as not allowed", async () => {
-    const w = world();
-    await w.install();
-    w.readyChannels.set("C0CHAN", "public_channel");
-    w.identities.allowedBots.set(AGENT, ["U0REVIEW"]);
-    const result = await w.service.receive(
-      w.signed(w.event({ ...MENTION, user: "U0OTHERBOT", bot_id: "B0OTHER" })),
-    );
-    expect(result).toMatchObject({
-      status: "dropped",
-      reason: "bot_not_allowed",
-    });
-  });
-
-  test("an allowed bot that does not mention the agent keeps the bot_message reason", async () => {
-    const w = world();
-    await w.install();
-    w.readyChannels.set("C0CHAN", "public_channel");
-    w.identities.allowedBots.set(AGENT, ["U0REVIEW"]);
-    const result = await w.service.receive(
-      w.signed(
-        w.event({
-          type: "message",
-          channel: "C0CHAN",
-          ts: "1.1",
-          user: "U0REVIEW",
-          bot_id: "B0REVIEW",
-          text: "no mention",
-        }),
-      ),
-    );
-    expect(result).toMatchObject({ status: "dropped", reason: "bot_message" });
   });
 
   // The text these tests look for is a word, not digits: an event id is
@@ -1540,6 +1321,198 @@ describe("Slack events service", () => {
 
 // Slack's documented shapes: an edit, a delete, and the tombstone a parent
 // with replies becomes when it is deleted.
+// Every message the bot rules judge, in a ready public channel or a DM: who
+// sent it, what the allow list holds, how it names the agent, and its shape.
+const SENDERS = {
+  person: { user: "U0PERSON" },
+  own_reply: { user: BOT_USER, bot_id: "B0OWN" },
+  own_mirror: {
+    subtype: "bot_message",
+    bot_id: "B0OWN",
+    app_id: APP_ID,
+    username: "Mina Park (웹 콘솔)",
+  },
+  slackbot: { user: "USLACK" },
+  allowed_bot: { user: "U0REVIEW", bot_id: "B0REVIEW" },
+  unlisted_bot: { user: "U0STRANGER", bot_id: "B0STRANGER" },
+  // Another app's post under a borrowed name: no user to allow.
+  nameless_bot: {
+    subtype: "bot_message",
+    bot_id: "B0OTHER",
+    app_id: "A0OTHER",
+    username: "Mina Park (웹 콘솔)",
+  },
+};
+const ALLOW_LISTS = {
+  empty: [],
+  lists_it: ["U0REVIEW", BOT_USER],
+  others_only: ["U0OTHERBOT"],
+};
+const MENTIONS = {
+  none: { type: "message", text: "done" },
+  app_mention: { type: "app_mention", text: "review this" },
+  plain: { type: "message", text: `<@${BOT_USER}> review this` },
+  labeled: { type: "message", text: `<@${BOT_USER}|notes> review this` },
+  // Another user whose id begins with the bot's.
+  longer_id: { type: "message", text: `<@${BOT_USER}X> review this` },
+};
+const PLACES = {
+  channel: { channel: "C0CHAN", channel_type: "channel" },
+  im: { channel: "D0DM", channel_type: "im" },
+};
+// "none" leaves a sender's own subtype (a mirror's bot_message) in place.
+const SUBTYPES = [
+  "none",
+  "thread_broadcast",
+  "file_share",
+  "me_message",
+  "message_changed",
+];
+
+type BotRuleCase = {
+  sender: string;
+  allow: string;
+  mention: string;
+  place: string;
+  subtype: string;
+  thread: boolean;
+  outcome: string | undefined;
+};
+
+async function everyBotRuleCase(): Promise<BotRuleCase[]> {
+  const w = world();
+  await w.install();
+  w.readyChannels.set("C0CHAN", "public_channel");
+  const out: BotRuleCase[] = [];
+  for (const [allow, list] of Object.entries(ALLOW_LISTS)) {
+    w.identities.allowedBots.set(AGENT, list);
+    for (const [sender, from] of Object.entries(SENDERS))
+      for (const [mention, said] of Object.entries(MENTIONS))
+        for (const [place, where] of Object.entries(PLACES))
+          for (const subtype of SUBTYPES)
+            for (const thread of [false, true]) {
+              const fields = {
+                ...from,
+                ...said,
+                ...where,
+                ts: "1.1",
+                ...(subtype === "none" ? {} : { subtype }),
+                ...(thread ? { thread_ts: "1.0" } : {}),
+              };
+              const result = await w.service.receive(w.signed(w.event(fields)));
+              const outcome =
+                result.kind === "ack"
+                  ? (result.reason ?? result.status)
+                  : undefined;
+              out.push({
+                sender,
+                allow,
+                mention,
+                place,
+                subtype,
+                thread,
+                outcome,
+              });
+            }
+  }
+  return out;
+}
+
+describe("what a message comes to under the bot rules, every case (94S-2931)", () => {
+  let cases: BotRuleCase[] = [];
+  beforeAll(async () => {
+    cases = await everyBotRuleCase();
+  });
+  const all = () => cases;
+  const BOTS = ["allowed_bot", "unlisted_bot", "nameless_bot"];
+
+  test("seven senders, three allow lists, five mentions, two places, five subtypes, in a thread or not: 2100 cases", async () => {
+    const counts: Record<string, number> = {};
+    for (const c of await all()) {
+      counts[String(c.outcome)] = (counts[String(c.outcome)] ?? 0) + 1;
+    }
+    expect(counts).toEqual({
+      own_bot_user: 600,
+      slackbot: 300,
+      bot_allowlist_empty: 300,
+      bot_not_allowed: 300,
+      bot_message: 270,
+      message_subtype: 108,
+      received: 222,
+    });
+  });
+
+  test("this app's posts and Slackbot's drop under their own reasons, whatever the allow list holds", async () => {
+    const own = (await all()).filter((c) =>
+      ["own_reply", "own_mirror", "slackbot"].includes(c.sender),
+    );
+    expect(own).toHaveLength(900);
+    const wrong = own.filter(
+      (c) =>
+        c.outcome !== (c.sender === "slackbot" ? "slackbot" : "own_bot_user"),
+    );
+    expect(wrong).toEqual([]);
+  });
+
+  test("with an empty allow list no bot is heard, under bot_allowlist_empty", async () => {
+    const bots = (await all()).filter(
+      (c) => BOTS.includes(c.sender) && c.allow === "empty",
+    );
+    expect(bots).toHaveLength(300);
+    expect(bots.filter((c) => c.outcome !== "bot_allowlist_empty")).toEqual([]);
+  });
+
+  test("a bot missing from a non-empty allow list is dropped as bot_not_allowed", async () => {
+    const missing = (await all()).filter(
+      (c) =>
+        (c.sender === "unlisted_bot" && c.allow !== "empty") ||
+        (c.sender === "allowed_bot" && c.allow === "others_only"),
+    );
+    expect(missing).toHaveLength(300);
+    expect(missing.filter((c) => c.outcome !== "bot_not_allowed")).toEqual([]);
+  });
+
+  test("an allowed bot is heard only when it mentions the agent directly outside a DM; else bot_message", async () => {
+    const allowed = (await all()).filter(
+      (c) =>
+        (c.sender === "allowed_bot" && c.allow === "lists_it") ||
+        (c.sender === "nameless_bot" && c.allow !== "empty"),
+    );
+    expect(allowed).toHaveLength(300);
+    const wrong = allowed.filter((c) => {
+      const direct =
+        c.sender === "allowed_bot" &&
+        c.place === "channel" &&
+        ["app_mention", "plain", "labeled"].includes(c.mention);
+      // A file or a /me line from a bot is dropped even when it mentions.
+      const shaped =
+        c.mention !== "app_mention" &&
+        ["file_share", "me_message", "message_changed"].includes(c.subtype);
+      const expected = !direct
+        ? "bot_message"
+        : shaped
+          ? "message_subtype"
+          : "received";
+      return c.outcome !== expected;
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  test("a person's message does not depend on the allow list: only a stray subtype drops it", async () => {
+    const people = (await all()).filter((c) => c.sender === "person");
+    expect(people).toHaveLength(300);
+    const wrong = people.filter((c) => {
+      // A person's file or /me line counts in a thread only.
+      const stray =
+        c.mention !== "app_mention" &&
+        (c.subtype === "message_changed" ||
+          (["file_share", "me_message"].includes(c.subtype) && !c.thread));
+      return c.outcome !== (stray ? "message_subtype" : "received");
+    });
+    expect(wrong).toEqual([]);
+  });
+});
+
 const EDITED = {
   type: "message",
   subtype: "message_changed",
