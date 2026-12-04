@@ -16,6 +16,7 @@ import {
 } from "react";
 import {
   defaultMessages,
+  LOCALES,
   type Locale,
   type ModuleMessageKey,
   type ModuleMessages,
@@ -64,11 +65,18 @@ export interface WerftContextValue {
   readonly eventRetry?: RetryTiming;
 }
 
-/** A locale the types do not allow reads in Korean, not as blanks. */
+/**
+ * The full tag first, then its language part, ignoring case: a host that
+ * passes `navigator.language` gets en for en-US. A locale the types do not
+ * allow reads in Korean, not as blanks.
+ */
 function catalogFor(locale: string): ModuleMessages {
-  return Object.hasOwn(defaultMessages, locale)
-    ? defaultMessages[locale as Locale]
-    : defaultMessages.ko;
+  const tag = String(locale).toLowerCase();
+  const language = tag.split("-")[0];
+  const found =
+    LOCALES.find((known) => known === tag) ??
+    LOCALES.find((known) => known === language);
+  return defaultMessages[found ?? "ko"];
 }
 
 const WerftContext = createContext<WerftContextValue | null>(null);
