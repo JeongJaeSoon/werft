@@ -8,6 +8,7 @@
  *   bun run scripts/lib/object-store-cli.ts check-target [--create] [--source-bucket <b>]
  *   bun run scripts/lib/object-store-cli.ts upload <dir> [<skip-keys-file>]
  *   bun run scripts/lib/object-store-cli.ts count
+ *   bun run scripts/lib/object-store-cli.ts versions
  *   bun run scripts/lib/object-store-cli.ts read <key> <version> <out-file>
  *   bun run scripts/lib/object-store-cli.ts create-only-check
  *
@@ -392,6 +393,39 @@ async function main(argv: readonly string[]): Promise<number> {
         console.log((await objects.list("")).length);
         return 0;
       }
+      // "<object versions> <their bytes together>". No version at all is the
+      // bucket whose checkpoints the API gives up at start; the bytes are
+      // the most a copy of the bucket can take.
+      case "versions": {
+        let count = 0;
+        let bytes = 0;
+        let keyMarker: string | undefined;
+        let versionMarker: string | undefined;
+        do {
+          const page = (await client.send(
+            new ListObjectVersionsCommand({
+              Bucket: bucket,
+              KeyMarker: keyMarker,
+              VersionIdMarker: versionMarker,
+            }),
+          )) as {
+            IsTruncated?: boolean;
+            NextKeyMarker?: string;
+            NextVersionIdMarker?: string;
+            Versions?: Array<{ Size?: number }>;
+          };
+          for (const version of page.Versions ?? []) {
+            count += 1;
+            bytes += version.Size ?? 0;
+          }
+          keyMarker = page.IsTruncated ? page.NextKeyMarker : undefined;
+          versionMarker = page.IsTruncated
+            ? page.NextVersionIdMarker
+            : undefined;
+        } while (keyMarker !== undefined);
+        console.log(`${count} ${bytes}`);
+        return 0;
+      }
       // Bytes to <out-file>, the legal hold (ON or OFF) on stdout; exit 1
       // when that version is not there.
       case "read": {
@@ -419,7 +453,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 function usage(): number {
   console.error(
-    "usage: object-store-cli.ts download <dir> | check-target [--create] [--source-bucket <b>] | upload <dir> [<skip-keys-file>] | count | read <key> <version> <out> | create-only-check",
+    "usage: object-store-cli.ts download <dir> | check-target [--create] [--source-bucket <b>] | upload <dir> [<skip-keys-file>] | count | versions | read <key> <version> <out> | create-only-check",
   );
   return 2;
 }

@@ -116,6 +116,37 @@ async function putDotSegmentKey(bucket: LocalstackBucket, key: string) {
     const plain = { prefix: "object-store-cli" };
 
     test(
+      "versions counts every object version and their bytes together; an emptied bucket is 0 0",
+      async () => {
+        await withLocalstackBucket(async (bucket) => {
+          expect(await run(bucket, ["versions"])).toMatchObject({
+            exitCode: 0,
+            stdout: "0 0\n",
+          });
+          for (const [key, body] of [
+            ["sessions/s1/object", "one"],
+            ["sessions/s1/object", "three"],
+            ["sessions/s2/object", "22"],
+          ] as const) {
+            await bucket.s3.send(
+              new PutObjectCommand({
+                Body: body,
+                Bucket: bucket.bucket,
+                Key: key,
+              }),
+            );
+          }
+
+          expect(await run(bucket, ["versions"])).toMatchObject({
+            exitCode: 0,
+            stdout: "3 10\n",
+          });
+        }, locked);
+      },
+      timeout,
+    );
+
+    test(
       "upload stops at a key the bucket already holds and leaves its object as it was",
       async () => {
         await withLocalstackBucket(async (bucket) => {

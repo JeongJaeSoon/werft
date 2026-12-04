@@ -53,6 +53,23 @@ import type {
 } from "@werft-ai/runtime-core";
 import { sha256Hex, storedOutputs } from "@werft-ai/runtime-core";
 
+/**
+ * The session pointers a restore check asks a plan for. Left join, so a
+ * pointer whose checkpoints row is missing still comes out and fails. A
+ * pointer whose checkpoint was collected is left out: its objects were given
+ * up (a start that found the bucket empty), nothing restores from it, and
+ * reading it would only fail the check for every other session.
+ */
+export const SESSION_POINTERS_SQL = `SELECT s.id, s.checkpoint_revision AS revision, c.manifest_ref, c.manifest_sha256, c.manifest_version,
+            s.owner_id, s.model, s.repository_id, s.repository_mode, s.repo_url, s.branch,
+            s.spec_source, s.legacy_runtime_configs,
+            r.policy_pins ? 'github' AS release_github,
+            s.platform_prompt
+     FROM sessions s LEFT JOIN checkpoints c
+       ON c.session_id = s.id AND c.revision = s.checkpoint_revision
+     LEFT JOIN agent_releases r ON r.id = s.agent_release_id
+     WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL ORDER BY s.id`;
+
 /** One `checkpoints` row, as far as its objects are concerned. */
 export type CheckpointRow = {
   readonly manifestRef: string;

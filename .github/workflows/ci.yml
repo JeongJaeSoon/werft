@@ -270,7 +270,11 @@ jobs:
         run: bun .github/scripts/vendor-names.ts
       # A migration file a release shipped has to keep its bytes: databases
       # that applied it hold its hash.
+      # A pull request run checks out the merge of head onto main; its first
+      # parent (fetch-depth 2) is the main the files must also keep.
       - if: '!cancelled() && steps.install.outcome == ''success'''
+        env:
+          SHIPPED_MIGRATIONS_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: bun .github/scripts/shipped-migrations.ts
       # The baselines only shrink against the main this run merges the head
       # onto; the label is read live, so a re-run sees a new one.

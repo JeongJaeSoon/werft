@@ -124,12 +124,15 @@ check_ref() {
 
 # Every session pointer first (left join, so a pointer whose checkpoints row
 # is missing still comes out, with empty ref and hash), then the historical
-# rows the pointer does not name.
+# rows the pointer does not name. A pointer whose checkpoint was collected is
+# left out, like any collected row: its objects were given up (a start that
+# found the bucket empty), nothing restores from it, and reading it would
+# only fail the check for every other session.
 QUERY="SELECT s.id, s.checkpoint_revision, coalesce(c.manifest_ref, ''), coalesce(c.manifest_sha256, ''),
               coalesce(c.manifest_version, ''), coalesce(c.versions_held, false), 1
        FROM sessions s LEFT JOIN checkpoints c
          ON c.session_id = s.id AND c.revision = s.checkpoint_revision
-       WHERE s.checkpoint_revision IS NOT NULL
+       WHERE s.checkpoint_revision IS NOT NULL AND c.collected_at IS NULL
        UNION ALL
        SELECT c.session_id, c.revision, c.manifest_ref, c.manifest_sha256,
               coalesce(c.manifest_version, ''), c.versions_held, 0
