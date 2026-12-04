@@ -1143,11 +1143,13 @@ describe(`what an attempt could not tell of its turns' files, for the session's 
       { length: 1_000 },
       (_, at) => `p${String(at).padStart(4, "0")}.md`,
     );
-    await release(gateway, a, { paths: thousand, more: 1 });
+    // The count's row is there before the paths: it takes none of their room.
     await release(gateway, a, {
-      paths: ["x.md", `${"l".repeat(1_022)}.md`],
-      more: 0,
+      paths: [`${"l".repeat(1_022)}.md`],
+      more: 1,
     });
+    await release(gateway, a, { paths: thousand, more: 0 });
+    await release(gateway, a, { paths: ["x.md"], more: 0 });
     const named = await db
       .select({ n: sql<number>`count(*)::int` })
       .from(memoryDroppedPaths)
@@ -1162,7 +1164,7 @@ describe(`what an attempt could not tell of its turns' files, for the session's 
     const dropped = (await gateway.memoryFiles(b.principal, b.scope)).dropped;
     expect(dropped?.paths).toEqual(thousand);
     expect(dropped?.paths.filter((path) => path === "")).toHaveLength(0);
-    // One counted with the paths, x.md past the 1,000, the long path.
+    // The long path, one counted with it, and x.md past the 1,000.
     expect(dropped?.more).toBe(3);
   });
 
