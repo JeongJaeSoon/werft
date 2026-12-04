@@ -1,13 +1,17 @@
 // The Slack role's chat adapters: the inbound handler chain and the outbound
 // delivery. The role's drain loop and its stores stay in slack/main.ts.
 import type { StructuredLogger } from "@werft-ai/observability";
-import type {
-  AgentIdentityStore,
-  BoundReplyStore,
-  ChannelMemberStore,
-  JudgmentBufferStore,
-  SurfaceBindingStore,
-  SurfaceCardSettleStore,
+import {
+  type AgentIdentityStore,
+  type BoundReplyStore,
+  type ChannelMemberStore,
+  type ConversationStore,
+  createThreadSessionRouter,
+  type JudgmentBufferStore,
+  type SessionLinkStore,
+  type SessionService,
+  type SurfaceBindingStore,
+  type SurfaceCardSettleStore,
 } from "@werft-ai/platform";
 import {
   createRowDelivery,
@@ -45,9 +49,12 @@ export interface SlackInboundDeps {
   cards: Pick<SurfaceCardSettleStore, "markChoiceCardsDueIn"> | undefined;
   settings: Param<typeof createSlackSessionHandler>["settings"];
   botTurns: Param<typeof createSlackSessionHandler>["botTurns"];
-  sessionLinks: Param<typeof createSlackSessionHandler>["sessionLinks"];
-  conversations: Param<typeof createSlackSessionHandler>["conversations"];
-  sessions: Param<typeof createSlackSessionHandler>["sessions"];
+  sessionLinks: SessionLinkStore;
+  conversations: ConversationStore;
+  sessions: Pick<
+    SessionService,
+    "createSession" | "appendMessage" | "resumeSession"
+  >;
   stops: Param<typeof createSlackSessionHandler>["stops"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
   releaseRepositoryUnusable: Param<
@@ -94,7 +101,11 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     settings: deps.settings,
     botTurns: deps.botTurns,
     sessionLinks: deps.sessionLinks,
-    conversations: deps.conversations,
+    threadSessions: createThreadSessionRouter({
+      links: deps.sessionLinks,
+      sessions: deps.sessions,
+      conversations: deps.conversations,
+    }),
     buffer: deps.buffer,
     boundReplies: deps.boundReplies,
     ...(deps.taskReplyWaitMs === undefined

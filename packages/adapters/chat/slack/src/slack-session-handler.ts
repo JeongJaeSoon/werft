@@ -26,7 +26,6 @@ import type {
   BufferedInputReceipt,
   CarriedPost,
   Conversation,
-  ConversationStore,
   InboundInputReceipt,
   JudgmentBufferStore,
   LinkedAccountStore,
@@ -41,6 +40,7 @@ import type {
   SurfaceInboundEventStore,
   SurfaceInboundFollower,
   TaskReplyRoute,
+  ThreadSessionRouter,
   TurnInputTopic,
 } from "@werft-ai/platform";
 import {
@@ -51,6 +51,7 @@ import {
   InboundPostTaken,
   inboundHandling,
   isStopRequest,
+  joinedSession,
   type LifecycleStop,
   messageOrigin,
   placeSource,
@@ -59,6 +60,7 @@ import {
   SessionServiceError,
   type SessionStop,
   type StoredSourceSet,
+  shareScopeOf,
   storedSourceSet,
   type TableHandling,
   unaskedTurnText,
@@ -445,9 +447,13 @@ export type SlackSessionHandlerDeps = {
   settings: Pick<SurfaceAppStore, "getSettings">;
   /** Bot-started turns in a row per thread, across the workspace's agents. */
   botTurns: BotTurnStore;
-  sessionLinks: SessionLinkStore;
-  /** Where a message made a turn of is taken as its topic's input. */
-  conversations: ConversationStore;
+  /** A turn's record and the thread's closed work, as Slack names them. */
+  sessionLinks: Pick<SessionLinkStore, "closedSessions" | "slackTurn">;
+  /**
+   * Which session a thread's message goes to, and where it is taken as its
+   * topic's input.
+   */
+  threadSessions: ThreadSessionRouter;
   /** The agent's switch and the channel's state, for the judgment buffer. */
   buffer: JudgmentBufferStore;
   /** A bound thread's unmentioned replies once the rollout is on. */
@@ -469,10 +475,7 @@ export type SlackSessionHandlerDeps = {
     ): Promise<MentionTurnStart>;
   };
   /** `resumeSession`: a mention in the thread of stopped work resumes it. */
-  sessions: Pick<
-    SessionService,
-    "createSession" | "appendMessage" | "resumeSession"
-  >;
+  sessions: Pick<SessionService, "resumeSession">;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
@@ -715,7 +718,7 @@ export function createSlackSessionHandler(
         });
         return null;
       }
-      const conversation = await conversationOf(
+      const conversation = await deps.threadSessions.conversationOf(
         { dm: false, personUserId: null, channelId: event.channel },
         claim.teamId,
         agent,
@@ -723,16 +726,19 @@ export function createSlackSessionHandler(
       if (conversation === null) {
         throw new Error("A Slack channel has no conversation");
       }
-      const topic = await deps.conversations.findOrCreateThreadTopic(
-        conversation.id,
-        { teamId: claim.teamId, channelId: event.channel, threadTs },
+      const topicId = await deps.threadSessions.topicOf(
+        { dm: false, personUserId: null, channelId: event.channel },
+        claim.teamId,
+        threadTs,
+        agent,
+        conversation,
       );
       deps.logger.info("Slack message held for the judgment", {
         ...ids,
         rollout: place.rollout,
       });
       return {
-        topicId: topic.id,
+        topicId,
         channelId: event.channel,
         ts: event.ts,
         buffered: {
@@ -1159,7 +1165,7 @@ export function createSlackSessionHandler(
           return unjudged;
         }
       }
-      const conversation = await conversationOf(
+      const conversation = await deps.threadSessions.conversationOf(
         { dm: false, personUserId: null, channelId: event.channel },
         claim.teamId,
         agent,
@@ -1167,9 +1173,12 @@ export function createSlackSessionHandler(
       if (conversation === null) {
         throw new Error("A Slack channel has no conversation");
       }
-      const topic = await deps.conversations.findOrCreateThreadTopic(
-        conversation.id,
-        { teamId: claim.teamId, channelId: event.channel, threadTs },
+      const topicId = await deps.threadSessions.topicOf(
+        { dm: false, personUserId: null, channelId: event.channel },
+        claim.teamId,
+        threadTs,
+        agent,
+        conversation,
       );
       const rule = judgeThreadReply(event.text, agent.botUserId);
       // Held as the buffer holds a post: Slack's entities decoded.
@@ -1180,7 +1189,7 @@ export function createSlackSessionHandler(
       if (work === "closed") {
         deps.logger.info("Slack reply of work done held for the judgment", ids);
         return {
-          topicId: topic.id,
+          topicId,
           channelId: event.channel,
           ts: event.ts,
           buffered,
@@ -1194,7 +1203,7 @@ export function createSlackSessionHandler(
         teamId: claim.teamId,
         channelId: event.channel,
         fence: { id: claim.id, claimToken: claim.claimToken },
-        topicId: topic.id,
+        topicId,
         ts: event.ts,
         ...buffered,
         rule,
@@ -1204,7 +1213,7 @@ export function createSlackSessionHandler(
       if (route === "waiting") {
         // The replies that came while it waits are held to go with it.
         if (carried === undefined) {
-          await repliesBehind(topic.id, sessionId, waitMs, true);
+          await repliesBehind(topicId, sessionId, waitMs, true);
         }
         throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
       }
@@ -1215,7 +1224,7 @@ export function createSlackSessionHandler(
       if (typeof route === "object") editedText = route.edited;
       const behind =
         carried === undefined
-          ? await repliesBehind(topic.id, sessionId, waitMs, false)
+          ? await repliesBehind(topicId, sessionId, waitMs, false)
           : [];
       if (behind === "waiting") {
         throw new SlackInboundDeferred(SLACK_TASK_REPLY_RECHECK_MS);
@@ -1677,7 +1686,11 @@ export function createSlackSessionHandler(
         personUserId: dm ? requesterUserId : null,
         channelId: event.channel,
       };
-      const conversation = await conversationOf(place, claim.teamId, agent);
+      const conversation = await deps.threadSessions.conversationOf(
+        place,
+        claim.teamId,
+        agent,
+      );
       if (conversation === null) {
         throw new Error("A Slack channel has no conversation");
       }
@@ -1702,7 +1715,7 @@ export function createSlackSessionHandler(
           workspaceId: agent.workspaceId,
           agentId: agent.agentId,
           conversationId: conversation.id,
-          topicId: await topicOf(
+          topicId: await deps.threadSessions.topicOf(
             place,
             claim.teamId,
             threadTs,
@@ -2249,17 +2262,15 @@ export function createSlackSessionHandler(
         judgment: { rule: judgeThreadReply(event.text, agent.botUserId) },
       };
     };
-    const found = await deps.sessionLinks.find(
+    const route = await deps.threadSessions.route(
       agent.installationId,
       surfaceRef,
     );
-    if (found !== null && found.revokedAt !== null) return;
+    if (route === "revoked") return;
+    const found = route.link;
     // A retry of a message whose turn was taken before the pass died: the
     // turn stands, so its input is taken whatever this pass would judge now.
-    const sessionId =
-      found === null
-        ? null
-        : (found.sessionId ?? (await deps.sessionLinks.openedSession(found)));
+    const sessionId = route.sessionId;
     const taken =
       sessionId === null
         ? null
@@ -2279,10 +2290,7 @@ export function createSlackSessionHandler(
       }
       // The session was made but the pass died before the link learned it.
       if (found.sessionId === null) {
-        const attached = await deps.sessionLinks.attachSession(
-          found.id,
-          sessionId,
-        );
+        const attached = await deps.threadSessions.attach(found.id, sessionId);
         if (attached.sessionId !== sessionId) {
           throw new Error(`Slack thread ${found.id} holds another session`);
         }
@@ -2834,7 +2842,7 @@ export function createSlackSessionHandler(
     ) {
       // A stop that takes ends here, so the link learns its session first.
       if (found.sessionId === null) {
-        await deps.sessionLinks.attachSession(found.id, sessionId);
+        await deps.threadSessions.attach(found.id, sessionId);
       }
       const stopped = await stopRequest(caller, found, sessionId);
       if (stopped) return;
@@ -2921,25 +2929,23 @@ export function createSlackSessionHandler(
         if (fromBot) await deps.botTurns.release(thread, botTurn);
         throw new Error("The channel's binding is gone since the decision");
       }
-      link = (
-        await deps.sessionLinks
-          .reserve({
-            workspaceId: agent.workspaceId,
-            installationId: agent.installationId,
-            surfaceBindingId: binding.id,
-            surfaceRef,
-            channelId: event.channel,
-            threadId: threadTs,
-            openedByTs: event.ts,
-            agentId: agent.agentId,
-            releaseId: release.id,
-            createdBy: decision.actorUserId,
-          })
-          .catch(async (error: unknown) => {
-            if (fromBot) await deps.botTurns.release(thread, botTurn);
-            throw error;
-          })
-      ).link;
+      link = await deps.threadSessions
+        .reserveLink({
+          workspaceId: agent.workspaceId,
+          installationId: agent.installationId,
+          surfaceBindingId: binding.id,
+          surfaceRef,
+          channelId: event.channel,
+          threadId: threadTs,
+          openedByTs: event.ts,
+          agentId: agent.agentId,
+          releaseId: release.id,
+          createdBy: decision.actorUserId,
+        })
+        .catch(async (error: unknown) => {
+          if (fromBot) await deps.botTurns.release(thread, botTurn);
+          throw error;
+        });
     }
     const place = {
       dm,
@@ -2949,7 +2955,7 @@ export function createSlackSessionHandler(
     // Found once: the new session's parent and the input's topic share it.
     let lookup: Promise<Conversation | null> | undefined;
     const conversation = () => {
-      lookup ??= conversationOf(place, claim.teamId, agent);
+      lookup ??= deps.threadSessions.conversationOf(place, claim.teamId, agent);
       return lookup;
     };
     // Once the session took the turn it counts, whatever fails after.
@@ -2959,40 +2965,56 @@ export function createSlackSessionHandler(
     try {
       // Before the turn: the turn's transaction takes the message as this
       // topic's input.
-      const topicId = await topicOf(
+      const topicId = await deps.threadSessions.topicOf(
         place,
         claim.teamId,
         threadTs,
         agent,
         await conversation(),
       );
-      if (link.sessionId === null && link.openedByTs !== event.ts) {
-        link = await adoptOrReopen(link, event.ts);
+      const claimed = await deps.threadSessions.claim(link, event.ts);
+      link = claimed.link;
+      if (claimed.reopened) {
+        deps.logger.warn("Slack thread's opening message ran out; reopened", {
+          link_id: link.id,
+        });
       }
-      if (link.sessionId === null || link.openedByTs === event.ts) {
-        await openSession(
+      const joined = joinedSession(link, event.ts);
+      if (joined === null) {
+        const parent = await conversation();
+        await deps.threadSessions.open(
           caller,
           link,
-          message,
-          dm
-            ? "private"
-            : allowedOn?.channelKind === "private_channel"
-              ? "private_channel"
-              : undefined,
-          await conversation(),
-          slackMessage,
-          { topicId, engagement: openedAs },
+          {
+            message,
+            // The channel's kind as the binding read it from Slack (its
+            // events say channel_type "C" too).
+            shareScope: shareScopeOf({
+              dm,
+              channelKind: allowedOn?.channelKind,
+            }),
+            parent:
+              parent === null
+                ? null
+                : {
+                    conversationId: parent.id,
+                    placeObserved: [slackMessage.channel_id],
+                  },
+            origin: messageOrigin(slackMessage, {
+              topic: { topicId, engagement: openedAs },
+            }),
+          },
           () => {
             accepted = true;
           },
         );
       } else {
         // Read for the session this thread was found with: none for another.
-        const held = link.sessionId === sessionId ? unheard : [];
+        const held = joined === sessionId ? unheard : [];
         const sent = withHeldReplies(message, held);
         attached = held.slice(0, sent.kept).map((post) => post.ts);
         const taken = batch === undefined ? {} : carriedInput(batch);
-        await deps.sessions.appendMessage(caller, link.sessionId, {
+        await deps.threadSessions.append(caller, joined, {
           idempotencyKey: `${claim.teamId}:${event.channel}:${event.ts}`,
           body: { message: sent.text, mode: "enqueue" },
           // The decision asked Slack about this channel as the input came.
@@ -3222,25 +3244,6 @@ export function createSlackSessionHandler(
     }
   };
 
-  /** The thread's topic, in its main conversation. */
-  async function topicOf(
-    place: { dm: boolean; personUserId: string | null; channelId: string },
-    teamId: string,
-    threadTs: string,
-    agent: { workspaceId: string; agentId: string },
-    found?: Conversation | null,
-  ): Promise<ConversationTopicId> {
-    const conversation = found ?? (await conversationOf(place, teamId, agent));
-    if (conversation === null) {
-      throw new Error("A Slack DM has no person to take its input");
-    }
-    const topic = await deps.conversations.findOrCreateThreadTopic(
-      conversation.id,
-      { teamId, channelId: place.channelId, threadTs },
-    );
-    return topic.id;
-  }
-
   /**
    * The input of a message a turn took before the turn's transaction took
    * it too, in the thread's topic: the inbox row's completion takes it.
@@ -3256,92 +3259,18 @@ export function createSlackSessionHandler(
     judgment: Pick<InboundInputReceipt, "judgment">,
   ): Promise<InboundInputReceipt> {
     return {
-      topicId: await topicOf(place, teamId, threadTs, agent),
+      topicId: await deps.threadSessions.topicOf(
+        place,
+        teamId,
+        threadTs,
+        agent,
+      ),
       channelId: place.channelId,
       ts,
       turn,
       engagement,
       ...judgment,
     };
-  }
-
-  /** The thread's main conversation; none for a DM with no person. */
-  async function conversationOf(
-    place: { dm: boolean; personUserId: string | null; channelId: string },
-    teamId: string,
-    agent: { workspaceId: string; agentId: string },
-  ): Promise<Conversation | null> {
-    if (place.dm && place.personUserId === null) return null;
-    return deps.conversations.findOrCreateConversation(
-      place.dm
-        ? {
-            kind: "dm",
-            workspaceId: agent.workspaceId,
-            agentId: agent.agentId,
-            personUserId: place.personUserId as string,
-          }
-        : {
-            kind: "channel",
-            workspaceId: agent.workspaceId,
-            agentId: agent.agentId,
-            teamId,
-            channelId: place.channelId,
-          },
-    );
-  }
-
-  /**
-   * The link's opening message gave out before the link learned its
-   * session: keep the session it made, or let this message open one.
-   */
-  async function adoptOrReopen(
-    link: SessionLinkRecord,
-    ts: string,
-  ): Promise<SessionLinkRecord> {
-    const made = await deps.sessionLinks.openedSession(link);
-    if (made !== null) return deps.sessionLinks.attachSession(link.id, made);
-    deps.logger.warn("Slack thread's opening message ran out; reopened", {
-      link_id: link.id,
-    });
-    return deps.sessionLinks.reopen(link.id, ts);
-  }
-
-  async function openSession(
-    caller: Caller,
-    link: SessionLinkRecord,
-    message: string,
-    // A DM is its person's; a private channel's session is its current
-    // members', the channel's kind as the binding read it from Slack (its
-    // events say channel_type "C" too).
-    shareScope: "private" | "private_channel" | undefined,
-    parent: Conversation | null,
-    slackMessage: SlackMessageRef,
-    slackInput: TurnInputTopic,
-    onCreated: () => void,
-  ): Promise<void> {
-    const created = await deps.sessions.createSession(caller, {
-      idempotencyKey: link.id,
-      body: {
-        agent_release_id: link.releaseId,
-        message,
-      },
-      ...(shareScope === undefined ? {} : { shareScope }),
-      ...(parent === null
-        ? {}
-        : {
-            parentConversationId: parent.id,
-            placeObserved: [slackMessage.channel_id],
-          }),
-      origin: messageOrigin(slackMessage, { topic: slackInput }),
-    });
-    onCreated();
-    const attached = await deps.sessionLinks.attachSession(
-      link.id,
-      created.session_id,
-    );
-    if (attached.sessionId !== created.session_id) {
-      throw new Error(`Slack thread ${link.id} already holds another session`);
-    }
   }
 
   /** The message's link for the web; a turn goes on without one. */

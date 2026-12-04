@@ -2401,6 +2401,53 @@ export async function optionalCapabilityMethods(
   return found.sort();
 }
 
+/**
+ * Which session a thread's message goes to is Wache's: platform
+ * conversations/thread-sessions.ts reserves the thread's link, makes the
+ * session under it and adds turns. A chat adapter calls that router; it makes
+ * no session, adds no turn and writes no thread link itself, by a call, a
+ * quoted key or a destructured method.
+ */
+const threadRoutingMethods = new Set([
+  "createSession",
+  "appendMessage",
+  "reserve",
+  "attachSession",
+  "openedSession",
+  "reopen",
+]);
+
+export async function chatAdapterThreadRouting(
+  repo: string,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of await productSourcesIn(
+    join(repo, "packages", "adapters", "chat"),
+  )) {
+    const source = await parse(file);
+    walk(source, (node) => {
+      let name: string | undefined;
+      if (ts.isCallExpression(node)) {
+        const callee = node.expression;
+        if (ts.isPropertyAccessExpression(callee)) name = callee.name.text;
+        else if (
+          ts.isElementAccessExpression(callee) &&
+          ts.isStringLiteralLike(callee.argumentExpression)
+        )
+          name = callee.argumentExpression.text;
+      } else if (ts.isBindingElement(node)) {
+        const key = node.propertyName ?? node.name;
+        if (ts.isIdentifier(key) || ts.isStringLiteralLike(key))
+          name = key.text;
+      }
+      if (name === undefined || !threadRoutingMethods.has(name)) return;
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+      found.push(`${slashed(relative(repo, file))}:${line + 1} -> ${name}`);
+    });
+  }
+  return found.sort();
+}
+
 /** Listed paths that are gone: a move or delete the list forbids. */
 export function missingFiles(
   repo: string,
@@ -5136,6 +5183,39 @@ describe("architecture", () => {
       `${ports} -> retry`,
       `${ports} -> run`,
       `${platformFile("surface/ports/notice.ts")} -> send`,
+    ]);
+  });
+
+  test("B7: chat adapters route a thread's message only through the Wache router", async () => {
+    expect(await chatAdapterThreadRouting(root)).toEqual([]);
+  });
+
+  test("B7 catches a session made, a turn added or a link written in a chat adapter, by call, quoted key or destructuring", async () => {
+    const handler = "packages/adapters/chat/slack/src/handler.ts";
+    expect(
+      await inFixture(
+        {
+          [handler]: [
+            "await deps.sessions.createSession(caller, input);",
+            'await deps.sessions["appendMessage"](caller, id, input);',
+            "const { attachSession, reopen: again } = deps.sessionLinks;",
+            "await deps.threadSessions.open(caller, link, opening, done);",
+            "const reserve = 1;",
+            "// deps.sessionLinks.reserve(input)",
+            'const text = "createSession";',
+          ].join("\n"),
+          "packages/adapters/chat/slack/src/handler.test.ts":
+            "await deps.sessions.createSession(caller, input);",
+          "packages/platform/src/conversations/thread-sessions.ts":
+            "await deps.links.reserve(input);",
+        },
+        chatAdapterThreadRouting,
+      ),
+    ).toEqual([
+      `${handler}:1 -> createSession`,
+      `${handler}:2 -> appendMessage`,
+      `${handler}:3 -> attachSession`,
+      `${handler}:3 -> reopen`,
     ]);
   });
 

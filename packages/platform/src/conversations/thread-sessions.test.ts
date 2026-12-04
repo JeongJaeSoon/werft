@@ -1,0 +1,326 @@
+import { describe, expect, test } from "bun:test";
+import type { Caller } from "../access-control/index.ts";
+import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
+import {
+  createThreadSessionRouter,
+  joinedSession,
+  shareScopeOf,
+} from "./thread-sessions.ts";
+
+const link = (over: Partial<SessionLinkRecord> = {}): SessionLinkRecord => ({
+  id: "link-1",
+  workspaceId: "ws",
+  installationId: "inst",
+  surfaceBindingId: "bind",
+  surfaceRef: "C1:1.0",
+  channelId: "C1",
+  threadId: "1.0",
+  openedByTs: "1.0",
+  agentId: "agent",
+  releaseId: "rel",
+  sessionId: null,
+  createdBy: "user-1",
+  revokedAt: null,
+  ...over,
+});
+
+const caller = { requestId: "req" } as unknown as Caller;
+
+// Every store call in order, as [method, ...arguments].
+function routerOf(options: {
+  found?: SessionLinkRecord | null;
+  opened?: string | null;
+  attachedSession?: string;
+}) {
+  const calls: unknown[][] = [];
+  const router = createThreadSessionRouter({
+    links: {
+      find: async (...args) => {
+        calls.push(["find", ...args]);
+        return options.found ?? null;
+      },
+      reserve: async (input) => {
+        calls.push(["reserve", input.openedByTs]);
+        return { link: link({ openedByTs: input.openedByTs }), reserved: true };
+      },
+      attachSession: async (linkId, sessionId) => {
+        calls.push(["attachSession", linkId, sessionId]);
+        return link({ sessionId: options.attachedSession ?? sessionId });
+      },
+      openedSession: async (found) => {
+        calls.push(["openedSession", found.id]);
+        return options.opened ?? null;
+      },
+      reopen: async (linkId, ts) => {
+        calls.push(["reopen", linkId, ts]);
+        return link({ openedByTs: ts });
+      },
+    },
+    sessions: {
+      createSession: async (_caller, input) => {
+        calls.push(["createSession", input]);
+        return { session_id: "sess-new" } as never;
+      },
+      appendMessage: async (_caller, sessionId, input) => {
+        calls.push(["appendMessage", sessionId, input.idempotencyKey]);
+        return {} as never;
+      },
+    },
+    conversations: {
+      findOrCreateConversation: async (key) => {
+        calls.push(["findOrCreateConversation", key]);
+        return { ...key, id: "conv-1" } as never;
+      },
+      findOrCreateThreadTopic: async (conversationId, thread) => {
+        calls.push(["findOrCreateThreadTopic", conversationId, thread]);
+        return { id: "topic-1" } as never;
+      },
+    },
+  });
+  return { router, calls };
+}
+
+describe("the thread session router", () => {
+  test("a thread with no link routes to no session", async () => {
+    const { router, calls } = routerOf({});
+    expect(await router.route("inst", "C1:1.0")).toEqual({
+      link: null,
+      sessionId: null,
+    });
+    expect(calls).toEqual([["find", "inst", "C1:1.0"]]);
+  });
+
+  test("a revoked link routes nowhere and asks for no session", async () => {
+    const { router, calls } = routerOf({
+      found: link({ revokedAt: new Date(0) }),
+    });
+    expect(await router.route("inst", "C1:1.0")).toBe("revoked");
+    expect(calls).toEqual([["find", "inst", "C1:1.0"]]);
+  });
+
+  test("a link that never learned its session routes to the one made under its id", async () => {
+    const { router, calls } = routerOf({ found: link(), opened: "sess-made" });
+    expect(await router.route("inst", "C1:1.0")).toEqual({
+      link: link(),
+      sessionId: "sess-made",
+    });
+    expect(calls).toEqual([
+      ["find", "inst", "C1:1.0"],
+      ["openedSession", "link-1"],
+    ]);
+  });
+
+  test("a link holding its session routes to it without asking", async () => {
+    const { router, calls } = routerOf({
+      found: link({ sessionId: "sess-1" }),
+    });
+    expect(await router.route("inst", "C1:1.0")).toEqual({
+      link: link({ sessionId: "sess-1" }),
+      sessionId: "sess-1",
+    });
+    expect(calls).toEqual([["find", "inst", "C1:1.0"]]);
+  });
+
+  test("the opening message's own retry claims the link as it is", async () => {
+    const { router, calls } = routerOf({});
+    expect(await router.claim(link(), "1.0")).toEqual({
+      link: link(),
+      reopened: false,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("another message keeps the session the opening made before it gave out", async () => {
+    const { router, calls } = routerOf({ opened: "sess-made" });
+    expect(await router.claim(link(), "2.0")).toEqual({
+      link: link({ sessionId: "sess-made" }),
+      reopened: false,
+    });
+    expect(calls).toEqual([
+      ["openedSession", "link-1"],
+      ["attachSession", "link-1", "sess-made"],
+    ]);
+  });
+
+  test("another message takes the opening when the opening made no session", async () => {
+    const { router, calls } = routerOf({});
+    expect(await router.claim(link(), "2.0")).toEqual({
+      link: link({ openedByTs: "2.0" }),
+      reopened: true,
+    });
+    expect(calls).toEqual([
+      ["openedSession", "link-1"],
+      ["reopen", "link-1", "2.0"],
+    ]);
+  });
+
+  test("opening makes the session under the link's id, marks it taken, then fills the link", async () => {
+    const { router, calls } = routerOf({});
+    const order: string[] = [];
+    await router.open(
+      caller,
+      link(),
+      {
+        message: "hello",
+        shareScope: "private_channel",
+        parent: { conversationId: "conv-1" as never, placeObserved: ["C1"] },
+        origin: { kind: "origin" } as never,
+      },
+      () => {
+        order.push(`created after ${calls.length} calls`);
+      },
+    );
+    expect(calls).toEqual([
+      [
+        "createSession",
+        {
+          idempotencyKey: "link-1",
+          body: { agent_release_id: "rel", message: "hello" },
+          shareScope: "private_channel",
+          parentConversationId: "conv-1",
+          placeObserved: ["C1"],
+          origin: { kind: "origin" },
+        },
+      ],
+      ["attachSession", "link-1", "sess-new"],
+    ]);
+    expect(order).toEqual(["created after 1 calls"]);
+  });
+
+  test("opening with no parent and no share scope names neither", async () => {
+    const { router, calls } = routerOf({});
+    await router.open(
+      caller,
+      link(),
+      {
+        message: "hello",
+        shareScope: undefined,
+        parent: null,
+        origin: { kind: "origin" } as never,
+      },
+      () => {},
+    );
+    expect(calls[0]).toEqual([
+      "createSession",
+      {
+        idempotencyKey: "link-1",
+        body: { agent_release_id: "rel", message: "hello" },
+        origin: { kind: "origin" },
+      },
+    ]);
+  });
+
+  test("a link that already holds another session fails the opening", async () => {
+    const { router } = routerOf({ attachedSession: "sess-other" });
+    await expect(
+      router.open(
+        caller,
+        link(),
+        {
+          message: "hello",
+          shareScope: undefined,
+          parent: null,
+          origin: { kind: "origin" } as never,
+        },
+        () => {},
+      ),
+    ).rejects.toThrow("Slack thread link-1 already holds another session");
+  });
+
+  test("reserving answers the link the store holds", async () => {
+    const { router, calls } = routerOf({});
+    const reserved = await router.reserveLink({
+      workspaceId: "ws",
+      installationId: "inst",
+      surfaceBindingId: "bind",
+      surfaceRef: "C1:1.0",
+      channelId: "C1",
+      threadId: "1.0",
+      openedByTs: "1.0",
+      agentId: "agent",
+      releaseId: "rel",
+      createdBy: "user-1",
+    });
+    expect(reserved).toEqual(link());
+    expect(calls).toEqual([["reserve", "1.0"]]);
+  });
+
+  test("a DM with a person is the person's conversation; one with none has none", async () => {
+    const { router, calls } = routerOf({});
+    const agent = { workspaceId: "ws", agentId: "agent" };
+    expect(
+      await router.conversationOf(
+        { dm: true, personUserId: null, channelId: "D1" },
+        "T1",
+        agent,
+      ),
+    ).toBeNull();
+    await router.conversationOf(
+      { dm: true, personUserId: "user-1", channelId: "D1" },
+      "T1",
+      agent,
+    );
+    await router.conversationOf(
+      { dm: false, personUserId: null, channelId: "C1" },
+      "T1",
+      agent,
+    );
+    expect(calls).toEqual([
+      [
+        "findOrCreateConversation",
+        {
+          kind: "dm",
+          workspaceId: "ws",
+          agentId: "agent",
+          personUserId: "user-1",
+        },
+      ],
+      [
+        "findOrCreateConversation",
+        {
+          kind: "channel",
+          workspaceId: "ws",
+          agentId: "agent",
+          teamId: "T1",
+          channelId: "C1",
+        },
+      ],
+    ]);
+  });
+
+  test("a thread's topic is found in its conversation", async () => {
+    const { router, calls } = routerOf({});
+    const topic = await router.topicOf(
+      { dm: false, personUserId: null, channelId: "C1" },
+      "T1",
+      "1.0",
+      { workspaceId: "ws", agentId: "agent" },
+    );
+    expect(topic).toBe("topic-1" as never);
+    expect(calls[1]).toEqual([
+      "findOrCreateThreadTopic",
+      "conv-1",
+      { teamId: "T1", channelId: "C1", threadTs: "1.0" },
+    ]);
+  });
+});
+
+describe("which session a message joins", () => {
+  test("the opening message opens; another joins the link's session; none yet opens", () => {
+    expect(joinedSession(link({ sessionId: "sess-1" }), "1.0")).toBeNull();
+    expect(joinedSession(link({ sessionId: "sess-1" }), "2.0")).toBe("sess-1");
+    expect(joinedSession(link(), "2.0")).toBeNull();
+  });
+});
+
+describe("a thread session's share scope", () => {
+  test("a DM is private, a private channel its members', any other channel unscoped", () => {
+    expect(shareScopeOf({ dm: true, channelKind: "dm" })).toBe("private");
+    expect(shareScopeOf({ dm: false, channelKind: "private_channel" })).toBe(
+      "private_channel",
+    );
+    expect(
+      shareScopeOf({ dm: false, channelKind: "public_channel" }),
+    ).toBeUndefined();
+  });
+});
