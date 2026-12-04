@@ -1170,6 +1170,32 @@ describe("Slack events service", () => {
     expect(event.text).toBe(`<@${BOT_USER}>`);
   });
 
+  test("in a channel waiting for approval, a user whose id begins with the bot's is not a mention of it", async () => {
+    const w = world();
+    await w.install();
+    w.pendingChannels.add("G0WAIT");
+    const talk = await w.service.receive(
+      w.signed(
+        w.event({
+          type: "message",
+          user: "U0P",
+          text: `hey <@${BOT_USER}X> the launch code is swordfish`,
+          channel: "G0WAIT",
+          channel_type: "group",
+          ts: "1.2",
+          thread_ts: "1.1",
+        }),
+      ),
+    );
+    expect(talk).toMatchObject({
+      status: "dropped",
+      reason: "channel_pending_approval",
+    });
+    expect(
+      [...w.inbox.rows.values()].filter((row) => row.status === "received"),
+    ).toHaveLength(0);
+  });
+
   test("a channel made private or public is kept without its text, even while its binding waits for approval", async () => {
     // Before 94S-2001 both were dropped as message_subtype, so the binding
     // and the channel's sessions never heard of the change.

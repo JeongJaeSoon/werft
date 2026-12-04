@@ -92,6 +92,7 @@ import {
   type SlackInboxLogger,
   slackInboundLastTry,
 } from "./slack-inbox.ts";
+import { mentionsBot } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
 import { slackThreadNoticeDedupeKey } from "./slack-outbox-enqueue.ts";
 import { judgeThreadReply } from "./slack-thread-shadow.ts";
@@ -540,6 +541,7 @@ export function createSlackSessionHandler(
     claim: SurfaceInboundClaim,
     raw: unknown,
     carried?: CarriedBatch,
+    addressed?: { tell?: () => Promise<void> },
   ): ReturnType<SlackInboundHandler> => {
     const parsed = slackMessageSchema.safeParse(raw);
     // Not a channel message: the member-joined handler acts on a bot's own
@@ -785,7 +787,7 @@ export function createSlackSessionHandler(
         next.ts === threadTs ||
         next.user === agent.botUserId ||
         agent.werftBotUserIds.includes(next.user) ||
-        new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(next.text) ||
+        mentionsBot(next.text, agent.botUserId) ||
         isStopRequest(withoutBotMention(next.text, agent.botUserId)) ||
         // Slack would be asked its channel's kind first, as this reply's was.
         (next.channel_type === undefined &&
@@ -1562,7 +1564,7 @@ export function createSlackSessionHandler(
         }
         const mentioned =
           next.type === "app_mention" ||
-          new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(next.text);
+          mentionsBot(next.text, agent.botUserId);
         const text = unescapeSlackText(
           withoutBotMention(next.text, agent.botUserId),
         );
@@ -2154,7 +2156,7 @@ export function createSlackSessionHandler(
           post.user === agent.botUserId ||
           post.user === SLACKBOT_USER_ID ||
           agent.werftBotUserIds.includes(post.user) ||
-          new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(post.text) ||
+          mentionsBot(post.text, agent.botUserId) ||
           (approvedAt !== null && Number(post.ts) * 1000 < approvedAt.getTime())
         ) {
           return [];
@@ -2224,11 +2226,32 @@ export function createSlackSessionHandler(
     }
     if (resetOnly) return;
     const mentioned =
-      event.type === "app_mention" ||
-      new RegExp(`<@${agent.botUserId}(?:\\||>)`).test(event.text);
+      event.type === "app_mention" || mentionsBot(event.text, agent.botUserId);
     // A DM calls the agent as a mention does; the text alone decides, so a
     // retry or the post's other event judges the same.
     const openedAs: EngagementKind = dm || mentioned ? "mention" : "reply";
+    // What the wrapper below says when this post's last try fails: its row
+    // then ends `failed` and its writer would hear nothing. The key holds
+    // the post's ts, so a retry or the post's other event says it once.
+    const tellGaveUp = async () => {
+      await deps.notices.record({
+        workspaceId: agent.workspaceId,
+        agentId: agent.agentId,
+        installationId: agent.installationId,
+        slackAppId: claim.slackAppId,
+        teamId: claim.teamId,
+        channelId: event.channel,
+        threadTs,
+        slackUserId: event.user,
+        reason: "input_failed",
+        notice: { message: "failed" },
+        onceKey: `${agent.installationId}:${surfaceRef}:${event.user}:input_failed:${event.ts}`,
+        threadIfRefused: true,
+      });
+    };
+    if (addressed !== undefined && !fromBot && (dm || mentioned)) {
+      addressed.tell = tellGaveUp;
+    }
     /**
      * A person's unmentioned reply in a bound thread, in `shadow` and when the
      * poster may be heard: its rule's call, for M1 to judge beside it. The turn
@@ -2268,6 +2291,9 @@ export function createSlackSessionHandler(
     );
     if (route === "revoked") return;
     const found = route.link;
+    if (addressed !== undefined && !fromBot && found !== null) {
+      addressed.tell = tellGaveUp;
+    }
     // A retry of a message whose turn was taken before the pass died: the
     // turn stands, so its input is taken whatever this pass would judge now.
     const sessionId = route.sessionId;
@@ -3225,8 +3251,14 @@ export function createSlackSessionHandler(
     // The turn's transaction took the input with it.
   };
   return async (claim) => {
+    const addressed: { tell?: () => Promise<void> } = {};
     try {
-      return await run(claim, (claim.payload as { event?: unknown }).event);
+      return await run(
+        claim,
+        (claim.payload as { event?: unknown }).event,
+        undefined,
+        addressed,
+      );
     } catch (error) {
       // What the turn carried changed under it: the turn is undone, and this
       // row is looked at again, its try not spent.
@@ -3239,6 +3271,22 @@ export function createSlackSessionHandler(
           event_id: claim.eventId,
         });
         return;
+      }
+      // The error ends the row `failed` on its last try: the writer is told.
+      if (
+        addressed.tell !== undefined &&
+        slackInboundLastTry(claim.attempts) &&
+        !(error instanceof SlackLeaseLost) &&
+        !(error instanceof SlackInboundDeferred) &&
+        !(error instanceof SlackInboundDropped)
+      ) {
+        await addressed.tell().catch((told: unknown) =>
+          deps.logger.warn("Slack failed input not told", {
+            id: claim.id,
+            event_id: claim.eventId,
+            error: told instanceof Error ? told.message : String(told),
+          }),
+        );
       }
       throw error;
     }
