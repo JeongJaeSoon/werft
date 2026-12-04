@@ -652,6 +652,94 @@ describe("static token", () => {
     });
   });
 
+  test("a registration whose tools cannot be stored leaves no server behind", async () => {
+    const context = setup({
+      remote: {
+        oauth: false,
+        accepted: [FAKE_TOKEN],
+        toolPages: [[{ name: "search" }]],
+      },
+    });
+    context.memory.store.saveTools = async () => {
+      throw new Error("storage went away");
+    };
+    await expect(
+      context.service.create(admin, {
+        name: "tracker",
+        url: FAKE_MCP_URL,
+        auth_kind: "bearer",
+        token: FAKE_TOKEN,
+      }),
+    ).rejects.toThrow("storage went away");
+    expect(await context.memory.store.list(WORKSPACE)).toEqual([]);
+  });
+
+  test("a list whose only tool is left out by its name still says sessions cannot read it", async () => {
+    const context = setup({
+      remote: {
+        oauth: false,
+        accepted: [FAKE_TOKEN],
+        toolPages: [
+          [{ name: "bad name!", annotations: { readOnlyHint: "true" } }],
+        ],
+      },
+    });
+    const created = await context.service.create(admin, {
+      name: "tracker",
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_TOKEN,
+    });
+    expect(created.tools).toEqual([]);
+    expect(created.tools_skipped).toBe(1);
+    expect(created.tools_unlistable).toEqual({
+      tool: "bad name!",
+      hint: "readOnlyHint",
+      value: '"true"',
+    });
+    const [listed] = (await context.service.list(admin)).items;
+    expect(listed?.tools_unlistable).toEqual(created.tools_unlistable);
+  });
+
+  test("a hint value and a tool name that end in an emoji at the cut register and read again", async () => {
+    const grin = "😀";
+    const context = setup({
+      remote: {
+        oauth: false,
+        accepted: [FAKE_TOKEN],
+        toolPages: [
+          [
+            {
+              name: "a".repeat(199) + grin,
+              annotations: { readOnlyHint: "a".repeat(198) + grin },
+            },
+            { name: "search", description: "d".repeat(1023) + grin },
+          ],
+        ],
+      },
+    });
+    const created = await context.service.create(admin, {
+      name: "tracker",
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_TOKEN,
+    });
+    const expected = {
+      tool: "a".repeat(199),
+      hint: "readOnlyHint" as const,
+      value: `"${"a".repeat(198)}`,
+    };
+    expect(created.tools_unlistable).toEqual(expected);
+    expect(created.tools).toEqual([
+      expect.objectContaining({
+        name: "search",
+        description: "d".repeat(1023),
+      }),
+    ]);
+    const again = await context.service.refreshTools(admin, created.id);
+    expect(again.tools_unlistable).toEqual(expected);
+  });
+
   test("a tool list read while the token was replaced, or by someone no longer managing, is not stored", async () => {
     let serverId = "";
     let swap = false;

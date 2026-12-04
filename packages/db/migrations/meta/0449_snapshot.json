@@ -1,6 +1,6 @@
 {
-  "id": "62efbb0f-18f7-4fa3-9a0f-722531cca79d",
-  "prevId": "e852cca5-2e61-4158-a551-b62de3e0deb9",
+  "id": "2cfc989f-4a00-494c-ae01-990ee34ca212",
+  "prevId": "62efbb0f-18f7-4fa3-9a0f-722531cca79d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24455,6 +24455,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "tools_unlistable": {
+          "name": "tools_unlistable",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "tools_skipped": {
           "name": "tools_skipped",

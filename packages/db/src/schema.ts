@@ -4940,17 +4940,14 @@ export const workspaceMcpServers = pgTable(
      */
     network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
+    tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     /**
-     * The first entry may carry `unlistable`, the list's tool whose hint
-     * sessions cannot read; a release that keeps no such note rewrites the
-     * list without it.
+     * The list's tool whose hint sessions cannot read, from the last read;
+     * null when they can. A key of this name inside `tools` entries, from a
+     * release that kept it there, is never read.
      */
-    tools: jsonb()
-      .$type<
-        (WorkspaceMcpTool & { unlistable?: WorkspaceMcpUnlistableTool })[]
-      >()
-      .notNull()
-      .default([]),
+    toolsUnlistable:
+      jsonb("tools_unlistable").$type<WorkspaceMcpUnlistableTool>(),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
     /**

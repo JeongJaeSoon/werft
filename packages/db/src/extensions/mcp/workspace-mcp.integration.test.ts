@@ -1,11 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  callerFor,
+  createAuthorizationPolicy,
+  createWorkspaceMcpService,
+  type OutboundRequest,
+  type OutboundResponse,
   type Principal,
   SecretKey,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpStore,
 } from "@werft-ai/platform";
+import { userPrincipal } from "@werft-ai/testkit/callers";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -51,6 +57,48 @@ const PIN: WorkspaceMcpOAuthPin = {
 };
 
 const HOUR = 60 * 60 * 1000;
+const MCP_URL = "https://mcp.example.com/v1/mcp";
+
+/** A remote MCP server with no sign-in that lists `listed` and nothing else. */
+function listingRemote(listed: unknown[]) {
+  const answer = (
+    status: number,
+    json?: unknown,
+    headers: Record<string, string> = {},
+  ): OutboundResponse => ({
+    status,
+    text: json === undefined ? "" : JSON.stringify(json),
+    headers: new Headers({ "Content-Type": "application/json", ...headers }),
+  });
+  return {
+    http: async (request: OutboundRequest) => {
+      const message = JSON.parse(request.body ?? "{}") as {
+        id?: number;
+        method?: string;
+      };
+      if (message.method === "initialize") {
+        return answer(
+          200,
+          {
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { protocolVersion: "2025-06-18", capabilities: {} },
+          },
+          { "mcp-session-id": "it-session" },
+        );
+      }
+      if (message.method === "tools/list") {
+        return answer(200, {
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { tools: listed },
+        });
+      }
+      return answer(202);
+    },
+    allowsUrl: () => true,
+  };
+}
 
 integration("workspace MCP servers on PostgreSQL", () => {
   let database: TempDatabase;
@@ -742,6 +790,113 @@ integration("workspace MCP servers on PostgreSQL", () => {
     const fixed = await save(null);
     if (fixed.outcome !== "saved") throw new Error(fixed.outcome);
     expect(fixed.record.toolsUnlistable).toBeNull();
+  });
+
+  test("a list with no kept tool still keeps the tool sessions cannot list, in its own column", async () => {
+    const { ws, admin } = await team();
+    const server = await connectedOAuth(ws, admin);
+    const note = { tool: "bad name!", hint: "readOnlyHint", value: '"true"' };
+    const saved = await store.saveTools({
+      ...asUser(ws, admin),
+      workspaceId: ws,
+      serverId: server.id,
+      generation: server.connection.generation,
+      tools: [],
+      skipped: 1,
+      unlistable: note,
+      readAt: new Date(),
+    });
+    if (saved.outcome !== "saved") throw new Error(saved.outcome);
+    expect(saved.record.tools).toEqual([]);
+    expect(saved.record.toolsUnlistable).toEqual(note);
+    const [row] = await db
+      .select({
+        tools: workspaceMcpServers.tools,
+        unlistable: workspaceMcpServers.toolsUnlistable,
+      })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, server.id));
+    expect(row).toEqual({ tools: [], unlistable: note });
+    expect((await store.get(ws, server.id))?.toolsUnlistable).toEqual(note);
+  });
+
+  test("a note left inside a tool entry by an earlier release is never read", async () => {
+    const { ws, admin } = await team();
+    const server = await connectedOAuth(ws, admin);
+    await db
+      .update(workspaceMcpServers)
+      .set({
+        tools: [
+          {
+            name: "search",
+            description: null,
+            unlistable: { tool: "old", hint: "readOnlyHint", value: "1" },
+          },
+        ] as never,
+      })
+      .where(eq(workspaceMcpServers.id, server.id));
+    const read = await store.get(ws, server.id);
+    expect(read?.tools).toEqual([{ name: "search", description: null }]);
+    expect(read?.toolsUnlistable).toBeNull();
+  });
+
+  test("a name and a hint value cut at an emoji register and read again; the row holds the list", async () => {
+    const { ws, admin } = await team();
+    const grin = "😀";
+    const remote = listingRemote([
+      {
+        name: "a".repeat(199) + grin,
+        annotations: { readOnlyHint: "a".repeat(198) + grin },
+      },
+      { name: "search", description: "d".repeat(1023) + grin },
+    ]);
+    const service = createWorkspaceMcpService({
+      authorization: createAuthorizationPolicy(),
+      store,
+      secretStoreOn: true,
+      remote,
+      serverUrlProblem: () => null,
+      serverNetwork: async () => ({ network: "public" }),
+      redirectUriFor: () => null,
+    });
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    const note = {
+      tool: "a".repeat(199),
+      hint: "readOnlyHint" as const,
+      value: `"${"a".repeat(198)}`,
+    };
+    const stored = () =>
+      db
+        .select({
+          tools: workspaceMcpServers.tools,
+          readAt: workspaceMcpServers.toolsReadAt,
+          unlistable: workspaceMcpServers.toolsUnlistable,
+        })
+        .from(workspaceMcpServers)
+        .where(eq(workspaceMcpServers.id, registered.id));
+    for (const answered of [
+      registered,
+      await service.refreshTools(caller, registered.id),
+    ]) {
+      expect(answered.tools_unlistable).toEqual(note);
+      expect(answered.tools_read_at).not.toBeNull();
+    }
+    const [row] = await stored();
+    expect(row?.tools).toEqual([
+      { name: "search", description: "d".repeat(1023) },
+    ]);
+    expect(row?.readAt).not.toBeNull();
+    expect(row?.unlistable).toEqual(note);
   });
 
   test("a refresh stores what it decided under the lock", async () => {

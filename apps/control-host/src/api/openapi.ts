@@ -6563,7 +6563,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "refreshWorkspaceMcpTools",
     tag: "Workspace settings",
     summary: "Read a workspace MCP server's tools again",
-    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in \`tools_skipped\`. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean: a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.`,
+    description: `${WORKSPACE_MCP_MANAGERS} Lists the server's tools with its stored credential. A tool whose name cannot be an MCP tool name, and any past 200, is left out and counted in \`tools_skipped\`. \`tools_unlistable\` names the first listed tool, left out or not, with a \`readOnlyHint\`, \`destructiveHint\`, \`idempotentHint\` or \`openWorldHint\` that is not a boolean, or with \`annotations\` that is present and not an object (\`hint\` is then \`annotations\`): a session's MCP client refuses the whole list over it, so sessions get none of the server's tools. Its name and its value as JSON are cut at 200 characters; it is null for a list sessions can read. A server not connected answers 400.`,
     auth: "session",
     success: {
       status: 200,

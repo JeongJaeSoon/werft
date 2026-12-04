@@ -231,8 +231,12 @@ export const workspaceMcpKo = {
     "{name}의 도구 권한은 바뀐 것이 없습니다.",
   "workspaceMcp.toolRules.dropped":
     "서버에서 사라진 도구를 초안에서 뺐습니다: {name}",
+  "workspaceMcp.toolRules.droppedMany":
+    "도구 {count}개({names})가 서버에서 사라져 초안에서 뺐습니다",
   "workspaceMcp.toolRules.unlistable":
     "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 {hint} 값이 true나 false가 아닙니다: {value}",
+  "workspaceMcp.toolRules.unlistableAnnotations":
+    "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 annotations가 객체가 아닙니다: {value}",
   "workspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
@@ -499,8 +503,12 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Nothing changed in the tool access of {name}.",
   "workspaceMcp.toolRules.dropped":
     "Removed from your draft, as the server no longer lists it: {name}",
+  "workspaceMcp.toolRules.droppedMany":
+    "Removed from your draft, as the server no longer lists these {count} tools: {names}",
   "workspaceMcp.toolRules.unlistable":
     "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The {hint} of tool {tool} is not true or false: {value}",
+  "workspaceMcp.toolRules.unlistableAnnotations":
+    "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The annotations of tool {tool} are not an object: {value}",
   "workspaceMcp.error.tool_unknown":
     "A tool is not in the server's tool list. Read the tools again, then save.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
@@ -772,8 +780,12 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "{name} のツールの権限に変更はありません。",
   "workspaceMcp.toolRules.dropped":
     "サーバーから消えたツールを下書きから外しました: {name}",
+  "workspaceMcp.toolRules.droppedMany":
+    "サーバーから消えたツール {count} 個({names})を下書きから外しました",
   "workspaceMcp.toolRules.unlistable":
     "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の {hint} が true でも false でもありません: {value}",
+  "workspaceMcp.toolRules.unlistableAnnotations":
+    "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の annotations がオブジェクトではありません: {value}",
   "workspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",

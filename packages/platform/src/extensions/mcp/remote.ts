@@ -17,6 +17,7 @@ import {
   type WorkspaceMcpTokens,
   type WorkspaceMcpUnlistableTool,
 } from "../ports/workspace-mcp-store.ts";
+import { cutText } from "./cut-text.ts";
 
 // Everything control-host says to a remote MCP server and its authorization
 // server itself. No upstream body is
@@ -748,8 +749,9 @@ export async function listTools(
         unlistable === null ? unlistableToolHint(tool) : null;
       if (badHint !== null) {
         unlistable = {
-          tool: (name ?? "").slice(0, WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
-          ...badHint,
+          tool: cutText(name ?? "", WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
+          hint: badHint.hint,
+          value: cutText(badHint.value, WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
         };
       }
       if (
@@ -768,7 +770,7 @@ export async function listTools(
         description:
           description === null
             ? null
-            : description.slice(0, WORKSPACE_MCP_TOOL_DESCRIPTION_MAX),
+            : cutText(description, WORKSPACE_MCP_TOOL_DESCRIPTION_MAX),
         // Only an explicit true: a tool that says nothing may write.
         readOnly: isRecord(annotations) && annotations.readOnlyHint === true,
       });

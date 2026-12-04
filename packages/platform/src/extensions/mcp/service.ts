@@ -594,6 +594,29 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     }
   }
 
+  /**
+   * The first read of a new server's tools. A failure that is not the
+   * server's own would leave it connected and never read, so the
+   * registration is undone before the failure goes on.
+   */
+  async function readNewServer(
+    record: WorkspaceMcpServerRecord,
+    check: ManagerCheck,
+  ): Promise<WorkspaceMcpServerRecord> {
+    try {
+      return await readTools(record, check);
+    } catch (error) {
+      await store
+        .delete({
+          ...check,
+          workspaceId: record.workspaceId,
+          serverId: record.id,
+        })
+        .catch(() => undefined);
+      throw error;
+    }
+  }
+
   return {
     credentialFor,
 
@@ -688,7 +711,7 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
         case "created":
           return view(
             body.auth_kind !== "oauth"
-              ? await readTools(result.record, check)
+              ? await readNewServer(result.record, check)
               : result.record,
           );
         case "name_taken":

@@ -33,23 +33,36 @@ export const MCP_TOOL_HINTS = [
 ] as const;
 export type McpToolHint = (typeof MCP_TOOL_HINTS)[number];
 
-/** The first hint of a listed tool that fails an MCP client's list, its value as JSON. */
+/** What a note names: one of the hints, or `annotations` itself when it is not an object. */
+export const WORKSPACE_MCP_UNLISTABLE_HINTS = [
+  ...MCP_TOOL_HINTS,
+  "annotations",
+] as const;
+export type WorkspaceMcpUnlistableHint =
+  (typeof WORKSPACE_MCP_UNLISTABLE_HINTS)[number];
+
+/**
+ * What a listed tool has that fails an MCP client's list, its value as whole
+ * JSON: `annotations` that is present and not an object, else the first hint
+ * that is not a boolean.
+ */
 export function unlistableToolHint(
   tool: unknown,
-): { hint: McpToolHint; value: string } | null {
+): { hint: WorkspaceMcpUnlistableHint; value: string } | null {
   if (typeof tool !== "object" || tool === null) return null;
   const annotations: unknown = (tool as { annotations?: unknown }).annotations;
-  if (typeof annotations !== "object" || annotations === null) return null;
+  if (annotations === undefined) return null;
+  if (
+    typeof annotations !== "object" ||
+    annotations === null ||
+    Array.isArray(annotations)
+  ) {
+    return { hint: "annotations", value: String(JSON.stringify(annotations)) };
+  }
   for (const hint of MCP_TOOL_HINTS) {
     const value: unknown = (annotations as Record<string, unknown>)[hint];
     if (value === undefined || typeof value === "boolean") continue;
-    return {
-      hint,
-      value: String(JSON.stringify(value)).slice(
-        0,
-        WORKSPACE_MCP_UNLISTABLE_TEXT_MAX,
-      ),
-    };
+    return { hint, value: String(JSON.stringify(value)) };
   }
   return null;
 }
@@ -148,13 +161,14 @@ export const workspaceMcpToolSchema = z
   .strict();
 
 /**
- * A tool whose hint is not a boolean, so sessions cannot read the server's
- * tool list at all; the name and value are the server's, cut short.
+ * A tool whose hint is not a boolean, or whose annotations are not an object,
+ * so sessions cannot read the server's tool list at all; the name and value
+ * are the server's, cut short.
  */
 export const workspaceMcpUnlistableSchema = z
   .object({
     tool: z.string().max(WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
-    hint: z.enum(MCP_TOOL_HINTS),
+    hint: z.enum(WORKSPACE_MCP_UNLISTABLE_HINTS),
     /** The value as JSON. */
     value: z.string().max(WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
   })
