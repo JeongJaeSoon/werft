@@ -553,6 +553,42 @@ function purgeScene(person: () => Principal): MemoryScene {
   };
 }
 
+/**
+ * The index file is merged with what it last held even when deleted. One
+ * that cannot be lined up with a deleted file has nothing in the folder to
+ * be held apart from.
+ */
+const deletedIndexScene: MemoryScene = {
+  name: "an index file rewritten whole after another session deleted it is written as its session left it: nothing is held apart from a file the folder does not have",
+  async run(h) {
+    const agent = await agentOf(h);
+    const [a, b] = [await agent.session(), await agent.session()];
+    const mine = rewritten("b", 3_000).join("");
+    await h.memory.harvest(await a.turn(), [
+      put("MEMORY.md", rewritten("s", 3_000).join("")),
+    ]);
+    await h.memory.harvest(await a.turn(), [put("MEMORY.md", null, 1)]);
+    return {
+      answer: await h.memory.harvest(await b.turn(), [
+        put("MEMORY.md", mine, 1),
+      ]),
+      nowIsMine: (await agent.fileNow("MEMORY.md"))?.body === mine,
+      revisions: await agent.revisions("MEMORY.md"),
+      refusals: await agent.refusals(),
+    };
+  },
+  expected: {
+    answer: {
+      files: [
+        { path: "MEMORY.md", outcome: "accepted", revision: 2, body: null },
+      ],
+    },
+    nowIsMine: true,
+    revisions: ["1 clean", "2 clean"],
+    refusals: [],
+  },
+};
+
 /** The scenes of a harvest sent again and of a deletion, with what each comes to. */
 export function memoryScenes(person: () => Principal): MemoryScene[] {
   return [
@@ -601,6 +637,7 @@ export function memoryScenes(person: () => Principal): MemoryScene[] {
       1_155,
       (base) => ["s0x\n", ...base.slice(1)],
     ),
+    deletedIndexScene,
     ...keyScenes,
     purgeScene(person),
   ];

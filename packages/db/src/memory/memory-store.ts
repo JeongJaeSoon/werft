@@ -529,7 +529,11 @@ async function harvestIn(
           : ((await revisionBody(db, doc.id, file.baseRevision)) ?? "");
       const both = merge({ current, base, mine: body });
       if (both === null) {
-        apart = { revision: doc.currentRevision, body: current };
+        // A deleted file leaves the folder nothing to keep in its place:
+        // this session's is written as it left it.
+        if (state === "active") {
+          apart = { revision: doc.currentRevision, body: current };
+        }
       } else {
         unmerged = both.unmerged;
         body = both.body;
