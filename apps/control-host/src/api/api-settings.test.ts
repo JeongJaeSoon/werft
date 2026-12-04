@@ -120,6 +120,7 @@ function outOfRange(setting: ListedSetting): fc.Arbitrary<SettingValue> {
     case "seconds":
       return fc.oneof(
         as("blank", blank),
+        as("the floor", fc.constant(String(setting.above))),
         as(
           "at or under the floor",
           fc.integer({ min: 0, max: setting.above }).map(String),
@@ -205,6 +206,10 @@ function inRange(setting: ListedSetting): fc.Arbitrary<SettingValue> {
     case "seconds":
       return fc.oneof(
         as("maximum", fc.constant(String(setting.max))),
+        as(
+          "just over the floor",
+          fc.constantFrom(`${setting.above}.5`, String(setting.above + 1)),
+        ),
         as(
           "over the floor",
           fc.integer({ min: setting.above + 1, max: setting.max }).map(String),
