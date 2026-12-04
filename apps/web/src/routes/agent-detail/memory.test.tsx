@@ -366,6 +366,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     const list = (await screen.findByRole("table", {
       name: "따로 둔 기록",
     })) as HTMLElement;
+    expect(screen.getByRole("heading", { name: "따로 둔 기록" })).toBeTruthy();
     const [apart, held] = within(list).getAllByRole("row").slice(1);
     expect(apart?.textContent).toContain("plan.md");
     expect(apart?.textContent).toContain("다른 세션의 변경과 맞출 수 없음");
@@ -420,10 +421,13 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     });
     await screen.findByText("받지 않은 기록이 없습니다");
     await waitFor(() => expect(read).toBe(1));
+    // The answer is in by now; an alert drawn from it would be too.
+    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.queryByText(/MEMORY\.md가/)).toBeNull();
   });
 
   test("an api without the held list shows the refusals alone", async () => {
+    let held = 0;
     renderAt(TAB, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, me()),
@@ -440,13 +444,18 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
           ],
           next_cursor: null,
         }),
-      [`GET ${HELD}`]: () => apiError(404, "NOT_FOUND", "Resource not found"),
+      [`GET ${HELD}`]: () => {
+        held += 1;
+        return apiError(404, "NOT_FOUND", "Resource not found");
+      },
     });
     await rowsOf(1);
+    await waitFor(() => expect(held).toBe(1));
     await waitFor(() =>
-      expect(screen.queryByText("따로 둔 기록을 불러오는 중")).toBeNull(),
+      expect(
+        screen.queryByRole("heading", { name: "따로 둔 기록" }),
+      ).toBeNull(),
     );
     expect(screen.queryByRole("table", { name: "따로 둔 기록" })).toBeNull();
-    expect(screen.queryByText("따로 둔 기록")).toBeNull();
   });
 });
