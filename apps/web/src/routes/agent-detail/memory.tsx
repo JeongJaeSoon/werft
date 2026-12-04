@@ -1,17 +1,39 @@
-import { infiniteQueryOptions, useInfiniteQuery } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   ListMemoryHarvestRefusalsResponse,
+  ListMemoryHeldRevisionsResponse,
   MemoryHarvestRefusalItem,
+  MemoryHeldRevisionItem,
+  MemoryHeldRevisionResponse,
+  MemoryIndexResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
+  Alert,
+  Button,
+  CodeBlock,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
   EmptyState,
   GridTable,
   GridTableCell,
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
+  Link,
   RowLines,
   Section,
   Skeleton,
@@ -61,16 +83,37 @@ const REASON_LABEL = {
   turn_not_read_write: "agent.memory.reason.turn_not_read_write",
 } as const satisfies Record<Refusal["reason"], MessageKey>;
 
+// Which body was over a file's size; a row without a cause is from before
+// the server recorded one.
+const SIZE_CAUSE_LABEL = {
+  handed_in: "agent.memory.reason.size.handed_in",
+  merged: "agent.memory.reason.size.merged",
+  held_apart: "agent.memory.reason.size.held_apart",
+} as const satisfies Record<NonNullable<Refusal["cause"]>, MessageKey>;
+
+type Held = MemoryHeldRevisionItem;
+
+const HELD_CAUSE_LABEL = {
+  held_apart: "agent.memory.held.cause.held_apart",
+  instructions: "agent.memory.held.cause.instructions",
+} as const satisfies Record<Held["cause"], MessageKey>;
+
 // Format, separator, control and private-use characters: a recorded name may
 // carry one meant to reorder or hide what is drawn beside it.
 const UNDRAWN = /[\p{Cc}\p{Cf}\p{Co}\p{Zl}\p{Zp}]/gu;
 
+const named = (char: string) =>
+  `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`;
+
 /** The path with every character that is not drawn as itself named instead. */
 export function shownPath(path: string): string {
-  return path.replace(
-    UNDRAWN,
-    (char) =>
-      `⟨U+${(char.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`,
+  return path.replace(UNDRAWN, named);
+}
+
+/** A body drawn the same way, its line breaks and tabs kept. */
+export function shownBody(body: string): string {
+  return body.replace(UNDRAWN, (char) =>
+    char === "\n" || char === "\t" ? char : named(char),
   );
 }
 
@@ -95,6 +138,46 @@ function refusalPagesQuery(
       ) as Promise<ListMemoryHarvestRefusalsResponse>,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_cursor,
+    enabled,
+    retry: false,
+  });
+}
+
+function heldPagesQuery(client: ApiClient, agentId: string, enabled: boolean) {
+  return infiniteQueryOptions({
+    queryKey: scopedKey(client, "agent-memory-held", agentId),
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        client.GET("/v1/agents/{id}/memory/held", {
+          params: {
+            path: { id: agentId },
+            query: {
+              limit: REFUSAL_PAGE_SIZE,
+              ...(pageParam ? { cursor: pageParam } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListMemoryHeldRevisionsResponse>,
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    enabled,
+    retry: false,
+  });
+}
+
+function memoryIndexQuery(
+  client: ApiClient,
+  agentId: string,
+  enabled: boolean,
+) {
+  return queryOptions({
+    queryKey: scopedKey(client, "agent-memory-index", agentId),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/memory/index", {
+          params: { path: { id: agentId } },
+        }),
+      ) as Promise<MemoryIndexResponse>,
     enabled,
     retry: false,
   });
@@ -133,44 +216,298 @@ export function MemoryTab({
   // 404 here is an older api that does not list this yet.
   const unavailable = isApiError(pages.error) && pages.error.status === 404;
   return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <Section
+        className="min-w-0"
+        title={t("agent.memory.title")}
+        description={t("agent.memory.hint")}
+      >
+        <IndexNotice agentId={agentId} enabled={manages && mounted} />
+        {forbidden ? (
+          <Text variant="sub">{t("agent.memory.forbidden")}</Text>
+        ) : unavailable ? (
+          <EmptyState
+            framed
+            size="sm"
+            title={t("agent.memory.unavailable.title")}
+            description={t("agent.memory.unavailable.body")}
+          />
+        ) : pages.isPending ? (
+          <Skeleton lines={3} label={t("agent.memory.loading")} />
+        ) : pages.error &&
+          !pages.data?.pages.some((one) => one.items.length > 0) ? (
+          <LoadFailure
+            error={pages.error}
+            onRetry={() => void pages.refetch()}
+          />
+        ) : listed.items.length === 0 ? (
+          <EmptyState
+            framed
+            size="sm"
+            title={t("agent.memory.empty")}
+            description={t("agent.memory.emptyHint")}
+          />
+        ) : (
+          <div
+            aria-busy={listed.busy}
+            data-busy={listed.busy}
+            className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
+          >
+            <RefusalTable rows={listed.items} />
+            <CursorListFailure list={pages} page={listed} />
+            <ListPagination list={listed} />
+          </div>
+        )}
+      </Section>
+      {forbidden || unavailable ? null : (
+        <HeldSection agentId={agentId} enabled={manages && mounted} />
+      )}
+    </div>
+  );
+}
+
+/** Said when the index file is longer than what a session loads of it. */
+function IndexNotice({
+  agentId,
+  enabled,
+}: {
+  readonly agentId: string;
+  readonly enabled: boolean;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const index = useQuery(memoryIndexQuery(client, agentId, enabled)).data
+    ?.index;
+  if (!index?.over) return null;
+  const count = new Intl.NumberFormat(locale);
+  return (
+    <Alert variant="amber" data-status="index-over">
+      <output>
+        {t("agent.memory.index.over", {
+          lines: count.format(index.lines),
+          bytes: count.format(index.bytes),
+        })}
+      </output>
+    </Alert>
+  );
+}
+
+/**
+ * Revisions kept outside the folder, newest first: when, why, which path and
+ * whose turn, each body read one at a time. Nothing here lets one in.
+ */
+function HeldSection({
+  agentId,
+  enabled,
+}: {
+  readonly agentId: string;
+  readonly enabled: boolean;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [page, setPage] = useState(1);
+  const pages = useInfiniteQuery(heldPagesQuery(client, agentId, enabled));
+  const listed = useCursorPage({
+    list: pages,
+    page,
+    pageSize: REFUSAL_PAGE_SIZE,
+    onPageChange: setPage,
+  });
+  // An api from before this list answers 404; the refusals above say the rest.
+  if (isApiError(pages.error) && pages.error.status === 404) return null;
+  return (
     <Section
       className="min-w-0"
-      title={t("agent.memory.title")}
-      description={t("agent.memory.hint")}
+      title={t("agent.memory.held.title")}
+      description={t("agent.memory.held.hint")}
     >
-      {forbidden ? (
-        <Text variant="sub">{t("agent.memory.forbidden")}</Text>
-      ) : unavailable ? (
-        <EmptyState
-          framed
-          size="sm"
-          title={t("agent.memory.unavailable.title")}
-          description={t("agent.memory.unavailable.body")}
-        />
-      ) : pages.isPending ? (
-        <Skeleton lines={3} label={t("agent.memory.loading")} />
+      {pages.isPending ? (
+        <Skeleton lines={2} label={t("agent.memory.held.loading")} />
       ) : pages.error &&
         !pages.data?.pages.some((one) => one.items.length > 0) ? (
         <LoadFailure error={pages.error} onRetry={() => void pages.refetch()} />
       ) : listed.items.length === 0 ? (
-        <EmptyState
-          framed
-          size="sm"
-          title={t("agent.memory.empty")}
-          description={t("agent.memory.emptyHint")}
-        />
+        <Text variant="sub">{t("agent.memory.held.empty")}</Text>
       ) : (
         <div
           aria-busy={listed.busy}
           data-busy={listed.busy}
           className="flex min-w-0 flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
         >
-          <RefusalTable rows={listed.items} />
+          <HeldTable agentId={agentId} rows={listed.items} />
           <CursorListFailure list={pages} page={listed} />
           <ListPagination list={listed} />
         </div>
       )}
     </Section>
+  );
+}
+
+// Time | why | path | turn | body.
+const HELD_COLUMNS =
+  "max-content minmax(0,1fr) minmax(0,1.5fr) max-content max-content";
+const HELD_ALIGN = ["start", "start", "start", "start", "end"] as const;
+
+function HeldTable({
+  agentId,
+  rows,
+}: {
+  readonly agentId: string;
+  readonly rows: readonly Held[];
+}) {
+  const { t, locale } = useI18n();
+  const column = {
+    time: t("agent.memory.column.time"),
+    reason: t("agent.memory.column.reason"),
+    path: t("agent.memory.column.path"),
+    session: t("agent.memory.held.column.session"),
+    body: t("agent.memory.held.column.body"),
+  };
+  return (
+    <GridTable
+      aria-label={t("agent.memory.held.title")}
+      columns={HELD_COLUMNS}
+      align={HELD_ALIGN}
+      narrowAt={640}
+      narrowCards={true}
+      framed={true}
+    >
+      <GridTableHeader>
+        <GridTableColumnHeader>{column.time}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.reason}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.path}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.session}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.body}</GridTableColumnHeader>
+      </GridTableHeader>
+      {rows.map((row) => (
+        <GridTableRow key={`${row.document_id}:${row.revision}`}>
+          <GridTableCell>
+            <TableTime value={row.created_at} locale={locale} />
+          </GridTableCell>
+          <GridTableCell cardLabel={column.reason} className="min-w-0">
+            <Text as="span" className="min-w-0 whitespace-normal">
+              {t(
+                Object.hasOwn(HELD_CAUSE_LABEL, row.cause)
+                  ? HELD_CAUSE_LABEL[row.cause]
+                  : "agent.memory.reason.unknown",
+              )}
+            </Text>
+          </GridTableCell>
+          <GridTableCell cardLabel={column.path} className="min-w-0">
+            <Text
+              as="span"
+              dir="ltr"
+              translate="no"
+              className="min-w-0 wrap-anywhere font-mono"
+              title={shownPath(row.path)}
+            >
+              {shownPath(row.path)}
+            </Text>
+          </GridTableCell>
+          <GridTableCell cardLabel={column.session}>
+            {row.session_id ? (
+              <Link asChild variant="table">
+                <RouterLink
+                  to="/sessions/$id"
+                  params={{ id: row.session_id }}
+                  title={row.session_id}
+                >
+                  {row.turn_id === null
+                    ? t("agent.memory.held.session")
+                    : t("agent.memory.held.turn", { turn: row.turn_id })}
+                </RouterLink>
+              </Link>
+            ) : (
+              <Text as="span" variant="meta">
+                {t("agent.memory.held.noSession")}
+              </Text>
+            )}
+          </GridTableCell>
+          <GridTableCell cardLabel={column.body}>
+            <HeldBody agentId={agentId} row={row} />
+          </GridTableCell>
+        </GridTableRow>
+      ))}
+    </GridTable>
+  );
+}
+
+/** One held revision's body, read when its dialog opens. */
+function HeldBody({
+  agentId,
+  row,
+}: {
+  readonly agentId: string;
+  readonly row: Held;
+}) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const [open, setOpen] = useState(false);
+  const read = useQuery({
+    queryKey: scopedKey(
+      client,
+      "agent-memory-held-body",
+      agentId,
+      row.document_id,
+      String(row.revision),
+    ),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/agents/{id}/memory/held/{document_id}/{revision}", {
+          params: {
+            path: {
+              id: agentId,
+              document_id: row.document_id,
+              revision: row.revision,
+            },
+          },
+        }),
+      ) as Promise<MemoryHeldRevisionResponse>,
+    enabled: open,
+    retry: false,
+  });
+  const path = shownPath(row.path);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={t("agent.memory.held.viewOf", { path })}
+        >
+          {t("agent.memory.held.view")}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]">
+        <DialogHeader>
+          <DialogTitle>
+            <span dir="ltr" translate="no" className="wrap-anywhere font-mono">
+              {path}
+            </span>
+          </DialogTitle>
+          <DialogDescription>
+            {t("agent.memory.held.bodyHint", { revision: row.revision })}
+          </DialogDescription>
+        </DialogHeader>
+        {read.isPending ? (
+          <Skeleton lines={4} label={t("agent.memory.held.bodyLoading")} />
+        ) : read.error ? (
+          <LoadFailure error={read.error} onRetry={() => void read.refetch()} />
+        ) : (
+          <CodeBlock dir="ltr" translate="no">
+            {shownBody(read.data.body)}
+          </CodeBlock>
+        )}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type="button" variant="outline">
+              {t("agent.memory.held.close")}
+            </Button>
+          </DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -205,9 +542,13 @@ function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
         const reasonKey: MessageKey =
           row.path === WHOLE_TURN_PATH && row.reason === "path"
             ? "agent.memory.reason.folderUnread"
-            : Object.hasOwn(REASON_LABEL, row.reason)
-              ? REASON_LABEL[row.reason]
-              : "agent.memory.reason.unknown";
+            : row.reason === "size" &&
+                row.cause != null &&
+                Object.hasOwn(SIZE_CAUSE_LABEL, row.cause)
+              ? SIZE_CAUSE_LABEL[row.cause]
+              : Object.hasOwn(REASON_LABEL, row.reason)
+                ? REASON_LABEL[row.reason]
+                : "agent.memory.reason.unknown";
         const path =
           row.path === WHOLE_TURN_PATH
             ? t("agent.memory.wholeTurn")

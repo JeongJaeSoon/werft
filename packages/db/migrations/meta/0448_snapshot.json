@@ -1,6 +1,6 @@
 {
-  "id": "e852cca5-2e61-4158-a551-b62de3e0deb9",
-  "prevId": "b62f85a2-dcba-4fa2-8a4d-0a55af9bb1ef",
+  "id": "62efbb0f-18f7-4fa3-9a0f-722531cca79d",
+  "prevId": "e852cca5-2e61-4158-a551-b62de3e0deb9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12967,6 +12967,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "cause": {
+          "name": "cause",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "session_id": {
           "name": "session_id",
           "type": "uuid",
@@ -13064,6 +13070,10 @@
         "memory_harvest_refusals_reason_check": {
           "name": "memory_harvest_refusals_reason_check",
           "value": "\"memory_harvest_refusals\".\"reason\" IN ('path', 'size', 'file_count', 'folder_size', 'secret', 'variable_value', 'sources_overflow', 'source_deleted', 'check_failed', 'no_turn', 'other_agent', 'memory_off', 'memory_not_mounted', 'turn_not_read_write')"
+        },
+        "memory_harvest_refusals_cause_check": {
+          "name": "memory_harvest_refusals_cause_check",
+          "value": "\"memory_harvest_refusals\".\"cause\" IS NULL OR (\"memory_harvest_refusals\".\"reason\" = 'size' AND \"memory_harvest_refusals\".\"cause\" IN ('handed_in', 'merged', 'held_apart'))"
         },
         "memory_harvest_refusals_path_check": {
           "name": "memory_harvest_refusals_path_check",
