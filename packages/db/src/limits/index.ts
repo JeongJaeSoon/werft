@@ -2,4 +2,3 @@
 // only the names other domains use, not a barrel over the directory.
 export { lateReportJoin } from "./budget-accounts.ts";
 export { expireTurnCalls } from "./conversation-calls.ts";
-export { deleteExchangesOfSessions } from "./provider-exchanges.ts";

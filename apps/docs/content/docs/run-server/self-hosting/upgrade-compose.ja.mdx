@@ -113,7 +113,7 @@ upgrade のあと、同じ Compose ネットワークに置いた内部のモデ
 
 現在のロールバック下限は `v0.2.0` です。このリリースの migration `0270` がプロファイルのデータを消すため、それより前のイメージには戻しません([プロファイル削除のロールバック下限](#프로필-제거의-롤백-하한))。その後に変更履歴が戻せないと書いたリリースがあれば、そのリリースが下限です。下限より前に戻す必要があれば、アップグレード前のバックアップから DB を復元します。rollback を考える前に影響セッションを読み取り SQL で数え、データを失わずに roll-forward できるかを先に判断します。
 
-**アップグレードの下限。** `v0.3.0` 以前から直接上げるアップグレードはサポートしません。`v0.4.0` より前のイメージが作ったチェックポイントの一部(多くは `v0.4.0` より前に作成したセッションのもの)はもう復元せず、そのセッションは `recovery_required` になります([変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md))。`v0.6.0` より前のリリースからは、まず `v0.6.0` から `v0.6.2` までのリリースに上げ、[起動時の整理をなくしたリリース](#시작-때-정리를-지운-릴리스)に従います。`v0.5.0` より前のインストールは、その前に [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)のとおり `v0.5.0` まで上げます。
+**アップグレードの下限。** `v0.3.0` 以前から直接上げるアップグレードはサポートしません。`v0.4.0` より前のイメージが作ったチェックポイントの一部(多くは `v0.4.0` より前に作成したセッションのもの)はもう復元せず、そのセッションは `recovery_required` になります([変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md))。`v0.6.0` より前のリリースからは、まず `v0.6.0` から `v0.6.2` までのリリースに上げ、[起動時の整理をなくしたリリース](#시작-때-정리를-지운-릴리스)に従います。`v0.6.4` より前のリリースからは、まず `v0.6.4` から `v0.6.7` までのリリースに上げ、[Codex の整理をなくしたリリース](#codex-정리를-지운-릴리스)の三つの数がすべて 0 であることを確かめてから、このリリースに上げます。`v0.5.0` より前のインストールは、その前に [2. egress proxy → control-host → worker の順序](#2-egress-proxy--control-host--worker-순서)のとおり `v0.5.0` まで上げます。
 
 GitHub skill の出所に `access` 列が加わったリリース以降、`access = 'public'` の出所(App がインストールされていない公開リポジトリから読む skill)があれば、そのリリースより前のイメージに戻す前にその出所を削除します。以前のイメージはリポジトリがまだ公開かを確かめずに読みます。
 
@@ -374,6 +374,27 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 - 内部ネットワークとして登録していない接続のモデル一覧の読み取りは、アドレスの判定より前に、endpoint の host:port が credential allowlist(`EGRESS_CREDENTIAL_ALLOWLIST`。内部ネットワークの host は `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)にあるかを先に見ます。allowlist にない host は 400 `host_not_allowed` で終わり、`address_not_allowed` や `installation_hosts_pending` を出す段階までは進みません。二つの変数が両方空なら 400 `credential_allowlist_unset` です。
 
 **戻す場合。** API を `v0.6.2` に戻すと、保存された公開接続は判定し直されず、一覧も待たない。データは変わらない。このリリースの egress proxy は古い API の下でも自身の interface アドレスに解決される upstream を拒否するが、他の構成要素のアドレスを拒否するのは API だけである。
+
+<a id="codex-정리를-지운-릴리스" />
+### Codex の整理をなくしたリリース
+
+`v0.6.4` から `v0.6.7` までの api は、起動時とその後 10 分ごとに保存済みの Codex の記録(接続とそのキー、release、セッションとそれに付く記録、有効化の記録)を削除していた。このリリースの api にはその整理がない。そのため上げる前に整理が終わったことを確かめる。
+
+1. `v0.6.4` より前のリリースから上げる場合は、まず `v0.6.4` から `v0.6.7` までのリリースに上げる。
+2. すべての control-host の役割(api、scheduler、slack など)がそのリリースで動いていることを確かめる。以前のイメージが一緒に動いていると、整理が終わった後も Codex の記録を書くことがある。
+3. 下の三つの数がすべて 0 であることを確かめる。これが基準である。0 でなければ api を一度起動し直すか 10 分待ってから、もう一度確かめる。api のログの最後の `Stored Codex rows deleted` の行の `failed` が 0 でなければ残りがあるので、その行の `failures` を見る。
+4. 三つの数がすべて 0 になったら、このリリースに上げる。0 でないまま上げると、残った Codex の記録は二度と削除されない。その記録から動くものはないが、接続のキーとセッションの記録が DB に残る。
+
+```sql
+SELECT
+  (SELECT count(*) FROM provider_connections
+    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
+  (SELECT count(*) FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
+  (SELECT count(*) FROM sessions
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+      OR runtime_engine = 'codex') AS codex_sessions;
+```
 
 <a id="시작-때-정리를-지운-릴리스" />
 ### 起動時の整理をなくしたリリース

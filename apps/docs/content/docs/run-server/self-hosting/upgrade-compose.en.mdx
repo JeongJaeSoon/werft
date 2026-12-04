@@ -113,7 +113,7 @@ Before upgrading, read every [changelog](https://github.com/JeongJaeSoon/werft/b
 
 The current rollback floor is `v0.2.0`. Its migration `0270` deletes the profile data, so do not go back to older images ([Rollback floor of profile removal](#프로필-제거의-롤백-하한)). If the changelog marks a later release as irreversible, that release is the floor. To go back further than the floor, restore the database from the backup taken before the upgrade. Before considering a rollback, count the affected sessions with read-only SQL and decide first whether you can roll forward without losing data.
 
-**Upgrade floor.** Upgrading directly from `v0.3.0` or earlier is no longer supported. Some checkpoints taken by images from before `v0.4.0` (mostly those of sessions created before `v0.4.0`) are no longer restored, and their sessions go to `recovery_required` ([changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)). From a release before `v0.6.0`, first upgrade to a release from `v0.6.0` to `v0.6.2` and follow [Release that removes the start passes](#시작-때-정리를-지운-릴리스). An installation from before `v0.5.0` first goes up to `v0.5.0`, as [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) says.
+**Upgrade floor.** Upgrading directly from `v0.3.0` or earlier is no longer supported. Some checkpoints taken by images from before `v0.4.0` (mostly those of sessions created before `v0.4.0`) are no longer restored, and their sessions go to `recovery_required` ([changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)). From a release before `v0.6.0`, first upgrade to a release from `v0.6.0` to `v0.6.2` and follow [Release that removes the start passes](#시작-때-정리를-지운-릴리스). From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`, check that the three counts of [Release that removes the Codex cleanup](#codex-정리를-지운-릴리스) are all 0, then upgrade to this release. An installation from before `v0.5.0` first goes up to `v0.5.0`, as [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) says.
 
 From the release that adds the `access` column to GitHub skill sources: if a source has `access = 'public'` (a skill read from a public repository the App is not installed on), remove it before going back to an image older than that release. Older images read it without checking that the repository is still public.
 
@@ -374,6 +374,27 @@ If your installation does not need `WITH INHERIT TRUE`, leave it off the first l
 - For a connection not registered as on the internal network, the model list read checks before the address judgment that the endpoint's host:port is on the credential allowlist (`EGRESS_CREDENTIAL_ALLOWLIST`; a host on the internal network, `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`). A host that is not on it ends in 400 `host_not_allowed`, and never reaches the step that gives `address_not_allowed` or `installation_hosts_pending`. With both variables empty it is 400 `credential_allowlist_unset`.
 
 **Rolling back.** With the API back at `v0.6.2`, stored public connections are not judged again and nothing waits for the list. Data does not change. This release's egress proxy still refuses an upstream that resolves to its own interface addresses under the old API, but only the API refuses the other components' addresses.
+
+<a id="codex-정리를-지운-릴리스" />
+### Release that removes the Codex cleanup
+
+From `v0.6.4` through `v0.6.7`, the api deleted the stored Codex records (connections and their keys, releases, sessions with their records, activation records) when it started and every 10 minutes after. The api of this release has no such pass, so check that it is done before upgrading.
+
+1. From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`.
+2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write Codex records after the pass is done.
+3. Check that the three counts below are all 0. This is the test. If one is not, restart the api once or wait 10 minutes, then check again. When the `failed` of the last `Stored Codex rows deleted` line in the api log is not 0, something is left; read that line's `failures`.
+4. When all three are 0, upgrade to this release. If you upgrade with any of them above 0, the Codex records left are never deleted. Nothing runs from them, but the connections' keys and the session records stay in the database.
+
+```sql
+SELECT
+  (SELECT count(*) FROM provider_connections
+    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
+  (SELECT count(*) FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
+  (SELECT count(*) FROM sessions
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+      OR runtime_engine = 'codex') AS codex_sessions;
+```
 
 <a id="시작-때-정리를-지운-릴리스" />
 ### Release that removes the start passes
