@@ -20,6 +20,17 @@
 | --- | --- | --- | --- |
 | active | recovery_required (status failed, reason context_gap) | 실행이 사라진 것이 확인됐거나 새 worker가 claim했고, 열린 turn이 없고, 마지막으로 돈 turn을 덮는 checkpoint가 없다. 끊긴 turn은 돈 turn으로 세지 않는다 | scheduler(실행 종료 확인), worker의 claim |
 
+### 복원이 일으키는 전이
+
+세션이 checkpoint에서 다시 시작하는 길(resume, 새 worker의 복원)과 checkpoint를 잃은 경우가 일으키는 전이다. 사람의 복구 결정(`recovery_required`에서 나가는 전이)은 아래 절들이 다룬다.
+
+| 지금 상태 | 다음 상태 | 조건 | 누가 일으키나 |
+| --- | --- | --- | --- |
+| resuming | recovery_required (status failed). resume receipt는 `failed` | resume을 끝낼 수 없다. worker가 복원한 revision이 resume이 가리킨 것과 다르다(`worker-unit-of-work.ts:4545`), 복원 판정이 실패다(`failResumeAtomic`, `worker-unit-of-work.ts:4592`), 복원을 맡은 실행이 ready 전에 `RESUME_LAUNCH_LIMIT`(3)번 끝났거나 엔진이 설정에 필요한 기능이 없다(`worker-unit-of-work.ts:4926-4941, 5051`), 실행을 띄우는 일을 포기했다(`launch-quarantine.ts:128`), 어느 worker 이미지도 checkpoint를 열 수 없다(`restore-failures.ts:205-260`). 출처 `resume-control.ts:95-118`(`failResume`) | worker(복원 보고), scheduler(실행 종료 확인, launch 포기) |
+| resuming | paused (checkpoint 그대로). resume receipt는 `failed` | 복원할 worker가 시간 안에 자리를 얻지 못해 launch를 놓았다(`NO_CAPACITY`). 운영자 결정 없이 사용자가 나중에 다시 resume한다. 출처 `resume-control.ts:128-139`(`returnResumeToPaused`), `launch-quarantine.ts:198` | scheduler(`releaseForCapacity`) |
+| active (launch할 수 있는 상태) | recovery_required (status failed, 입력은 남는다) | worker가 ready 전에 끝난 launch가 `RESTORE_FAILURE_LIMIT`(3)번째이거나, checkpoint가 호환되지 않거나, 엔진에 필요한 기능이 없다. 그 전에는 active로 남고 backoff(30초, 60초) 뒤 다시 launch한다. 출처 `restore-failures.ts:131-147` | scheduler(실행 종료 확인, `recordStartupFailure`) |
+| closed가 아닌 어느 상태든, 복원할 checkpoint가 있는 세션 | recovery_required (status failed, 입력은 남는다) | 운영자가 객체 저장소가 checkpoint를 모두 잃었다고 받아들이고 `forget-lost-checkpoints`를 돌렸다. 세션의 checkpoint pointer가 폐기되고(`context_reset_checkpoint_revision`), 열린 pause·resume receipt는 `failed`다. 복원할 checkpoint가 없거나 `closed`인 세션은 그대로다. 출처 `checkpoint-store.ts:166-240`(`forgetLostCheckpoints`) | 운영자(`apps/control-host/src/api/forget-lost-checkpoints.ts`), 기동 때(`forgetLostCheckpointsAtStart`). sessions가 아니라 checkpoints 폴더가 세션 상태를 바꾼다 |
+
 ### 답을 기다리는 요청이 일으키는 전이
 
 실행 중에 사람의 답이 필요한 요청(pending request)이 오래 답을 받지 못하면 플랫폼이 turn을 park한다. 전이는 요청의 종류와 상관없이 같다.
