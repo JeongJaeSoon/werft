@@ -324,9 +324,7 @@ function unchangedScene(
       await h.memory.harvest(await a.turn(), [put(PLAN, texts.base)]);
       await h.memory.harvest(await c.turn(), [put(PLAN, texts.first, 1)]);
       const mine = await a.turn();
-      const answered = await h.memory.harvest(mine, [
-        put(PLAN, texts.mine, 1),
-      ]);
+      const answered = await h.memory.harvest(mine, [put(PLAN, texts.mine, 1)]);
       await h.memory.harvest(await b.turn(), [put(PLAN, texts.third, 2)]);
       const before = await memoryRowsOf(h, agent.agentId);
       const again = await h.memory.harvest(mine, [put(PLAN, texts.mine, 1)]);

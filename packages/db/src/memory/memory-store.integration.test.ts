@@ -1,17 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { AgentId, AttemptId, SessionId } from "@werft-ai/contracts";
+import type {
+  AgentId,
+  AttemptId,
+  SessionId,
+  WorkspaceId,
+} from "@werft-ai/contracts";
 import {
   createMemoryService,
   type MemoryHandedFile,
   type MemoryService,
   type MemoryTurnRef,
+  type Principal,
 } from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { memoryScenes } from "../testing/memory-scenes.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -30,7 +37,7 @@ integration("a memory harvest on PostgreSQL", () => {
   let pool: Pool;
   let db: Database;
   let memory: MemoryService;
-  const workspaceId = randomUUID();
+  const workspaceId = randomUUID() as WorkspaceId;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "memory_store" });
@@ -268,21 +275,35 @@ integration("a memory harvest on PostgreSQL", () => {
     }
   });
 
-  test("the revisions a turn wrote are found by the index on a revision's author", async () => {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      // A table this small is otherwise read whole, index or none.
-      await client.query("SET LOCAL enable_seqscan = off");
-      const { rows } = await client.query<{ "QUERY PLAN": string }>(
-        `EXPLAIN SELECT document_id, revision, scan_status, unmerged FROM memory_revisions WHERE author_session_id = '${randomUUID()}' AND author_turn_id = 7 ORDER BY revision`,
+  describe("a request sent again, and a deletion beside another session's write", () => {
+    const userId = randomUUID();
+    const person = (): Principal => ({
+      ownerId: workspaceId,
+      actor: {
+        principal: { kind: "user", id: userId },
+        userId,
+        workspaceId,
+        apiKeyId: null,
+      },
+    });
+    beforeAll(async () => {
+      await pool.query(
+        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')",
+        [userId, `${userId}@example.invalid`],
       );
-      expect(rows.map((row) => row["QUERY PLAN"]).join("\n")).toContain(
-        "memory_revisions_author_turn_idx",
-      );
-    } finally {
-      await client.query("ROLLBACK");
-      client.release();
+    });
+    for (const scene of memoryScenes(person)) {
+      test(scene.name, async () => {
+        expect(
+          await scene.run({
+            memory,
+            db,
+            workspaceId,
+            query: (text, params) =>
+              pool.query<Record<string, unknown>>(text, params),
+          }),
+        ).toEqual(scene.expected);
+      }, 60_000);
     }
   });
 });

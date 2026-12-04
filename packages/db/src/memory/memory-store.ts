@@ -196,7 +196,10 @@ async function answeredAgain(
   const path = file.path;
   if (kept.outcome === "accepted") {
     const [written] = await tx
-      .select({ body: memoryRevisions.body, unmerged: memoryRevisions.unmerged })
+      .select({
+        body: memoryRevisions.body,
+        unmerged: memoryRevisions.unmerged,
+      })
       .from(memoryRevisions)
       .where(
         and(
@@ -209,7 +212,12 @@ async function answeredAgain(
       // as the session left it.
       return written === undefined
         ? { path, outcome: "unchanged" }
-        : { path, outcome: "accepted", revision: kept.revision, body: written.body };
+        : {
+            path,
+            outcome: "accepted",
+            revision: kept.revision,
+            body: written.body,
+          };
     }
     return {
       path,

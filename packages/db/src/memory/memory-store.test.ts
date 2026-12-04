@@ -23,12 +23,12 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { memoryRowsOf, memoryScenes } from "../testing/memory-scenes.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
   sessionPinSqlValues,
 } from "../testing/spec-pins.ts";
-import { memoryRowsOf, memoryScenes } from "../testing/memory-scenes.ts";
 import { createPostgresMemoryStore } from "./memory-store.ts";
 
 // Built here, so no file holds a value shaped like a credential.
@@ -948,7 +948,8 @@ describe("an agent's memory folder in the database", () => {
         memory: forced,
         db,
         workspaceId,
-        query: (text: string, params?: unknown[]) => client.query(text, params),
+        query: (text: string, params?: unknown[]) =>
+          client.query<Record<string, unknown>>(text, params),
       };
       const line = fc.constantFrom(
         "- TODO",
@@ -1556,20 +1557,17 @@ describe("an agent's memory folder in the database", () => {
 
   describe("a request sent again, and a deletion beside another session's write", () => {
     for (const scene of memoryScenes(() => person)) {
-      test(
-        scene.name,
-        async () => {
-          expect(
-            await scene.run({
-              memory,
-              db,
-              workspaceId,
-              query: (text, params) => client.query(text, params),
-            }),
-          ).toEqual(scene.expected);
-        },
-        60_000,
-      );
+      test(scene.name, async () => {
+        expect(
+          await scene.run({
+            memory,
+            db,
+            workspaceId,
+            query: (text, params) =>
+              client.query<Record<string, unknown>>(text, params),
+          }),
+        ).toEqual(scene.expected);
+      }, 60_000);
     }
   });
 
