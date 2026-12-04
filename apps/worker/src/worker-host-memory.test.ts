@@ -554,8 +554,9 @@ describe("the agent's memory folder through the worker host", () => {
     older.gateway.enqueue("one", { memoryAccess: "read_write" });
     await older.worker.runLoop();
     expect(
-      older.gateway.releases.map((release) => release.memory_dropped),
-    ).toEqual([{ paths: ["notes.md"], more: 0 }, undefined]);
+      // `?? null`: toEqual reads a trailing undefined as no item at all.
+      older.gateway.releases.map((release) => release.memory_dropped ?? null),
+    ).toEqual([{ paths: ["notes.md"], more: 0 }, null]);
 
     for (const failure of [
       new WorkerGatewayRequestError(
@@ -592,7 +593,9 @@ describe("the agent's memory folder through the worker host", () => {
       failing.gateway.enqueue("one", { memoryAccess: "read_write" });
       await failing.worker.runLoop();
       expect(
-        failing.gateway.releases.map((release) => release.memory_dropped),
+        failing.gateway.releases.map(
+          (release) => release.memory_dropped ?? null,
+        ),
       ).toEqual([{ paths: ["notes.md"], more: 0 }]);
     }
   });
