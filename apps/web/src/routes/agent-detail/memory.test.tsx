@@ -200,7 +200,7 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
     });
     const [size, path] = (await rowsOf(2)) as [HTMLElement, HTMLElement];
     expect(size.textContent).toContain("col%FFx.md");
-    expect(size.textContent).toContain("32KiB 넘음");
+    expect(size.textContent).toContain("까닭을 기록하기 전의 거절(옛 판)");
     expect(size.textContent).not.toContain("기억 파일이 될 수 없는 경로");
     expect(path.textContent).toContain("col%FFx.md");
     expect(path.textContent).toContain("기억 파일이 될 수 없는 경로");
@@ -301,20 +301,70 @@ describe("에이전트 상세의 받지 않은 기억 기록", () => {
         }),
     });
     const [handed, merged, apart, old] = (await rowsOf(4)) as HTMLElement[];
-    expect(handed?.textContent).toContain("넘긴 본문이 32KiB를 넘음");
+    expect(handed?.textContent).toContain(
+      "넘긴 본문이 비어 있거나 32KiB를 넘음",
+    );
     expect(merged?.textContent).toContain(
       "다른 세션의 변경과 합친 본문이 32KiB를 넘음",
     );
     expect(apart?.textContent).toContain(
       "다른 세션의 변경과 맞출 수 없어 따로 둠",
     );
-    expect(old?.textContent).toContain(
-      "32KiB 넘음(옛 기록, 넘긴 본문인지 합친 본문인지 모름)",
-    );
+    expect(old?.textContent).toContain("까닭을 기록하기 전의 거절(옛 판)");
+    expect(old?.textContent).not.toContain("32KiB");
     for (const one of [handed, merged, apart]) {
-      expect(one?.textContent).not.toContain("옛 기록");
+      expect(one?.textContent).not.toContain("옛 판");
     }
   });
+
+  test.each([
+    [
+      "en",
+      "Not taken into memory",
+      "The handed-in text was empty or over 32 KiB",
+      "Refused before reasons were recorded (older version)",
+    ],
+    [
+      "ja",
+      "取り込まなかった記録",
+      "渡された本文が空、または32KiBを超えた",
+      "理由を記録する前の拒否（旧版）",
+    ],
+  ] as const)(
+    "%s 화면도 넘긴 본문과 옛 기록의 문구를 그대로 보인다",
+    async (locale, title, handedIn, older) => {
+      const at = "2026-12-03T00:00:00.000Z";
+      const row = (path: string, cause: string | null) => ({
+        path,
+        reason: "size",
+        cause,
+        first_at: at,
+        last_at: at,
+      });
+      renderAt(
+        TAB,
+        {
+          ...agentServer().routes,
+          "GET /v1/auth/me": () => json(200, me()),
+          [`GET ${REFUSALS}`]: () =>
+            json(200, {
+              items: [row("a.md", "handed_in"), row("d.md", null)],
+              next_cursor: null,
+            }),
+        },
+        locale,
+      );
+      const list = await screen.findByRole("table", { name: title });
+      const [handed, old] = await waitFor(() => {
+        const found = within(list).getAllByRole("row").slice(1);
+        expect(found.length).toBe(2);
+        return found;
+      });
+      expect(handed?.textContent).toContain(handedIn);
+      expect(old?.textContent).toContain(older);
+      expect(old?.textContent).not.toContain("32");
+    },
+  );
 
   test("a held revision shows when, why, its path and turn, and its body opens alone, read-only, with hidden characters named", async () => {
     const user = await setupUser();
