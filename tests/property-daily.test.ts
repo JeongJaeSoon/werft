@@ -241,6 +241,117 @@ describe("summarize drops workflow commands (its output is echoed to stdout)", (
   });
 });
 
+describe("summarize leaves no line that starts a workflow command, whatever precedes it in the log", () => {
+  const logOf = (...middle: string[]) =>
+    [
+      "::group::packages/a.test.ts:",
+      "error: Property failed after 3 tests",
+      ...middle,
+      "Shrunk 1 time(s)",
+      "(fail) p > q [1.00ms]",
+      "::endgroup::",
+      "Ran 1 test across 1 file. [5.00ms]",
+    ].join("\n");
+  // The header line reads PROPERTY_RUNS_MULTIPLIER from the environment.
+  const body = (log: string) =>
+    summarize("5", readBunLog(log), "failure", 1)
+      .split("\n")
+      .slice(2)
+      .join("\n");
+  const startingACommand = (text: string) =>
+    text
+      .split(/\r\n|\r|\n/)
+      .filter((line) => line.trimStart().startsWith("::"));
+  // The part of the summary around the fenced counterexample.
+  const expected = (path: string, fence: string[]) =>
+    [
+      "Ran: 1 tests in 1 files, 0.005 s. Files looked for: 1.",
+      "",
+      "### packages/a.test.ts",
+      "",
+      "**p > q**",
+      "",
+      "- seed: `5`",
+      `- path: \`${path}\``,
+      "- shrunk counterexample:",
+      "",
+      "```",
+      ...fence,
+      "```",
+      "",
+      "Replay:",
+      "",
+      "```",
+      `PROPERTY_SEED=5 PROPERTY_PATH=${path} bun test packages/a.test.ts -t "p q"`,
+      "```",
+      "",
+      "The fix puts each counterexample into that property's `examples`.",
+    ].join("\n");
+
+  test("a command after the counterexample's own prefix is left out", () => {
+    const text = body(
+      logOf(
+        `{ seed: 5, path: "2:1", endOnFailure: true }`,
+        "Counterexample: ::warning::x",
+        "kept",
+        "  ::stop-commands::x",
+      ),
+    );
+    expect(text).toBe(expected("2:1", ["kept"]));
+    expect(startingACommand(text)).toEqual([]);
+  });
+
+  test("so is one after the prefix and spaces", () => {
+    const text = body(
+      logOf(
+        `{ seed: 5, path: "2:1", endOnFailure: true }`,
+        "Counterexample:   ::add-mask::x",
+      ),
+    );
+    expect(text).toBe(expected("2:1", []));
+    expect(startingACommand(text)).toEqual([]);
+  });
+
+  test("so is one that follows a carriage return, alone or before a line feed", () => {
+    const text = body(
+      logOf(
+        `{ seed: 5, path: "2:1", endOnFailure: true }`,
+        "Counterexample: a\r::warning::x",
+        "b\r  ::add-mask::x",
+        "c\r",
+        "::stop-commands::x",
+        "d\r",
+        "e",
+      ),
+    );
+    expect(text).toBe(expected("2:1", ["a", "b", "c", "d", "e"]));
+    expect(startingACommand(text)).toEqual([]);
+  });
+
+  test("a command inside the seed and path line stays inside its line, or is left out", () => {
+    const inside = body(
+      logOf(
+        `{ seed: 5, path: "2:1::warning::x", endOnFailure: true }`,
+        "Counterexample: [1]",
+      ),
+    );
+    expect(inside).toBe(expected("2:1::warning::x", ["[1]"]));
+    expect(startingACommand(inside)).toEqual([]);
+
+    const split = body(
+      logOf(
+        `{ seed: 5, path: "2:1`,
+        '::add-mask::x", endOnFailure: true }',
+        "Counterexample: [1]",
+      ),
+    );
+    expect(split).toContain(
+      "**p > q**\n\n- not a property failure (no seed and path printed)\n- error: Property failed after 3 tests\n\nReplay:",
+    );
+    expect(startingACommand(split)).toEqual([]);
+  });
+});
+
 describe("the seed a property uses with no PROPERTY_SEED", () => {
   test("is 20261203", () => {
     const saved = [process.env.PROPERTY_SEED, process.env.PROPERTY_PATH];

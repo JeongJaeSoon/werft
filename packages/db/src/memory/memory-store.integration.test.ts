@@ -1,12 +1,24 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { AgentId, AttemptId, SessionId } from "@werft-ai/contracts";
-import { createMemoryService, type MemoryService } from "@werft-ai/platform";
+import type {
+  AgentId,
+  AttemptId,
+  SessionId,
+  WorkspaceId,
+} from "@werft-ai/contracts";
+import {
+  createMemoryService,
+  type MemoryHandedFile,
+  type MemoryService,
+  type MemoryTurnRef,
+  type Principal,
+} from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
+import { memoryScenes } from "../testing/memory-scenes.ts";
 import {
   makeFixtureRelease,
   SESSION_PIN_SQL_COLUMNS,
@@ -25,7 +37,7 @@ integration("a memory harvest on PostgreSQL", () => {
   let pool: Pool;
   let db: Database;
   let memory: MemoryService;
-  const workspaceId = randomUUID();
+  const workspaceId = randomUUID() as WorkspaceId;
 
   beforeAll(async () => {
     database = await createTempDatabase({ prefix: "memory_store" });
@@ -173,5 +185,125 @@ integration("a memory harvest on PostgreSQL", () => {
     expect(await refusalsOf(ref.agentId)).toEqual([
       { path: "boom.md", reason: "check_failed" },
     ]);
+  });
+
+  test("three sessions' hand-ins of one file, landing at once and each sent again after the others landed, write no revision more and are answered as they were", async () => {
+    const first = await readWriteTurn();
+    const { rows } = await pool.query<{ agent_release_id: string }>(
+      "SELECT agent_release_id FROM sessions WHERE id = $1",
+      [first.sessionId],
+    );
+    // Three more sessions of the agent, each with its attempt handed the folder.
+    const sessions: { sessionId: SessionId; attemptId: AttemptId }[] = [];
+    for (let at = 0; at < 3; at++) {
+      const sessionId = randomUUID() as SessionId;
+      await pool.query(
+        `INSERT INTO sessions (id, owner_id, workspace_id, agent_release_id, repository_mode, ${SESSION_PIN_SQL_COLUMNS}) VALUES ($1, $2::text, $2::uuid, $3, 'none', ${sessionPinSqlValues()})`,
+        [sessionId, workspaceId, rows[0]?.agent_release_id],
+      );
+      const attemptId = `att_${randomUUID()}` as AttemptId;
+      await pool.query(
+        "INSERT INTO attempts (id, session_id, execution_id, lease_epoch, execution_generation, auth_revision, state, lease_expires_at) VALUES ($1, $2, 'exe', 1, 1, 0, 'running', now())",
+        [attemptId, sessionId],
+      );
+      await memory.recordMount(attemptId, []);
+      sessions.push({ sessionId, attemptId });
+    }
+    const revisionsOf = async (path: string) =>
+      (
+        await pool.query<{ revision: number; body: string }>(
+          "SELECT r.revision, r.body FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 AND d.path = $2 ORDER BY r.revision",
+          [first.agentId, path],
+        )
+      ).rows;
+    const versions = [
+      // The first takes the one line out, the second writes three.
+      ["# Todo\n", "# Todo\n- TODO\n- TODO\n- TODO\n", "# Todo\n- TODO\n- a\n"],
+      [
+        "# Todo\n- TODO\n- a1\n",
+        "# Todo\n- TODO\n- call ops B\n",
+        "# Todo\n- done C\n- call ops C\n",
+      ],
+      [
+        "# Todo\n- done\n",
+        "# Todo\n- TODO\n- b\n- b\n",
+        "# Todo\n- TODO\n- TODO\n",
+      ],
+    ];
+    // Whichever lands first, each of the three writes a revision of its own.
+    await memory.harvest(
+      first,
+      versions.map((_, round) => ({
+        path: `todo-${round}.md`,
+        body: "# Todo\n- TODO\n",
+        baseRevision: null,
+      })),
+    );
+    for (const [round, bodies] of versions.entries()) {
+      const path = `todo-${round}.md`;
+      const handed: { turn: MemoryTurnRef; file: MemoryHandedFile }[] = [];
+      for (const [at, session] of sessions.entries()) {
+        await pool.query(
+          "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3)",
+          [session.sessionId, round + 1, session.attemptId],
+        );
+        handed.push({
+          turn: { ...session, agentId: first.agentId, turn: round + 1 },
+          file: { path, body: bodies[at] as string, baseRevision: 1 },
+        });
+      }
+      const send = () =>
+        Promise.all(
+          handed.map(({ turn, file }) => memory.harvest(turn, [file])),
+        );
+      const answers = await send();
+      const landed = await revisionsOf(path);
+      expect(landed.map((row) => row.revision)).toEqual([1, 2, 3, 4]);
+      expect(
+        answers
+          .map((answer) =>
+            "files" in answer && answer.files[0]?.outcome === "accepted"
+              ? answer.files[0].revision
+              : 0,
+          )
+          .sort(),
+      ).toEqual([2, 3, 4]);
+      // Each answer was lost, and each hand-in is sent again.
+      expect(await send()).toEqual(answers);
+      expect(await send()).toEqual(answers);
+      expect(await revisionsOf(path)).toEqual(landed);
+    }
+  });
+
+  describe("a request sent again, and a deletion beside another session's write", () => {
+    const userId = randomUUID();
+    const person = (): Principal => ({
+      ownerId: workspaceId,
+      actor: {
+        principal: { kind: "user", id: userId },
+        userId,
+        workspaceId,
+        apiKeyId: null,
+      },
+    });
+    beforeAll(async () => {
+      await pool.query(
+        "INSERT INTO users (id, email, display_name) VALUES ($1, $2, 'person')",
+        [userId, `${userId}@example.invalid`],
+      );
+    });
+    for (const scene of memoryScenes(person)) {
+      test(scene.name, async () => {
+        expect(
+          await scene.run({
+            memory,
+            db,
+            workspaceId,
+            query: (text, params) =>
+              pool.query<Record<string, unknown>>(text, params),
+          }),
+        ).toEqual(scene.expected);
+      }, 60_000);
+    }
   });
 });

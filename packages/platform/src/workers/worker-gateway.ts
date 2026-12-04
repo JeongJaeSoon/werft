@@ -270,9 +270,30 @@ export class WorkerGatewayError extends Error {
     readonly reasonCode?: string,
     // Sent as Retry-After.
     readonly retryAfterSeconds?: number,
+    // More of the refusal for the proxy, beside the reason code.
+    readonly details?: Readonly<Record<string, string | null>>,
   ) {
     super(message);
   }
+}
+
+/** The public registries switch of a session's agent, as it stands. */
+export type PackagesSwitch = {
+  enabled: boolean;
+  /** Null for a session with no agent. */
+  agentId: string | null;
+  agentStatus: string | null;
+};
+
+/**
+ * Why a session has the public registries off, which the proxy words for
+ * the worker: an admin can turn the switch on only for an active agent.
+ */
+function packagesOffCause(packages: PackagesSwitch): string {
+  if (packages.agentId === null) return "no_agent";
+  if (packages.agentStatus === "archived") return "agent_deleted";
+  if (packages.agentStatus === "paused") return "agent_paused";
+  return "switched_off";
 }
 
 // The caller as the route layer established it from the bearer token.
@@ -904,7 +925,7 @@ export function createWorkerGateway(deps: {
   // Whether the session's agent has the public registries on, asked on
   // every request so a switch turned off holds at the next one. Absent,
   // every session reaches them.
-  packagesEnabled?: (sessionId: string) => Promise<boolean>;
+  packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -2858,10 +2879,8 @@ export function createWorkerGateway(deps: {
           upstream: decision.upstream,
         };
       }
-      if (
-        deps.packagesEnabled !== undefined &&
-        !(await deps.packagesEnabled(result.sessionId))
-      ) {
+      const packages = await deps.packagesSwitch?.(result.sessionId);
+      if (packages !== undefined && !packages.enabled) {
         throw new WorkerGatewayError(
           403,
           "FORBIDDEN",
@@ -2869,6 +2888,8 @@ export function createWorkerGateway(deps: {
           false,
           undefined,
           EGRESS_PACKAGES_OFF_REASON,
+          undefined,
+          { agent_id: packages.agentId, cause: packagesOffCause(packages) },
         );
       }
       return {

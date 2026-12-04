@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import {
-  mergeIndexLines,
-  newIndexLines,
-  unmergedLines,
-} from "./index-merge.ts";
+import { mergeMemoryLines, newIndexLines } from "./index-merge.ts";
+
+type Versions = Parameters<typeof mergeMemoryLines>[0];
+const linedUp = (input: Versions) => {
+  const both = mergeMemoryLines(input);
+  if (both === null) throw new Error("changed too much to be lined up");
+  return both;
+};
+const mergeIndexLines = (input: Versions) => linedUp(input).body;
+const unmergedLines = (input: Versions) => linedUp(input).unmerged;
 
 // A fixed seed, so a failure names the case that broke.
 function random(seed: number) {
@@ -254,14 +259,160 @@ describe("merging two sessions' changes to a topic file", () => {
     }
   });
 
-  test("files too large to align line by line are one change: more lines are named, none is lost", () => {
+  test("a 3,000-line file two sessions changed some lines of comes out with each change in its place: no line a session rewrote comes back, and only the lines both rewrote are named", () => {
+    const was = Array.from({ length: 3_000 }, (_, i) => `was ${i}`);
+    // Twenty lines rewritten, five added and ten taken out.
+    const theirs = was.flatMap((line, i) =>
+      i >= 100 && i < 120
+        ? [`theirs ${i}`]
+        : i === 1_500
+          ? [line, "t1", "t2", "t3", "t4", "t5"]
+          : i >= 2_000 && i < 2_010
+            ? []
+            : [line],
+    );
+    // Twenty rewritten, ten of them the other session's too, and three added.
+    const mine = was.flatMap((line, i) =>
+      i >= 110 && i < 130
+        ? [`mine ${i}`]
+        : i === 2_500
+          ? [line, "m1", "m2", "m3"]
+          : [line],
+    );
+    const both = mergeMemoryLines({
+      base: file(was),
+      current: file(theirs),
+      mine: file(mine),
+    });
+    const lines = both?.body.split("\n").slice(0, -1) ?? [];
+    expect(lines).toHaveLength(3_008);
+    expect(lines.filter((line) => line.startsWith("was "))).toHaveLength(2_960);
+    expect(lines.slice(98, 112)).toEqual([
+      "was 98",
+      "was 99",
+      "theirs 100",
+      "theirs 101",
+      "theirs 102",
+      "theirs 103",
+      "theirs 104",
+      "theirs 105",
+      "theirs 106",
+      "theirs 107",
+      "theirs 108",
+      "theirs 109",
+      "theirs 110",
+      "mine 110",
+    ]);
+    expect(both?.unmerged).toEqual([
+      "mine 110",
+      "mine 111",
+      "mine 112",
+      "mine 113",
+      "mine 114",
+      "mine 115",
+      "mine 116",
+      "mine 117",
+      "mine 118",
+      "mine 119",
+    ]);
+  });
+
+  test("two sessions that each rewrote every line of a 3,000-line file are not lined up: no file is made of them, where one would hold the lines of both twice over", () => {
     const lines = (name: string) =>
-      file(Array.from({ length: 2_100 }, (_, i) => `${name} ${i}`));
-    const [was, mine] = [lines("was"), lines("mine")];
-    expect(unmergedLines({ current: was, base: was, mine })).toEqual([]);
-    const named = unmergedLines({ current: lines("theirs"), base: was, mine });
-    expect(named).toHaveLength(2_100);
-    expect(named[0]).toBe("mine 0");
+      file(Array.from({ length: 3_000 }, (_, i) => `${name} ${i}`));
+    expect(
+      mergeMemoryLines({
+        base: lines("was"),
+        current: lines("theirs"),
+        mine: lines("mine"),
+      }),
+    ).toBeNull();
+    // Each rewrote every line of 800: within what a merge lines up.
+    const short = (name: string) =>
+      file(Array.from({ length: 800 }, (_, i) => `${name} ${i}`));
+    const both = mergeMemoryLines({
+      base: short("was"),
+      current: short("theirs"),
+      mine: short("mine"),
+    });
+    expect(both?.body.split("\n")).toHaveLength(1_601);
+    expect(both?.unmerged).toHaveLength(800);
+  });
+
+  test("lines both sessions put in the place of a blank line are both kept, and none is named", () => {
+    const input = {
+      base: "# Todo\n\n- call ops\n",
+      current: "# Todo\n- theirs\n- call ops\n",
+      mine: "# Todo\n- mine\n- call ops\n",
+    };
+    expect(mergeIndexLines(input)).toBe(
+      "# Todo\n- theirs\n- mine\n- call ops\n",
+    );
+    expect(unmergedLines(input)).toEqual([]);
+  });
+
+  test("a line the other session wrote there too is not named, however many more of it this one wrote", () => {
+    const input = {
+      base: "# Todo\n- TODO\n",
+      current: "# Todo\n- done\n",
+      mine: "# Todo\n- done\n- done\n- mine\n",
+    };
+    expect(mergeIndexLines(input)).toBe("# Todo\n- done\n- done\n- mine\n");
+    expect(unmergedLines(input)).toEqual(["- mine"]);
+  });
+
+  // The slowest of these takes some 15 ms on a developer's machine. CI's
+  // runners are about three times slower, which leaves half the limit; the
+  // merge before this one took 3.7 s of the control host's one thread.
+  test("a 32 KiB file of 16,383 lines is merged, or found too changed to be, within 100 ms whatever its sessions wrote", () => {
+    const next = random(7);
+    const drawn = (letters: string) =>
+      file(
+        Array.from(
+          { length: 16_383 },
+          () => letters[Math.floor(next() * letters.length)] as string,
+        ),
+      );
+    const was = drawn("abcdefghijklmnopqrstuvwxyz");
+    const rewritten = (lines: number) => {
+      const now = was.split("\n").slice(0, -1);
+      for (let n = 0; n < lines; n++) {
+        now[Math.floor(next() * now.length)] = "ABCDEFG"[n % 7] as string;
+      }
+      return file(now);
+    };
+    const cases: [string, Versions, boolean][] = [
+      [
+        "three files of two letters, drawn apart",
+        { base: drawn("ab"), current: drawn("ab"), mine: drawn("ab") },
+        false,
+      ],
+      [
+        "three files that share no line",
+        {
+          base: drawn("abcdefgh"),
+          current: drawn("ijklmnop"),
+          mine: drawn("qrstuvwx"),
+        },
+        false,
+      ],
+      [
+        "600 lines rewritten by each",
+        { base: was, current: rewritten(600), mine: rewritten(600) },
+        true,
+      ],
+    ];
+    for (const [what, input, lined] of cases) {
+      expect(Buffer.byteLength(input.base), what).toBe(32_766);
+      let best = Number.POSITIVE_INFINITY;
+      for (let run = 0; run < 3; run++) {
+        const from = performance.now();
+        const both = mergeMemoryLines(input);
+        best = Math.min(best, performance.now() - from);
+        expect(both !== null, what).toBe(lined);
+      }
+      expect(best, what).toBeLessThan(100);
+    }
   });
 });
 

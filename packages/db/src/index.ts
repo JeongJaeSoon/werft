@@ -166,7 +166,8 @@ export {
   type PackageHoldOutcome,
   type PackageHoldReport,
   recordPackageHold,
-  sessionPackagesEnabled,
+  type SessionPackagesSwitch,
+  sessionPackagesSwitch,
 } from "./sessions/package-holds.ts";
 export * from "./sessions/pending-control.ts";
 export * from "./sessions/postgres-unit-of-work.ts";

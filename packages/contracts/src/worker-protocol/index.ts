@@ -1458,10 +1458,20 @@ export const memoryHarvestRequestSchema = workerScopeSchema
 // by line: `body` is the merged file when it differs from what was handed
 // in, and `unmerged` the lines this session wrote in the place of lines the
 // other changed too (both are in the file). A file refused only as merged,
-// where what was handed in passed alone, says `merged`. The worker leaves its
-// folder as the answer says and tells its next turn of the unmerged lines
-// and of the files refused as merged. A request sent again after its answer
-// was lost is answered as it was the first time.
+// where what was handed in passed alone, or as changed too much by both to
+// be merged, says `merged`. The worker leaves its folder as the answer says
+// and tells its next turn of the unmerged lines and of the files refused as
+// merged. A file changed too much by both sessions to be lined up is
+// refused so too, and says more: `held`, the revision this session's file
+// was kept apart as, and `current`, the file as the folder has it, which
+// the worker lays out so that the session's next change starts from it. A
+// deletion of a file another session wrote since this one's copy was laid
+// out is not carried out: it is answered `accepted` with that session's
+// revision and the file's body, which the worker lays out and tells its
+// next turn of. The new fields are optional and no outcome or reason is
+// new: a worker from before them reads the answer. A request sent again
+// after its answer was lost is answered as it was, whatever its files'
+// outcomes were and whoever wrote them since.
 export const memoryHarvestResponseSchema = z.union([
   z.object({ refused: z.enum(MEMORY_HARVEST_TURN_REFUSAL_VALUES) }),
   z.object({
@@ -1486,6 +1496,13 @@ export const memoryHarvestResponseSchema = z.union([
           outcome: z.literal("refused"),
           reason: z.enum(MEMORY_HARVEST_REFUSAL_REASON_VALUES),
           merged: z.literal(true).optional(),
+          held: z.number().int().positive().optional(),
+          current: z
+            .object({
+              revision: z.number().int().positive(),
+              body: z.string(),
+            })
+            .optional(),
         }),
       ]),
     ),

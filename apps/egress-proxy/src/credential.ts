@@ -186,6 +186,29 @@ const TURN_STOPPED = "turn_stopped";
 // The authorizer's reason_code for a public registry the agent has off.
 const PACKAGES_OFF = "packages_off";
 /**
+ * What a packages_off refusal tells the worker, by the authorizer's
+ * `details.cause`. An authorizer from before causes sends none, and means
+ * the switch.
+ */
+const PACKAGES_OFF_REASONS = new Map([
+  [
+    "switched_off",
+    "the public package registries are off for this session's agent; an admin of the agent turns them on in its settings",
+  ],
+  [
+    "agent_paused",
+    "this session's agent is paused, and a paused agent's sessions do not reach the public package registries",
+  ],
+  [
+    "agent_deleted",
+    "this session's agent was deleted, and a deleted agent's sessions do not reach the public package registries",
+  ],
+  [
+    "no_agent",
+    "this session has no agent, so no switch turns the public package registries on for it; start a session with an agent that has them on",
+  ],
+]);
+/**
  * The Messages API's own request limit (32 MB), with the upstream left to
  * judge the last few bytes. Held whole, so it is also this route's share of
  * the body budget below.
@@ -1440,7 +1463,7 @@ export type Authorized =
       // A person stopped the turn the call is for: an answer, not a fault.
       turnStopped?: true;
       // The session's agent has the public package registries off.
-      packagesOff?: true;
+      packagesOff?: PackagesOff;
       receiptId?: string;
     }
   /**
@@ -1519,6 +1542,25 @@ function isUndecided(body: unknown): boolean {
   if (typeof body !== "object" || body === null) return false;
   const { code, retryable } = body as { code?: unknown; retryable?: unknown };
   return code === "BACKEND_UNAVAILABLE" && retryable === true;
+}
+
+type PackagesOff = { agentId: string | null; cause: string | null };
+
+/** The agent and cause a packages_off refusal names, each null when absent. */
+function packagesOffOf(body: unknown): PackagesOff {
+  const { agent_id, cause } = ((body as { details?: unknown }).details ??
+    {}) as { agent_id?: unknown; cause?: unknown };
+  return {
+    // A uuid, as a receipt id is: only that goes to the log.
+    agentId:
+      typeof agent_id === "string" && RECEIPT_ID.test(agent_id)
+        ? agent_id
+        : null,
+    cause:
+      typeof cause === "string" && PACKAGES_OFF_REASONS.has(cause)
+        ? cause
+        : null,
+  };
 }
 
 function hasReasonCode(body: unknown, reasonCode: string): boolean {
@@ -1776,7 +1818,7 @@ export function startCredentialProxy(
         return { kind: "refused", status, turnStopped: true };
       }
       if (status === 403 && hasReasonCode(refusal, PACKAGES_OFF)) {
-        return { kind: "refused", status, packagesOff: true };
+        return { kind: "refused", status, packagesOff: packagesOffOf(refusal) };
       }
       const receiptId = receiptOf(refusal);
       return receiptId === null
@@ -3727,11 +3769,26 @@ export function startCredentialProxy(
           if (authorized.turnStopped) {
             return turnStoppedReply(route.purpose);
           }
-          if (authorized.packagesOff) {
-            return packageRefusal(
-              `${PACKAGES_OFF}: the public package registries are off for this session's agent; an admin of the agent turns them on in its settings`,
+          if (authorized.packagesOff !== undefined) {
+            const { agentId, cause } = authorized.packagesOff;
+            // A log line, not a receipt: clients retry a refusal (Bundler
+            // four times), and the authorizer's log holds the decision.
+            logger.info("Credential route packages off", {
+              registry: route.registry ?? null,
+              agent_id: agentId,
+              cause,
+            });
+            const reason = `${PACKAGES_OFF}: ${PACKAGES_OFF_REASONS.get(cause ?? "switched_off")}`;
+            const refused = packageRefusal(
+              reason,
               route.registry,
+              // Bundler reads a 401 or 403 from any of its fetches as a bad
+              // token; a 409 it reports as a failed fetch.
+              route.registry === "rubygems" ? 409 : 403,
             );
+            // Bun prints no refusal's body, and its headers under --verbose.
+            refused.headers.set("x-werft-refusal", reason);
+            return refused;
           }
           return reply(
             authorized.status,

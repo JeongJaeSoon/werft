@@ -122,7 +122,7 @@ import {
   recordSessionLimitRefusal,
   reportComponentAddresses,
   reportedComponentAddresses,
-  sessionPackagesEnabled,
+  sessionPackagesSwitch,
   sessionResponseLanguage,
   slackAppKind,
   tellConversationTurnQueue,
@@ -2190,7 +2190,7 @@ const workers = createWorkerGateway({
         },
       }),
   packagesMinReleaseAgeDays,
-  packagesEnabled: (sessionId) => sessionPackagesEnabled(db, sessionId),
+  packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,

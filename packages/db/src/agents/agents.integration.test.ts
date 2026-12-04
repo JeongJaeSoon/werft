@@ -59,7 +59,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import { sessionPackagesEnabled } from "../sessions/package-holds.ts";
+import { sessionPackagesSwitch } from "../sessions/package-holds.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeamSql } from "../testing/fixture-team.ts";
 import {
@@ -1308,8 +1308,8 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       )
       .orderBy(receipts.createdAt);
     expect(updates.map((row) => row.result)).toEqual([
-      { packages_enabled: true },
-      { packages_enabled: false },
+      { packages_enabled: true, packages_enabled_before: false },
+      { packages_enabled: false, packages_enabled_before: true },
     ]);
   });
 
@@ -1345,7 +1345,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
         status: "running",
         createdByUserId: owner.actor?.userId ?? "",
       });
-      expect(await sessionPackagesEnabled(db, sessionId)).toBe(true);
+      expect((await sessionPackagesSwitch(db, sessionId)).enabled).toBe(true);
       return { agentId: created.agent.id, sessionId };
     }
     const kept = await switchedOnWithSession();
@@ -1358,10 +1358,22 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       .where(eq(agents.id, paused.agentId));
 
     expect({
-      kept: await sessionPackagesEnabled(db, kept.sessionId),
-      deleted: await sessionPackagesEnabled(db, deleted.sessionId),
-      paused: await sessionPackagesEnabled(db, paused.sessionId),
-    }).toEqual({ kept: true, deleted: false, paused: false });
+      kept: await sessionPackagesSwitch(db, kept.sessionId),
+      deleted: await sessionPackagesSwitch(db, deleted.sessionId),
+      paused: await sessionPackagesSwitch(db, paused.sessionId),
+    }).toEqual({
+      kept: { enabled: true, agentId: kept.agentId, agentStatus: "active" },
+      deleted: {
+        enabled: false,
+        agentId: deleted.agentId,
+        agentStatus: "archived",
+      },
+      paused: {
+        enabled: false,
+        agentId: paused.agentId,
+        agentStatus: "paused",
+      },
+    });
     // Nobody turned it off: the deleted agent's own switch still reads on.
     const [row] = await db
       .select({ enabled: agents.packagesEnabled, status: agents.status })
