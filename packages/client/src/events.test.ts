@@ -193,6 +193,39 @@ describe("subscribeSessionEvents", () => {
     await run.done;
   });
 
+  test("a 503 with Retry-After 3 waits 3000 ms before reconnecting", async () => {
+    const stop = new AbortController();
+    const waits: number[] = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+      waits.push(ms ?? 0);
+      return realSetTimeout(fn, 0);
+    }) as typeof setTimeout;
+    let calls = 0;
+    const client = createApiClient({
+      baseUrl: "https://api.test",
+      fetch: (async () => {
+        calls += 1;
+        if (calls === 2) stop.abort();
+        return new Response("{}", {
+          status: 503,
+          headers: { "retry-after": "3" },
+        });
+      }) as unknown as typeof fetch,
+    });
+    try {
+      await subscribeSessionEvents(client, SESSION, {
+        signal: stop.signal,
+        onEvent: () => {},
+        retry: { idleMs: 45_000 },
+      });
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+    // The idle timer of each attempt is the other wait.
+    expect(waits.filter((ms) => ms !== 45_000)).toEqual([3000]);
+  });
+
   test("an abort that lands before the wait ends it at once, not after Retry-After", async () => {
     const stop = new AbortController();
     const client = createApiClient({

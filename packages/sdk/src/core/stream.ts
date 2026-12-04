@@ -39,13 +39,10 @@ function toEvent(frame: SessionEventFrame): SessionEvent {
 
 function fromClientError(error: ApiError): APIError {
   return new APIError(error.status, error.code, error.message, {
-    retryable: error.retryable === true,
+    retryable: error.retryable,
     requestId: error.requestId,
     details: error.details,
-    retryAfterMs:
-      error.retryAfterSeconds === null
-        ? undefined
-        : error.retryAfterSeconds * 1_000,
+    retryAfterMs: error.retryAfterMs,
   });
 }
 

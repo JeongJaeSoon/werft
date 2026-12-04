@@ -1,3 +1,5 @@
+import { retryHints } from "@werft-ai/client";
+
 import {
   AbortedError,
   APIError,
@@ -160,13 +162,6 @@ export function isTransient(error: unknown): boolean {
   );
 }
 
-function retryAfterMs(response: Response): number | undefined {
-  const header = response.headers.get("retry-after");
-  if (header === null || header.trim() === "") return undefined;
-  const seconds = Number(header);
-  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : undefined;
-}
-
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
@@ -182,11 +177,10 @@ export function errorFromResponse(
     text(error?.message) ?? (response.statusText || `HTTP ${response.status}`),
     {
       ...tags,
-      retryable: error?.retryable === true,
       requestId:
         text(error?.request_id) ?? response.headers.get("x-request-id"),
       details: error?.details ?? null,
-      retryAfterMs: retryAfterMs(response),
+      ...retryHints(response, body),
     },
   );
 }

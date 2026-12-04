@@ -124,9 +124,9 @@ describe("requests", () => {
       code: "FORBIDDEN",
       message: "This credential does not hold sessions:read",
       requestId: "req-1",
-      retryable: null,
+      retryable: false,
       details: null,
-      retryAfterSeconds: null,
+      retryAfterMs: undefined,
     });
   });
 
@@ -168,7 +168,7 @@ describe("requests", () => {
       status: 429,
       retryable: true,
       details: { limit: 8 },
-      retryAfterSeconds: 15,
+      retryAfterMs: 15000,
     });
   });
 

@@ -227,7 +227,7 @@ describe("asking again after a gateway failure", () => {
     expect(methods).toEqual(["GET"]);
     expect(error).toMatchObject({
       code: "BACKEND_UNAVAILABLE",
-      retryAfterSeconds: 60,
+      retryAfterMs: 60000,
     });
   });
 
