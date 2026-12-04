@@ -14,6 +14,7 @@ import type {
   AgentWorkspaceMcpServer,
   AgentWorkspaceMcpServerList,
   PutAgentWorkspaceMcpServersResponse,
+  PutAgentWorkspaceMcpToolsResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
 import {
@@ -35,6 +36,7 @@ import type { Outcome } from "../../components/outcome.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
 const STATE_BADGE = {
   none: "gray",
@@ -73,6 +75,20 @@ export function AgentWorkspaceMcp({
   const role = useRole();
   const manages = useManagesAgent();
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
+  const refuse = async (error: ApiError) => {
+    const reason = (error.details as { reason_code?: unknown } | null)
+      ?.reason_code;
+    const key = `agentWorkspaceMcp.error.${String(reason)}`;
+    onOutcome({
+      kind: "error",
+      text: isMessageKey(key)
+        ? t(key)
+        : refusalText(t, error, "agent.manage", role),
+    });
+    await cache.invalidateQueries({
+      queryKey: agentWorkspaceMcpKey(client, agentId),
+    });
+  };
   const save = useMutation<
     PutAgentWorkspaceMcpServersResponse,
     ApiError,
@@ -93,21 +109,46 @@ export function AgentWorkspaceMcp({
       );
       onOutcome({ kind: "notice", text: t("agentWorkspaceMcp.saved") });
     },
-    onError: async (error) => {
-      const reason = (error.details as { reason_code?: unknown } | null)
-        ?.reason_code;
-      const key = `agentWorkspaceMcp.error.${String(reason)}`;
+    onError: refuse,
+  });
+  const block = useMutation<
+    PutAgentWorkspaceMcpToolsResponse,
+    ApiError,
+    {
+      readonly server: AgentWorkspaceMcpServer;
+      readonly blocked: readonly string[];
+    }
+  >({
+    mutationFn: ({ server, blocked }) =>
+      unwrap(
+        client.PUT("/v1/agents/{id}/mcp/workspace-servers/{server_id}/tools", {
+          params: { path: { id: agentId, server_id: server.server_id } },
+          body: {
+            tool_choices: Object.fromEntries(
+              blocked.map((name) => [name, "block" as const]),
+            ),
+          },
+        }),
+      ),
+    onMutate: () => onOutcome(null),
+    onSuccess: (answer, { server }) => {
+      cache.setQueryData<AgentWorkspaceMcpServerList>(
+        agentWorkspaceMcpKey(client, agentId),
+        answer.servers,
+      );
       onOutcome({
-        kind: "error",
-        text: isMessageKey(key)
-          ? t(key)
-          : refusalText(t, error, "agent.manage", role),
-      });
-      await cache.invalidateQueries({
-        queryKey: agentWorkspaceMcpKey(client, agentId),
+        kind: "notice",
+        text: t(
+          answer.receipt_id === null
+            ? "agentWorkspaceMcp.tools.unchanged"
+            : "agentWorkspaceMcp.tools.saved",
+          { name: server.name },
+        ),
       });
     },
+    onError: refuse,
   });
+  const busy = save.isPending || block.isPending;
 
   const title = t("agentWorkspaceMcp.title");
   if (servers.isPending)
@@ -139,7 +180,7 @@ export function AgentWorkspaceMcp({
   const { items } = servers.data;
   const on = items.filter((item) => item.on).map((item) => item.server_id);
   const toggle = (server: AgentWorkspaceMcpServer, next: boolean) => {
-    if (save.isPending) return;
+    if (busy) return;
     save.mutate(
       next
         ? [...on, server.server_id]
@@ -161,8 +202,9 @@ export function AgentWorkspaceMcp({
                   key={server.server_id}
                   server={server}
                   locked={!manages}
-                  busy={save.isPending}
+                  busy={busy}
                   onToggle={(next) => toggle(server, next)}
+                  onBlock={(blocked) => block.mutate({ server, blocked })}
                 />
               ))}
             </RowList>
@@ -179,11 +221,13 @@ function ServerRow({
   locked,
   busy,
   onToggle,
+  onBlock,
 }: {
   readonly server: AgentWorkspaceMcpServer;
   readonly locked: boolean;
   readonly busy: boolean;
   readonly onToggle: (next: boolean) => void;
+  readonly onBlock: (blocked: readonly string[]) => void;
 }) {
   const { t } = useI18n();
   const caveat =
@@ -216,6 +260,12 @@ function ServerRow({
             {caveat}
           </Text>
         ) : null}
+        <AgentWorkspaceMcpTools
+          server={server}
+          locked={locked}
+          busy={busy}
+          onBlock={onBlock}
+        />
       </RowLines>
       <Switch
         aria-label={t("agentWorkspaceMcp.toggle", { name: server.name })}

@@ -14463,3 +14463,115 @@ describe.each(ENGINES)(
     });
   },
 );
+
+describe.each(ENGINES)(
+  "Slack input whose decision cannot be recorded on %s",
+  (engine) => {
+    useDatabase(engine);
+    // Every decision row fails to land as a shut-down server's would: the
+    // decision cannot be kept, so it is undecided.
+    const storageDown = async () => {
+      await db.execute(sql`
+        CREATE OR REPLACE FUNCTION storage_down() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+          RAISE EXCEPTION 'terminating connection due to administrator command'
+            USING ERRCODE = '57P01';
+        END $$`);
+      await db.execute(sql`
+        CREATE TRIGGER storage_down BEFORE INSERT ON authz_decisions
+        FOR EACH ROW EXECUTE FUNCTION storage_down()`);
+    };
+    const storageUp = () =>
+      db.execute(sql`DROP TRIGGER storage_down ON authz_decisions`);
+    const dueNow = () =>
+      db
+        .update(slackInboundEvents)
+        .set({ nextAttemptAt: sql`now()` })
+        .where(eq(slackInboundEvents.status, "received"));
+    const inboxRow = async () => {
+      const t = slackInboundEvents;
+      const [row] = await db
+        .select({
+          status: t.status,
+          attempts: t.attempts,
+          wait: sql<
+            number | null
+          >`round(extract(epoch FROM ${t.nextAttemptAt} - now()))::int`,
+        })
+        .from(t);
+      return row;
+    };
+    const turnsOf = async (fixture: Fixture) =>
+      (await sessionsOf(fixture)).length === 0
+        ? []
+        : db
+            .select({ sequence: turns.sequence })
+            .from(turns)
+            .innerJoin(sessions, eq(sessions.id, turns.sessionId))
+            .where(eq(sessions.workspaceId, fixture.workspaceId));
+
+    test("an undecided mention is tried five times, 30, 60, 120 and 240 seconds apart, then ends failed with nothing taken", async () => {
+      const fixture = await agentInSlack("main");
+      const view = handler();
+      await deliver(fixture, mention("100.000100"));
+      await storageDown();
+      const seen: unknown[] = [];
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        await drain(view.handle);
+        seen.push(await inboxRow());
+        await dueNow();
+      }
+      expect(seen).toEqual([
+        { status: "received", attempts: 1, wait: 30 },
+        { status: "received", attempts: 2, wait: 60 },
+        { status: "received", attempts: 3, wait: 120 },
+        { status: "received", attempts: 4, wait: 240 },
+        { status: "failed", attempts: 5, wait: null },
+      ]);
+      await storageUp();
+      expect(await drain(view.handle)).toMatchObject({ claimed: 0 });
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(view.notices).toEqual([]);
+    });
+
+    test("a retried mention is decided again when it is taken: a writer unlinked while it waited has nothing taken", async () => {
+      const fixture = await agentInSlack("main");
+      const view = handler();
+      await deliver(fixture, mention("100.000100"));
+      await storageDown();
+      expect(await drain(view.handle)).toMatchObject({ retried: 1 });
+      expect(await sessionsOf(fixture)).toEqual([]);
+      await storageUp();
+      await db
+        .delete(linkedAccounts)
+        .where(eq(linkedAccounts.externalUserId, PERSON));
+      await dueNow();
+      expect(await drain(view.handle)).toMatchObject({ processed: 1 });
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(
+        view.notices.map(({ reason, notice }) => ({ reason, notice })),
+      ).toEqual([
+        { reason: "unlinked", notice: { message: "connect", link_url: "" } },
+      ]);
+    });
+
+    test("a retried mention taken by two passes at once after storage is back makes one session and one turn", async () => {
+      const fixture = await agentInSlack("main");
+      const first = handler();
+      const second = handler();
+      await deliver(fixture, mention("100.000100"));
+      await storageDown();
+      expect(await drain(first.handle)).toMatchObject({ retried: 1 });
+      await storageUp();
+      await dueNow();
+      const passes = await Promise.all([
+        drain(first.handle),
+        drain(second.handle),
+      ]);
+      expect(passes.map((pass) => pass.processed).sort()).toEqual([0, 1]);
+      expect(await sessionsOf(fixture)).toHaveLength(1);
+      expect(await turnsOf(fixture)).toEqual([{ sequence: 1 }]);
+      expect([...first.notices, ...second.notices]).toEqual([]);
+    });
+  },
+);

@@ -67,8 +67,8 @@ const MIGRATIONS_ONLY = [
   "function agent_admins_keep_one() trigger language plpgsql volatility=v parallel=u body md5 0d2806b4d4b8294bc58d89407d98b3c2",
   // 0137, 0139, 0255: agent versions, releases and their audit rows are
   // insert-only; a release takes its first approval and its first spec.
-  // 0415: the Codex purge pass alone deletes a Codex release and the
-  // activation events naming one.
+  // 0415: a Codex release and the activation events naming one are
+  // deletable only under a transaction setting no app code sets any more.
   "function agent_releases_approve_once() trigger language plpgsql volatility=v parallel=u body md5 c34abd8ed0fd35add6c094f0a3cbfaa3",
   // 0442: a set_agent_workspace_mcp receipt, whichever release wrote it,
   // carries its word into the off pairs.

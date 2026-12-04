@@ -11,7 +11,6 @@ import {
   checkStorageCounter,
   closeLostCheckpointNotices,
   createDatabaseAgentAuthority,
-  createDatabaseIdentityReader,
   createPostgresAchievementJudgments,
   createPostgresAchievementRuleStore,
   createPostgresAgentAdminStore,
@@ -26,14 +25,12 @@ import {
   createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
-  createPostgresChannelMemberStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
   createPostgresConversationTurnListStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
-  createPostgresDecisionLog,
   createPostgresEnvVariableStore,
   createPostgresExtensionBundleStore,
   createPostgresGitHubAppManifestStore,
@@ -152,7 +149,6 @@ import {
   createAgentWorkspaceMcpService,
   createApiKeyService,
   createAuditLogService,
-  createAuthorizationPolicy,
   createCatalogRegistry,
   createConversationCalls,
   createConversationReadTools,
@@ -227,6 +223,7 @@ import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { installationProfileFromEnv } from "../installation-profile.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   forgettingChannelsOnBindingPut,
   slackOriginWording,
@@ -254,7 +251,6 @@ import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
   wireSlackBot,
-  wireSlackChannelMembers,
   wireSlackChannels,
   wireSlackConfig,
   wireSlackInteractions,
@@ -782,27 +778,15 @@ const slackGuests = createPostgresSlackGuestSetting(db);
 const sessionShares = createPostgresSessionShareStore(db);
 const slackSecretStore = () => createPostgresSecretStore(db, secretKey);
 const slackAppStore = createPostgresSlackAppStore(db, secretKey);
-const slackChannelMembers = wireSlackChannelMembers({
-  apiUrl: slackApiUrlFrom(process.env),
-  appStore: slackAppStore,
-  secrets: slackSecretStore,
-  store: createPostgresChannelMemberStore(db),
-  storageUnavailable: isStorageUnavailable,
-  logger,
-});
-const authorization = createAuthorizationPolicy({
-  ...(authMode === "none"
-    ? {}
-    : { identity: createDatabaseIdentityReader(db) }),
-  agents: createDatabaseAgentAuthority(db),
-  credentials: credentialBindings,
-  slackGuests,
-  sessions: sessionShares,
-  channelMembers: slackChannelMembers,
-  decisions: createPostgresDecisionLog(db),
-  storageUnavailable: isStorageUnavailable,
-  logger,
-});
+const { authorization, channelMembers: slackChannelMembers } =
+  wireAuthorization({
+    db,
+    apiUrl: slackApiUrlFrom(process.env),
+    appStore: slackAppStore,
+    secrets: slackSecretStore,
+    logger,
+    identity: authMode !== "none",
+  });
 const agentStore = createPostgresAgentStore(db);
 const surfaceBindingStore = createPostgresSurfaceBindingStore(db);
 const {

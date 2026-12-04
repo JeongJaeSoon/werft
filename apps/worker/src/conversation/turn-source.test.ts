@@ -4,6 +4,7 @@ import {
   conversationRuntimeIdSchema,
   conversationRuntimeTurnSchema,
 } from "@werft-ai/contracts";
+import { isRetryable } from "@werft-ai/runtime-core";
 import { type FetchLike, HttpConversationTurnSource } from "./turn-source.ts";
 
 const BEARER = ["runtime", "bearer", "0123456789abcdef0123456789"].join("-");
@@ -59,11 +60,29 @@ function source(answer: (path: string, body: unknown) => Response) {
 }
 
 const live = new AbortController().signal;
-const problem = (status: number, code: string) =>
+const problem = (status: number, code: string, retryable = false) =>
   Response.json(
-    { error: { code, message: "said by the server", retryable: false } },
+    {
+      error: {
+        code,
+        message: "said by the server",
+        retryable,
+        request_id: "req-1",
+        details: null,
+      },
+    },
     { status },
   );
+
+/** What a call's failure was, or null when it did not fail. */
+async function failureOf(call: Promise<unknown>): Promise<unknown> {
+  try {
+    await call;
+    return null;
+  } catch (error) {
+    return error;
+  }
+}
 
 describe("HttpConversationTurnSource", () => {
   test("polls the next-turn route with its bearer and id, and returns the turn or none", async () => {
@@ -134,7 +153,7 @@ describe("HttpConversationTurnSource", () => {
     }
     for (const status of [500, 502, 503]) {
       const { source: s } = source(() =>
-        problem(status, "BACKEND_UNAVAILABLE"),
+        problem(status, "BACKEND_UNAVAILABLE", true),
       );
       await expect(s.report(turn, failed)).rejects.toThrow(String(status));
     }
@@ -170,7 +189,9 @@ describe("HttpConversationTurnSource", () => {
         outcome: "turn_not_held",
       });
     }
-    const { source: down } = source(() => problem(503, "BACKEND_UNAVAILABLE"));
+    const { source: down } = source(() =>
+      problem(503, "BACKEND_UNAVAILABLE", true),
+    );
     await expect(down.readTool(turn, "read_thread", live)).rejects.toThrow(
       "503",
     );
@@ -179,5 +200,93 @@ describe("HttpConversationTurnSource", () => {
       Response.json({ outcome: "read", text: "x".repeat(20_000) }),
     );
     await expect(odd.readTool(turn, "read_thread", live)).rejects.toThrow();
+  });
+});
+
+// The table the session worker's gateway client reads an answer by: the
+// server's own `retryable` when it sent one, else only 429 and 5xx.
+describe("what the runtime asks the control host again", () => {
+  const bodyless = (status: number) => () => new Response("", { status });
+
+  test("an answer with no error body is asked again only at 429 and 5xx", async () => {
+    const table = [
+      [400, false],
+      [401, false],
+      [403, false],
+      [404, false],
+      [408, false],
+      [409, false],
+      [422, false],
+      [429, true],
+      [500, true],
+      [502, true],
+      [503, true],
+      [504, true],
+    ] as const;
+    for (const [status, again] of table) {
+      const { source: s } = source(bodyless(status));
+      expect([status, isRetryable(await failureOf(s.next(live)))]).toEqual([
+        status,
+        again,
+      ]);
+    }
+  });
+
+  test("the server's own retryable wins over the status, and a lost ownership is never asked again", async () => {
+    const table = [
+      [400, "BAD_REQUEST", true, true],
+      [503, "BACKEND_UNAVAILABLE", false, false],
+      [401, "UNAUTHORIZED", true, false],
+      [403, "FORBIDDEN", true, false],
+      [409, "LEASE_EXPIRED", true, false],
+    ] as const;
+    for (const [status, code, said, again] of table) {
+      const { source: s } = source(() => problem(status, code, said));
+      expect([code, isRetryable(await failureOf(s.next(live)))]).toEqual([
+        code,
+        again,
+      ]);
+    }
+  });
+
+  test("a socket that never answered is asked again", async () => {
+    const { source: s } = source(() => {
+      throw new TypeError("connection reset");
+    });
+    expect(isRetryable(await failureOf(s.next(live)))).toBe(true);
+    expect(
+      isRetryable(
+        await failureOf(
+          s.report(turn, { outcome: "failed", reason: "engine_failed" }),
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  test("a report, a read tool and a decision tool read an answer by the same table", async () => {
+    const failed = { outcome: "failed", reason: "engine_failed" } as const;
+    const calls = {
+      report: (s: ReturnType<typeof source>["source"]) =>
+        s.report(turn, failed),
+      readTool: (s: ReturnType<typeof source>["source"]) =>
+        s.readTool(turn, "read_turns", live),
+      decisionTool: (s: ReturnType<typeof source>["source"]) =>
+        s.decisionTool(turn, { tool: "no_reply", reason: "not for me" }, live),
+    };
+    for (const [name, call] of Object.entries(calls)) {
+      for (const [status, again] of [
+        [400, false],
+        [401, false],
+        [429, true],
+        [503, true],
+      ] as const) {
+        const { source: s } = source(bodyless(status));
+        expect([name, status, isRetryable(await failureOf(call(s)))]).toEqual([
+          name,
+          status,
+          again,
+        ]);
+      }
+    }
   });
 });

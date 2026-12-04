@@ -9,15 +9,12 @@ import {
 import { integerSetting } from "@werft-ai/contracts/settings";
 import * as schema from "@werft-ai/db";
 import {
-  createDatabaseAgentAuthority,
-  createDatabaseIdentityReader,
   createPostgresAgentIdentityStore,
   createPostgresAgentStore,
   createPostgresBoundReplyStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
   createPostgresChannelMemberStore,
-  createPostgresConversationAccess,
   createPostgresConversationCalls,
   createPostgresConversationReactions,
   createPostgresConversationReplies,
@@ -26,7 +23,6 @@ import {
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
-  createPostgresDecisionLog,
   createPostgresInstallationSettingsStore,
   createPostgresJudgmentAnswers,
   createPostgresJudgmentBufferStore,
@@ -38,11 +34,9 @@ import {
   createPostgresSessionLinkStore,
   createPostgresSessionPlaceChannels,
   createPostgresSessionReader,
-  createPostgresSessionShareStore,
   createPostgresSessionStops,
   createPostgresSessionUnitOfWork,
   createPostgresSlackAppStore,
-  createPostgresSlackGuestSetting,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
   createPostgresSlackThreadBotTurnStore,
@@ -67,7 +61,6 @@ import {
   agentReleaseReaders,
   type ConversationRouteOutcome,
   type ConversationTaskOutcome,
-  createAuthorizationPolicy,
   createCatalogRegistry,
   createConversationCalls,
   createInterruptService,
@@ -103,6 +96,7 @@ import { consoleOriginFrom, slackApiUrlFrom } from "../api/slack-config.ts";
 import { booleanFlag } from "../boolean-flag.ts";
 import { queueDatabaseUrl } from "../database-url.ts";
 import { PASS_LOOP_ROLES, passLoopConfigFromEnv } from "../pass-loop/loop.ts";
+import { wireAuthorization } from "../wiring/authorization.ts";
 import {
   createOutboxSlackNoticeSink,
   createSlackAudienceCache,
@@ -355,28 +349,14 @@ function slackSessionServices(deps: {
 }) {
   const { db, environment, logger, catalog } = deps;
   const credentials = createPostgresCredentialBindingStore(db);
-  const members = createPostgresChannelMemberStore(db);
   // A press on a card outside the session's channel asks Slack.
-  const channelMembers = wireSlackChannelMembers({
+  const { authorization, channelMembers } = wireAuthorization({
+    db,
     apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
     appStore: createPostgresSlackAppStore(db, deps.secretKey),
     secrets: () => createPostgresSecretStore(db, deps.secretKey),
-    store: members,
     logger,
-  });
-  const authorization = createAuthorizationPolicy({
-    identity: createDatabaseIdentityReader(db),
-    agents: createDatabaseAgentAuthority(db),
-    credentials,
-    slackGuests: createPostgresSlackGuestSetting(db),
-    sessions: createPostgresSessionShareStore(db),
-    channelMembers,
-    conversations: createPostgresConversationAccess(db, {
-      members,
-      channelMembers,
-    }),
-    decisions: createPostgresDecisionLog(db),
-    logger,
+    identity: true,
   });
   const agentStore = createPostgresAgentStore(db);
   const sessions = createSessionService({

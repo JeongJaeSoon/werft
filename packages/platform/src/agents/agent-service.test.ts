@@ -710,6 +710,48 @@ describe("agent service", () => {
     expect(memory.activations()).toBe(1);
   });
 
+  test("a Codex release whose connection this host dropped says the Codex engine was removed, and no other missing connection does", async () => {
+    const memory = memoryStore();
+    const offers = serviceOver(memory.store);
+    const { release: made } = await offers.createRelease(owner, AGENT, release);
+    const snapshot = {
+      ...made.runtime_config_snapshot,
+      runtime: { kind: "codex_app_server", version: "0.9.0" },
+    };
+    const legacy = {
+      ...made,
+      runtime_config_snapshot: snapshot,
+      id: deriveReleaseId({ ...made, runtime_config_snapshot: snapshot }),
+    };
+    memory.releases.set(legacy.id, legacy);
+    const gone = createAgentService({
+      authorization: createAuthorizationPolicy(),
+      store: memory.store,
+      catalog: { ...catalogOf(), connections: {} },
+      credentials: { unboundRefs: async () => [] },
+      runtimes: TEST_RUNTIMES,
+    });
+    const refused = (releaseId: string) =>
+      gone
+        .activateAgent(owner, AGENT, {
+          release_id: releaseId,
+          expected_revision: -1,
+        })
+        .catch((error: unknown) => error);
+    expect(await refused(legacy.id)).toMatchObject({
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      message:
+        "Connection conn-1 of this release is disabled or not in this host's settings (it ran the Codex engine, which has been removed); release the version again on an enabled connection",
+      details: { reason_code: "connection_missing", connection_id: "conn-1" },
+    });
+    expect(await refused(made.id)).toMatchObject({
+      code: "RELEASE_SPEC_UNAVAILABLE",
+      message:
+        "Connection conn-1 of this release is disabled or not in this host's settings; release the version again on an enabled connection",
+    });
+    expect(memory.activations()).toBe(0);
+  });
+
   test("another agent's release a removed runtime ran answers as missing, naming no connection", async () => {
     const memory = memoryStore();
     const offers = serviceOver(memory.store);

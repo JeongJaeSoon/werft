@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createResponseRewriter } from "./response.ts";
+import {
+  type AnswerCase,
+  answerCases,
+  text,
+} from "./test-support/http-framing.ts";
 
 const MAX = 1024;
 
@@ -32,15 +38,57 @@ describe("response head rewriter", () => {
     );
   });
 
-  test("the answer is the same however the upstream cut it", () => {
-    const whole =
+  test("the client gets every head without its hop-by-hop fields and the body up to its end, however the upstream cut the answer, and nothing after it", () => {
+    const example = (
+      answer: string,
+      extra: string,
+      expected: string,
+      cuts: number[],
+    ): [AnswerCase] => [
+      { cuts, expected, extra, headOnly: false, whole: answer + extra },
+    ];
+    const continued =
       "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\nConnection: keep-alive\r\n\r\n";
-    const expected = rewrite(whole);
-    for (let cut = 1; cut < whole.length; cut += 1) {
-      expect(rewrite(whole.slice(0, cut), whole.slice(cut))).toBe(expected);
-    }
-    expect(expected).toBe(
-      "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n",
+    assertProperty(
+      fc.property(answerCases, ({ cuts, expected, extra, headOnly, whole }) => {
+        const rewriter = createResponseRewriter(MAX, { headOnly });
+        const answerEnd = whole.length - extra.length;
+        let out = "";
+        let start = 0;
+        for (const end of [...[...cuts].sort((a, b) => a - b), whole.length]) {
+          const result = rewriter.push(latin1(whole.slice(start, end)));
+          if ("error" in result) throw new Error(result.error);
+          out += text(result.bytes);
+          expect(rewriter.complete).toBe(end >= answerEnd);
+          start = end;
+        }
+        expect(out).toBe(expected);
+      }),
+      {
+        examples: [
+          ...[1, 13, 23, 24, 25, 26, 50, 75].map((cut) =>
+            example(
+              continued,
+              "",
+              "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n",
+              [cut],
+            ),
+          ),
+          // The upstream's next answer right behind this one's last byte.
+          example(
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nnope",
+            "HTTP/1.1 200 OK\r\n\r\n",
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\nconnection: close\r\n\r\nnope",
+            [47],
+          ),
+          example(
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            "",
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nconnection: close\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+            [54],
+          ),
+        ],
+      },
     );
   });
 
@@ -220,34 +268,6 @@ describe("response head rewriter", () => {
       "error" in result
         ? `error: ${result.error}`
         : String.fromCharCode(...result.bytes);
-
-    test("a Content-Length body ends at its length, and the upstream's extra bytes go nowhere", () => {
-      const rewriter = answer();
-      expect(
-        text(
-          rewriter.push(
-            latin1("HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nno"),
-          ),
-        ),
-      ).toEndWith("\r\n\r\nno");
-      expect(rewriter.complete).toBe(false);
-      expect(text(rewriter.push(latin1("peHTTP/1.1 200 OK\r\n\r\n")))).toBe(
-        "pe",
-      );
-      expect(rewriter.complete).toBe(true);
-    });
-
-    test("a chunked body ends after its last chunk", () => {
-      const rewriter = answer();
-      rewriter.push(
-        latin1(
-          "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n",
-        ),
-      );
-      expect(rewriter.complete).toBe(false);
-      expect(text(rewriter.push(latin1("0\r\n\r\n")))).toBe("0\r\n\r\n");
-      expect(rewriter.complete).toBe(true);
-    });
 
     test.each([
       ["a HEAD answer", "HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n", true],
