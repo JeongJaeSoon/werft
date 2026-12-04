@@ -16,7 +16,7 @@ import {
   createTempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
@@ -28,6 +28,8 @@ import {
   agentReleases,
   agents,
   attempts,
+  events,
+  memoryDroppedPaths,
   memoryHarvestRefusals,
   memoryMounts,
   memoryWorkspaceSettings,
@@ -35,9 +37,15 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
-import { testWorkerGateway } from "../testing/gateway.ts";
+import {
+  type TestWorker,
+  testWorkerGateway,
+  workerOf,
+} from "../testing/gateway.ts";
+import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { closeAtomic } from "./close-control.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 
@@ -961,5 +969,254 @@ describe(`what a turn hands in at its end (${ENGINE})`, () => {
     expect(await handIn(gateway, worker, turnId)).toEqual({
       refused: "memory_off",
     });
+  });
+});
+
+describe(`what an attempt could not tell of its turns' files, for the session's next attempt (${ENGINE})`, () => {
+  const asks = { agent_memory: true } as const;
+  const first = (gateway: WorkerGateway, queued: 1 | 2 = 1) =>
+    sessionClaim(db, gateway, OWNER, {
+      before: async (sessionId) => {
+        // Appended while the owner still finds the session where it was made.
+        if (queued === 2) await appendTurn(sessionId);
+        await placed(sessionId, "read_write");
+      },
+      capabilities: asks,
+    });
+  /** The session's next attempt, claimed once the one before it is gone. */
+  async function nextAttempt(
+    gateway: WorkerGateway,
+    before: { sessionId: string; executionId: string },
+  ) {
+    const { sessionId } = before;
+    await confirmExecutionGone(db, before.executionId);
+    // An attempt let go before it was ready backs the next launch off; the
+    // wait is not what these tests are about.
+    await db
+      .update(sessions)
+      .set({ restoreRetryAt: null })
+      .where(eq(sessions.id, sessionId));
+    const { executionId, generation, nonce } = await launchSession(db, {
+      sessionId,
+    });
+    const claimed = await gateway.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: executionId,
+        execution_generation: generation,
+        credential: { kind: "launch_nonce", nonce },
+        capabilities: asks,
+      },
+    );
+    return { sessionId, ...workerOf(claimed, executionId) };
+  }
+  const release = (
+    gateway: WorkerGateway,
+    worker: Pick<TestWorker, "principal" | "scope">,
+    dropped?: { paths: string[]; more: number },
+  ) =>
+    gateway.release(worker.principal, {
+      ...worker.scope,
+      reason: "Turn 1 ran past its 3600s budget",
+      ...(dropped === undefined ? {} : { memory_dropped: dropped }),
+    });
+  const kept = (sessionId: string) =>
+    db
+      .select({
+        path: memoryDroppedPaths.path,
+        handed: memoryDroppedPaths.handedAttemptId,
+        more: memoryDroppedPaths.more,
+      })
+      .from(memoryDroppedPaths)
+      .where(eq(memoryDroppedPaths.sessionId, sessionId))
+      .orderBy(asc(memoryDroppedPaths.path));
+
+  test("what a release names is handed to the session's next attempt at its mount, the same again when it asks again, with the count beside the paths and no path ''; a turn of that attempt finalized clears it, and nothing of it reaches the session's events", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, {
+      paths: ["notes.md", "MEMORY.md", "notes.md"],
+      more: 2,
+    });
+    const b = await nextAttempt(gateway, a);
+    const handed = await gateway.memoryFiles(b.principal, b.scope);
+    expect(handed.dropped).toEqual({
+      paths: ["MEMORY.md", "notes.md"],
+      more: 2,
+    });
+    expect(handed.dropped?.paths.filter((path) => path === "")).toHaveLength(0);
+    expect(await gateway.memoryFiles(b.principal, b.scope)).toEqual(handed);
+    const turn = await handOut(gateway, b);
+    await finish(gateway, b as never, turn.turn_id);
+    expect(await kept(a.sessionId)).toEqual([]);
+    expect(
+      (await gateway.memoryFiles(b.principal, b.scope)).dropped,
+    ).toBeUndefined();
+    const [told] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, a.sessionId),
+          sql`${events.payload}::text LIKE '%notes.md%'`,
+        ),
+      );
+    expect(told?.n).toBe(0);
+  });
+
+  test("an attempt handed the paths that ends before a turn of it is finalized leaves them for the attempt after it; a release that comes after the next attempt's mount leaves its paths for the attempt after that one", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway, 2);
+    await release(gateway, a, { paths: ["a.md"], more: 0 });
+    const b = await nextAttempt(gateway, a);
+    expect((await gateway.memoryFiles(b.principal, b.scope)).dropped).toEqual({
+      paths: ["a.md"],
+      more: 0,
+    });
+    // Ended with no turn of it finalized, as a killed worker's attempt is.
+    await release(gateway, b);
+    const c = await nextAttempt(gateway, b);
+    expect((await gateway.memoryFiles(c.principal, c.scope)).dropped).toEqual({
+      paths: ["a.md"],
+      more: 0,
+    });
+    // B's release, sent again late: C was mounted before it.
+    await release(gateway, b, { paths: ["late.md"], more: 0 }).catch(() => {});
+    const turn = await handOut(gateway, c);
+    await finish(gateway, c as never, turn.turn_id);
+    expect(await kept(a.sessionId)).toEqual([
+      { path: "late.md", handed: null, more: null },
+    ]);
+    await release(gateway, c);
+    const d = await nextAttempt(gateway, c);
+    expect((await gateway.memoryFiles(d.principal, d.scope)).dropped).toEqual({
+      paths: ["late.md"],
+      more: 0,
+    });
+  });
+
+  test("a first turn interrupted once its input was handed was told them all the same: its finalize clears them", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: ["a.md"], more: 0 });
+    const b = await nextAttempt(gateway, a);
+    await gateway.memoryFiles(b.principal, b.scope);
+    const turn = await handOut(gateway, b);
+    await gateway.finalize(b.principal, {
+      ...b.scope,
+      turn_id: turn.turn_id,
+      finalize_key: `${b.scope.attempt_id}:${turn.turn_id}`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "interrupted",
+        reason: null,
+        result: null,
+        usage: null,
+      },
+      checkpoint: {
+        revision: 0,
+        manifest_ref: `manifests/${b.scope.session_id}/${turn.turn_id}`,
+        manifest_sha256: "c".repeat(64),
+      },
+    });
+    expect(await kept(a.sessionId)).toEqual([]);
+  });
+
+  test("two attempts' releases are merged, never overwritten: a path kept already is kept once and handed out again, and the counts add", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: ["a.md", "b.md"], more: 1 });
+    const b = await nextAttempt(gateway, a);
+    await gateway.memoryFiles(b.principal, b.scope);
+    await release(gateway, b, { paths: ["b.md", "c.md"], more: 2 });
+    const c = await nextAttempt(gateway, b);
+    expect((await gateway.memoryFiles(c.principal, c.scope)).dropped).toEqual({
+      paths: ["a.md", "b.md", "c.md"],
+      more: 3,
+    });
+  });
+
+  test("the 1,001st path is counted, not kept, and so is a path longer than a harvest names; the row that holds the count is no path and no part of the 1,000", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    const thousand = Array.from(
+      { length: 1_000 },
+      (_, at) => `p${String(at).padStart(4, "0")}.md`,
+    );
+    await release(gateway, a, { paths: thousand, more: 1 });
+    await release(gateway, a, {
+      paths: ["x.md", `${"l".repeat(1_022)}.md`],
+      more: 0,
+    });
+    const named = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(memoryDroppedPaths)
+      .where(
+        and(
+          eq(memoryDroppedPaths.sessionId, a.sessionId),
+          sql`${memoryDroppedPaths.path} <> ''`,
+        ),
+      );
+    expect(named[0]?.n).toBe(1_000);
+    const b = await nextAttempt(gateway, a);
+    const dropped = (await gateway.memoryFiles(b.principal, b.scope)).dropped;
+    expect(dropped?.paths).toEqual(thousand);
+    expect(dropped?.paths.filter((path) => path === "")).toHaveLength(0);
+    // One counted with the paths, x.md past the 1,000, the long path.
+    expect(dropped?.more).toBe(3);
+  });
+
+  test("the count past the paths stops at 1,000,000", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: [], more: 999_999 });
+    await release(gateway, a, { paths: [], more: 5 });
+    expect(await kept(a.sessionId)).toEqual([
+      { path: "", handed: null, more: 1_000_000 },
+    ]);
+  });
+
+  test("a closed session keeps none: the close, once the draining attempt's execution is gone, deletes its rows, those that attempt's release left too, and a release after the close keeps nothing", async () => {
+    const gateway = gatewayAt();
+    const a = await first(gateway);
+    await release(gateway, a, { paths: ["a.md"], more: 1 });
+    const b = await nextAttempt(gateway, a);
+    const close = async () => {
+      const [row] = await db
+        .select({ revision: sessions.revision })
+        .from(sessions)
+        .where(eq(sessions.id, a.sessionId));
+      return closeAtomic(db, {
+        principal: { ownerId: OWNER.ownerId },
+        sessionId: a.sessionId,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        expectedRevision: row?.revision ?? 0,
+        reason: "work is done",
+        now: new Date(),
+      });
+    };
+    expect((await close()).outcome).toBe("accepted");
+    // B drains for the close; its release carries what it could not tell.
+    await gateway.release(b.principal, {
+      ...b.scope,
+      reason: "closing",
+      stop_kind: "drain",
+      memory_dropped: { paths: ["b.md"], more: 0 },
+    });
+    expect((await kept(a.sessionId)).map((row) => row.path)).toEqual([
+      "",
+      "a.md",
+      "b.md",
+    ]);
+    await confirmExecutionGone(db, b.executionId);
+    const [after] = await db
+      .select({ admission: sessions.admissionState })
+      .from(sessions)
+      .where(eq(sessions.id, a.sessionId));
+    expect(after?.admission).toBe("closed");
+    expect(await kept(a.sessionId)).toEqual([]);
+    await release(gateway, b, { paths: ["late.md"], more: 0 }).catch(() => {});
+    expect(await kept(a.sessionId)).toEqual([]);
   });
 });

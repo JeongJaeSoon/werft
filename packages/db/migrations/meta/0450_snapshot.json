@@ -1,6 +1,6 @@
 {
-  "id": "2cfc989f-4a00-494c-ae01-990ee34ca212",
-  "prevId": "62efbb0f-18f7-4fa3-9a0f-722531cca79d",
+  "id": "cabe5d4b-7f95-4c11-abb3-f071322078e3",
+  "prevId": "2cfc989f-4a00-494c-ae01-990ee34ca212",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12865,6 +12865,70 @@
         "memory_documents_arrays_check": {
           "name": "memory_documents_arrays_check",
           "value": "coalesce(array_ndims(\"memory_documents\".\"ancestor_ids\"), 1) = 1 AND coalesce(array_ndims(\"memory_documents\".\"personal_subjects\"), 1) = 1 AND NOT (\"memory_documents\".\"id\" = ANY(\"memory_documents\".\"ancestor_ids\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.memory_dropped_paths": {
+      "name": "memory_dropped_paths",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "handed_attempt_id": {
+          "name": "handed_attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "more": {
+          "name": "more",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "memory_dropped_paths_session_id_sessions_id_fk": {
+          "name": "memory_dropped_paths_session_id_sessions_id_fk",
+          "tableFrom": "memory_dropped_paths",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "memory_dropped_paths_pk": {
+          "name": "memory_dropped_paths_pk",
+          "columns": ["session_id", "path"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "memory_dropped_paths_more_check": {
+          "name": "memory_dropped_paths_more_check",
+          "value": "(\"memory_dropped_paths\".\"path\" = '') = (\"memory_dropped_paths\".\"more\" IS NOT NULL) AND (\"memory_dropped_paths\".\"more\" IS NULL OR \"memory_dropped_paths\".\"more\" >= 0)"
         }
       },
       "isRLSEnabled": false

@@ -159,6 +159,7 @@ import {
   reservedCallOf,
   settleProviderExchange,
 } from "../limits/provider-exchanges.ts";
+import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   catalogMismatchCause,
@@ -4156,6 +4157,8 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
+        // The attempt's first turn was told them in its input.
+        await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
           outcome: "finalized",
           result: {

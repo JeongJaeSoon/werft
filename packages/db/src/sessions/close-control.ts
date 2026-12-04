@@ -22,6 +22,7 @@ import {
   transactionWithBindingRetry,
 } from "../control-shared.ts";
 import { dbNow, fromDbNow } from "../db-clock.ts";
+import { forgetDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   executions,
@@ -135,6 +136,7 @@ export async function finishClose(
   await tx
     .delete(unassignedSessions)
     .where(eq(unassignedSessions.sessionId, session.id));
+  await forgetDroppedPaths(tx, session.id);
   const result: CloseReceiptResult = {
     resulting_admission_state: "closed",
     // Null only when no turn counts as run (`contextCoverage`), or for a task

@@ -7,12 +7,14 @@ import type {
   ClaimPrincipal,
   ControlIntent,
   MemoryAccess,
+  MemoryDropped,
   MemoryFilesRequest,
   MemoryHarvestRequest,
   NextInputResponse,
   ParkDeclinedRequest,
   PermissionGrant,
   ReleaseRequest,
+  ReleaseResponse,
   RepositoryAttachOrder,
   RepositoryAttachResult,
   RuntimeConfig,
@@ -78,6 +80,7 @@ import {
   droppedInputLine,
   harvestsTurn,
   type MemoryHarvested,
+  releasedDropped,
 } from "./memory-folder.ts";
 import { messageOf as describe } from "./message-of.ts";
 import {
@@ -258,10 +261,13 @@ export type WorkerHostOptions = {
    * folder as the server took it; `turnEnded` puts it back as it last stood,
    * whatever the turn left, and answers the paths the turn changed that were
    * not handed in; `indexNotice` is a line for a turn's input when the index
-   * file is longer than the engine loads. Absent, no engine keeps memory.
+   * file is longer than the engine loads; `earlierDropped` is what the mount
+   * answered of files the session's earlier attempts changed and could not
+   * tell. Absent, no engine keeps memory.
    */
   memory?: {
     mount(scope: MemoryFilesRequest): Promise<string>;
+    earlierDropped(): MemoryDropped | undefined;
     turnStarts(access: MemoryAccess | undefined): void;
     harvest(
       scope: Omit<MemoryHarvestRequest, "files" | "unread">,
@@ -649,8 +655,16 @@ export class WorkerHost {
   private unrestoredLine: string | undefined;
   /** Said before the next input after a harvest that left lines unmerged. */
   private unmergedLine: string | undefined;
-  /** Said before the next input after a read-write turn's changes were dropped. */
-  private droppedLine: string | undefined;
+  /**
+   * Said before the next input: files the session's earlier attempts'
+   * read-write turns changed and could not tell, as the mount answered them.
+   */
+  private earlierDropped: MemoryDropped | undefined;
+  /**
+   * Said before the next input: files the last read-write turn changed and
+   * could not hand in. A release carries what no turn was told.
+   */
+  private turnDropped: readonly string[] = [];
   /**
    * The pause whose release may have committed unseen: one is out, or one
    * went unanswered and nothing has said since whether it landed.
@@ -1027,6 +1041,7 @@ export class WorkerHost {
       this.memoryDirectory = await this.untilStopped(
         memory.mount({ ...this.scope, turn_id: null }),
       );
+      this.earlierDropped = memory.earlierDropped();
     } catch (error) {
       this.logger.warn("worker.memory.not_mounted", {
         reason: describe(error),
@@ -1975,13 +1990,12 @@ export class WorkerHost {
         let unanswered = false;
         const response = await this.untilAbandoned(
           this.withRetry(() =>
-            this.options.gateway
-              .release({
-                ...this.scope,
-                turn_id: null,
-                reason: "pause",
-                pause_control_id: controlId,
-              })
+            this.releaseCarrying({
+              ...this.scope,
+              turn_id: null,
+              reason: "pause",
+              pause_control_id: controlId,
+            })
               // Judged per try, so an answer that lands after the loop has
               // stopped waiting still settles whether the pause committed.
               .then((response) => {
@@ -2215,14 +2229,23 @@ export class WorkerHost {
       const lines = [
         this.unrestoredLine,
         this.unmergedLine,
-        this.droppedLine,
+        droppedInputLine(
+          [
+            ...new Set([
+              ...(this.earlierDropped?.paths ?? []),
+              ...this.turnDropped,
+            ]),
+          ],
+          this.earlierDropped?.more,
+        ),
         this.memoryDirectory === undefined
           ? undefined
           : this.options.memory?.indexNotice(),
       ].filter((line) => line !== undefined);
       this.unrestoredLine = undefined;
       this.unmergedLine = undefined;
-      this.droppedLine = undefined;
+      this.earlierDropped = undefined;
+      this.turnDropped = [];
       await this.deliver(run, turn, [...lines, input.message].join("\n\n"));
       // The engine's terminal ends the turn; the deadline ends one it never
       // answers, which heartbeats alone would otherwise keep leased forever.
@@ -2322,9 +2345,7 @@ export class WorkerHost {
     try {
       const dropped = memory.turnEnded();
       // A read-only turn's changes are dropped by design: it is not told.
-      if (access === "read_write") {
-        this.droppedLine = droppedInputLine(dropped);
-      }
+      if (access === "read_write") this.turnDropped = dropped;
     } catch (error) {
       this.logger.warn("worker.memory.not_restored", {
         turn_id: turnId,
@@ -4863,14 +4884,12 @@ export class WorkerHost {
       // The session shows it when a restore keeps failing.
       reason: this.scrubber.scrub(this.stopping?.reason ?? "loop ended"),
     };
-    const gateway = this.options.gateway;
     // A startup a signal cut short is not a failed one.
-    const releasing = gateway
-      .release(
-        this.stopping?.kind === "drain" && this.stopping.requested
-          ? { ...request, stop_kind: "drain" }
-          : request,
-      )
+    const releasing = this.releaseCarrying(
+      this.stopping?.kind === "drain" && this.stopping.requested
+        ? { ...request, stop_kind: "drain" }
+        : request,
+    )
       .then((response) => {
         this.logger.info("worker.released", { released: response.released });
         // Superseded by the pause release a stop gave up on.
@@ -4900,6 +4919,29 @@ export class WorkerHost {
     // After the release, never before: an ingest that has stalled costs the
     // spans still queued, not the session's hand-back.
     await this.tracing?.shutdown(TELEMETRY_SHUTDOWN_MS);
+  }
+
+  /**
+   * A release that carries what the attempt's read-write turns changed and
+   * no turn of it was told, for the session's next attempt. A gateway older
+   * than the field refuses the request for it: sent again without it once,
+   * the paths go untold.
+   */
+  private releaseCarrying(request: ReleaseRequest): Promise<ReleaseResponse> {
+    const gateway = this.options.gateway;
+    const dropped = releasedDropped(this.turnDropped);
+    if (dropped === undefined) return gateway.release(request);
+    return gateway
+      .release({ ...request, memory_dropped: dropped })
+      .catch((error: unknown) => {
+        if (
+          error instanceof WorkerGatewayRequestError &&
+          error.code === "BAD_REQUEST"
+        ) {
+          return gateway.release(request);
+        }
+        throw error;
+      });
   }
 
   /**

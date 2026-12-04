@@ -146,6 +146,14 @@ export function memoryIndexSize(body: string): {
  */
 export const MEMORY_HARVEST_WHOLE_TURN_PATH = "(turn)";
 
+/**
+ * How many paths of files a session's read-write turns changed and could
+ * not hand in are kept for its next attempt, and how far the count of the
+ * ones past them goes; a release names no more than that either.
+ */
+export const MEMORY_DROPPED_MAX_PATHS = 1_000;
+export const MEMORY_DROPPED_MORE_MAX = 1_000_000;
+
 const MEMORY_PATH_HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
 

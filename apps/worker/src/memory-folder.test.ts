@@ -35,6 +35,7 @@ import {
   keptInputLine,
   MemoryFolder,
   memoryFolderPath,
+  releasedDropped,
   sessionMemoryFolder,
   unkeptInputLine,
   unmergedInputLine,
@@ -1429,6 +1430,94 @@ describe("what the next turn is told of its memory folder", () => {
         .split("\n")
         .slice(1),
     ).toEqual(shownRisky.map((line) => `${line}: - x`));
+  });
+
+  test("an unmerged line with a carriage return, a line separator, a next-line or a tab is told on its one line, the character written as its UTF-8 %XX, as a path is", () => {
+    const NEL = String.fromCodePoint(0x85);
+    expect(
+      (
+        unmergedInputLine([
+          {
+            path: "notes.md",
+            lines: ["- a\rb", `- c${LS}d`, `- e${NEL}f`, "- g\th"],
+          },
+        ]) ?? ""
+      )
+        .split("\n")
+        .slice(1),
+    ).toEqual([
+      "- notes.md: - a%0Db",
+      "- notes.md: - c%E2%80%A8d",
+      "- notes.md: - e%C2%85f",
+      "- notes.md: - g%09h",
+    ]);
+  });
+
+  test("a name with two risky characters has both written out, and a tag character is written out too", () => {
+    const TAG_A = String.fromCodePoint(0xe0041);
+    expect(
+      (droppedInputLine([`a\nb${RLO}c.md`, `t${TAG_A}.md`]) ?? "")
+        .split("\n")
+        .slice(1),
+    ).toEqual(["- a%0Ab%E2%80%AEc.md", "- t%F3%A0%81%81.md"]);
+  });
+
+  test("files the session's earlier attempts could not tell are named as a dropped turn's are: risky names on one line each, 20 at most, and the count past the paths added to how many more there are", () => {
+    expect(droppedInputLine([], 0)).toBeUndefined();
+    expect((droppedInputLine([], 2) ?? "").split("\n").slice(1)).toEqual([
+      "- and 2 more",
+    ]);
+    const lines = (droppedInputLine([...risky, ...paths(14)], 5) ?? "").split(
+      "\n",
+    );
+    expect(lines).toHaveLength(22);
+    expect(lines.slice(1, 8)).toEqual(shownRisky);
+    // 21 paths: the 21st and the 5 the server counted.
+    expect(lines.slice(-2)).toEqual(["- f13.md", "- and 6 more"]);
+  });
+
+  test("a release names as many paths as a release takes, 1,000 and half a request at most, none empty or longer than a harvest names, and counts the rest", () => {
+    expect(releasedDropped([])).toBeUndefined();
+    const many = Array.from({ length: 1_001 }, (_, at) => `f${at}.md`);
+    const named = releasedDropped(many);
+    expect(named?.paths).toEqual(many.slice(0, 1_000));
+    expect(named?.more).toBe(1);
+    const long = `${"l".repeat(MEMORY_HARVEST_PATH_MAX_LENGTH)}.md`;
+    expect(releasedDropped(["", long, "a.md"])).toEqual({
+      paths: ["a.md"],
+      more: 2,
+    });
+    const wide = Array.from(
+      { length: 100 },
+      (_, at) => `${String(at).padStart(3, "0")}${"w".repeat(1_000)}.md`,
+    );
+    const budgeted = releasedDropped(wide);
+    const bytes = new TextEncoder().encode(
+      JSON.stringify(budgeted?.paths),
+    ).length;
+    expect(bytes).toBeLessThanOrEqual(REQUEST_BODY_MAX_BYTES / 2 + 1_000);
+    expect((budgeted?.paths.length ?? 0) + (budgeted?.more ?? 0)).toBe(100);
+    expect(budgeted?.more).toBeGreaterThan(0);
+  });
+
+  test("the mount keeps what the server answers of the session's earlier attempts, and an answer without it leaves none", async () => {
+    const answering = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({
+        files: [],
+        dropped: { paths: ["notes.md"], more: 1 },
+      }),
+    });
+    expect(answering.earlierDropped()).toBeUndefined();
+    await answering.mount({ ...SCOPE, turn_id: null } as never);
+    expect(answering.earlierDropped()).toEqual({
+      paths: ["notes.md"],
+      more: 1,
+    });
+    const older = sessionMemoryFolder(home(), {
+      memoryFiles: async () => ({ files: [] }),
+    });
+    await older.mount({ ...SCOPE, turn_id: null } as never);
+    expect(older.earlierDropped()).toBeUndefined();
   });
 
   test("an index file of 200 lines is not told, and one of 201 is", () => {

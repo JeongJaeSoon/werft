@@ -34,6 +34,7 @@ import {
   transactionWithBindingRetry,
 } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
+import { forgetDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
   checkpoints,
@@ -1039,6 +1040,7 @@ export async function closeSessionRow(
   await tx
     .delete(unassignedSessions)
     .where(eq(unassignedSessions.sessionId, session.id));
+  await forgetDroppedPaths(tx, session.id);
   if (session.executionId !== null) {
     const outbox = await tx
       .update(executions)

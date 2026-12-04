@@ -2493,6 +2493,13 @@
       "when": 1796422183345,
       "tag": "0449_workspace_mcp_tools_unlistable",
       "breakpoints": true
+    },
+    {
+      "idx": 450,
+      "version": "7",
+      "when": 1796426272508,
+      "tag": "0450_memory_dropped_paths",
+      "breakpoints": true
     }
   ]
 }

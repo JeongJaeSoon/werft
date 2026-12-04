@@ -1,6 +1,7 @@
 import type {
   AgentId,
   AttemptId,
+  MemoryDropped,
   SessionId,
   WorkspaceId,
 } from "@werft-ai/contracts";
@@ -122,6 +123,23 @@ export function createMemoryService(store: MemoryStore) {
       await store.recordMount(attemptId, files);
       return files;
     },
+
+    /**
+     * What the session keeps of files its earlier attempts could not tell,
+     * for the attempt mounting its folder; nothing while its memory is off.
+     */
+    async handDropped(
+      sessionId: SessionId,
+      attemptId: AttemptId,
+    ): Promise<MemoryDropped> {
+      const agent = await store.sessionAgent(sessionId);
+      if (agent === null || agent.access === "off") {
+        return { paths: [], more: 0 };
+      }
+      return store.handDropped(sessionId, attemptId);
+    },
+
+    recordDropped: store.recordDropped,
 
     /** The folder a conversation turn of the agent reads; null while its memory is off. */
     async conversationFolder(

@@ -68,6 +68,10 @@ function fakeStore(access: MemoryAccess = "read_write") {
     recordMount: async (attempt, files) => {
       asked.push(`mount ${attempt} ${files.map((f) => f.revision)}`);
     },
+    recordDropped: async (session, dropped) => {
+      asked.push(`dropped ${session} ${dropped.paths} ${dropped.more}`);
+    },
+    handDropped: async () => ({ paths: ["kept.md"], more: 2 }),
     revision: async (_workspace, _agent, _document, revision) =>
       revisions[revision] ?? null,
     revertFile: async ({ revision }) => {

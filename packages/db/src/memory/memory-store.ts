@@ -61,6 +61,7 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { memoryCeilingOf } from "./ceiling.ts";
+import { handDroppedPaths, recordDroppedPaths } from "./dropped-paths.ts";
 
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -899,6 +900,12 @@ export function createPostgresMemoryStore(
           .onConflictDoNothing();
       });
     },
+
+    recordDropped: (sessionId, dropped) =>
+      recordDroppedPaths(db, sessionId, dropped),
+
+    handDropped: (sessionId, attemptId) =>
+      handDroppedPaths(db, sessionId, attemptId),
 
     async revision(workspaceId, agentId, documentId, revision) {
       const [row] = await db
