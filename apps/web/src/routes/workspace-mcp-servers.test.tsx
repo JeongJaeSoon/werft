@@ -640,7 +640,11 @@ describe("워크스페이스 MCP 서버", () => {
       within(row)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual(["deepwiki 도구 다시 읽기", "deepwiki 삭제"]);
+    ).toEqual([
+      "deepwiki 도구 권한 저장",
+      "deepwiki 도구 다시 읽기",
+      "deepwiki 삭제",
+    ]);
   });
 
   test("a server of an auth kind this version does not know stays listed with delete only", async () => {
