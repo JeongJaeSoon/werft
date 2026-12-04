@@ -10,7 +10,12 @@ import {
   setupDom,
   stubPrefersReducedMotion,
 } from "@werft-ai/ui/test-support/dom";
-import { describeStatus, STATUS_VOCABULARY, statusDot } from "./vocabulary.ts";
+import {
+  describeStatus,
+  STATUS_VOCABULARY,
+  statusDot,
+  statusLabel,
+} from "./vocabulary.ts";
 
 // Queries come from `render()`, never from `screen`: the DOM is registered
 // after this module's imports are evaluated, and `screen` binds document.body
@@ -209,10 +214,10 @@ describe("상태 어휘", () => {
   test("모든 상태가 사람이 읽을 문구를 가진다", () => {
     for (const [axis, values] of axes) {
       for (const state of values) {
-        const descriptor = describeStatus(axis, state as never);
-        expect(descriptor.label.trim().length).toBeGreaterThan(0);
+        const label = statusLabel(axis, state as never);
+        expect(label.trim().length).toBeGreaterThan(0);
         // The raw enum value is never what the reader sees.
-        expect(descriptor.label).not.toBe(state);
+        expect(label).not.toBe(state);
       }
     }
   });
@@ -232,7 +237,7 @@ describe("상태 어휘", () => {
     // A server that learns a new state must not be rendered as a success.
     const descriptor = describeStatus("turn", "teleported" as never);
     expect(descriptor.tone).toBe("unknown");
-    expect(descriptor.label).toBe("teleported");
+    expect(statusLabel("turn", "teleported" as never)).toBe("teleported");
   });
 
   test("Object.prototype의 이름이 상태로 와도 그 자리를 지킨다", () => {
@@ -240,7 +245,7 @@ describe("상태 어휘", () => {
     for (const state of ["__proto__", "constructor", "toString"]) {
       const descriptor = describeStatus("turn", state as never);
       expect(descriptor.tone).toBe("unknown");
-      expect(descriptor.label).toBe(state);
+      expect(statusLabel("turn", state as never)).toBe(state);
       expect(descriptor.inFlight).toBe(false);
     }
   });
