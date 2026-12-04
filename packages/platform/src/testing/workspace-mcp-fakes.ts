@@ -544,9 +544,7 @@ export function memoryWorkspaceMcpStore(
       }));
       stored.record.toolsSkipped = input.skipped;
       stored.record.toolsReadAt = input.readAt;
-      // As the database keeps it: on the first tool, so none without one.
-      stored.record.toolsUnlistable =
-        input.tools.length > 0 ? input.unlistable : null;
+      stored.record.toolsUnlistable = input.unlistable;
       stored.record.toolsReadOnly = input.tools
         .filter((tool) => tool.readOnly)
         .map((tool) => tool.name);

@@ -21,6 +21,37 @@ const sdkReads = (annotations: Record<string, unknown>) =>
     tools: [{ name: "t", inputSchema: { type: "object" }, annotations }],
   }).success;
 
+describe("annotations the relay's SDK refuses", () => {
+  test("contracts' rule and the SDK agree on what annotations may be", () => {
+    const table = [true, false, null, "x", 1, [], {}, undefined].map(
+      (annotations) => [
+        JSON.stringify(annotations) ?? "absent",
+        ListToolsResultSchema.safeParse({
+          tools: [
+            {
+              name: "t",
+              inputSchema: { type: "object" },
+              ...(annotations === undefined ? {} : { annotations }),
+            },
+          ],
+        }).success,
+        unlistableToolHint({ name: "t", annotations }) === null,
+      ],
+    );
+    for (const [, sdk, contracts] of table) expect(contracts).toBe(sdk);
+    expect(table.map(([value, sdk]) => [value, sdk])).toEqual([
+      ["true", false],
+      ["false", false],
+      ["null", false],
+      ['"x"', false],
+      ["1", false],
+      ["[]", false],
+      ["{}", true],
+      ["absent", true],
+    ]);
+  });
+});
+
 describe("a tool hint the relay's SDK refuses", () => {
   test("contracts' rule and the SDK agree on every hint and value", () => {
     const table = MCP_TOOL_HINTS.flatMap((hint) =>

@@ -21,8 +21,38 @@ import {
   Text,
 } from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
+
+/**
+ * A sentence with some of its words, the server's own, drawn in `bdi`: a name
+ * that reads right to left cannot then reorder what follows it. `template`
+ * holds each such word as its `{name}`.
+ */
+function IsolatedSentence({
+  template,
+  isolated,
+}: {
+  template: string;
+  isolated: Readonly<Record<string, readonly string[]>>;
+}) {
+  return template.split(/(\{\w+\})/).map((part) => {
+    const words = part.startsWith("{")
+      ? isolated[part.slice(1, -1)]
+      : undefined;
+    if (words === undefined) return part;
+    return (
+      <Fragment key={part}>
+        {words.map((word, at) => (
+          <Fragment key={word}>
+            {at > 0 ? ", " : null}
+            <bdi>{word}</bdi>
+          </Fragment>
+        ))}
+      </Fragment>
+    );
+  });
+}
 
 type Choice = "follow" | "allow" | "block";
 
@@ -107,11 +137,15 @@ export function WorkspaceMcpTools({
       <div className="flex flex-col gap-3 pt-2">
         {unlistable === null ? null : (
           <Text as="p" variant="sub" className="wrap-anywhere">
-            {t("workspaceMcp.toolRules.unlistable", {
-              tool: unlistable.tool,
-              hint: unlistable.hint,
-              value: unlistable.value,
-            })}
+            <IsolatedSentence
+              template={t(
+                unlistable.hint === "annotations"
+                  ? "workspaceMcp.toolRules.unlistableAnnotations"
+                  : "workspaceMcp.toolRules.unlistable",
+                { hint: unlistable.hint, tool: "{tool}", value: "{value}" },
+              )}
+              isolated={{ tool: [unlistable.tool], value: [unlistable.value] }}
+            />
           </Text>
         )}
         <Text as="p" variant="sub">
@@ -221,11 +255,21 @@ export function WorkspaceMcpTools({
             })}
           </RowList>
         )}
-        {dropped.map((tool) => (
-          <Text as="p" variant="sub" className="wrap-anywhere" key={tool}>
-            {t("workspaceMcp.toolRules.dropped", { name: tool })}
+        {dropped.length === 0 ? null : (
+          <Text as="p" variant="sub" className="wrap-anywhere">
+            <IsolatedSentence
+              template={
+                dropped.length === 1
+                  ? t("workspaceMcp.toolRules.dropped", { name: "{name}" })
+                  : t("workspaceMcp.toolRules.droppedMany", {
+                      count: dropped.length,
+                      names: "{names}",
+                    })
+              }
+              isolated={{ name: dropped, names: dropped }}
+            />
           </Text>
-        ))}
+        )}
         {manages ? (
           <Button
             variant="outline"

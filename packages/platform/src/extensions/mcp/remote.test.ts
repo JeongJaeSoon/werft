@@ -339,6 +339,96 @@ describe("listTools", () => {
     expect(listed.unlistable?.tool.length).toBe(200);
     expect(listed.unlistable?.value.length).toBe(200);
   });
+
+  const GRIN = "😀";
+  const listOf = async (toolPages: unknown[][]) => {
+    const { deps: d } = deps({
+      oauth: false,
+      accepted: [FAKE_TOKEN],
+      toolPages,
+    });
+    return listTools(d, {
+      url: FAKE_MCP_URL,
+      serverName: "tracker",
+      token: FAKE_TOKEN,
+    });
+  };
+
+  test("a hint value cut at 200 leaves out the emoji it would split", async () => {
+    const listed = await listOf([
+      [
+        {
+          name: "h_emoji",
+          annotations: { readOnlyHint: "a".repeat(198) + GRIN },
+        },
+      ],
+    ]);
+    expect(listed.unlistable).toEqual({
+      tool: "h_emoji",
+      hint: "readOnlyHint",
+      value: `"${"a".repeat(198)}`,
+    });
+  });
+
+  test("a tool name cut at 200 leaves out the emoji it would split", async () => {
+    const listed = await listOf([
+      [{ name: "a".repeat(199) + GRIN, annotations: { openWorldHint: 1 } }],
+    ]);
+    expect(listed.skipped).toBe(1);
+    expect(listed.unlistable).toEqual({
+      tool: "a".repeat(199),
+      hint: "openWorldHint",
+      value: "1",
+    });
+  });
+
+  test("a description cut at 1024 leaves out the emoji it would split", async () => {
+    const listed = await listOf([
+      [
+        { name: "split", description: "d".repeat(1023) + GRIN },
+        { name: "whole", description: "d".repeat(1022) + GRIN },
+      ],
+    ]);
+    expect(listed.tools.map((tool) => tool.description)).toEqual([
+      "d".repeat(1023),
+      "d".repeat(1022) + GRIN,
+    ]);
+  });
+
+  test("a surrogate alone in a description is stored as U+FFFD", async () => {
+    const listed = await listOf([
+      [{ name: "alone", description: `a${GRIN.charAt(0)}b` }],
+    ]);
+    expect(listed.tools[0]?.description).toBe(
+      `a${String.fromCharCode(0xfffd)}b`,
+    );
+  });
+
+  test("annotations that are not an object name the list as unreadable, as the session's client reads it", async () => {
+    const named = async (annotations: unknown) =>
+      (await listOf([[{ name: "t", annotations }]])).unlistable;
+    expect(await named(null)).toEqual({
+      tool: "t",
+      hint: "annotations",
+      value: "null",
+    });
+    expect(await named("x")).toEqual({
+      tool: "t",
+      hint: "annotations",
+      value: '"x"',
+    });
+    expect(await named([])).toEqual({
+      tool: "t",
+      hint: "annotations",
+      value: "[]",
+    });
+    expect(await named(5)).toEqual({
+      tool: "t",
+      hint: "annotations",
+      value: "5",
+    });
+    expect(await named({})).toBeNull();
+  });
 });
 
 describe("exchangeCode", () => {

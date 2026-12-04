@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceMcpServer } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { translate } from "../i18n/i18n.tsx";
 import {
   apiError,
   json,
@@ -226,7 +227,10 @@ describe("워크스페이스 MCP 도구 권한", () => {
     );
     expect(
       await within(row).findByText(
-        "서버에서 사라진 도구를 초안에서 뺐습니다: edit_page",
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent ===
+            "서버에서 사라진 도구를 초안에서 뺐습니다: edit_page",
       ),
     ).toBeDefined();
     expect(
@@ -254,6 +258,91 @@ describe("워크스페이스 MCP 도구 권한", () => {
       { tool_default: "allow_all", tool_choices: { search: "block" } },
     ]);
     expect(row.textContent).not.toContain("초안에서 뺐습니다");
+  });
+
+  test("several tools read away are named on one line, not one line each", async () => {
+    const listed = (names: string[]) =>
+      server({
+        tools: names.map((name) => ({
+          name,
+          description: null,
+          read_only: true,
+          choice: null,
+          allowed: true,
+        })),
+      });
+    let current = listed(["search", "alpha", "beta", "gamma"]);
+    renderAt(PAGE, {
+      ...routes([]),
+      [`GET ${LIST}`]: () => json(200, { items: [current], limit: 20 }),
+      [`POST ${TOOLS}/refresh`]: () => {
+        current = listed(["search"]);
+        return json(200, current);
+      },
+    });
+    const { row, user } = await opened();
+    for (const tool of ["alpha", "beta", "gamma"]) {
+      await user.selectOptions(
+        within(row).getByLabelText(`${tool} 관리자 값`),
+        "block",
+      );
+    }
+    await user.click(
+      within(row).getByRole("button", { name: "wiki 도구 다시 읽기" }),
+    );
+    const line = await within(row).findByText(
+      (_, element) =>
+        element?.tagName === "P" &&
+        element.textContent ===
+          "도구 3개(alpha, beta, gamma)가 서버에서 사라져 초안에서 뺐습니다",
+    );
+    expect(
+      [...line.querySelectorAll("bdi")].map((word) => word.textContent),
+    ).toEqual(["alpha", "beta", "gamma"]);
+    expect(row.textContent).not.toContain("초안에서 뺐습니다: ");
+  });
+
+  test("a name or value that reads right to left is drawn apart, so it cannot reorder the sentence after it", async () => {
+    const rlo = String.fromCharCode(0x202e);
+    renderAt(
+      PAGE,
+      routes([
+        server({
+          tools_unlistable: {
+            tool: `${rlo}evil`,
+            hint: "readOnlyHint",
+            value: `"${rlo}x"`,
+          },
+        }),
+      ]),
+    );
+    const { row } = await opened();
+    const note = await within(row).findByText(
+      (_, element) =>
+        element?.tagName === "P" &&
+        element.textContent?.includes("세션이 이 서버의 도구 목록을") === true,
+    );
+    expect(
+      [...note.querySelectorAll("bdi")].map((word) => word.textContent),
+    ).toEqual([`${rlo}evil`, `"${rlo}x"`]);
+    expect(note.textContent).toBe(
+      `세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 ${rlo}evil의 readOnlyHint 값이 true나 false가 아닙니다: "${rlo}x"`,
+    );
+  });
+
+  test("annotations that are not an object say so, not a hint", async () => {
+    renderAt(
+      PAGE,
+      routes([
+        server({
+          tools_unlistable: { tool: "t", hint: "annotations", value: "null" },
+        }),
+      ]),
+    );
+    const { row } = await opened();
+    expect(row.textContent).toContain(
+      "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 t의 annotations가 객체가 아닙니다: null",
+    );
   });
 
   test("a server sessions cannot list says which tool's hint stops it", async () => {
@@ -371,5 +460,55 @@ describe("워크스페이스 MCP 도구 권한", () => {
       within(row).queryByRole("button", { name: "wiki 도구 권한 저장" }),
     ).toBeNull();
     expect(api.calls.filter((call) => call.method !== "GET")).toEqual([]);
+  });
+});
+
+describe("워크스페이스 MCP 도구 안내 문장, 세 언어", () => {
+  const vars = {
+    count: 3,
+    names: "A, B, C",
+    name: "A",
+    tool: "t",
+    value: "null",
+  };
+  const say = (
+    locale: "ko" | "en" | "ja",
+    key: Parameters<typeof translate>[1],
+  ) => translate(locale, key, vars);
+
+  test("several tools read away", () => {
+    expect(say("ko", "workspaceMcp.toolRules.droppedMany")).toBe(
+      "도구 3개(A, B, C)가 서버에서 사라져 초안에서 뺐습니다",
+    );
+    expect(say("en", "workspaceMcp.toolRules.droppedMany")).toBe(
+      "Removed from your draft, as the server no longer lists these 3 tools: A, B, C",
+    );
+    expect(say("ja", "workspaceMcp.toolRules.droppedMany")).toBe(
+      "サーバーから消えたツール 3 個(A, B, C)を下書きから外しました",
+    );
+  });
+
+  test("one tool read away", () => {
+    expect(say("ko", "workspaceMcp.toolRules.dropped")).toBe(
+      "서버에서 사라진 도구를 초안에서 뺐습니다: A",
+    );
+    expect(say("en", "workspaceMcp.toolRules.dropped")).toBe(
+      "Removed from your draft, as the server no longer lists it: A",
+    );
+    expect(say("ja", "workspaceMcp.toolRules.dropped")).toBe(
+      "サーバーから消えたツールを下書きから外しました: A",
+    );
+  });
+
+  test("annotations that are not an object", () => {
+    expect(say("ko", "workspaceMcp.toolRules.unlistableAnnotations")).toBe(
+      "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 t의 annotations가 객체가 아닙니다: null",
+    );
+    expect(say("en", "workspaceMcp.toolRules.unlistableAnnotations")).toBe(
+      "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The annotations of tool t are not an object: null",
+    );
+    expect(say("ja", "workspaceMcp.toolRules.unlistableAnnotations")).toBe(
+      "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール t の annotations がオブジェクトではありません: null",
+    );
   });
 });
