@@ -985,6 +985,272 @@ exit 0
     ).toBeNull();
   });
 
+  // upgrade on LocalStack while the database names checkpoints. LocalStack
+  // keeps S3 in memory, so whatever recreates its container empties the
+  // bucket; the files of `world` are what docker, bun and df answer with.
+  describe("upgrade and the LocalStack bucket", () => {
+    const BUCKET = "claude-sessions";
+    let world: string;
+    let carry: string;
+
+    async function installation(answers: Record<string, string>) {
+      const docker = await deployedSameWorker();
+      world = join(dir, "world");
+      carry = join(dir, "state", "upgrade-objects");
+      await mkdir(world);
+      const all: Record<string, string> = {
+        count: "2",
+        "df-kb": "1000",
+        "hash-release": "new",
+        "hash-running": "new",
+        localstack: "ls1",
+        sessions: "s1",
+        versions: "2 300",
+        ...answers,
+      };
+      for (const [name, value] of Object.entries(all))
+        await writeFile(join(world, name), value === "" ? "" : `${value}\n`);
+      const render = JSON.stringify({
+        services: {
+          api: { environment: { S3_BUCKET: BUCKET } },
+          postgres: {
+            environment: { POSTGRES_DB: "sessions", POSTGRES_USER: "postgres" },
+          },
+          scheduler: { environment: { EXECUTION_INSTALLATION_ID: "t" } },
+        },
+      });
+      await writeFile(
+        join(dir, "bin", "docker"),
+        docker
+          .replace(/echo '\{"services".*' ;;/, `echo '${render}' ;;`)
+          .replace(
+            "esac\nexit 0",
+            `esac
+case "$*" in
+  *"SELECT DISTINCT session_id"*) cat "${world}/sessions" ;;
+  *"SELECT DISTINCT manifest_ref"*) echo sessions/s1/manifest.json ;;
+  *" ps -q localstack") cat "${world}/localstack" ;;
+  *" ps -aq localstack") echo ls1 ;;
+  *" config --hash localstack") echo "localstack $(cat "${world}/hash-release")" ;;
+  "inspect --format"*) cat "${world}/hash-running" ;;
+  "inspect -f"*) printf 'AWS_DEFAULT_REGION=r\\nAWS_ACCESS_KEY_ID=k\\nAWS_SECRET_ACCESS_KEY=s\\n' ;;
+  *" port localstack 4566") echo 127.0.0.1:4566 ;;
+  *" --force-recreate localstack") echo "0 0" > "${world}/versions"; cp "${world}/hash-release" "${world}/hash-running" ;;
+  *" postgres localstack") [ ! -e "${world}/recreated-anyway" ] || echo "0 0" > "${world}/versions" ;;
+esac
+exit 0`,
+          ),
+        { mode: 0o755 },
+      );
+      await writeFile(
+        join(dir, "bin", "bun"),
+        `#!/bin/sh
+for last; do :; done
+case "$*" in
+  *check-render*) exit 0 ;;
+  *object-store-cli.ts*|*checkpoint-pins-cli.ts*) echo "bun $2 $3" >> "${calls}" ;;
+esac
+case "$*" in
+  *"object-store-cli.ts versions") cat "${world}/versions"; exit 0 ;;
+  *"object-store-cli.ts download "*)
+    mkdir -p "$last/sessions/s1"
+    echo bundle > "$last/sessions/s1/workspace.bundle"
+    echo manifest > "$last/sessions/s1/manifest.json"
+    echo 2; exit 0 ;;
+  *"checkpoint-pins-cli.ts capture "*) [ ! -e "${world}/capture-fails" ] || exit 1; echo '{}'; exit 0 ;;
+  *"object-store-cli.ts upload "*) echo "2 300" > "${world}/versions"; echo 1; exit 0 ;;
+  *"checkpoint-pins-cli.ts repin "*) echo '{}'; exit 0 ;;
+  *"object-store-cli.ts count") cat "${world}/count"; exit 0 ;;
+esac
+exec "${process.execPath}" "$@"
+`,
+        { mode: 0o755 },
+      );
+      await writeFile(
+        join(dir, "bin", "df"),
+        `#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted on"\necho "/dev/x 9 9 $(cat "${world}/df-kb") 9% /"\n`,
+        { mode: 0o755 },
+      );
+    }
+
+    const upgrade = () => run(["upgrade", join(dir, "release.json")], env);
+    // The steps that matter, in the order they ran.
+    const steps = async () =>
+      (await dockerCalls()).split("\n").flatMap((call) => {
+        const cli = /^bun .*\/([a-z-]+)-cli\.ts (\S+)/.exec(call);
+        if (cli !== null) return [`${cli[1]} ${cli[2]}`];
+        if (call.includes(" stop api ")) return ["stop writers"];
+        const up = / up -d --wait --wait-timeout 600 (.*)$/.exec(call);
+        return up === null ? [] : [`up ${up[1]}`];
+      });
+    const pending = () =>
+      readFile(join(dir, "state", "pending.json"), "utf8").then(
+        () => true,
+        () => false,
+      );
+    const APPS = "up api scheduler reconciler slack maintenance";
+
+    test("a recreate carries the bucket over: copied out with the writers stopped, put back before any writer starts", async () => {
+      await installation({ "hash-running": "old" });
+      const result = await upgrade();
+      expect(result.stderr).toContain(
+        `upgrade: carrying 2 object(s) of ${BUCKET} over the LocalStack recreate; the writers are stopped`,
+      );
+      expect(result.stderr).toContain(`upgrade: 2 object(s) back in ${BUCKET}`);
+      expect(result.stderr).toContain("upgrade: done");
+      expect(result.exitCode).toBe(0);
+      expect(await steps()).toEqual([
+        "object-store versions",
+        "stop writers",
+        "object-store versions",
+        "object-store download",
+        "checkpoint-pins capture",
+        "up postgres",
+        "up --force-recreate localstack",
+        "object-store upload",
+        "checkpoint-pins repin",
+        "object-store count",
+        "object-store versions",
+        APPS,
+      ]);
+      await expect(stat(carry)).rejects.toThrow();
+      expect(await pending()).toBe(false);
+    });
+
+    test("a LocalStack that stays is not copied, and the writers are not stopped for it", async () => {
+      await installation({});
+      const result = await upgrade();
+      expect(result.exitCode).toBe(0);
+      expect(await steps()).toEqual([
+        "object-store versions",
+        "up postgres localstack",
+        "object-store versions",
+        APPS,
+      ]);
+    });
+
+    test("an empty bucket with no checkpoint in the database is a new installation and goes up", async () => {
+      await installation({ sessions: "", versions: "0 0" });
+      const result = await upgrade();
+      expect(result.stderr).toContain("upgrade: done");
+      expect(result.exitCode).toBe(0);
+      expect(await steps()).toEqual([APPS]);
+    });
+
+    test.each([
+      ["emptied", { versions: "0 0" }],
+      ["not running", { localstack: "" }],
+    ])(
+      "a LocalStack %s while the database names checkpoints starts no writer and names reseed",
+      async (_, answers) => {
+        await installation(answers);
+        const result = await upgrade();
+        expect(result.stderr).toContain(
+          `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started. To keep them, put the objects of a backup --stop back first: scripts/test-ops.sh reseed <backup-dir> from the checkout at the deployed release's source_commit, then run this upgrade again.`,
+        );
+        expect(result.exitCode).toBe(1);
+        expect(
+          (await steps()).filter((step) => step !== "object-store versions"),
+        ).toEqual([]);
+        expect(await pending()).toBe(false);
+      },
+    );
+
+    test("a LocalStack compose recreated after all starts no writer either, and leaves reseed open", async () => {
+      await installation({ "recreated-anyway": "1" });
+      const result = await upgrade();
+      expect(result.stderr).toContain(
+        `upgrade: LocalStack's bucket ${BUCKET} holds no object while the database names checkpoints of 1 session(s); no writer was started.`,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(await steps()).toEqual([
+        "object-store versions",
+        "up postgres localstack",
+        "object-store versions",
+        "stop writers",
+      ]);
+      expect(await pending()).toBe(false);
+    });
+
+    test.each([
+      [
+        "does not fit in the state directory",
+        { "df-kb": "1000", "hash-running": "old", versions: "2 1024001" },
+        "(1024001 bytes) does not fit in",
+        ["object-store versions", "stop writers", "object-store versions"],
+      ],
+      [
+        "cannot be made",
+        { "capture-fails": "1", "hash-running": "old" },
+        `upgrade: the objects of bucket ${BUCKET} could not be copied out`,
+        [
+          "object-store versions",
+          "stop writers",
+          "object-store versions",
+          "object-store download",
+          "checkpoint-pins capture",
+        ],
+      ],
+    ])(
+      "a copy that %s recreates nothing and reopens the deployed release",
+      async (_, answers, message, before) => {
+        await installation(answers);
+        const result = await upgrade();
+        expect(result.stderr).toContain(message);
+        expect(result.stderr).toContain(
+          "LocalStack was not recreated and the deployed release is open again",
+        );
+        expect(result.exitCode).toBe(1);
+        expect(await steps()).toEqual([
+          ...before,
+          `up --no-recreate ${APPS.slice(3)}`,
+        ]);
+        await expect(stat(carry)).rejects.toThrow();
+        await expect(stat(`${carry}.new`)).rejects.toThrow();
+        expect(await pending()).toBe(false);
+      },
+    );
+
+    test("the copy stays, the owner's alone, until the bucket counts what it holds; the same upgrade then starts from it", async () => {
+      await installation({ count: "1", "hash-running": "old" });
+      const stopped = await upgrade();
+      expect(stopped.stderr).toContain(
+        `1 objects in ${BUCKET} after the re-pin, the copy has 2; the installation stays stopped and the copy stays in ${carry}`,
+      );
+      expect(stopped.exitCode).toBe(1);
+      expect((await steps()).includes(APPS)).toBe(false);
+      expect(await pending()).toBe(true);
+      const copied = join(carry, "objects", "sessions", "s1");
+      expect((await readdir(copied)).sort()).toEqual([
+        "manifest.json",
+        "workspace.bundle",
+      ]);
+      expect((await stat(carry)).mode & 0o777).toBe(0o700);
+      expect((await stat(join(copied, "workspace.bundle"))).mode & 0o777).toBe(
+        0o600,
+      );
+
+      await writeFile(calls, "");
+      await writeFile(join(world, "count"), "2\n");
+      const again = await upgrade();
+      expect(again.stderr).toContain(`upgrade: 2 object(s) back in ${BUCKET}`);
+      expect(again.exitCode).toBe(0);
+      expect(await steps()).toEqual([
+        "stop writers",
+        "up postgres",
+        "up --force-recreate localstack",
+        "object-store upload",
+        "checkpoint-pins repin",
+        "object-store count",
+        "up postgres localstack",
+        "object-store versions",
+        APPS,
+      ]);
+      await expect(stat(carry)).rejects.toThrow();
+      expect(await pending()).toBe(false);
+    });
+  });
+
   // A stack a compose down or a host restart left down. deploy refuses it (a
   // release is recorded) and upgrade needs a running postgres; start is the one
   // way back, on the volumes that stayed.
@@ -1194,7 +1460,7 @@ exit 0
         .replace('echo "$*" >> ', 'echo "API_IMAGE=$API_IMAGE $*" >> ')
         .replace(
           "esac\nexit 0",
-          `esac\ncase "$*" in *" exec -T postgres psql"*) [ ! -e "${listed}" ] || exit 1; : > "${listed}" ;; esac\nexit 0`,
+          `esac\ncase "$*" in *" exec -T postgres psql"*) echo x >> "${listed}"; [ "$(grep -c . "${listed}")" -lt 3 ] || exit 1 ;; esac\nexit 0`,
         ),
       { mode: 0o755 },
     );
