@@ -4940,6 +4940,29 @@ export const workspaceMcpServers = pgTable(
     tools: jsonb().$type<WorkspaceMcpTool[]>().notNull().default([]),
     toolsSkipped: integer("tools_skipped").notNull().default(0),
     toolsReadAt: timestamp("tools_read_at", { withTimezone: true }),
+    /**
+     * What a tool no admin chose for gets: `read_only` lets the tools the
+     * server marks read-only, `allow_all` every one. A row from before the
+     * column keeps `allow_all`, as its tools were; a server registered since
+     * starts `read_only`.
+     */
+    toolDefault: text("tool_default")
+      .$type<"allow_all" | "read_only">()
+      .notNull()
+      .default("read_only"),
+    /** An admin's `allow` or `block` by tool name. */
+    toolChoices: jsonb("tool_choices")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
+    /** The tools the server marked `readOnlyHint: true`. */
+    toolsReadOnly: text("tools_read_only").array().notNull().default([]),
+    /**
+     * The `tools_read_at` the marks were read with. A release that keeps no
+     * marks rewrites the list and not this, and the marks then count for
+     * none: every tool is a write tool until the list is read again.
+     */
+    toolsHintsReadAt: timestamp("tools_hints_read_at", { withTimezone: true }),
     /** No foreign key: the row outlives the account. */
     createdByUserId: uuid("created_by_user_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
@@ -4980,6 +5003,14 @@ export const workspaceMcpServers = pgTable(
     check(
       "workspace_mcp_servers_tools_check",
       sql`jsonb_typeof(${table.tools}) = 'array' AND jsonb_array_length(${table.tools}) <= 200 AND ${table.toolsSkipped} >= 0`,
+    ),
+    check(
+      "workspace_mcp_servers_tool_default_check",
+      sql`${table.toolDefault} IN ('allow_all', 'read_only')`,
+    ),
+    check(
+      "workspace_mcp_servers_tool_choices_check",
+      sql`jsonb_typeof(${table.toolChoices}) = 'object'`,
     ),
   ],
 );
@@ -5050,6 +5081,40 @@ export const agentWorkspaceMcpServersOff = pgTable(
       foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
     }).onDelete("cascade"),
     index("agent_workspace_mcp_servers_off_server_idx").on(table.serverId),
+  ],
+);
+
+// The tools of one workspace server an agent admin blocked for an agent, a
+// narrowing of the workspace's rules only. Apart from
+// agentWorkspaceMcpServers, whose rows an earlier console's save deletes and
+// writes again.
+export const agentWorkspaceMcpServerTools = pgTable(
+  "agent_workspace_mcp_server_tools",
+  {
+    agentId: uuid("agent_id").notNull(),
+    workspaceId: uuid("workspace_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    /** Bare tool names, as the server lists them. */
+    blocked: text().array().notNull().default([]),
+    /** No foreign key: the row outlives the account. */
+    changedByUserId: uuid("changed_by_user_id"),
+    changedAt: timestamp("changed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.agentId, table.serverId] }),
+    foreignKey({
+      name: "agent_workspace_mcp_server_tools_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "agent_workspace_mcp_server_tools_server_fk",
+      columns: [table.workspaceId, table.serverId],
+      foreignColumns: [workspaceMcpServers.workspaceId, workspaceMcpServers.id],
+    }).onDelete("cascade"),
+    index("agent_workspace_mcp_server_tools_server_idx").on(table.serverId),
   ],
 );
 

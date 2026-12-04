@@ -1409,6 +1409,58 @@ describe("egress authorizer: remote MCP", () => {
     });
   });
 
+  test("a packages_off refusal carries the agent and its cause to the proxy beside the reason code", async () => {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    authorize = createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: refuse,
+        authorizeObjectAccess: refuse,
+        authorizeConversationCallEgress: async () => null,
+        recordConversationCallUsage: refuse,
+        authorizePackagesEgress: async () => {
+          throw new WorkerGatewayError(
+            403,
+            "FORBIDDEN",
+            "The public package registries are off for this session's agent",
+            false,
+            undefined,
+            "packages_off",
+            undefined,
+            {
+              agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
+              cause: "agent_deleted",
+              // The gateway's details never rename the reason code.
+              reason_code: "other",
+            },
+          );
+        },
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+      },
+      logger: createLogger({ sinks: [] }),
+      token: AUTHORIZER_TOKEN,
+    });
+    const refused = await ask({
+      token: "t",
+      purpose: "packages",
+      registry: "npm",
+    });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({
+      code: "FORBIDDEN",
+      message: "The public package registries are off for this session's agent",
+      details: {
+        agent_id: "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e",
+        cause: "agent_deleted",
+        reason_code: "packages_off",
+      },
+    });
+  });
+
   test("refuses a server name the route could not have sent", async () => {
     authorize = withMcp(async () => ({}));
     for (const bad of [

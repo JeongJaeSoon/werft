@@ -3,6 +3,7 @@ import {
   deleteWorkspaceMcpServerResponseSchema,
   disconnectWorkspaceMcpServerResponseSchema,
   discoverWorkspaceMcpServerResponseSchema,
+  putWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   startWorkspaceMcpOAuthResponseSchema,
   type WorkspaceMcpServer,
@@ -52,7 +53,16 @@ const SERVER: WorkspaceMcpServer = {
     granted_scope: "read:issues",
     access_expires_at: "2026-11-15T01:00:00.000Z",
   },
-  tools: [{ name: "search_issues", description: null }],
+  tool_default: "read_only",
+  tools: [
+    {
+      name: "search_issues",
+      description: null,
+      read_only: true,
+      choice: null,
+      allowed: true,
+    },
+  ],
   tools_skipped: 0,
   tools_read_at: "2026-11-15T00:00:00.000Z",
   created_by: { user_id: ADMIN, display_name: "Admin" },
@@ -660,6 +670,83 @@ describe("POST /v1/workspace/mcp-servers/{id}/tools/refresh", () => {
     await expectCodes(
       (failing) =>
         send({ refreshTools: failing }, "POST", `${one}/tools/refresh`),
+      [
+        ["BAD_REQUEST", 400],
+        ["FORBIDDEN", 403],
+        ["NOT_FOUND", 404],
+        ["BACKEND_UNAVAILABLE", 503],
+      ],
+    );
+  });
+});
+
+describe("PUT /v1/workspace/mcp-servers/{id}/tools", () => {
+  test("hands the server id and the body to the service and answers the server with the receipt", async () => {
+    let asked: unknown;
+    const response = await send(
+      {
+        putTools: async (_caller, id, body) => {
+          asked = { id, body };
+          return { server: SERVER, receipt_id: null };
+        },
+      },
+      "PUT",
+      `${one}/tools`,
+      JSON.stringify({
+        tool_default: "allow_all",
+        tool_choices: { search_issues: "block" },
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      putWorkspaceMcpToolsResponseSchema.parse(await response.json()),
+    ).toEqual({ server: SERVER, receipt_id: null });
+    expect(asked).toEqual({
+      id: SERVER_ID,
+      body: {
+        tool_default: "allow_all",
+        tool_choices: { search_issues: "block" },
+      },
+    });
+  });
+
+  test("a value outside the two defaults or two words, or a huge body, is refused before the service", async () => {
+    let called = false;
+    const service = {
+      putTools: async () => {
+        called = true;
+        return { server: SERVER, receipt_id: null };
+      },
+    };
+    for (const bad of [
+      { tool_default: "ask_first", tool_choices: {} },
+      { tool_default: "read_only", tool_choices: { search_issues: "ask" } },
+      { tool_default: "read_only" },
+      { tool_default: "read_only", tool_choices: {}, extra: 1 },
+    ]) {
+      const response = await send(
+        service,
+        "PUT",
+        `${one}/tools`,
+        JSON.stringify(bad),
+      );
+      expect(response.status).toBe(400);
+    }
+    expect(
+      (await send(service, "PUT", `${one}/tools`, huge("tool_default"))).status,
+    ).toBe(413);
+    expect(called).toBe(false);
+  });
+
+  test("refusals keep their codes", async () => {
+    await expectCodes(
+      (failing) =>
+        send(
+          { putTools: failing },
+          "PUT",
+          `${one}/tools`,
+          JSON.stringify({ tool_default: "read_only", tool_choices: {} }),
+        ),
       [
         ["BAD_REQUEST", 400],
         ["FORBIDDEN", 403],

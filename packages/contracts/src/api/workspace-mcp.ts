@@ -77,10 +77,37 @@ const personSchema = z
   .object({ user_id: userIdSchema, display_name: displayNameSchema })
   .strict();
 
+/**
+ * What a server lets through of a tool no admin chose for: `read_only` lets
+ * only the tools the server marks `readOnlyHint: true`, `allow_all` every
+ * one. A server registered from this release starts `read_only`; one
+ * registered before keeps `allow_all`.
+ */
+export const workspaceMcpToolDefaultSchema = z.enum(["allow_all", "read_only"]);
+export type WorkspaceMcpToolDefault = z.infer<
+  typeof workspaceMcpToolDefaultSchema
+>;
+export const workspaceMcpToolChoiceSchema = z.enum(["allow", "block"]);
+
+const toolNameSchema = z.string().min(1).max(128);
+
+/** An admin's word by tool name; a tool left out follows `tool_default`. */
+const toolChoicesSchema = z
+  .record(toolNameSchema, workspaceMcpToolChoiceSchema)
+  .refine((choices) => Object.keys(choices).length <= WORKSPACE_MCP_TOOLS_MAX, {
+    message: `at most ${WORKSPACE_MCP_TOOLS_MAX} tools`,
+  });
+
 export const workspaceMcpToolSchema = z
   .object({
     name: z.string().min(1),
     description: z.string().max(WORKSPACE_MCP_TOOL_DESCRIPTION_MAX).nullable(),
+    /** The server marked it `readOnlyHint: true` when the list was last read. */
+    read_only: z.boolean(),
+    /** An admin's word for it; null follows the server's `tool_default`. */
+    choice: workspaceMcpToolChoiceSchema.nullable(),
+    /** Agents may call it, unless an agent manager blocks it for one. */
+    allowed: z.boolean(),
   })
   .strict();
 
@@ -120,6 +147,7 @@ export const workspaceMcpServerSchema = z
         access_expires_at: timestampSchema.nullable(),
       })
       .strict(),
+    tool_default: workspaceMcpToolDefaultSchema,
     tools: z.array(workspaceMcpToolSchema),
     /** Tools the server listed that were left out: a bad name or past the limit. */
     tools_skipped: z.number().int().nonnegative(),
@@ -272,6 +300,28 @@ export type DisconnectWorkspaceMcpServerResponse = z.infer<
   typeof disconnectWorkspaceMcpServerResponseSchema
 >;
 
+/** Replaces the server's default and every admin word for its tools. */
+export const putWorkspaceMcpToolsRequestSchema = z
+  .object({
+    tool_default: workspaceMcpToolDefaultSchema,
+    tool_choices: toolChoicesSchema,
+  })
+  .strict();
+export type PutWorkspaceMcpToolsRequest = z.infer<
+  typeof putWorkspaceMcpToolsRequestSchema
+>;
+
+/** `receipt_id` is null when the server already had these. */
+export const putWorkspaceMcpToolsResponseSchema = z
+  .object({
+    server: workspaceMcpServerSchema,
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+export type PutWorkspaceMcpToolsResponse = z.infer<
+  typeof putWorkspaceMcpToolsResponseSchema
+>;
+
 export const deleteWorkspaceMcpServerResponseSchema = z
   .object({ id: workspaceMcpServerIdSchema })
   .strict();
@@ -291,6 +341,20 @@ export const agentWorkspaceMcpServerSchema = z
     /** Whose external account the agent's calls run as. */
     connected_by: personSchema.nullable(),
     tool_count: z.number().int().nonnegative(),
+    tool_default: workspaceMcpToolDefaultSchema,
+    /** The tools last read from the server, by name. */
+    tools: z.array(
+      z
+        .object({
+          name: z.string().min(1),
+          read_only: z.boolean(),
+          /** The workspace's rules let agents call it. */
+          workspace_allowed: z.boolean(),
+          /** An agent manager blocked it for this agent. */
+          agent_blocked: z.boolean(),
+        })
+        .strict(),
+    ),
   })
   .strict();
 export type AgentWorkspaceMcpServer = z.infer<
@@ -329,4 +393,31 @@ export const putAgentWorkspaceMcpServersResponseSchema = z
   .strict();
 export type PutAgentWorkspaceMcpServersResponse = z.infer<
   typeof putAgentWorkspaceMcpServersResponseSchema
+>;
+
+export const agentWorkspaceMcpToolsParamsSchema = z
+  .object({ id: z.uuid(), server_id: workspaceMcpServerIdSchema })
+  .strict();
+
+/**
+ * The tools of one server the agent may not call, each as `block`; every
+ * other tool follows the workspace's rules. An agent narrows them only:
+ * `allow` is refused.
+ */
+export const putAgentWorkspaceMcpToolsRequestSchema = z
+  .object({ tool_choices: toolChoicesSchema })
+  .strict();
+export type PutAgentWorkspaceMcpToolsRequest = z.infer<
+  typeof putAgentWorkspaceMcpToolsRequestSchema
+>;
+
+/** `receipt_id` is null when the agent already blocked these. */
+export const putAgentWorkspaceMcpToolsResponseSchema = z
+  .object({
+    servers: agentWorkspaceMcpServerListSchema,
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+export type PutAgentWorkspaceMcpToolsResponse = z.infer<
+  typeof putAgentWorkspaceMcpToolsResponseSchema
 >;

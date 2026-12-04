@@ -1037,7 +1037,12 @@ export function createEgressAuthorizer(deps: {
                 : { receipt_id: error.receiptId }),
               ...(error.reasonCode === undefined
                 ? {}
-                : { details: { reason_code: error.reasonCode } }),
+                : {
+                    details: {
+                      ...error.details,
+                      reason_code: error.reasonCode,
+                    },
+                  }),
             },
             { status: error.status },
           );

@@ -29,6 +29,10 @@ export const agentMemoryKo = {
   "agent.memory.reason.memory_not_mounted": "폴더를 받지 않은 실행",
   "agent.memory.reason.turn_not_read_write": "쓰기가 허용되지 않은 턴",
   "agent.memory.reason.unknown": "알 수 없는 사유",
+  "agent.memory.reason.folderUnread": "폴더 전체를 읽지 못함",
+  "agent.memory.unavailable.title": "아직 이 기록을 볼 수 없습니다",
+  "agent.memory.unavailable.body":
+    "서버를 올리는 중이라 이 목록을 아직 보여 줄 수 없습니다. 올리기가 끝나면 볼 수 있습니다.",
 } as const;
 
 export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
@@ -62,6 +66,10 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.memory_not_mounted": "The run was not given the folder",
   "agent.memory.reason.turn_not_read_write": "The turn could not write",
   "agent.memory.reason.unknown": "Unknown reason",
+  "agent.memory.reason.folderUnread": "The whole folder could not be read",
+  "agent.memory.unavailable.title": "This list is not available yet",
+  "agent.memory.unavailable.body":
+    "The server is being upgraded and does not list this yet. It appears once the upgrade is done.",
 };
 
 export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
@@ -95,4 +103,8 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.memory_not_mounted": "フォルダを受け取っていない実行",
   "agent.memory.reason.turn_not_read_write": "書き込みが許可されていないターン",
   "agent.memory.reason.unknown": "不明な理由",
+  "agent.memory.reason.folderUnread": "フォルダ全体を読み取れなかった",
+  "agent.memory.unavailable.title": "この記録はまだ表示できません",
+  "agent.memory.unavailable.body":
+    "サーバーを更新中のため、この一覧はまだ表示できません。更新が終わると表示されます。",
 };

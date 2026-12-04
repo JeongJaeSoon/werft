@@ -6,6 +6,7 @@ import {
 import type {
   AgentWorkspaceMcpStore,
   PutAgentWorkspaceMcpServersResult,
+  PutAgentWorkspaceMcpToolsResult,
 } from "../ports/agent-workspace-mcp-store.ts";
 import { createAgentWorkspaceMcpService } from "./agent-workspace-mcp-service.ts";
 
@@ -28,18 +29,31 @@ const owner = (surface: "web" | "api") =>
   );
 
 type Put = Parameters<AgentWorkspaceMcpStore["put"]>[0];
+type PutTools = Parameters<AgentWorkspaceMcpStore["putTools"]>[0];
 
-function serviceWith(result: PutAgentWorkspaceMcpServersResult) {
+function serviceWith(
+  result: PutAgentWorkspaceMcpServersResult,
+  toolsResult: PutAgentWorkspaceMcpToolsResult = {
+    outcome: "saved",
+    receiptId: null,
+  },
+) {
   const puts: Put[] = [];
+  const toolPuts: PutTools[] = [];
   const store: AgentWorkspaceMcpStore = {
     list: async () => [],
     async put(input) {
       puts.push(input);
       return result;
     },
+    async putTools(input) {
+      toolPuts.push(input);
+      return toolsResult;
+    },
   };
   return {
     puts,
+    toolPuts,
     service: createAgentWorkspaceMcpService({
       authorization: createAuthorizationPolicy({}),
       store,
@@ -114,5 +128,70 @@ describe("the agent workspace MCP service", () => {
       ),
     ).toBe("BAD_REQUEST:duplicate:server_ids.1");
     expect(puts).toHaveLength(0);
+  });
+
+  test("an agent manager may block tools but not allow one: allow is 400 before the store", async () => {
+    const { service, toolPuts } = serviceWith({
+      outcome: "saved",
+      receiptId: null,
+    });
+    expect(
+      await refusal(
+        service.putTools(owner("web"), AGENT, SERVER, {
+          tool_choices: { search_issues: "block", close_issue: "allow" },
+        }),
+      ),
+    ).toBe("BAD_REQUEST:agent_cannot_allow:tool_choices.close_issue");
+    expect(toolPuts).toHaveLength(0);
+    expect(
+      await refusal(
+        service.putTools(owner("api"), AGENT, SERVER, {
+          tool_choices: { close_issue: "block" },
+        }),
+      ),
+    ).toBe("FORBIDDEN:web_session_required:");
+    expect(toolPuts).toHaveLength(0);
+    expect(
+      await refusal(
+        service.putTools(owner("web"), AGENT, SERVER.toUpperCase(), {
+          tool_choices: { search_issues: "block", close_issue: "block" },
+        }),
+      ),
+    ).toBe("saved");
+    expect(toolPuts).toEqual([
+      expect.objectContaining({
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        serverId: SERVER,
+        blocked: ["close_issue", "search_issues"],
+        userId: USER,
+      }),
+    ]);
+  });
+
+  test("each tool store refusal maps to its error", async () => {
+    const cases: [PutAgentWorkspaceMcpToolsResult, string][] = [
+      [
+        { outcome: "tool_unknown", tool: "gone" },
+        "BAD_REQUEST:tool_unknown:tool_choices.gone",
+      ],
+      [{ outcome: "server_unknown" }, "NOT_FOUND::"],
+      [{ outcome: "not_found" }, "NOT_FOUND::"],
+      [{ outcome: "actor_inactive" }, "FORBIDDEN::"],
+      [{ outcome: "outranked" }, "FORBIDDEN:role:"],
+    ];
+    for (const [result, expected] of cases) {
+      const { service } = serviceWith(
+        { outcome: "saved", receiptId: null },
+        result,
+      );
+      expect(
+        await refusal(
+          service.putTools(owner("web"), AGENT, SERVER, {
+            tool_choices: { gone: "block" },
+          }),
+        ),
+      ).toBe(expected);
+    }
   });
 });

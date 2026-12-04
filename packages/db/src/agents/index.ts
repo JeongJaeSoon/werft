@@ -1,14 +1,4 @@
 export {
-  agentsTouchedByCodex,
-  CODEX_CONNECTION_KIND,
-  clearDraftsOnConnections,
-  codexReleasesOfAgent,
-  codexSpec,
-  deleteCodexReleases,
-  lockAgentForCodexPurge,
-  releasesOfAgent,
-} from "./codex-releases.ts";
-export {
   type ConversationGate,
   conversationGate,
   rolloutOf,
@@ -18,6 +8,7 @@ export { agentMemoryAccessOf } from "./memory-access.ts";
 export {
   agentIdOfRelease,
   agentNameOfRelease,
+  agentStatusOfRelease,
   packagesEnabledOfRelease,
 } from "./release-agent-name.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";

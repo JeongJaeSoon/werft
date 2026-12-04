@@ -16,7 +16,7 @@ import {
   workerCredentials,
 } from "../schema.ts";
 import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
-import { recordPackageHold, sessionPackagesEnabled } from "./package-holds.ts";
+import { recordPackageHold, sessionPackagesSwitch } from "./package-holds.ts";
 
 let client: PGlite;
 let db: Database;
@@ -146,29 +146,41 @@ describe("recordPackageHold", () => {
   });
 });
 
-describe("sessionPackagesEnabled", () => {
-  test("reads the switch of the session's agent as it stands; a session with no agent, or no session, is off", async () => {
+describe("sessionPackagesSwitch", () => {
+  test("reads the switch of the session's agent as it stands; a session with no agent, or no session, is off and names no agent", async () => {
     await seed({ token: "switch-token" });
-    expect(await sessionPackagesEnabled(db, SESSION)).toBe(false);
+    expect(await sessionPackagesSwitch(db, SESSION)).toEqual({
+      enabled: false,
+      agentId: null,
+      agentStatus: null,
+    });
     const releaseId = await makeFixtureRelease(db);
     await db
       .update(sessions)
       .set({ agentReleaseId: releaseId })
       .where(eq(sessions.id, SESSION));
-    // A new agent starts with them off.
-    expect(await sessionPackagesEnabled(db, SESSION)).toBe(false);
     const [release] = await db
       .select({ agentId: agentReleases.agentId })
       .from(agentReleases)
       .where(eq(agentReleases.id, releaseId));
+    // A new agent starts with them off.
+    expect(await sessionPackagesSwitch(db, SESSION)).toEqual({
+      enabled: false,
+      agentId: release?.agentId ?? "",
+      agentStatus: "active",
+    });
     await db
       .update(agents)
       .set({ packagesEnabled: true })
       .where(eq(agents.id, release?.agentId ?? ""));
-    expect(await sessionPackagesEnabled(db, SESSION)).toBe(true);
+    expect(await sessionPackagesSwitch(db, SESSION)).toEqual({
+      enabled: true,
+      agentId: release?.agentId ?? "",
+      agentStatus: "active",
+    });
     expect(
-      await sessionPackagesEnabled(db, "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"),
-    ).toBe(false);
+      await sessionPackagesSwitch(db, "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d"),
+    ).toEqual({ enabled: false, agentId: null, agentStatus: null });
   });
 
   test("an agent deleted or made inactive with the switch on has it off for its sessions; an active one keeps it", async () => {
@@ -183,7 +195,8 @@ describe("sessionPackagesEnabled", () => {
       .from(agentReleases)
       .where(eq(agentReleases.id, releaseId));
     const deletedAt = new Date("2026-12-01T00:00:00Z");
-    const seen: Record<string, boolean> = {};
+    const seen: Record<string, { enabled: boolean; status: string | null }> =
+      {};
     for (const [name, state] of [
       ["active", { status: "active", deletedAt: null, deletedBy: null }],
       ["paused", { status: "paused", deletedAt: null, deletedBy: null }],
@@ -194,13 +207,14 @@ describe("sessionPackagesEnabled", () => {
         .update(agents)
         .set({ packagesEnabled: true, ...state })
         .where(eq(agents.id, release?.agentId ?? ""));
-      seen[name] = await sessionPackagesEnabled(db, SESSION);
+      const { enabled, agentStatus } = await sessionPackagesSwitch(db, SESSION);
+      seen[name] = { enabled, status: agentStatus };
     }
     expect(seen).toEqual({
-      active: true,
-      paused: false,
-      archived: false,
-      deleted: false,
+      active: { enabled: true, status: "active" },
+      paused: { enabled: false, status: "paused" },
+      archived: { enabled: false, status: "archived" },
+      deleted: { enabled: false, status: "archived" },
     });
   });
 });

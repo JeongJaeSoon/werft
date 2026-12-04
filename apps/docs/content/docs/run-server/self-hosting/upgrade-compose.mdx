@@ -102,7 +102,7 @@ pending.json이 남으면 start와 이전 release로의 upgrade가 거부된다.
 
 지금 롤백 하한은 `v0.2.0`이다. 그 릴리스의 migration `0270`이 프로필 데이터를 지우므로 그보다 앞선 이미지로는 돌아가지 않는다([프로필 제거의 롤백 하한](#프로필-제거의-롤백-하한)). 그 뒤에 변경 기록이 되돌릴 수 없다고 적은 릴리스가 있으면 그 릴리스가 하한이다. 하한보다 앞선 버전으로 돌아가야 하면 업그레이드 전 백업으로 DB를 복원한다. rollback을 생각하기 전에 영향 세션을 읽기 SQL로 세고, 데이터 손실 없이 roll-forward할 수 있는지 먼저 판단한다.
 
-**업그레이드 하한.** `v0.3.0` 이하에서 바로 올리는 업그레이드는 더 지원하지 않는다. `v0.4.0` 이전 이미지가 찍은 체크포인트 가운데 일부(대개 `v0.4.0` 이전에 만든 세션의 것)는 더 되살리지 않고, 그 세션은 `recovery_required`가 된다([변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)). `v0.6.0`보다 앞선 release에서는 먼저 `v0.6.0`부터 `v0.6.2`까지의 release로 올리고 [시작 때 정리를 지운 릴리스](#시작-때-정리를-지운-릴리스)를 따른다. 그 전에 `v0.5.0`보다 앞선 설치는 [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)대로 먼저 `v0.5.0`까지 올린다.
+**업그레이드 하한.** `v0.3.0` 이하에서 바로 올리는 업그레이드는 더 지원하지 않는다. `v0.4.0` 이전 이미지가 찍은 체크포인트 가운데 일부(대개 `v0.4.0` 이전에 만든 세션의 것)는 더 되살리지 않고, 그 세션은 `recovery_required`가 된다([변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)). `v0.6.0`보다 앞선 release에서는 먼저 `v0.6.0`부터 `v0.6.2`까지의 release로 올리고 [시작 때 정리를 지운 릴리스](#시작-때-정리를-지운-릴리스)를 따른다. `v0.6.4`보다 앞선 release에서는 먼저 `v0.6.4`부터 `v0.6.7`까지의 release로 올리고 [Codex 정리를 지운 릴리스](#codex-정리를-지운-릴리스)의 세 수가 모두 0인지 본 뒤 이 판으로 올린다. 그 전에 `v0.5.0`보다 앞선 설치는 [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)대로 먼저 `v0.5.0`까지 올린다.
 
 GitHub skill 출처에 `access` 열이 생긴 버전부터, `access = 'public'`인 출처(App이 설치되지 않은 공개 저장소에서 읽는 skill)가 있으면 그 버전보다 앞선 이미지로 되돌리기 전에 그 출처를 지운다. 앞선 이미지는 저장소가 아직 공개인지 확인하지 않고 읽는다.
 
@@ -139,6 +139,15 @@ SDK를 올리는 릴리스는 이미지가 싣는 런타임 버전을 바꾼다.
 `v0.6.6`으로 올리는 설치는 여기에 [앞선 worker의 checkpoint를 직전 이미지로만 이어 가는 릴리스](#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)부터 [앱이 superuser가 아닌 role로 DB에 붙는 릴리스](#앱이-superuser가-아닌-role로-db에-붙는-릴리스)까지의 절을 더해 따르고, 그 밖의 할 일은 변경 기록의 `v0.6.6` 절에서 읽는다. control-host를 먼저 올리고 worker를 나중에 올린다. 앞선 api에 새 worker가 붙으면 모델이 NUL이나 짝 없는 surrogate를 낸 turn에서 worker의 사건 보고(`append-events`)가 500으로 거절되어 그 세션이 `recovery_required`가 된다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 된다. 이 릴리스부터 api도 다른 상주 서비스처럼 `restart: unless-stopped`라 OOM이나 crash 뒤 다시 뜬다. api를 일부러 멈춰 두려면 `docker compose stop api`로 멈춘다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 불러 compose 파일과 이미지를 함께 되돌린다. migration `0424_skill_path_sources_removed`와 `0429_skill_optional_mode_removed`가 지운 지정은 돌아오지 않고, 앞선 control-host의 경로 등록과 선택 지정 쓰기는 실패한다. 꼭 데이터까지 되돌려야 하면 업그레이드 전 백업으로 DB를 복원한다. `v0.6.6`에서 만든 release(Claude Agent SDK 0.3.334 고정)의 세션은 `v0.6.5`로 되돌리면 `Session needs runtime version 0.3.334`를 남기고 `recovery_required`가 될 수 있다.
 
 `v0.6.7`로 올리는 설치는 여기에 [워크스페이스 MCP 서버를 기본으로 켜는 릴리스](#워크스페이스-mcp-서버를-기본으로-켜는-릴리스)의 절을 더해 따르고, 그 밖의 할 일은 변경 기록의 `v0.6.7` 절에서 읽는다. control-host를 먼저 올리고 worker를 나중에 올린다. 앞선 control-host에 새 worker가 붙은 동안에는 두 세션이 같이 고친 기억 파일을 줄 단위로 합치지 않고 나중에 넘긴 것으로 덮어쓰고, 에이전트 기억은 control-host와 worker가 모두 이 판일 때만 세션에 실리고 남는다. 에이전트 기억은 에이전트마다 꺼진 채로 시작하고, 이 판에는 켜는 화면과 API가 없어 올릴 때 바꿀 설정은 없다. [2. egress proxy → control-host → worker 순서](#2-egress-proxy--control-host--worker-순서)를 따르면 된다. migration은 `0437`부터 `0446`까지다(`0441`은 없다). `0445_memory_harvest_answers`가 `sessions`를 가리키는 외래 키를 더하는 동안에는 `sessions`에 열린 쓰기 transaction이 끝날 때까지 기다리고, 그 뒤에 오는 `sessions` 쓰기도 함께 기다린다(3초 열린 transaction에서 약 2.9초). 오래 도는 쓰기 transaction이 없을 때 올린다. 앞단 proxy가 `/docs`만 열고 `/v1/openapi.json`을 막으면 API 참조 화면의 사양이 비어 보이므로 둘 다 연다. 되돌릴 때는 앞선 release 파일로 `upgrade`를 다시 부른다. 되돌린 동안에는 기억 거두기도 앞선 판의 동작으로 돌아가, 다시 보낸 거두기가 다른 세션의 고침을 덮어쓰고 다른 세션이 고친 파일을 지움이 지울 수 있다. 다시 올리면 이 판의 동작으로 돌아온다.
+
+### MCP 도구마다 허용과 차단을 두는 릴리스
+
+이 릴리스부터 워크스페이스 MCP 서버의 도구마다 허용과 차단을 둔다. 서버가 `readOnlyHint: true`로 알린 도구만 읽기 도구로 보고, 그 힌트가 없거나 `false`인 도구는 쓰기·삭제 도구로 본다. 관리자가 도구마다 둔 값이 서버의 기본값보다 앞선다. 에이전트 관리자는 그 위에 차단만 더할 수 있고, 허용을 보내면 400(`agent_cannot_allow`)이다. 막힌 도구는 세션 시작의 도구 목록과 `tools/list`에서 빠지고, 세션 중에 막힌 도구는 egress가 `tool_not_allowed`로 거절한다.
+
+- 이 릴리스 뒤에 등록한 서버는 기본이 읽기만 허용(`read_only`)이라 쓰기 도구가 막힌다. 올리기 전에 있던 서버는 migration `workspace_mcp_tool_rules`가 모두 허용(`allow_all`)으로 두어 지금처럼 모든 도구를 쓴다. 서버의 기본값과 도구마다의 값은 `PUT /v1/workspace/mcp-servers/{id}/tools`로, 에이전트의 차단은 `PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools`로 바꾼다. 서버가 나중에 더한 도구는 그 서버의 기본값을 따른다.
+- 이 migration은 `workspace_mcp_servers`에 열을 더하고(표를 다시 쓰지 않는다) `sessions`에 trigger `sessions_workspace_mcp_tool_rules`를 둔다. trigger를 두는 동안 `sessions`의 쓰기는 잠깐 기다린다(`ShareRowExclusiveLock`).
+- **올리는 순서.** migrate가 끝난 뒤 앱이 새 이미지로 바뀌기 전의 틈에도, trigger가 앞선 control-host가 쓰는 세션 시작의 도구 목록에서 막힌 도구를 뺀다. 앞선 control-host의 egress도 세션 시작의 목록에 없는 도구를 거절하므로, 막힌 도구는 어느 판에서도 불리지 않는다. 다만 앞선 control-host는 세션 중의 변경을 읽지 않아, 그 세션은 시작 때의 목록대로 가고 바뀐 규칙은 다음 세션부터 따른다. 앞선 control-host로 등록한 서버나 앞선 control-host로 도구 목록을 다시 읽은 서버는 읽기 표시가 없다. 그 서버의 기본이 `read_only`면 새 판에서 도구 목록을 다시 읽을 때(`POST /v1/workspace/mcp-servers/{id}/tools/refresh`)까지 모든 도구가 막힌다.
+- **되돌리기.** 앞선 release로 되돌려도 trigger는 남아 세션 시작의 도구를 규칙대로 거른다. 앞선 콘솔은 규칙을 보이거나 바꾸지 못하고, 되돌린 동안 등록한 서버는 기본이 `read_only`이고 읽기 표시가 없어 모든 도구가 막힌다. 규칙을 바꾸려면 다시 올린다. 이 trigger는 두 릴리스 뒤에 지운다.
 
 ### 워크스페이스 MCP 서버를 기본으로 켜는 릴리스
 
@@ -343,6 +352,26 @@ GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text, bigint, bigint), pg_cata
 - 내부 네트워크로 등록하지 않은 연결의 모델 목록 읽기는 주소 판정에 앞서 endpoint의 host:port가 credential allowlist(`EGRESS_CREDENTIAL_ALLOWLIST`, 내부 네트워크 host는 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에 있는지 먼저 본다. allowlist에 없는 host는 400 `host_not_allowed`로 끝나고, `address_not_allowed`나 `installation_hosts_pending`을 가리는 단계까지 가지 않는다. 두 변수가 모두 비어 있으면 400 `credential_allowlist_unset`이다.
 
 **되돌리기.** API를 `v0.6.2`로 되돌리면 저장된 공개 연결을 다시 판정하지 않고, 목록을 기다리지도 않는다. 데이터는 바뀌지 않는다. 이 릴리스의 egress proxy는 옛 API 아래에서도 자기 interface 주소로 풀리는 upstream을 거절하지만, 다른 구성요소의 주소는 API만 거절한다.
+
+### Codex 정리를 지운 릴리스
+
+`v0.6.4`부터 `v0.6.7`까지의 api는 시작할 때와 그 뒤 10분마다 저장된 Codex 기록(연결과 그 키, release, 세션과 딸린 기록, 활성화 기록)을 지웠다. 이 릴리스의 api에는 그 정리가 없다. 그래서 올리기 전에 정리가 끝났는지 확인한다.
+
+1. `v0.6.4`보다 앞선 release에서 올리면 먼저 `v0.6.4`부터 `v0.6.7`까지의 release로 올린다.
+2. 모든 control-host 역할(api, scheduler, slack 등)이 그 release로 도는지 확인한다. 앞선 이미지가 함께 돌면 정리가 끝난 뒤에도 Codex 기록을 더 쓸 수 있다.
+3. 아래 세 수가 모두 0인지 본다. 이것이 기준이다. 0이 아니면 api를 한 번 다시 띄우거나 10분 기다린 뒤 다시 본다. api 로그의 마지막 `Stored Codex rows deleted` 줄의 `failed`가 0이 아니면 남은 것이 있다는 뜻이니 그 줄의 `failures`를 본다.
+4. 세 수가 모두 0이면 이 릴리스로 올린다. 0이 아닌 채로 올리면 남은 Codex 기록은 다시 지워지지 않는다. 그 기록으로 실행되는 것은 없지만, 연결의 키와 세션 기록이 DB에 남는다.
+
+```sql
+SELECT
+  (SELECT count(*) FROM provider_connections
+    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
+  (SELECT count(*) FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
+  (SELECT count(*) FROM sessions
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+      OR runtime_engine = 'codex') AS codex_sessions;
+```
 
 ### 시작 때 정리를 지운 릴리스
 

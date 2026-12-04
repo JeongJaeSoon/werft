@@ -27,7 +27,7 @@ test("the worker gateway is given the session's package switch from the database
               (property): property is ts.PropertyAssignment =>
                 ts.isPropertyAssignment(property) &&
                 ts.isIdentifier(property.name) &&
-                property.name.text === "packagesEnabled",
+                property.name.text === "packagesSwitch",
             )
           : undefined;
       switches.push(found?.initializer.getText(source) ?? null);
@@ -36,6 +36,6 @@ test("the worker gateway is given the session's package switch from the database
   };
   visit(source);
   expect(switches).toEqual([
-    "(sessionId) => sessionPackagesEnabled(db, sessionId)",
+    "(sessionId) => sessionPackagesSwitch(db, sessionId)",
   ]);
 });

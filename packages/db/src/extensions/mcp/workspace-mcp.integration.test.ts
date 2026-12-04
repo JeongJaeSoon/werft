@@ -651,13 +651,14 @@ integration("workspace MCP servers on PostgreSQL", () => {
         workspaceId: ws,
         serverId: server.id,
         generation,
-        tools: [{ name: "search", description: null }],
+        tools: [{ name: "search", description: null, readOnly: true }],
         skipped: 0,
         readAt: new Date(),
       });
     const saved = await save(admin, server.connection.generation);
     if (saved.outcome !== "saved") throw new Error(saved.outcome);
     expect(saved.record.tools).toEqual([{ name: "search", description: null }]);
+    expect(saved.record.toolsReadOnly).toEqual(["search"]);
     expect((await save(admin, server.connection.generation + 1)).outcome).toBe(
       "stale",
     );

@@ -53,9 +53,11 @@ When a worker gets no answer to a harvest and sends the same request again, it g
 
 Each file not taken in, and each turn refused whole, is recorded as one line. No body is kept.
 
-- Console: the **Not taken into memory** table on the agent's **Memory** tab. Time, reason and path, newest first. When the same file was refused more than once, its first time is shown under its last. A turn refused whole shows the path `(whole turn)`.
+- Console: the **Not taken into memory** table on the agent's **Memory** tab. Time, reason and path, newest first. When the same file was refused more than once, its first time is shown under its last. A turn refused whole shows the path `(whole turn)`. A turn that ended with the memory folder itself unreadable shows it too, with the reason "The whole folder could not be read".
 - API: `GET /v1/agents/{id}/memory/refusals`. A turn refused whole has the path `(turn)`.
 
 Only workspace owners and admins and the agent's admins can see it. An API key cannot.
 
-The path is as it was cleaned up at the refusal. Control characters and the bytes of a name that is no UTF-8 are written as `%XX`, and a directory ends in `/`. The screen does not draw characters that reorder or hide text; it names them, as in `⟨U+202E⟩`. File sizes are not recorded. A file refused for its size shows a size limit as its reason.
+Records are not deleted automatically. When the agent is deleted, its list is no longer shown (the API answers 404).
+
+The path is as it was cleaned up at the refusal. Control characters and the bytes of a name that is no UTF-8 are written as `%XX`, and a directory ends in `/`. A `%` inside a name that is no UTF-8 is written `%25`, but a `%` in a name that reads as UTF-8 stays as it is, so a name that holds the characters `%FF` and one that holds the byte `FF` can look like the same path; tell them apart by their reason and time. Only 200 characters of a path are kept, so a longer name is cut at 200 and loses its closing `.md`. The screen puts `…` after a path of 200 characters; a name of exactly 200 characters looks the same. The screen does not draw characters that reorder or hide text; it names them, as in `⟨U+202E⟩`. File sizes are not recorded. A file refused for its size shows a size limit as its reason.

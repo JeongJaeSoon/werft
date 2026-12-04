@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import type { SecretPurpose } from "@werft-ai/contracts";
 import {
   isSettingsSecretOwner,
   lastFour,
@@ -248,39 +247,6 @@ export async function openSecretStamped(
     value = openRow(key, row);
   } catch {}
   return { id: row.id, secretVersion: row.secretVersion, value };
-}
-
-/**
- * Drops the values of these installation owners for `purpose` in every
- * workspace that holds one, each under its slot lock; how many went.
- */
-export async function deleteOwnersSecretsInTx(
-  tx: Database,
-  owners: readonly SecretOwner[],
-  purpose: SecretPurpose,
-): Promise<number> {
-  if (owners.length === 0) return 0;
-  const rows = await tx
-    .select({
-      workspaceId: secretValues.workspaceId,
-      ownerRef: secretValues.ownerRef,
-    })
-    .from(secretValues)
-    .where(
-      and(
-        eq(secretValues.purpose, purpose),
-        inArray(secretValues.ownerRef, owners.map(secretOwnerRef)),
-      ),
-    );
-  let deleted = 0;
-  for (const owner of owners) {
-    for (const row of rows) {
-      if (row.ownerRef !== secretOwnerRef(owner)) continue;
-      const slot = { workspaceId: row.workspaceId, owner, purpose };
-      if ((await deleteSecretInTx(tx, slot)) !== null) deleted += 1;
-    }
-  }
-  return deleted;
 }
 
 /** Drops the slot's value; the last four characters it had, or null. */

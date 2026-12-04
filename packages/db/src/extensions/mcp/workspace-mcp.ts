@@ -20,6 +20,7 @@ import type { Database } from "../../queries.ts";
 import {
   agentWorkspaceMcpServers,
   agentWorkspaceMcpServersOff,
+  agentWorkspaceMcpServerTools,
   secretValues,
   users,
   workspaceMcpConnections,
@@ -33,6 +34,7 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
+import { toolsReadOnlyOf } from "./tool-rules.ts";
 
 // Workspace MCP servers and their one connection. Every write by a person re-reads their role under
 // lock and writes a receipt in the same transaction; no receipt or error
@@ -81,7 +83,8 @@ async function writeReceipt(
     | "delete_workspace_mcp_server"
     | "set_workspace_mcp_credential"
     | "connect_workspace_mcp_server"
-    | "disconnect_workspace_mcp_server",
+    | "disconnect_workspace_mcp_server"
+    | "set_workspace_mcp_tools",
   result: Record<string, unknown>,
 ): Promise<void> {
   await writeSucceededReceipt(tx, principal, {
@@ -169,6 +172,9 @@ async function readRecords(
     tools: server.tools,
     toolsSkipped: server.toolsSkipped,
     toolsReadAt: server.toolsReadAt,
+    toolDefault: server.toolDefault,
+    toolsReadOnly: toolsReadOnlyOf(server),
+    toolChoices: server.toolChoices,
     createdBy:
       server.createdByUserId === null || creatorName === null
         ? null
@@ -518,6 +524,9 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .delete(agentWorkspaceMcpServersOff)
           .where(eq(agentWorkspaceMcpServersOff.serverId, server.id));
+        await tx
+          .delete(agentWorkspaceMcpServerTools)
+          .where(eq(agentWorkspaceMcpServerTools.serverId, server.id));
         await tx
           .update(workspaceMcpServers)
           .set({ oauth: null, ...deletedBy(input.actorUserId) })
@@ -1108,14 +1117,71 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpServers)
           .set({
-            tools: input.tools,
+            tools: input.tools.map(({ name, description }) => ({
+              name,
+              description,
+            })),
             toolsSkipped: input.skipped,
             toolsReadAt: input.readAt,
+            toolsReadOnly: input.tools
+              .filter((tool) => tool.readOnly)
+              .map((tool) => tool.name),
+            toolsHintsReadAt: input.readAt,
           })
           .where(eq(workspaceMcpServers.id, server.id));
         const record = await readRecord(tx, ws, server.id);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record };
+      });
+    },
+
+    setToolRules(input) {
+      const ws = input.workspaceId.toLowerCase();
+      return db.transaction(async (tx) => {
+        if (!(await stillManager(tx, ws, input.actorUserId))) {
+          return { outcome: "actor_inactive" as const };
+        }
+        const server = await heldServer(tx, ws, input.serverId);
+        if (server === null) return { outcome: "not_found" as const };
+        const listed = new Set(server.tools.map((tool) => tool.name));
+        const names = Object.keys(input.choices).sort();
+        const unknown = names.find((name) => !listed.has(name));
+        if (unknown !== undefined) {
+          return { outcome: "tool_unknown" as const, tool: unknown };
+        }
+        const after = {
+          tool_default: input.toolDefault,
+          tool_choices: Object.fromEntries(
+            names.map((name) => [name, input.choices[name] ?? "block"]),
+          ),
+        };
+        const before = {
+          tool_default: server.toolDefault,
+          tool_choices: Object.fromEntries(
+            Object.keys(server.toolChoices)
+              .sort()
+              .map((name) => [name, server.toolChoices[name]]),
+          ),
+        };
+        let receiptId: string | null = null;
+        if (JSON.stringify(before) !== JSON.stringify(after)) {
+          await tx
+            .update(workspaceMcpServers)
+            .set({
+              toolDefault: after.tool_default,
+              toolChoices: after.tool_choices,
+            })
+            .where(eq(workspaceMcpServers.id, server.id));
+          receiptId = await writeSucceededReceipt(tx, input.principal, {
+            operation: "set_workspace_mcp_tools",
+            resource: { kind: "workspace", id: ws },
+            workspaceId: ws,
+            result: { server_id: server.id, name: server.name, before, after },
+          });
+        }
+        const record = await readRecord(tx, ws, server.id);
+        if (record === null) throw new Error("the server is not readable");
+        return { outcome: "saved" as const, record, receiptId };
       });
     },
   };

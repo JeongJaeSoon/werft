@@ -31,6 +31,7 @@ const state: WorkspaceMcpSessionState = {
   connection: { state: "active", generation: 3 },
   network: null,
   tools: ["mcp__docs__search"],
+  toolBlocks: {},
   turnId: "7",
   place: "internal",
   requesterSlackKind: null,
@@ -309,6 +310,44 @@ describe("createWorkspaceMcpEgress", () => {
       })),
     ]);
     expect(recorded.every((record) => record.code === "FORBIDDEN")).toBe(true);
+    expect(credentialCalls).toEqual([]);
+  });
+
+  test("a tool the tool rules block now is refused as tool_not_allowed, and the receipt names who blocks it", async () => {
+    const { decide, recorded, credentialCalls } = egress({
+      tools: ["mcp__docs__search"],
+      toolBlocks: {
+        mcp__docs__close_issue: "server_default",
+        mcp__docs__drop: "agent",
+      },
+    });
+    for (const tool of ["close_issue", "drop"]) {
+      const decision = await decide(fenced, call(tool));
+      expect(decision?.kind === "refused" && decision).toMatchObject({
+        code: "FORBIDDEN",
+        message: "The workspace does not allow this MCP tool",
+      });
+    }
+    expect(recorded.map((record) => record.result)).toEqual([
+      {
+        attempt_id: "att-1",
+        agent_id: "agent-1",
+        release_id: "rel-1",
+        server_id: "docs",
+        reason: "tool_not_allowed",
+        tool: "close_issue",
+        blocked_by: "server_default",
+      },
+      {
+        attempt_id: "att-1",
+        agent_id: "agent-1",
+        release_id: "rel-1",
+        server_id: "docs",
+        reason: "tool_not_allowed",
+        tool: "drop",
+        blocked_by: "agent",
+      },
+    ]);
     expect(credentialCalls).toEqual([]);
   });
 

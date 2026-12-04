@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import type { EgressUpstream } from "../../catalog/index.ts";
+import type {
+  EgressUpstream,
+  WorkspaceMcpToolBlocker,
+} from "../../catalog/index.ts";
 import type {
   McpCallRefusalReason,
   McpCallRefusalRecord,
@@ -138,7 +141,11 @@ export function refuseMcpCall(
   subject: McpRefusalSubject,
   fenced: { sessionId: string; attemptId: string },
   request: McpEgressRequest,
-  refusal: { reason: McpCallRefusalReason; message: string },
+  refusal: {
+    reason: McpCallRefusalReason;
+    message: string;
+    blockedBy?: WorkspaceMcpToolBlocker | undefined;
+  },
   deps: { onReceiptError?: (error: unknown) => void },
 ): Promise<McpEgressDecision> {
   const { tool } = request.rpc;
@@ -177,6 +184,9 @@ export function refuseMcpCall(
         ...named,
         reason: refusal.reason,
         ...(tool === null ? {} : { tool }),
+        ...(refusal.blockedBy === undefined
+          ? {}
+          : { blocked_by: refusal.blockedBy }),
       },
       message: refusal.message,
     },

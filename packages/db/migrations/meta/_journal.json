@@ -2472,6 +2472,13 @@
       "when": 1796358040000,
       "tag": "0446_memory_revisions_author_turn_idx_drop",
       "breakpoints": true
+    },
+    {
+      "idx": 447,
+      "version": "7",
+      "when": 1796407198325,
+      "tag": "0447_workspace_mcp_tool_rules",
+      "breakpoints": true
     }
   ]
 }

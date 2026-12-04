@@ -80,7 +80,8 @@ type Server = {
     connected_by: Person | null;
     granted_scope: string | null;
   };
-  tools: { name: string }[];
+  tool_default: string;
+  tools: { name: string; read_only: boolean; allowed: boolean }[];
 };
 type Calls = { calls: number; authorization_sha256: string[] };
 type WorkspaceCalls = {
@@ -836,6 +837,133 @@ describe("the stack's database on a network added to it", () => {
         250,
       );
       expect(after.code).not.toBe("installation_hosts_unavailable");
+    },
+    TIMEOUT,
+  );
+});
+
+describe("tool rules on a workspace MCP server", () => {
+  test(
+    "a server registered now lets a web session list and call only its read-only tool; an admin's allow reaches the next session, and a block during a session is refused at the egress",
+    async () => {
+      const NOTES = `notes${tag}`;
+      const READ: Step = { tool: `mcp__${NOTES}__whoami`, input: {} };
+      const WRITE: Step = { tool: `mcp__${NOTES}__other`, input: {} };
+      const created = await web<Server>("POST", "/v1/workspace/mcp-servers", {
+        name: NOTES,
+        url: `${MCP}/static/mcp`,
+        auth_kind: "bearer",
+        acknowledge_private: true,
+        token: staticToken,
+      });
+      expect(created.status).toBe(201);
+      const notes = created.body;
+      expect(notes.tool_default).toBe("read_only");
+      expect(
+        notes.tools.map((tool) => [tool.name, tool.read_only, tool.allowed]),
+      ).toEqual([
+        ["whoami", true, true],
+        ["other", false, false],
+      ]);
+
+      // Started from the console, as a person signed in starts one.
+      const startWebSession = async (steps: Step[], id: string) => {
+        const response = await fetch(`${env.apiUrl}/v1/sessions`, {
+          method: "POST",
+          headers: {
+            cookie,
+            "x-requested-with": "werft-web",
+            "content-type": "application/json",
+            "idempotency-key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            repository_id: REPOSITORY_ID,
+            message: scripted(id, steps, `${id} done`),
+            agent_release_id: releaseId,
+          }),
+        });
+        const text = await response.text();
+        answers.push(text);
+        expect(response.status).toBe(201);
+        const sessionId = (JSON.parse(text) as { session_id: string })
+          .session_id;
+        started.push(sessionId);
+        return sessionId;
+      };
+      const startedTools = async (sessionId: string) =>
+        sql(
+          `select t from sessions s, jsonb_array_elements(s.workspace_mcp_start->'servers') v, jsonb_array_elements_text(v->'tools') t where s.id = '${sessionId}' and v->>'name' = '${NOTES}' order by t`,
+        );
+      const refusals = async (sessionId: string) =>
+        sql(
+          `select status || ' ' || coalesce(result->>'tool', '-') || ' ' || coalesce(result->>'reason', '-') || ' ' || coalesce(result->>'blocked_by', '-') from receipts where operation = 'call_mcp' and status = 'failed' and target_ref->>'session_id' = '${sessionId}' and result->>'server_id' = '${NOTES}' order by created_at`,
+        );
+
+      const before = await workspaceCalls();
+      const first = await startWebSession([READ, WRITE], "wsmcp-rules-read");
+      expect((await settle(api, approver, first, "1")).status).toBe(
+        "completed",
+      );
+      expect(await startedTools(first)).toEqual([`mcp__${NOTES}__whoami`]);
+      const [read, write] = await toolResults(first);
+      expect(textOf(read)).toContain("ok:static");
+      // Never listed, so the engine has no such tool and nothing is sent.
+      expect(write?.data.data.is_error).toBe(true);
+      expect((await workspaceCalls()).static.calls).toBe(
+        before.static.calls + 1,
+      );
+
+      const allowed = await web<{
+        server: { tools: { name: string; allowed: boolean }[] };
+        receipt_id: string | null;
+      }>("PUT", `/v1/workspace/mcp-servers/${notes.id}/tools`, {
+        tool_default: "read_only",
+        tool_choices: { other: "allow" },
+      });
+      expect(allowed.status).toBe(200);
+      expect(allowed.body.receipt_id).not.toBeNull();
+      expect(
+        allowed.body.server.tools.map((tool) => [tool.name, tool.allowed]),
+      ).toEqual([
+        ["whoami", true],
+        ["other", true],
+      ]);
+
+      const second = await startWebSession(
+        [WRITE, GATE, WRITE],
+        "wsmcp-rules-write",
+      );
+      const blocked: { status?: number } = {};
+      const turn = await settle(api, approver, second, "1", {
+        // The first call has run; the gate waits for its answer.
+        0: async () => {
+          const again = await web(
+            "PUT",
+            `/v1/workspace/mcp-servers/${notes.id}/tools`,
+            {
+              tool_default: "read_only",
+              tool_choices: { other: "block" },
+            },
+          );
+          blocked.status = again.status;
+        },
+      });
+      expect(turn.status).toBe("completed");
+      expect(blocked.status).toBe(200);
+      expect(await startedTools(second)).toEqual([
+        `mcp__${NOTES}__other`,
+        `mcp__${NOTES}__whoami`,
+      ]);
+      const [called, , refused] = await toolResults(second);
+      expect(textOf(called)).toContain("other");
+      expect(called?.data.data.is_error).not.toBe(true);
+      expect(refused?.data.data.is_error).toBe(true);
+      expect(await refusals(second)).toEqual([
+        "failed other tool_not_allowed admin",
+      ]);
+      expect((await workspaceCalls()).static.calls).toBe(
+        before.static.calls + 2,
+      );
     },
     TIMEOUT,
   );

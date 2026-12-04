@@ -2,9 +2,195 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describeGrantsResult, parseGrantsCommand } from "./grants.ts";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
+import {
+  describeGrantsResult,
+  type GrantsCommand,
+  parseGrantsCommand,
+} from "./grants.ts";
+import {
+  type CliCase,
+  type CliOption,
+  type CliParts,
+  expectCase,
+  notUuid,
+  readAs,
+  refusedAs,
+  uuidAnyCase,
+  withOption,
+  withoutOption,
+  withPositionals,
+  withValue,
+} from "./test-support/cli-argv.ts";
 
 const SESSION = "0B9F1C2E-6A4D-4E8B-9C3F-1D2E3F4A5B6C";
+
+const GRANTS_USAGE =
+  "Usage: bun run apps/control-host/src/api/grants.ts revoke <session_id> --reason <text>";
+
+type GrantsCase = CliCase<GrantsCommand>;
+
+const grantsRefusal = (reason: string) => `${reason}\n${GRANTS_USAGE}`;
+const pad = fc.constantFrom("", " ", "  ", "\t");
+
+const grantsCase: fc.Arbitrary<GrantsCase> = fc
+  .record({
+    command: fc.constantFrom("revoke" as const, "restore" as const),
+    session: uuidAnyCase,
+    reason: fc
+      .array(fc.constantFrom("leaked", "token", "reissued", "by", "#42"), {
+        minLength: 1,
+        maxLength: 4,
+      })
+      .map((words) => words.join(" ")),
+    before: pad,
+    after: pad,
+  })
+  .chain(({ command, session, reason, before, after }) => {
+    const parts: CliParts = {
+      positionals: [command, session.typed],
+      options: [["reason", `${before}${reason}${after}`]],
+    };
+    return fc.oneof(
+      readAs<GrantsCommand>(parts, { command, sessionId: session.id, reason }),
+      fc.oneof(
+        fc
+          .constantFrom("delete", "Revoke", "grant", "")
+          .chain((word) =>
+            refusedAs(
+              "unknown command",
+              withPositionals(parts, [word, session.typed]),
+              GRANTS_USAGE,
+            ),
+          ),
+        refusedAs(
+          "no session",
+          withPositionals(parts, [command]),
+          GRANTS_USAGE,
+        ),
+        fc
+          .constantFrom("extra", "", "   ")
+          .chain((word) =>
+            refusedAs(
+              "extra positional",
+              withPositionals(parts, [command, session.typed, word]),
+              GRANTS_USAGE,
+            ),
+          ),
+        fc
+          .constantFrom<CliOption>(["owner", "o"], ["force"], ["reasons", "x"])
+          .chain((option) =>
+            refusedAs(
+              "unknown option",
+              withOption(parts, option),
+              `Unknown option '--${option[0]}'.`,
+            ),
+          ),
+        // An empty session is no argument at all; a blank one is no UUID.
+        refusedAs(
+          "empty session",
+          withPositionals(parts, [command, ""]),
+          GRANTS_USAGE,
+        ),
+        fc
+          .oneof(notUuid, fc.constantFrom(" ", "   "))
+          .chain((value) =>
+            refusedAs(
+              "session not a UUID",
+              withPositionals(parts, [command, value]),
+              grantsRefusal("session_id must be a UUID"),
+            ),
+          ),
+        fc
+          .constantFrom("", " ", "   ", "\t")
+          .chain((value) =>
+            refusedAs(
+              "blank --reason",
+              withValue(parts, "reason", value),
+              grantsRefusal("--reason is required"),
+            ),
+          ),
+        refusedAs(
+          "no --reason",
+          withoutOption(parts, "reason"),
+          grantsRefusal("--reason is required"),
+        ),
+        refusedAs(
+          "option without value",
+          withoutOption(parts, "reason"),
+          grantsRefusal("Option '--reason <value>' argument missing"),
+          ["--reason"],
+        ),
+      ),
+    );
+  });
+
+const GRANTS_EXAMPLES: [GrantsCase][] = [
+  [
+    {
+      kind: "no --reason",
+      argv: ["revoke", SESSION],
+      refused: grantsRefusal("--reason is required"),
+    },
+  ],
+  [
+    {
+      kind: "blank --reason",
+      argv: ["revoke", SESSION, "--reason", "  "],
+      refused: grantsRefusal("--reason is required"),
+    },
+  ],
+  [
+    {
+      kind: "unknown command",
+      argv: ["delete", SESSION, "--reason", "x"],
+      refused: GRANTS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "no session",
+      argv: ["revoke", "--reason", "x"],
+      refused: GRANTS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "extra positional",
+      argv: ["revoke", SESSION, "extra", "--reason", "x"],
+      refused: GRANTS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "unknown option",
+      argv: ["revoke", SESSION, "--reason", "x", "--owner", "o"],
+      refused: "Unknown option '--owner'.",
+    },
+  ],
+  [
+    {
+      kind: "session not a UUID",
+      argv: ["revoke", "not-a-uuid", "--reason", "x"],
+      refused: grantsRefusal("session_id must be a UUID"),
+    },
+  ],
+  [
+    {
+      kind: "empty session",
+      argv: ["revoke", "", "--reason", "x"],
+      refused: GRANTS_USAGE,
+    },
+  ],
+  [
+    {
+      kind: "session not a UUID",
+      argv: ["revoke", "   ", "--reason", "x"],
+      refused: grantsRefusal("session_id must be a UUID"),
+    },
+  ],
+  [{ kind: "empty argv", argv: [], refused: GRANTS_USAGE }],
+];
 
 describe("grants CLI arguments", () => {
   test("revoke and restore take one session UUID and a reason", () => {
@@ -24,27 +210,17 @@ describe("grants CLI arguments", () => {
     });
   });
 
-  test("a missing or blank reason is refused: the audit record needs one", () => {
-    expect(() => parseGrantsCommand(["revoke", SESSION])).toThrow(
-      "--reason is required",
+  test("any argv of a revoke or restore reads as that command, and one wrong part in it is refused with the usage", () => {
+    assertProperty(
+      fc.property(grantsCase, (testCase) =>
+        expectCase(
+          parseGrantsCommand,
+          { errorName: "Error", usage: GRANTS_USAGE },
+          testCase,
+        ),
+      ),
+      { examples: GRANTS_EXAMPLES },
     );
-    expect(() =>
-      parseGrantsCommand(["revoke", SESSION, "--reason", "  "]),
-    ).toThrow("--reason is required");
-  });
-
-  test("an unknown command, a non-UUID, an extra argument or flag is refused", () => {
-    for (const argv of [
-      ["delete", SESSION, "--reason", "x"],
-      ["revoke", "--reason", "x"],
-      ["revoke", SESSION, "extra", "--reason", "x"],
-      ["revoke", SESSION, "--reason", "x", "--owner", "o"],
-    ]) {
-      expect(() => parseGrantsCommand(argv)).toThrow("Usage");
-    }
-    expect(() =>
-      parseGrantsCommand(["revoke", "not-a-uuid", "--reason", "x"]),
-    ).toThrow("session_id must be a UUID");
   });
 
   test("the CLI prints a refusal as a message and exits 1, without a stack trace", async () => {

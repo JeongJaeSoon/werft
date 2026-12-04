@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt, isNull } from "drizzle-orm";
-import { agentIdOfRelease, packagesEnabledOfRelease } from "../agents/index.ts";
+import {
+  agentIdOfRelease,
+  agentStatusOfRelease,
+  packagesEnabledOfRelease,
+} from "../agents/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import { creatorOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
@@ -8,21 +12,36 @@ import { attempts, receipts, sessions, workerCredentials } from "../schema.ts";
 
 const DAY_MS = 86_400_000;
 
+export type SessionPackagesSwitch = {
+  enabled: boolean;
+  /** Null for a session with no agent. */
+  agentId: string | null;
+  agentStatus: string | null;
+};
+
 /**
  * Whether the session's agent has the public package registries on, read
- * as it is now. A session with no agent has no switch to turn on, and one
- * whose agent is deleted or inactive has it off.
+ * as it is now, with the agent a refusal names. A session with no agent has
+ * no switch to turn on, and one whose agent is deleted or inactive has it off.
  */
-export async function sessionPackagesEnabled(
+export async function sessionPackagesSwitch(
   db: Database,
   sessionId: string,
-): Promise<boolean> {
+): Promise<SessionPackagesSwitch> {
   const [row] = await db
-    .select({ enabled: packagesEnabledOfRelease(sessions.agentReleaseId) })
+    .select({
+      enabled: packagesEnabledOfRelease(sessions.agentReleaseId),
+      agentId: agentIdOfRelease(sessions.agentReleaseId),
+      agentStatus: agentStatusOfRelease(sessions.agentReleaseId),
+    })
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1);
-  return row?.enabled === true;
+  return {
+    enabled: row?.enabled === true,
+    agentId: row?.agentId ?? null,
+    agentStatus: row?.agentStatus ?? null,
+  };
 }
 
 export type PackageHoldReport = {
