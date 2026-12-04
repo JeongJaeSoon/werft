@@ -13,17 +13,17 @@ import {
   smallCallText,
   smallCallUrl,
 } from "../catalog/index.ts";
-import type {
-  BudgetRoot,
-  ConversationCallLimit,
-  ConversationCallRefusedBy,
-  ConversationCalls,
-  ConversationCallUnavailable,
-} from "../limits/index.ts";
+import type { BudgetRoot } from "../limits/index.ts";
 import {
   type OutboundHttp,
   OutboundRefusedError,
 } from "../ports/outbound-http.ts";
+import type { ConversationCallLimit } from "./conversation-call-limits.ts";
+import type {
+  ConversationCalls,
+  ConversationCallUnavailable,
+} from "./conversation-calls.ts";
+import type { ConversationCallRefusedBy } from "./ports/conversation-call-store.ts";
 
 // Shorter than the proxy's 30s regrant interval, so a call is answered on its
 // first grant and never waits on a regrant.

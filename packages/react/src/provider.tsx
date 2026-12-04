@@ -131,6 +131,14 @@ export function QueryScopeProvider({
   );
 }
 
+/**
+ * The provider's messages, or the Korean defaults outside one: a component
+ * drawn without a provider still reads in words.
+ */
+export function useModuleMessages(): ModuleMessages {
+  return useContext(WerftContext)?.messages ?? defaultMessages.ko;
+}
+
 export function useWerft(): WerftContextValue {
   const value = useContext(WerftContext);
   if (!value) throw new Error("useWerft outside WerftProvider");

@@ -2,7 +2,8 @@ import type { ReceiptStatus } from "@werft-ai/contracts";
 import { cn } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
-import { describeStatus } from "../status/vocabulary.ts";
+import { useModuleMessages } from "../../provider.tsx";
+import { describeStatus, statusLabel } from "../status/vocabulary.ts";
 
 export interface ReceiptLinkProps {
   readonly receiptId: string;
@@ -22,6 +23,7 @@ export function ReceiptLink({
   className,
 }: ReceiptLinkProps): JSX.Element {
   const descriptor = describeStatus("receipt", status);
+  const messages = useModuleMessages();
 
   return (
     <a
@@ -36,7 +38,9 @@ export function ReceiptLink({
       </span>
       {/* Visible, not hidden: the dot's colour is the same signal, and colour
           alone is not a signal for everyone. */}
-      <span className="werft-receipt-link__status">{descriptor.label}</span>
+      <span className="werft-receipt-link__status">
+        {statusLabel("receipt", status, messages)}
+      </span>
       <span className="werft-visually-hidden">, 접수 번호 </span>
       <span className="werft-receipt-link__id">{receiptId}</span>
     </a>

@@ -1,13 +1,15 @@
 import { cn, StatusDot, useReducedMotion } from "@werft-ai/ui";
 import type { JSX } from "react";
 
+import { useModuleMessages } from "../../provider.tsx";
 import { AxisIcon } from "./axis-icon.tsx";
 import {
   describeStatus,
-  STATUS_AXIS_LABEL,
   type StatusAxis,
   type StatusStateOf,
+  statusAxisLabel,
   statusDot,
+  statusLabel,
 } from "./vocabulary.ts";
 
 export interface StatusLabelProps<A extends StatusAxis> {
@@ -39,14 +41,18 @@ export function StatusLabel<A extends StatusAxis>({
   axisLabel,
   detail,
   stale = false,
-  staleLabel = "갱신 지연",
-  staleHint = "마지막으로 확인한 값입니다",
+  staleLabel,
+  staleHint,
   appearance = "pill",
   className,
 }: StatusLabelProps<A>): JSX.Element {
   const descriptor = describeStatus(axis, state);
   const reducedMotion = useReducedMotion();
-  const text = label ?? descriptor.label;
+  const messages = useModuleMessages();
+  const text = label ?? statusLabel(axis, state, messages);
+  const axisName = axisLabel ?? statusAxisLabel(axis, messages);
+  const staleText = staleLabel ?? messages["status.stale"];
+  const staleTitle = staleHint ?? messages["status.staleHint"];
 
   if (appearance === "dot") {
     const spinning = descriptor.inFlight && !reducedMotion;
@@ -65,9 +71,7 @@ export function StatusLabel<A extends StatusAxis>({
           status={spinning ? "run" : statusDot(axis, state)}
           data-animated={spinning || undefined}
         />
-        <span className="werft-visually-hidden">
-          {axisLabel ?? STATUS_AXIS_LABEL[axis]}:{" "}
-        </span>
+        <span className="werft-visually-hidden">{axisName}: </span>
         {/* A narrow column cuts the label, never the wait after it. */}
         <span className="flex min-w-0">
           <span className="min-w-0 truncate" title={text}>
@@ -80,9 +84,9 @@ export function StatusLabel<A extends StatusAxis>({
         {stale ? (
           <span
             className="text-caption text-muted-foreground"
-            title={staleHint}
+            title={staleTitle}
           >
-            {staleLabel}
+            {staleText}
           </span>
         ) : null}
       </span>
@@ -108,14 +112,12 @@ export function StatusLabel<A extends StatusAxis>({
       ) : (
         <AxisIcon axis={axis} />
       )}
-      <span className="werft-visually-hidden">
-        {axisLabel ?? STATUS_AXIS_LABEL[axis]}:{" "}
-      </span>
+      <span className="werft-visually-hidden">{axisName}: </span>
       <span className="werft-status__text">{text}</span>
       {detail ? <span className="werft-status__detail">{detail}</span> : null}
       {stale ? (
-        <span className="werft-status__stale" title={staleHint}>
-          {staleLabel}
+        <span className="werft-status__stale" title={staleTitle}>
+          {staleText}
         </span>
       ) : null}
     </span>

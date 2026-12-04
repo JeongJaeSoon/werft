@@ -2479,6 +2479,13 @@
       "when": 1796407198325,
       "tag": "0447_workspace_mcp_tool_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 448,
+      "version": "7",
+      "when": 1796413494759,
+      "tag": "0448_memory_harvest_refusal_cause",
+      "breakpoints": true
     }
   ]
 }

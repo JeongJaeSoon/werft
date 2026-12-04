@@ -82,6 +82,58 @@ export type MemoryHarvestTurnRefusal =
   (typeof MEMORY_HARVEST_TURN_REFUSAL_VALUES)[number];
 
 /**
+ * Which way a `size` refusal came: the body handed in was over a memory
+ * file's limit, or named without its body for being so (`handed_in`); the
+ * body merged with another session's was (`merged`); or the body could not
+ * be lined up with another session's and was held apart as a revision
+ * (`held_apart`). Null for every other reason, and for a row recorded before
+ * the cause was.
+ */
+export const MEMORY_HARVEST_REFUSAL_CAUSE_VALUES = [
+  "handed_in",
+  "merged",
+  "held_apart",
+] as const;
+export type MemoryHarvestRefusalCause =
+  (typeof MEMORY_HARVEST_REFUSAL_CAUSE_VALUES)[number];
+
+/**
+ * Why a revision of an agent's memory file stands outside its folder: held
+ * apart from another session's file it could not be lined up with, or held
+ * for text that looks like instructions or hidden characters.
+ */
+export const MEMORY_HELD_CAUSE_VALUES = ["held_apart", "instructions"] as const;
+export type MemoryHeldCause = (typeof MEMORY_HELD_CAUSE_VALUES)[number];
+
+/** The engine's index file of an agent's memory folder. */
+export const MEMORY_INDEX_FILE = "MEMORY.md";
+/**
+ * What of the index file the engine reads into a session's start: it cuts
+ * at 200 lines or 25,000 bytes, and a file past 24 KiB is told a little
+ * before that. Lines are counted as the engine counts them, of the file
+ * with its ends trimmed.
+ */
+export const MEMORY_INDEX_LOADED_MAX_LINES = 200;
+export const MEMORY_INDEX_LOADED_MAX_BYTES = 24 * 1024;
+
+/** How long an index file body is, and whether a session loads only its beginning. */
+export function memoryIndexSize(body: string): {
+  bytes: number;
+  lines: number;
+  over: boolean;
+} {
+  const bytes = new TextEncoder().encode(body).length;
+  const lines = body.trim().split("\n").length;
+  return {
+    bytes,
+    lines,
+    over:
+      lines > MEMORY_INDEX_LOADED_MAX_LINES ||
+      bytes > MEMORY_INDEX_LOADED_MAX_BYTES,
+  };
+}
+
+/**
  * The path a harvest refused whole is recorded under, beside the files
  * refused one by one: it names no file, and no memory file can have it.
  */
