@@ -7,6 +7,12 @@ import type {
   ConversationId,
   ConversationTopicId,
 } from "@werft-ai/contracts";
+import {
+  smallCallBody,
+  smallCallHeaders,
+  smallCallText,
+  smallCallUrl,
+} from "../catalog/index.ts";
 import type {
   BudgetRoot,
   ConversationCallLimit,
@@ -14,7 +20,6 @@ import type {
   ConversationCalls,
   ConversationCallUnavailable,
 } from "../limits/index.ts";
-import { CONVERSATION_CALL_PATH } from "../limits/index.ts";
 import {
   type OutboundHttp,
   OutboundRefusedError,
@@ -115,19 +120,14 @@ export function createConversationCallExecutor(deps: {
   logger: Logger;
   timeoutMs?: number;
 }) {
-  const base = deps.egressUrl.replace(/\/+$/, "");
+  const url = smallCallUrl(deps.egressUrl);
   const timeoutMs = deps.timeoutMs ?? CONVERSATION_CALL_TIMEOUT_MS;
 
   return {
     async run<T>(
       input: ConversationCallRequest<T>,
     ): Promise<ConversationCallResult<T>> {
-      const body = JSON.stringify({
-        model: input.model,
-        max_tokens: input.maxTokens,
-        system: input.system,
-        messages: input.messages,
-      });
+      const body = smallCallBody(input);
       let issued: Awaited<ReturnType<ConversationCalls["issue"]>>;
       try {
         issued = await deps.calls.issue({
@@ -179,13 +179,9 @@ export function createConversationCallExecutor(deps: {
       let response: Awaited<ReturnType<OutboundHttp>>;
       try {
         response = await deps.http({
-          url: `${base}/provider${CONVERSATION_CALL_PATH}`,
+          url,
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "anthropic-version": "2023-06-01",
-            "x-api-key": issued.token,
-          },
+          headers: smallCallHeaders(issued.token),
           body,
           timeoutMs,
         });
@@ -242,13 +238,5 @@ function answerText(raw: string): string | null {
   } catch {
     return null;
   }
-  if (typeof answer !== "object" || answer === null) return null;
-  const { content } = answer as { content?: unknown };
-  if (!Array.isArray(content)) return null;
-  const texts = content.flatMap((block: unknown) => {
-    if (typeof block !== "object" || block === null) return [];
-    const { type, text } = block as { type?: unknown; text?: unknown };
-    return type === "text" && typeof text === "string" ? [text] : [];
-  });
-  return texts.length === 0 ? null : texts.join("");
+  return smallCallText(answer);
 }
