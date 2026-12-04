@@ -360,6 +360,9 @@ export const ROUTE_ERROR_TESTS: Record<string, string[]> = {
   ],
   "routes/memory/memory-refusals.test.ts": [
     "GET /v1/agents/{id}/memory/refusals",
+    "GET /v1/agents/{id}/memory/held",
+    "GET /v1/agents/{id}/memory/held/{document_id}/{revision}",
+    "GET /v1/agents/{id}/memory/index",
   ],
   "routes/surface/slack-instructions-head.test.ts": [
     "GET /v1/agents/{id}/slack/instructions-head",
