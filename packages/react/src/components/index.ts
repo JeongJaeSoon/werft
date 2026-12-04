@@ -216,7 +216,6 @@ export { useMinute } from "./session/use-minute.ts";
 export { StatusLabel, type StatusLabelProps } from "./status/status-label.tsx";
 export {
   describeStatus,
-  STATUS_AXIS_LABEL,
   STATUS_AXIS_VALUES,
   STATUS_TONE_VALUES,
   STATUS_VOCABULARY,
@@ -224,5 +223,7 @@ export {
   type StatusDescriptor,
   type StatusStateOf,
   type StatusTone,
+  statusAxisLabel,
   statusDot,
+  statusLabel,
 } from "./status/vocabulary.ts";
