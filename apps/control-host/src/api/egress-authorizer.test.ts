@@ -1203,8 +1203,8 @@ describe("egress authorizer: remote MCP", () => {
       gateway: {
         authorizeEgress: refuse,
         authorizeObjectAccess: refuse,
-        authorizeConversationCallEgress: async () => null,
-        recordConversationCallUsage: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
         authorizePackagesEgress: refuse,
         recordProviderUsage: refuse,
         authorizeJudgmentEgress: refuse,
@@ -1389,8 +1389,8 @@ describe("egress authorizer: remote MCP", () => {
           );
         },
         authorizeObjectAccess: refuse,
-        authorizeConversationCallEgress: async () => null,
-        recordConversationCallUsage: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
         authorizePackagesEgress: refuse,
         recordProviderUsage: refuse,
         authorizeJudgmentEgress: refuse,
@@ -1417,8 +1417,8 @@ describe("egress authorizer: remote MCP", () => {
       gateway: {
         authorizeEgress: refuse,
         authorizeObjectAccess: refuse,
-        authorizeConversationCallEgress: async () => null,
-        recordConversationCallUsage: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
         authorizePackagesEgress: async () => {
           throw new WorkerGatewayError(
             403,
@@ -1813,12 +1813,12 @@ describe("a decision the store could not give", () => {
   });
 
   function asking(
-    authorizeConversationCallEgress: () => Promise<never>,
+    authorizeMeteredCallEgress: () => Promise<never>,
     deadlineMs?: number,
   ) {
     const records: LogRecord[] = [];
     const answer = createEgressAuthorizer({
-      gateway: { ...gateway, authorizeConversationCallEgress },
+      gateway: { ...gateway, authorizeMeteredCallEgress },
       logger: createLogger({
         sinks: [{ write: (record) => void records.push(record) }],
       }),
@@ -1961,7 +1961,7 @@ describe("egress authorizer: the private mark's feature", () => {
         }) as never,
         authorizeObjectAccess: refuse,
         // A conversation call's token is asked first, and is not one here.
-        authorizeConversationCallEgress: (async (request: {
+        authorizeMeteredCallEgress: (async (request: {
           registeredPrivateUpstream?: boolean;
           registeredPublicDeny?: boolean;
         }) => {
@@ -1972,7 +1972,7 @@ describe("egress authorizer: the private mark's feature", () => {
           });
           return null;
         }) as never,
-        recordConversationCallUsage: refuse,
+        recordMeteredCallUsage: refuse,
         authorizePackagesEgress: refuse,
         recordProviderUsage: refuse,
         authorizeJudgmentEgress: (async (request: {
@@ -2078,9 +2078,9 @@ describe("egress authorizer: the installation's hosts told again at a connection
           upstream,
         })) as never,
         // A conversation call's token is asked first, and is not one here.
-        authorizeConversationCallEgress: (async () => null) as never,
+        authorizeMeteredCallEgress: (async () => null) as never,
         authorizeObjectAccess: refuse,
-        recordConversationCallUsage: refuse,
+        recordMeteredCallUsage: refuse,
         authorizePackagesEgress: refuse,
         recordProviderUsage: refuse,
         authorizeJudgmentEgress: refuse as never,

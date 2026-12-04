@@ -13,6 +13,7 @@ import {
   type BudgetRoot,
   CONVERSATION_CALL_TOKEN_PREFIX,
   chooseBudgetAccount,
+  conversationCallGates,
   conversationCallReserve,
   createConversationCalls,
   createWorkerGateway,
@@ -1561,7 +1562,7 @@ describe("a grant whose upstream is refused before its token is used", () => {
         },
         repositories: {},
       } as never,
-      conversationCalls: { store: store() },
+      meteredCalls: conversationCallGates(store()),
       publicUpstream: { judge: async () => answer() },
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
@@ -1577,7 +1578,7 @@ describe("a grant whose upstream is refused before its token is used", () => {
       "address_not_allowed";
     const gateway = gatewayJudging(() => answer);
     const ask = (token: string, exchangeId: string) =>
-      gateway.authorizeConversationCallEgress({
+      gateway.authorizeMeteredCallEgress({
         token,
         exchange_id: exchangeId,
       });
@@ -1615,7 +1616,7 @@ describe("a grant whose upstream is refused before its token is used", () => {
     });
     answer = "public";
     expect(await ask(held.token, exchange)).toMatchObject({
-      conversation_call_id: held.callId,
+      call_id: held.callId,
     });
     expect(await callOf(held.callId)).toMatchObject({
       state: "in_flight",

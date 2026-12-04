@@ -66,7 +66,6 @@ import type {
 import {
   authorizationSubjectSchema,
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
-  conversationCallIdSchema,
   DEFAULT_WORKSPACE_ENFORCE,
   EGRESS_PACKAGES_OFF_REASON,
   EGRESS_TURN_STOPPED_REASON,
@@ -148,12 +147,9 @@ import type { GitHubMcpStore } from "../github/ports/github-mcp.ts";
 import type { GitHubPackagesStore } from "../github/ports/github-packages.ts";
 import {
   budgetExceeded,
-  CONVERSATION_CALL_TOKEN_PREFIX,
-  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-  type ConversationCallStore,
-  type ConversationTurnCallAuthorization,
-  conversationCallReserve,
-  hashConversationCallToken,
+  type MeteredCallRefused,
+  type MeteredCalls,
+  meteredCallReserve,
   PRICE_VERSION,
   type PricedBy,
   type ProviderUsage,
@@ -468,21 +464,12 @@ export type JudgmentEgressGrant = {
 };
 
 /**
- * A call a conversation turn's permit was refused: nothing was reserved, and
- * the permit keeps why. The authorizer logs it and refuses the request.
- */
-export type ConversationTurnCallRefused = Extract<
-  ConversationTurnCallAuthorization,
-  { outcome: "refused" | "concurrency_limited" | "turn_limited" }
->;
-
-/**
- * A conversation call's grant: no session or attempt either, so a proxy from
+ * A metered call's grant: no session or attempt either, so a proxy from
  * before it refuses it. Its one request's limits, the request's bytes among
  * them, are what the call's reservation was priced at.
  */
-export type ConversationCallEgressGrant = {
-  conversation_call_id: string;
+export type MeteredCallEgressGrant = {
+  call_id: string;
   upstream: EgressUpstream;
   request_limits: {
     path: string;
@@ -934,8 +921,9 @@ export function createWorkerGateway(deps: {
   };
   // Absent, a session keeps the title cut from its first message.
   titles?: { store: SessionTitleStore; titler: SessionTitler };
-  // Absent, a conversation call's token is refused like any unknown one.
-  conversationCalls?: { store: ConversationCallStore };
+  // Absent, a metered call's token is refused like any unknown one. A gate
+  // answers for the tokens of its prefix.
+  meteredCalls?: MeteredCalls;
   // Absent, the judgment route is refused. `upstream` reaches the judge a
   // connection names; absent, or null for that connection, the route is
   // unavailable.
@@ -1923,82 +1911,41 @@ export function createWorkerGateway(deps: {
         );
   }
 
-  // A conversation call's token, bound to the exchange that first presents
-  // it; null for any other token, and for one that is unknown, expired,
-  // used up or bound to another exchange, which the session route then
-  // refuses as any token it does not know. Its account was held when it was
-  // issued, so nothing is judged here but the token and, before the bind,
-  // the upstream its connection goes out on.
-  async function authorizedConversationEgress(
+  // A metered call's token, bound to the exchange that first presents it;
+  // null for any other token, and for one that is unknown, expired, used up
+  // or bound to another exchange, which the session route then refuses as
+  // any token it does not know. The gate of the token's prefix holds the
+  // call's account, as it issued the token or as it grants the call; here
+  // is judged the token and, before the bind, the upstream its connection
+  // goes out on.
+  async function authorizedMeteredEgress(
     token: string,
     exchangeId: string | undefined,
     proxy: ProxyReads,
-  ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
+  ): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
     // A proxy from before names no exchange: there is none to bind.
-    if (deps.conversationCalls === undefined || exchangeId === undefined) {
+    if (deps.meteredCalls === undefined || exchangeId === undefined) {
       return null;
     }
-    const turn = token.startsWith(CONVERSATION_TURN_PERMIT_TOKEN_PREFIX);
-    if (!turn && !token.startsWith(CONVERSATION_CALL_TOKEN_PREFIX)) return null;
+    const gate = deps.meteredCalls.gates.find(({ prefix }) =>
+      token.startsWith(prefix),
+    );
+    if (gate === undefined) return null;
     // Before the token is bound or anything reserved on it.
     await settingsCaughtUp();
-    if (turn) {
-      return authorizedTurnCall(
-        deps.conversationCalls.store,
-        token,
-        exchangeId,
-        proxy,
-      );
-    }
-    const tokenHash = hashConversationCallToken(token);
-    const asked = await deps.conversationCalls.store.peekAuthorize({
-      tokenHash,
-    });
+    const asked = await gate.peek(token);
     if (asked === null) return null;
     const ahead = await judgedAhead(
       connectionOf(catalog, asked.connectionId),
       proxy,
     );
-    const result = await deps.conversationCalls.store.authorizeAtomic({
-      tokenHash,
+    const result = await gate.authorize({
+      token,
       exchangeId,
-    });
-    if (result.outcome !== "ok") return null;
-    const connection = connectionOf(catalog, result.connectionId);
-    if (!connection) moved("call's connection");
-    return {
-      conversation_call_id: result.callId,
-      upstream: await judgedUpstream(ahead, connection, proxy),
-      request_limits: {
-        path: result.path,
-        model: result.model,
-        max_tokens: result.maxTokens,
-        max_request_bytes: result.maxRequestBytes,
-      },
-    };
-  }
-
-  // One call of a conversation turn, reserved as the proxy asks for it.
-  async function authorizedTurnCall(
-    store: ConversationCallStore,
-    token: string,
-    exchangeId: string,
-    proxy: ProxyReads,
-  ): Promise<ConversationCallEgressGrant | ConversationTurnCallRefused | null> {
-    const tokenHash = hashConversationCallToken(token);
-    const asked = await store.peekTurnCall({ tokenHash });
-    if (asked === null) return null;
-    const ahead = await judgedAhead(
-      connectionOf(catalog, asked.connectionId),
-      proxy,
-    );
-    const result = await store.authorizeTurnCallAtomic({
-      tokenHash,
-      exchangeId,
-      callId: conversationCallIdSchema.parse(randomUUID()),
+      // A call on a permit, reserved as the proxy asks for it.
       reserveFor(permit) {
         const connection = connectionOf(catalog, permit.connectionId);
-        // The permit outlives the turn's start: the model may since be gone.
+        // The permit outlives its first call: the model may since be gone.
         if (
           !connection ||
           !connectionModels(connection).includes(permit.model)
@@ -2019,7 +1966,7 @@ export function createWorkerGateway(deps: {
           return null;
         }
         const unmetered = connection.provider.billing === "none";
-        const reserve = conversationCallReserve(permit);
+        const reserve = meteredCallReserve(permit);
         return {
           reserve: { costUsd: reserve.costUsd, tokens: reserve.tokens },
           unmetered,
@@ -2034,7 +1981,7 @@ export function createWorkerGateway(deps: {
         return moved("turn's connection");
       case "refused":
       case "concurrency_limited":
-      case "turn_limited":
+      case "count_limited":
         return result;
     }
     // No model check here: the call is committed by now, and a regrant
@@ -2042,7 +1989,7 @@ export function createWorkerGateway(deps: {
     const connection = connectionOf(catalog, result.connectionId);
     if (!connection) moved("call's connection");
     return {
-      conversation_call_id: result.callId,
+      call_id: result.callId,
       upstream: await judgedUpstream(ahead, connection, proxy),
       request_limits: {
         path: result.path,
@@ -3181,34 +3128,31 @@ export function createWorkerGateway(deps: {
       };
     },
 
-    // A provider request's grant when its token is a conversation call's;
-    // null for any other token, which authorizeEgress then judges.
-    authorizeConversationCallEgress(request: {
+    // A provider request's grant when its token is a metered call's; null
+    // for any other token, which authorizeEgress then judges.
+    authorizeMeteredCallEgress(request: {
       token: string;
       /** The proxy's exchange, which the call's token is bound to. */
       exchange_id?: string | undefined;
       registeredPrivateUpstream?: boolean | undefined;
       /** The proxy said it reads a deny list on a public grant. */
       registeredPublicDeny?: boolean | undefined;
-    }): Promise<
-      ConversationCallEgressGrant | ConversationTurnCallRefused | null
-    > {
-      return authorizedConversationEgress(
+    }): Promise<MeteredCallEgressGrant | MeteredCallRefused | null> {
+      return authorizedMeteredEgress(
         request.token,
         request.exchange_id,
         proxyReads(request),
       );
     },
 
-    // What a conversation call used, from the exchange its token is bound
-    // to: settled on the account it was reserved on, never on a session.
-    async recordConversationCallUsage(report: {
+    // What a metered call used, from the exchange its token is bound to:
+    // settled on the account it was reserved on, never on a session.
+    async recordMeteredCallUsage(report: {
       exchangeId: string;
       callId: string;
       usage: ProviderUsage;
     }): Promise<{ costUsd: number; pricedBy: PricedBy }> {
-      const callId = conversationCallIdSchema.safeParse(report.callId);
-      if (deps.conversationCalls === undefined || !callId.success) {
+      if (deps.meteredCalls === undefined) {
         throw new WorkerGatewayError(404, "NOT_FOUND", "No such call");
       }
       // Priced from the model the call was issued for and the one that
@@ -3216,8 +3160,8 @@ export function createWorkerGateway(deps: {
       // nothing: what its first settlement charged stands, and so does what
       // it stored as settling it (from the two models on a call an older
       // image settled, which stored nothing).
-      const result = await deps.conversationCalls.store.settleAtomic({
-        callId: callId.data,
+      const result = await deps.meteredCalls.settle({
+        callId: report.callId,
         exchangeId: report.exchangeId,
         usage: report.usage,
         priceFor: (call) =>

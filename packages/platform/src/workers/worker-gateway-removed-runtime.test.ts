@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { CONVERSATION_TURN_PERMIT_TOKEN_PREFIX } from "../limits/conversation-calls.ts";
-import type { ConversationCallStore } from "../limits/ports/conversation-call-store.ts";
+import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
+import { CONVERSATION_TURN_PERMIT_TOKEN_PREFIX } from "../conversations/conversation-calls.ts";
+import type { ConversationCallStore } from "../conversations/ports/conversation-call-store.ts";
 import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import { testConnection } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
@@ -51,7 +52,7 @@ function gateway(runtime: string) {
     catalog: { connections: { "conn-1": testConnection() }, repositories: {} },
     engines: [{ engine: "claude", runtime: "claude_agent_sdk" }],
     checkpoints: acceptAllCheckpoints,
-    conversationCalls: { store: calls },
+    meteredCalls: conversationCallGates(calls),
     settingsCaughtUp: async () => {},
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
@@ -59,7 +60,7 @@ function gateway(runtime: string) {
     },
   });
   const ask = () =>
-    instance.authorizeConversationCallEgress({
+    instance.authorizeMeteredCallEgress({
       token: `${CONVERSATION_TURN_PERMIT_TOKEN_PREFIX}permit`,
       exchange_id: EXCHANGE,
     });
@@ -77,6 +78,6 @@ test("a turn's call on a release a removed runtime made is reserved nothing and 
 
 test("a turn's call on a Claude release is granted its connection", async () => {
   const claude = gateway("claude_agent_sdk");
-  expect(await claude.ask()).toMatchObject({ conversation_call_id: CALL });
+  expect(await claude.ask()).toMatchObject({ call_id: CALL });
   expect(claude.reserved).toHaveLength(1);
 });

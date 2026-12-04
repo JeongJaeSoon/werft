@@ -21,6 +21,7 @@ import { createLogger, MemoryLogSink } from "@werft-ai/observability";
 import {
   type BudgetRoot,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  conversationCallGates,
   conversationCallReserve,
   createConversationCalls,
   createWorkerGateway,
@@ -88,7 +89,7 @@ beforeEach(async () => {
       work: createPostgresWorkerUnitOfWork(db),
       catalog,
       checkpoints: acceptAllCheckpoints,
-      conversationCalls: { store },
+      meteredCalls: conversationCallGates(store),
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
         leaseTtlMs: 60_000,
@@ -335,7 +336,7 @@ describe("a conversation turn's provider calls", () => {
         work: createPostgresWorkerUnitOfWork(db),
         catalog,
         checkpoints: acceptAllCheckpoints,
-        conversationCalls: { store },
+        meteredCalls: conversationCallGates(store),
         options: {
           sessionBudget: { costUsd: 1_000, tokens: null },
           leaseTtlMs: 60_000,

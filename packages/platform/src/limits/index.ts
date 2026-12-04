@@ -2,16 +2,6 @@
 // only the names other domains use, not a barrel over the directory.
 
 export type { BudgetRoot } from "./budget-accounts.ts";
-export type { ConversationCallLimit } from "./conversation-call-limits.ts";
-export {
-  CONVERSATION_CALL_PATH,
-  CONVERSATION_CALL_TOKEN_PREFIX,
-  CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-  type ConversationCalls,
-  type ConversationCallUnavailable,
-  conversationCallReserve,
-  hashConversationCallToken,
-} from "./conversation-calls.ts";
 export {
   budgetExceeded,
   InstallationConfigUnavailableError,
@@ -27,6 +17,7 @@ export {
   STORAGE_ACCOUNTED_CONTENT,
   sessionBudgetOf,
 } from "./installation-limits.ts";
+export { meteredCallReserve } from "./metered-calls.ts";
 export {
   PRICE_VERSION,
   type PricedBy,
@@ -34,8 +25,12 @@ export {
   priceJudgmentUsage,
   priceSettledUsage,
 } from "./model-prices.ts";
+export type { BudgetAmount } from "./ports/budget-ledger.ts";
 export type {
-  ConversationCallRefusedBy,
-  ConversationCallStore,
-  ConversationTurnCallAuthorization,
-} from "./ports/conversation-call-store.ts";
+  MeteredCallAuthorization,
+  MeteredCallGate,
+  MeteredCallPricedBy,
+  MeteredCallRefused,
+  MeteredCallSettle,
+  MeteredCalls,
+} from "./ports/metered-call-gate.ts";
