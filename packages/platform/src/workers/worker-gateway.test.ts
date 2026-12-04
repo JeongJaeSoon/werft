@@ -11,6 +11,8 @@ import {
   repositoryBinding,
   type SessionCatalog,
 } from "../catalog/catalog.ts";
+import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
+import type { ConversationCallStore } from "../conversations/ports/conversation-call-store.ts";
 import {
   type GitHubConnection,
   type GitHubGate,
@@ -22,7 +24,6 @@ import {
 } from "../github/ports/github-gate.ts";
 import type { GitHubConnectionResolver } from "../github/service/github-connection-resolver.ts";
 import { createGitHubGate } from "../github/service/github-gate.ts";
-import type { ConversationCallStore } from "../limits/ports/conversation-call-store.ts";
 import type {
   ClaimInput,
   EgressAuthorization,
@@ -3429,13 +3430,13 @@ describe("a conversation call's usage report", () => {
       work: work({}),
       catalog: { connections: {}, repositories: {} },
       checkpoints: acceptAllCheckpoints,
-      conversationCalls: { store },
+      meteredCalls: conversationCallGates(store),
       options: {
         sessionBudget: { costUsd: 1, tokens: null },
         leaseTtlMs: 30_000,
       },
     });
-    return instance.recordConversationCallUsage({
+    return instance.recordMeteredCallUsage({
       exchangeId: "ex_1",
       callId: crypto.randomUUID(),
       usage,

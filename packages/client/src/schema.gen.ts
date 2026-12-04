@@ -3821,11 +3821,77 @@ export interface paths {
         };
         /**
          * What harvests left out of the agent's memory folder, newest first
-         * @description The files a turn's harvest did not take into the agent's memory folder, and the turns refused whole, newest `last_at` first (ties by path, then by the body's hash, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item stands for one path and body: the same body refused again moves its `last_at` and takes the latest `reason`; `first_at` stays. `path` is as the refusal recorded it: relative to the folder, cut to 200 characters, a control character written as the `%XX` of its UTF-8 bytes, a name that is no UTF-8 written with `%XX` too, a directory ending in `/`, and `(turn)` for a turn refused whole, whose `reason` is why (`no_turn`, `other_agent`, `memory_off`, `memory_not_mounted` or `turn_not_read_write`). A file's `reason` is `path`, `size`, `file_count`, `folder_size`, `secret`, `variable_value`, `sources_overflow`, `source_deleted` or `check_failed`. The body and its hash are never returned, nor the file's size. Admins and the agent's admins; API keys are refused. It changes nothing.
+         * @description The files a turn's harvest did not take into the agent's memory folder, and the turns refused whole, newest `last_at` first (ties by path, then by the body's hash, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item stands for one path and body: the same body refused again moves its `last_at` and takes the latest `reason`; `first_at` stays. `path` is as the refusal recorded it: relative to the folder, cut to 200 characters, a control character written as the `%XX` of its UTF-8 bytes, a name that is no UTF-8 written with `%XX` too, a directory ending in `/`, and `(turn)` for a turn refused whole, whose `reason` is why (`no_turn`, `other_agent`, `memory_off`, `memory_not_mounted` or `turn_not_read_write`). A file's `reason` is `path`, `size`, `file_count`, `folder_size`, `secret`, `variable_value`, `sources_overflow`, `source_deleted` or `check_failed`. A `size` refusal's `cause` says which body was over 32 KiB: `handed_in` (the body the turn handed in, or only its name for being over), `merged` (the body merged with another session's changes) or `held_apart` (the turn's body, kept as a revision beside the folder's file; see `GET /v1/agents/{id}/memory/held`); it is null for every other reason, and for a row recorded before the cause was. The body and its hash are never returned, nor the file's size. Admins and the agent's admins; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
         get: operations["listMemoryHarvestRefusals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/memory/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Revisions held outside the agent's memory folder, newest first
+         * @description Revisions of the agent's memory files that a harvest wrote but did not put in the folder, newest `created_at` first (ties by document, then by revision, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. `cause` is `held_apart` for a turn's file that could not be lined up with what another session wrote to it since (the folder keeps the other session's file), or `instructions` for one held for text that looks like instructions or hidden characters. `session_id` and `turn_id` name the turn whose harvest wrote it; null when none is named. No body: read one revision at a time with `GET /v1/agents/{id}/memory/held/{document_id}/{revision}`. Nothing here lets a revision into the folder. Admins and the agent's admins; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["listMemoryHeldRevisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/memory/held/{document_id}/{revision}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One revision held outside the agent's memory folder, with its body
+         * @description The held revision `GET /v1/agents/{id}/memory/held` lists, with its `body` as the harvest wrote it. 404 when the agent's folder holds no such revision apart, including one since let in. Nothing here lets it in. Admins and the agent's admins; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["getMemoryHeldRevision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agents/{id}/memory/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * How long the agent's MEMORY.md is against what a session loads
+         * @description The size of the agent's index file `MEMORY.md` as the folder holds it: `bytes` in UTF-8, `lines` of the file with its ends trimmed, and `over` when it is past 200 lines or 24,576 bytes, beyond which a session loads only its beginning. `index` is null when the folder has no `MEMORY.md`. Never the body. Admins and the agent's admins; API keys are refused. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["getMemoryIndex"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5791,6 +5857,11 @@ export interface components {
             initiator?: "person" | "agent";
         };
         ListMemoryHarvestRefusalsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
+        };
+        ListMemoryHeldRevisionsQuery: {
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -15383,12 +15454,48 @@ export interface components {
                 path: string;
                 /** @enum {string} */
                 reason: "path" | "size" | "file_count" | "folder_size" | "secret" | "variable_value" | "sources_overflow" | "source_deleted" | "check_failed" | "no_turn" | "other_agent" | "memory_off" | "memory_not_mounted" | "turn_not_read_write";
+                cause: ("handed_in" | "merged" | "held_apart") | null;
                 /** Format: date-time */
                 first_at: string;
                 /** Format: date-time */
                 last_at: string;
             }[];
             next_cursor: string | null;
+        };
+        ListMemoryHeldRevisionsResponse: {
+            items: {
+                /** Format: uuid */
+                document_id: string;
+                path: string;
+                revision: number;
+                /** @enum {string} */
+                cause: "held_apart" | "instructions";
+                session_id: string | null;
+                turn_id: number | null;
+                /** Format: date-time */
+                created_at: string;
+            }[];
+            next_cursor: string | null;
+        };
+        MemoryHeldRevisionResponse: {
+            /** Format: uuid */
+            document_id: string;
+            path: string;
+            revision: number;
+            /** @enum {string} */
+            cause: "held_apart" | "instructions";
+            session_id: string | null;
+            turn_id: number | null;
+            /** Format: date-time */
+            created_at: string;
+            body: string;
+        };
+        MemoryIndexResponse: {
+            index: {
+                bytes: number;
+                lines: number;
+                over: boolean;
+            } | null;
         };
         GetSlackInstructionsHeadResponse: {
             /** @constant */
@@ -43528,12 +43635,14 @@ export interface operations {
                      *         {
                      *           "path": "(turn)",
                      *           "reason": "turn_not_read_write",
+                     *           "cause": null,
                      *           "first_at": "2026-12-03T00:00:09.000Z",
                      *           "last_at": "2026-12-03T00:00:09.000Z"
                      *         },
                      *         {
-                     *           "path": "notes/keys.md",
-                     *           "reason": "secret",
+                     *           "path": "notes/big.md",
+                     *           "reason": "size",
+                     *           "cause": "merged",
                      *           "first_at": "2026-12-02T00:00:00.000Z",
                      *           "last_at": "2026-12-02T00:00:05.000Z"
                      *         }
@@ -43557,6 +43666,325 @@ export interface operations {
                             code?: "BAD_REQUEST";
                         };
                     };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listMemoryHeldRevisions: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the agent's held revisions. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "document_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *           "path": "notes/plan.md",
+                     *           "revision": 4,
+                     *           "cause": "held_apart",
+                     *           "session_id": "019a0000-0000-7000-8000-0000000000e1",
+                     *           "turn_id": 2,
+                     *           "created_at": "2026-12-03T00:00:09.000Z"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListMemoryHeldRevisionsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getMemoryHeldRevision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+                /** @description The memory file's id, as GET /v1/agents/{id}/memory/held gives it. */
+                document_id: string;
+                /** @description The held revision's number. */
+                revision: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The held revision and its body. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "document_id": "019a0000-0000-7000-8000-0000000000d1",
+                     *       "path": "notes/plan.md",
+                     *       "revision": 4,
+                     *       "cause": "held_apart",
+                     *       "session_id": "019a0000-0000-7000-8000-0000000000e1",
+                     *       "turn_id": 2,
+                     *       "created_at": "2026-12-03T00:00:09.000Z",
+                     *       "body": "# Plan\n- ship the release on Friday\n"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MemoryHeldRevisionResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    getMemoryIndex: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The index file's size, or null. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "index": {
+                     *         "bytes": 25600,
+                     *         "lines": 160,
+                     *         "over": true
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MemoryIndexResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */

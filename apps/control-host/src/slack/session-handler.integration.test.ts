@@ -14516,9 +14516,11 @@ describe.each(ENGINES)(
       await deliver(fixture, mention("100.000100"));
       await storageDown();
       const seen: unknown[] = [];
+      const told: number[] = [];
       for (let attempt = 1; attempt <= 5; attempt += 1) {
         await drain(view.handle);
         seen.push(await inboxRow());
+        told.push(view.notices.length);
         await dueNow();
       }
       expect(seen).toEqual([
@@ -14528,10 +14530,19 @@ describe.each(ENGINES)(
         { status: "received", attempts: 4, wait: 240 },
         { status: "failed", attempts: 5, wait: null },
       ]);
+      // Nothing is said until the fifth try.
+      expect(told).toEqual([0, 0, 0, 0, 1]);
       await storageUp();
       expect(await drain(view.handle)).toMatchObject({ claimed: 0 });
       expect(await sessionsOf(fixture)).toEqual([]);
-      expect(view.notices).toEqual([]);
+      // Said once, on the fifth try, to the writer.
+      expect(view.notices).toMatchObject([
+        {
+          slackUserId: "U0OWNER",
+          reason: "input_failed",
+          notice: { message: "failed" },
+        },
+      ]);
     });
 
     test("a retried mention is decided again when it is taken: a writer unlinked while it waited has nothing taken", async () => {

@@ -14,6 +14,7 @@ import {
 import {
   CarriedInboundChanged,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
+  conversationCallGates,
   conversationCallReserve,
   createWorkerGateway,
   hashConversationCallToken,
@@ -899,7 +900,7 @@ describe("a turn call whose upstream is refused before it is made", () => {
         },
         repositories: {},
       } as never,
-      conversationCalls: { store: calls },
+      meteredCalls: conversationCallGates(calls),
       publicUpstream: { judge: async () => answer },
       options: {
         sessionBudget: { costUsd: 1_000, tokens: null },
@@ -908,7 +909,7 @@ describe("a turn call whose upstream is refused before it is made", () => {
     });
     const exchange = randomUUID();
     const ask = () =>
-      gateway.authorizeConversationCallEgress({
+      gateway.authorizeMeteredCallEgress({
         token,
         exchange_id: exchange,
       });
@@ -955,7 +956,7 @@ describe("a turn call whose upstream is refused before it is made", () => {
 
     answer = "public";
     expect(await ask()).toMatchObject({
-      conversation_call_id: expect.any(String),
+      call_id: expect.any(String),
     });
     expect(await turnNow()).toEqual({
       permit: { calls: 1, refusal: null },

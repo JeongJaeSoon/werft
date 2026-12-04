@@ -101,6 +101,7 @@ import {
   listLoginProvidersResponseSchema,
   listMembersResponseSchema,
   listMemoryHarvestRefusalsResponseSchema,
+  listMemoryHeldRevisionsResponseSchema,
   listMyLoginMethodsResponseSchema,
   listMyTeamsResponseSchema,
   listOwnerlessAgentsResponseSchema,
@@ -125,6 +126,8 @@ import {
   lookupSlackChannelsResponseSchema,
   lostCheckpointNoticesSchema,
   memberViewSchema,
+  memoryHeldRevisionResponseSchema,
+  memoryIndexResponseSchema,
   openPullRequestResponseSchema,
   passwordResetResponseSchema,
   pickAgentGitHubRepositoryResponseSchema,
@@ -510,6 +513,10 @@ export const responseSchemas = {
   "GET /v1/agents/{id}/conversation-turns": listConversationTurnsResponseSchema,
   "GET /v1/agents/{id}/memory/refusals":
     listMemoryHarvestRefusalsResponseSchema,
+  "GET /v1/agents/{id}/memory/held": listMemoryHeldRevisionsResponseSchema,
+  "GET /v1/agents/{id}/memory/held/{document_id}/{revision}":
+    memoryHeldRevisionResponseSchema,
+  "GET /v1/agents/{id}/memory/index": memoryIndexResponseSchema,
   "GET /v1/agents/{id}/slack/instructions-head":
     getSlackInstructionsHeadResponseSchema,
   "PUT /v1/agents/{id}/slack-bindings": putSlackBindingResponseSchema,

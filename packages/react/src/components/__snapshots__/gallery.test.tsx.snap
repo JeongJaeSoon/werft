@@ -63,7 +63,7 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
           </rect>
         </svg>
         <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">활성</span>
+        <span class="werft-status__text">열림</span>
       </span>
       <span class="werft-status" data-axis="admission" data-state="pausing" data-tone="caution">
         <span class="werft-status__spinner" data-animated="true" aria-hidden="true">
@@ -105,7 +105,7 @@ exports[`도메인 컴포넌트 갤러리 360px 1`] = `
           </rect>
         </svg>
         <span class="werft-visually-hidden">세션: </span>
-        <span class="werft-status__text">확인 필요 — 결과를 알 수 없음</span>
+        <span class="werft-status__text">복구 필요</span>
       </span>
       <span class="werft-status" data-axis="admission" data-state="closing" data-tone="neutral">
         <span class="werft-status__spinner" data-animated="true" aria-hidden="true">

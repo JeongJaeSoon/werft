@@ -283,10 +283,14 @@ async function recordRefusal(
     path: string;
     bodySha256: string;
     reason: MemoryHarvestRefusalReason | MemoryHarvestTurnRefusal;
+    /** How a body over the size limit came, when it was not handed in so. */
+    way?: "merged" | "held_apart";
   },
 ): Promise<void> {
   const values = {
     reason: input.reason,
+    cause:
+      input.reason === "size" ? (input.way ?? ("handed_in" as const)) : null,
     sessionId: input.turn.sessionId,
     turnId: input.turn.turn,
   };
@@ -444,7 +448,7 @@ async function harvestIn(
     path: string,
     body: string,
     reason: MemoryHarvestRefusalReason,
-    merged = false,
+    way?: "merged" | "held_apart",
   ): Promise<FileOutcome> => {
     await recordRefusal(db, {
       workspaceId,
@@ -452,13 +456,14 @@ async function harvestIn(
       path,
       bodySha256: sha256(body),
       reason,
+      ...(way === undefined ? {} : { way }),
     });
     return {
       result: {
         path,
         outcome: "refused",
         reason,
-        ...(merged ? { merged: true as const } : {}),
+        ...(way === undefined ? {} : { merged: true as const }),
       },
     };
   };
@@ -542,7 +547,13 @@ async function harvestIn(
       }
     }
     if (verdict.kind === "refused") {
-      return refuse(db, file.path, body, verdict.reason, merged);
+      return refuse(
+        db,
+        file.path,
+        body,
+        verdict.reason,
+        merged ? "merged" : undefined,
+      );
     }
     const bodySha256 = sha256(body);
     if (
@@ -654,7 +665,7 @@ async function harvestIn(
     };
     if (apart !== undefined) {
       // Recorded as not taken, under the hash of the revision held apart.
-      await refuse(db, file.path, body, "size", true);
+      await refuse(db, file.path, body, "size", "held_apart");
       return {
         row: kept,
         documentId,

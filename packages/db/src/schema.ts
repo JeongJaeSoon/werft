@@ -118,6 +118,7 @@ import {
   MCP_RESERVED_SERVER_NAMES,
   MEMORY_ACCESS_VALUES,
   MEMORY_BODY_MAX_BYTES,
+  MEMORY_HARVEST_REFUSAL_CAUSE_VALUES,
   MEMORY_HARVEST_REFUSAL_REASON_VALUES,
   MEMORY_HARVEST_TURN_REFUSAL_VALUES,
   MEMORY_PATH_MAX_DEPTH,
@@ -127,6 +128,7 @@ import {
   MEMORY_TITLE_MAX_LENGTH,
   MEMORY_TOMBSTONE_KIND_VALUES,
   MEMORY_WRITE_POLICY_VALUES,
+  type MemoryHarvestRefusalCause,
   OPEN_PUSH_REQUEST_STATES,
   PAUSE_REASON_VALUES,
   PENDING_ACHIEVEMENT_JUDGMENT_STATUSES,
@@ -9417,6 +9419,9 @@ export const memoryHarvestRefusals = pgTable(
     path: text().notNull(),
     bodySha256: text("body_sha256").notNull(),
     reason: text().notNull(),
+    // How a `size` refusal came; null for every other reason and for a row
+    // from before it was recorded.
+    cause: text().$type<MemoryHarvestRefusalCause>(),
     sessionId: uuid("session_id"),
     turnId: bigint("turn_id", { mode: "number" }),
     firstAt: timestamp("first_at", { withTimezone: true })
@@ -9442,6 +9447,10 @@ export const memoryHarvestRefusals = pgTable(
     check(
       "memory_harvest_refusals_reason_check",
       sql`${table.reason} IN (${sqlLiterals([...MEMORY_HARVEST_REFUSAL_REASON_VALUES, ...MEMORY_HARVEST_TURN_REFUSAL_VALUES])})`,
+    ),
+    check(
+      "memory_harvest_refusals_cause_check",
+      sql`${table.cause} IS NULL OR (${table.reason} = 'size' AND ${table.cause} IN (${sqlLiterals(MEMORY_HARVEST_REFUSAL_CAUSE_VALUES)}))`,
     ),
     check(
       "memory_harvest_refusals_path_check",

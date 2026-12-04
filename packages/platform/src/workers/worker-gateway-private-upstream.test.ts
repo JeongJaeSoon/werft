@@ -4,14 +4,15 @@ import type {
   EgressUpstream,
   SessionCatalog,
 } from "../catalog/catalog.ts";
+import { conversationCallGates } from "../conversations/conversation-call-gates.ts";
 import {
   CONVERSATION_CALL_TOKEN_PREFIX,
   CONVERSATION_TURN_PERMIT_TOKEN_PREFIX,
-} from "../limits/conversation-calls.ts";
+} from "../conversations/conversation-calls.ts";
 import type {
   ConversationCallAuthorization,
   ConversationCallStore,
-} from "../limits/ports/conversation-call-store.ts";
+} from "../conversations/ports/conversation-call-store.ts";
 import type {
   EgressAuthorization,
   WorkerUnitOfWork,
@@ -169,7 +170,7 @@ function harness(
     catalog,
     checkpoints: acceptAllCheckpoints,
     titles: { store: titles, titler },
-    conversationCalls: { store: calls },
+    meteredCalls: conversationCallGates(calls),
     judgments: {
       store: judgments,
       upstream: async () => JUDGE,
@@ -231,11 +232,11 @@ const title = (gateway: Gateway, reads?: Reads) =>
     ...readsOf(reads),
   });
 const conversationCall = (prefix: string, gateway: Gateway, reads?: Reads) =>
-  gateway.authorizeConversationCallEgress({
+  gateway.authorizeMeteredCallEgress({
     token: `${prefix}${"c".repeat(40)}`,
     exchange_id: EXCHANGE,
     ...readsOf(reads),
-  }) as Promise<{ conversation_call_id: string; upstream: EgressUpstream }>;
+  }) as Promise<{ call_id: string; upstream: EgressUpstream }>;
 const call = (gateway: Gateway, reads?: Reads) =>
   conversationCall(CONVERSATION_CALL_TOKEN_PREFIX, gateway, reads);
 const turnCall = (gateway: Gateway, reads?: Reads) =>
@@ -375,7 +376,7 @@ describe("a connection registered as private", () => {
     const { gateway, denyAsked } = harness({ network: "private" });
     for (const ask of [call, turnCall]) {
       const granted = await ask(gateway, true);
-      expect(granted.conversation_call_id).toBe(CALL);
+      expect(granted.call_id).toBe(CALL);
       expect(granted.upstream).toEqual({ ...UNMARKED, ...MARK });
     }
     expect(denyAsked).toHaveLength(2);
