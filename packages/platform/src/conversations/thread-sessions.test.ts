@@ -210,6 +210,37 @@ describe("the thread session router", () => {
     ]);
   });
 
+  test("a task's opening names its repository and terms, under a parent with no place observed", async () => {
+    const { router, calls } = routerOf({});
+    const made = await router.open(caller, link(), {
+      message: "fix the build",
+      repositoryId: "repo-1",
+      shareScope: "private",
+      parent: { conversationId: "conv-1" as never },
+      origin: { kind: "origin" } as never,
+      task: { requestText: "fix the build" } as never,
+    });
+    expect(made).toBe("sess-new");
+    expect(calls).toEqual([
+      [
+        "createSession",
+        {
+          idempotencyKey: "link-1",
+          body: {
+            agent_release_id: "rel",
+            message: "fix the build",
+            repository_id: "repo-1",
+          },
+          shareScope: "private",
+          parentConversationId: "conv-1",
+          origin: { kind: "origin" },
+          task: { requestText: "fix the build" },
+        },
+      ],
+      ["attachSession", "link-1", "sess-new"],
+    ]);
+  });
+
   test("a link that already holds another session fails the opening", async () => {
     const { router } = routerOf({ attachedSession: "sess-other" });
     await expect(
