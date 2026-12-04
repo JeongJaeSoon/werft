@@ -309,11 +309,11 @@ const PLAN = "deploys.md";
  * the third session changed since.
  */
 function unchangedScene(
-  what: string,
+  name: string,
   texts: { base: string; first: string; mine: string; third: string },
 ): MemoryScene {
   return {
-    name: `a hand-in answered as already so and sent again after another session ${what} is answered so again and writes nothing`,
+    name,
     async run(h) {
       const agent = await agentOf(h);
       const [a, b, c] = [
@@ -598,32 +598,44 @@ export function memoryScenes(person: () => Principal): MemoryScene[] {
   return [
     ...deletionScenes("notes.md"),
     ...deletionScenes("MEMORY.md"),
-    unchangedScene("rewrote the line", {
-      base: "# Plan\n- deploy Thursday\n",
-      first: "# Plan\n- deploy Friday\n",
-      mine: "# Plan\n- deploy Friday\n",
-      third: "# Plan\n- deploy Monday\n",
-    }),
-    unchangedScene("took the line out", {
-      base: "# Plan\n- deploy Thursday\n",
-      first: "# Plan\n- deploy Friday\n",
-      mine: "# Plan\n- deploy Friday\n",
-      third: "# Plan\n",
-    }),
-    unchangedScene("put back the line both had taken out", {
-      base: "# Plan\n- TODO\n",
-      first: "# Plan\n",
-      mine: "# Plan\n",
-      third: "# Plan\n- TODO\n",
-    }),
-    unchangedScene("moved the line up", {
-      base: "# Plan\n- a\n- deploy Thursday\n",
-      first: "# Plan\n- a\n- deploy Friday\n",
-      mine: "# Plan\n- a\n- deploy Friday\n",
-      third: "# Plan\n- deploy Friday\n- a\n",
-    }),
     unchangedScene(
-      "took out the line this one's change was a part of the first's",
+      "a hand-in answered as already so and sent again after another session rewrote the line is answered so again and writes nothing",
+      {
+        base: "# Plan\n- deploy Thursday\n",
+        first: "# Plan\n- deploy Friday\n",
+        mine: "# Plan\n- deploy Friday\n",
+        third: "# Plan\n- deploy Monday\n",
+      },
+    ),
+    unchangedScene(
+      "a hand-in answered as already so and sent again after another session took the line out is answered so again and writes nothing",
+      {
+        base: "# Plan\n- deploy Thursday\n",
+        first: "# Plan\n- deploy Friday\n",
+        mine: "# Plan\n- deploy Friday\n",
+        third: "# Plan\n",
+      },
+    ),
+    unchangedScene(
+      "a hand-in answered as already so and sent again after another session put back the line both had taken out is answered so again and writes nothing",
+      {
+        base: "# Plan\n- TODO\n",
+        first: "# Plan\n",
+        mine: "# Plan\n",
+        third: "# Plan\n- TODO\n",
+      },
+    ),
+    unchangedScene(
+      "a hand-in answered as already so and sent again after another session moved the line up is answered so again and writes nothing",
+      {
+        base: "# Plan\n- a\n- deploy Thursday\n",
+        first: "# Plan\n- a\n- deploy Friday\n",
+        mine: "# Plan\n- a\n- deploy Friday\n",
+        third: "# Plan\n- deploy Friday\n- a\n",
+      },
+    ),
+    unchangedScene(
+      "a hand-in answered as already so and sent again after another session took out the line this one's change was a part of the first's is answered so again and writes nothing",
       {
         base: "# Plan\n- deploy Thursday\n- owner ops\n",
         first: "# Plan\n- deploy Friday\n- owner sre\n",
