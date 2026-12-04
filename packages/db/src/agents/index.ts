@@ -18,6 +18,7 @@ export { agentMemoryAccessOf } from "./memory-access.ts";
 export {
   agentIdOfRelease,
   agentNameOfRelease,
+  agentStatusOfRelease,
   packagesEnabledOfRelease,
 } from "./release-agent-name.ts";
 export { releaseSnapshotOf } from "./release-snapshot.ts";

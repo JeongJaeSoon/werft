@@ -2,13 +2,18 @@ import { describe, expect, test } from "bun:test";
 import type { SessionCatalog } from "../catalog/catalog.ts";
 import type { WorkerUnitOfWork } from "../ports/worker-unit-of-work.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
-import { createWorkerGateway, WorkerGatewayError } from "./worker-gateway.ts";
+import {
+  createWorkerGateway,
+  type PackagesSwitch,
+  WorkerGatewayError,
+} from "./worker-gateway.ts";
 
 const catalog: SessionCatalog = { connections: {}, repositories: {} };
+const AGENT = "0b7c6d5e-4f3a-4b2c-9d1e-0f9a8b7c6d5e";
 
 function gateway(
   packagesMinReleaseAgeDays?: number,
-  packagesEnabled?: (sessionId: string) => Promise<boolean>,
+  packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>,
 ) {
   const work = {
     authorizeEgressAtomic: async () => ({
@@ -31,7 +36,7 @@ function gateway(
     ...(packagesMinReleaseAgeDays === undefined
       ? {}
       : { packagesMinReleaseAgeDays }),
-    ...(packagesEnabled === undefined ? {} : { packagesEnabled }),
+    ...(packagesSwitch === undefined ? {} : { packagesSwitch }),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 30_000,
@@ -70,7 +75,7 @@ describe("a public registry and the agent's switch", () => {
     let on = false;
     const gw = gateway(7, async (sessionId) => {
       asked.push(sessionId);
-      return on;
+      return { enabled: on, agentId: AGENT, agentStatus: "active" };
     });
     for (const registry of ["npm", "rubygems", "go", "gosum"] as const) {
       const refused = await gw
@@ -90,9 +95,44 @@ describe("a public registry and the agent's switch", () => {
     expect(asked).toEqual(Array(5).fill("sess-age"));
   });
 
+  test("the refusal names the agent and why it is off: its switch, paused, deleted, or no agent at all", async () => {
+    const cases: Array<[PackagesSwitch, Record<string, string | null>]> = [
+      [
+        { enabled: false, agentId: AGENT, agentStatus: "active" },
+        { agent_id: AGENT, cause: "switched_off" },
+      ],
+      [
+        { enabled: false, agentId: AGENT, agentStatus: "paused" },
+        { agent_id: AGENT, cause: "agent_paused" },
+      ],
+      [
+        { enabled: false, agentId: AGENT, agentStatus: "archived" },
+        { agent_id: AGENT, cause: "agent_deleted" },
+      ],
+      [
+        { enabled: false, agentId: null, agentStatus: null },
+        { agent_id: null, cause: "no_agent" },
+      ],
+    ];
+    for (const [packages, details] of cases) {
+      const refused = await gateway(7, async () => packages)
+        .authorizePackagesEgress({ token: "wek", registry: "rubygems" })
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        status: 403,
+        reasonCode: "packages_off",
+        details,
+      });
+    }
+  });
+
   test("a regrant of an open download asks the switch too, and is refused once it is off", async () => {
     let on = true;
-    const gw = gateway(7, async () => on);
+    const gw = gateway(7, async () => ({
+      enabled: on,
+      agentId: AGENT,
+      agentStatus: "active",
+    }));
     const regrant = () =>
       gw
         .authorizePackagesEgress({
