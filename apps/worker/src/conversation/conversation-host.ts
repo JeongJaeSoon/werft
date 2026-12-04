@@ -49,7 +49,7 @@ export class ConversationHost {
   /**
    * Stops taking turns and cuts the one running; `run` returns once it is
    * reported. A poll the control host refuses for good ends `run` with that
-   * error after the exit delay.
+   * error after the exit delay, unless a stop comes first.
    */
   stop(reason: string): void {
     if (this.stopping.signal.aborted) return;
@@ -82,7 +82,8 @@ export class ConversationHost {
             exit_delay_ms: exitDelayMs,
           });
           await this.pause(exitDelayMs);
-          refused = error;
+          // A stop that cut the wait short is an operator's, not a failure.
+          if (!this.stopping.signal.aborted) refused = error;
           break;
         }
         logger.warn("conversation_runtime.poll_failed", {

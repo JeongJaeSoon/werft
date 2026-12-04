@@ -4,8 +4,10 @@ import {
   CONVERSATION_TURN_LEASE_MS,
   conversationRuntimeIdSchema,
 } from "@werft-ai/contracts";
+import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
 import { imageRuntime } from "../composition.ts";
-import { createConsoleLogger } from "../console-logger.ts";
+import { createConsoleLogger, type WorkerLogger } from "../console-logger.ts";
+import { messageOf } from "../message-of.ts";
 import { denySameUserInspection } from "../process-hardening.ts";
 import {
   type ConversationRuntimeEnvironment,
@@ -97,6 +99,29 @@ export async function healthy(
   }
 }
 
+/**
+ * The process's exit code. A run that ends with an error leaves one JSON line
+ * with the stack as a field, not the runtime's multi-line dump.
+ */
+export async function exitCodeOf(
+  run: () => Promise<void>,
+  logger: WorkerLogger,
+): Promise<number> {
+  try {
+    await run();
+    return 0;
+  } catch (error) {
+    const refused = error instanceof WorkerGatewayRequestError;
+    logger.error("conversation_runtime.exited", {
+      reason: refused ? "영구 오류라 종료" : "오류로 종료",
+      ...(refused ? { status: error.status, code: error.code } : {}),
+      error: messageOf(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    });
+    return 1;
+  }
+}
+
 if (import.meta.main) {
   if (process.argv[2] === "--health") {
     process.exit((await healthy()) ? 0 : 1);
@@ -104,6 +129,10 @@ if (import.meta.main) {
   // First: before the launch environment is read and long before the engine,
   // which shares this uid, is started.
   denySameUserInspection();
-  await main();
-  process.exit(0);
+  process.exit(
+    await exitCodeOf(
+      () => main(),
+      createConsoleLogger({ level: process.env.LOG_LEVEL }),
+    ),
+  );
 }
