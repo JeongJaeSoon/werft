@@ -229,6 +229,10 @@ export const workspaceMcpKo = {
     "{name}의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 다음에 시작하는 세션부터 씁니다.",
   "workspaceMcp.toolRules.unchanged":
     "{name}의 도구 권한은 바뀐 것이 없습니다.",
+  "workspaceMcp.toolRules.dropped":
+    "서버에서 사라진 도구를 초안에서 뺐습니다: {name}",
+  "workspaceMcp.toolRules.unlistable":
+    "세션이 이 서버의 도구 목록을 읽지 못해 허용된 도구도 쓰지 못합니다. 도구 {tool}의 {hint} 값이 true나 false가 아닙니다: {value}",
   "workspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
@@ -493,6 +497,10 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Saved the tool access of {name}. A blocked tool is refused from its next call, even in a running session; an allowed tool reaches sessions that start after this.",
   "workspaceMcp.toolRules.unchanged":
     "Nothing changed in the tool access of {name}.",
+  "workspaceMcp.toolRules.dropped":
+    "Removed from your draft, as the server no longer lists it: {name}",
+  "workspaceMcp.toolRules.unlistable":
+    "Sessions cannot read this server's tool list, so they cannot use any of its tools, allowed or not. The {hint} of tool {tool} is not true or false: {value}",
   "workspaceMcp.error.tool_unknown":
     "A tool is not in the server's tool list. Read the tools again, then save.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
@@ -762,6 +770,10 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "{name} のツールの権限を保存しました。ブロックしたツールは実行中のセッションでも次の呼び出しから拒否され、許可したツールは次に始まるセッションから使えます。",
   "workspaceMcp.toolRules.unchanged":
     "{name} のツールの権限に変更はありません。",
+  "workspaceMcp.toolRules.dropped":
+    "サーバーから消えたツールを下書きから外しました: {name}",
+  "workspaceMcp.toolRules.unlistable":
+    "セッションはこのサーバーのツール一覧を読めないため、許可したツールも使えません。ツール {tool} の {hint} が true でも false でもありません: {value}",
   "workspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",

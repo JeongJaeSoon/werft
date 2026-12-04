@@ -169,7 +169,8 @@ async function readRecords(
     authKind: server.authKind,
     oauth: server.oauth,
     network: server.network ?? null,
-    tools: server.tools,
+    tools: server.tools.map(({ name, description }) => ({ name, description })),
+    toolsUnlistable: server.tools[0]?.unlistable ?? null,
     toolsSkipped: server.toolsSkipped,
     toolsReadAt: server.toolsReadAt,
     toolDefault: server.toolDefault,
@@ -1117,9 +1118,12 @@ export function createPostgresWorkspaceMcpStore(
         await tx
           .update(workspaceMcpServers)
           .set({
-            tools: input.tools.map(({ name, description }) => ({
+            tools: input.tools.map(({ name, description }, index) => ({
               name,
               description,
+              ...(index === 0 && input.unlistable !== null
+                ? { unlistable: input.unlistable }
+                : {}),
             })),
             toolsSkipped: input.skipped,
             toolsReadAt: input.readAt,

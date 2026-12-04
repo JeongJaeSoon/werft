@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
   isMcpToolName,
+  unlistableToolHint,
   WORKSPACE_MCP_TOOL_DESCRIPTION_MAX,
   WORKSPACE_MCP_TOOLS_MAX,
+  WORKSPACE_MCP_UNLISTABLE_TEXT_MAX,
 } from "@werft-ai/contracts";
 import {
   type ClientAuthMethod,
@@ -13,6 +15,7 @@ import {
   type WorkspaceMcpClient,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpTokens,
+  type WorkspaceMcpUnlistableTool,
 } from "../ports/workspace-mcp-store.ts";
 
 // Everything control-host says to a remote MCP server and its authorization
@@ -675,12 +678,18 @@ function rpcResultOf(
  * initialize, notifications/initialized and tools/list, with the credential the
  * agents will use. Of the pages read, names that fail the MCP tool name check,
  * repeat an earlier name or fall past the limit are counted and left out.
+ * `unlistable` names the first listed tool, kept or not, whose hint would
+ * fail a session's own read of the list.
  */
 export async function listTools(
   deps: WorkspaceMcpRemoteDeps,
   /** Null for a server that takes no credential: no Authorization goes. */
   input: { url: string; serverName: string; token: string | null },
-): Promise<{ tools: ListedWorkspaceMcpTool[]; skipped: number }> {
+): Promise<{
+  tools: ListedWorkspaceMcpTool[];
+  skipped: number;
+  unlistable: WorkspaceMcpUnlistableTool | null;
+}> {
   const headers: Record<string, string> = {
     ...MCP_HEADERS,
     ...(input.token === null ? {} : { Authorization: `Bearer ${input.token}` }),
@@ -717,6 +726,7 @@ export async function listTools(
 
   const tools: ListedWorkspaceMcpTool[] = [];
   let skipped = 0;
+  let unlistable: WorkspaceMcpUnlistableTool | null = null;
   let cursor: string | null = null;
   for (let page = 0; page < TOOLS_PAGES_MAX; page += 1) {
     const id = page + 2;
@@ -734,6 +744,14 @@ export async function listTools(
     const listed = rpcResultOf(response, id);
     for (const tool of Array.isArray(listed.tools) ? listed.tools : []) {
       const name = isRecord(tool) ? stringOf(tool.name) : null;
+      const badHint: ReturnType<typeof unlistableToolHint> =
+        unlistable === null ? unlistableToolHint(tool) : null;
+      if (badHint !== null) {
+        unlistable = {
+          tool: (name ?? "").slice(0, WORKSPACE_MCP_UNLISTABLE_TEXT_MAX),
+          ...badHint,
+        };
+      }
       if (
         name === null ||
         tools.length >= WORKSPACE_MCP_TOOLS_MAX ||
@@ -758,5 +776,5 @@ export async function listTools(
     cursor = stringOf(listed.nextCursor);
     if (cursor === null) break;
   }
-  return { tools, skipped };
+  return { tools, skipped, unlistable };
 }
