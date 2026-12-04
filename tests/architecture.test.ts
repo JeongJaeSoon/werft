@@ -2448,6 +2448,34 @@ export async function chatAdapterThreadRouting(
   return found.sort();
 }
 
+const allowedSlackFields = new Set([
+  // conversation_turns.slack_subject stores this key as the field names it.
+  "slackUserId",
+  // A web input's Slack copy: the field means Slack, as its contracts enum does.
+  "slackMirror",
+]);
+
+export async function conversationPortSlackFields(
+  repo: string,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const file of await productSourcesIn(
+    join(repo, "packages", "platform", "src", "conversations"),
+  )) {
+    const source = await parse(file);
+    walk(source, (node) => {
+      if (!ts.isPropertySignature(node)) return;
+      const key = node.name;
+      if (!ts.isIdentifier(key) && !ts.isStringLiteralLike(key)) return;
+      if (!/^slack(?![a-z])/.test(key.text) || allowedSlackFields.has(key.text))
+        return;
+      const { line } = source.getLineAndCharacterOfPosition(node.getStart());
+      found.push(`${slashed(relative(repo, file))}:${line + 1} -> ${key.text}`);
+    });
+  }
+  return found.sort();
+}
+
 /** Listed paths that are gone: a move or delete the list forbids. */
 export function missingFiles(
   repo: string,
@@ -5216,6 +5244,36 @@ describe("architecture", () => {
       `${handler}:2 -> appendMessage`,
       `${handler}:3 -> attachSession`,
       `${handler}:3 -> reopen`,
+    ]);
+  });
+
+  test("R36: platform conversation types name no Slack field but slackUserId and slackMirror", async () => {
+    expect(await conversationPortSlackFields(root)).toEqual([]);
+  });
+
+  test("R36 catches a Slack-named field of a conversation type, bare or quoted", async () => {
+    const port = "packages/platform/src/conversations/ports/turn-store.ts";
+    expect(
+      await inFixture(
+        {
+          [port]: [
+            "export type Turn = { slackInstallationId: string;",
+            '  "slackAppId": string | null;',
+            "  slack: Place | null; slackUserId: string;",
+            "  slackening: number; installationId: string };",
+            "const slackSubject = 1;",
+          ].join("\n"),
+          "packages/platform/src/conversations/ports/turn-store.test.ts":
+            "type T = { slackSubject: string };",
+          "packages/platform/src/surface/ports/app-store.ts":
+            "type A = { slackAppId: string };",
+        },
+        conversationPortSlackFields,
+      ),
+    ).toEqual([
+      `${port}:1 -> slackInstallationId`,
+      `${port}:2 -> slackAppId`,
+      `${port}:3 -> slack`,
     ]);
   });
 
