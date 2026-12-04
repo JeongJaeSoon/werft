@@ -281,7 +281,7 @@ function IndexNotice({
   if (!index?.over) return null;
   const count = new Intl.NumberFormat(locale);
   return (
-    <Alert variant="amber" data-status="index-over">
+    <Alert variant="amber" data-status="index-over" className="mb-4">
       <output>
         {t("agent.memory.index.over", {
           lines: count.format(index.lines),
