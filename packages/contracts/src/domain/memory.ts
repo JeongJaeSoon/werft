@@ -139,6 +139,30 @@ export function memoryIndexSize(body: string): {
  */
 export const MEMORY_HARVEST_WHOLE_TURN_PATH = "(turn)";
 
+const MEMORY_PATH_HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const REPLACEMENT_CHARACTER = String.fromCodePoint(0xfffd);
+
+/**
+ * A memory file's path as a refusal record or a turn's notice shows it. A
+ * control, format (bidi, zero-width) or line separator character is written
+ * as the `%XX` of its UTF-8 bytes, so that the path stays one line that
+ * reads as it is ordered, and two names that differ only in one stay two. A
+ * lone surrogate has no UTF-8 form, so it is shown as U+FFFD.
+ */
+export function memoryShownPath(path: string): string {
+  return [...path]
+    .map((char) => {
+      const code = char.codePointAt(0) ?? 0;
+      // Iterated by code point, so a surrogate left on its own is a lone one.
+      if (code >= 0xd800 && code <= 0xdfff) return REPLACEMENT_CHARACTER;
+      if (!MEMORY_PATH_HIDDEN_CHARACTER.test(char)) return char;
+      return [...new TextEncoder().encode(char)]
+        .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`)
+        .join("");
+    })
+    .join("");
+}
+
 export const MEMORY_TITLE_MAX_LENGTH = 200;
 export const MEMORY_BODY_MAX_BYTES = 32 * 1024;
 /** The most an agent's memory folder holds, and so the most one turn hands in. */
