@@ -164,6 +164,13 @@ describe("shipped-migrations.ts", () => {
       sh("commit", "-q", "-m", "x");
       const red = Bun.spawnSync(["bun", script, bare], { stderr: "pipe" });
       expect(red.exitCode).toBe(1);
+      // An origin that answers with no v* tag fails the same way.
+      const empty = join(bare, "empty.git");
+      Bun.spawnSync(["git", "init", "-q", "--bare", empty]);
+      sh("remote", "add", "origin", empty);
+      const none = Bun.spawnSync(["bun", script, bare], { stderr: "pipe" });
+      expect(none.exitCode).toBe(1);
+      expect(none.stderr.toString()).toContain("no v* release tag");
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }

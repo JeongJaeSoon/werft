@@ -113,16 +113,19 @@ export function journalChangedSince(root: string, ref: string): string[] {
   );
   const now = entriesOf(readFileSync(join(root, JOURNAL), "utf8"));
   const changed: string[] = [];
-  shipped.forEach((entry, i) => {
+  for (const [i, entry] of shipped.entries()) {
     const cur = now[i];
-    if (!cur) return changed.push(fix(JOURNAL, ref, ` (항목 ${i} 삭제됨)`));
+    if (!cur) {
+      changed.push(fix(JOURNAL, ref, ` (항목 ${i} 삭제됨)`));
+      continue;
+    }
     const diff = ENTRY_FIELDS.filter((f) => entry[f] !== cur[f]);
     if (diff.length > 0) {
       changed.push(
         fix(JOURNAL, ref, ` (항목 ${i} ${entry.tag}: ${diff.join(", ")} 다름)`),
       );
     }
-  });
+  }
   return changed;
 }
 
