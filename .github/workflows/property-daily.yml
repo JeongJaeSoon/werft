@@ -59,6 +59,13 @@ jobs:
             exit 1
           fi
           echo "seed=$seed" >>"$GITHUB_OUTPUT"
+          # bun's own output is not ours: an error line or a diff line can start
+          # with "::". Between these two lines the runner reads no command; the
+          # token is new every run and cannot be guessed from the output. The
+          # trap prints the closing line when bun test fails too.
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
           files=$(bun .github/scripts/property-daily.ts files)
           mapfile -t files <<<"$files"
           PROPERTY_SEED="$seed" bun test --timeout=600000 "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/property.log"
@@ -68,4 +75,9 @@ jobs:
         env:
           SEED: ${{ steps.run.outputs.seed }}
           OUTCOME: ${{ steps.run.outcome }}
-        run: bun .github/scripts/property-daily.ts summary "$SEED" "$RUNNER_TEMP/property.log" "$OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY"
+        # The summary quotes counterexamples; see the run step for the wrapping.
+        run: |
+          token=$(openssl rand -hex 16)
+          echo "::stop-commands::$token"
+          trap 'echo "::$token::"' EXIT
+          bun .github/scripts/property-daily.ts summary "$SEED" "$RUNNER_TEMP/property.log" "$OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY"
