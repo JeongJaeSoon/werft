@@ -14566,6 +14566,42 @@ describe.each(ENGINES)(
       ]);
     });
 
+    test("a retried mention is decided on who the person is when it is taken: a person let go while it waited has nothing taken", async () => {
+      const fixture = await agentInSlack("main");
+      const view = handler();
+      await deliver(fixture, mention("100.000100"));
+      await storageDown();
+      expect(await drain(view.handle)).toMatchObject({ retried: 1 });
+      expect(await sessionsOf(fixture)).toEqual([]);
+      await storageUp();
+      // The workspace keeps another live admin, so the person can be let go.
+      const otherAdmin = randomUUID();
+      await db.insert(users).values({
+        id: otherAdmin,
+        email: `${otherAdmin}@example.invalid`,
+        passwordHash: "argon2id$placeholder",
+        displayName: "other",
+      });
+      await db.insert(memberships).values({
+        workspaceId: fixture.workspaceId,
+        userId: otherAdmin,
+        role: "admin",
+      });
+      await db
+        .update(users)
+        .set({ disabledAt: new Date() })
+        .where(eq(users.id, fixture.ownerId));
+      await dueNow();
+      expect(await drain(view.handle)).toMatchObject({ processed: 1 });
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(await turnsOf(fixture)).toEqual([]);
+      expect(
+        view.notices.map(({ reason, notice }) => ({ reason, notice })),
+      ).toEqual([
+        { reason: "disabled", notice: { message: "noRequestRight" } },
+      ]);
+    });
+
     test("a retried mention taken by two passes at once after storage is back makes one session and one turn", async () => {
       const fixture = await agentInSlack("main");
       const first = handler();
