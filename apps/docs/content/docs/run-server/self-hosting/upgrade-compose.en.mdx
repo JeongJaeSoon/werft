@@ -154,6 +154,27 @@ An installation upgrading to `v0.6.6` follows, on top of these, the sections fro
 
 An installation upgrading to `v0.6.7` follows, on top of these, the section [Release that turns workspace MCP servers on by default](#워크스페이스-mcp-서버를-기본으로-켜는-릴리스), and reads the other to-dos in the `v0.6.7` section of the changelog. Upgrade the control-host first and the worker after it. While a new worker is on an earlier control-host, a memory file two sessions changed together is not merged line by line but overwritten by the one handed in later, and agent memory is laid out in a session and kept only when the control-host and the worker are both on this release. Following [2. egress proxy → control-host → worker order](#2-egress-proxy--control-host--worker-순서) does this. The migrations are `0437` through `0446` (there is no `0441`). While `0445_memory_harvest_answers` adds a foreign key to `sessions`, it waits for an open write transaction on `sessions` to end, and writes to `sessions` that come after it wait too (about 2.9 seconds behind a transaction held open for 3 seconds). Upgrade when no long-running write transaction is open. If a front proxy opens only `/docs` and blocks `/v1/openapi.json`, the API reference page shows an empty specification, so open both. To roll back, call `upgrade` again with the earlier release file. While rolled back, the memory harvest goes back to the earlier release's behavior too: a harvest sent again can overwrite another session's change, and a deletion can remove a file another session changed. Upgrading again brings back this release's behavior.
 
+<a id="codex-정리를-지운-릴리스" />
+### Release that removes the Codex cleanup
+
+From `v0.6.4` through `v0.6.7`, the api deleted the stored Codex records (connections and their keys, releases, sessions with their records, activation records) when it started and every 10 minutes after. The api of this release has no such pass, so check that it is done before upgrading.
+
+1. From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`.
+2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write Codex records after the pass is done.
+3. Check that the three counts below are all 0. This is the test. If one is not, restart the api once or wait 10 minutes, then check again. When the `failed` of the last `Stored Codex rows deleted` line in the api log is not 0, something is left; read that line's `failures`.
+4. When all three are 0, upgrade to this release. If you upgrade with any of them above 0, the Codex records left are never deleted. Nothing runs from them, but the connections' keys and the session records stay in the database.
+
+```sql
+SELECT
+  (SELECT count(*) FROM provider_connections
+    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
+  (SELECT count(*) FROM agent_releases
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
+  (SELECT count(*) FROM sessions
+    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
+      OR runtime_engine = 'codex') AS codex_sessions;
+```
+
 <a id="mcp-도구마다-허용과-차단을-두는-릴리스" />
 ### Release that allows or blocks each MCP tool
 
@@ -384,27 +405,6 @@ If your installation does not need `WITH INHERIT TRUE`, leave it off the first l
 - For a connection not registered as on the internal network, the model list read checks before the address judgment that the endpoint's host:port is on the credential allowlist (`EGRESS_CREDENTIAL_ALLOWLIST`; a host on the internal network, `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`). A host that is not on it ends in 400 `host_not_allowed`, and never reaches the step that gives `address_not_allowed` or `installation_hosts_pending`. With both variables empty it is 400 `credential_allowlist_unset`.
 
 **Rolling back.** With the API back at `v0.6.2`, stored public connections are not judged again and nothing waits for the list. Data does not change. This release's egress proxy still refuses an upstream that resolves to its own interface addresses under the old API, but only the API refuses the other components' addresses.
-
-<a id="codex-정리를-지운-릴리스" />
-### Release that removes the Codex cleanup
-
-From `v0.6.4` through `v0.6.7`, the api deleted the stored Codex records (connections and their keys, releases, sessions with their records, activation records) when it started and every 10 minutes after. The api of this release has no such pass, so check that it is done before upgrading.
-
-1. From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`.
-2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write Codex records after the pass is done.
-3. Check that the three counts below are all 0. This is the test. If one is not, restart the api once or wait 10 minutes, then check again. When the `failed` of the last `Stored Codex rows deleted` line in the api log is not 0, something is left; read that line's `failures`.
-4. When all three are 0, upgrade to this release. If you upgrade with any of them above 0, the Codex records left are never deleted. Nothing runs from them, but the connections' keys and the session records stay in the database.
-
-```sql
-SELECT
-  (SELECT count(*) FROM provider_connections
-    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
-  (SELECT count(*) FROM agent_releases
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
-  (SELECT count(*) FROM sessions
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
-      OR runtime_engine = 'codex') AS codex_sessions;
-```
 
 <a id="시작-때-정리를-지운-릴리스" />
 ### Release that removes the start passes
