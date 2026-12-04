@@ -1,5 +1,5 @@
 import { type ApiClient, policyOf } from "./client.ts";
-import { ApiError, errorFromResponse, retryAfterSeconds } from "./errors.ts";
+import { ApiError, errorFromResponse, retryHints } from "./errors.ts";
 import {
   createFrameParser,
   type RawFrame,
@@ -154,9 +154,9 @@ export async function subscribeSessionEvents(
       const { data: body, error, response } = result;
       if (!response.ok) {
         failedAttempts += 1;
-        const retryAfter = retryAfterSeconds(response);
+        const { retryAfterMs } = retryHints(response, error);
         if (response.status === 429 || response.status === 503)
-          return retryAfter ? retryAfter * 1_000 : jittered(backoff);
+          return retryAfterMs ? retryAfterMs : jittered(backoff);
         if (response.status >= 500 || response.status === 408)
           return jittered(backoff);
         const refusal = errorFromResponse(response, error);

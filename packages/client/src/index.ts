@@ -18,6 +18,7 @@ export {
   type ApiErrorDetail,
   type ClientErrorCode,
   isApiError,
+  retryHints,
   unwrap,
 } from "./errors.ts";
 export {
