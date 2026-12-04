@@ -36,6 +36,14 @@ type Refusal = MemoryHarvestRefusalItem;
 /** The path a turn refused whole is recorded under. */
 const WHOLE_TURN_PATH = "(turn)";
 
+/**
+ * Code points a recorded path keeps: the server cuts a longer name here, so a
+ * path this long may be a cut one. The screen cannot tell it from a name that
+ * is exactly this long. Kept as a literal because the web reads contracts as
+ * types only.
+ */
+const RECORDED_PATH_LENGTH = 200;
+
 const REASON_LABEL = {
   path: "agent.memory.reason.path",
   size: "agent.memory.reason.size",
@@ -120,7 +128,10 @@ export function MemoryTab({
     onPageChange: setPage,
   });
   const forbidden = !manages || isApiError(pages.error, "FORBIDDEN");
-  const gone = isApiError(pages.error, "NOT_FOUND");
+  // The tab only opens on an agent the screen has read, and an api that has the
+  // route answers a missing agent with the same 404 as one that has none, so a
+  // 404 here is an older api that does not list this yet.
+  const unavailable = isApiError(pages.error) && pages.error.status === 404;
   return (
     <Section
       className="min-w-0"
@@ -129,12 +140,12 @@ export function MemoryTab({
     >
       {forbidden ? (
         <Text variant="sub">{t("agent.memory.forbidden")}</Text>
-      ) : gone ? (
+      ) : unavailable ? (
         <EmptyState
           framed
           size="sm"
-          title={t("agent.notFound.title")}
-          description={t("agent.notFound.body")}
+          title={t("agent.memory.unavailable.title")}
+          description={t("agent.memory.unavailable.body")}
         />
       ) : pages.isPending ? (
         <Skeleton lines={3} label={t("agent.memory.loading")} />
@@ -189,10 +200,19 @@ function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
         <GridTableColumnHeader>{column.path}</GridTableColumnHeader>
       </GridTableHeader>
       {rows.map((row, index) => {
+        // A folder that could not be listed is recorded as the whole turn with
+        // the path reason; it is not a name that cannot be a memory file.
+        const reasonKey: MessageKey =
+          row.path === WHOLE_TURN_PATH && row.reason === "path"
+            ? "agent.memory.reason.folderUnread"
+            : Object.hasOwn(REASON_LABEL, row.reason)
+              ? REASON_LABEL[row.reason]
+              : "agent.memory.reason.unknown";
         const path =
           row.path === WHOLE_TURN_PATH
             ? t("agent.memory.wholeTurn")
-            : shownPath(row.path);
+            : shownPath(row.path) +
+              ([...row.path].length >= RECORDED_PATH_LENGTH ? "…" : "");
         return (
           // A path and body make a row; neither is unique alone on a page.
           // biome-ignore lint/suspicious/noArrayIndexKey: the page's order is the server's
@@ -210,11 +230,7 @@ function RefusalTable({ rows }: { readonly rows: readonly Refusal[] }) {
             </GridTableCell>
             <GridTableCell cardLabel={column.reason} className="min-w-0">
               <Text as="span" className="min-w-0 whitespace-normal">
-                {t(
-                  Object.hasOwn(REASON_LABEL, row.reason)
-                    ? REASON_LABEL[row.reason]
-                    : "agent.memory.reason.unknown",
-                )}
+                {t(reasonKey)}
               </Text>
             </GridTableCell>
             <GridTableCell cardLabel={column.path} className="min-w-0">
