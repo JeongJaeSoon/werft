@@ -480,6 +480,25 @@ describe("an agent's memory folder in the database", () => {
     ]);
   });
 
+  test("a refused path with a bidi override or a zero-width space is recorded with the character written out, as a turn's notice shows it", async () => {
+    const { agentId, turn } = await agentWithSession();
+    const named = (code: number) =>
+      put(`r${String.fromCodePoint(code)}dm.md`, "- same body\n");
+    const result = await memory.harvest(await turn(), [
+      named(0x202e),
+      named(0x200b),
+    ]);
+    expect(
+      "files" in result
+        ? result.files.map((file) => file.outcome === "refused" && file.reason)
+        : result,
+    ).toEqual(["path", "path"]);
+    expect(await refusalLines(agentId)).toEqual([
+      { path: "r%E2%80%8Bdm.md", reason: "path", turn_id: "1" },
+      { path: "r%E2%80%AEdm.md", reason: "path", turn_id: "1" },
+    ]);
+  });
+
   test("a secret, a variable value and a path outside the folder are refused and recorded by hash, once per body", async () => {
     const { agentId, turn } = await agentWithSession();
     const files = [

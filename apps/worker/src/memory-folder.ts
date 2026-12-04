@@ -28,6 +28,7 @@ import {
   type MemoryHarvestResponse,
   memoryIndexSize,
   memoryPathSchema,
+  memoryShownPath,
   REQUEST_BODY_MAX_BYTES,
   TURN_INPUT_WAIT_PARKED_REASON,
 } from "@werft-ai/contracts";
@@ -501,6 +502,9 @@ const cut = (line: string): string => {
     ? `${points.slice(0, NOTICE_LINE_MAX_LENGTH).join("")}...`
     : line;
 };
+// A path is the engine's own name, read back into the user's turn: one with
+// a line break would stand as a line of its own.
+const shown = (path: string): string => cut(memoryShownPath(path));
 
 /**
  * The line a turn's input starts with after a harvest merged this session's
@@ -511,7 +515,7 @@ export function unmergedInputLine(
   files: readonly { path: string; lines: readonly string[] }[],
 ): string | undefined {
   const named = files.flatMap((file) =>
-    file.lines.map((line) => `${file.path}: ${cut(line)}`),
+    file.lines.map((line) => `${shown(file.path)}: ${cut(line)}`),
   );
   if (named.length === 0) return undefined;
   const more = named.length - NOTICE_MAX_LINES;
@@ -537,7 +541,7 @@ export function unkeptInputLine(
     "Your last changes to these memory files were not kept: merged with another session's changes, each file was refused for the reason beside it. Your folder has them as they were before your last turn. Read them again before you change them:",
     ...files
       .slice(0, NOTICE_MAX_LINES)
-      .map((file) => `- ${cut(file.path)} (${file.reason})`),
+      .map((file) => `- ${shown(file.path)} (${file.reason})`),
     ...(more > 0 ? [`- and ${more} more`] : []),
   ].join("\n");
 }
@@ -545,7 +549,7 @@ export function unkeptInputLine(
 const named = (paths: readonly string[]): string[] => {
   const more = paths.length - NOTICE_MAX_LINES;
   return [
-    ...paths.slice(0, NOTICE_MAX_LINES).map((path) => `- ${cut(path)}`),
+    ...paths.slice(0, NOTICE_MAX_LINES).map((path) => `- ${shown(path)}`),
     ...(more > 0 ? [`- and ${more} more`] : []),
   ];
 };
@@ -600,7 +604,7 @@ export function droppedInputLine(paths: readonly string[]): string | undefined {
 export function indexInputLine(body: string): string | undefined {
   const { lines, bytes, over } = memoryIndexSize(body);
   if (!over) return undefined;
-  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} lines and ${bytes} bytes, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
+  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} ${lines === 1 ? "line" : "lines"} and ${bytes} bytes, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
 }
 
 /**
