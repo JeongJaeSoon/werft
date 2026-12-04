@@ -7,9 +7,10 @@ export const MCP_TOOL_NAME_MAX = 128;
 // exist; only the tool part is free-form. Matching is exact everywhere a name
 // is compared, so `()*:` are part of a tool name here, never a pattern. The
 // one exception is a name ending in `__*`, which is the deny rule for a whole
-// server and never a tool.
+// server and never a tool. A lone surrogate (`\p{Cs}`) is not text: Postgres
+// refuses it inside the JSON a tool list is stored in.
 const MCP_TOOL_NAME = new RegExp(
-  `^${MCP_TOOL_PREFIX}${MCP_SERVER_ID_PATTERN.slice(1, -1)}__[^\\s\\p{Cc}]+$`,
+  `^${MCP_TOOL_PREFIX}${MCP_SERVER_ID_PATTERN.slice(1, -1)}__[^\\s\\p{Cc}\\p{Cs}]+$`,
   "u",
 );
 const MCP_SERVER_ID = new RegExp(MCP_SERVER_ID_PATTERN);

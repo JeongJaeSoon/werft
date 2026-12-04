@@ -701,6 +701,65 @@ describe("static token", () => {
     expect(listed?.tools_unlistable).toEqual(created.tools_unlistable);
   });
 
+  test("annotations that are not an object reach the registration and a read again as the annotations hint", async () => {
+    const cases: [unknown, string][] = [
+      [null, "null"],
+      ["x", '"x"'],
+      [[], "[]"],
+      [5, "5"],
+    ];
+    for (const [annotations, value] of cases) {
+      const context = setup({
+        remote: {
+          oauth: false,
+          accepted: [FAKE_TOKEN],
+          toolPages: [[{ name: "ann_t", annotations }]],
+        },
+      });
+      const created = await context.service.create(admin, {
+        name: "tracker",
+        url: FAKE_MCP_URL,
+        auth_kind: "bearer",
+        token: FAKE_TOKEN,
+      });
+      const expected = {
+        tool: "ann_t",
+        hint: "annotations" as const,
+        value,
+      };
+      expect(created.tools_unlistable).toEqual(expected);
+      const again = await context.service.refreshTools(admin, created.id);
+      expect(again.tools_unlistable).toEqual(expected);
+      const [listed] = (await context.service.list(admin)).items;
+      expect(listed?.tools_unlistable).toEqual(expected);
+    }
+  });
+
+  test("a new token whose tools cannot be stored leaves the existing server in place", async () => {
+    const context = setup({
+      remote: {
+        oauth: false,
+        accepted: [FAKE_TOKEN],
+        toolPages: [[{ name: "search" }]],
+      },
+    });
+    const created = await context.service.create(admin, {
+      name: "tracker",
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_TOKEN,
+    });
+    context.memory.store.saveTools = async () => {
+      throw new Error("storage went away");
+    };
+    await expect(
+      context.service.putBearerToken(admin, created.id, { token: FAKE_TOKEN }),
+    ).rejects.toThrow("storage went away");
+    expect(
+      (await context.memory.store.list(WORKSPACE)).map((server) => server.id),
+    ).toEqual([created.id]);
+  });
+
   test("a hint value and a tool name that end in an emoji at the cut register and read again", async () => {
     const grin = "😀";
     const context = setup({

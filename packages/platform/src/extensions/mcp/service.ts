@@ -5,7 +5,6 @@ import {
   type DeleteWorkspaceMcpServerResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
-  MCP_TOOL_HINTS,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
@@ -14,6 +13,7 @@ import {
   WORKSPACE_MCP_OAUTH_FLOW_TTL_SECONDS,
   WORKSPACE_MCP_RESERVED_NAMES,
   WORKSPACE_MCP_SERVERS_MAX,
+  WORKSPACE_MCP_UNLISTABLE_HINTS,
   type WorkspaceMcpServer,
   type WorkspaceMcpServerList,
 } from "@werft-ai/contracts";
@@ -200,7 +200,9 @@ export const toolDefaultView = (value: string) =>
 const unlistableView = (
   value: WorkspaceMcpServerRecord["toolsUnlistable"],
 ): WorkspaceMcpServer["tools_unlistable"] => {
-  const hint = MCP_TOOL_HINTS.find((known) => known === value?.hint);
+  const hint = WORKSPACE_MCP_UNLISTABLE_HINTS.find(
+    (known) => known === value?.hint,
+  );
   return value === null || hint === undefined
     ? null
     : { tool: value.tool, hint, value: value.value };
