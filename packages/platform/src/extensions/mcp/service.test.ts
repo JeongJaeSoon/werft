@@ -722,7 +722,11 @@ describe("static token", () => {
         auth_kind: "bearer",
         token: FAKE_TOKEN,
       });
-      const expected = { tool: "ann_t", hint: "annotations", value };
+      const expected = {
+        tool: "ann_t",
+        hint: "annotations" as const,
+        value,
+      };
       expect(created.tools_unlistable).toEqual(expected);
       const again = await context.service.refreshTools(admin, created.id);
       expect(again.tools_unlistable).toEqual(expected);

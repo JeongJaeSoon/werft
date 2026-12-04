@@ -932,7 +932,11 @@ integration("workspace MCP servers on PostgreSQL", () => {
         auth_kind: "bearer",
         token: FAKE_BEARER,
       });
-      const expected = { tool: "ann_t", hint: "annotations", value };
+      const expected = {
+        tool: "ann_t",
+        hint: "annotations" as const,
+        value,
+      };
       expect(registered.tools_unlistable).toEqual(expected);
       expect(
         (await service.refreshTools(caller, registered.id)).tools_unlistable,
