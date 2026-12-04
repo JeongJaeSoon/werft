@@ -35,6 +35,8 @@ export const agentMemoryKo = {
   "agent.memory.reason.turn_not_read_write": "쓰기가 허용되지 않은 턴",
   "agent.memory.reason.unknown": "알 수 없는 사유",
   "agent.memory.index.over":
+    "MEMORY.md가 {lines}줄, {length}자입니다. 세션은 앞에서부터 200줄 또는 24,000자 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
+  "agent.memory.index.overBytes":
     "MEMORY.md가 {lines}줄, {bytes}바이트입니다. 세션은 앞에서부터 200줄 또는 24,576바이트 중 먼저 닿는 곳까지만 읽습니다. 에이전트에게는 턴을 시작할 때 줄이라고 알립니다.",
   "agent.memory.held.title": "따로 둔 기록",
   "agent.memory.held.hint":
@@ -100,6 +102,8 @@ export const agentMemoryEn: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.turn_not_read_write": "The turn could not write",
   "agent.memory.reason.unknown": "Unknown reason",
   "agent.memory.index.over":
+    "MEMORY.md is {lines} lines and {length} characters. A session loads it only up to 200 lines or 24,000 characters, whichever comes first. The agent is told to shorten it when its turns start.",
+  "agent.memory.index.overBytes":
     "MEMORY.md is {lines} lines and {bytes} bytes. A session loads it only up to 200 lines or 24,576 bytes, whichever comes first. The agent is told to shorten it when its turns start.",
   "agent.memory.held.title": "Held outside the folder",
   "agent.memory.held.hint":
@@ -164,6 +168,8 @@ export const agentMemoryJa: Record<keyof typeof agentMemoryKo, string> = {
   "agent.memory.reason.turn_not_read_write": "書き込みが許可されていないターン",
   "agent.memory.reason.unknown": "不明な理由",
   "agent.memory.index.over":
+    "MEMORY.md は {lines} 行、{length} 文字です。セッションが読み込むのは先頭から 200 行または 24,000 文字のうち先に達するところまでです。エージェントにはターンの始めに短くするよう伝えます。",
+  "agent.memory.index.overBytes":
     "MEMORY.md は {lines} 行、{bytes} バイトです。セッションが読み込むのは先頭から 200 行または 24,576 バイトのうち先に達するところまでです。エージェントにはターンの始めに短くするよう伝えます。",
   "agent.memory.held.title": "別に保管した記録",
   "agent.memory.held.hint":

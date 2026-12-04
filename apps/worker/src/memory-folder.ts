@@ -19,7 +19,7 @@ import {
   MEMORY_HARVEST_UNREAD_MAX_FILES,
   MEMORY_HARVEST_WHOLE_TURN_PATH,
   MEMORY_INDEX_FILE,
-  MEMORY_INDEX_LOADED_MAX_BYTES,
+  MEMORY_INDEX_LOADED_MAX_LENGTH,
   MEMORY_INDEX_LOADED_MAX_LINES,
   MEMORY_PATH_MAX_DEPTH,
   type MemoryAccess,
@@ -602,9 +602,9 @@ export function droppedInputLine(paths: readonly string[]): string | undefined {
  * not otherwise told so before it relies on the file.
  */
 export function indexInputLine(body: string): string | undefined {
-  const { lines, bytes, over } = memoryIndexSize(body);
+  const { lines, length, over } = memoryIndexSize(body);
   if (!over) return undefined;
-  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} ${lines === 1 ? "line" : "lines"} and ${bytes} bytes, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_BYTES} bytes, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
+  return `Your memory index file ${MEMORY_INDEX_FILE} is ${lines} ${lines === 1 ? "line" : "lines"} and ${length} characters, more than a session loads of it (${MEMORY_INDEX_LOADED_MAX_LINES} lines or ${MEMORY_INDEX_LOADED_MAX_LENGTH} characters, whichever comes first): only its beginning is loaded, and what comes after is not seen when a session starts. Keep one short line per memory in it and the details in other memory files, and shorten it when a turn lets you write memory.`;
 }
 
 /**

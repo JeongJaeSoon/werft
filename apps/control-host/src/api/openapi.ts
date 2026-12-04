@@ -7497,13 +7497,15 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "How long the agent's MEMORY.md is against what a session loads",
     description:
-      "The size of the agent's index file `MEMORY.md` as the folder holds it: `bytes` in UTF-8, `lines` of the file with its ends trimmed, and `over` when it is past 200 lines or 24,576 bytes, beyond which a session loads only its beginning. `index` is null when the folder has no `MEMORY.md`. Never the body. Admins and the agent's admins; API keys are refused. It changes nothing.",
+      "The size of the agent's index file `MEMORY.md` as the folder holds it: `bytes` in UTF-8, and, of the file with its ends trimmed as the engine counts them, `lines` and `length` in UTF-16 code units (a character outside the Basic Multilingual Plane, such as an emoji, counts two). `over` when it is past 200 lines or a `length` of 24,000, beyond which a session loads only its beginning. `index` is null when the folder has no `MEMORY.md`. Never the body. Admins and the agent's admins; API keys are refused. It changes nothing.",
     auth: "session",
     success: {
       status: 200,
       schema: "MemoryIndexResponse",
       description: "The index file's size, or null.",
-      example: { index: { bytes: 25600, lines: 160, over: true } },
+      example: {
+        index: { bytes: 25600, length: 25440, lines: 160, over: true },
+      },
     },
     errors: [401, 403, 404, 503],
   },

@@ -3887,7 +3887,7 @@ export interface paths {
         };
         /**
          * How long the agent's MEMORY.md is against what a session loads
-         * @description The size of the agent's index file `MEMORY.md` as the folder holds it: `bytes` in UTF-8, `lines` of the file with its ends trimmed, and `over` when it is past 200 lines or 24,576 bytes, beyond which a session loads only its beginning. `index` is null when the folder has no `MEMORY.md`. Never the body. Admins and the agent's admins; API keys are refused. It changes nothing.
+         * @description The size of the agent's index file `MEMORY.md` as the folder holds it: `bytes` in UTF-8, and, of the file with its ends trimmed as the engine counts them, `lines` and `length` in UTF-16 code units (a character outside the Basic Multilingual Plane, such as an emoji, counts two). `over` when it is past 200 lines or a `length` of 24,000, beyond which a session loads only its beginning. `index` is null when the folder has no `MEMORY.md`. Never the body. Admins and the agent's admins; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -15493,6 +15493,7 @@ export interface components {
         MemoryIndexResponse: {
             index: {
                 bytes: number;
+                length: number;
                 lines: number;
                 over: boolean;
             } | null;
@@ -43979,6 +43980,7 @@ export interface operations {
                      * @example {
                      *       "index": {
                      *         "bytes": 25600,
+                     *         "length": 25440,
                      *         "lines": 160,
                      *         "over": true
                      *       }

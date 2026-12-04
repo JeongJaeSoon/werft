@@ -31,7 +31,7 @@ What the folder holds has limits.
 - One file is at most 32 KiB.
 - The whole folder is at most 200 files and 1 MiB.
 
-The engine (Claude Code) loads only the first 200 lines or 25,000 bytes of `MEMORY.md` when a session starts. So when `MEMORY.md` is over 200 lines or 24 KiB (24,576 bytes), the agent is told once, when a turn starts, that only its beginning is loaded, with its line and byte counts. Lines are counted without blank lines at its start and end. Within the same attempt it is told again only when the file changed and is still over. The file limit of 32 KiB stays as it is.
+The engine (Claude Code) loads only the first 200 lines or 25,000 characters of `MEMORY.md` when a session starts. As the engine does, lines and characters are counted in the file with the whitespace at its start and end trimmed, and characters in UTF-16 code units (a character outside the Basic Multilingual Plane, such as an emoji, counts two). So when `MEMORY.md` is over 200 lines or 24,000 characters, the agent is told once, when a turn starts, that only its beginning is loaded, with its line and character counts. Within the same attempt it is told again only when the file changed and is still over. The file limit of 32 KiB stays as it is.
 
 ## What is harvested and what is thrown away
 
@@ -75,4 +75,4 @@ Revisions kept outside the folder can be read too. Those kept apart because thei
 
 They can only be read: nothing here lets a revision into the folder or deletes it. Who may see them is the same as for what was not taken in.
 
-`GET /v1/agents/{id}/memory/index` gives how many bytes and lines the folder's `MEMORY.md` has, and whether it is past what a session loads (200 lines or 24,576 bytes) as `over`. It never gives the body. When it is over, a notice with its size shows above the **Memory** tab's lists. Who may see it is the same as for what was not taken in.
+`GET /v1/agents/{id}/memory/index` gives how many bytes (`bytes`, UTF-8), lines (`lines`) and characters (`length`, UTF-16 code units of the trimmed file) the folder's `MEMORY.md` has, and whether it is past what a session loads (200 lines or 24,000 characters) as `over`. It never gives the body. When it is over, a notice with its size shows above the **Memory** tab's lists. Who may see it is the same as for what was not taken in.
