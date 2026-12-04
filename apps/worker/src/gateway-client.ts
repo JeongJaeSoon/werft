@@ -452,7 +452,7 @@ export class HttpWorkerGatewayClient implements WorkerGatewaySession {
   }
 }
 
-function isTransientStatus(status: number): boolean {
+export function isTransientStatus(status: number): boolean {
   return status >= 500 || status === 429;
 }
 

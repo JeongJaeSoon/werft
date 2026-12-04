@@ -13,13 +13,21 @@ import {
   conversationReadToolResponseSchema,
   conversationTurnResultResponseSchema,
 } from "@werft-ai/contracts";
+import { WorkerGatewayRequestError } from "@werft-ai/runtime-core";
+import { isTransientStatus } from "../gateway-client.ts";
+import { messageOf } from "../message-of.ts";
 
 /**
  * Where the runtime's turns come from and their results go. Transport-free,
  * so the loop is the same whatever carries it.
  */
 export interface ConversationTurnSource {
-  /** The next turn, leased to this runtime; null when none came within the wait. */
+  /**
+   * The next turn, leased to this runtime; null when none came within the wait.
+   * Every call below fails with a `WorkerGatewayRequestError` read by the
+   * session worker's table (`isRetryable`): asking again is for the ones it
+   * calls retryable.
+   */
   next(signal: AbortSignal): Promise<ConversationRuntimeTurn | null>;
   /**
    * Reports a turn this runtime holds. `refused` when the control host no
@@ -76,20 +84,30 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
       options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
 
-  private post(
+  private async post(
     path: string,
     body: unknown,
     signal: AbortSignal,
   ): Promise<Response> {
-    return this.call(`${this.baseUrl}${path}`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${this.options.token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal,
-    });
+    try {
+      return await this.call(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${this.options.token}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (error) {
+      // A socket that never answered says nothing about whether the call landed.
+      throw new WorkerGatewayRequestError(
+        0,
+        null,
+        `POST ${path} did not reach the control host: ${messageOf(error)}`,
+        true,
+      );
+    }
   }
 
   async next(signal: AbortSignal): Promise<ConversationRuntimeTurn | null> {
@@ -192,12 +210,20 @@ export class HttpConversationTurnSource implements ConversationTurnSource {
   }
 }
 
-/** The status and the API's error code; never the body, which may quote a request. */
-async function refusal(response: Response): Promise<Error> {
+/**
+ * The status and the API's error code; never the body, which may quote a
+ * request. Retryable as the session worker's gateway client reads it: the
+ * server's own word when its error body came, else only 429 and 5xx.
+ */
+async function refusal(response: Response): Promise<WorkerGatewayRequestError> {
   const parsed = apiErrorResponseSchema.safeParse(
     await response.json().catch(() => null),
   );
-  return new Error(
-    `The control host answered ${response.status}${parsed.success ? ` ${parsed.data.error.code}` : ""}`,
+  const { status } = response;
+  return new WorkerGatewayRequestError(
+    status,
+    parsed.success ? parsed.data.error.code : null,
+    `The control host answered ${status}${parsed.success ? ` ${parsed.data.error.code}` : ""}`,
+    parsed.success ? parsed.data.error.retryable : isTransientStatus(status),
   );
 }
