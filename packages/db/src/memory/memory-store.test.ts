@@ -1555,6 +1555,71 @@ describe("an agent's memory folder in the database", () => {
     expect(await at()).toBe(first as string);
   });
 
+  describe("a hand-in sent again", () => {
+    const base = "# Deploys\nFreeze is Friday.\nOwner is ops.\n";
+    const thursday = "# Deploys\nFreeze is Thursday.\nOwner is ops.\n";
+    const platform = "# Deploys\nFreeze is Friday.\nOwner is platform.\n";
+
+    test("hands its merged body back masked as of now: a secret shape that reached the revision since is not sent out again", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      await memory.harvest(await turn(), [put("deploys.md", thursday, 1)]);
+      const mine = await turn();
+      const merged = "# Deploys\nFreeze is Thursday.\nOwner is platform.\n";
+      const request = [put("deploys.md", platform, 1)];
+      expect(await memory.harvest(mine, request)).toEqual({
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted",
+            revision: 3,
+            body: merged,
+          },
+        ],
+      });
+      // Revisions are immutable but for this: a shape the masking learned
+      // since is what the body holds now.
+      await client.transaction(async (tx) => {
+        await tx.query("SET LOCAL session_replication_role = replica");
+        await tx.query(
+          "UPDATE memory_revisions SET body = body || $2 WHERE revision = 3 AND document_id IN (SELECT id FROM memory_documents WHERE agent_id = $1)",
+          [agentId, `The key is ${token}\n`],
+        );
+      });
+      expect(await memory.harvest(mine, request)).toEqual({
+        files: [
+          {
+            path: "deploys.md",
+            outcome: "accepted",
+            revision: 3,
+            body: `${merged}The key is [REDACTED]\n`,
+          },
+        ],
+      });
+    });
+
+    test("the same body on another base is a new request: judged against the file as it is, not answered as the first was", async () => {
+      const { agentId, turn } = await agentWithSession();
+      await memory.harvest(await turn(), [put("deploys.md", base)]);
+      const mine = await turn();
+      expect(
+        await memory.harvest(mine, [put("deploys.md", thursday, 1)]),
+      ).toEqual({
+        files: [
+          { path: "deploys.md", outcome: "accepted", revision: 2, body: null },
+        ],
+      });
+      expect(
+        await memory.harvest(mine, [put("deploys.md", thursday, 2)]),
+      ).toEqual({ files: [{ path: "deploys.md", outcome: "unchanged" }] });
+      const { rows } = await client.query<{ revision: number }>(
+        "SELECT r.revision FROM memory_revisions r JOIN memory_documents d ON d.id = r.document_id WHERE d.agent_id = $1 ORDER BY r.revision",
+        [agentId],
+      );
+      expect(rows.map((row) => row.revision)).toEqual([1, 2]);
+    });
+  });
+
   describe("a request sent again, and a deletion beside another session's write", () => {
     for (const scene of memoryScenes(() => person)) {
       test(scene.name, async () => {
