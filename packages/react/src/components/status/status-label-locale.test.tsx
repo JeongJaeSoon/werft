@@ -63,8 +63,6 @@ const AXIS_NAMES: readonly (readonly [StatusAxis, string, string, string])[] = [
   ["execution", "실행", "Execution", "実行"],
 ];
 
-const COLUMN: Record<Locale, 2 | 3 | 4> = { ko: 2, en: 3, ja: 4 };
-
 function inLocale(locale: Locale, node: ReactNode) {
   return render(
     <WerftProvider
@@ -78,45 +76,51 @@ function inLocale(locale: Locale, node: ReactNode) {
 }
 
 describe("label 없이 부른 상태 라벨은 화면 언어로 나온다", () => {
-  for (const locale of ["ko", "en", "ja"] as const) {
-    test(`${locale}: 상태마다 그 언어의 문구`, () => {
-      const { container } = inLocale(
-        locale,
-        <>
-          {LABELS.map(([axis, state]) => (
-            <StatusLabel
-              key={`${axis}.${state}`}
-              axis={axis}
-              state={state as never}
-            />
-          ))}
-        </>,
-      );
-      const shown = [...container.querySelectorAll(".werft-status__text")].map(
-        (node) => node.textContent,
-      );
-      expect(shown).toEqual(
-        LABELS.map((row) => row[COLUMN[locale] + 0] as string),
-      );
-    });
+  const shownLabels = (locale: Locale) => {
+    const { container } = inLocale(
+      locale,
+      LABELS.map(([axis, state]) => (
+        <StatusLabel
+          key={`${axis}.${state}`}
+          axis={axis}
+          state={state as never}
+        />
+      )),
+    );
+    return [...container.querySelectorAll(".werft-status__text")].map(
+      (node) => node.textContent,
+    );
+  };
+  const heardAxes = (locale: Locale) => {
+    const { container } = inLocale(
+      locale,
+      AXIS_NAMES.map(([axis]) => (
+        <StatusLabel key={axis} axis={axis} state={"x" as never} />
+      )),
+    );
+    return [...container.querySelectorAll(".werft-visually-hidden")].map(
+      (node) => node.textContent,
+    );
+  };
 
-    test(`${locale}: 숨긴 축 이름도 그 언어`, () => {
-      const { container } = inLocale(
-        locale,
-        <>
-          {AXIS_NAMES.map(([axis]) => (
-            <StatusLabel key={axis} axis={axis} state={"x" as never} />
-          ))}
-        </>,
-      );
-      const heard = [
-        ...container.querySelectorAll(".werft-visually-hidden"),
-      ].map((node) => node.textContent);
-      expect(heard).toEqual(
-        AXIS_NAMES.map((row) => `${row[COLUMN[locale] - 1] as string}: `),
-      );
-    });
-  }
+  test("ko: 상태마다 그 언어의 문구", () => {
+    expect(shownLabels("ko")).toEqual(LABELS.map((row) => row[2]));
+  });
+  test("en: 상태마다 그 언어의 문구", () => {
+    expect(shownLabels("en")).toEqual(LABELS.map((row) => row[3]));
+  });
+  test("ja: 상태마다 그 언어의 문구", () => {
+    expect(shownLabels("ja")).toEqual(LABELS.map((row) => row[4]));
+  });
+  test("ko: 숨긴 축 이름도 그 언어", () => {
+    expect(heardAxes("ko")).toEqual(AXIS_NAMES.map((row) => `${row[1]}: `));
+  });
+  test("en: 숨긴 축 이름도 그 언어", () => {
+    expect(heardAxes("en")).toEqual(AXIS_NAMES.map((row) => `${row[2]}: `));
+  });
+  test("ja: 숨긴 축 이름도 그 언어", () => {
+    expect(heardAxes("ja")).toEqual(AXIS_NAMES.map((row) => `${row[3]}: `));
+  });
 
   test("갱신 지연 표시도 화면 언어로 나온다", () => {
     const { container } = inLocale(
