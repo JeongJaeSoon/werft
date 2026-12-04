@@ -239,6 +239,13 @@ describe("slackEnvWarnings", () => {
     "Ignored removed settings: SLACK_OIDC_REDIRECT_URI, SLACK_OIDC_CLIENT_ID, SLACK_OIDC_CLIENT_SECRET, SLACK_API_URL, SLACK_OIDC_ISSUER",
     "Mock Slack override in use: MOCK_SLACK_API_URL, MOCK_SLACK_OIDC_ISSUER. It is for the mock Slack test stack only; remove it from operational config",
   ].join("\n");
+  // A value's whole text, and each run of letters and digits in it that the
+  // warning text does not hold anyway: a warning that showed only part of a
+  // value (a URL's host or password, one of its lines) fails as well.
+  const partsOf = (set: string) =>
+    [set, ...(set.match(/[A-Za-z0-9]+/g) ?? [])].filter(
+      (part) => !WARNING_TEXT.includes(part),
+    );
   const word = fc.stringMatching(/^[a-z0-9-]{1,12}$/);
   const value = fc
     .oneof(
@@ -271,7 +278,9 @@ describe("slackEnvWarnings", () => {
             ...slackApiUrlWarnings(env),
           ].join("\n");
           for (const set of Object.values(env)) {
-            expect(text).not.toContain(set);
+            for (const part of partsOf(set)) {
+              expect(text).not.toContain(part);
+            }
           }
         },
       ),
