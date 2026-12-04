@@ -19,6 +19,12 @@ import { parseArgs } from "node:util";
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_DIR = join(ROOT, "packages/ui/dist");
 
+// The consumer installs without a lockfile, so a release published minutes ago
+// can lack a dependency that is still being published. Like a fresh app, take
+// only versions at least this old; the packed tarball is a local file and is
+// exempt.
+const MIN_PUBLISH_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
 // The versions this repo locks, so the consumer matches what the kit is tested with.
 const CONSUMER_DEPENDENCIES = {
   react: "19.3.0",
@@ -221,7 +227,13 @@ try {
   for (const [file, text] of Object.entries(CONSUMER_FILES)) {
     await Bun.write(join(app, file), text);
   }
-  console.log(await run(["npm", "install", "--no-audit", "--no-fund"], app));
+  const before = new Date(Date.now() - MIN_PUBLISH_AGE_MS).toISOString();
+  console.log(
+    await run(
+      ["npm", "install", "--no-audit", "--no-fund", `--before=${before}`],
+      app,
+    ),
+  );
   for (const name of ["tailwindcss", "@tailwindcss/vite", "pretendard"]) {
     if (
       await Bun.file(join(app, "node_modules", name, "package.json")).exists()
