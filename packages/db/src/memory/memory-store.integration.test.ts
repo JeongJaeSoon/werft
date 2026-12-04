@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { AgentId, AttemptId, SessionId } from "@werft-ai/contracts";
-import { createMemoryService, type MemoryService } from "@werft-ai/platform";
+import {
+  createMemoryService,
+  type MemoryHandedFile,
+  type MemoryService,
+  type MemoryTurnRef,
+} from "@werft-ai/platform";
 import { createTempDatabase, type TempDatabase } from "@werft-ai/testkit";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -229,7 +234,7 @@ integration("a memory harvest on PostgreSQL", () => {
     );
     for (const [round, bodies] of versions.entries()) {
       const path = `todo-${round}.md`;
-      const handed = [];
+      const handed: { turn: MemoryTurnRef; file: MemoryHandedFile }[] = [];
       for (const [at, session] of sessions.entries()) {
         await pool.query(
           "INSERT INTO turns (session_id, sequence, message, status, memory_access, attempt_id) VALUES ($1, $2, 'hi', 'completed', 'read_write', $3)",
