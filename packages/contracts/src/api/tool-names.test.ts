@@ -35,6 +35,19 @@ describe("the mcp__ name rule", () => {
     }
   });
 
+  test("a surrogate alone is no tool name; a whole emoji is", () => {
+    const grin = "😀";
+    for (const [name, ok] of [
+      [`mcp__docs__n${grin.charAt(0)}m`, false],
+      [`mcp__docs__n${grin.charAt(1)}m`, false],
+      [`mcp__docs__n${grin.charAt(1)}${grin.charAt(0)}m`, false],
+      [`mcp__docs__n${grin}m`, true],
+    ] as const) {
+      expect(isMcpToolName(name)).toBe(ok);
+      expect(mcpToolNameSchema.safeParse(name).success).toBe(ok);
+    }
+  });
+
   test("a name ending in __* is a whole-server deny rule, never a tool", () => {
     expect(isMcpToolName("mcp__docs__*")).toBe(false);
     expect(isMcpToolName("mcp__docs__a__*")).toBe(false);

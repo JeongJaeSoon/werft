@@ -404,6 +404,28 @@ describe("listTools", () => {
     );
   });
 
+  test("a tool named with a high surrogate alone is left out", async () => {
+    const listed = await listOf([
+      [{ name: `n${GRIN.charAt(0)}m` }, { name: "search" }],
+    ]);
+    expect(listed.tools.map((tool) => tool.name)).toEqual(["search"]);
+    expect(listed.skipped).toBe(1);
+  });
+
+  test("a tool named with a low surrogate alone is left out", async () => {
+    const listed = await listOf([
+      [{ name: `n${GRIN.charAt(1)}m` }, { name: "search" }],
+    ]);
+    expect(listed.tools.map((tool) => tool.name)).toEqual(["search"]);
+    expect(listed.skipped).toBe(1);
+  });
+
+  test("a tool named with a whole emoji is kept", async () => {
+    const listed = await listOf([[{ name: `n${GRIN}m` }]]);
+    expect(listed.tools.map((tool) => tool.name)).toEqual([`n${GRIN}m`]);
+    expect(listed.skipped).toBe(0);
+  });
+
   test("annotations that are not an object name the list as unreadable, as the session's client reads it", async () => {
     const named = async (annotations: unknown) =>
       (await listOf([[{ name: "t", annotations }]])).unlistable;

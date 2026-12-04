@@ -899,6 +899,90 @@ integration("workspace MCP servers on PostgreSQL", () => {
     expect(row?.unlistable).toEqual(note);
   });
 
+  function serviceListing(listed: unknown[]) {
+    return createWorkspaceMcpService({
+      authorization: createAuthorizationPolicy(),
+      store,
+      secretStoreOn: true,
+      remote: listingRemote(listed),
+      serverUrlProblem: () => null,
+      serverNetwork: async () => ({ network: "public" }),
+      redirectUriFor: () => null,
+    });
+  }
+
+  test("annotations that are not an object reach the registration and a read again as the annotations hint", async () => {
+    const { ws, admin } = await team();
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const cases: [unknown, string][] = [
+      [null, "null"],
+      ["x", '"x"'],
+      [[], "[]"],
+      [5, "5"],
+    ];
+    for (const [index, [annotations, value]] of cases.entries()) {
+      const service = serviceListing([{ name: "ann_t", annotations }]);
+      const registered = await service.create(caller, {
+        name: `ann${index}`,
+        url: MCP_URL,
+        auth_kind: "bearer",
+        token: FAKE_BEARER,
+      });
+      const expected = { tool: "ann_t", hint: "annotations", value };
+      expect(registered.tools_unlistable).toEqual(expected);
+      expect(
+        (await service.refreshTools(caller, registered.id)).tools_unlistable,
+      ).toEqual(expected);
+      const [row] = await db
+        .select({ unlistable: workspaceMcpServers.toolsUnlistable })
+        .from(workspaceMcpServers)
+        .where(eq(workspaceMcpServers.id, registered.id));
+      expect(row?.unlistable).toEqual(expected);
+    }
+  });
+
+  test("a tool named with a surrogate alone is left out of a registration and a read again; an emoji name is kept", async () => {
+    const { ws, admin } = await team();
+    const grin = "😀";
+    const service = serviceListing([
+      { name: `n${grin.charAt(0)}m` },
+      { name: `n${grin.charAt(1)}m` },
+      { name: `n${grin}m` },
+    ]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    for (const answered of [
+      registered,
+      await service.refreshTools(caller, registered.id),
+    ]) {
+      expect(answered.tools.map((tool) => tool.name)).toEqual([`n${grin}m`]);
+      expect(answered.tools_skipped).toBe(2);
+      expect(answered.tools_read_at).not.toBeNull();
+    }
+    const [row] = await db
+      .select({
+        tools: workspaceMcpServers.tools,
+        deletedAt: workspaceMcpServers.deletedAt,
+      })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.tools).toEqual([{ name: `n${grin}m`, description: null }]);
+    expect(row?.deletedAt).toBeNull();
+  });
+
   test("a refresh stores what it decided under the lock", async () => {
     const { ws, admin } = await team();
     const server = await connectedOAuth(ws, admin);
