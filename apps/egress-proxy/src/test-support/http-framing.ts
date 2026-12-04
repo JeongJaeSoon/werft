@@ -106,12 +106,16 @@ export const chunkedParts: fc.Arbitrary<BodyPart[]> = fc
 const joined = (parts: readonly BodyPart[]) =>
   parts.map(([, part]) => part).join("");
 
-/** Empty, one of the requests a pooled client sends next, or any bytes. */
+/**
+ * Empty, a request a pooled client sends next, an upstream's next answer, or
+ * any bytes.
+ */
 const nextBytes = fc.oneof(
   fc.constant(""),
   fc.constantFrom(
     "GET http://b.test/ HTTP/1.1\r\n\r\n",
     "POST http://c.test/x HTTP/1.1\r\ncontent-length: 2\r\n\r\nhi",
+    "HTTP/1.1 200 OK\r\n\r\n",
   ),
   dataBytes(1),
 );
@@ -125,20 +129,44 @@ const endsOf = (parts: readonly BodyPart[], from = 0) => {
   });
 };
 
+/** One of `points`, or a byte beside it. */
+const near = (length: number, points: readonly number[]) =>
+  fc.constantFrom(...points).chain((at) =>
+    fc.oneof(
+      fc.constant(at),
+      fc.integer({
+        max: Math.min(length, at + 1),
+        min: Math.max(0, at - 1),
+      }),
+    ),
+  );
+
 /**
- * One to four cuts, about half of them on or beside a boundary (a part's
- * end, a head's end, the body's end), where a framer would slip.
+ * From where the body's last chunk-size line starts through the trailer's
+ * end: the stretch a framer reads last, and where an early end would show.
  */
-const cutsOf = (length: number, boundaries: readonly number[]) =>
+const tailOf = (parts: readonly BodyPart[], from = 0) => {
+  const ends = endsOf(parts, from);
+  let last = parts.length - 1;
+  while (last > 0 && parts[last]?.[0] !== "size") last -= 1;
+  return [ends[last - 1] ?? from, ...ends.slice(Math.max(0, last))];
+};
+
+/**
+ * One to four cuts, about a third anywhere, a third on or beside a boundary
+ * (a part's end, a head's end, the body's end), and a third in the body's
+ * last stretch, where a framer would slip.
+ */
+const cutsOf = (
+  length: number,
+  boundaries: readonly number[],
+  tail: readonly number[],
+) =>
   fc.array(
     fc.oneof(
       fc.nat({ max: length }),
-      fc.constantFrom(0, ...boundaries).chain((at) =>
-        fc.integer({
-          max: Math.min(length, at + 1),
-          min: Math.max(0, at - 1),
-        }),
-      ),
+      near(length, [0, ...boundaries]),
+      near(length, tail),
     ),
     { maxLength: 4, minLength: 1 },
   );
@@ -160,13 +188,15 @@ export const framedCases: fc.Arbitrary<FramedCase> = fc
     nextBytes,
   )
   .chain(([framed, next]) =>
-    cutsOf(framed.body.length + next.length, endsOf(framed.parts)).map(
-      (cuts) => ({
-        ...framed,
-        cuts,
-        next,
-      }),
-    ),
+    cutsOf(
+      framed.body.length + next.length,
+      endsOf(framed.parts),
+      tailOf(framed.parts),
+    ).map((cuts) => ({
+      ...framed,
+      cuts,
+      next,
+    })),
   );
 
 /**
@@ -448,10 +478,11 @@ export const answerCases: fc.Arbitrary<AnswerCase> = fc
       kept(final.status, final.lines) +
       "connection: close\r\n\r\n" +
       body;
-    return cutsOf(whole.length, [
-      ...headEnds,
-      ...endsOf(final.parts, headEnds.at(-1)),
-    ]).map((cuts) => ({
+    return cutsOf(
+      whole.length,
+      [...headEnds, ...endsOf(final.parts, headEnds.at(-1))],
+      tailOf(final.parts, headEnds.at(-1)),
+    ).map((cuts) => ({
       cuts,
       expected,
       extra,

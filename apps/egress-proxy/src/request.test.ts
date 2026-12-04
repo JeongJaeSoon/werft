@@ -126,6 +126,40 @@ describe("parseRequestHead", () => {
     });
   });
 
+  test("only an HTTP/1.1 client that says keep-alive, and never close, keeps the connection", () => {
+    const keepAlive = (version: string, ...lines: string[]) => {
+      const parsed = parseRequestHead(
+        head(`GET http://a.test/ ${version}`, ...lines),
+      );
+      if (parsed.kind !== "forward") throw new Error("expected a forward");
+      return parsed.keepAlive;
+    };
+    expect(keepAlive("HTTP/1.1", "Connection: keep-alive")).toBe(true);
+    expect(keepAlive("HTTP/1.1", "Connection: Upgrade, Keep-Alive")).toBe(true);
+    // Bun's fetch and node:http send both.
+    expect(
+      keepAlive(
+        "HTTP/1.1",
+        "Proxy-Connection: Keep-Alive",
+        "Connection: keep-alive",
+      ),
+    ).toBe(true);
+    // HTTP/1.1 defaults to persistent, but curl and git honour close.
+    expect(keepAlive("HTTP/1.1")).toBe(false);
+    expect(keepAlive("HTTP/1.0", "Connection: keep-alive")).toBe(false);
+    expect(keepAlive("HTTP/1.1", "Connection: keep-alive, close")).toBe(false);
+    expect(
+      keepAlive("HTTP/1.1", "Connection: keep-alive", "Connection: CLOSE"),
+    ).toBe(false);
+    expect(
+      keepAlive(
+        "HTTP/1.1",
+        "Connection: keep-alive",
+        "Proxy-Connection: close",
+      ),
+    ).toBe(false);
+  });
+
   test("keep-alive is an HTTP/1.1 Connection that says keep-alive, with close in neither Connection nor Proxy-Connection, however the fields are written", () => {
     const keepAliveOf = ({ version, lines }: KeepAliveCase) => {
       const parsed = parseRequestHead(
