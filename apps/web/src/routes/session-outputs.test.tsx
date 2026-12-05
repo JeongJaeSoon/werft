@@ -411,6 +411,7 @@ describe("the session's GitHub pull requests", () => {
       reported_turn_count: 1,
       unreported_turn_count: 0,
       open_turn_count: 0,
+      estimated_call_count: 0,
     },
     cost_limit_usd: "25",
     token_count: 12345,

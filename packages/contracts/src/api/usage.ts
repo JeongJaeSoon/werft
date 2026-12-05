@@ -160,6 +160,10 @@ export const sessionUsageResponseSchema = z
         reported_turn_count: countSchema,
         unreported_turn_count: countSchema,
         open_turn_count: countSchema,
+        // Calls counted from an estimate rather than from what their answer
+        // said: a stream cut short, or a call of an ended attempt settled
+        // with no usage report.
+        estimated_call_count: countSchema,
       })
       .strict(),
     // null for an unmetered session: the cost limit does not apply to it.

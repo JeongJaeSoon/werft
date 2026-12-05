@@ -10,6 +10,7 @@ import {
   type UsageAchievementsFilter,
   type UsageAchievementsRecord,
   type UsageConversationCostRecord,
+  type UsageOutcomeFiguresRecord,
   type UsagePeopleRecord,
   type UsageReader,
   type UsageSummaryFilter,
@@ -243,8 +244,9 @@ function periodBounds(period: { since: Date; until?: Date }) {
 }
 
 // On a 90-day installation read JIT spent longer compiling than the
-// aggregate took to run (packages/db/bench/usage-reads.ts), so it is off for
-// that one transaction.
+// aggregate took to run, so it is off for that one transaction. Measured by
+// packages/db/bench/usage-reads.ts, deleted in 06c9dc351 (read it at
+// 06c9dc351^).
 async function executeWithoutJit<Row>(db: Database, query: SQL) {
   return db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL jit = off`);
@@ -498,10 +500,7 @@ type OutcomeRow = {
   pr_count: number;
   merged_pr_count: number;
   closed_pr_count: number;
-  files_recorded_pr_count: number;
-  files_added: number;
-  files_modified: number;
-  files_removed: number;
+  merged_pr_file_changes: UsageOutcomeFiguresRecord["mergedPrFileChanges"];
   cost_of_merged_sessions_usd: string;
   cost_per_merged_pr_usd: string | null;
   conversation_cost_usd: string;
@@ -578,7 +577,7 @@ async function usageAchievements(
   const picked = sql`
     s AS (
       SELECT ${sessions.id} AS id, ${agentReleases.agentId} AS agent_id,
-             ${sessions.costUsd} AS cost_usd
+             ${sessions.costUsd} AS cost_usd, ${sessions.preview} AS preview
       FROM ${sessions}
       LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
       WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
@@ -624,10 +623,10 @@ async function usageAchievements(
         ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
-                 count(s.id)::int AS session_count,
+                 count(s.id) FILTER (WHERE NOT s.preview)::int AS session_count,
                  coalesce(sum(s.cost_usd), 0) AS cost_usd,
                  coalesce(sum(t.incomplete), 0)::int AS incomplete,
-                 (count(*) FILTER (WHERE per.counted > 0))::int AS sessions_with,
+                 (count(*) FILTER (WHERE per.counted > 0 AND NOT s.preview))::int AS sessions_with,
                  coalesce(sum(per.counted), 0)::int AS counted,
                  coalesce(sum(per.waiting), 0)::int AS waiting,
                  coalesce(sum(per.rejected), 0)::int AS rejected,
@@ -959,6 +958,10 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           ),
           openTurnCount: counted(inArray(turns.status, IN_FLIGHT_STATUSES)),
           queuedInputCount: counted(eq(turns.status, "queued")),
+          estimatedCallCount: sql<number>`(
+            SELECT count(*) FROM ${providerUsage}
+            WHERE ${providerUsage.sessionId} = ${sessions.id}
+              AND ${providerUsage.estimated})`.mapWith(Number),
         })
         .from(sessions)
         .leftJoin(turns, eq(turns.sessionId, sessions.id))
@@ -1082,7 +1085,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         sql`
         WITH s AS (
           SELECT ${sessions.id} AS id, ${agentReleases.agentId} AS agent_id,
-                 ${sessions.costUsd} AS cost_usd, ${sessions.providerTokens} AS provider_tokens
+                 ${sessions.costUsd} AS cost_usd, ${sessions.providerTokens} AS provider_tokens,
+                 ${sessions.preview} AS preview
           FROM ${sessions}
           LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
           WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
@@ -1120,17 +1124,17 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
-                 count(s.id)::int AS session_count,
+                 count(s.id) FILTER (WHERE NOT s.preview)::int AS session_count,
                  coalesce(sum(s.cost_usd), 0) AS cost_usd,
                  coalesce(sum(s.provider_tokens), 0)::bigint AS token_count,
                  coalesce(sum(t.incomplete), 0)::int AS incomplete,
-                 (count(*) FILTER (WHERE o.prs > 0))::int AS sessions_with_pr,
-                 (count(*) FILTER (WHERE o.merged > 0))::int AS sessions_with_merged_pr,
+                 (count(*) FILTER (WHERE o.prs > 0 AND NOT s.preview))::int AS sessions_with_pr,
+                 (count(*) FILTER (WHERE o.merged > 0 AND NOT s.preview))::int AS sessions_with_merged_pr,
                  coalesce(sum(o.prs), 0)::int AS pr_count,
                  coalesce(sum(o.merged), 0)::int AS merged_pr_count,
                  coalesce(sum(o.closed), 0)::int AS closed_pr_count,
-                 coalesce(sum(o.files_recorded), 0)::int AS files_recorded_pr_count, coalesce(sum(o.files_added), 0)::int AS files_added,
-                 coalesce(sum(o.files_modified), 0)::int AS files_modified, coalesce(sum(o.files_removed), 0)::int AS files_removed,
+                 jsonb_build_object('added', coalesce(sum(o.files_added), 0)::int, 'modified', coalesce(sum(o.files_modified), 0)::int,
+                   'removed', coalesce(sum(o.files_removed), 0)::int, 'recordedPrCount', coalesce(sum(o.files_recorded), 0)::int) AS merged_pr_file_changes,
                  coalesce(sum(s.cost_usd) FILTER (WHERE o.merged > 0), 0) AS cost_of_merged_sessions_usd
           FROM s
           LEFT JOIN o ON o.session_id = s.id
@@ -1141,7 +1145,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
                ${agents.name} AS name, g.total, g.session_count,
                g.cost_usd::text AS cost_usd, g.token_count, g.incomplete,
                g.sessions_with_pr, g.sessions_with_merged_pr, g.pr_count,
-               g.merged_pr_count, g.closed_pr_count, g.files_recorded_pr_count, g.files_added, g.files_modified, g.files_removed,
+               g.merged_pr_count, g.closed_pr_count, g.merged_pr_file_changes,
                g.cost_of_merged_sessions_usd::text AS cost_of_merged_sessions_usd,
                coalesce(c.cost_usd, 0)::text AS conversation_cost_usd,
                coalesce(c.incomplete, 0)::int AS conversation_incomplete,
@@ -1164,12 +1168,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         prCount: row.pr_count,
         mergedPrCount: row.merged_pr_count,
         closedPrCount: row.closed_pr_count,
-        mergedPrFileChanges: {
-          added: row.files_added,
-          modified: row.files_modified,
-          removed: row.files_removed,
-          recordedPrCount: row.files_recorded_pr_count,
-        },
+        mergedPrFileChanges: row.merged_pr_file_changes,
         costOfMergedSessionsUsd: row.cost_of_merged_sessions_usd,
         costPerMergedPrUsd: row.cost_per_merged_pr_usd,
         conversationCostUsd: row.conversation_cost_usd,

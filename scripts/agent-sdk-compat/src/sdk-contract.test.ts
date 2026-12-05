@@ -895,6 +895,101 @@ describe.serial("Agent SDK 0.3.334 and Claude Code 2.1.334", () => {
     60_000,
   );
 
+  // The egress proxy answers a call over the session's budget in the Messages
+  // error shape (apps/egress-proxy, budgetExceededReply). A 403 that names no
+  // cause in `details.error_code` the pinned engine takes for a gateway
+  // refusing its safety-check beta: it sends the call again without it and,
+  // once that is answered, stops asking the server to judge auto mode's
+  // actions for the rest of the process.
+  describe("an egress proxy refusal in auto mode", () => {
+    const message =
+      "BUDGET_EXCEEDED: a cost or token limit, or a cost that cannot be counted, refused the call";
+    async function refusedRun(
+      details: { error_code: string } | undefined,
+      refusal = message,
+    ) {
+      context = await createProbeContext();
+      let refused = false;
+      server = startFakeAnthropicServer((request) => {
+        if (!refused && request.body.safeguards !== undefined) {
+          refused = true;
+          return Response.json(
+            {
+              type: "error",
+              error: {
+                type: "permission_error",
+                message: refusal,
+                ...(details === undefined ? {} : { details }),
+              },
+            },
+            { status: 403 },
+          );
+        }
+        return textReply("answered");
+      });
+      const messages: SDKMessage[] = [];
+      let thrown: string | undefined;
+      try {
+        for await (const one of query({
+          prompt: "Reply briefly.",
+          options: sdkOptions(context, server.url, {
+            maxTurns: 1,
+            model: "claude-sonnet-5",
+            permissionMode: "auto",
+          }),
+        })) {
+          messages.push(one);
+        }
+      } catch (error) {
+        thrown = error instanceof Error ? error.message : String(error);
+      }
+      const result = messages.find((one) => one.type === "result");
+      return {
+        judged: server.requests.map(
+          (request) => request.body.safeguards !== undefined,
+        ),
+        result:
+          result?.type === "result" && result.subtype === "success"
+            ? { isError: result.is_error, text: result.result }
+            : result,
+        thrown,
+      };
+    }
+
+    test("a spent budget that names its cause is shown, and never sent again without the safety check", async () => {
+      expect(await refusedRun({ error_code: "budget_exceeded" })).toEqual({
+        judged: [true],
+        result: {
+          isError: true,
+          text: `Failed to authenticate. API Error: 403 ${message}`,
+        },
+        thrown: `Claude Code returned an error result: Failed to authenticate. API Error: 403 ${message}`,
+      });
+    }, 60_000);
+
+    test("a stopped turn that names its cause is shown, and never sent again without the safety check", async () => {
+      const stopped = "turn_stopped: the turn this call is for was stopped";
+      expect(await refusedRun({ error_code: "turn_stopped" }, stopped)).toEqual(
+        {
+          judged: [true],
+          result: {
+            isError: true,
+            text: `Failed to authenticate. API Error: 403 ${stopped}`,
+          },
+          thrown: `Claude Code returned an error result: Failed to authenticate. API Error: 403 ${stopped}`,
+        },
+      );
+    }, 60_000);
+
+    test("a refusal that names none is sent again without the safety check, and is lost", async () => {
+      expect(await refusedRun(undefined)).toEqual({
+        judged: [true, false],
+        result: { isError: false, text: "answered" },
+        thrown: undefined,
+      });
+    }, 60_000);
+  });
+
   test("bypasses canUseTool for a fully allowed Bash rule", async () => {
     context = await createProbeContext();
     const outputPath = join(context.workspace, "rule-allowed.txt");

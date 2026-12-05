@@ -394,7 +394,6 @@ const NOT_SETTINGS: Record<string, string> = {
     "kept out of public docs; an existing install sets it to keep its volumes",
   WORKER_WORKSPACE_PVC_CAPACITY_BYTES:
     "derived by the Kubernetes scheduler from the PVC's reported capacity",
-  PREVIEW_NAMESPACE: "set by the preview chart for its demo accounts only",
 };
 
 function withoutComments(source: string): string {
@@ -410,7 +409,7 @@ function codeSettings(): Set<string> {
   const names = new Set<string>();
   for (const file of scan("{apps,packages}/**/*.ts")) {
     if (
-      /(^|\/)(node_modules|dist|bench)\//.test(file) ||
+      /(^|\/)(node_modules|dist)\//.test(file) ||
       file.startsWith("packages/testkit/") ||
       /\.(test|integration)\.ts$/.test(file)
     ) {

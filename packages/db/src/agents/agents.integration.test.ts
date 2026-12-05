@@ -2297,7 +2297,7 @@ integration("agents, versions, releases and activation on PostgreSQL", () => {
       capabilities: {
         ...base.capabilities,
         tools: ["Read", "Grep"],
-        forbidden: ["Bash"],
+        forbidden: ["Bash", "mcp__docs__delete"],
         tool_policy: {
           default: { builtin: "ask", mcp: "ask" },
           per_tool: { Read: "allow" },

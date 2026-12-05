@@ -1,17 +1,12 @@
 import type { ReceiptActor } from "@werft-ai/contracts";
 import { ENDED_ATTEMPT_STATES } from "@werft-ai/contracts";
-import {
-  IN_FLIGHT_STATUSES,
-  type Principal,
-  type SessionBudget,
-} from "@werft-ai/platform";
+import { IN_FLIGHT_STATUSES, type Principal } from "@werft-ai/platform";
 import {
   and,
   asc,
   eq,
   inArray,
   isNull,
-  lt,
   min,
   notInArray,
   type SQL,
@@ -60,20 +55,6 @@ export function parseTurnSequence(turnId: string): number | null {
 
 // An open turn is one in flight.
 export const OPEN_TURN_STATUSES: string[] = IN_FLIGHT_STATUSES;
-
-// What a worker may be launched for and claim: an active session, and a
-// resuming one, whose new worker restores the pause's checkpoint first.
-export const LAUNCHABLE_ADMISSION_STATES: Array<
-  (typeof sessions.admissionState.enumValues)[number]
-> = ["active", "resuming"];
-
-// budgetExceeded's negation as a condition on `sessions`, for queries that
-// pick sessions that may still run.
-export function withinBudget(budget: SessionBudget): SQL {
-  const cost = lt(sessions.costUsd, budget.costUsd);
-  if (budget.tokens === null) return cost;
-  return and(cost, lt(sessions.providerTokens, budget.tokens)) as SQL;
-}
 
 // Receipts written for the inputs a decision or a cancellation settles.
 export const INPUT_RECEIPT_OPERATIONS = ["create_session", "append_message"];

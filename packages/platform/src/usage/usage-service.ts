@@ -746,6 +746,7 @@ export function createUsageService(deps: {
           reported_turn_count: usage.reportedTurnCount,
           unreported_turn_count: usage.unreportedTurnCount,
           open_turn_count: usage.openTurnCount,
+          estimated_call_count: usage.estimatedCallCount,
         },
         cost_limit_usd: usage.unmetered
           ? null
