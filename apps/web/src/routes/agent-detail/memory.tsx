@@ -442,10 +442,14 @@ function HeldTable({
               </Text>
             )}
           </GridTableCell>
-          <GridTableCell cardLabel={column.body}>
+          <GridTableCell cardLabel={column.body} className="min-w-0">
             {row.erased_at ? (
               <RowLines>
-                <Text as="span" variant="meta">
+                <Text
+                  as="span"
+                  variant="meta"
+                  className="whitespace-normal wrap-anywhere"
+                >
                   {t("agent.memory.held.erasedBy", {
                     name: row.erased_by?.name ?? "",
                   })}
@@ -453,7 +457,7 @@ function HeldTable({
                 <TableTime value={row.erased_at} locale={locale} />
               </RowLines>
             ) : (
-              <div className="flex flex-wrap justify-end gap-2">
+              <div className="flex min-w-0 flex-wrap justify-end gap-2 whitespace-normal">
                 <HeldBody agentId={agentId} row={row} />
                 <EraseRevision agentId={agentId} row={row} />
               </div>
@@ -550,9 +554,13 @@ function EraseRevision({
         busy={erase.isPending}
         onConfirm={() => erase.mutate()}
       />
-      <OutcomeLine
-        outcome={refused === null ? null : { kind: "error", text: refused }}
-      />
+      {refused === null ? null : (
+        // Under the buttons, not beside them: a refusal is longer than a
+        // narrow cell has room for next to them.
+        <div className="basis-full">
+          <OutcomeLine outcome={{ kind: "error", text: refused }} />
+        </div>
+      )}
     </>
   );
 }
