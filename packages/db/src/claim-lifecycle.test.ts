@@ -231,8 +231,14 @@ async function queuedSession(
   return id;
 }
 
-function claim(ref: ExecutionRef, nonce: string) {
+/** By a worker that announced nothing, unless `announced` says what it did. */
+function claim(
+  ref: ExecutionRef,
+  nonce: string,
+  announced: { userEnv?: true; qualifiedExtensionNames?: true } = {},
+) {
   return work.claimAtomic({
+    ...announced,
     attemptId: `att-${crypto.randomUUID()}`,
     settingsGeneration: null,
     unsettledRepositoryIds: new Set(),
@@ -587,5 +593,65 @@ describe("claim lifecycle", () => {
       .from(sessions)
       .where(eq(sessions.id, sessionId));
     expect(session).toEqual({ executionId: null, restoreFailureCount: 0 });
+  });
+
+  test("a claim and its retry refuse alike what the worker did not announce it can carry, and neither changes the session", async () => {
+    const cases = [
+      {
+        holds: {
+          envStart: {
+            entries: [
+              {
+                name: "CARRIED_ONE",
+                scope: "agent",
+                kind: "plain",
+                version: 1,
+                value: "carried",
+              },
+            ],
+            skipped: [],
+            captured_at: new Date().toISOString(),
+          },
+        },
+        announcement: { userEnv: true as const },
+        refusal: "user_env_unsupported",
+      },
+      {
+        holds: {
+          extensions: [
+            {
+              bundle_id: crypto.randomUUID(),
+              name: "source-a:skill",
+              digest: "0".repeat(64),
+              scope: "agent",
+            },
+          ],
+        },
+        announcement: { qualifiedExtensionNames: true as const },
+        refusal: "qualified_extension_names_unsupported",
+      },
+    ];
+    for (const { holds, announcement, refusal } of cases) {
+      const backend = new NonceHoldingBackend();
+      const sessionId = await queuedSession();
+      await db.update(sessions).set(holds).where(eq(sessions.id, sessionId));
+      const [ref] = (await pass(backend)).launched;
+      if (!ref) throw new Error("nothing launched");
+      const nonce = backend.nonceOf(ref);
+      const row = async () =>
+        (await db.select().from(sessions).where(eq(sessions.id, sessionId)))[0];
+
+      // A new claim: nothing is bound, so a worker that carries it claims.
+      const unbound = await row();
+      expect((await claim(ref, nonce)).outcome).toBe(refusal);
+      expect(await row()).toEqual(unbound);
+      expect((await claim(ref, nonce, announcement)).outcome).toBe("claimed");
+
+      // Its retry: refused before anything rotates.
+      const bound = await row();
+      expect((await claim(ref, nonce)).outcome).toBe(refusal);
+      expect(await row()).toEqual(bound);
+      expect((await claim(ref, nonce, announcement)).outcome).toBe("replayed");
+    }
   });
 });
