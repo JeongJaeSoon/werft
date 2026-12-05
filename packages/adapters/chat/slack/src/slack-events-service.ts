@@ -225,6 +225,22 @@ export type SlackEventsGate = {
   }): Promise<SlackEventsAdmission>;
 };
 
+/**
+ * Counts the signing secret read an id causes before the signature is
+ * checked: only an id that could be an agent's and was not found here.
+ */
+export function admitSecretLookup(
+  deps: {
+    signingSecrets: Pick<SlackSigningSecrets, "known">;
+    gate: Pick<SlackEventsGate, "lookup">;
+  },
+  agentId: string,
+): SlackEventsAdmission {
+  return UUID.test(agentId) && !deps.signingSecrets.known(agentId)
+    ? deps.gate.lookup()
+    : { ok: true };
+}
+
 export type SlackEventsOutcome =
   | { kind: "unauthorized" }
   | { kind: "rate_limited"; retryAfter: number }
@@ -853,14 +869,9 @@ export function createSlackEventsService(deps: {
   return {
     receiveEnvelope,
     async receive(request: SlackSignedRequest): Promise<SlackEventsOutcome> {
-      if (
-        UUID.test(request.agentId) &&
-        !deps.signingSecrets.known(request.agentId)
-      ) {
-        const lookup = deps.gate.lookup();
-        if (!lookup.ok) {
-          return { kind: "rate_limited", retryAfter: lookup.retryAfter };
-        }
+      const lookup = admitSecretLookup(deps, request.agentId);
+      if (!lookup.ok) {
+        return { kind: "rate_limited", retryAfter: lookup.retryAfter };
       }
       const verified = await verifySlackRequest(deps, request, now);
       if (verified === null) return { kind: "unauthorized" };

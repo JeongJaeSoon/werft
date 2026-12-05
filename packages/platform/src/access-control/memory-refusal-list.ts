@@ -1,15 +1,30 @@
 import type {
+  AgentId,
+  EraseMemoryRevisionResponse,
   ListMemoryHarvestRefusalsQuery,
   ListMemoryHarvestRefusalsResponse,
   ListMemoryHeldRevisionsQuery,
   ListMemoryHeldRevisionsResponse,
+  MemoryDocumentId,
   MemoryHeldRevisionResponse,
   MemoryIndexResponse,
+  UserId,
+  WorkspaceId,
 } from "@werft-ai/contracts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
-import type { AuthorizationPolicy, Caller } from "./policy.ts";
+import type { AuthorizationPolicy, Caller, Principal } from "./policy.ts";
 import { requirePermitted } from "./require-permitted.ts";
-import { NOT_FOUND } from "./service-errors.ts";
+import { NOT_FOUND, SessionServiceError } from "./service-errors.ts";
+
+/** What erasing an earlier revision's text came to. */
+export type MemoryRevisionErasure =
+  | {
+      outcome: "erased";
+      erasedAt: Date;
+      erasedBy: { id: UserId; name: string };
+    }
+  | { outcome: "not_found" }
+  | { outcome: "current" };
 
 /**
  * An agent's harvest refusals and held revisions, for its admins: a refusal
@@ -51,6 +66,19 @@ export interface MemoryRefusalListStore {
     workspaceId: string;
     agentId: string;
   }): Promise<MemoryIndexResponse["index"]>;
+  /**
+   * Overwrites an earlier revision's text for good, with its receipt, in one
+   * transaction. One already erased is answered with its first erasure, and
+   * no second receipt is written.
+   */
+  erase(input: {
+    principal: Principal;
+    workspaceId: WorkspaceId;
+    agentId: AgentId;
+    documentId: MemoryDocumentId;
+    revision: number;
+    erasedBy: UserId;
+  }): Promise<MemoryRevisionErasure>;
 }
 
 /**
@@ -120,6 +148,48 @@ export function createMemoryRefusalListService(deps: {
       });
       if (held === null) throw NOT_FOUND();
       return held;
+    },
+
+    /**
+     * Erases the text of a revision that is not the file's current one: the
+     * revision keeps its place, and says who erased it and when.
+     */
+    async eraseMemoryRevision(
+      caller: Caller,
+      agentId: string,
+      documentId: string,
+      revision: number,
+    ): Promise<EraseMemoryRevisionResponse> {
+      await manages(caller, agentId);
+      const userId = caller.actor?.userId ?? null;
+      // The policy refuses a key already; the erasure names a person.
+      if (userId === null || (caller.actor?.apiKeyId ?? null) !== null) {
+        throw new SessionServiceError(
+          "FORBIDDEN",
+          "Only a person erases a memory revision",
+        );
+      }
+      const erased = await store.erase({
+        principal: caller,
+        workspaceId: caller.ownerId as WorkspaceId,
+        agentId: agentId as AgentId,
+        documentId: documentId as MemoryDocumentId,
+        revision,
+        erasedBy: userId as UserId,
+      });
+      if (erased.outcome === "not_found") throw NOT_FOUND();
+      if (erased.outcome === "current") {
+        throw new SessionServiceError(
+          "MEMORY_REVISION_CURRENT",
+          "This is the file's current revision; only an earlier revision's text can be erased",
+        );
+      }
+      return {
+        document_id: documentId,
+        revision,
+        erased_at: erased.erasedAt.toISOString(),
+        erased_by: erased.erasedBy,
+      };
     },
 
     async getMemoryIndex(
