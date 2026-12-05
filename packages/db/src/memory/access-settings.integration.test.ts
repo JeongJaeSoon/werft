@@ -186,9 +186,10 @@ describe(`memory settings (${ENGINE})`, () => {
       },
     ]);
 
-    expect((await setCeiling(ws, admin, "read_only")).receiptId).toEqual(
-      expect.any(String),
-    );
+    expect(await setCeiling(ws, admin, "read_only")).toEqual({
+      outcome: "saved",
+      receiptId: expect.any(String),
+    });
     expect(await setCeiling(ws, admin, "read_only")).toEqual({
       outcome: "saved",
       receiptId: null,

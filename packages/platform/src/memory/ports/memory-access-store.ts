@@ -1,5 +1,5 @@
 import type { MemoryAccess, WorkspaceRole } from "@werft-ai/contracts";
-import type { Principal } from "../../access-control/policy.ts";
+import type { Principal } from "../../access-control/index.ts";
 
 export type SetAgentMemoryAccessResult =
   /** receiptId is null when the value was already the one asked for. */
