@@ -132,6 +132,81 @@ describe("discover", () => {
   });
 });
 
+describe("what the remote server sends that PostgreSQL cannot keep", () => {
+  const NUL = String.fromCharCode(0);
+  const LONE = "😀".charAt(0);
+
+  test("a NUL in the resource metadata's scopes_supported fails discovery as mcp_failed", async () => {
+    const { deps: d } = deps({
+      resource: { scopes_supported: [`read${NUL}`] },
+    });
+    expect(await reasonOf(discover(d, FAKE_MCP_URL))).toBe("mcp_failed");
+  });
+
+  test("a lone surrogate in the resource metadata's scopes_supported fails discovery as mcp_failed", async () => {
+    const { deps: d } = deps({
+      resource: { scopes_supported: [`read${LONE}`] },
+    });
+    expect(await reasonOf(discover(d, FAKE_MCP_URL))).toBe("mcp_failed");
+  });
+
+  test("a NUL in the authorization server's scopes_supported fails discovery as mcp_failed", async () => {
+    const { deps: d } = deps({
+      metadata: { scopes_supported: [`a${NUL}b`] },
+    });
+    expect(await reasonOf(discover(d, FAKE_MCP_URL))).toBe("mcp_failed");
+  });
+
+  test("a NUL in token_endpoint_auth_methods_supported fails discovery as mcp_failed", async () => {
+    const { deps: d } = deps({
+      metadata: { token_endpoint_auth_methods_supported: [`none${NUL}`] },
+    });
+    expect(await reasonOf(discover(d, FAKE_MCP_URL))).toBe("mcp_failed");
+  });
+
+  test("a NUL in the authorization_endpoint's query fails discovery as mcp_failed", async () => {
+    const { deps: d } = deps({
+      metadata: { authorization_endpoint: `${FAKE_ISSUER}/authorize?x=${NUL}` },
+    });
+    expect(await reasonOf(discover(d, FAKE_MCP_URL))).toBe("mcp_failed");
+  });
+
+  test("an emoji in a scope is text PostgreSQL keeps, so discovery answers", async () => {
+    const { deps: d } = deps({
+      resource: { scopes_supported: ["read", "😀"] },
+    });
+    expect((await discover(d, FAKE_MCP_URL)).oauth?.scopesSupported).toEqual([
+      "read",
+      "😀",
+    ]);
+  });
+
+  test("a NUL in the client id of a registration fails it as mcp_failed", async () => {
+    const { deps: d } = deps({
+      registration: () => ({ status: 201, json: { client_id: `c${NUL}1` } }),
+    });
+    const pin = (await discover(d, FAKE_MCP_URL)).oauth
+      ?.pin as WorkspaceMcpOAuthPin;
+    expect(
+      await reasonOf(registerClient(d, pin, "https://console.example.com/cb")),
+    ).toBe("mcp_failed");
+  });
+
+  test("a lone surrogate in the client secret of a registration fails it as mcp_failed", async () => {
+    const { deps: d } = deps({
+      registration: () => ({
+        status: 201,
+        json: { client_id: "c1", client_secret: `s${LONE}` },
+      }),
+    });
+    const pin = (await discover(d, FAKE_MCP_URL)).oauth
+      ?.pin as WorkspaceMcpOAuthPin;
+    expect(
+      await reasonOf(registerClient(d, pin, "https://console.example.com/cb")),
+    ).toBe("mcp_failed");
+  });
+});
+
 describe("registerClient and manualAuthMethod", () => {
   const pin = async (options: FakeRemoteOptions = {}) => {
     const { deps: d } = deps(options);
@@ -495,6 +570,38 @@ describe("exchangeCode", () => {
           })),
         ),
       ).toBe("credential_reflected");
+    }
+  });
+
+  test("a NUL in the granted scope of a token answer fails the exchange as mcp_failed", async () => {
+    expect(
+      await reasonOf(
+        exchange(() => ({
+          status: 200,
+          json: {
+            access_token: "a1",
+            token_type: "Bearer",
+            scope: `read${String.fromCharCode(0)}`,
+          },
+        })),
+      ),
+    ).toBe("mcp_failed");
+  });
+
+  test("a lone surrogate in the granted scope or the refresh token fails the exchange as mcp_failed", async () => {
+    const lone = "😀".charAt(0);
+    for (const extra of [
+      { scope: `read${lone}` },
+      { refresh_token: `r${lone}` },
+    ]) {
+      expect(
+        await reasonOf(
+          exchange(() => ({
+            status: 200,
+            json: { access_token: "a1", token_type: "Bearer", ...extra },
+          })),
+        ),
+      ).toBe("mcp_failed");
     }
   });
 

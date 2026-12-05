@@ -489,6 +489,74 @@ describe("OAuth", () => {
   });
 });
 
+describe("text PostgreSQL cannot keep", () => {
+  const NUL = String.fromCharCode(0);
+  const LONE = "😀".charAt(0);
+
+  test("a url with a NUL or a lone surrogate is refused as url_invalid before anything is sent", async () => {
+    const context = setup();
+    for (const url of [
+      `${FAKE_MCP_URL}?a=${NUL}`,
+      `${FAKE_MCP_URL}?a=${LONE}`,
+    ]) {
+      const expected = { code: "BAD_REQUEST", reason: "url_invalid" } as const;
+      expect(
+        await refusal(context.service.create(admin, { ...oauthBody, url })),
+      ).toEqual(expected);
+      expect(await refusal(context.service.discover(admin, url))).toEqual(
+        expected,
+      );
+    }
+    expect(context.remote.requests).toHaveLength(0);
+    expect((await context.service.list(admin)).items).toEqual([]);
+  });
+
+  test("metadata that cannot be stored fails the registration as mcp_failed and leaves no server", async () => {
+    for (const resource of [
+      { scopes_supported: [`read${NUL}`] },
+      { scopes_supported: [`read${LONE}`] },
+    ]) {
+      const context = setup({ remote: { resource } });
+      expect(await refusal(context.service.create(admin, oauthBody))).toEqual({
+        code: "BACKEND_UNAVAILABLE",
+        reason: "mcp_failed",
+      });
+      expect((await context.service.list(admin)).items).toEqual([]);
+    }
+  });
+
+  test("a granted scope that cannot be stored fails the callback as mcp_failed and connects nothing", async () => {
+    const context = setup({
+      remote: {
+        token: () => ({
+          status: 200,
+          json: {
+            access_token: "a1",
+            token_type: "Bearer",
+            scope: `read${NUL}`,
+          },
+        }),
+      },
+    });
+    const created = await context.service.create(admin, oauthBody);
+    const started = await context.service.startOAuth(admin, created.id);
+    const state =
+      new URL(started.authorization_url).searchParams.get("state") ?? "";
+    expect(
+      await refusal(
+        context.service.completeOAuth(admin, created.id, {
+          code: "example-code",
+          state,
+          iss: FAKE_ISSUER,
+        }),
+      ),
+    ).toEqual({ code: "BACKEND_UNAVAILABLE", reason: "mcp_failed" });
+    expect((await context.service.list(admin)).items[0]?.connection.state).toBe(
+      "none",
+    );
+  });
+});
+
 describe("refresh", () => {
   test("an access token about to expire is refreshed once under the lock", async () => {
     const context = setup();

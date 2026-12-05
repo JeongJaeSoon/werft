@@ -100,6 +100,68 @@ function listingRemote(listed: unknown[]) {
   };
 }
 
+/**
+ * `listingRemote` that also signs people in: its authorization server's
+ * answers are the usual ones, with `change` laid over them.
+ */
+function oauthRemote(
+  change: {
+    resource?: Record<string, unknown>;
+    metadata?: Record<string, unknown>;
+    registration?: Record<string, unknown>;
+    token?: Record<string, unknown>;
+  } = {},
+) {
+  const listing = listingRemote([{ name: "search" }]);
+  const issuer = "https://auth.example.com";
+  const json = (body: unknown, status = 200): OutboundResponse => ({
+    status,
+    text: JSON.stringify(body),
+    headers: new Headers({ "Content-Type": "application/json" }),
+  });
+  return {
+    allowsUrl: () => true,
+    http: async (request: OutboundRequest) => {
+      const at = `${request.method} ${request.url}`;
+      if (
+        at ===
+        "GET https://mcp.example.com/.well-known/oauth-protected-resource/v1/mcp"
+      ) {
+        return json({
+          resource: MCP_URL,
+          authorization_servers: [issuer],
+          scopes_supported: ["read"],
+          ...change.resource,
+        });
+      }
+      if (at === `GET ${issuer}/.well-known/oauth-authorization-server`) {
+        return json({
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          registration_endpoint: `${issuer}/register`,
+          code_challenge_methods_supported: ["S256"],
+          ...change.metadata,
+        });
+      }
+      if (at === `POST ${issuer}/register`) {
+        return json({ client_id: "dcr-client", ...change.registration }, 201);
+      }
+      if (at === `POST ${issuer}/token`) {
+        return json({
+          access_token: FAKE_ACCESS,
+          token_type: "Bearer",
+          refresh_token: FAKE_REFRESH,
+          expires_in: 3600,
+          scope: "read",
+          ...change.token,
+        });
+      }
+      return listing.http(request);
+    },
+  };
+}
+
 integration("workspace MCP servers on PostgreSQL", () => {
   let database: TempDatabase;
   let pool: Pool;
@@ -1083,6 +1145,247 @@ integration("workspace MCP servers on PostgreSQL", () => {
       .from(workspaceMcpServers)
       .where(eq(workspaceMcpServers.id, registered.id));
     expect(row?.unlistable).toEqual(expected);
+  });
+
+  function serviceSigningIn(remote: ReturnType<typeof oauthRemote>) {
+    return createWorkspaceMcpService({
+      authorization: createAuthorizationPolicy(),
+      store,
+      secretStoreOn: true,
+      remote,
+      serverUrlProblem: () => null,
+      serverNetwork: async () => ({ network: "public" }),
+      redirectUriFor: (id) => `https://console.example.com/mcp/${id}/callback`,
+    });
+  }
+
+  const serversOf = (ws: string) =>
+    db
+      .select({
+        id: workspaceMcpServers.id,
+        oauth: workspaceMcpServers.oauth,
+      })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.workspaceId, ws));
+
+  test("a lone surrogate in a tool's description registers and reads again, stored as U+FFFD", async () => {
+    const { ws, admin } = await team();
+    const lone = "😀".charAt(0);
+    const service = serviceListing([
+      { name: "search", description: `a${lone}b${lone}` },
+    ]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const registered = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "bearer",
+      token: FAKE_BEARER,
+    });
+    for (const answered of [
+      registered,
+      await service.refreshTools(caller, registered.id),
+    ]) {
+      expect(
+        answered.tools.map((tool) => [tool.name, tool.description]),
+      ).toEqual([["search", `a${FFFD}b${FFFD}`]]);
+    }
+    const [row] = await db
+      .select({ tools: workspaceMcpServers.tools })
+      .from(workspaceMcpServers)
+      .where(eq(workspaceMcpServers.id, registered.id));
+    expect(row?.tools).toEqual([
+      { name: "search", description: `a${FFFD}b${FFFD}` },
+    ]);
+  });
+
+  test("a url with a NUL is refused as a bad request and no server is stored", async () => {
+    const { ws, admin } = await team();
+    const service = serviceListing([{ name: "search" }]);
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    for (const url of [
+      `${MCP_URL}?a=${NUL}`,
+      `https://mcp.example.com/${NUL}`,
+    ]) {
+      await expect(
+        service.create(caller, {
+          name: "tracker",
+          url,
+          auth_kind: "bearer",
+          token: FAKE_BEARER,
+        }),
+      ).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+        details: { reason_code: "url_invalid" },
+      });
+    }
+    expect(await serversOf(ws)).toEqual([]);
+  });
+
+  test("a NUL in the metadata's scopes_supported fails an OAuth registration as mcp_failed and stores no server", async () => {
+    const { ws, admin } = await team();
+    const service = serviceSigningIn(
+      oauthRemote({ resource: { scopes_supported: [`read${NUL}`] } }),
+    );
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    await expect(
+      service.create(caller, {
+        name: "tracker",
+        url: MCP_URL,
+        auth_kind: "oauth",
+      }),
+    ).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "mcp_failed" },
+    });
+    expect(await serversOf(ws)).toEqual([]);
+  });
+
+  test("a lone surrogate in the metadata's scopes_supported fails an OAuth registration as mcp_failed and stores no server", async () => {
+    const { ws, admin } = await team();
+    const service = serviceSigningIn(
+      oauthRemote({
+        metadata: { scopes_supported: [`read${"😀".charAt(0)}`] },
+      }),
+    );
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    await expect(
+      service.create(caller, {
+        name: "tracker",
+        url: MCP_URL,
+        auth_kind: "oauth",
+      }),
+    ).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "mcp_failed" },
+    });
+    expect(await serversOf(ws)).toEqual([]);
+  });
+
+  test("a NUL in the authorization_endpoint's query and in token_endpoint_auth_methods_supported fail an OAuth registration as mcp_failed", async () => {
+    const { ws, admin } = await team();
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    for (const metadata of [
+      { authorization_endpoint: `https://auth.example.com/authorize?x=${NUL}` },
+      { token_endpoint_auth_methods_supported: [`none${NUL}`] },
+    ]) {
+      await expect(
+        serviceSigningIn(oauthRemote({ metadata })).create(caller, {
+          name: "tracker",
+          url: MCP_URL,
+          auth_kind: "oauth",
+        }),
+      ).rejects.toMatchObject({
+        code: "BACKEND_UNAVAILABLE",
+        details: { reason_code: "mcp_failed" },
+      });
+    }
+    expect(await serversOf(ws)).toEqual([]);
+  });
+
+  test("a NUL in the client id of a registration fails the sign-in start as mcp_failed and the pin keeps no client", async () => {
+    const { ws, admin } = await team();
+    const service = serviceSigningIn(
+      oauthRemote({ registration: { client_id: `c${NUL}1` } }),
+    );
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const created = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "oauth",
+    });
+    await expect(service.startOAuth(caller, created.id)).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "mcp_failed" },
+    });
+    const [row] = await serversOf(ws);
+    expect(row?.oauth?.client).toBeNull();
+  });
+
+  test("a NUL in the scope of the token answer fails the callback as mcp_failed and leaves the server unconnected", async () => {
+    const { ws, admin } = await team();
+    const service = serviceSigningIn(
+      oauthRemote({ token: { scope: `read${NUL}` } }),
+    );
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const created = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "oauth",
+    });
+    const started = await service.startOAuth(caller, created.id);
+    const state =
+      new URL(started.authorization_url).searchParams.get("state") ?? "";
+    await expect(
+      service.completeOAuth(caller, created.id, {
+        code: "example-code",
+        state,
+      }),
+    ).rejects.toMatchObject({
+      code: "BACKEND_UNAVAILABLE",
+      details: { reason_code: "mcp_failed" },
+    });
+    const [connection] = await db
+      .select({
+        state: workspaceMcpConnections.state,
+        grantedScope: workspaceMcpConnections.grantedScope,
+      })
+      .from(workspaceMcpConnections)
+      .where(eq(workspaceMcpConnections.serverId, created.id));
+    expect(connection).toEqual({ state: "none", grantedScope: null });
+  });
+
+  test("a clean OAuth sign-in through the same remote connects and keeps its scope", async () => {
+    const { ws, admin } = await team();
+    const service = serviceSigningIn(oauthRemote());
+    const caller = callerFor(
+      userPrincipal(admin, ws, "admin"),
+      { kind: "web" },
+      randomUUID(),
+    );
+    const created = await service.create(caller, {
+      name: "tracker",
+      url: MCP_URL,
+      auth_kind: "oauth",
+    });
+    const started = await service.startOAuth(caller, created.id);
+    const state =
+      new URL(started.authorization_url).searchParams.get("state") ?? "";
+    const server = await service.completeOAuth(caller, created.id, {
+      code: "example-code",
+      state,
+    });
+    expect(server.connection).toMatchObject({
+      state: "active",
+      granted_scope: "read",
+    });
   });
 
   test("a new token whose tools cannot be stored leaves the existing server in place", async () => {

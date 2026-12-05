@@ -5,6 +5,7 @@ import {
   type DeleteWorkspaceMcpServerResponse,
   type DisconnectWorkspaceMcpServerResponse,
   type DiscoverWorkspaceMcpServerResponse,
+  isStorableIdentifier,
   type PutWorkspaceMcpBearerTokenRequest,
   type PutWorkspaceMcpOAuthClientRequest,
   type PutWorkspaceMcpToolsRequest,
@@ -303,6 +304,12 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
   }
 
   function checkUrl(url: string): void {
+    if (!isStorableIdentifier(url)) {
+      throw refused(
+        "url_invalid",
+        "The URL may hold no control character or lone surrogate",
+      );
+    }
     if (!URL.canParse(url))
       throw refused("url_invalid", "The URL is not a URL");
     const parsed = new URL(url);
