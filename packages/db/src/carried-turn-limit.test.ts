@@ -4,6 +4,10 @@ import {
   type RegisterPendingRequest,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
+import type {
+  QueueOwnerKey,
+  QueueSourceKey,
+} from "@werft-ai/contracts/queue-keys";
 import {
   type Caller,
   callerLimitedError,
@@ -279,6 +283,43 @@ async function sessionRow(sessionId: string) {
   return row;
 }
 
+/** Where a turn stands in line as stored, and whether it joined the line at the time of this read. */
+async function placeOf(sessionId: string, sequence: number) {
+  const [row] = await db
+    .select({
+      owner: turns.queueOwner,
+      source: turns.queueSource,
+      since: turns.queueSince,
+    })
+    .from(turns)
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, sequence)));
+  if (!row) throw new Error(`no turn ${sequence}`);
+  return {
+    owner: row.owner as string | null,
+    source: row.source as string | null,
+    joinedNow:
+      row.since !== null && Math.abs(row.since.getTime() - Date.now()) < 60_000,
+  };
+}
+
+/**
+ * Sets the first turn's place in line, from long ago. With none, it is as a
+ * turn stored before the columns were kept.
+ */
+async function placeFirstTurn(
+  asking: Asking,
+  place: { owner: string; source: string } | null,
+) {
+  await db
+    .update(turns)
+    .set({
+      queueOwner: (place?.owner ?? null) as QueueOwnerKey | null,
+      queueSource: (place?.source ?? null) as QueueSourceKey | null,
+      queueSince: place === null ? null : new Date("2020-01-01T00:00:00Z"),
+    })
+    .where(eq(turns.id, asking.turnRowId));
+}
+
 /** The request settled cancelled, its answer's receipt an input refusal. */
 async function expectAnswerRefused(asking: Asking) {
   const [row] = await db
@@ -439,6 +480,37 @@ describe("a parked turn carried on once a caller limit refuses its requester", (
 // The resumes the existing "closed by resume" cases skip: they close the
 // group on an active session, never through a resume from a person's pause or
 // from stopped.
+describe("the turn that carries a parked turn on, in line", () => {
+  test("keeps the parked turn's owner and source, and joins the line now", async () => {
+    const asking = await askingSession();
+    const agentId = crypto.randomUUID();
+    const keyId = crypto.randomUUID();
+    await placeFirstTurn(asking, {
+      owner: `agent:${agentId}`,
+      source: `key:${keyId}`,
+    });
+    await asking.park();
+    expect((await asking.answer()).resumed).toBe(true);
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `agent:${agentId}`,
+      source: `key:${keyId}`,
+      joinedNow: true,
+    });
+  });
+
+  test("a parked turn stored with none has them read from its requester", async () => {
+    const asking = await askingSession();
+    await placeFirstTurn(asking, null);
+    await asking.park();
+    expect((await asking.answer()).resumed).toBe(true);
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `user:${asking.by.actor?.userId}`,
+      source: "chat",
+      joinedNow: true,
+    });
+  });
+});
+
 describe("a resume carries a parked turn on", () => {
   const resume = async (asking: Asking, from: "paused" | "stopped") => {
     await asking.answer();
@@ -833,6 +905,46 @@ describe("a push's follow-up", () => {
     expect(await queueHeld(asking, pushRequestId)).toBe(1);
     expect(await turnCount(asking.sessionId)).toBe(2);
   });
+
+  test("held to a turn's end: in the line of the person whose turn asked for the push, from now", async () => {
+    const asking = await askingSession();
+    const pushRequestId = await pushOf(asking);
+    expect(await queueHeld(asking, pushRequestId)).toBe(1);
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `user:${asking.by.actor?.userId}`,
+      source: "chat",
+      joinedNow: true,
+    });
+  });
+
+  test("queued at once: in the line of the person whose turn asked for the push, from now", async () => {
+    const asking = await askingSession();
+    const pushRequestId = await pushOf(asking);
+    expect((await queueNow(asking, pushRequestId)).outcome).toBe("accepted");
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `user:${asking.by.actor?.userId}`,
+      source: "chat",
+      joinedNow: true,
+    });
+  });
+
+  test("held to a turn's end, the asking turn not found: in the agent's own line, from chat", async () => {
+    const asking = await askingSession();
+    const pushRequestId = await pushOf(asking);
+    await client.query("DELETE FROM push_intents");
+    const releaseId = (await sessionRow(asking.sessionId)).agentReleaseId;
+    if (releaseId === null) throw new Error("no release");
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    expect(await queueHeld(asking, pushRequestId)).toBe(1);
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `agent:${release?.agentId}`,
+      source: "chat",
+      joinedNow: true,
+    });
+  });
 });
 
 describe("start_fresh on an unknown turn", () => {
@@ -946,6 +1058,33 @@ describe("start_fresh on an unknown turn", () => {
     expect(
       replay.outcome === "replayed" ? replay.response.refused : null,
     ).toBeUndefined();
+  });
+
+  test("runs it again in the first run's owner and source, and joins the line now", async () => {
+    const asking = await unknownTurn();
+    const agentId = crypto.randomUUID();
+    const keyId = crypto.randomUUID();
+    await placeFirstTurn(asking, {
+      owner: `agent:${agentId}`,
+      source: `key:${keyId}`,
+    });
+    expect((await startFresh(asking)).outcome).toBe("accepted");
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `agent:${agentId}`,
+      source: `key:${keyId}`,
+      joinedNow: true,
+    });
+  });
+
+  test("a first run stored with none has them read from its requester", async () => {
+    const asking = await unknownTurn();
+    await placeFirstTurn(asking, null);
+    expect((await startFresh(asking)).outcome).toBe("accepted");
+    expect(await placeOf(asking.sessionId, 2)).toEqual({
+      owner: `user:${asking.by.actor?.userId}`,
+      source: "chat",
+      joinedNow: true,
+    });
   });
 
   test("runs it again as before without one", async () => {

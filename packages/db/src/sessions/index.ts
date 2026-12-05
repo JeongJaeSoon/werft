@@ -55,6 +55,7 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export { newTurnQueue } from "./queue-keys.ts";
 export {
   insertRequestReceipt,
   insertSystemReceipt,
