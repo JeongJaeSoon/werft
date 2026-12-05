@@ -1,3 +1,4 @@
+import { surfaceOutboxKindsSentBy } from "../ports/surface-outbox-store.ts";
 import type { Approvable } from "../surface/ports/approvable.ts";
 import type { ClaimedOutboxRow } from "../surface/ports/delivery.ts";
 import {
@@ -18,11 +19,15 @@ export type ApprovableSubject<Row = ClaimedOutboxRow> = DeliverySubject<Row> & {
 export function describeApprovableContract<Row>(
   make: () => Promise<ApprovableSubject<Row>>,
 ) {
-  describeDeliveryContract("Approvable", ["input_notice"], async () => {
-    const subject = await make();
-    return {
-      subject,
-      deliver: (input) => subject.approvable.requestDecision(input),
-    };
-  });
+  describeDeliveryContract(
+    "Approvable",
+    surfaceOutboxKindsSentBy("decision"),
+    async () => {
+      const subject = await make();
+      return {
+        subject,
+        deliver: (input) => subject.approvable.requestDecision(input),
+      };
+    },
+  );
 }
