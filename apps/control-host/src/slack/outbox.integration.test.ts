@@ -1277,7 +1277,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       outbox.readerLocale({
         workspaceId: fixture.workspaceId,
         teamId: TEAM,
-        slackUserId,
+        surfaceUserId: slackUserId,
       });
     await db.update(users).set({ locale: null });
     expect(await reader(PERSON)).toBeNull();
@@ -1296,7 +1296,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       await outbox.readerLocale({
         workspaceId: randomUUID(),
         teamId: TEAM,
-        slackUserId: PERSON,
+        surfaceUserId: PERSON,
       }),
     ).toBeNull();
   });
@@ -1916,12 +1916,12 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         outbox().enqueue({
           workspaceId: fixture.workspaceId,
           agentId: fixture.agentId,
-          slackAppId: fixture.slackAppId,
+          appId: fixture.slackAppId,
           installationId: mirrorsInstallation,
           kind: "reply",
           channelId: CHANNEL,
           threadTs: "100.000100",
-          slackUserId: null,
+          surfaceUserId: null,
           sessionId: null,
           sessionLinkId: null,
           body: { text: "done" },
@@ -2165,12 +2165,12 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         outbox().enqueue({
           workspaceId: fixture.workspaceId,
           agentId: fixture.agentId,
-          slackAppId: fixture.slackAppId,
+          appId: fixture.slackAppId,
           installationId,
           kind: "reply",
           channelId: CHANNEL,
           threadTs: "",
-          slackUserId: null,
+          surfaceUserId: null,
           sessionId: null,
           sessionLinkId: null,
           body: { text: "held answer" },
@@ -3053,11 +3053,11 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
       const late = {
         workspaceId: reply.workspaceId,
         agentId: reply.agentId,
-        slackAppId: reply.slackAppId,
+        appId: reply.slackAppId,
         installationId: reply.installationId,
         channelId: reply.channelId,
         threadTs: reply.threadTs,
-        slackUserId: null,
+        surfaceUserId: null,
         sessionId,
         sessionLinkId: link.id,
         body: { text: "late" },
@@ -3691,7 +3691,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         sessionId,
         requestId: "toolu:1",
         channelId: card.channelId,
-        slackTs: card.ts,
+        messageTs: card.ts,
       });
     const open = await cardOf();
     expect(open).toMatchObject({
@@ -3706,7 +3706,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         sessionId,
         requestId: "toolu:1",
         channelId: card.channelId,
-        slackTs: "1.000000",
+        messageTs: "1.000000",
       }),
     ).toBeNull();
     expect((await rows()).map((row) => [row.kind, row.dedupeKey])).toEqual([
@@ -5192,19 +5192,19 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
     await answerOn("slack", actorId, { decision: "deny" });
     // The press path: mark its own card, draw it now.
     expect(
-      await cards().markDueAt({ channelId: CHANNEL, slackTs: card.ts }),
+      await cards().markDueAt({ channelId: CHANNEL, messageTs: card.ts }),
     ).toBe(true);
     expect(
-      await settler({ only: { channelId: CHANNEL, slackTs: card.ts } }),
+      await settler({ only: { channelId: CHANNEL, messageTs: card.ts } }),
     ).toMatchObject({ sent: 1 });
     expect(lines(updated()[0]?.blocks ?? [])[0]).toStartWith(
       `:no_entry_sign: *거부됨* · <@${PERSON}>`,
     );
     await outboxPass();
     // Pressed again after it settled: drawn the same, so nothing is sent.
-    await cards().markDueAt({ channelId: CHANNEL, slackTs: card.ts });
+    await cards().markDueAt({ channelId: CHANNEL, messageTs: card.ts });
     expect(
-      await settler({ only: { channelId: CHANNEL, slackTs: card.ts } }),
+      await settler({ only: { channelId: CHANNEL, messageTs: card.ts } }),
     ).toMatchObject({ sent: 0, skipped: 1 });
     expect(updated()).toHaveLength(1);
   });
@@ -5447,10 +5447,10 @@ describe.each(ENGINES)("the Slack card settle on %s", (engine) => {
   test("a press and a pass at once write the card once", async () => {
     const { card, actorId } = await cardThread();
     await answerOn("web", actorId, { decision: "allow" });
-    await cards().markDueAt({ channelId: CHANNEL, slackTs: card.ts });
+    await cards().markDueAt({ channelId: CHANNEL, messageTs: card.ts });
     const passes = await Promise.all([
       settler(),
-      settler({ only: { channelId: CHANNEL, slackTs: card.ts } }),
+      settler({ only: { channelId: CHANNEL, messageTs: card.ts } }),
       settler(),
     ]);
     expect(passes.reduce((sum, pass) => sum + pass.sent, 0)).toBe(1);
@@ -6486,12 +6486,12 @@ describe.each(ENGINES)("closing a closed session's link on %s", (engine) => {
     const entry = {
       workspaceId: reply.workspaceId,
       agentId: reply.agentId,
-      slackAppId: reply.slackAppId,
+      appId: reply.slackAppId,
       installationId: reply.installationId,
       kind: "failure_notice" as const,
       channelId: reply.channelId,
       threadTs: reply.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId,
       sessionLinkId: link.id,
       body: { text: "late" },
@@ -6617,12 +6617,12 @@ describe.each(ENGINES)("a reaction on %s", (engine) => {
     return createPostgresSlackOutboxStore(db).enqueue({
       workspaceId: link.workspaceId,
       agentId: link.agentId,
-      slackAppId: app.id,
+      appId: app.id,
       installationId: link.installationId,
       kind: "reaction",
       channelId,
       threadTs: THREAD,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: link.sessionId,
       sessionLinkId: link.id,
       body: { text: "" },
@@ -6773,12 +6773,12 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
     return createPostgresSlackOutboxStore(db).enqueue({
       workspaceId: link.workspaceId,
       agentId: link.agentId,
-      slackAppId: app.id,
+      appId: app.id,
       installationId: link.installationId,
       kind: "progress",
       channelId: link.channelId,
       threadTs: link.threadId,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: link.sessionId,
       sessionLinkId: link.id,
       body: { text: value },
@@ -7069,12 +7069,12 @@ describe.each(ENGINES)("a progress message on %s", (engine) => {
     await createPostgresSlackOutboxStore(db).enqueue({
       workspaceId: row.workspaceId,
       agentId: row.agentId,
-      slackAppId: row.slackAppId,
+      appId: row.slackAppId,
       installationId: randomUUID(),
       kind: "progress",
       channelId: row.channelId,
       threadTs: row.threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId: null,
       sessionLinkId: null,
       body: { text: "elsewhere" },
@@ -8517,12 +8517,12 @@ describe.each(ENGINES)("a DM's thread on %s", (engine) => {
     ) => ({
       workspaceId: fixture.workspaceId,
       agentId: fixture.agentId,
-      slackAppId: fixture.slackAppId,
+      appId: fixture.slackAppId,
       installationId: link.installationId,
       kind,
       channelId: DM,
       threadTs,
-      slackUserId: null,
+      surfaceUserId: null,
       sessionId,
       sessionLinkId: link.id,
       body: { text: "x" },

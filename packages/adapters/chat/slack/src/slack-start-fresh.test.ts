@@ -89,7 +89,7 @@ test("the offer goes before a budget refusal recorded on the turn", async () => 
       budgetRefusal: { owner: "user", first: false },
     }),
   ]);
-  expect(row?.slackUserId).toBeNull();
+  expect(row?.surfaceUserId).toBeNull();
   expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.startFresh);
 });
 

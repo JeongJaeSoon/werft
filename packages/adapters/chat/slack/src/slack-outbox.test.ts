@@ -25,10 +25,10 @@ describe("settleSlackCards", () => {
         id,
         claimToken: `token-${id}`,
         workspaceId: "w",
-        slackAppId: "A",
+        appId: "A",
         sessionId: "s",
         channelId: "C",
-        slackTs: `1.${id}`,
+        messageTs: `1.${id}`,
         dedupeKey: `prompt:s:${id}`,
         body: { text: "card" },
         rendered: "open",
@@ -100,7 +100,7 @@ describe("createOutboxSlackNoticeSink", () => {
       {
         workspaceId: "ws-1",
         teamId: "T0ACME",
-        slackUserId: "U0A",
+        surfaceUserId: "U0A",
         agentId: "agent-1",
       },
     ]);
@@ -194,11 +194,11 @@ describe("createOutboxSlackNoticeSink", () => {
       ] as const) {
         const { row, asked } = await stopLine(locale, message, "U0A");
         expect(asked).toEqual([
-          { workspaceId: "ws-1", teamId: "T0ACME", slackUserId: "U0A" },
+          { workspaceId: "ws-1", teamId: "T0ACME", surfaceUserId: "U0A" },
         ]);
         expect(row).toMatchObject({
           kind: "failure_notice",
-          slackUserId: null,
+          surfaceUserId: null,
           body: { text: SLACK_NOTICE_MESSAGES[locale][message], locale },
         });
       }

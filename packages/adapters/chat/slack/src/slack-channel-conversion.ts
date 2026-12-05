@@ -3,7 +3,7 @@ import {
   type AgentIdentityStore,
   agentForSlackEvent,
   type ChannelKindNow,
-  type SurfaceBindingStore,
+  type SurfaceChannelLifecycle,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import type { SlackBotApi } from "./slack-config-api.ts";
@@ -29,7 +29,7 @@ const conversionSchema = z.object({
  */
 export function createSlackChannelConversionHandler(deps: {
   agents: Pick<AgentIdentityStore, "resolveSlackEvent">;
-  bindings: Pick<SurfaceBindingStore, "channelKindChanged">;
+  bindings: Pick<SurfaceChannelLifecycle, "channelKindChanged">;
   slack: Pick<SlackBotApi, "channelKind">;
   /** The app's bot token from the secret store; null when it has none. */
   botToken(workspaceId: string, slackAppId: string): Promise<string | null>;

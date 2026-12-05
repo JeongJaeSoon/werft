@@ -90,7 +90,7 @@ test("how the turn ended decides its notice: a budget refusal recorded before th
     }),
   ]);
   expect(row?.kind).toBe("failure_notice");
-  expect(row?.slackUserId).toBeNull();
+  expect(row?.surfaceUserId).toBeNull();
   expect(row?.body.text).toBe(SLACK_NOTICE_MESSAGES.ko.ownershipLost);
   expect(buttons(row?.body.blocks)[0]?.action_id).toBe(
     SLACK_INTERACTION_ACTIONS.turnContinue,

@@ -164,6 +164,7 @@ import {
   mirrorFailed,
   mirrorPosted,
 } from "./slack-input-holds.ts";
+import { entry, rowOf } from "./slack-outbox-entry.ts";
 import { ms, type Raw, released } from "./slack-shared.ts";
 import {
   createPostgresSlackThreadStatusStore,
@@ -219,28 +220,6 @@ const completedWaits = (turn: WaitingTurnAlias, link: SQL) => sql`(
 // it never owes its reply. Those stay ended, so this holds once true.
 const completedPassed = (turn: PassedTurnAlias, link: SQL) => sql`(
   ${turnCompleted(turn)} AND ${reportsWorkOnly(link)} AND ${laterTurnEnded(turn)})`;
-
-const entry = {
-  workspaceId: t.workspaceId,
-  agentId: t.agentId,
-  slackAppId: t.slackAppId,
-  installationId: t.installationId,
-  kind: t.kind,
-  channelId: t.channelId,
-  threadTs: t.threadTs,
-  slackUserId: t.slackUserId,
-  sessionId: t.sessionId,
-  sessionLinkId: t.sessionLinkId,
-  body: t.body,
-  dedupeKey: t.dedupeKey,
-  sources: t.sources,
-  sourcesTurn: t.sourcesTurn,
-  inputId: t.inputId,
-  correlationId: t.correlationId,
-  heldForInputId: t.heldForInputId,
-  progressKey: t.progressKey,
-  conversationTurnId: t.conversationTurnId,
-};
 
 // The fence alone, with no lease test: a claimed row whose lease ran out is
 // either reclaimed (a new token) or, mid-send, moved to `uncertain` (no
@@ -741,7 +720,7 @@ function createPostgresSlackCardSettleStore(
     async markDueAt(card) {
       return (
         (await markDueWhere(
-          sql`o.channel_id = ${card.channelId} AND o.slack_ts = ${card.slackTs}`,
+          sql`o.channel_id = ${card.channelId} AND o.slack_ts = ${card.messageTs}`,
         )) > 0
       );
     },
@@ -805,7 +784,7 @@ function createPostgresSlackCardSettleStore(
                 OR o.settle_lease_expires_at + ${ms(graceMs)} <= now())
               AND (o.settle_next_at IS NULL OR o.settle_next_at <= now())
               AND (o.settle_state = 'due' OR o.settle_uncertain_latest_at IS NOT NULL)
-              ${only === undefined ? sql`` : sql`AND o.channel_id = ${only.channelId} AND o.slack_ts = ${only.slackTs}`}
+              ${only === undefined ? sql`` : sql`AND o.channel_id = ${only.channelId} AND o.slack_ts = ${only.messageTs}`}
             ORDER BY o.settle_next_at NULLS FIRST, o.seq
             LIMIT ${limit}
             FOR UPDATE OF o SKIP LOCKED
@@ -824,10 +803,10 @@ function createPostgresSlackCardSettleStore(
           id: row.id as string,
           claimToken: row.settle_claim_token as string,
           workspaceId: row.workspace_id as string,
-          slackAppId: row.slack_app_id as string,
+          appId: row.slack_app_id as string,
           sessionId: (row.session_id as string | null) ?? null,
           channelId: row.channel_id as string,
-          slackTs: row.slack_ts as string,
+          messageTs: row.slack_ts as string,
           dedupeKey: row.dedupe_key as string,
           body: row.body as SurfaceCardClaim["body"],
           rendered: (row.settle_rendered as SurfaceCardRendered | null) ?? null,
@@ -1090,7 +1069,7 @@ export function createPostgresSlackOutboxStore(
         }
         const [row] = await tx
           .insert(t)
-          .values({ ...input, ...place, sources, id: randomUUID() })
+          .values({ ...rowOf(input), ...place, sources, id: randomUUID() })
           .onConflictDoNothing({ target: t.dedupeKey })
           .returning({ id: t.id });
         return row ? "enqueued" : "duplicate";
@@ -1108,7 +1087,7 @@ export function createPostgresSlackOutboxStore(
             eq(linkedAccounts.workspaceId, reader.workspaceId),
             eq(linkedAccounts.provider, "slack"),
             eq(linkedAccounts.externalTenant, reader.teamId),
-            eq(linkedAccounts.externalUserId, reader.slackUserId),
+            eq(linkedAccounts.externalUserId, reader.surfaceUserId),
             ne(linkedAccounts.status, "revoked"),
           ),
         )
@@ -2243,7 +2222,7 @@ export function createPostgresSlackOutboxStore(
             eq(t.sessionId, input.sessionId.toLowerCase()),
             eq(t.kind, "input_notice"),
             eq(t.channelId, input.channelId),
-            eq(t.slackTs, input.slackTs),
+            eq(t.slackTs, input.messageTs),
           ),
         )
         .limit(1);
@@ -2285,7 +2264,7 @@ export function createPostgresSlackOutboxStore(
       return row ?? null;
     },
 
-    async postedCard({ sessionId, agentId, channelId, slackTs, card }) {
+    async postedCard({ sessionId, agentId, channelId, messageTs, card }) {
       if (!UUID.test(sessionId)) return null;
       const l = sessionLinks;
       // slackPromptDedupeKey and slackTurnDedupeKey, under the row's own link.
@@ -2312,7 +2291,7 @@ export function createPostgresSlackOutboxStore(
             eq(t.sessionId, sessionId.toLowerCase()),
             eq(t.kind, kind),
             eq(t.channelId, channelId),
-            eq(t.slackTs, slackTs),
+            eq(t.slackTs, messageTs),
             sql`${t.dedupeKey} = ${prefix}::text || ${t.sessionLinkId}::text || ${suffix}::text`,
             // A revoked link takes no more input (as a message there).
             isNull(l.revokedAt),
@@ -2340,7 +2319,7 @@ export function createPostgresSlackOutboxStore(
             sql`starts_with(${t.dedupeKey}, ${prefix}::text)`,
             sql`right(${t.dedupeKey}, length(${suffix}::text)) = ${suffix}::text`,
             sql`length(${t.dedupeKey}) = length(${prefix}::text) + 36 + length(${suffix}::text)`,
-            sql`((${t.sessionLinkId} IS NULL AND ${t.slackTs} = ${slackTs}) OR (${t.slackTs} IS NULL AND (${t.status} IN ('sending', 'uncertain') OR (${t.status} = 'failed' AND ${t.errorCode} = 'missing_ts'))))`,
+            sql`((${t.sessionLinkId} IS NULL AND ${t.slackTs} = ${messageTs}) OR (${t.slackTs} IS NULL AND (${t.status} IN ('sending', 'uncertain') OR (${t.status} = 'failed' AND ${t.errorCode} = 'missing_ts'))))`,
           ),
         )
         .limit(1);
