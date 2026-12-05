@@ -2207,6 +2207,24 @@ export class WorkerHost {
         noteTurnCoAuthor(claim, input.co_author);
       }
     }
+    // A turn without memory never runs beside a folder it could read: one
+    // that cannot be taken out is not started. Left open, and this attempt
+    // stops, as for the trailer files above.
+    if (this.memoryDirectory !== undefined && input.memory_access === "off") {
+      try {
+        this.options.memory?.turnStarts("off");
+      } catch (error) {
+        const reason = describe(error);
+        this.logger.warn("worker.memory.not_cleared", {
+          turn_id: input.turn_id,
+          reason,
+        });
+        this.fail(
+          `The memory folder could not be taken out for a turn without memory: ${reason}`,
+        );
+        return;
+      }
+    }
     this.scope.turn_id = input.turn_id;
     // The same input must carry the same uuid on every delivery: that is what
     // lets the engine deduplicate a turn it already saw after a crash.
@@ -2246,8 +2264,8 @@ export class WorkerHost {
     let settledAs: Settlement | undefined;
     try {
       // An input that says nothing of it comes from an older control host:
-      // the folder stays closed.
-      if (this.memoryDirectory !== undefined) {
+      // the folder stays closed. An off turn's folder was taken out above.
+      if (this.memoryDirectory !== undefined && input.memory_access !== "off") {
         try {
           this.options.memory?.turnStarts(input.memory_access);
         } catch (error) {
