@@ -337,7 +337,13 @@ describe("session data rollups", () => {
         client,
         `EXPLAIN SELECT count(*) FROM turns WHERE status = '${status}'`,
       );
-      expect(JSON.stringify(plan)).toContain("turns_unsettled_status_idx");
+      // The queued turns per owner are a partial index of the same queued
+      // rows, which a queued count may read instead.
+      expect(JSON.stringify(plan)).toMatch(
+        status === "queued"
+          ? /turns_(unsettled_status|queued_owner)_idx/
+          : /turns_unsettled_status_idx/,
+      );
     }
   });
 });
