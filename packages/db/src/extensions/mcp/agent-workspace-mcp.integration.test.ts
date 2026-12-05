@@ -301,6 +301,78 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
     expect(await onOf(owner, agentId)).toEqual([tracker, wiki, notes].sort());
   });
 
+  test("a save with seen_server_ids leaves a server the client never saw as it is", async () => {
+    const { agentId, workspaceId, owner, tracker, wiki } = await setup();
+    // The tab was opened with tracker and wiki; notes is added afterwards.
+    const notes = await server(workspaceId, "notes", ["read"]);
+    const saved = await service().put(owner, agentId, {
+      server_ids: [tracker],
+      seen_server_ids: [tracker, wiki],
+    });
+    expect(saved.servers.items.map((row) => [row.name, row.on])).toEqual([
+      ["notes", true],
+      ["tracker", true],
+      ["wiki", false],
+    ]);
+    expect(await onOf(owner, agentId)).toEqual([notes, tracker].sort());
+    const [receipt] = await receiptsOf(agentId);
+    expect(receipt?.result).toEqual({
+      agent_id: agentId,
+      before: [
+        { id: notes, name: "notes" },
+        { id: tracker, name: "tracker" },
+        { id: wiki, name: "wiki" },
+      ],
+      after: [
+        { id: notes, name: "notes" },
+        { id: tracker, name: "tracker" },
+      ],
+    });
+
+    // The same save again changes nothing and writes no receipt.
+    const again = await service().put(owner, agentId, {
+      server_ids: [tracker],
+      seen_server_ids: [tracker, wiki],
+    });
+    expect(again.receipt_id).toBeNull();
+    expect(await receiptsOf(agentId)).toHaveLength(1);
+
+    // A server off already and outside the seen list stays off.
+    const next = await service().put(owner, agentId, {
+      server_ids: [tracker],
+      seen_server_ids: [tracker],
+    });
+    expect(next.receipt_id).toBeNull();
+    expect(await onOf(owner, agentId)).toEqual([notes, tracker].sort());
+  });
+
+  test("a server named in server_ids is on whether or not it was seen; seen_server_ids names an id once", async () => {
+    const { agentId, owner, tracker, wiki } = await setup();
+    await service().put(owner, agentId, { server_ids: [] });
+    const saved = await service().put(owner, agentId, {
+      server_ids: [wiki],
+      seen_server_ids: [tracker],
+    });
+    expect(saved.receipt_id).not.toBeNull();
+    expect(await onOf(owner, agentId)).toEqual([wiki]);
+    expect(
+      await refusal(
+        service().put(owner, agentId, {
+          server_ids: [],
+          seen_server_ids: [tracker, tracker.toUpperCase()],
+        }),
+      ),
+    ).toBe("BAD_REQUEST:duplicate:seen_server_ids.1");
+    expect(await onOf(owner, agentId)).toEqual([wiki]);
+  });
+
+  test("a save without seen_server_ids turns off every server it does not name", async () => {
+    const { agentId, workspaceId, owner, tracker } = await setup();
+    await server(workspaceId, "notes", ["read"]);
+    await service().put(owner, agentId, { server_ids: [tracker] });
+    expect(await onOf(owner, agentId)).toEqual([tracker]);
+  });
+
   test("another workspace's server is unknown; a member cannot save", async () => {
     const { agentId, owner, member, tracker, wiki } = await setup();
     const other = await setup();

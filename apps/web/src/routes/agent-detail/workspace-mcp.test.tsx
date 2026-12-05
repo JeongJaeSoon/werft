@@ -82,7 +82,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       await within(mcp).findByText("켠 서버를 저장했습니다."),
     ).toBeDefined();
     expect(puts(api).map((c) => c.body)).toEqual([
-      { server_ids: [id(1), id(2)] },
+      { server_ids: [id(1), id(2)], seen_server_ids: [id(1), id(2), id(3)] },
     ]);
     expect(
       within(mcp)
@@ -120,7 +120,7 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       await within(mcp).findByText("켠 서버를 저장했습니다."),
     ).toBeDefined();
     expect(puts(api).map((c) => c.body)).toEqual([
-      { server_ids: [id(1), id(3)] },
+      { server_ids: [id(1), id(3)], seen_server_ids: [id(1), id(2), id(3)] },
     ]);
   });
 
