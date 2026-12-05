@@ -221,8 +221,8 @@ later source win. An empty TTL stopped the scheduler before; migrate reads
 {{- end -}}
 
 {{/*
-Fails when a values-named variable is PREVIEW_NAMESPACE: preview.enabled is
-the only way to declare a preview install (demo-accounts.ts).
+Fails when a values-named variable is PREVIEW_NAMESPACE: it declares a
+throwaway install to demo-accounts.ts, so no chart value may set it.
 */}}
 {{- define "ap.previewEnvReserved" -}}
 {{- $names := keys .Values.config.limits -}}
@@ -230,7 +230,7 @@ the only way to declare a preview install (demo-accounts.ts).
 {{- $names = concat $names (keys (index $.Values $key).extraEnv) -}}
 {{- end -}}
 {{- if has "PREVIEW_NAMESPACE" $names -}}
-{{- fail "PREVIEW_NAMESPACE must not be set through extraEnv or config.limits; preview.enabled is the only way to declare a preview install" -}}
+{{- fail "PREVIEW_NAMESPACE must not be set through extraEnv or config.limits" -}}
 {{- end -}}
 {{- end -}}
 

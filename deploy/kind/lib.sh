@@ -1,7 +1,6 @@
 # shellcheck shell=bash
 # Sourced by netpol.sh, smoke.sh, replicas.sh and upgrade.sh after they set
-# NAMESPACE and RELEASE. up.sh keeps its own copy of the fullname: preview.sh
-# copies up.sh alone into older checkouts, which have no lib.sh.
+# NAMESPACE and RELEASE.
 
 # kind_suite <name>: `step` prints "== <name>: <step>", `pass` and `fail`
 # name the current step.
