@@ -1670,7 +1670,7 @@ export function createSlackSessionHandler(
       botToken: string,
       requesterUserId: string | null,
       text: string,
-      slackSubject: MentionTurnRequest["slackSubject"],
+      slackSubject: MentionTurnRequest["surfaceSubject"],
       carried?: MentionTurnRequest["carried"],
     ): Promise<void> => {
       if (requesterUserId === null) {
@@ -1727,7 +1727,7 @@ export function createSlackSessionHandler(
             agent,
             conversation,
           ),
-          slackInstallationId: agent.installationId,
+          installationId: agent.installationId,
           message: {
             teamId: claim.teamId,
             channelId: event.channel,
@@ -1735,7 +1735,7 @@ export function createSlackSessionHandler(
           },
           requesterUserId,
           text,
-          slackSubject,
+          surfaceSubject: slackSubject,
           ...(carried === undefined ? {} : { carried }),
         },
         processing,

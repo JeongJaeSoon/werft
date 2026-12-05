@@ -259,6 +259,7 @@ async function recordAcceptance(
     result: unknown;
   },
 ) {
+  const { principal, operation, resource, key } = scope;
   await insertAcceptance(
     tx,
     requestReceipt({
@@ -270,13 +271,7 @@ async function recordAcceptance(
       targetRef: receipt.targetRef,
       result: receipt.result,
     }),
-    {
-      principal: scope.principal,
-      operation: scope.operation,
-      resource: scope.resource,
-      key: scope.key,
-      payloadHash,
-    },
+    { principal, operation, resource, key, payloadHash },
   );
 }
 

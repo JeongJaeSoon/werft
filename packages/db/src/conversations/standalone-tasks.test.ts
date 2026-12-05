@@ -179,7 +179,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
     conversationId,
     topicId: randomUUID() as ConversationTopicId,
     requester: { kind: "user", id: requester },
-    slackInstallationId: installationId,
+    installationId,
     place,
     thread: null,
   });
@@ -210,7 +210,7 @@ describe("a DM person's standalone sessions (v1-b/DM3)", () => {
       sessionId,
       thread: {
         installationId,
-        slackAppId: null,
+        appId: null,
         teamId: TEAM,
         channelId: options.dm === false ? "C0DM3" : "D0DM3",
         threadTs,
