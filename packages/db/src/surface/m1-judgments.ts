@@ -552,7 +552,7 @@ export function createPostgresM1JudgmentStore(db: Database): M1JudgmentStore {
             // would be judged before it.
             for (const { id } of ordered) {
               const row = locked.get(id);
-              if (row === undefined) continue;
+              if (row === undefined) break;
               rest.push(row);
             }
           }
