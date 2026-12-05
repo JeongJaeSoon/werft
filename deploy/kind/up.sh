@@ -320,8 +320,8 @@ for dep in "${deps[@]}"; do
   kubectl -n "$NAMESPACE" rollout status "deploy/$dep" --timeout=300s
 done
 
-# preview.sh runs this copy over older heads, whose chart has another name
-# and another default Secret, and may keep the chart in another directory.
+# The chart directory and its name come from the checkout, which may differ
+# from this script's expectations (another default Secret, another path).
 chart="$(dirname "$(printf '%s\n' "$root"/deploy/helm/*/Chart.yaml | sed -n 1p)")"
 chart_name="$(sed -n 's/^name: //p' "$chart/Chart.yaml")"
 
@@ -338,8 +338,6 @@ fullname="$RELEASE"
 case "$RELEASE" in *"$chart_name"*) ;; *) fullname="${RELEASE}-${chart_name}" ;; esac
 fullname="${fullname:0:50}"
 fullname="${fullname%-}"
-# preview.sh points its Ingress at this name.
-echo "$fullname" >"$STATE_DIR/fullname"
 
 kubectl -n "$NAMESPACE" wait --for=condition=complete "job/${fullname}-migrate" --timeout=60s
 for deploy in api egress-proxy reconciler scheduler slack; do
