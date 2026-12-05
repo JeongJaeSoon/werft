@@ -97,9 +97,12 @@ const BUDGET_BYTES: Record<string, number> = {
   // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
   // over 163, so it takes 128 bytes more. A person's own sign-in list and
   // its end-one and end-others answers put ./forms 113 bytes over main's
-  // 166,998 and 71 bytes over that, so it takes 128 bytes more again.
+  // 166,998 and 71 bytes over that, so it takes 128 bytes more again. The
+  // stalled turn's stall time field, setting key and thread notice put
+  // ./forms 41 bytes over main and 5 bytes over that, so it takes 32 bytes
+  // more.
   "./schemas": 166 * 1024,
-  "./forms": 163 * 1024 + 256,
+  "./forms": 163 * 1024 + 288,
 };
 
 test("every entry has a budget", () => {
