@@ -1,4 +1,8 @@
-import type { BudgetAccountId, SessionRefusedLimit } from "@werft-ai/contracts";
+import {
+  type BudgetAccountId,
+  ENDED_ATTEMPT_STATES,
+  type SessionRefusedLimit,
+} from "@werft-ai/contracts";
 import type {
   BudgetChoice,
   BudgetReserveInput,
@@ -620,6 +624,59 @@ export async function reconcileProviderExchanges(
     deleted: deleted.length,
     unknown,
   };
+}
+
+export type EndedAttemptExchange = {
+  exchangeId: string;
+  sessionId: string;
+  attemptId: string;
+  reserve: ProviderUsage;
+};
+
+/**
+ * Rows no report settled, not released, past their lease, of an attempt that
+ * has ended (exited or lost): the oldest lease first, at most `limit`. With
+ * `exchangeId`, that row alone, locked unless another transaction holds it,
+ * for a caller that judges it again under the exchange's lock. A call of an
+ * attempt still running is left: it may yet stream and report.
+ */
+export async function endedAttemptExchanges(
+  db: Database,
+  input: { limit: number; exchangeId?: string },
+): Promise<EndedAttemptExchange[]> {
+  const query = db
+    .select({
+      exchangeId: providerExchanges.exchangeId,
+      sessionId: providerExchanges.sessionId,
+      attemptId: providerExchanges.attemptId,
+      reserve: providerExchanges.reserve,
+    })
+    .from(providerExchanges)
+    .where(
+      and(
+        isNull(providerExchanges.releasedAt),
+        sql`${providerExchanges.leaseExpiresAt} < clock_timestamp()`,
+        sql`EXISTS (
+          SELECT 1 FROM ${attempts}
+          WHERE ${attempts.id} = ${providerExchanges.attemptId}
+            AND ${attempts.sessionId} = ${providerExchanges.sessionId}
+            AND ${attempts.state} IN (${sql.join(
+              ENDED_ATTEMPT_STATES.map((state) => sql`${state}`),
+              sql`, `,
+            )}))`,
+        sql`NOT EXISTS (
+          SELECT 1 FROM ${providerUsage}
+          WHERE ${providerUsage.exchangeId} = ${providerExchanges.exchangeId})`,
+        input.exchangeId === undefined
+          ? undefined
+          : eq(providerExchanges.exchangeId, input.exchangeId),
+      ),
+    )
+    .orderBy(providerExchanges.leaseExpiresAt)
+    .limit(input.limit);
+  return input.exchangeId === undefined
+    ? query
+    : query.for("update", { of: providerExchanges, skipLocked: true });
 }
 
 // Rows past their lease and not released whose reservation is reserved and
