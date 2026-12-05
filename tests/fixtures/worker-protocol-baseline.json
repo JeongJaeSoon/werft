@@ -1,6 +1,6 @@
 {
-  "release": "v0.6.6",
-  "commit": "ab4c54db93ecdab5688173986784fc0e65e560b8",
+  "release": "v0.6.7",
+  "commit": "9f1fa765a5acd79ba9e58385f3a45eb0a2c0c3fd",
   "routes": {
     "/bootstrap-claim": {
       "request": {
@@ -79,6 +79,10 @@
                   "const": true
                 },
                 "repository_instructions": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "agent_memory": {
                   "type": "boolean",
                   "const": true
                 }
@@ -252,6 +256,10 @@
                   "additionalProperties": false
                 }
               ]
+            },
+            "agent_memory": {
+              "type": "boolean",
+              "const": true
             },
             "session_credential": {
               "type": "string",
@@ -1713,6 +1721,10 @@
                     "content_mode": {
                       "type": "string",
                       "enum": ["full", "metadata"]
+                    },
+                    "memory_access": {
+                      "type": "string",
+                      "enum": ["off", "read_only", "read_write"]
                     }
                   },
                   "required": [
@@ -2984,6 +2996,372 @@
         "opaque": []
       }
     },
+    "/memory-files": {
+      "request": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "turn_id": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "attempt_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lease_epoch": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "execution_generation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "auth_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            }
+          },
+          "required": [
+            "session_id",
+            "turn_id",
+            "attempt_id",
+            "lease_epoch",
+            "execution_generation",
+            "auth_revision"
+          ],
+          "additionalProperties": false
+        },
+        "opaque": []
+      },
+      "response": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "allOf": [
+                      {
+                        "pattern": "^[^/\\\\]+(?:\\/[^/\\\\]+){0,2}$"
+                      },
+                      {
+                        "pattern": "\\.md$"
+                      }
+                    ]
+                  },
+                  "revision": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "body_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": ["path", "revision", "body_sha256", "body"]
+              }
+            }
+          },
+          "required": ["files"]
+        },
+        "opaque": [
+          "$.files[].path refine 57aaae1646abed70",
+          "$.files[].path refine f4e480b535cb30bd",
+          "$.files[].path refine b009782f19137028"
+        ]
+      }
+    },
+    "/memory-harvest": {
+      "request": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "session_id": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "turn_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attempt_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "lease_epoch": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "execution_generation": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "auth_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2147483647
+            },
+            "files": {
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "base_revision": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "body": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["path", "base_revision", "body"],
+                "additionalProperties": false
+              }
+            },
+            "unread": {
+              "maxItems": 1000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "body_sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": ["size", "file_count", "folder_size", "path"]
+                  }
+                },
+                "required": ["path", "bytes", "body_sha256", "reason"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "session_id",
+            "turn_id",
+            "attempt_id",
+            "lease_epoch",
+            "execution_generation",
+            "auth_revision",
+            "files",
+            "unread"
+          ],
+          "additionalProperties": false
+        },
+        "opaque": []
+      },
+      "response": {
+        "schema": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "refused": {
+                  "type": "string",
+                  "enum": [
+                    "no_turn",
+                    "other_agent",
+                    "memory_off",
+                    "memory_not_mounted",
+                    "turn_not_read_write"
+                  ]
+                }
+              },
+              "required": ["refused"]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "const": "accepted"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "body": {
+                            "type": ["string", "null"]
+                          },
+                          "unmerged": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": ["path", "outcome", "revision", "body"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "const": "quarantined"
+                          },
+                          "revision": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": ["path", "outcome", "revision"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "const": "deleted"
+                          }
+                        },
+                        "required": ["path", "outcome"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "const": "unchanged"
+                          }
+                        },
+                        "required": ["path", "outcome"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "outcome": {
+                            "type": "string",
+                            "const": "refused"
+                          },
+                          "reason": {
+                            "type": "string",
+                            "enum": [
+                              "path",
+                              "size",
+                              "file_count",
+                              "folder_size",
+                              "secret",
+                              "variable_value",
+                              "sources_overflow",
+                              "source_deleted",
+                              "check_failed"
+                            ]
+                          },
+                          "merged": {
+                            "type": "boolean",
+                            "const": true
+                          },
+                          "held": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "current": {
+                            "type": "object",
+                            "properties": {
+                              "revision": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "body": {
+                                "type": "string"
+                              }
+                            },
+                            "required": ["revision", "body"]
+                          }
+                        },
+                        "required": ["path", "outcome", "reason"]
+                      }
+                    ]
+                  }
+                }
+              },
+              "required": ["files"]
+            }
+          ]
+        },
+        "opaque": []
+      }
+    },
     "/restore-plan": {
       "request": {
         "schema": {
@@ -4041,6 +4419,10 @@
                   "const": true
                 },
                 "repository_instructions": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "agent_memory": {
                   "type": "boolean",
                   "const": true
                 }
