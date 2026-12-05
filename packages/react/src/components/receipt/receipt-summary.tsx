@@ -32,8 +32,8 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   recover_admin: "admin 복구",
   bootstrap_admin: "첫 admin 생성",
   // Rows written before owner and admin became one role.
-  recover_owner: "owner 복구",
-  bootstrap_owner: "첫 owner 생성",
+  recover_owner: "admin 복구",
+  bootstrap_owner: "첫 admin 생성",
   lock_login: "로그인 잠금",
   takeover: "세션 인수",
   link_account: "Slack 계정 연결",
