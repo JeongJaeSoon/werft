@@ -573,7 +573,7 @@ async function usageAchievements(
   const picked = sql`
     s AS (
       SELECT ${sessions.id} AS id, ${agentReleases.agentId} AS agent_id,
-             ${sessions.costUsd} AS cost_usd
+             ${sessions.costUsd} AS cost_usd, ${sessions.preview} AS preview
       FROM ${sessions}
       LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
       WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
@@ -619,10 +619,10 @@ async function usageAchievements(
         ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
-                 count(s.id)::int AS session_count,
+                 count(s.id) FILTER (WHERE NOT s.preview)::int AS session_count,
                  coalesce(sum(s.cost_usd), 0) AS cost_usd,
                  coalesce(sum(t.incomplete), 0)::int AS incomplete,
-                 (count(*) FILTER (WHERE per.counted > 0))::int AS sessions_with,
+                 (count(*) FILTER (WHERE per.counted > 0 AND NOT s.preview))::int AS sessions_with,
                  coalesce(sum(per.counted), 0)::int AS counted,
                  coalesce(sum(per.waiting), 0)::int AS waiting,
                  coalesce(sum(per.rejected), 0)::int AS rejected,
@@ -1081,7 +1081,8 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         sql`
         WITH s AS (
           SELECT ${sessions.id} AS id, ${agentReleases.agentId} AS agent_id,
-                 ${sessions.costUsd} AS cost_usd, ${sessions.providerTokens} AS provider_tokens
+                 ${sessions.costUsd} AS cost_usd, ${sessions.providerTokens} AS provider_tokens,
+                 ${sessions.preview} AS preview
           FROM ${sessions}
           LEFT JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
           WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
@@ -1117,12 +1118,12 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         ),
         g AS (
           SELECT s.agent_id, grouping(s.agent_id) = 1 AS total,
-                 count(s.id)::int AS session_count,
+                 count(s.id) FILTER (WHERE NOT s.preview)::int AS session_count,
                  coalesce(sum(s.cost_usd), 0) AS cost_usd,
                  coalesce(sum(s.provider_tokens), 0)::bigint AS token_count,
                  coalesce(sum(t.incomplete), 0)::int AS incomplete,
-                 (count(*) FILTER (WHERE o.prs > 0))::int AS sessions_with_pr,
-                 (count(*) FILTER (WHERE o.merged > 0))::int AS sessions_with_merged_pr,
+                 (count(*) FILTER (WHERE o.prs > 0 AND NOT s.preview))::int AS sessions_with_pr,
+                 (count(*) FILTER (WHERE o.merged > 0 AND NOT s.preview))::int AS sessions_with_merged_pr,
                  coalesce(sum(o.prs), 0)::int AS pr_count,
                  coalesce(sum(o.merged), 0)::int AS merged_pr_count,
                  coalesce(sum(o.closed), 0)::int AS closed_pr_count,

@@ -10,12 +10,14 @@ import {
   agentActivationOf,
   agentCardRequestSchema,
   agentCardSchema,
+  agentDetailSchema,
   agentGitHubSchema,
   agentListItemSchema,
   agentReleaseSchema,
   agentSchema,
   agentVersionSchema,
   behaviorKey,
+  CARD_FORBIDDEN_REMOVED_MESSAGE,
   createAgentReleaseRequestSchema,
   createAgentRequestSchema,
   DEFAULT_TOOL_POLICY,
@@ -46,7 +48,7 @@ const card = {
   role: "재무 분석가",
   instructions: "분기 보고서를 읽고 이상치를 요약한다.",
   model: "claude-sonnet-5",
-  capabilities: { mcp: null, forbidden: [] },
+  capabilities: { mcp: null },
 } satisfies Record<string, unknown>;
 
 function cardHash(value: AgentCard): string {
@@ -113,15 +115,6 @@ describe("AgentCard", () => {
     expect(cardHash(agentCardSchema.parse(changed))).not.toBe(
       cardHash(agentCardSchema.parse(card)),
     );
-    const forbidden = (names: string[]) => ({
-      ...card,
-      capabilities: { ...card.capabilities, forbidden: names },
-    });
-    expect(
-      cardHash(agentCardSchema.parse(forbidden(["mcp__a__x", "mcp__a__y"]))),
-    ).not.toBe(
-      cardHash(agentCardSchema.parse(forbidden(["mcp__a__y", "mcp__a__x"]))),
-    );
   });
 
   test("an omitted default hashes like the value spelled out", () => {
@@ -175,7 +168,7 @@ describe("AgentCard", () => {
       capabilities: {
         tools: ["Read", "Grep"],
         mcp: [{ server: "docs" }],
-        forbidden: ["Bash", "mcp__docs__delete"],
+        forbidden: ["Bash"],
         tool_policy: {
           default: { builtin: "deny", mcp: "deny" },
           per_tool: { Read: "ask", mcp__docs__search: "allow" },
@@ -187,7 +180,6 @@ describe("AgentCard", () => {
       ...card,
       capabilities: {
         mcp: [{ server: "docs" }],
-        forbidden: ["mcp__docs__delete"],
         tool_policy: { per_tool: { mcp__docs__search: "allow" } },
         credential_refs: ["docs"],
       },
@@ -263,6 +255,65 @@ describe("AgentCard", () => {
     });
   });
 
+  describe("the removed forbidden list", () => {
+    const sending = (forbidden: unknown) => ({
+      ...card,
+      capabilities: { ...card.capabilities, forbidden },
+    });
+
+    test("a card read back has no forbidden field, even when the stored one held MCP tools", () => {
+      const stored = sending(["mcp__docs__delete"]);
+      const read = storedAgentCardSchema.parse(stored);
+      expect(Object.hasOwn(read.capabilities, "forbidden")).toBe(false);
+      expect(read).toEqual(agentCardSchema.parse(card));
+      expect(storedAgentCapabilitiesSchema.parse(stored.capabilities)).toEqual(
+        agentCardSchema.parse(card).capabilities,
+      );
+      expect(
+        JSON.stringify(z.toJSONSchema(agentDetailSchema, { io: "output" })),
+      ).not.toContain('"forbidden":');
+    });
+
+    test("an empty list or built-in names only, as older consoles sent, is dropped", () => {
+      for (const forbidden of [[], ["Bash"], ["Read", "Edit"]]) {
+        const parsed = agentCardRequestSchema.parse(sending(forbidden));
+        expect(Object.hasOwn(parsed.capabilities, "forbidden")).toBe(false);
+        expect(cardHash(parsed)).toBe(cardHash(agentCardSchema.parse(card)));
+      }
+    });
+
+    test("an MCP tool name is refused on create and update, naming where to block it", () => {
+      for (const forbidden of [
+        ["mcp__docs__delete"],
+        ["Bash", "mcp__docs__delete"],
+        "mcp__docs__delete",
+        [5],
+      ]) {
+        for (const result of [
+          createAgentRequestSchema.safeParse({
+            slug: "finance",
+            name: "Finance",
+            managing_team_id: TEAM,
+            card: sending(forbidden),
+          }),
+          updateAgentRequestSchema.safeParse({ card: sending(forbidden) }),
+        ]) {
+          expect(
+            result.error?.issues.map((issue) => ({
+              path: issue.path.join("."),
+              message: issue.message,
+            })),
+          ).toEqual([
+            {
+              path: "card.capabilities.forbidden",
+              message: CARD_FORBIDDEN_REMOVED_MESSAGE,
+            },
+          ]);
+        }
+      }
+    });
+  });
+
   test("has nowhere to put a credential", () => {
     expect(
       agentCardSchema.safeParse({ ...card, api_key: "sk-live-example" })
@@ -316,7 +367,7 @@ describe("AgentCard", () => {
     expect(
       agentCardSchema.safeParse({
         ...card,
-        capabilities: { mcp: [{ server: "notion" }], forbidden: [] },
+        capabilities: { mcp: [{ server: "notion" }] },
       }).success,
     ).toBe(true);
     for (const mcp of [
@@ -329,7 +380,7 @@ describe("AgentCard", () => {
       expect(
         agentCardSchema.safeParse({
           ...card,
-          capabilities: { mcp, forbidden: [] },
+          capabilities: { mcp },
         }).success,
       ).toBe(false);
     }
@@ -396,12 +447,11 @@ describe("behaviorKey", () => {
       "claude-sonnet-5",
       "coding",
     );
-  const base = { mcp: null, forbidden: [] };
+  const base = { mcp: null };
 
-  test("keeps MCP policy entries and forbidden MCP tools", () => {
+  test("keeps MCP policy entries", () => {
     const mcp = { ...base, tool_policy: { per_tool: { mcp__a__b: "allow" } } };
     expect(key(mcp)).not.toBe(key(base));
-    expect(key({ ...base, forbidden: ["mcp__a__b"] })).not.toBe(key(base));
   });
 });
 

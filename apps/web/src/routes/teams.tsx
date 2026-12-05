@@ -74,6 +74,7 @@ import {
 import { StatusScreen } from "../components/status-screen.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import { TeamBudget } from "./team-budget.tsx";
 
 type TeamMember = TeamDetail["members"][number];
 
@@ -267,6 +268,7 @@ function TeamPage({ id }: { readonly id: string }) {
       ) : (
         <>
           <TeamMembers team={team.data} manages={manages} />
+          {manages && <TeamBudget teamId={team.data.id} />}
           {manages && <TeamDangerZone team={team.data} />}
         </>
       )}

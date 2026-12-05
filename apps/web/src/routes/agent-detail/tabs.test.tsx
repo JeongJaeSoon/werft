@@ -352,7 +352,7 @@ describe("에이전트 상세 탭", () => {
     );
     expect(
       (patch?.body as { card: { capabilities: unknown } }).card.capabilities,
-    ).toEqual({ mcp: null, forbidden: [] });
+    ).toEqual({ mcp: null });
   });
 
   test("개요의 켜기까지 단계는 아직 켜지지 않았다고 하고 배포 탭으로 잇는다", async () => {
