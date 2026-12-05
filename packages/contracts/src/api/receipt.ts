@@ -320,6 +320,9 @@ export const RECEIPT_OPERATION_VALUES = [
   "revert_memory_file",
   "purge_memory_file",
   "release_memory_file",
+  // An earlier revision's text erased by a person: the file's id and the
+  // revision, nothing of what it said.
+  "erase_memory_revision",
 ] as const;
 /**
  * Receipts that settle on the observed absence of the execution they asked

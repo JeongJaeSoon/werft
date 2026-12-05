@@ -1,6 +1,6 @@
 {
-  "id": "b8de3ee3-d872-488b-b823-67b9e188596f",
-  "prevId": "a52d3247-3a39-4c58-8768-b0ba615f450b",
+  "id": "062d0dc8-676a-4463-aed2-4bf13107e9e6",
+  "prevId": "b8de3ee3-d872-488b-b823-67b9e188596f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -13570,6 +13570,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "erased_at": {
+          "name": "erased_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "erased_by": {
+          "name": "erased_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "adopted_at": {
           "name": "adopted_at",
           "type": "timestamp with time zone",
@@ -13622,6 +13634,15 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "memory_revisions_erased_by_users_id_fk": {
+          "name": "memory_revisions_erased_by_users_id_fk",
+          "tableFrom": "memory_revisions",
+          "tableTo": "users",
+          "columnsFrom": ["erased_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "memory_revisions_reverted_to_fk": {
           "name": "memory_revisions_reverted_to_fk",
           "tableFrom": "memory_revisions",
@@ -13651,7 +13672,11 @@
         },
         "memory_revisions_body_check": {
           "name": "memory_revisions_body_check",
-          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768"
+          "value": "octet_length(\"memory_revisions\".\"body\") BETWEEN 1 AND 32768 OR (\"memory_revisions\".\"erased_at\" IS NOT NULL AND \"memory_revisions\".\"body\" = '')"
+        },
+        "memory_revisions_erased_check": {
+          "name": "memory_revisions_erased_check",
+          "value": "(\"memory_revisions\".\"erased_at\" IS NULL) = (\"memory_revisions\".\"erased_by\" IS NULL) AND (\"memory_revisions\".\"erased_at\" IS NULL OR (\"memory_revisions\".\"body\" = '' AND \"memory_revisions\".\"unmerged\" IS NULL))"
         },
         "memory_revisions_body_sha256_check": {
           "name": "memory_revisions_body_sha256_check",

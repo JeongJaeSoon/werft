@@ -60,6 +60,8 @@ export const ERROR_GUIDANCE: Record<ApiErrorCode, string> = {
     "요청한 분이 떠나 어드민이 이어받을 때까지 멈춥니다 — 워크스페이스 어드민에게 인수를 요청하세요.",
   SOURCE_DELETED:
     "이 세션이 참고한 Slack 글이 삭제되어 세션이 멈췄습니다. 메시지를 보내거나 다시 시작할 수 없고 닫기만 할 수 있습니다.",
+  MEMORY_REVISION_CURRENT:
+    "지금 버전은 지울 수 없습니다 — 지금 버전이 아닌 옛 버전만 내용을 지울 수 있습니다.",
   INVITE_EXPIRED:
     "초대가 회수됐거나 새 초대로 바뀌었거나 만료됐습니다 — 어드민에게 새 초대를 요청하세요.",
   INVITE_USED: "이미 사용한 초대입니다 — 로그인 화면으로 가세요.",
@@ -232,6 +234,8 @@ const ERROR_GUIDANCE_EN: Record<ApiErrorCode, string> = {
     "The requester has left, so this waits until an admin takes it over — ask a workspace admin or admin to take it over.",
   SOURCE_DELETED:
     "A Slack message this session drew on was deleted, so the session stopped. It can't take messages or resume; you can only close it.",
+  MEMORY_REVISION_CURRENT:
+    "The current revision can't be erased — only an earlier revision's text can.",
   INVITE_EXPIRED:
     "The invitation was revoked, replaced or has expired — ask an admin for a new one.",
   INVITE_USED:
@@ -424,6 +428,8 @@ const ERROR_GUIDANCE_JA: Record<ApiErrorCode, string> = {
     "依頼者が離れたため、アドミンが引き継ぐまで止まります — ワークスペースのアドミンに引き継ぎを依頼してください。",
   SOURCE_DELETED:
     "このセッションが参照した Slack のメッセージが削除されたため、セッションは止まりました。メッセージの送信や再開はできず、閉じることだけができます。",
+  MEMORY_REVISION_CURRENT:
+    "現在の版は消去できません — 現在の版ではない古い版の内容だけを消去できます。",
   INVITE_EXPIRED:
     "招待は取り消された、新しい招待に置き換わった、または期限切れです — アドミンに新しい招待を依頼してください。",
   INVITE_USED: "すでに使われた招待です — ログイン画面に進んでください。",
