@@ -95,9 +95,11 @@ const BUDGET_BYTES: Record<string, number> = {
   // main's 165,934 and 1 byte over that, so it moves to 163. Refusing an
   // MCP tool in the removed card forbidden list, with the message naming
   // where to block it, put ./forms 91 bytes over main's 166,890 and 69 bytes
-  // over 163, so it takes 128 bytes more.
+  // over 163, so it takes 128 bytes more. A person's own sign-in list and
+  // its end-one and end-others answers put ./forms 113 bytes over main's
+  // 166,998 and 71 bytes over that, so it takes 128 bytes more again.
   "./schemas": 166 * 1024,
-  "./forms": 163 * 1024 + 128,
+  "./forms": 163 * 1024 + 256,
 };
 
 test("every entry has a budget", () => {

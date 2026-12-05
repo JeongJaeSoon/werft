@@ -53,7 +53,6 @@ import {
   achievementTypes,
   agentReleases,
   checkpoints,
-  receipts,
   sessionAchievements,
   sessionOutcomes,
   sessions,
@@ -63,6 +62,7 @@ import {
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { managing } from "./achievement-rules.ts";
+import { insertReceipt, requestReceipt } from "./receipt-writes.ts";
 import { resultTextOf } from "./session-titles.ts";
 
 /** What queued a judgment, with what its workspace setting is judged on. */
@@ -823,16 +823,23 @@ export function createPostgresAchievementJudgments(
           trigger: "manual",
         });
         if (judgmentId === null) return { outcome: "not_found" as const };
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: actor.principal.ownerId,
-          actor: receiptActorOf(actor.principal),
-          operation: "rejudge_session",
-          targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-          result: { judgment_id: judgmentId },
-          status: "succeeded",
-          requestId: actor.principal.requestId ?? null,
-        });
+        await insertReceipt(
+          tx,
+          requestReceipt({
+            id: receiptId,
+            ownerId: actor.principal.ownerId,
+            actor: receiptActorOf(actor.principal),
+            operation: "rejudge_session",
+            targetRef: {
+              session_id: sessionId,
+              turn_id: null,
+              request_id: null,
+            },
+            result: { judgment_id: judgmentId },
+            status: "succeeded",
+            requestId: actor.principal.requestId ?? null,
+          }),
+        );
         return { outcome: "queued" as const, judgmentId };
       });
     },
@@ -978,20 +985,23 @@ export function createPostgresAchievementJudgments(
           })
           .where(eq(sessionAchievements.id, found.id));
         // The note is the reviewer's words; the receipt names the resulting state.
-        await tx.insert(receipts).values({
-          id: receiptId,
-          ownerId: actor.principal.ownerId,
-          actor: receiptActorOf(actor.principal),
-          operation: "review_achievement",
-          targetRef: {
-            session_id: found.sessionId,
-            turn_id: null,
-            request_id: null,
-          },
-          result: { achievement_id: found.id, review_state: reviewState },
-          status: "succeeded",
-          requestId: actor.principal.requestId ?? null,
-        });
+        await insertReceipt(
+          tx,
+          requestReceipt({
+            id: receiptId,
+            ownerId: actor.principal.ownerId,
+            actor: receiptActorOf(actor.principal),
+            operation: "review_achievement",
+            targetRef: {
+              session_id: found.sessionId,
+              turn_id: null,
+              request_id: null,
+            },
+            result: { achievement_id: found.id, review_state: reviewState },
+            status: "succeeded",
+            requestId: actor.principal.requestId ?? null,
+          }),
+        );
         const [reviewed] = await achievementsWhere(
           tx,
           eq(sessionAchievements.id, found.id),
