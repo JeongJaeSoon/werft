@@ -26,7 +26,6 @@ import {
 import { creatorOf, recordMcpRefusal, releaseMcpOf } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
-  receipts,
   sessions,
   turns,
   workspaceMcpConnections,
@@ -34,6 +33,7 @@ import {
 } from "../schema.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
+import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
 
 const SUBJECT = "workspace";
 
@@ -391,19 +391,22 @@ export function createPostgresWorkspaceMcpEgressStore(
           )
           .for("share");
         if (connection === undefined) return "reconnected";
-        await tx.insert(receipts).values({
-          id: record.id,
-          ownerId: record.ownerId,
-          operation: "call_mcp",
-          targetRef: {
-            session_id: record.sessionId,
-            turn_id: record.turnId,
-            request_id: null,
-          },
-          status: "accepted",
-          result: record.result,
-          actor: record.actor,
-        });
+        await insertReceipt(
+          tx,
+          unlinkedReceipt({
+            id: record.id,
+            ownerId: record.ownerId,
+            operation: "call_mcp",
+            targetRef: {
+              session_id: record.sessionId,
+              turn_id: record.turnId,
+              request_id: null,
+            },
+            status: "accepted",
+            result: record.result,
+            actor: record.actor,
+          }),
+        );
         return "recorded";
       });
     },

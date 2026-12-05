@@ -28,7 +28,6 @@ import {
   executions,
   idempotencyKeys,
   pendingRequests,
-  receipts,
   sessions,
   unassignedSessions,
   workerLaunches,
@@ -38,6 +37,7 @@ import { closeParkedGroup } from "./parked-group.ts";
 import { pauseBlocker } from "./pause-control.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { awaitingInputAt } from "./pending-status.ts";
+import { insertAcceptance, requestReceipt } from "./receipt-writes.ts";
 import { cancelQueuedInput, resumableFromStopped } from "./recovery-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
 import { recordTaskClosedReason } from "./task-fields.ts";
@@ -344,31 +344,33 @@ export function closeAtomic(
       into === "closed"
         ? await finishClose(tx, session, { receiptId, now })
         : null;
-    await tx.insert(receipts).values({
-      id: receiptId,
-      ownerId: scope.principal,
-      actor: scope.actor,
-      requestId: scope.requestId,
-      operation: CLOSE,
-      targetRef: { session_id: sessionId, turn_id: null, request_id: null },
-      status: response.receipt_status,
-      result,
-      // The drain deadline counts from durable acceptance, on the database
-      // clock the attention check reads it with.
-      createdAt: sql`clock_timestamp()`,
-      updatedAt: sql`clock_timestamp()`,
-    });
-    await tx.insert(idempotencyKeys).values({
-      principal: scope.principal,
-      operation: scope.operation,
-      resource: scope.resource,
-      key: scope.key,
-      payloadHash:
-        taskClosedReason === undefined
-          ? input.payloadHash
-          : taskClosePayloadHash(taskClosedReason),
-      receiptId,
-    });
+    await insertAcceptance(
+      tx,
+      requestReceipt({
+        id: receiptId,
+        ownerId: scope.principal,
+        actor: scope.actor,
+        requestId: scope.requestId,
+        operation: CLOSE,
+        targetRef: { session_id: sessionId, turn_id: null, request_id: null },
+        status: response.receipt_status,
+        result,
+        // The drain deadline counts from durable acceptance, on the database
+        // clock the attention check reads it with.
+        createdAt: sql`clock_timestamp()`,
+        updatedAt: sql`clock_timestamp()`,
+      }),
+      {
+        principal: scope.principal,
+        operation: scope.operation,
+        resource: scope.resource,
+        key: scope.key,
+        payloadHash:
+          taskClosedReason === undefined
+            ? input.payloadHash
+            : taskClosePayloadHash(taskClosedReason),
+      },
+    );
     return { outcome: "accepted", response, into };
   });
 }

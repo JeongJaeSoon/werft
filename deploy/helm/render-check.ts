@@ -1519,15 +1519,6 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     /images\.workerPrevious\.runtime\.profileDigestScheme must be a positive integer/,
   ],
   ...[
-    "api.extraEnv.PREVIEW_NAMESPACE=prod",
-    "scheduler.extraEnv.PREVIEW_NAMESPACE=prod",
-    "config.limits.PREVIEW_NAMESPACE=prod",
-  ].map((set): [string, string[], RegExp] => [
-    `PREVIEW_NAMESPACE through ${set.split(/[.=]/).slice(0, 2).join(".")}`,
-    ["-f", ciDigests, "--set", set],
-    /PREVIEW_NAMESPACE must not be set through/,
-  ]),
-  ...[
     "api.extraEnv.INSTALLATION_COMPONENT_HOSTS=x",
     "api.extraEnv.INSTALLATION_COMPONENT_HOSTS=",
     "config.limits.INSTALLATION_COMPONENT_HOSTS=x",

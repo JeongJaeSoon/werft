@@ -35,6 +35,25 @@ const kept = (finding: SkillGateFinding): SkillGateFindingRecord => ({
   samples: finding.samples.map(storable),
 });
 
+/**
+ * The gate's blocks as a check's issues, by their path inside the skill: what
+ * an upload's refusal and a repository skill's source row both say.
+ */
+export function gateBlockIssues(
+  root: string,
+  blocks: readonly SkillGateFindingRecord[],
+): Array<{ path: string; code: string; message: string }> {
+  return blocks
+    .flatMap((block) =>
+      block.paths.map((path) => ({
+        path: path.startsWith(root) ? path.slice(root.length) : path,
+        code: block.rule,
+        message: "The automatic check refused this file.",
+      })),
+    )
+    .slice(0, MAX_LISTED);
+}
+
 export async function judgeRepositoryVersion(
   gate: RepositorySkillGate,
   input: {

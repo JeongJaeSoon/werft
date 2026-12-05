@@ -53,6 +53,7 @@ export * from "./access-control/invites.ts";
 export * from "./access-control/linked-accounts.ts";
 export * from "./access-control/login-methods.ts";
 export * from "./access-control/login-providers.ts";
+export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export * from "./access-control/members.ts";

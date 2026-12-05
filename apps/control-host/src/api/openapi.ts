@@ -177,6 +177,7 @@ import {
   listInvitesResponseSchema,
   listLinkedAccountsResponseSchema,
   listLoginProvidersResponseSchema,
+  listLoginSessionsResponseSchema,
   listMembersQuerySchema,
   listMembersResponseSchema,
   listMemoryHarvestRefusalsQuerySchema,
@@ -210,6 +211,7 @@ import {
   loginProviderResponseSchema,
   loginRequestSchema,
   loginResponseSchema,
+  loginSessionParamsSchema,
   loginSettingsResponseSchema,
   lookupSlackChannelsQuerySchema,
   lookupSlackChannelsResponseSchema,
@@ -322,6 +324,7 @@ import {
   revokeAgentIdentityResponseSchema,
   revokeApiKeyResponseSchema,
   revokeCredentialBindingResponseSchema,
+  revokeOtherLoginSessionsResponseSchema,
   type SessionScope,
   SLACK_INSTALL_STATE_TTL_SECONDS,
   saveAgentResponseSchema,
@@ -674,6 +677,8 @@ const responseComponents = {
   UpdateLoginSettingsResponse: updateLoginSettingsResponseSchema,
   ListMyLoginMethodsResponse: listMyLoginMethodsResponseSchema,
   UnlinkMyLoginMethodResponse: unlinkMyLoginMethodResponseSchema,
+  ListLoginSessionsResponse: listLoginSessionsResponseSchema,
+  RevokeOtherLoginSessionsResponse: revokeOtherLoginSessionsResponseSchema,
   IssuePasswordResetRequest: issuePasswordResetRequestSchema,
   IssuePasswordResetResponse: issuePasswordResetResponseSchema,
   AuditRetentionResponse: auditRetentionResponseSchema,
@@ -4194,6 +4199,84 @@ export const API_ROUTE_DECLARATIONS = [
     idempotent: false,
   },
   {
+    method: "get",
+    path: "/v1/auth/me/login-sessions",
+    operationId: "listLoginSessions",
+    tag: "Auth",
+    summary: "The signed-in user's own live sign-ins",
+    description:
+      "Every session of the signed-in user that is neither ended nor expired, the one that sent the request marked `current`: the browser's user agent as sent at sign-in, how it signed in (`login_method`, null for a session made before sessions recorded it), when it began, when it was last used and when it expires. `last_seen_at` moves at most once an hour and is null until it first does. Ordered by `last_seen_at`, most recent first and null last, then by `created_at`, newest first. No address or place is stored, so none is returned. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ListLoginSessionsResponse",
+      description: "The user's live sign-ins.",
+      example: {
+        sessions: [
+          {
+            id: "3f2a6c1e-8b4d-4e7a-9c10-5d6e7f8a9b0c",
+            current: true,
+            user_agent:
+              "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            login_method: {
+              kind: "oidc",
+              provider_display_name: "Example IdP",
+            },
+            created_at: "2026-10-11T09:00:00Z",
+            last_seen_at: "2026-10-12T08:30:00Z",
+            expires_at: "2026-10-26T08:30:00Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 403, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+  },
+  {
+    method: "delete",
+    path: "/v1/auth/me/login-sessions/{id}",
+    operationId: "revokeLoginSession",
+    tag: "Auth",
+    summary: "End one of the signed-in user's sign-ins",
+    description:
+      "Ends the session at once: its cookie answers 401 from the next request. Ending the session that sent the request also clears its cookie. No recent sign-in is asked for, so a session left open elsewhere can be ended from any of the user's sessions. Writes no receipt, as logout writes none.",
+    auth: "session",
+    success: {
+      status: 204,
+      description: "The session is ended.",
+    },
+    errors: [401, 403, 404, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+      NOT_FOUND:
+        "The user has no live session with this id: another user's session answers the same.",
+    },
+    idempotent: false,
+  },
+  {
+    method: "post",
+    path: "/v1/auth/me/login-sessions/revoke-others",
+    operationId: "revokeOtherLoginSessions",
+    tag: "Auth",
+    summary: "End every sign-in of the user but this one",
+    description:
+      "Ends every live session of the signed-in user except the one that sent the request, and answers how many it ended: none when there were no others. No recent sign-in is asked for. Writes no receipt, as logout writes none.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "RevokeOtherLoginSessionsResponse",
+      description: "How many sessions ended.",
+      example: { sessions_revoked: 2 },
+    },
+    errors: [401, 403, 503],
+    errorNotes: {
+      FORBIDDEN: "The caller is not a cookie session (an API key).",
+    },
+    idempotent: false,
+  },
+  {
     method: "post",
     path: "/v1/sessions",
     operationId: "createSession",
@@ -6643,7 +6726,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "registerSkill",
     tag: "Workspace settings",
     summary: "Upload a skill as its next version",
-    description: `${SKILL_MANAGERS} \`files\` is one skill directory: \`SKILL.md\` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 \`reason_code\` \`skill_invalid\` and \`details.issues\` (each with the uploaded \`path\` and a \`code\`): a second \`SKILL.md\` (\`multiple_skills\`), an engine manifest such as \`.claude-plugin/plugin.json\` (\`engine_manifest\`), a frontmatter \`name\` other than the request's \`name\` (\`bad_frontmatter\`), \`allowed-tools\` or any key outside \`name\`, \`description\`, \`license\`, \`compatibility\`, \`metadata\`, \`disable-model-invocation\` and \`user-invocable\`, or both \`disable-model-invocation: true\` and \`user-invocable: false\`, which leave a skill no one can call (\`bad_frontmatter\`). \`metadata\` is a one-level map of one-line strings, up to 32 keys. Content the workspace already has under this name answers 200 with \`already_registered\` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill \`<name>:<name>\` by is 409 \`ALREADY_EXISTS\` \`source_mismatch\`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 \`ALREADY_EXISTS\` \`name_retired\`; a name an older multi-skill bundle holds is 409 \`ALREADY_EXISTS\`. A new version is \`pending\` until another manager reviews it, and writes a \`register_extension\` receipt.`,
+    description: `${SKILL_MANAGERS} \`files\` is one skill directory: \`SKILL.md\` at its root and the files beside it, each as base64, up to 255 files (the stored tree adds a manifest of its own and holds at most 256). The body is at most 128 KiB for a console session of an admin and the usual 64 KiB for anyone else; past 128 KiB the server refuses it with 413 before any check, since its transport limit is one value for every route and is not raised for one. A stored tree may hold up to 8 MiB; larger trees will arrive through an upload path of their own. The platform keeps only what its checker allows, rebuilt into a tree of its own, and that tree's digest names the version. Refused with 400 \`reason_code\` \`skill_invalid\` and \`details.issues\` (each with the uploaded \`path\` and a \`code\`): a second \`SKILL.md\` (\`multiple_skills\`), an engine manifest such as \`.claude-plugin/plugin.json\` (\`engine_manifest\`), a frontmatter \`name\` other than the request's \`name\` (\`bad_frontmatter\`), \`allowed-tools\` or any key outside \`name\`, \`description\`, \`license\`, \`compatibility\`, \`metadata\`, \`disable-model-invocation\` and \`user-invocable\`, or both \`disable-model-invocation: true\` and \`user-invocable: false\`, which leave a skill no one can call (\`bad_frontmatter\`). \`metadata\` is a one-level map of one-line strings, up to 32 keys. Before anything is stored, the upload passes the automatic check a registered repository's version passes, the same rules and secret scan: a file of a type it refuses (\`file_type\`), a hidden direction override (\`hidden_override\`) or a value shaped like a secret (\`secret\`) is the same 400 \`skill_invalid\`, each issue with the message \`The automatic check refused this file.\`; a check that gives no answer is 503 \`BACKEND_UNAVAILABLE\` \`gate_unavailable\`. Either way nothing is stored. Content the workspace already has under this name answers 200 with \`already_registered\` and that version, archived or not; the same content under another name, a skill from GitHub of this name, or the name the engine calls a repository skill \`<name>:<name>\` by is 409 \`ALREADY_EXISTS\` \`source_mismatch\`; the name of a GitHub skill registered by path, which was removed with its versions kept archived, is 409 \`ALREADY_EXISTS\` \`name_retired\`; a name an older multi-skill bundle holds is 409 \`ALREADY_EXISTS\`. A new version is \`pending\` until another manager reviews it, and writes a \`register_extension\` receipt.`,
     auth: "session",
     body: "RegisterSkillRequest",
     requestExample: {
@@ -7010,7 +7093,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "reviewSkillVersion",
     tag: "Workspace settings",
     summary: "Approve or reject a skill version",
-    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out.`,
+    description: `${SKILL_MANAGERS} The one who registered the version may not review it while another live admin can (403 \`reason_code\` \`self_review\`); a workspace with one manager lets that person review, and the \`approve_extension\` receipt then says \`self_review: "sole_manager"\`. An archived version is not reviewed (400 \`version_archived\`). The same decision again changes nothing and answers \`receipt_id: null\`. Rejecting a version a scope attaches stays allowed, as a recall: a \`required\` attachment then refuses every session start it reaches and an \`optional\` one is left out, until the attachment is taken back. Approving a version whose number is higher than the skill's current version makes it current; rejecting the current version moves it back to the highest approved version below that is not archived, or to none; for a registered repository's skill, the highest of them that holds both a check's record and a person's approval. The receipt then records \`current\` with both version numbers. A registered repository's version is approved by any admin, the one who switched the skill on too, and only the one version of the skill waiting: the highest one a check stored since. It is approved only while its gate holds: the baseline it was measured against is still the last approved version below it, archived ones too, the repository's generation, grant and tree are the ones the check read, and GitHub still lets the repository be read; otherwise 409. Approved, it becomes the current version, whatever its number, and the receipt records the approver, the commit and the baseline. A version an upstream revert brings back becomes current again only if a person approved it over a check's pass; one a manager rejected or archived stays out. An uploaded version that waits is approved only after its tree passes the check an upload passes, run again as it is approved: what it refuses now is 400 \`skill_invalid\` with the issues an upload gets, and 503 \`BACKEND_UNAVAILABLE\` \`gate_unavailable\` when it gives no answer; the version keeps waiting. An approved upload is not checked again.`,
     auth: "session",
     body: "ReviewSkillVersionRequest",
     requestExample: { decision: "approved" },
@@ -10460,6 +10543,8 @@ const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "linked-accounts/{id}": "The linked account's id.",
   "login-methods/{id}":
     "The id of one of the caller's own ways to sign in, from GET /v1/auth/me/login-methods.",
+  "login-sessions/{id}":
+    "The id of one of the caller's own live sign-ins, from GET /v1/auth/me/login-sessions.",
   "login-methods/{provider_id}":
     "The id of a sign-in provider that is on, from `linkable` of GET /v1/auth/me/login-methods.",
   "mcp-servers/{id}": "The MCP server's id.",
@@ -10666,6 +10751,9 @@ function paramsSchemaFor(path: string): z.ZodObject {
   }
   if (path === "/v1/auth/me/login-methods/{id}") {
     return myLoginMethodParamsSchema;
+  }
+  if (path === "/v1/auth/me/login-sessions/{id}") {
+    return loginSessionParamsSchema;
   }
   if (path === "/v1/auth/me/login-methods/{provider_id}/link/start") {
     return linkMyLoginMethodParamsSchema;
