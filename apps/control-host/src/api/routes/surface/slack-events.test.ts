@@ -3,6 +3,7 @@ import {
   createSlackEventsService,
   createSlackSigningSecrets,
   SLACK_EVENTS_ACK_DEADLINE_MS,
+  type SlackEventsGate,
   type SlackEventsService,
 } from "@werft-ai/chat-slack";
 import {
@@ -13,15 +14,19 @@ import {
   createMemorySlackInstallStore,
   createMemorySlackSourceMarkStore,
   fakeSlackValue,
+  openSlackEventsGate,
 } from "@werft-ai/chat-slack/testing/slack";
 import { scopesForRole, slackEventsResponseSchema } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
-import { callerFor } from "@werft-ai/platform";
+import {
+  callerFor,
+  InstallationConfigUnavailableError,
+} from "@werft-ai/platform";
 import {
   signSlackRequest,
   slackEventEnvelope,
 } from "@werft-ai/testkit/fake-slack-api";
-import { createSlackEventsLimiter } from "../../rate-limit.ts";
+import { slackEventsGateOf } from "../../rate-limit.ts";
 import { recordRouteErrors } from "../../route-error-coverage.ts";
 import { registerSlackEventRoutes } from "./slack-events.ts";
 
@@ -95,19 +100,25 @@ const signingSecrets = createSlackSigningSecrets({
   },
   secrets: secrets.store,
 });
-const service = createSlackEventsService({
-  signingSecrets,
-  inbox: inbox.store,
-  apps: apps.store,
-  identities: identities.store,
-  bindings: {
-    findLiveSlackChannel: async () => null,
-    wasRejected: async () => false,
-  },
-  installs: installs.store,
-  sourceMarks: createMemorySlackSourceMarkStore().store,
-  mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
-});
+const serviceWith = (
+  gate: SlackEventsGate,
+  secretsFor: typeof signingSecrets = signingSecrets,
+) =>
+  createSlackEventsService({
+    gate,
+    signingSecrets: secretsFor,
+    inbox: inbox.store,
+    apps: apps.store,
+    identities: identities.store,
+    bindings: {
+      findLiveSlackChannel: async () => null,
+      wasRejected: async () => false,
+    },
+    installs: installs.store,
+    sourceMarks: createMemorySlackSourceMarkStore().store,
+    mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
+  });
+const service = serviceWith(openSlackEventsGate);
 const receives = { count: 0 };
 const counted: Pick<SlackEventsService, "receive"> = {
   receive(request) {
@@ -119,17 +130,13 @@ const counted: Pick<SlackEventsService, "receive"> = {
 const logs = new MemoryLogSink();
 const responses: string[] = [];
 
-function appWith(
-  limiter = createSlackEventsLimiter(),
-  events: Pick<SlackEventsService, "receive"> = counted,
-) {
+function appWith(events: Pick<SlackEventsService, "receive"> = counted) {
   const app = createApiApp({
     authMode: "api-key",
     logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
     registerPublicRoutes: (router) =>
       registerSlackEventRoutes(router, {
         events,
-        limiter,
         logger: new StructuredLogger({ sinks: [logs], level: "debug" }),
       }),
   });
@@ -298,27 +305,138 @@ describe("POST /v1/slack/events/{agent_id}", () => {
     expect(inbox.rows.get(`${APP_ID}|Ev0LARGE`)?.status).toBe("received");
   });
 
-  test("the limiter answers 429 before any lookup", async () => {
+  test("a request with a bad signature takes no room in the limiter", async () => {
+    await setup;
     const limited = appWith(
-      createSlackEventsLimiter({ globalPerMinute: 1000, agentPerMinute: 1 }),
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => ({
+            globalPerMinute: 1,
+            agentPerMinute: 1,
+            botPerMinute: 1,
+          }),
+        }),
+      ),
     );
-    const body = mention();
-    expect((await limited(AGENT, body, signed(body))).status).toBe(200);
-    const lookupsBefore = lookups.count;
-    const seenBefore = inbox.calls.seen;
-    const receivesBefore = receives.count;
-    const over = await limited(AGENT, body, signed(body));
+    const forged = mention();
+    for (let i = 0; i < 5; i++) {
+      const wrong = signSlackRequest(
+        fakeSlackValue("wrong"),
+        forged,
+        Math.floor(Date.now() / 1000),
+      );
+      expect((await limited(AGENT, forged, wrong)).status).toBe(401);
+    }
+    expect((await limited(AGENT, forged)).status).toBe(401);
+    const first = mention();
+    expect((await limited(AGENT, first, signed(first))).status).toBe(200);
+    const second = mention();
+    const over = await limited(AGENT, second, signed(second));
     expect(over.status).toBe(429);
     expect(over.headers.get("Retry-After")).not.toBeNull();
-    expect([lookups.count, inbox.calls.seen, receives.count]).toEqual([
-      lookupsBefore,
-      seenBefore,
-      receivesBefore,
-    ]);
-    const global = appWith(
-      createSlackEventsLimiter({ globalPerMinute: 0, agentPerMinute: 100 }),
+  });
+
+  test("another bot's posts past 120 a minute leave the same agent's person mention below 429", async () => {
+    await setup;
+    const limited = appWith(
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => ({
+            globalPerMinute: 1000,
+            agentPerMinute: 600,
+            botPerMinute: 120,
+          }),
+        }),
+      ),
     );
-    expect((await global(crypto.randomUUID(), body)).status).toBe(429);
+    const post = (event: Record<string, unknown>) => {
+      const body = JSON.stringify(
+        slackEventEnvelope({
+          appId: APP_ID,
+          teamId: TEAM,
+          event: {
+            type: "app_mention",
+            text: "<@U0ROUTEBOT> status",
+            channel: "C0CHAN",
+            ts: "1761300000.000200",
+            ...event,
+          },
+        }),
+      );
+      return limited(AGENT, body, signed(body));
+    };
+    const statuses = new Map<number, number>();
+    for (let i = 0; i < 1200; i++) {
+      const { status } = await post({
+        user: "U0OTHERBOT",
+        bot_id: "B0OTHER",
+        app_id: "A0OTHERAPP",
+      });
+      statuses.set(status, (statuses.get(status) ?? 0) + 1);
+    }
+    expect(Object.fromEntries(statuses)).toEqual({ 200: 120, 429: 1080 });
+    expect((await post({ user: "U0PERSON" })).status).toBe(200);
+    // This app's own posts come back with its bot id and stay with people's.
+    expect(
+      (await post({ user: "U0ROUTEBOT", bot_id: "B0ROUTE", app_id: APP_ID }))
+        .status,
+    ).toBe(200);
+  });
+
+  test("an unknown agent's 1,001st request in a minute is 429 while a known agent's signed mention passes", async () => {
+    await setup;
+    const reads = { count: 0 };
+    const fresh = createSlackSigningSecrets({
+      apps: {
+        findAgentApp: (agentId) => {
+          reads.count += 1;
+          return apps.store.findAgentApp(agentId);
+        },
+      },
+      secrets: secrets.store,
+      // Stale at once: the known agent's secret is read again on each event.
+      ttlMs: 0,
+    });
+    await fresh.forAgent(AGENT);
+    const limited = appWith(
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => ({
+            globalPerMinute: 100_000,
+            agentPerMinute: 100_000,
+            botPerMinute: 100_000,
+          }),
+        }),
+        fresh,
+      ),
+    );
+    const body = mention();
+    const readsBefore = reads.count;
+    for (let i = 0; i < 1000; i++) {
+      const unknown = await limited(crypto.randomUUID(), body, signed(body));
+      expect(unknown.status).toBe(401);
+    }
+    expect(reads.count - readsBefore).toBe(1000);
+    const over = await limited(crypto.randomUUID(), body, signed(body));
+    expect(over.status).toBe(429);
+    expect(reads.count - readsBefore).toBe(1000);
+    const known = mention();
+    expect((await limited(AGENT, known, signed(known))).status).toBe(200);
+  });
+
+  test("a signed event answers 503 while the limits cannot be read", async () => {
+    await setup;
+    const unread = appWith(
+      serviceWith(
+        slackEventsGateOf({
+          slackEventsLimits: async () => {
+            throw new InstallationConfigUnavailableError(null);
+          },
+        }),
+      ),
+    );
+    const body = mention();
+    expect((await unread(AGENT, body, signed(body))).status).toBe(503);
   });
 
   test("Slack's retries of one event answer 200, leave one row and log why at warn", async () => {
@@ -394,7 +512,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
   });
 
   test("a storage failure answers 503 so Slack sends it again", async () => {
-    const unavailable = appWith(createSlackEventsLimiter(), {
+    const unavailable = appWith({
       async receive() {
         throw Object.assign(new Error("canceling statement"), {
           code: "57014",
@@ -413,6 +531,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
     });
     const slowInbox = createMemorySlackInboundEventStore();
     const slowService = createSlackEventsService({
+      gate: openSlackEventsGate,
       signingSecrets,
       inbox: {
         ...slowInbox.store,
@@ -431,7 +550,7 @@ describe("POST /v1/slack/events/{agent_id}", () => {
       sourceMarks: createMemorySlackSourceMarkStore().store,
       mirrorEchoes: { matchMirrorEcho: async () => "no_candidate" },
     });
-    const slowPost = appWith(createSlackEventsLimiter(), slowService);
+    const slowPost = appWith(slowService);
     const body = mention("Ev0SLOWDB");
     const logged = logs.records.length;
     const started = performance.now();

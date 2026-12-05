@@ -864,13 +864,23 @@ describe("claudeContractRun events", () => {
     ],
     [
       "names the driver's input for such a message",
-      frame({ type: "stream_event" }, ["in-3"]),
+      frame({ type: "user", message: {} }, ["in-3"]),
       [{ type: "inputs.named", inputs: ["in-3"] }],
     ],
     [
       "says nothing for one that names no input",
-      frame({ type: "stream_event" }),
+      frame({ type: "user", message: {} }),
       [],
+    ],
+    [
+      "says only that the model is at work for a streamed piece",
+      frame({ type: "stream_event", event: { type: "ping" } }, ["in-3"]),
+      [{ type: "model.activity" }],
+    ],
+    [
+      "says only that the model is at work when a request starts",
+      frame({ type: "system", subtype: "status", status: "requesting" }),
+      [{ type: "model.activity" }],
     ],
     [
       "leaves naming to the public events when there are some",

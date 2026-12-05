@@ -60,6 +60,7 @@ type Service = Pick<
   | "listMemoryHeldRevisions"
   | "getMemoryHeldRevision"
   | "getMemoryIndex"
+  | "eraseMemoryRevision"
 >;
 type List = Service["listMemoryHarvestRefusals"];
 
@@ -76,13 +77,20 @@ function app(service: Partial<Service>) {
         listMemoryHeldRevisions: unused,
         getMemoryHeldRevision: unused,
         getMemoryIndex: unused,
+        eraseMemoryRevision: unused,
         ...service,
       }),
   });
 }
 
 const refusedAs =
-  (code: "FORBIDDEN" | "NOT_FOUND" | "BACKEND_UNAVAILABLE") =>
+  (
+    code:
+      | "FORBIDDEN"
+      | "NOT_FOUND"
+      | "BACKEND_UNAVAILABLE"
+      | "MEMORY_REVISION_CURRENT",
+  ) =>
   async (): Promise<never> => {
     throw new SessionServiceError(code, "refused");
   };
@@ -276,6 +284,70 @@ describe("GET /v1/agents/{id}/memory/held/{document_id}/{revision}", () => {
         getMemoryHeldRevision: refusedAs(code),
       }).request(`${heldPath}/${DOCUMENT}/2`, { headers: owner });
       expect(response.status).toBe(status);
+    }
+  });
+});
+
+describe("POST /v1/agents/{id}/memory/revisions/{document_id}/{revision}/erase", () => {
+  const erasePath = (document: string, revision: string | number) =>
+    `/v1/agents/${AGENT}/memory/revisions/${document}/${revision}/erase`;
+  const ERASED = {
+    document_id: DOCUMENT,
+    revision: 2,
+    erased_at: "2026-12-05T00:00:00.000Z",
+    erased_by: { id: "019a0000-0000-7000-8000-0000000000a2", name: "Dana" },
+  };
+
+  test("answers the erasure the service made of the revision named", async () => {
+    const asked: unknown[] = [];
+    const response = await app({
+      eraseMemoryRevision: async (_caller, agentId, documentId, revision) => {
+        asked.push([agentId, documentId, revision]);
+        return ERASED;
+      },
+    }).request(erasePath(DOCUMENT, 2), { method: "POST", headers: owner });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(ERASED);
+    expect(asked).toEqual([[AGENT, DOCUMENT, 2]]);
+  });
+
+  test("names no revision for a bad document id or revision, before the service", async () => {
+    let called = false;
+    const post = app({
+      eraseMemoryRevision: async () => {
+        called = true;
+        return ERASED;
+      },
+    });
+    for (const url of [
+      erasePath("not-a-uuid", 2),
+      erasePath(DOCUMENT, 0),
+      erasePath(DOCUMENT, 2147483648),
+      erasePath(DOCUMENT, "two"),
+    ]) {
+      const response = await post.request(url, {
+        method: "POST",
+        headers: owner,
+      });
+      expect(response.status).toBe(404);
+    }
+    expect(called).toBe(false);
+  });
+
+  test("keeps the service's refusals: permission, no such revision, the current revision, store down", async () => {
+    for (const [code, status] of [
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["MEMORY_REVISION_CURRENT", 409],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const) {
+      const response = await app({
+        eraseMemoryRevision: refusedAs(code),
+      }).request(erasePath(DOCUMENT, 2), { method: "POST", headers: owner });
+      expect(response.status).toBe(status);
+      expect(
+        ((await response.json()) as { error: { code: string } }).error.code,
+      ).toBe(code);
     }
   });
 });

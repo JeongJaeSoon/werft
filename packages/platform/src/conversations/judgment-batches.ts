@@ -123,86 +123,104 @@ export type JudgmentBatchRun = {
   failed: number;
 };
 
-/**
- * Closes and judges the channels that are due, one at a time, until none is
- * or `deadline` (epoch ms) passes. A judge that throws fails its batch; a
- * deferred batch's channel is not closed again in the run.
- */
-export async function runJudgmentBatches(deps: {
+type BatchRunDeps = {
   store: JudgmentBatchStore;
   judge: JudgmentBatchJudge;
   logger: {
     warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
   };
-  deadline: number;
   now?: () => Date;
-  clock?: () => number;
-}): Promise<JudgmentBatchRun> {
-  const clock = deps.clock ?? Date.now;
+};
+
+/** The channel a batch is in, as `closeNext` skips it. */
+export const batchChannelOf = (
+  batch: JudgmentBatchChannel,
+): JudgmentBatchChannel => ({
+  agentId: batch.agentId,
+  teamId: batch.teamId,
+  channelId: batch.channelId,
+});
+
+/**
+ * Judges one closed batch and ends it, counted in `run`. A judge that throws
+ * fails it; a deferred batch's channel goes to `deferred`, not to be closed
+ * again in the run.
+ */
+export async function judgeClosedBatch(
+  deps: BatchRunDeps,
+  closed: ClosedJudgmentBatch,
+  run: JudgmentBatchRun,
+  deferred: JudgmentBatchChannel[],
+): Promise<void> {
   const at = () => (deps.now === undefined ? {} : { now: deps.now() });
+  const { batch } = closed;
+  if (closed.outcome === "rate_limited") {
+    run.rateLimited += 1;
+    try {
+      await deps.judge.rateLimited(batch);
+    } catch (error) {
+      deps.logger.warn("Rate-limited judgment batch not recorded", {
+        batch_id: batch.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return;
+  }
+  let result: JudgmentBatchResult;
+  try {
+    result = await deps.judge.judge(batch);
+  } catch (error) {
+    run.failed += 1;
+    await deps.store.fail(batch.id, at());
+    deps.logger.warn("Judgment batch failed", {
+      batch_id: batch.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return;
+  }
+  const left = new Set(result.left);
+  if (
+    result.deferred !== true &&
+    batch.inputs.every((input) => left.has(input.inputId))
+  ) {
+    // Taking none of it, the next close would carry the same batch at
+    // once: failed, its messages expire unjudged.
+    run.failed += 1;
+    await deps.store.fail(batch.id, at());
+    deps.logger.warn("Judgment batch left out whole", {
+      batch_id: batch.id,
+      left_count: result.left.length,
+    });
+    return;
+  }
+  if ((await deps.store.finish(batch.id, result, at())) === "late") {
+    run.failed += 1;
+    deps.logger.warn("Judgment batch ended past its deadline", {
+      batch_id: batch.id,
+    });
+    return;
+  }
+  run.judged += 1;
+  if (result.deferred === true) deferred.push(batchChannelOf(batch));
+}
+
+/**
+ * Closes and judges the channels that are due, one at a time, until none is
+ * or `deadline` (epoch ms) passes.
+ */
+export async function runJudgmentBatches(
+  deps: BatchRunDeps & { deadline: number; clock?: () => number },
+): Promise<JudgmentBatchRun> {
+  const clock = deps.clock ?? Date.now;
   const run: JudgmentBatchRun = { judged: 0, rateLimited: 0, failed: 0 };
   const deferred: JudgmentBatchChannel[] = [];
   while (clock() < deps.deadline) {
     const closed = await deps.store.closeNext({
-      ...at(),
+      ...(deps.now === undefined ? {} : { now: deps.now() }),
       ...(deferred.length === 0 ? {} : { skip: deferred }),
     });
     if (closed === null) break;
-    const { batch } = closed;
-    if (closed.outcome === "rate_limited") {
-      run.rateLimited += 1;
-      try {
-        await deps.judge.rateLimited(batch);
-      } catch (error) {
-        deps.logger.warn("Rate-limited judgment batch not recorded", {
-          batch_id: batch.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-      continue;
-    }
-    let result: JudgmentBatchResult;
-    try {
-      result = await deps.judge.judge(batch);
-    } catch (error) {
-      run.failed += 1;
-      await deps.store.fail(batch.id, at());
-      deps.logger.warn("Judgment batch failed", {
-        batch_id: batch.id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-      continue;
-    }
-    const left = new Set(result.left);
-    if (
-      result.deferred !== true &&
-      batch.inputs.every((input) => left.has(input.inputId))
-    ) {
-      // Taking none of it, the next close would carry the same batch at
-      // once: failed, its messages expire unjudged.
-      run.failed += 1;
-      await deps.store.fail(batch.id, at());
-      deps.logger.warn("Judgment batch left out whole", {
-        batch_id: batch.id,
-        left_count: result.left.length,
-      });
-      continue;
-    }
-    if ((await deps.store.finish(batch.id, result, at())) === "late") {
-      run.failed += 1;
-      deps.logger.warn("Judgment batch ended past its deadline", {
-        batch_id: batch.id,
-      });
-      continue;
-    }
-    run.judged += 1;
-    if (result.deferred === true) {
-      deferred.push({
-        agentId: batch.agentId,
-        teamId: batch.teamId,
-        channelId: batch.channelId,
-      });
-    }
+    await judgeClosedBatch(deps, closed, run, deferred);
   }
   return run;
 }

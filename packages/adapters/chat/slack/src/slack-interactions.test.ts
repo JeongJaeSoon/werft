@@ -27,6 +27,7 @@ import {
   type SlackInteractionDeps,
 } from "./slack-interactions.ts";
 import { SLACK_PROMPT_MESSAGES, slackPromptMessage } from "./slack-prompts.ts";
+import { openSlackEventsGate } from "./testing/slack-fakes.ts";
 
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const AGENT = "019a0000-0000-7000-8000-0000000000a2";
@@ -264,7 +265,9 @@ function deps(): SlackInteractionDeps {
     },
   });
   return {
+    gate: openSlackEventsGate,
     signingSecrets: {
+      known: () => true,
       async forAgent(agentId) {
         return agentId === AGENT
           ? {

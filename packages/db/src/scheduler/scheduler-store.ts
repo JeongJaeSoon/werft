@@ -1027,7 +1027,7 @@ export function createPostgresSchedulerStore(
       };
     },
 
-    async requestIdleStop(ref: ExecutionRef): Promise<boolean> {
+    async requestIdleStop(ref: ExecutionRef) {
       return db.transaction(async (tx) => {
         // Launch, then session, as `requestDrain`: a next-input either
         // hands its turn out before the session lock is taken here, and the
@@ -1046,7 +1046,7 @@ export function createPostgresSchedulerStore(
           )
           .limit(1)
           .for("update");
-        if (!launch) return false;
+        if (!launch) return "moved_on";
         const [execution] = await tx
           .select({ desiredState: executions.desiredState })
           .from(executions)
@@ -1057,14 +1057,14 @@ export function createPostgresSchedulerStore(
             ),
           )
           .limit(1);
-        if (execution?.desiredState !== DESIRED_RUNNING) return false;
+        if (execution?.desiredState !== DESIRED_RUNNING) return "moved_on";
         const [session] = await tx
           .select({ id: sessions.id })
           .from(sessions)
           .where(eq(sessions.executionId, ref.executionId))
           .limit(1)
           .for("update");
-        if (session === undefined) return false;
+        if (session === undefined) return "moved_on";
         const [idle] = await tx
           .select({ idle: sql<boolean>`${idleWorkerCondition()}` })
           .from(workerLaunches)
@@ -1074,7 +1074,7 @@ export function createPostgresSchedulerStore(
           )
           .where(eq(workerLaunches.executionId, ref.executionId))
           .limit(1);
-        if (idle?.idle !== true) return false;
+        if (idle?.idle !== true) return "not_idle";
         // Its checkpoint must cover every turn it ran: a worker gone with a
         // turn uncovered leaves its session to an operator, not to its next
         // input.
@@ -1084,7 +1084,7 @@ export function createPostgresSchedulerStore(
           .where(eq(sessions.id, session.id))
           .limit(1);
         if (!row || contextGap(row, await contextCoverage(tx, row))) {
-          return false;
+          return "uncovered";
         }
         await tx
           .update(workerLaunches)
@@ -1094,7 +1094,7 @@ export function createPostgresSchedulerStore(
         await tx.execute(
           sql`SELECT pg_notify('session_events', ${session.id})`,
         );
-        return true;
+        return "requested";
       });
     },
 

@@ -55,6 +55,11 @@ export {
   type SessionScopeRow,
   sessionScopes,
 } from "./private-channel-scope.ts";
+export {
+  insertRequestReceipt,
+  insertSystemReceipt,
+  insertUnlinkedReceipt,
+} from "./receipt-writes.ts";
 export { startFreshOffered } from "./recovery-control.ts";
 export {
   holdIncompatibleBeforeLaunch,
