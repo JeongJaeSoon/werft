@@ -99,9 +99,13 @@ const BUDGET_BYTES: Record<string, number> = {
   // its end-one and end-others answers put ./forms 113 bytes over main's
   // 166,998 and 71 bytes over that, so it takes 128 bytes more again. The
   // merged pull requests' file changes on the outcomes figures put ./forms
-  // 20 bytes over that, so it takes 128 bytes more once more.
-  "./schemas": 166 * 1024,
-  "./forms": 163 * 1024 + 384,
+  // 20 bytes over that, so it takes 128 bytes more once more. Erasing an
+  // earlier memory revision (its response, who erased a held revision and
+  // when, its error code and receipt operation), merged with main, put
+  // ./schemas 12 bytes over 166 and ./forms 28 bytes over that, so each
+  // takes 128 bytes more.
+  "./schemas": 166 * 1024 + 128,
+  "./forms": 163 * 1024 + 512,
 };
 
 test("every entry has a budget", () => {
