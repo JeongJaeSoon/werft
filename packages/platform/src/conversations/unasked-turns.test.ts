@@ -273,7 +273,7 @@ describe("a reply that spoke (v1-b/U1)", () => {
     const { spoken, speaker } = speakerOf();
     await runReplyJudgments({
       store: {
-        claimReply: async () => claims.shift() ?? null,
+        claimReplies: async () => claims.splice(0, 1),
         finishReply: async () => "written",
         heldWorkClosed: async (id) => closed.has(id),
       },
